@@ -33,7 +33,6 @@
  */
 
 import { NextRequest } from 'next/server';
-import { z } from 'zod';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { requirePermission } from '@/lib/security/permission-middleware';
 import {
@@ -45,6 +44,7 @@ import {
 import { logEvent } from '@/app-layer/events/audit';
 import { prisma } from '@/lib/prisma';
 import { badRequest, notFound } from '@/lib/errors/types';
+import { RevokeSessionSchema } from '@/app-layer/schemas/credential-admin.schemas';
 import { jsonResponse } from '@/lib/api-response';
 
 // ─── GET ────────────────────────────────────────────────────────────
@@ -71,21 +71,11 @@ export const GET = withApiErrorHandling(
 
 // ─── DELETE ────────────────────────────────────────────────────────
 
-const RevokeSchema = z.object({
-    sessionId: z.string().min(1, 'sessionId is required'),
-    /**
-     * Free-form note that lands in the audit detail. Caller-supplied;
-     * defaults to "Revoked by admin" when absent. Long enough to carry
-     * a reason (e.g. "stolen device reported by user"), bounded to keep
-     * the audit log row size sane.
-     */
-    reason: z.string().max(280).optional(),
-});
 
 export const DELETE = withApiErrorHandling(
     requirePermission('admin.members', async (req: NextRequest, _routeArgs, ctx) => {
         const body = await req.json().catch(() => ({}));
-        const parsed = RevokeSchema.safeParse(body);
+        const parsed = RevokeSessionSchema.safeParse(body);
         if (!parsed.success) {
             throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid body');
         }

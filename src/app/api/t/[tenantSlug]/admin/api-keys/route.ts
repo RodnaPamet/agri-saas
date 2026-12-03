@@ -8,14 +8,9 @@ import { requirePermission } from '@/lib/security/permission-middleware';
 import { listApiKeys, createApiKey } from '@/app-layer/usecases/api-keys';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { API_KEY_CREATE_LIMIT } from '@/lib/security/rate-limit-middleware';
-import { z } from 'zod';
 import { jsonResponse } from '@/lib/api-response';
+import { CreateApiKeySchema } from '@/app-layer/schemas/credential-admin.schemas';
 
-const CreateApiKeySchema = z.object({
-    name: z.string().min(1).max(100),
-    scopes: z.array(z.string()).min(1),
-    expiresAt: z.string().nullable().optional(),
-});
 
 export const GET = withApiErrorHandling(
     requirePermission('admin.manage', async (_req: NextRequest, _routeArgs, ctx) => {
