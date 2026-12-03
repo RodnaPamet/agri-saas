@@ -25,6 +25,21 @@
  *      oblast → община → settlement `"гр./с. <name> (<ЕКАТТЕ>)"` → files.
  *   3. `GET /bg/OpenData/Download?path=<url-encoded Path>` → the ZIP bytes.
  *
+ * ## The portal rate-limits, so every request is PACED (#3333)
+ *
+ * Measured 2026-12-03, from production and from a developer Mac alike: the
+ * portal answers 403 to a burst of reads — read #56 of an unpaced walk, 1.6 s
+ * in — and then refuses the address outright for a while. An unpaced walk
+ * from the top of the tree to a settlement takes dozens to hundreds of reads,
+ * so most settlements could never be reached. Two consequences:
+ *   - every request waits for its slot (`READ_INTERVAL_MS` apart, shared by
+ *     every client in the process, so concurrent jobs do not add up), and a
+ *     403/429 is `rate_limited` — a signal to back off, never retried here;
+ *   - a settlement's folder comes from the folder map (`folders`), built once
+ *     by `walkSettlementFolders` and refreshed rarely, so a lookup or import
+ *     is one folder read and one download instead of a walk. No header is
+ *     dressed up to look like a browser: we stay under the portal's limit.
+ *
  * Contract (mirrors the SoilGrids client): a per-request AbortController
  * timeout, a throw on any non-2xx, and a `baseUrl` / `fetchImpl` override so
  * unit tests inject a fake transport and never touch the network.
@@ -53,6 +68,50 @@ const OWNERSHIP_LAND_PARCELS_NAME = 'собственост пи';
 const DEFAULT_MAX_ARCHIVE_BYTES = 64 * 1024 * 1024;
 /** Runaway guard on the directory walk (Read calls) when resolving an ЕКАТТЕ. */
 const DEFAULT_MAX_WALK_NODES = 6000;
+/**
+ * Minimum gap between two requests to the portal, per process (#3333). The
+ * portal refused an unpaced burst at its 56th read within 1.6 s; one request
+ * every two seconds is far below that, and the whole folder map (~300 reads)
+ * still builds in about ten minutes.
+ */
+export const READ_INTERVAL_MS = 2000;
+
+/** The next free request slot, shared by every client in this process. */
+let nextSlotAt = 0;
+
+/** Test hook: forget the shared slot so one test's pacing never delays another's. */
+export function resetPortalPacingForTests(): void {
+    nextSlotAt = 0;
+}
+
+/**
+ * Where a settlement's folder is, without walking the portal (#3333). The
+ * production source is the `CadastreSettlementFolder` map
+ * (`app-layer/jobs/cadastre-folder-map.ts`).
+ */
+export interface SettlementFolderSource {
+    /** The settlement folder's КАИС `Path`, or null when the map has no such ЕКАТТЕ. */
+    find(ekatte: string): Promise<string | null>;
+    /** Whether the map was built by a COMPLETE walk, so a missing ЕКАТТЕ is truly absent. */
+    isComplete(): Promise<boolean>;
+}
+
+/** One settlement folder seen while walking a commune: `гр./с. <name> (<ЕКАТТЕ>)`. */
+export interface SettlementFolder {
+    ekatte: string;
+    name: string;
+    path: string;
+}
+
+/** What a folder-map walk did. */
+export interface FolderWalkResult {
+    /** Communes listed by this walk. */
+    communes: number;
+    /** Communes skipped because the map already had them fresh. */
+    skipped: number;
+    /** Listings on the way that held no directory: the walk is not complete. */
+    emptyListings: number;
+}
 
 /** One row of a КАИС directory listing. */
 export interface KaisEntry {
@@ -77,6 +136,15 @@ export interface CadastreOpenDataOptions {
     maxWalkNodes?: number;
     /** Injected transport for tests. Defaults to global `fetch`. */
     fetchImpl?: typeof fetch;
+    /** Gap between requests, ms (`READ_INTERVAL_MS`). Tests pass 0. */
+    readIntervalMs?: number;
+    /** Injected wait for tests. Defaults to a timer. */
+    sleep?: (ms: number) => Promise<void>;
+    /**
+     * The folder map. With it, a settlement is one folder read; without it
+     * (tests, a portal check) the client walks the tree, paced.
+     */
+    folders?: SettlementFolderSource;
 }
 
 /**
@@ -90,8 +158,20 @@ export interface CadastreOpenDataOptions {
  * - `protocol` — the portal answered something the walk cannot trust,
  *   including a walk that found nothing while some listing on the way was
  *   empty (an outage that still says 200 makes the walk inconclusive).
+ * - `rate_limited` — the portal answered 403 or 429: it is refusing the pace
+ *   (#3333). Back off; never read as "no such settlement".
+ * - `map_pending` — the folder map is not complete yet and does not have this
+ *   ЕКАТТЕ: build the map, then ask again. Not an answer about КАИС.
  */
-export type CadastreOpenDataErrorCode = 'http' | 'not_found' | 'no_archive' | 'too_large' | 'walk_budget' | 'protocol';
+export type CadastreOpenDataErrorCode =
+    | 'http'
+    | 'not_found'
+    | 'no_archive'
+    | 'too_large'
+    | 'walk_budget'
+    | 'protocol'
+    | 'rate_limited'
+    | 'map_pending';
 
 export class CadastreOpenDataError extends Error {
     constructor(message: string, readonly code: CadastreOpenDataErrorCode) {
@@ -123,6 +203,9 @@ export class CadastreOpenDataClient {
     private readonly maxArchiveBytes: number;
     private readonly maxWalkNodes: number;
     private readonly fetchImpl: typeof fetch;
+    private readonly readIntervalMs: number;
+    private readonly sleep: (ms: number) => Promise<void>;
+    private readonly folders: SettlementFolderSource | undefined;
 
     constructor(opts: CadastreOpenDataOptions) {
         if (!opts.baseUrl) throw new CadastreOpenDataError('baseUrl is required', 'protocol');
@@ -131,6 +214,29 @@ export class CadastreOpenDataClient {
         this.maxArchiveBytes = opts.maxArchiveBytes ?? DEFAULT_MAX_ARCHIVE_BYTES;
         this.maxWalkNodes = opts.maxWalkNodes ?? DEFAULT_MAX_WALK_NODES;
         this.fetchImpl = opts.fetchImpl ?? fetch;
+        this.readIntervalMs = opts.readIntervalMs ?? READ_INTERVAL_MS;
+        this.sleep = opts.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+        this.folders = opts.folders;
+    }
+
+    /**
+     * Wait for this request's slot. Slots are handed out in call order, so
+     * concurrent callers in the process queue behind each other instead of
+     * bursting together.
+     */
+    private async pace(): Promise<void> {
+        if (this.readIntervalMs <= 0) return;
+        const now = Date.now();
+        const slot = Math.max(now, nextSlotAt);
+        nextSlotAt = slot + this.readIntervalMs;
+        if (slot > now) await this.sleep(slot - now);
+    }
+
+    /** A non-2xx answer as the error a caller can act on. */
+    private static refusal(what: string, status: number): CadastreOpenDataError {
+        return status === 403 || status === 429
+            ? new CadastreOpenDataError(`OpenData ${what} returned ${status} (rate limited)`, 'rate_limited')
+            : new CadastreOpenDataError(`OpenData ${what} returned ${status}`, 'http');
     }
 
     private async withTimeout<T>(fn: (signal: AbortSignal) => Promise<T>): Promise<T> {
@@ -148,6 +254,7 @@ export class CadastreOpenDataClient {
      * cookie + the hidden `__RequestVerificationToken`.
      */
     private async openSession(): Promise<Session> {
+        await this.pace();
         return this.withTimeout(async (signal) => {
             const res = await this.fetchImpl(`${this.baseUrl}/bg/OpenData`, {
                 method: 'GET',
@@ -155,7 +262,7 @@ export class CadastreOpenDataClient {
                 signal,
             });
             if (!res.ok) {
-                throw new CadastreOpenDataError(`OpenData landing returned ${res.status}`, 'http');
+                throw CadastreOpenDataClient.refusal('landing', res.status);
             }
             const cookie = extractCookies(res);
             const html = await res.text();
@@ -169,6 +276,7 @@ export class CadastreOpenDataClient {
 
     /** Step 2 — list a directory: POST /Read with the drill-down `target`. */
     private async read(session: Session, target: string): Promise<KaisEntry[]> {
+        await this.pace();
         return this.withTimeout(async (signal) => {
             const body = new URLSearchParams();
             body.set('target', target);
@@ -186,7 +294,7 @@ export class CadastreOpenDataClient {
                 signal,
             });
             if (!res.ok) {
-                throw new CadastreOpenDataError(`OpenData Read(${target}) returned ${res.status}`, 'http');
+                throw CadastreOpenDataClient.refusal(`Read(${target})`, res.status);
             }
             const json = (await res.json()) as unknown;
             if (!Array.isArray(json)) {
@@ -198,6 +306,7 @@ export class CadastreOpenDataClient {
 
     /** Step 3 — download a file by its КАИС Path (bytes, capped). */
     private async download(session: Session, path: string): Promise<Buffer> {
+        await this.pace();
         return this.withTimeout(async (signal) => {
             const url = `${this.baseUrl}/bg/OpenData/Download?path=${encodeURIComponent(path)}`;
             const res = await this.fetchImpl(url, {
@@ -209,7 +318,7 @@ export class CadastreOpenDataClient {
                 signal,
             });
             if (!res.ok) {
-                throw new CadastreOpenDataError(`OpenData Download returned ${res.status}`, 'http');
+                throw CadastreOpenDataClient.refusal('Download', res.status);
             }
             const len = Number(res.headers.get('content-length') ?? '0');
             if (len && len > this.maxArchiveBytes) {
@@ -252,7 +361,41 @@ export class CadastreOpenDataClient {
      * believes that for a day, #3307). An empty listing does not stop the walk,
      * so a settlement further on is still found.
      */
-    private async listSettlementFiles(session: Session, ekatte: string): Promise<KaisEntry[]> {
+    private async listSettlementFiles(ekatte: string): Promise<{ session: Session; files: KaisEntry[] }> {
+        // The map is asked BEFORE a session is opened: a lookup waiting on an
+        // unbuilt map must cost the portal nothing, since it is asked again
+        // every few seconds while the map is built (#3333).
+        const mapped = await this.mappedFolder(ekatte);
+        const session = await this.openSession();
+        const files = mapped !== null ? await this.read(session, mapped) : await this.walkToSettlement(session, ekatte);
+        return { session, files };
+    }
+
+    /**
+     * The settlement's folder from the map, or `null` when this client has no
+     * map (and so walks). Throws `not_found` when a COMPLETE map lacks the
+     * ЕКАТТЕ, and `map_pending` while an incomplete one does.
+     */
+    private async mappedFolder(ekatte: string): Promise<string | null> {
+        if (!this.folders) return null;
+        const path = await this.folders.find(ekatte);
+        if (path !== null) return path;
+        if (await this.folders.isComplete()) {
+            // The map is a COMPLETE walk (`walkSettlementFolders` with no
+            // empty listing), so a missing ЕКАТТЕ is not published.
+            throw new CadastreOpenDataError(`ЕКАТТЕ ${ekatte} is not in the КАИС folder map`, 'not_found');
+        }
+        throw new CadastreOpenDataError(
+            `the КАИС folder map is not complete and has no ЕКАТТЕ ${ekatte} yet`,
+            'map_pending',
+        );
+    }
+
+    /**
+     * Walk the tree to one settlement, paced. Only without a folder map: with
+     * one, a settlement is a single read (#3333).
+     */
+    private async walkToSettlement(session: Session, ekatte: string): Promise<KaisEntry[]> {
         const marker = `(${ekatte})`;
         let nodes = 0;
         let emptyListings = 0;
@@ -295,6 +438,56 @@ export class CadastreOpenDataClient {
     }
 
     /**
+     * Build the folder map (#3333): list every commune, paced, and hand each
+     * commune's settlement folders to `onCommune`. A commune `skipCommune`
+     * answers true for (already fresh in the map) is not read, so a walk the
+     * portal cut short resumes where it stopped. Throws `rate_limited` on a
+     * 403/429; the caller backs off and calls again.
+     */
+    async walkSettlementFolders(opts: {
+        skipCommune: (communePath: string) => Promise<boolean>;
+        onCommune: (communePath: string, settlements: SettlementFolder[]) => Promise<void>;
+    }): Promise<FolderWalkResult> {
+        const session = await this.openSession();
+        const result: FolderWalkResult = { communes: 0, skipped: 0, emptyListings: 0 };
+        let nodes = 0;
+        const counted = async (target: string): Promise<KaisEntry[]> => {
+            if (++nodes > this.maxWalkNodes) {
+                throw new CadastreOpenDataError(`walk exceeded ${this.maxWalkNodes} nodes`, 'walk_budget');
+            }
+            return this.read(session, target);
+        };
+        const oblasti = assertListsOblasti(await counted(''));
+        for (const oblast of oblasti) {
+            if (!oblast.IsDirectory) continue;
+            const obshtini = await counted(oblast.Path);
+            if (!listsDirectories(obshtini)) {
+                result.emptyListings++;
+                continue;
+            }
+            for (const obshtina of obshtini) {
+                if (!obshtina.IsDirectory) continue;
+                if (await opts.skipCommune(obshtina.Path)) {
+                    result.skipped++;
+                    continue;
+                }
+                const listing = await counted(obshtina.Path);
+                const settlements = listing.flatMap((entry) => {
+                    const folder = settlementFolder(entry);
+                    return folder ? [folder] : [];
+                });
+                if (settlements.length === 0) {
+                    result.emptyListings++;
+                    continue;
+                }
+                await opts.onCommune(obshtina.Path, settlements);
+                result.communes++;
+            }
+        }
+        return result;
+    }
+
+    /**
      * `fetchArchive(ekatte)` — resolve a settlement's land-parcels ZIP.
      *
      * Finds the settlement's folder (`listSettlementFiles`), then downloads ONLY
@@ -303,8 +496,7 @@ export class CadastreOpenDataClient {
      * without the land-parcels file.
      */
     async fetchArchive(ekatte: string): Promise<FetchedArchive> {
-        const session = await this.openSession();
-        const files = await this.listSettlementFiles(session, ekatte);
+        const { session, files } = await this.listSettlementFiles(ekatte);
         const landParcels = files.find(
             (f) =>
                 !f.IsDirectory &&
@@ -343,8 +535,7 @@ export class CadastreOpenDataClient {
      * ownership registers are never fetched.
      */
     async fetchOwnershipArchive(ekatte: string): Promise<FetchedArchive> {
-        const session = await this.openSession();
-        const files = await this.listSettlementFiles(session, ekatte);
+        const { session, files } = await this.listSettlementFiles(ekatte);
         const ownership = files.find(
             (f) =>
                 !f.IsDirectory &&
@@ -379,6 +570,14 @@ function assertListsOblasti(entries: KaisEntry[]): KaisEntry[] {
         throw new CadastreOpenDataError('the КАИС index lists no oblasti', 'protocol');
     }
     return entries;
+}
+
+/** `гр./с. <name> (<ЕКАТТЕ>)` → the settlement folder, or null for anything else. */
+export function settlementFolder(entry: KaisEntry): SettlementFolder | null {
+    if (!entry.IsDirectory) return null;
+    const m = /^(.*?)\s*\((\d{5})\)\s*$/.exec(entry.Name);
+    if (!m) return null;
+    return { ekatte: m[2], name: m[1].trim(), path: entry.Path };
 }
 
 /** Whether a directory listing holds at least one directory. */

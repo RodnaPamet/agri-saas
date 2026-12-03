@@ -81,6 +81,16 @@ jest.mock('@/app-layer/repositories/ParcelRepository', () => ({
     ParcelRepository: { probeSourceSrid: (...a: unknown[]) => probeSourceSrid(...a) },
 }));
 
+// #3333 — the folder map is its own module with its own tests; here only
+// whether the job asks for it, and how it reads a map that is not built yet.
+const queueFolderMapBuild = jest.fn();
+const isFolderMapStale = jest.fn();
+jest.mock('@/app-layer/jobs/cadastre-folder-map', () => ({
+    prismaFolderSource: () => ({ find: async () => null, isComplete: async () => false }),
+    queueFolderMapBuild: (reason: string) => queueFolderMapBuild(reason),
+    isFolderMapStale: () => isFolderMapStale(),
+}));
+
 let redisInstance: unknown = null;
 jest.mock('@/lib/redis', () => ({
     getRedis: () => redisInstance,
@@ -171,6 +181,8 @@ beforeEach(async () => {
             return { i, geojson: out === null ? null : JSON.stringify(out) };
         });
     });
+    queueFolderMapBuild.mockReset().mockResolvedValue(undefined);
+    isFolderMapStale.mockReset().mockResolvedValue(false);
     jest.spyOn(logger, 'warn').mockImplementation(() => undefined);
     jest.spyOn(logger, 'info').mockImplementation(() => undefined);
 });
@@ -445,6 +457,9 @@ describe('a failure is the negative cache — never an index that says "not foun
         // The settlement folder is there without its land-parcels zip — maybe
         // mid-regeneration. Not "КАИС has no such settlement".
         ['no_archive', 'opendata-no_archive'],
+        // #3333 — the portal refused a burst. The job fails; the map build's
+        // own retry is what waits out the block.
+        ['rate_limited', 'opendata-rate_limited'],
     ] as const)('the portal fails with %s', async (code, reason) => {
         fetchArchive.mockRejectedValue(new CadastreOpenDataError('portal says no', code));
         await expectFailure(reason);
@@ -483,5 +498,31 @@ describe('a failure is the negative cache — never an index that says "not foun
         await expect(runCadastreLookupIndex({ ekatte: "90001'" })).rejects.toThrow();
         expect(archiveFindUnique).not.toHaveBeenCalled();
         expect(await redis().keys('*')).toEqual([]);
+    });
+});
+
+describe('the КАИС folder map (#3333)', () => {
+    it('a map still being built is WAITING, not a failure: no negative cache, the build is queued, the claim released', async () => {
+        await claimed();
+        fetchArchive.mockRejectedValue(new CadastreOpenDataError('map not complete', 'map_pending'));
+        const result = await runCadastreLookupIndex({ ekatte: EK });
+        expect(result.outcome).toBe('waiting-for-map');
+        expect(queueFolderMapBuild).toHaveBeenCalledWith('lookup-index');
+        expect(transaction).not.toHaveBeenCalled();
+        expect(await redis().get(cadastreLookupFailureKey(EK))).toBeNull();
+        expect(await redis().zrange(CADASTRE_LOOKUP_IN_FLIGHT_KEY, 0, -1)).toEqual([]);
+    });
+
+    it('a stale map is queued for a refresh after a successful build', async () => {
+        await cached([{ cadnum: `${EK}.10.1` }], { prj: true });
+        isFolderMapStale.mockResolvedValue(true);
+        expect((await runCadastreLookupIndex({ ekatte: EK })).outcome).toBe('indexed');
+        expect(queueFolderMapBuild).toHaveBeenCalledWith('stale');
+    });
+
+    it('control: a fresh map is not queued again', async () => {
+        await cached([{ cadnum: `${EK}.10.1` }], { prj: true });
+        expect((await runCadastreLookupIndex({ ekatte: EK })).outcome).toBe('indexed');
+        expect(queueFolderMapBuild).not.toHaveBeenCalled();
     });
 });

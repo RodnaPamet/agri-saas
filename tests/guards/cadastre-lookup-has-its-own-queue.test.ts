@@ -38,8 +38,10 @@ import { CADASTRE_LOOKUP_MAX_FETCHES_IN_FLIGHT } from '@/lib/cadastre/lookup-ind
 const code = (rel: string): string => blankNonCode(fs.readFileSync(path.join(ROOT, rel), 'utf8'));
 
 describe('the cadastre lookup index job has its own queue', () => {
-    it('routes cadastre-lookup-index, and nothing else, to a distinct queue', () => {
-        expect([...CADASTRE_LOOKUP_QUEUE_JOBS]).toEqual(['cadastre-lookup-index']);
+    it('routes the КАИС portal jobs, and nothing else, to a distinct queue', () => {
+        // #3333 added the folder map walk: the same portal, the same reason to
+        // keep it off the main worker.
+        expect([...CADASTRE_LOOKUP_QUEUE_JOBS]).toEqual(['cadastre-lookup-index', 'cadastre-folder-map']);
         expect(new Set([QUEUE_NAME, SOIL_QUEUE_NAME, PUSH_QUEUE_NAME, CADASTRE_LOOKUP_QUEUE_NAME]).size).toBe(4);
         for (const name of CADASTRE_LOOKUP_QUEUE_JOBS) {
             expect(PUSH_QUEUE_JOBS.has(name)).toBe(false);
@@ -72,5 +74,15 @@ describe('the cadastre lookup index job has its own queue', () => {
     it('the job is registered and runs once per enqueue', () => {
         expect(code('src/app-layer/jobs/executor-registry.ts')).toMatch(/register\('cadastre-lookup-index'/);
         expect(JOB_DEFAULTS['cadastre-lookup-index'].attempts).toBe(1);
+    });
+
+    it('the folder map is registered and RETRIED with a long backoff (#3333)', () => {
+        // A walk cut short by the portal's 403 is the expected case; the retry
+        // resumes, and the delay is what lets the portal's block lift.
+        expect(code('src/app-layer/jobs/executor-registry.ts')).toMatch(/register\('cadastre-folder-map'/);
+        const defaults = JOB_DEFAULTS['cadastre-folder-map'];
+        expect(defaults.attempts).toBeGreaterThan(1);
+        expect(defaults.backoff.type).toBe('exponential');
+        expect(defaults.backoff.delay).toBeGreaterThanOrEqual(5 * 60 * 1000);
     });
 });

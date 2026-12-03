@@ -559,6 +559,15 @@ const GLOBAL_BY_DESIGN_MODELS: ReadonlyMap<string, string> = new Map([
         '#3307 — the per-settlement commit marker of CadastreLookupParcel (ЕКАТТЕ, freshness, ' +
             'count). Inherits that table\'s decision.',
     ],
+    [
+        'CadastreSettlementFolder',
+        '#3333 — where each settlement\'s folder sits in the public КАИС OpenData tree (ЕКАТТЕ, ' +
+            'name, path). Global for CadastreArchive\'s reason; written only by the cadastre-folder-map job.',
+    ],
+    [
+        'CadastreFolderMap',
+        '#3333 — the one-row completion marker of CadastreSettlementFolder. Inherits that table\'s decision.',
+    ],
     ['MarketPriceSeries', 'Global market-price series — public reference data / k-anonymised aggregate.'],
     ['MarketPricePoint', 'A dated observation on a MarketPriceSeries; inherits the series decision.'],
     ['MarketNewsItem', 'Global agri-news cache aggregated from public feeds.'],
