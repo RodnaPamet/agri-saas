@@ -278,6 +278,67 @@ describe('every documented schema describes something', () => {
     const offenders = collectDocumentsNothing(schemas);
     const isNested = (p: string) => /[.[|{]/.test(p);
 
+    /**
+     * `isNested` HAS TEETH NOW, and it did not until #3080 touched this file.
+     *
+     * CI's mutation audit reported
+     * `openapi-schema-documents-something.test.ts:241  isNested() → return [] |
+     * '' | 0 | null | undefined | false | new Set() | new Map() | {}
+     * SURVIVED` — gutting it to any constant reddened nothing, because its only
+     * consumer was the `console.log` below and the assertion beside it was
+     * `expect(Array.isArray(offenders)).toBe(true)`, which no input can fail.
+     *
+     * That mattered more than a dead predicate usually does. This guard's own
+     * comment says the first version "swept 211 named schemas and 0 nested
+     * positions, and the difference is where the defect was", so the top-level
+     * / nested SPLIT is the reading a human acts on — and a split computed by a
+     * predicate nothing checks is the `a-gate-narrow-enough-to-always-pass`
+     * shape one level in.
+     *
+     * The two controls below cover BOTH mutation directions, which a single
+     * assertion cannot:
+     *
+     *   · gutted to a FALSY constant (`false`, `''`, `0`, `null`, `undefined`)
+     *     → every nested path reads as top-level. Caught by the positive half.
+     *   · gutted to a TRUTHY constant (`[]`, `{}`, `new Set()`, `new Map()` —
+     *     all truthy, which is the trap `isExempt` fell into elsewhere in this
+     *     repo) → every bare schema name reads as nested. Caught by the
+     *     negative half.
+     *
+     * They are asserted against SYNTHETIC paths, not against today's offender
+     * list, so paying off the nested debt cannot retire the control — the same
+     * reason the array-items walker control above uses a synthetic spec.
+     */
+    it('control: isNested separates a nested position from a bare schema name', () => {
+        // Every label shape the walker can emit, from `collectDocumentsNothing`.
+        for (const nestedPath of [
+            'Holder.field',           // a property
+            'Holder.rows[]',          // array items
+            'Holder|anyOf0',          // a union branch
+            'Holder{}',               // a map value
+            'Holder.a.b[]|allOf1{}',  // all four composed
+        ]) {
+            expect(isNested(nestedPath)).toBe(true);
+        }
+        // A top-level schema NAME is not nested. Component names are
+        // `[A-Za-z0-9_]` here, so none of the four markers can occur in one.
+        for (const topLevel of ['Holder', 'AutomationRule', 'EmptyBody', 'ParcelGeo']) {
+            expect(isNested(topLevel)).toBe(false);
+        }
+    });
+
+    it('control: every KNOWN_EMPTY_NESTED key is a nested position, and KNOWN_EMPTY keys are not', () => {
+        // Ties the predicate to the real baselines, which is what makes the
+        // split above a statement about this spec rather than about two string
+        // literals. Both maps are non-empty, so neither loop is vacuous.
+        const nestedKeys = Object.keys(KNOWN_EMPTY_NESTED);
+        const topLevelKeys = Object.keys(KNOWN_EMPTY);
+        expect(nestedKeys.length).toBeGreaterThan(0);
+        expect(topLevelKeys.length).toBeGreaterThan(0);
+        for (const k of nestedKeys) expect(isNested(k)).toBe(true);
+        for (const k of topLevelKeys) expect(isNested(k)).toBe(false);
+    });
+
     it('reports the population it covers, nested positions included', () => {
         // Printed rather than implied. The first version of this guard swept
         // 211 named schemas and 0 nested positions, and the difference is where
@@ -288,7 +349,10 @@ describe('every documented schema describes something', () => {
                 `${offenders.length} offender(s) — ${offenders.length - nested.length} top-level, ` +
                 `${nested.length} nested`,
         );
-        expect(Array.isArray(offenders)).toBe(true);
+        // The split is a partition: every offender is one or the other, and
+        // neither side may swallow the whole list silently.
+        expect(nested.length).toBeLessThanOrEqual(offenders.length);
+        expect(offenders.filter((n) => !isNested(n)).length + nested.length).toBe(offenders.length);
     });
 
     it('no NEW schema accepts anything while describing nothing', () => {
