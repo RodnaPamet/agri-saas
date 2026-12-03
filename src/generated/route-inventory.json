@@ -1367,6 +1367,11 @@
       "documented": true
     },
     {
+      "path": "/api/t/{tenantSlug}/cadastre/parcels/lookup",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/cadastre/wms/{z}/{x}/{y}",
       "status": "live",
       "documented": true

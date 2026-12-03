@@ -4630,6 +4630,187 @@ exports[`API contract — per-schema snapshots schema: CadastreImportSettings 1`
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: CadastreLookupFeature 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "type": {
+      "type": "string",
+      "enum": [
+        "Feature"
+      ]
+    },
+    "geometry": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "Polygon"
+              ]
+            },
+            "coordinates": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number",
+                      "minimum": -180,
+                      "maximum": 180
+                    },
+                    {
+                      "type": "number",
+                      "minimum": -90,
+                      "maximum": 90
+                    }
+                  ]
+                },
+                "minItems": 4
+              },
+              "minItems": 1
+            }
+          },
+          "required": [
+            "type",
+            "coordinates"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "MultiPolygon"
+              ]
+            },
+            "coordinates": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number",
+                        "minimum": -180,
+                        "maximum": 180
+                      },
+                      {
+                        "type": "number",
+                        "minimum": -90,
+                        "maximum": 90
+                      }
+                    ]
+                  },
+                  "minItems": 4
+                },
+                "minItems": 1
+              },
+              "minItems": 1
+            }
+          },
+          "required": [
+            "type",
+            "coordinates"
+          ]
+        }
+      ],
+      "description": "The parcel outline as GeoJSON **Polygon or MultiPolygon** in WGS84 (lon, lat), as АГКК publishes it — both occur, so decode both. Rings have at least four positions and every coordinate is in range; a feature whose geometry fails that check is not sent at all."
+    },
+    "properties": {
+      "type": "object",
+      "properties": {
+        "upi": {
+          "type": "string",
+          "description": "The cadastral identifier (ЕКАТТЕ.масив.имот), exactly as the request’s normalised valid id — match it against what you sent after trimming, removing spaces and turning a full-width dot into \`.\`. A string: the leading zeros of an ЕКАТТЕ are significant.",
+          "example": "68134.8360.729"
+        },
+        "ekatte": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The settlement code (ЕКАТТЕ) as the layer carries it, or null when the layer has none. A string, five digits: a layer that stores it as a number has its leading zeros put back.",
+          "example": "68134"
+        },
+        "nusetype": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The layer’s land-use code (НТП), verbatim, or null. A code, not a label — map it yourself or do not show it.",
+          "example": "3"
+        }
+      },
+      "required": [
+        "upi",
+        "ekatte",
+        "nusetype"
+      ]
+    }
+  },
+  "required": [
+    "type",
+    "geometry",
+    "properties"
+  ],
+  "description": "One parcel from the АГКК «Имоти (кадастър)» layer, trimmed to three properties."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: CadastreParcelLookup 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "configured": {
+      "type": "boolean",
+      "description": "False when this deployment has no cadastre parcel source. \`features\` and \`notFound\` are then empty and \`unavailable\` is false — hide the search rather than report every id as missing."
+    },
+    "unavailable": {
+      "type": "boolean",
+      "description": "True when the cadastre source failed, timed out or answered something unusable. \`features\` and \`notFound\` are then BOTH empty: nothing is known about the ids, so none of them is reported as not found. Retry later."
+    },
+    "features": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/CadastreLookupFeature"
+      },
+      "description": "The parcels found, in the order their ids were sent. One id can in principle match more than one feature; each is sent."
+    },
+    "notFound": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Normalised valid ids the layer did not return — a definite answer, unlike \`unavailable\`. In the order they were sent."
+    },
+    "invalid": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "The inputs that are not a cadastral identifier, as they were received (before trimming), each once. They never reach the cadastre source. Filled whatever \`configured\` and \`unavailable\` say."
+    }
+  },
+  "required": [
+    "configured",
+    "unavailable",
+    "features",
+    "notFound",
+    "invalid"
+  ],
+  "description": "Answer to a lookup by identifier. Every valid id ends up in exactly one place: a feature in \`features\`, an entry in \`notFound\`, or — when \`configured\` is false or \`unavailable\` is true — nowhere, because nothing is known about it."
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: CalculatorBreakEvenFigures 1`] = `
 "{
   "type": "object",

@@ -13,6 +13,11 @@
  * КАИС credentials. A client should read `configured` once and hide the layer,
  * not infer absence from an empty result.
  *
+ * The lookup by identifier (#3307) carries that boolean IN its answer instead,
+ * beside an `unavailable` one, because there an empty result would otherwise
+ * read as "these parcels do not exist" — the one conclusion a failed or
+ * unconfigured source must never produce.
+ *
  * ── reports: four routes, four different content types ──
  *
  *   GET  /reports/rent-roll       JSON by default, ?format=csv, ?format=pdf
@@ -30,6 +35,7 @@
  */
 import { z } from '@/lib/openapi/zod';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
+import { CadastreLookupResponseSchema } from '@/lib/dto/cadastre-lookup.dto';
 import { codedErrorResponses, op } from './helpers';
 
 const TenantParams = z.object({
@@ -98,6 +104,54 @@ export function registerCadastreAndReportPaths(registry: OpenAPIRegistry): void 
             description: 'A FeatureCollection, possibly empty.',
             schema: FeatureCollectionSchema,
         },
+    });
+
+    op(registry, {
+        method: 'get',
+        path: '/api/t/{tenantSlug}/cadastre/parcels/lookup',
+        operationId: 'lookupCadastreParcels',
+        summary: 'Cadastre parcels by identifier',
+        description:
+            'Finds parcels anywhere in Bulgaria by their cadastral identifier (`ЕКАТТЕ.масив.имот`), in the ' +
+            'same АГКК «Имоти (кадастър)» layer `GET /cadastre/parcels` reads by viewport (#3307).' +
+            '\n\nEach id is trimmed and has its inner spaces removed, then must be three dot-separated ' +
+            'digit groups, the first exactly five digits (the ЕКАТТЕ, whose leading zeros are kept). ' +
+            'What fails comes back in `invalid` and is not an error: a request whose ids are ALL invalid ' +
+            'is a 200 with nothing looked up. Duplicates count once.' +
+            '\n\nRead the 200 in this order. `configured: false` — this deployment has no cadastre ' +
+            'source; hide the search. `unavailable: true` — the source failed, timed out or answered ' +
+            'something unusable; `features` and `notFound` are then both empty because nothing is ' +
+            'known, so retry later rather than telling anybody a parcel does not exist. Otherwise every ' +
+            'valid id is either in `features` or in `notFound`. An id whose parcel the layer returned ' +
+            'only with an unusable outline is in `notFound` too, since there is nothing to draw.' +
+            '\n\nAnswers are cached per id on the server — a day for a parcel found, an hour for one ' +
+            'not found — and a definite 200 carries `Cache-Control: private, max-age=3600`; an ' +
+            '`unavailable` or unconfigured one carries `no-store`.' +
+            '\n\nA MECHANISATOR is refused at the Edge with 403 `operator_scope`, as on every ' +
+            '`/cadastre` route.',
+        tags: ['Cadastre'],
+        params: TenantParams,
+        query: z.object({
+            ids: z.string().openapi({
+                description:
+                    'Comma-separated cadastral identifiers. The parameter may also be repeated ' +
+                    '(`ids=a&ids=b`), and both forms combine. At most 20 DISTINCT valid ids; invalid ' +
+                    'entries do not count towards the limit.',
+                example: '68134.8360.729,43298.502.517',
+            }),
+        }),
+        success: {
+            status: 200,
+            description: 'The lookup — see the operation description for how to read it.',
+            schema: CadastreLookupResponseSchema,
+        },
+        extraResponses: codedErrorResponses({
+            400:
+                '`CADASTRE_IDS_REQUIRED` — no id at all: `ids` absent, or only empty entries. Not raised ' +
+                'for ids that are present but invalid; those are a 200 with `invalid` filled.\n\n' +
+                '`CADASTRE_TOO_MANY_IDS` — more than `params.limit` (20) distinct valid ids. Split the ' +
+                'request; nothing was looked up.',
+        }),
     });
 
     op(registry, {

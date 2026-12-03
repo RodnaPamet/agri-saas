@@ -7130,6 +7130,8 @@
         "BILLING_UNAVAILABLE": "This installation does not offer plans or payments in the app.",
         "BLOCK_NOT_FOUND": "You have no block on that person.",
         "BLOCK_SELF": "You cannot block yourself.",
+        "CADASTRE_IDS_REQUIRED": "Enter at least one cadastral identifier.",
+        "CADASTRE_TOO_MANY_IDS": "Look up at most {limit} cadastral identifiers at a time.",
         "CHANNEL_ARCHIVED": "That channel is closed.",
         "CHANNEL_BANNED": "You can no longer post in that channel.",
         "CHANNEL_NOT_JOINED": "You are not a member of this channel.",
