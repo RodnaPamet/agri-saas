@@ -4,6 +4,12 @@
  * with suggested integrations". It rides the daily discovery email (#3146):
  * each new document gets a short summary and concrete suggestions under it.
  *
+ * The SUMMARY has a second reader since #3308: the discovery job stores it,
+ * and farmers see it on «Начало». So the system prompt and the tool schema
+ * both ask for a summary that describes the document alone, and the other two
+ * fields — advice to the owner about the product — are never stored. Asking
+ * is not the guarantee: the job refuses to store a summary that names the app.
+ *
  * ## Suggestions, never actions
  *
  * Nothing here changes the product. Every reference dataset in Agrent cites a
@@ -63,12 +69,25 @@ const SYSTEM_PROMPT = [
     'campaign, a corrected window, a new crop card) over a new feature. If nothing in the document',
     'is useful to a farmer in the app, say so and give no suggestions. Never invent a figure:',
     'quote only what the document says, with its page when you can tell it.',
+    '',
+    'The summary is the one part farmers see: the app shows it to them as you write it. So the',
+    'summary describes the document only and never mentions Agrent or the app; keep that for the',
+    'other two fields.',
 ].join('\n');
 
 const TOOL_INPUT_SCHEMA = {
     type: 'object',
     properties: {
-        summary: { type: 'string', description: 'One or two sentences: what the document is.' },
+        summary: {
+            type: 'string',
+            // Farmers read this one (#3308): it is stored and shown on the
+            // app's home screen, while `whatsNew` and `suggestions` reach the
+            // owner only. So it describes the DOCUMENT and nothing about Agrent.
+            description:
+                'One or two sentences: what the document is. Farmers read this in the app as written, so describe ' +
+                'the document only — never mention Agrent or what the app could do with it; that belongs in ' +
+                'whatsNew and suggestions.',
+        },
         whatsNew: {
             type: 'string',
             description: 'What is new or different compared with what Agrent already uses. Empty if nothing.',

@@ -19,7 +19,10 @@
  *
  *   1. **Per-format byte cap** — enforced at the HTTP boundary BEFORE
  *      staging (shapefile 5 MB / GeoJSON·KML 10 MB). The densest format
- *      gets the tightest cap. (`assertUploadWithinSize`.)
+ *      gets the tightest cap. (`assertUploadWithinSize`.) A `.kmz` is
+ *      compressed, so the cap on the archive alone would not bound the
+ *      parse; the parser holds the KML it unpacks to the KML cap as well,
+ *      counting bytes as they inflate (#3309).
  *   2. **30s parse budget** — the parse runs under a wall-clock race so
  *      the async shapefile path can never run away. The byte cap is the
  *      real CPU bound (parsing ≤10 MB is sub-second); the budget is the
@@ -229,7 +232,11 @@ export async function runLocationSpatialImport(
         const storage = getStorageProvider();
         const buffer = await streamToBuffer(storage.readStream(payload.stagingPathKey));
 
-        // 2 — parse OFF the request thread, time-bounded.
+        // 2 — parse OFF the request thread, time-bounded. A file the parser
+        //     cannot read refuses with a CODED `SpatialLimitError`
+        //     (`SPATIAL_FILE_UNREADABLE`, `SPATIAL_KMZ_NO_KML`,
+        //     `SPATIAL_NO_POLYGONS`, `SPATIAL_COORDINATES_OUT_OF_RANGE`), so it
+        //     reaches the poll's `failedCode` like every refusal below (#3309).
         const parsed = await parseWithBudget({
             filename: payload.filename,
             buffer,

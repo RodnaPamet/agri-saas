@@ -71,6 +71,8 @@ import { registerAssetPaths } from './assets.paths';
 import { registerEvidencePaths } from './evidence.paths';
 import { registerEvidenceRetentionPaths } from './evidence-retention.paths';
 import { registerEvidenceBytesPaths } from './evidence-bytes.paths';
+import { registerMzhDocumentPaths } from './mzh-documents.paths';
+import { registerAutomationPaths } from './automation.paths';
 
 export function registerAllPaths(registry: OpenAPIRegistry): void {
     registerSecuritySchemes(registry);
@@ -156,4 +158,7 @@ export function registerAllPaths(registry: OpenAPIRegistry): void {
     registerEvidencePaths(registry);
     registerEvidenceRetentionPaths(registry);
     registerEvidenceBytesPaths(registry);
+    // #3308 — APPENDED, for «Документи»'s measured reason above.
+    registerMzhDocumentPaths(registry);
+    registerAutomationPaths(registry);
 }

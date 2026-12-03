@@ -803,7 +803,8 @@ executorRegistry.register('source-document-watch', async () => {
 // ── source-document-discovery ───────────────────────────────────────
 //
 // #3146, second slice. Reads МЗХ's listing pages for NEW documents and emails
-// the owner. Tenantless: a publication has no farm.
+// the owner; since #3308 it also stores each analysed document's summary for
+// the farmers' «Начало» feed. Tenantless: a publication has no farm.
 
 executorRegistry.register('source-document-discovery', async () => {
     const startedAt = new Date().toISOString();
@@ -817,7 +818,7 @@ executorRegistry.register('source-document-discovery', async () => {
     return makeResult(
         'source-document-discovery', startedAt, startMs,
         r.listings.length, r.notified, unread,
-        { found: r.found, notified: r.notified, mail: r.mail, listings: r.listings },
+        { found: r.found, notified: r.notified, summarised: r.summarised, mail: r.mail, listings: r.listings },
     );
 });
 

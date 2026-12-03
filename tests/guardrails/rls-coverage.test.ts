@@ -581,8 +581,10 @@ const GLOBAL_BY_DESIGN_MODELS: ReadonlyMap<string, string> = new Map([
         'SourceDocumentDiscovery',
         '#3146 \u2014 documents FOUND on \u041c\u0417\u0425\u2019s listing pages. The ' +
             'same decision as SourceDocumentWatch above: a publication is one fact for every ' +
-            'farm. It holds a URL, a series, a title and two timestamps \u2014 nothing about ' +
-            'any farm or person. Written only by the daily `source-document-discovery` job.',
+            'farm. It holds a URL, a series, a title, timestamps and (#3308) a model-written ' +
+            'one-line summary of the PUBLIC document \u2014 nothing about any farm or person. ' +
+            'Written only by the daily `source-document-discovery` job; every farm reads it ' +
+            'through `GET /mzh/documents`, which is why it must hold nothing a farm may not see.',
     ],
     [
         'SourceListingRead',

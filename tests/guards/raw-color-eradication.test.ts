@@ -20,6 +20,7 @@
  * to the status-color subset of Tailwind's palette).
  */
 import * as fs from "fs";
+import * as os from "os";
 import * as path from "path";
 
 const ROOT = path.resolve(__dirname, "../..");
@@ -71,10 +72,12 @@ function walk(dir: string): string[] {
   return out;
 }
 
-function findOffenders(): Array<{ file: string; line: number; match: string }> {
+function findOffenders(
+  roots: string[] = SCAN_DIRS.map((d) => path.join(ROOT, d)),
+): Array<{ file: string; line: number; match: string }> {
   const offenders: Array<{ file: string; line: number; match: string }> = [];
-  for (const dir of SCAN_DIRS) {
-    for (const file of walk(path.join(ROOT, dir))) {
+  for (const root of roots) {
+    for (const file of walk(root)) {
       const content = fs.readFileSync(file, "utf8");
       const lines = content.split("\n");
       lines.forEach((line, i) => {
@@ -99,6 +102,20 @@ function findOffenders(): Array<{ file: string; line: number; match: string }> {
 
 describe("Raw status-color eradication ratchet", () => {
   const offenders = findOffenders();
+
+  // Selector teeth, weekly audit of 2026-11-29: with findOffenders()
+  // returning [] the ratchet below still passed — "no offenders" and "looked
+  // at nothing" are the same observation. The control plants one raw status
+  // colour in a scratch tree and requires the real function to report it.
+  it("reports a raw status colour when one is present (positive control)", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "raw-color-control-"));
+    try {
+      fs.writeFileSync(path.join(dir, "Pill.tsx"), 'export const Pill = () => <span className="text-red-500" />;\n');
+      expect(findOffenders([dir]).map((o) => o.match)).toEqual(["text-red-500"]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 
   it("has zero raw status-color usages outside the documented exemptions", () => {
     if (offenders.length > 0) {

@@ -298,6 +298,17 @@ export function parseDateRangeParam(
  * more than the ceiling has made a reasonable request the server declines to
  * serve in full, which is not the same as one it cannot read.
  *
+ * ## …unless the route's contract says otherwise: `aboveMax: 'refuse'`
+ *
+ * Clamping is the default and stays the default. A route whose published
+ * contract states a RANGE — `GET /mzh/documents` (#3308) documents
+ * `limit` as 1..30 and an out-of-range value as a 400, because the phone was
+ * built against exactly that — opts in to `aboveMax: 'refuse'`, and a value
+ * over `max` is then the same coded `INVALID_LIMIT` with
+ * `reason: 'out_of_range'` and the ceiling in `params.max`. Opt-in rather than
+ * a new default because the clamping routes' callers are already in the wild,
+ * and a page that used to be shortened would start failing.
+ *
  * ## Why digits-only rather than parseInt
  *
  * `Number.parseInt('12abc', 10)` is 12 and `Number('0x10')` is 16, so both
@@ -306,7 +317,8 @@ export function parseDateRangeParam(
  * reporting.
  *
  * @param raw   The raw value (`searchParams.get('limit')`).
- * @param opts  `max` clamps the result; `label` names the param in the 400.
+ * @param opts  `max` clamps the result (or bounds it, with `aboveMax:
+ *              'refuse'`); `label` names the param in the 400.
  * Thrown CODED (`INVALID_LIMIT`): a client can translate a code, and the
  * English sentence is only the fallback for a code it does not recognise —
  * the same contract the coded helpers were added for, and the reason
@@ -314,7 +326,8 @@ export function parseDateRangeParam(
  *
  * @throws `codedBadRequest('INVALID_LIMIT')` (400) when present and not a
  *         positive integer, carrying `{ reason, label }` so the sentence is
- *         translated (#2059).
+ *         translated (#2059) — or, under `aboveMax: 'refuse'`, when above
+ *         `max`, carrying `{ reason: 'out_of_range', label, max }`.
  *
  * The RECEIVED VALUE is deliberately not a param, though it stays in the
  * English template. `params` must never carry arbitrary client input: this
@@ -325,9 +338,10 @@ export function parseDateRangeParam(
  */
 export function parseLimitParam(
     raw: string | null,
-    opts: { max?: number; label?: string } = {},
+    opts: { max?: number; label?: string; aboveMax?: 'clamp' | 'refuse' } = {},
 ): number | undefined {
     const label = opts.label ?? 'limit';
+    const { max } = opts;
     if (raw === null) return undefined;
     const trimmed = raw.trim();
     if (trimmed === '') {
@@ -352,6 +366,19 @@ export function parseLimitParam(
         );
     }
     const n = Number(trimmed);
+    // Checked BEFORE the safe-integer test, so a run of digits too long to be
+    // exact reads as what it is — far above the ceiling — rather than as "not
+    // an integer". `n >= 1` leaves `0` to the sentence below, which is true
+    // of it.
+    if (opts.aboveMax === 'refuse' && max !== undefined && n >= 1 && (!Number.isSafeInteger(n) || n > max)) {
+        throw codedBadRequest(
+            'INVALID_LIMIT',
+            `Invalid ${label}: must be an integer from 1 to ${max}; received ${JSON.stringify(raw)}.`,
+            // `max` is a NUMBER, which `localize.ts`'s rule admits into a
+            // sentence; the received value stays out, for the docblock's reason.
+            { reason: 'out_of_range', label, max },
+        );
+    }
     if (!Number.isSafeInteger(n) || n < 1) {
         throw codedBadRequest(
             'INVALID_LIMIT',
@@ -359,7 +386,7 @@ export function parseLimitParam(
             { reason: 'not_an_integer', label },
         );
     }
-    return opts.max === undefined ? n : Math.min(n, opts.max);
+    return max === undefined ? n : Math.min(n, max);
 }
 
 /**

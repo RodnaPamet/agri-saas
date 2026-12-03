@@ -93,6 +93,16 @@ permissions changed, with nothing on screen to explain it and no way to get it
 back from the bar itself. So intent is honoured and accident falls back to
 defaults — on both clients.
 
+## The phone pins «Начало» and keeps «Задачи» off its bar (2026-12-03)
+
+Owner ruling for the iPhone (agrent-ios #714, shipped in #721). The web is unchanged and keeps its own default.
+
+- **Drawing.** For everyone except a MECHANISATOR, the phone draws `/dashboard` (renamed «Начало» on the phone only) as a fixed first tab. The rest of its bar is the stored order without `/dashboard` and `/farm-tasks`, resolved as in the table above, up to 5 tabs. «Задачи» is in the phone's ☰ menu only. The app opens on «Начало» at every cold start and farm switch.
+- **Saving.** A save from the phone re-inserts every stored id the phone hides (`/farm-tasks`, and any id the phone does not know) at its previous index. So a person's web bar keeps «Задачи» when they rearrange tabs on the phone. A save that changes nothing writes nothing.
+- **What the web can still see:** an account that never chose a bar (`null`) and saves for the first time on the phone stores the phone's order plus `/farm-tasks`. That is six ids, so the web shows its first five.
+
+The server change was none: validation is shape-only, as above.
+
 ## Where this lives
 
 | | |

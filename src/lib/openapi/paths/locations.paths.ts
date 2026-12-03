@@ -708,7 +708,26 @@ const ImportJobStatus = z
                     'do not RECOGNISE — a sentence written for a person — not the fallback ' +
                     'for no code at all. (Raised by agrent-ios, who shipped this distinction ' +
                     'in their client before the spec said it.)\n\n' +
-                    'A boundary upload (`getSpatialImportJob`) sends: ' +
+                    'A boundary upload (`getSpatialImportJob`) sends, for a file it could not ' +
+                    'read (#3309): `SPATIAL_FILE_UNREADABLE` (`params.format`: `geojson`, `kml` ' +
+                    'or `shapefile`) when the bytes are not GeoJSON, KML or a ZIP for that ' +
+                    'format — valid JSON that is not GeoJSON (an Esri JSON or TopoJSON ' +
+                    'export) and valid XML that is not KML (a GPX, or an HTML page saved in ' +
+                    'place of the file) included — or the ZIP holds no readable shapefile, or ' +
+                    'the geometry is too malformed to read, so the remedy is to re-export the ' +
+                    'file; `SPATIAL_KMZ_NO_KML` when a `.kmz` archive holds no `.kml` ' +
+                    'document; `SPATIAL_NO_POLYGONS` (`params.skipped`, the number of ' +
+                    'non-polygon features passed over: points and lines when it is above ' +
+                    'zero, an empty layer when it is zero) when the file is GeoJSON, KML or ' +
+                    'a shapefile and holds no polygons; `SPATIAL_COORDINATES_OUT_OF_RANGE` ' +
+                    'when the coordinates are neither WGS84 degrees nor Bulgarian cadastre ' +
+                    'metres, which usually means a projected layer exported without its ' +
+                    '`.prj`; and `SPATIAL_UPLOAD_TOO_LARGE` (`params.sizeBytes`, ' +
+                    '`params.limitBytes`, `params.format`) when a `.kmz` is within the upload ' +
+                    'cap but its KML is over the KML cap once unpacked — `sizeBytes` is then ' +
+                    'the unpacked size, or the bytes unpacked when the cap was crossed if the ' +
+                    'archive misstated it. Before #3309 every one of these arrived with a NULL ' +
+                    'code. Then, for a file it read: ' +
                     '`SPATIAL_PARSE_TIMEOUT` (`params.seconds`) when the parse outran its ' +
                     'budget; `SPATIAL_TOO_MANY_PARCELS`, `SPATIAL_PARCEL_TOO_COMPLEX` and ' +
                     '`SPATIAL_IMPORT_TOO_COMPLEX` (each `params.limit`, plus `params.count` ' +
@@ -789,9 +808,11 @@ const SpatialImportUpload = z
         file: z.string().openapi({
             format: 'binary',
             description:
-                'Shapefile `.zip`, `.kml`/`.kmz`, or `.geojson`/`.json`. The byte cap is enforced ' +
-                'on the declared size BEFORE the body is buffered: 5 MB for a shapefile, 10 MB ' +
-                'for KML/GeoJSON.',
+                'Shapefile `.zip`, `.kml`/`.kmz`, or `.geojson`/`.json`. The per-format byte cap ' +
+                '— 5 MB for a shapefile, 10 MB for KML/GeoJSON — is checked on the file once ' +
+                'the multipart body has been read, NOT before the body is buffered (this said ' +
+                '"before" until #3309). A `.kmz` counts as KML: the archive is held to 10 MB ' +
+                'here, and the KML inside it to 10 MB again when the worker unpacks it.',
         }),
         cropType: z.string().optional().openapi({
             description: 'Default crop stamped on every imported parcel. Blank means "mixed / set later".',
@@ -809,7 +830,7 @@ const SpatialImportAccepted = z
     .openapi('SpatialImportAccepted', {
         description:
             'The upload was staged and the parse queued. It has NOT been parsed yet — the ' +
-            'parcels are replaced by the worker, so poll the job before refreshing the map.',
+            'worker reconciles the parcels, so poll the job before refreshing the map.',
     });
 
 // ─── Binary bodies ──────────────────────────────────────────────────
@@ -1396,9 +1417,12 @@ export function registerLocationPaths(registry: OpenAPIRegistry): void {
         summary: 'Upload parcel boundaries',
         description:
             'multipart/form-data. The parse NEVER runs on the request thread — the handler ' +
-            'validates the extension, enforces the per-format byte cap on `file.size` before ' +
-            'buffering anything, stages the bytes and queues the job. The worker REPLACES the ' +
-            'location’s parcels, so nothing has changed yet when this returns; poll ' +
+            'reads the multipart body, validates the extension, enforces the per-format byte ' +
+            'cap on the file’s size, stages the bytes and queues the job. Reading the form ' +
+            'buffers the whole body FIRST: the cap check comes after it, not before, as this ' +
+            'said until #3309. The worker RECONCILES the location’s parcels with the file — ' +
+            'matched shapes update in place, new ones are added, missing ones are kept and ' +
+            'flagged — so nothing has changed yet when this returns; poll ' +
             '`getSpatialImportJob` first.\n\n' +
             'Every failure answers the canonical `ErrorResponse` envelope with a code (#1447). It did NOT until then: it answered a bare `{ error: "<sentence>" }`, and with no code to translate by a native client passed the English sentence through to a Bulgarian screen. Switch on `error.code`; `message` is only the fallback for a code you do not recognise.',
         tags: ['Imports'],
@@ -1417,7 +1441,13 @@ export function registerLocationPaths(registry: OpenAPIRegistry): void {
                 'per format (5 MB shapefile, 10 MB KML·GeoJSON), so the limit TRAVELS rather ' +
                 'than being restated by each client. Raw integer bytes and not the «5.0 MB» ' +
                 'the message uses: that string carries an English decimal point, and a client ' +
-                'writing «7,2 MB» would have had to parse it back out (#1447).',
+                'writing «7,2 MB» would have had to parse it back out (#1447).\n\n' +
+                'A request whose `Content-Length` is over the largest cap plus a 64 KB ' +
+                'allowance for multipart framing is refused with the same code BEFORE the ' +
+                'form is parsed (#3309): such a body never reaches the route whole, so it ' +
+                'cannot read which file is in it. That refusal carries `params.sizeBytes` (the ' +
+                'whole request) and `params.limitBytes` (the LARGEST cap, 10 MB) and NO ' +
+                '`params.format`. Until #3309 it arrived as a 500.',
             415:
                 'Unsupported extension. `error.code` is `UNSUPPORTED_FILE_TYPE`, with the ' +
                 'accepted extensions in `params.allowed` so a client can list them in its own ' +
@@ -1432,9 +1462,10 @@ export function registerLocationPaths(registry: OpenAPIRegistry): void {
         summary: 'Poll a boundary import',
         description:
             'On completion `result.details` carries parcelCount / format / bounds; on failure ' +
-            '`failedCode` + `failedParams` carry the complexity, topology or CRS refusal in a ' +
-            'form you can translate, and `failedReason` keeps the English sentence as the ' +
-            'fallback. See `ImportJobStatus.failedCode` for the codes this poll can send.',
+            '`failedCode` + `failedParams` carry the file-reading, complexity, topology or CRS ' +
+            'refusal in a form you can translate, and `failedReason` keeps the English ' +
+            'sentence as the fallback. See `ImportJobStatus.failedCode` for the codes this ' +
+            'poll can send.',
         tags: ['Imports'],
         params: JobParams,
         success: { status: 200, description: 'The job’s state.', schema: ImportJobStatus },
