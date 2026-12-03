@@ -79,8 +79,8 @@ export const MzhDocumentSchema = z
         }),
         url: httpsUrl().openapi({
             description:
-                'Absolute `https://` link to the document on www.mzh.government.bg — a PDF, or a news page for the ' +
-                'series МЗХ announces only as news. Open it outside the app; it is МЗХ’s page, not ours.',
+                'Absolute `https://` link to the document on МЗХ’s own site, mzh.government.bg — a PDF, or a news ' +
+                'page for the series МЗХ announces only as news. Open it outside the app; it is МЗХ’s page, not ours.',
             example: 'https://www.mzh.government.bg/media/filer_public/2026/11/17/tk_zelenchuci_2026.pdf',
         }),
         firstSeenAt: z.string().datetime().openapi({
