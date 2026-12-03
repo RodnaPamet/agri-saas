@@ -56,8 +56,8 @@ export const MULTIPART_FRAMING_ALLOWANCE_BYTES = 64 * 1024;
  * middleware runs — which `src/middleware.ts` does for every `/api` path — and
  * its default was 10 MB exactly: the GeoJSON/KML cap. A file just under the cap
  * plus its framing was cut off before the route could read it, so
- * `req.formData()` threw and the farmer got a 500, not the 413 the route
- * exists to send. JavaScript cannot import this TypeScript module from
+ * `req.formData()` threw and the farmer got a 500 for a file the route would
+ * have accepted. JavaScript cannot import this TypeScript module from
  * `next.config.js`, so the number is written there too, and
  * `tests/unit/spatial/upload-body-limit.test.ts` holds the two together.
  */

@@ -1441,7 +1441,7 @@ export function registerLocationPaths(registry: OpenAPIRegistry): void {
                 'writing «7,2 MB» would have had to parse it back out (#1447).\n\n' +
                 'A request whose `Content-Length` is over the largest cap plus a 64 KB ' +
                 'allowance for multipart framing is refused with the same code BEFORE the ' +
-                'form is parsed (#3309): the server never receives such a body whole, so it ' +
+                'form is parsed (#3309): such a body never reaches the route whole, so it ' +
                 'cannot read which file is in it. That refusal carries `params.sizeBytes` (the ' +
                 'whole request) and `params.limitBytes` (the LARGEST cap, 10 MB) and NO ' +
                 '`params.format`. Until #3309 it arrived as a 500.',

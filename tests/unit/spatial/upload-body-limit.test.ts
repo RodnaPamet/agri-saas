@@ -10,8 +10,9 @@
  * which is also the GeoJSON/KML cap. A file just under the cap plus its
  * multipart framing was therefore cut short before the route ran, and
  * `req.formData()` threw on what was left: a 500 for a file the server allows.
- * A file far over the cap went the same way, so the route's own 413 — the
- * refusal the phone translates — could never fire for it.
+ * Every GeoJSON or KML over its cap went the same way, so for those formats the
+ * route's own 413 — the refusal the phone translates — could never fire. (A
+ * shapefile between its 5 MB cap and 10 MB did get it: its body fitted.)
  *
  * ## Why Next's own code and not a stub
  *
