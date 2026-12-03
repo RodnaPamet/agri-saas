@@ -19389,6 +19389,175 @@ exports[`API contract — per-schema snapshots schema: OffersResponse 1`] = `
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: OnboardingMetrics 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "status": {
+      "type": "string",
+      "enum": [
+        "NOT_STARTED",
+        "IN_PROGRESS",
+        "COMPLETED",
+        "SKIPPED"
+      ]
+    },
+    "currentStep": {
+      "type": "string",
+      "description": "Absent when no row exists yet — the no-row answer omits this field, \`startedAt\` and \`completedAt\` rather than nulling them, so a client must handle three missing keys and not just empty values."
+    },
+    "completedSteps": {
+      "type": "integer",
+      "description": "A COUNT here, unlike the array of the same name on the state read. And it counts skipped steps, for the reason given there."
+    },
+    "totalSteps": {
+      "type": "integer",
+      "description": "**Always 7, and that is wrong (#3332)** — it is the length of the usecase layer's seven-name list, not of the six this API accepts or the two the wizard offers.",
+      "example": 7
+    },
+    "progress": {
+      "type": "integer",
+      "description": "Integer percentage, \`round(completedSteps / 7 * 100)\`. So a farm that completes both steps the wizard offers is shown **29**, and all six the API accepts tops out at 86. There is no input that produces 100."
+    },
+    "startedAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "completedAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "status",
+    "completedSteps",
+    "totalSteps",
+    "progress"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: OnboardingState 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "tenantId": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "NOT_STARTED",
+        "IN_PROGRESS",
+        "COMPLETED",
+        "SKIPPED"
+      ],
+      "description": "\`NOT_STARTED\` until \`start\`, \`IN_PROGRESS\` while stepping, \`COMPLETED\` after \`finish\`. \`SKIPPED\` is in the enum and no route writes it."
+    },
+    "currentStep": {
+      "type": "string",
+      "description": "The step the server believes the farm is on. **Do not trust it to advance (#3332).** \`getNextStep\` walks a seven-name list that shares only two names with the six this API validates, and falls back to the CURRENT step on a miss — so completing \`ASSET_SETUP\`, \`CONTROL_BASELINE_INSTALL\`, \`TEAM_SETUP\` or \`REVIEW_AND_FINISH\` stores that same step back, and completing \`FRAMEWORK_SELECTION\` stores \`ASSETS\`, which this API would refuse if you sent it. A client resuming from this value should tolerate a name it does not know rather than treating it as authoritative.",
+      "example": "COMPANY_PROFILE"
+    },
+    "completedSteps": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "**Includes SKIPPED steps.** There is no \`skippedSteps\` column: a skip writes \`stepData._skippedSteps\` and then goes through the same completion path, so it lands here too. To separate the two, read \`stepData._skippedSteps\` and subtract."
+    },
+    "stepData": {
+      "type": "object",
+      "additionalProperties": {},
+      "description": "Per-step payloads keyed by step name, plus the pseudo-key \`_skippedSteps\` holding an array of skipped step names. Shape per step is not validated — \`save\` stores whatever it is given."
+    },
+    "startedAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "completedAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "updatedAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "id",
+    "tenantId",
+    "status",
+    "currentStep",
+    "completedSteps",
+    "stepData",
+    "startedAt",
+    "completedAt",
+    "createdAt",
+    "updatedAt"
+  ],
+  "description": "The \`TenantOnboarding\` row. One per farm (\`tenantId\` is unique), so there is no list and no id to address — every operation acts on the caller's farm."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: OnboardingStepAction 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "step": {
+      "type": "string",
+      "enum": [
+        "COMPANY_PROFILE",
+        "FRAMEWORK_SELECTION",
+        "ASSET_SETUP",
+        "CONTROL_BASELINE_INSTALL",
+        "TEAM_SETUP",
+        "REVIEW_AND_FINISH"
+      ],
+      "description": "Which step this acts on. Validated against the CANONICAL six — note that the client wizard offers two of them and the usecase layer walks a different seven-name list, so the step you send is not necessarily one the server can advance past (#3332)."
+    },
+    "action": {
+      "type": "string",
+      "enum": [
+        "save",
+        "complete",
+        "skip"
+      ],
+      "description": "\`save\` stores \`data\` without marking the step done. \`complete\` marks it done and advances \`currentStep\`. \`skip\` marks it skipped and advances the same way — so a skip is not a no-op, it moves the wizard on."
+    },
+    "data": {
+      "type": "object",
+      "additionalProperties": {},
+      "default": {},
+      "description": "Step-specific payload, merged into the stored \`stepData\` under this step's key. Shape depends entirely on the step and is not validated — \`complete\` and \`skip\` ignore it."
+    }
+  },
+  "required": [
+    "step",
+    "action"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: OpenConversation 1`] = `
 "{
   "type": "object",

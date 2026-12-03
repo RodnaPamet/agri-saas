@@ -82,6 +82,28 @@ const KNOWN_EMPTY: Record<string, string> = {
  * a map's values.
  */
 const KNOWN_EMPTY_NESTED: Record<string, string> = {
+    // ─── onboarding (#3080) ───
+    //
+    // One value, two positions, and it is heterogeneous by construction rather
+    // than by omission.
+    'OnboardingState.stepData':
+        'onboarding.paths.ts — the stored per-step payloads, keyed by step name, PLUS the ' +
+        'pseudo-key `_skippedSteps` holding a string array. So the value type is not one ' +
+        'shape: each step contributes whatever its wizard page collected, and nothing ' +
+        'validates it — `save` stores the object it is given verbatim. A single ' +
+        '`additionalProperties` schema cannot describe "an arbitrary per-step payload OR a ' +
+        'string[] under one reserved key", and inventing a per-step union would be a guess ' +
+        'about six wizard pages, three of which are GRC remnants whose future is open ' +
+        '(#3332). The KEY type is documented and the pseudo-key is named in prose; the ' +
+        'values are honestly unknown — the `SoilProfile.uncertainty` case below. Revisit ' +
+        'when #3332 settles which steps survive, because that is when a per-step shape ' +
+        'becomes worth declaring.',
+    'OnboardingStepAction.data':
+        'The INBOUND half of the same value, in `src/lib/schemas/onboarding.ts`. Narrowing ' +
+        'it would refuse payloads for steps this repo has not decided on, and the server ' +
+        'does not read it at all for `complete` and `skip` — which the operation says. ' +
+        'Same reason as `OnboardingState.stepData` above; delete both together.',
+
     // ─── automation (#3080) ───
     //
     // Five positions, two causes, and both are "the value is honestly unknown"
