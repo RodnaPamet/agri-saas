@@ -82,6 +82,44 @@ const KNOWN_EMPTY: Record<string, string> = {
  * a map's values.
  */
 const KNOWN_EMPTY_NESTED: Record<string, string> = {
+    // ─── automation (#3080) ───
+    //
+    // Five positions, two causes, and both are "the value is honestly unknown"
+    // rather than "nobody wrote it down" — the `SoilProfile.uncertainty`
+    // precedent below.
+    'AutomationRuleCreateRequest.actionConfig':
+        'automation.schemas.ts — `z.record(z.string(), z.unknown())` on PURPOSE, and the ' +
+        'five real shapes ARE in the spec: `AutomationNotifyUserConfig`, ' +
+        '`AutomationCreateTaskConfig`, `AutomationUpdateStatusConfig`, ' +
+        '`AutomationWebhookConfig`, `AutomationInvokeSubflowConfig`, plus their union ' +
+        '`AutomationActionConfig`, which the RESPONSE shapes reference exactly. The ' +
+        'request field cannot: a union strips keys the five object schemas do not ' +
+        'declare, and this value is stored, so narrowing the request would silently ' +
+        'drop part of a saved config. The pairing is enforced instead by a ' +
+        '`superRefine` against the schema `actionType` selects, and the create ' +
+        'operation lists all five in prose. Delete this entry if the five ever become ' +
+        'exhaustive enough to parse the request with.',
+    'AutomationRuleUpdateRequest.actionConfig':
+        'Same field, same schema module, same reason as ' +
+        '`AutomationRuleCreateRequest.actionConfig` above.',
+    'AutomationExecutionHistoryItem.triggerPayload':
+        'automation.paths.ts — the snapshotted event payload. `AutomationRule.triggerEvent` ' +
+        'is a free-form string so that a new event needs no migration, which means the ' +
+        'payload shape is chosen by whichever producer emitted it and is not enumerable ' +
+        'from this codebase. The KEY type is documented and the value is honestly ' +
+        'unknown. The redaction rule that applies to it IS described.',
+    'AutomationDryRunResult.sampleData':
+        'automation.paths.ts — the payload the filter was evaluated against, which is ' +
+        'either the caller\'s own object or a replay of a stored trigger payload. Same ' +
+        'open shape as `AutomationExecutionHistoryItem.triggerPayload` above, for the ' +
+        'same reason.',
+    'AutomationDryRunRequest.sampleData':
+        'automation.schemas.ts — the request half of the same value. A client synthesises ' +
+        'an event payload here, and the shape it should synthesise depends on the rule\'s ' +
+        '`triggerEvent`, which is not an enum. Narrowing it would refuse payloads for ' +
+        'events this repo has not heard of, which is exactly what the free-form ' +
+        '`triggerEvent` exists to allow.',
+
     'SoilProfile.uncertainty':
         'planning.paths.ts:277 — `z.record(z.string(), z.unknown())`. The value is deliberately ' +
         'unknown: SoilGrids returns a per-property uncertainty bag whose keys and value shapes ' +
