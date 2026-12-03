@@ -6,7 +6,10 @@
  * filter stays a permissive record at Epic 1 (flat equality map); Epic 4
  * replaces it with the recursive FilterGroup DSL.
  */
-import { z } from 'zod';
+// The EXTENDED zod, required by `schema-openapi-zod-import` once anything in
+// this file calls `.openapi()` — which #3080 does, to document the automation
+// request bodies. Same runtime zod; `.openapi()` is the only addition.
+import { z } from '@/lib/openapi/zod';
 import { AutomationActionType, AutomationRuleStatus } from '@prisma/client';
 import { httpsUrl } from '@/lib/schemas/url';
 
@@ -17,7 +20,7 @@ const OptionalDescription = z
 
 // ─── Action config (discriminated union) ────────────────────────────
 
-const NotifyUserConfig = z.object({
+export const NotifyUserConfig = z.object({
     userIds: z.array(z.string().min(1)).min(1, 'Select at least one recipient'),
     message: z.string().min(1).max(2000),
     /**
@@ -33,24 +36,24 @@ const NotifyUserConfig = z.object({
      * not in this diff.
      */
     linkUrl: httpsUrl().optional(),
-});
+}).openapi('AutomationNotifyUserConfig');
 
-const CreateTaskConfig = z.object({
+export const CreateTaskConfig = z.object({
     title: z.string().min(1).max(300),
     severity: z.enum(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']).optional(),
     priority: z.enum(['P0', 'P1', 'P2', 'P3']).optional(),
     assigneeUserId: z.string().optional(),
     linkEntityType: z.string().optional(),
     linkEntityIdField: z.string().optional(),
-});
+}).openapi('AutomationCreateTaskConfig');
 
-const UpdateStatusConfig = z.object({
+export const UpdateStatusConfig = z.object({
     entityType: z.enum(['Risk', 'Task', 'Practice', 'Issue']),
     field: z.string().min(1),
     toStatus: z.string().min(1),
-});
+}).openapi('AutomationUpdateStatusConfig');
 
-const WebhookConfig = z.object({
+export const WebhookConfig = z.object({
     /**
      * `checkWebhookUrl` already refuses a non-https webhook at execution time
      * (`webhook-safety.ts:56`), so the loose schema was not permissive — it
@@ -66,12 +69,12 @@ const WebhookConfig = z.object({
     method: z.enum(['POST', 'PUT', 'PATCH']).optional(),
     headers: z.record(z.string(), z.string()).optional(),
     secretRef: z.string().optional(),
-});
+}).openapi('AutomationWebhookConfig');
 
 // VR-7 — invoke a sub-flow group's entry rule.
-const InvokeSubflowConfig = z.object({
+export const InvokeSubflowConfig = z.object({
     targetGroupId: z.string().min(1),
-});
+}).openapi('AutomationInvokeSubflowConfig');
 
 /**
  * A rule's `(actionType, actionConfig)` pair must agree. We validate the
@@ -86,31 +89,80 @@ const ACTION_CONFIG_BY_TYPE = {
     INVOKE_SUBFLOW: InvokeSubflowConfig,
 } as const;
 
+/**
+ * The five action configs as one union, for the OPENAPI RESPONSE shapes only.
+ *
+ * Deliberately NOT used as the `actionConfig` field type on the request
+ * schemas: those keep `z.record(z.string(), z.unknown())` plus the
+ * `superRefine` pairing above, because a union would STRIP keys the five
+ * object schemas do not declare and a write path that quietly drops part of a
+ * stored config is a worse defect than a loose request contract. The
+ * `superRefine` already refuses a config that does not satisfy the schema
+ * `actionType` selects, so the union adds no refusal — only stripping.
+ *
+ * On a read it is exact: whatever is stored passed that check, so it satisfies
+ * one of the five.
+ */
+export const AutomationActionConfigSchema = z
+    .union([
+        NotifyUserConfig,
+        CreateTaskConfig,
+        UpdateStatusConfig,
+        WebhookConfig,
+        InvokeSubflowConfig,
+    ])
+    .openapi('AutomationActionConfig', {
+        description:
+            'Shape depends on the rule\'s `actionType`. The pairing is enforced on '
+            + 'write: a NOTIFY_USER rule carrying a webhook config is a 400.',
+    });
+
 // Filter DSL v2 (Epic 4) — a recursive FilterGroup, OR the legacy flat
 // equality map for backward compatibility. The evaluator (filters.ts)
 // narrows by structure at read time.
-const FilterCondition = z.object({
-    field: z.string().min(1),
-    operator: z.enum(['eq', 'neq', 'in', 'not_in', 'gt', 'lt', 'contains']),
-    value: z.union([
-        z.string(),
-        z.number(),
-        z.boolean(),
-        z.array(z.string()),
-    ]),
-});
+const FilterCondition = z
+    .object({
+        field: z.string().min(1),
+        operator: z.enum(['eq', 'neq', 'in', 'not_in', 'gt', 'lt', 'contains']),
+        value: z.union([
+            z.string(),
+            z.number(),
+            z.boolean(),
+            z.array(z.string()),
+        ]),
+    })
+    .openapi('AutomationFilterCondition', {
+        description: 'One leaf comparison against a field of the event payload.',
+    });
 
-// Recursive group: conditions may be leaf conditions or nested groups.
+/**
+ * Recursive group: conditions may be leaf conditions or nested groups.
+ *
+ * **The `.openapi()` NAME on the lazy is load-bearing, not decoration.** Once
+ * this schema became reachable from a registered component (#3080 documents
+ * the automation request bodies), an UNNAMED `z.lazy` made the OpenAPI
+ * generator recurse until `RangeError: Maximum call stack size exceeded` —
+ * there is no `$ref` to terminate on, so it inlines the group inside itself
+ * for ever. Naming it turns the self-reference into a ref back to the
+ * component. Do not remove the name, and do not add a new recursive schema
+ * here without one.
+ */
 type FilterGroupShape = {
     logic: 'AND' | 'OR';
     conditions: Array<z.infer<typeof FilterCondition> | FilterGroupShape>;
 };
-const FilterGroup: z.ZodType<FilterGroupShape> = z.lazy(() =>
-    z.object({
-        logic: z.enum(['AND', 'OR']),
-        conditions: z.array(z.union([FilterCondition, FilterGroup])),
-    }),
-);
+const FilterGroup: z.ZodType<FilterGroupShape> = z
+    .lazy(() =>
+        z.object({
+            logic: z.enum(['AND', 'OR']),
+            conditions: z.array(z.union([FilterCondition, FilterGroup])),
+        }),
+    )
+    .openapi('AutomationFilterGroup', {
+        description:
+            'A boolean group over leaf conditions and nested groups. Arbitrarily '
+            + 'deep; the evaluator narrows by structure at read time.',
+    });
 
 const LegacyFlatFilter = z.record(
     z.string(),
@@ -163,6 +215,13 @@ export const CreateAutomationRuleSchema = z
                 message: `Invalid config for ${val.actionType}: ${res.error.issues[0]?.message ?? 'invalid'}`,
             });
         }
+    })
+    .openapi('AutomationRuleCreateRequest', {
+        description:
+            '`actionConfig` is a free-form object HERE and a discriminated union in '
+            + 'effect: `superRefine` validates it against the schema `actionType` '
+            + 'selects, so a NOTIFY_USER rule carrying a webhook config is a 400 on '
+            + '`actionConfig`. The five shapes are listed on the create operation.',
     });
 
 export const UpdateAutomationRuleSchema = z
@@ -190,7 +249,81 @@ export const UpdateAutomationRuleSchema = z
                 });
             }
         }
+    })
+    .openapi('AutomationRuleUpdateRequest', {
+        description:
+            'Every field optional. The `(actionType, actionConfig)` agreement is '
+            + 'checked only when BOTH are present, so a PUT changing one of them '
+            + 'alone is accepted and the pair can be left inconsistent — send both '
+            + 'together when changing either.',
     });
+
+/**
+ * The detail sheet's quick practices (Epic 2): the enable/disable toggle and
+ * the priority stepper. Heavier reconfiguration — trigger, action, filter,
+ * SLA, chain — goes through `UpdateAutomationRuleSchema` on PUT.
+ *
+ * The `refine` is what makes an empty body a 400 rather than a no-op that
+ * answers 200 with the rule unchanged.
+ */
+export const PatchAutomationRuleSchema = z
+    .object({
+        status: z.enum(['ENABLED', 'DISABLED']).optional().openapi({
+            description:
+                'The toggle. Only these two values — a rule is moved to DRAFT or '
+                + 'ARCHIVED by other routes, not by this one.',
+        }),
+        priority: z.number().int().min(0).max(1000).optional().openapi({
+            description: 'Higher runs first when several rules match one event.',
+            example: 100,
+        }),
+    })
+    .refine((v) => v.status !== undefined || v.priority !== undefined, {
+        message: 'Provide status or priority',
+    })
+    .openapi('AutomationRulePatchRequest', {
+        description: 'At least one of `status` or `priority`. Both may be sent together.',
+    });
+
+/**
+ * Dry run. An ABSENT `sampleData` is not an empty payload: the usecase falls
+ * back to the rule's own most recent trigger payload, and only then to `{}`.
+ * So a dry run with no body answers about real traffic.
+ */
+export const DryRunAutomationRuleSchema = z
+    .object({
+        sampleData: z
+            .record(z.string(), z.unknown())
+            .optional()
+            .openapi({
+                description:
+                    'A synthetic event payload to evaluate the filter against. Omit to '
+                    + "replay the rule's most recent trigger payload instead.",
+            }),
+    })
+    .openapi('AutomationDryRunRequest');
+
+/**
+ * The operator interrupt. A literal rather than an enum of one, because the
+ * next verb on this route would be a different shape — not another string.
+ */
+export const CancelAutomationExecutionSchema = z
+    .object({
+        action: z.literal('cancel').openapi({
+            description: 'The only accepted value.',
+        }),
+    })
+    .openapi('AutomationExecutionCancelRequest');
+
+/** Import a pre-built template as a DRAFT rule. */
+export const UseAutomationTemplateSchema = z
+    .object({
+        templateId: z.string().min(1).openapi({
+            description: 'An `id` from `GET /automation/templates`.',
+            example: 'tpl_overdue_task_escalate',
+        }),
+    })
+    .openapi('AutomationTemplateUseRequest');
 
 export type CreateAutomationRuleBody = z.infer<typeof CreateAutomationRuleSchema>;
 export type UpdateAutomationRuleBody = z.infer<typeof UpdateAutomationRuleSchema>;

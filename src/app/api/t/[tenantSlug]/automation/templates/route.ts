@@ -1,9 +1,9 @@
 import { NextRequest } from 'next/server';
-import { z } from 'zod';
 import { getTenantCtx } from '@/app-layer/context';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { withValidatedBody } from '@/lib/validation/route';
 import { jsonResponse } from '@/lib/api-response';
+import { UseAutomationTemplateSchema } from '@/app-layer/schemas/automation.schemas';
 import {
     listAutomationTemplates,
     createRuleFromTemplate,
@@ -17,10 +17,9 @@ export const GET = withApiErrorHandling(async (req: NextRequest, { params: param
     return jsonResponse(listAutomationTemplates(ctx));
 });
 
-const UseTemplateSchema = z.object({ templateId: z.string().min(1) });
 
 export const POST = withApiErrorHandling(
-    withValidatedBody(UseTemplateSchema, async (req, { params: paramsPromise }: Ctx, body) => {
+    withValidatedBody(UseAutomationTemplateSchema, async (req, { params: paramsPromise }: Ctx, body) => {
         const params = await paramsPromise;
         const ctx = await getTenantCtx(params, req);
         const rule = await createRuleFromTemplate(ctx, body.templateId);
