@@ -28,7 +28,9 @@ jest.mock('@/lib/redis', () => ({
 
 import {
     CADASTRE_LOOKUP_IN_FLIGHT_KEY,
+    cadastreLookupFailureKey,
     claimSettlementFetch,
+    refreshSettlementFetch,
     releaseSettlementFetch,
 } from '@/lib/cadastre/lookup-state';
 import {
@@ -62,13 +64,15 @@ beforeAll(async () => {
     client = new IORedis(REDIS_URL, { maxRetriesPerRequest: 1 });
 });
 
+const FAILED = ['90051', '90061'].map(cadastreLookupFailureKey);
+
 beforeEach(async () => {
-    if (available) await client!.del(CADASTRE_LOOKUP_IN_FLIGHT_KEY);
+    if (available) await client!.del(CADASTRE_LOOKUP_IN_FLIGHT_KEY, ...FAILED);
 });
 
 afterAll(async () => {
     if (client) {
-        await client.del(CADASTRE_LOOKUP_IN_FLIGHT_KEY).catch(() => undefined);
+        await client.del(CADASTRE_LOOKUP_IN_FLIGHT_KEY, ...FAILED).catch(() => undefined);
         // QUIT, not disconnect — a leaked handle has killed a jest worker here before.
         await client.quit().catch(() => client?.disconnect());
     }
@@ -115,5 +119,27 @@ describe('cadastre lookup claim — real Redis', () => {
         const later = now + CADASTRE_LOOKUP_CLAIM_STALE_MS + 1;
         expect(await claimSettlementFetch('90045', later)).toBe('claimed');
         expect(await client!.zrange(CADASTRE_LOOKUP_IN_FLIGHT_KEY, 0, -1)).toEqual(['90045']);
+    });
+
+    it('refuses a settlement inside its negative-cache window, atomically with the claim', async () => {
+        if (!available) return;
+        const now = Date.now();
+        await client!.set(cadastreLookupFailureKey('90051'), 'opendata-http', 'EX', 60);
+        expect(await claimSettlementFetch('90051', now)).toBe('recently-failed');
+        expect(await client!.zrange(CADASTRE_LOOKUP_IN_FLIGHT_KEY, 0, -1)).toEqual([]);
+        // Control: the window expiring lets it be claimed.
+        await client!.del(cadastreLookupFailureKey('90051'));
+        expect(await claimSettlementFetch('90051', now)).toBe('claimed');
+    });
+
+    it('the running job\'s heartbeat keeps its claim from going stale', async () => {
+        if (!available) return;
+        const now = Date.now();
+        expect(await claimSettlementFetch('90061', now)).toBe('claimed');
+        const later = now + CADASTRE_LOOKUP_CLAIM_STALE_MS + 1;
+        await refreshSettlementFetch('90061', later - 1000);
+        // Past the original claim's stale cutoff it still counts as in flight.
+        expect(await claimSettlementFetch('90061', later)).toBe('in-flight');
+        expect(await client!.pttl(CADASTRE_LOOKUP_IN_FLIGHT_KEY)).toBeGreaterThan(0);
     });
 });

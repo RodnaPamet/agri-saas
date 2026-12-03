@@ -129,6 +129,7 @@ const sharedRedis = new RedisMock();
 afterAll(() => sharedRedis.disconnect());
 
 let warn: jest.SpyInstance;
+let info: jest.SpyInstance;
 
 beforeEach(async () => {
     jest.clearAllMocks();
@@ -143,10 +144,12 @@ beforeEach(async () => {
     enqueueMock.mockReset();
     enqueueMock.mockResolvedValue({ id: 'job-1' });
     warn = jest.spyOn(logger, 'warn').mockImplementation(() => undefined);
+    info = jest.spyOn(logger, 'info').mockImplementation(() => undefined);
 });
 
 afterEach(() => {
     warn.mockRestore();
+    info.mockRestore();
 });
 
 async function inFlight(): Promise<string[]> {
@@ -346,6 +349,20 @@ describe('the work one request — and the deployment — can cause', () => {
         expect(await inFlight()).toEqual([FIVE[3]]);
     });
 
+    it('an at-capacity answer is logged with WHO asked — the slots are global, so starvation must be visible', async () => {
+        await lookup(...FIVE.slice(0, 3).map((e) => `${e}.1.1`));
+        await lookup(`${FIVE[3]}.1.1`, `${FIVE[4]}.1.1`);
+        expect(info).toHaveBeenCalledWith(
+            'cadastre.lookup_at_capacity',
+            expect.objectContaining({ tenantId: CTX.tenantId, userId: CTX.userId, deferred: 2 }),
+        );
+        // Control: a request that started what it asked for logs no such line.
+        info.mockClear();
+        await redis().del(CADASTRE_LOOKUP_IN_FLIGHT_KEY);
+        await lookup(`${FIVE[3]}.1.1`);
+        expect(info).not.toHaveBeenCalledWith('cadastre.lookup_at_capacity', expect.anything());
+    });
+
     it('the claim itself is atomic: a settlement is claimed once, and capacity is a hard bound', async () => {
         const results = await Promise.all(
             ['90021', '90021', '90022', '90023', '90024', '90025'].map((e) => claimSettlementFetch(e, NOW)),
@@ -388,6 +405,19 @@ describe('a settlement whose fetch failed recently — the negative cache', () =
         expect(enqueueMock).toHaveBeenCalledTimes(1);
     });
 
+    it('a failure recorded between the negative-cache read and the claim is caught BY the claim', async () => {
+        // The job records its failure before it releases its claim; a request
+        // that read "no failure" just before can claim just after. The claim
+        // script reads the failure key itself, so no second walk starts.
+        await redis().set(cadastreLookupFailureKey(S1), 'opendata-http', 'EX', CADASTRE_LOOKUP_FAILURE_TTL_SECONDS);
+        jest.spyOn(sharedRedis, 'mget').mockResolvedValueOnce([null]);
+        const out = await lookup(`${S1}.1.1`);
+        expect(out).toMatchObject({ unavailable: true, pending: [], notFound: [] });
+        expect(enqueueMock).not.toHaveBeenCalled();
+        expect(await inFlight()).toEqual([]);
+        expect(await claimSettlementFetch(S1, NOW)).toBe('recently-failed');
+    });
+
     it('the window is short — ten minutes', () => {
         expect(CADASTRE_LOOKUP_FAILURE_TTL_SECONDS).toBe(600);
     });
@@ -412,6 +442,17 @@ describe('when the work cannot be started', () => {
         expect(await inFlight()).toEqual([]);
         expect(warn).toHaveBeenCalledWith('cadastre.lookup_enqueue_failed', expect.objectContaining({ ekatte: S1 }));
     });
+});
+
+describe('an enqueue that does not answer in time', () => {
+    it('keeps the claim and reports PENDING — the add may still land, so the job may run', async () => {
+        enqueueMock.mockImplementation(() => new Promise(() => undefined)); // never settles
+        const out = await lookup(`${S1}.1.1`);
+        expect(out).toMatchObject({ unavailable: false, pending: [`${S1}.1.1`], notFound: [] });
+        // Not released: a job that lands later still counts against the bound.
+        expect(await inFlight()).toEqual([S1]);
+        expect(warn).toHaveBeenCalledWith('cadastre.lookup_enqueue_slow', expect.objectContaining({ ekatte: S1 }));
+    }, 10_000);
 });
 
 describe('the outcome fits the published response', () => {

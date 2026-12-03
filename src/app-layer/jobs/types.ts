@@ -2062,6 +2062,27 @@ export const SOIL_QUEUE_JOBS: ReadonlySet<JobName> = new Set(['soil-fetch']);
  */
 export const PUSH_QUEUE_NAME = 'agrent-push';
 
+/**
+ * Dedicated queue for the cadastre lookup's index job (#3307).
+ *
+ * One `cadastre-lookup-index` job is a walk of the КАИС OpenData directory tree
+ * (about 150 sequential reads, up to ~300, each with the client's 20 s
+ * timeout) plus a download — minutes, and longer when the portal is slow. On
+ * the main worker those walks would hold its slots (`concurrency: 5`, shared
+ * with `process-outbox`, the email path). Here their Worker's concurrency IS
+ * the bound on settlement fetches running at once
+ * (`CADASTRE_LOOKUP_MAX_FETCHES_IN_FLIGHT`), however long a walk takes: the
+ * lookup's Redis claim only reports what is in flight and keeps the queue
+ * short, it does not have to hold the line on its own.
+ *
+ * `agrent-` for the reason `PUSH_QUEUE_NAME` gives: a new queue has nothing to
+ * orphan, so it carries the current brand.
+ */
+export const CADASTRE_LOOKUP_QUEUE_NAME = 'agrent-cadastre-lookup';
+
+/** Job names that run on the dedicated cadastre lookup queue. */
+export const CADASTRE_LOOKUP_QUEUE_JOBS: ReadonlySet<JobName> = new Set(['cadastre-lookup-index']);
+
 /** Job names that run on the dedicated push queue. */
 export const PUSH_QUEUE_JOBS: ReadonlySet<JobName> = new Set([
     'push-send',

@@ -11,7 +11,10 @@
  *   • the outline comes back in WGS84, where the square started;
  *   • `nusetype` is the archive's `usecode`;
  *   • an id the archive lacks is `notFound`, answered from the index;
- *   • a rebuild REPLACES the settlement's rows rather than adding to them.
+ *   • a rebuild REPLACES the settlement's rows rather than adding to them;
+ *   • a job for a settlement that is already fresh reads nothing;
+ *   • every run prunes settlements whose index is past the prune window, with
+ *     the real SQL, and leaves fresh ones alone.
  *
  * The archive is staged in storage with a fresh `CadastreArchive` row, so the
  * job's resolve reads the cache and never constructs a request. The ЕКАТТЕ is
@@ -27,7 +30,7 @@ dotenv.config({ path: path.resolve(__dirname, '../../.env.test') });
 
 import { DB_AVAILABLE } from './db-helper';
 import { prismaTestClient } from '../helpers/db';
-import type { PrismaClient } from '@prisma/client';
+import { Prisma, type PrismaClient } from '@prisma/client';
 import { getStorageProvider } from '@/lib/storage';
 import { runCadastreLookupIndex } from '@/app-layer/jobs/cadastre-lookup-index';
 import { lookupCadastreParcels } from '@/app-layer/usecases/cadastre-lookup';
@@ -39,17 +42,20 @@ const describeFn = DB_AVAILABLE ? describe : describe.skip;
 
 jest.setTimeout(60_000);
 
-// A settlement code that exists only in this file.
+// Settlement codes that exist only in this file.
 const EK = '12399';
+const STALE_EK = '12398';
+const DAY = 86_400_000;
 
 describeFn('cadastre lookup index — real PostGIS', () => {
     let testPrisma: PrismaClient;
     const squares: Array<Array<[number, number]>> = [];
 
     async function clear() {
-        await testPrisma.cadastreLookupParcel.deleteMany({ where: { ekatte: EK } });
-        await testPrisma.cadastreLookupSettlement.deleteMany({ where: { ekatte: EK } });
-        await testPrisma.cadastreArchive.deleteMany({ where: { ekatte: EK } });
+        const ekatte = { in: [EK, STALE_EK] };
+        await testPrisma.cadastreLookupParcel.deleteMany({ where: { ekatte } });
+        await testPrisma.cadastreLookupSettlement.deleteMany({ where: { ekatte } });
+        await testPrisma.cadastreArchive.deleteMany({ where: { ekatte } });
     }
 
     async function toSridRing(ring: Array<[number, number]>, srid: number): Promise<Array<[number, number]>> {
@@ -140,9 +146,50 @@ describeFn('cadastre lookup index — real PostGIS', () => {
         });
     });
 
+    /** Age the settlement's index past the 14-day window, so the next job rebuilds it. */
+    async function makeStale() {
+        await testPrisma.cadastreLookupSettlement.update({
+            where: { ekatte: EK },
+            data: { archiveFetchedAt: new Date(Date.now() - 15 * DAY) },
+        });
+    }
+
     test('a rebuild REPLACES the settlement\'s rows', async () => {
         await runCadastreLookupIndex({ ekatte: EK });
+        await makeStale();
+        expect(await runCadastreLookupIndex({ ekatte: EK })).toMatchObject({ outcome: 'indexed', parcels: 2 });
+        expect(await testPrisma.cadastreLookupParcel.count({ where: { ekatte: EK } })).toBe(2);
+        expect(await testPrisma.cadastreLookupSettlement.count({ where: { ekatte: EK } })).toBe(1);
+    });
+
+    test('a job for a settlement that is already fresh reads nothing and writes nothing', async () => {
         await runCadastreLookupIndex({ ekatte: EK });
+        const before = await testPrisma.cadastreLookupSettlement.findUnique({ where: { ekatte: EK } });
+        expect(await runCadastreLookupIndex({ ekatte: EK })).toMatchObject({ outcome: 'already-fresh', parcels: 0 });
+        const after = await testPrisma.cadastreLookupSettlement.findUnique({ where: { ekatte: EK } });
+        expect(after?.indexedAt.getTime()).toBe(before?.indexedAt.getTime());
+    });
+
+    test('every run prunes an index past the prune window — rows and marker — and keeps a fresh one', async () => {
+        await testPrisma.cadastreLookupSettlement.create({
+            data: {
+                ekatte: STALE_EK,
+                archiveFetchedAt: new Date(Date.now() - 40 * DAY),
+                absent: false,
+                parcelCount: 1,
+                indexedAt: new Date(Date.now() - 40 * DAY),
+            },
+        });
+        await testPrisma.cadastreLookupParcel.create({
+            data: { cadastralId: `${STALE_EK}.1.1`, ekatte: STALE_EK, geometry: Prisma.DbNull, nusetype: null },
+        });
+
+        await makeStale();
+        await runCadastreLookupIndex({ ekatte: EK });
+
+        expect(await testPrisma.cadastreLookupParcel.count({ where: { ekatte: STALE_EK } })).toBe(0);
+        expect(await testPrisma.cadastreLookupSettlement.count({ where: { ekatte: STALE_EK } })).toBe(0);
+        // Control: the settlement the job just indexed is untouched.
         expect(await testPrisma.cadastreLookupParcel.count({ where: { ekatte: EK } })).toBe(2);
         expect(await testPrisma.cadastreLookupSettlement.count({ where: { ekatte: EK } })).toBe(1);
     });

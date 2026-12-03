@@ -124,7 +124,7 @@ export function registerCadastreAndReportPaths(registry: OpenAPIRegistry): void 
             'source; hide the search. (It is this answer’s own flag: `GET /cadastre/parcels/config` ' +
             'describes the viewport layer, a different source.) Then, per valid id: in `features` — ' +
             'found; in `notFound` — the settlement’s archive was read and has no such parcel, or КАИС ' +
-            'publishes no archive for that settlement; in `pending` — that settlement’s archive is ' +
+            'does not list that settlement at all; in `pending` — that settlement’s archive is ' +
             'being fetched or indexed, so ask again for those ids after `retryAfterSeconds`; in none of ' +
             'them while `unavailable` is true — its settlement could not be fetched or read, or its ' +
             'outline is not a usable polygon, so say the cadastre did not answer rather than that the ' +
@@ -134,8 +134,9 @@ export function registerCadastreAndReportPaths(registry: OpenAPIRegistry): void 
             'its archive is fresh (14 days, the КАИС import’s own reuse window). At most three new ' +
             'settlements are started per request, and at most three are fetched at a time across the ' +
             'deployment — a request naming more settlements than that gets the rest as `pending`, and ' +
-            'its follow-ups start them. A settlement whose fetch failed is not tried again for about ten ' +
-            'minutes; its ids are unavailable meanwhile.' +
+            'its follow-ups start them. A settlement whose fetch failed — including one КАИС lists ' +
+            'without its archive, which can happen while КАИС regenerates it — is not tried again for ' +
+            'about ten minutes; its ids are unavailable meanwhile.' +
             '\n\nA complete answer carries `Cache-Control: private, max-age=3600`. One with anything ' +
             '`pending` or `unavailable`, or unconfigured, carries `no-store`, and a pending one also ' +
             'carries `Retry-After`.' +

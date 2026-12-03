@@ -52,11 +52,26 @@ export const CADASTRE_LOOKUP_MAX_NEW_FETCHES_PER_REQUEST = 3;
  * Settlement fetches in flight across the whole deployment, whoever started
  * them. The per-request bound alone does not bound the total: 120 reads a
  * minute per user × 3 is 360 walks a minute from one person cycling through
- * ЕКАТТЕ codes. The jobs run on the main worker (`concurrency: 5`, shared with
- * the outbox that delivers email), so at most three of its five slots are ever
- * held by lookup walks, and the portal never sees more than three of them at
- * once. (A КАИС import walks on its own job, outside this count, as it always
- * has.)
+ * ЕКАТТЕ codes.
+ *
+ * The bound on walks RUNNING at once is structural: the job runs on its own
+ * queue (`CADASTRE_LOOKUP_QUEUE_NAME`), whose worker has exactly this
+ * concurrency (`tests/guards/cadastre-lookup-has-its-own-queue.test.ts` holds
+ * the two equal). So the portal never sees more than three lookup walks at
+ * once however slow it is, and none of them holds a slot on the main worker,
+ * which delivers email. The Redis claim on top of it counts jobs queued or
+ * running: it is what makes a settlement `pending` without starting it again,
+ * and it keeps the queue no longer than this. (A КАИС import walks on its own
+ * job, outside this count, as it always has.)
+ *
+ * The slots are global, not per caller — a deliberate trade-off. One caller
+ * sending a fresh ЕКАТТЕ every few seconds can keep all three busy (an unknown
+ * code costs a full walk before its absent verdict is cached), and every other
+ * tenant's new settlement then stays `pending` until a slot frees. A per-actor
+ * share would need the job to know who claimed it, which its payload
+ * deliberately does not carry. Every at-capacity answer is logged
+ * (`cadastre.lookup_at_capacity`, with the requesting tenant and user), so
+ * starvation shows in the logs rather than only as a client polling.
  */
 export const CADASTRE_LOOKUP_MAX_FETCHES_IN_FLIGHT = 3;
 
@@ -77,13 +92,40 @@ export const CADASTRE_LOOKUP_FAILURE_TTL_SECONDS = 600;
 export const CADASTRE_LOOKUP_ABSENT_TTL_MS = 86_400_000;
 
 /**
- * After this long, an in-flight claim whose job never released it is treated
- * as dead and stops counting against `CADASTRE_LOOKUP_MAX_FETCHES_IN_FLIGHT`.
- * Typical walks take a minute or two. A slower one outliving it only lets one
- * more settlement start; it cannot start a second job for the SAME settlement,
- * because the job is deduplicated by ЕКАТТЕ in BullMQ as well.
+ * After this long without a heartbeat, an in-flight claim is treated as dead
+ * and stops counting against `CADASTRE_LOOKUP_MAX_FETCHES_IN_FLIGHT`. A running
+ * job refreshes its claim every `CADASTRE_LOOKUP_HEARTBEAT_MS`, so a walk that
+ * takes longer than this — a slow portal, 150–300 reads at up to 20 s each —
+ * keeps its claim; only a job that died (a worker killed mid-walk) or one whose
+ * enqueue never reached Redis goes stale. A stale claim cannot add a walk
+ * RUNNING at once (the worker's concurrency is the bound) nor start a second
+ * job for the SAME settlement (BullMQ deduplicates by ЕКАТТЕ); it only lets one
+ * more job be queued.
  */
 export const CADASTRE_LOOKUP_CLAIM_STALE_MS = 15 * 60_000;
+
+/** How often a running index job refreshes its in-flight claim. */
+export const CADASTRE_LOOKUP_HEARTBEAT_MS = 60_000;
+
+/**
+ * When a settlement's index is dropped altogether: its marker's `indexedAt`
+ * older than this. Past the 14-day freshness window a lookup refetches anyway,
+ * so rows nobody has asked for since are dead weight — and real ЕКАТТЕ codes
+ * are public, so without a sweep anyone cycling them would grow the index
+ * toward the whole national cadastre (~5 000 settlements, ~1 MB of outlines
+ * for one small village) with nothing to remove it. Thirty days rather than
+ * fourteen keeps a stale index around long enough for the job to refuse to
+ * replace it with "absent" on a transient walk (see the job), and is still
+ * bounded.
+ */
+export const CADASTRE_LOOKUP_PRUNE_AFTER_MS = 30 * 86_400_000;
+
+/**
+ * Settlements one index job prunes. Every job prunes, and each job adds at most
+ * one settlement, so twenty a run keeps the table shrinking faster than it can
+ * grow while bounding the delete one run does.
+ */
+export const CADASTRE_LOOKUP_PRUNE_BATCH = 20;
 
 /**
  * BullMQ deduplication id for one settlement's index job — "keyed by ЕКАТТЕ",

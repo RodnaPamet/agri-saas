@@ -101,7 +101,9 @@ export const CadastreLookupResponseSchema = z
             description:
                 'Normalised valid ids the source does not have — a definite answer, unlike ' +
                 '`unavailable` and `pending`: the settlement’s archive was read and holds no such ' +
-                'parcel, or КАИС publishes no archive for that settlement. In the order they were sent.',
+                'parcel, or a complete walk of the КАИС directory found no such settlement. (A ' +
+                'settlement that is listed but whose archive is missing is `unavailable`, not this.) ' +
+                'In the order they were sent.',
         }),
         invalid: z.array(z.string()).openapi({
             description:

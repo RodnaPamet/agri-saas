@@ -3,8 +3,13 @@
  *
  * Queued by the lookup (`GET …/cadastre/parcels/lookup`) for a settlement it
  * has no fresh index for, deduplicated by ЕКАТТЕ, so concurrent lookups never
- * queue two. The job:
+ * queue two. It runs on its own queue and worker (`CADASTRE_LOOKUP_QUEUE_NAME`,
+ * concurrency 3), so its walks never hold the main worker's slots. The job:
  *
+ *   0. returns at once if the settlement already has a fresh index — a lookup
+ *      that read the marker just before another job committed and released
+ *      can claim and queue a second job for a settlement that no longer needs
+ *      one; without this it would walk the portal again;
  *   1. resolves the settlement's «поземлени имоти» archive through the
  *      IMPORT's code (`resolveCadastreArchive`): cache-first from a fresh
  *      `CadastreArchive` row, otherwise one walk + download from КАИС
@@ -20,18 +25,34 @@
  *
  * Outcomes the lookup reads:
  *   - indexed — ids answer from the rows: a feature, or a definite `notFound`;
- *   - absent  — the walk completed and КАИС has no such settlement (or no
- *     land-parcels archive for it): a marker with `absent`, so its ids are
- *     `notFound` for a day without walking the portal again;
+ *   - absent  — a COMPLETE walk found no such settlement (`not_found`, which
+ *     the client throws only when no listing on the way was empty): a marker
+ *     with `absent`, so its ids are `notFound` for a day without walking the
+ *     portal again;
  *   - failed  — anything else: the settlement goes into the short negative
- *     cache and its ids are `unavailable`, never `notFound`. An archive that
- *     exists and yields no parcel of this settlement is a failure too — that
- *     is a reading problem, not an empty settlement. (A parcel that IS there
- *     with an outline PostGIS cannot make usable is not a failure of the
- *     settlement: its row is stored without geometry, and that one id is
- *     answered `unavailable`.)
+ *     cache and its ids are `unavailable`, never `notFound`. That includes a
+ *     settlement folder with no land-parcels zip in it (`no_archive`: КАИС
+ *     regenerates archives per oblast on a rolling cycle, so it may be caught
+ *     mid-regeneration), an archive that yields no parcel of this settlement
+ *     (a reading problem, not an empty settlement), and an "absent" verdict
+ *     for a settlement that was previously indexed WITH parcels — a village
+ *     does not stop existing, so that is the portal misbehaving, and the old
+ *     rows are kept rather than replaced by a day of `notFound`.
  *
- * Whatever happens, the in-flight claim is released in `finally`.
+ * Per parcel: one that IS in the archive with an outline PostGIS cannot make
+ * usable is stored without geometry, and that one id is answered
+ * `unavailable`. One the PARSER drops — no polygonal geometry at all — never
+ * reaches this job, so its id gets no row and is answered `notFound`. That gap
+ * is not closable here (the parser does not report which ids it dropped), so
+ * the count is logged (`droppedNoPolygon` on `cadastre.lookup_index_built`)
+ * to make it visible; on the one real archive measured it was zero.
+ *
+ * While it runs the job refreshes its in-flight claim every
+ * `CADASTRE_LOOKUP_HEARTBEAT_MS`, so a slow walk never goes stale; whatever
+ * happens, the claim is released in `finally`, after the last heartbeat has
+ * settled. Every run then prunes up to `CADASTRE_LOOKUP_PRUNE_BATCH`
+ * settlements whose index is older than `CADASTRE_LOOKUP_PRUNE_AFTER_MS`, so
+ * the global index cannot grow without bound.
  *
  * No tenant: the index is global open data, like `CadastreArchive`, and the
  * payload carries nothing but the ЕКАТТЕ.
@@ -50,6 +71,10 @@ import { parseShapefileZip, type ParsedParcel } from '@/lib/spatial/parse';
 import { wgs84GeoJsonBatchSql } from '@/lib/db/geo';
 import { ParcelRepository } from '@/app-layer/repositories/ParcelRepository';
 import {
+    CADASTRE_LOOKUP_HEARTBEAT_MS,
+    CADASTRE_LOOKUP_PRUNE_AFTER_MS,
+    CADASTRE_LOOKUP_PRUNE_BATCH,
+    isLookupIndexFresh,
     readIndexedGeometry,
     selectSettlementParcels,
     type SettlementParcel,
@@ -57,6 +82,7 @@ import {
 import {
     clearSettlementFailure,
     recordSettlementFailure,
+    refreshSettlementFetch,
     releaseSettlementFetch,
 } from '@/lib/cadastre/lookup-state';
 import type { CadastreLookupFeature } from '@/lib/dto/cadastre-lookup.dto';
@@ -82,6 +108,8 @@ export type CadastreLookupIndexFailure =
     | 'opendata-protocol'
     | 'opendata-too_large'
     | 'opendata-walk_budget'
+    | 'opendata-no_archive'
+    | 'absent-after-indexed'
     | 'archive-unreadable'
     | 'archive-empty'
     | 'source-crs-unresolved'
@@ -105,13 +133,16 @@ function failureReason(err: unknown): CadastreLookupIndexFailure {
 
 export interface CadastreLookupIndexJobResult {
     ekatte: string;
-    outcome: 'indexed' | 'absent';
+    /** `already-fresh`: another job indexed the settlement first; nothing was read. */
+    outcome: 'indexed' | 'absent' | 'already-fresh';
     /** `CadastreLookupParcel` rows written. */
     parcels: number;
     /** Rows written with no usable outline — answered `unavailable`. */
     unusable: number;
     /** Archive features no lookup of this settlement could ask for. */
     skipped: number;
+    /** Archive features the parser dropped for having no polygon — answered `notFound`. */
+    droppedNoPolygon: number;
     /** The archive came from the `CadastreArchive` cache (no portal traffic); null when absent. */
     archiveCached: boolean | null;
     jobRunId: string;
@@ -212,6 +243,38 @@ async function replaceSettlementIndex(
     ]);
 }
 
+/**
+ * Drop the index of up to `CADASTRE_LOOKUP_PRUNE_BATCH` settlements whose
+ * marker is older than `CADASTRE_LOOKUP_PRUNE_AFTER_MS`. Best-effort: a failed
+ * prune is logged, never the job's failure.
+ *
+ * Two statements, rows first, and each is safe against a concurrent rebuild of
+ * the same settlement by another job. The rows' DELETE selects its
+ * settlements and their rows from ONE snapshot, so it can never see a
+ * rebuild's new rows beside the old marker — a rebuild that commits after it
+ * started keeps its rows. The marker DELETE then removes only markers that are
+ * still old AND have no row left, so a rebuilt (fresh) marker is never removed,
+ * and a marker is never left without the rows it vouches for: deleting the
+ * marker first and the rows second could delete a rebuild's new rows under its
+ * new marker, and a fresh marker with no rows answers every id `notFound`.
+ */
+async function pruneStaleIndexes(now: number): Promise<number> {
+    const cutoff = new Date(now - CADASTRE_LOOKUP_PRUNE_AFTER_MS);
+    const rows = await prisma.$executeRaw`
+        DELETE FROM "CadastreLookupParcel"
+        WHERE "ekatte" IN (
+            SELECT "ekatte" FROM "CadastreLookupSettlement"
+            WHERE "indexedAt" < ${cutoff}
+            ORDER BY "indexedAt" ASC
+            LIMIT ${CADASTRE_LOOKUP_PRUNE_BATCH}
+        )`;
+    const markers = await prisma.$executeRaw`
+        DELETE FROM "CadastreLookupSettlement" s
+        WHERE s."indexedAt" < ${cutoff}
+          AND NOT EXISTS (SELECT 1 FROM "CadastreLookupParcel" p WHERE p."ekatte" = s."ekatte")`;
+    return rows + markers;
+}
+
 /** Job entry point — build (or rebuild) one settlement's lookup index. */
 export async function runCadastreLookupIndex(
     payload: CadastreLookupIndexJobPayload,
@@ -219,10 +282,41 @@ export async function runCadastreLookupIndex(
     const { ekatte } = payload;
     const jobRunId = crypto.randomUUID();
     return runJob('cadastre-lookup-index', async () => {
+        const valid = typeof ekatte === 'string' && EKATTE_RE.test(ekatte);
+        // The heartbeat. `beat` is the last refresh in flight, awaited before
+        // the release so a refresh can never land AFTER it and resurrect a
+        // claim with no job behind it.
+        let beat: Promise<void> = Promise.resolve();
+        const heartbeat = valid
+            ? setInterval(() => {
+                  beat = refreshSettlementFetch(ekatte);
+              }, CADASTRE_LOOKUP_HEARTBEAT_MS)
+            : undefined;
+        heartbeat?.unref?.();
         try {
-            if (typeof ekatte !== 'string' || !EKATTE_RE.test(ekatte)) {
+            if (!valid) {
                 throw new IndexBuildError('invalid-ekatte', 'the payload does not carry a five-digit ЕКАТТЕ');
             }
+            beat = refreshSettlementFetch(ekatte);
+
+            const previous = await prisma.cadastreLookupSettlement.findUnique({
+                where: { ekatte },
+                select: { absent: true, archiveFetchedAt: true, indexedAt: true, parcelCount: true },
+            });
+            if (previous && isLookupIndexFresh(previous)) {
+                logger.info('cadastre.lookup_index_already_fresh', { component: 'cadastre', ekatte, jobRunId });
+                return {
+                    ekatte,
+                    outcome: 'already-fresh' as const,
+                    parcels: 0,
+                    unusable: 0,
+                    skipped: 0,
+                    droppedNoPolygon: 0,
+                    archiveCached: null,
+                    jobRunId,
+                };
+            }
+
             const baseUrl = env.CADASTRE_OPENDATA_INDEX_URL;
             if (!baseUrl) {
                 throw new IndexBuildError('not-configured', 'CADASTRE_OPENDATA_INDEX_URL is not set');
@@ -234,9 +328,18 @@ export async function runCadastreLookupIndex(
                 archive = await resolveCadastreArchive(client, ekatte);
             } catch (err) {
                 if (err instanceof CadastreOpenDataError && err.code === 'not_found') {
-                    // A COMPLETED walk: КАИС has no such settlement, or no
-                    // land-parcels archive for it. A definite answer about the
-                    // source, unlike every other failure here.
+                    // A COMPLETE walk (the client throws `not_found` only when
+                    // no listing on the way was empty): КАИС has no such
+                    // settlement. A definite answer about the source — unless
+                    // the settlement WAS indexed with parcels before. A village
+                    // does not stop existing; the portal misbehaving does, so
+                    // the good index is kept and this is a failure.
+                    if (previous && !previous.absent && previous.parcelCount > 0) {
+                        throw new IndexBuildError(
+                            'absent-after-indexed',
+                            `the walk found no ${ekatte}, which was indexed with ${previous.parcelCount} parcels`,
+                        );
+                    }
                     await replaceSettlementIndex(ekatte, { archiveFetchedAt: null, absent: true }, []);
                     await clearSettlementFailure(ekatte);
                     // WARN, not info: this outcome turns every id of the
@@ -252,6 +355,7 @@ export async function runCadastreLookupIndex(
                         parcels: 0,
                         unusable: 0,
                         skipped: 0,
+                        droppedNoPolygon: 0,
                         archiveCached: null,
                         jobRunId,
                     };
@@ -290,6 +394,9 @@ export async function runCadastreLookupIndex(
                 parcels: rows.length,
                 unusable,
                 skipped,
+                // Features the parser dropped for having no polygon: their
+                // ids have no row and are answered `notFound` (module docblock).
+                droppedNoPolygon: parsed.skipped,
                 archiveCached: archive.cached,
                 sourceSrid: sourceSrid ?? 4326,
             });
@@ -299,6 +406,7 @@ export async function runCadastreLookupIndex(
                 parcels: rows.length,
                 unusable,
                 skipped,
+                droppedNoPolygon: parsed.skipped,
                 archiveCached: archive.cached,
                 jobRunId,
             };
@@ -311,13 +419,27 @@ export async function runCadastreLookupIndex(
                 reason,
                 error: err instanceof Error ? err.message : String(err),
             });
-            if (typeof ekatte === 'string' && EKATTE_RE.test(ekatte)) {
+            if (valid) {
                 await recordSettlementFailure(ekatte, reason);
             }
             throw err;
         } finally {
-            if (typeof ekatte === 'string' && EKATTE_RE.test(ekatte)) {
+            if (heartbeat) clearInterval(heartbeat);
+            if (valid) {
+                await beat;
                 await releaseSettlementFetch(ekatte);
+                try {
+                    const pruned = await pruneStaleIndexes(Date.now());
+                    if (pruned > 0) {
+                        logger.info('cadastre.lookup_index_pruned', { component: 'cadastre', jobRunId, rows: pruned });
+                    }
+                } catch (err) {
+                    logger.warn('cadastre.lookup_index_prune_failed', {
+                        component: 'cadastre',
+                        jobRunId,
+                        error: err instanceof Error ? err.message : String(err),
+                    });
+                }
             }
         }
     });

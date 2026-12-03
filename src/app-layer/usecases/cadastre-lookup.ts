@@ -88,21 +88,37 @@ export function isCadastreLookupConfigured(): boolean {
     return Boolean(env.CADASTRE_OPENDATA_INDEX_URL);
 }
 
-/** Queue one settlement's index job, deduplicated by its ЕКАТТЕ. */
-async function queueIndexJob(ekatte: string): Promise<boolean> {
+/**
+ * Queue one settlement's index job, deduplicated by its ЕКАТТЕ.
+ *
+ *   queued   — BullMQ took it;
+ *   rejected — BullMQ refused it (the add threw): nothing will run, so the
+ *              caller gives the claim back and the ids are `unavailable`;
+ *   timeout  — no answer within the budget. The add is NOT cancelled and may
+ *              still land, so the job may well run: the claim is KEPT (the
+ *              job's `finally` releases it, or it goes stale if the add never
+ *              landed) and the ids are `pending`. Releasing here would let the
+ *              job run uncounted, and calling ids `unavailable` while they are
+ *              being fetched is a wrong answer.
+ */
+async function queueIndexJob(ekatte: string): Promise<'queued' | 'rejected' | 'timeout'> {
     try {
         const job = await withinBudget(
             enqueue('cadastre-lookup-index', { ekatte }, { deduplication: { id: cadastreLookupIndexJobKey(ekatte) } }),
             ENQUEUE_BUDGET_MS,
         );
-        return job !== null;
+        if (job === null) {
+            logger.warn('cadastre.lookup_enqueue_slow', { component: 'cadastre', ekatte, budgetMs: ENQUEUE_BUDGET_MS });
+            return 'timeout';
+        }
+        return 'queued';
     } catch (err) {
         logger.warn('cadastre.lookup_enqueue_failed', {
             component: 'cadastre',
             ekatte,
             error: err instanceof Error ? err.message : String(err),
         });
-        return false;
+        return 'rejected';
     }
 }
 
@@ -184,6 +200,7 @@ export async function lookupCadastreParcels(
         };
         let started = 0;
         let atCapacity = false;
+        let deferred = 0;
         for (const ekatte of needWork) {
             if (failed === null) {
                 mark(ekatte, { kind: 'unavailable', reason: 'state-unavailable' });
@@ -196,6 +213,7 @@ export async function lookupCadastreParcels(
             // Over either bound: pending, NOT started — the client's next
             // request (Retry-After) is what picks it up.
             if (started >= CADASTRE_LOOKUP_MAX_NEW_FETCHES_PER_REQUEST || atCapacity) {
+                if (atCapacity) deferred++;
                 mark(ekatte, { kind: 'pending' });
                 continue;
             }
@@ -206,6 +224,7 @@ export async function lookupCadastreParcels(
             }
             if (claim === 'at-capacity') {
                 atCapacity = true;
+                deferred++;
                 mark(ekatte, { kind: 'pending' });
                 continue;
             }
@@ -213,11 +232,18 @@ export async function lookupCadastreParcels(
                 mark(ekatte, { kind: 'pending' });
                 continue;
             }
-            if (!(await queueIndexJob(ekatte))) {
+            if (claim === 'recently-failed') {
+                // Failed between the negative-cache read above and the claim.
+                mark(ekatte, { kind: 'unavailable', reason: 'recent-failure' });
+                continue;
+            }
+            const queued = await queueIndexJob(ekatte);
+            if (queued === 'rejected') {
                 await releaseSettlementFetch(ekatte);
                 mark(ekatte, { kind: 'unavailable', reason: 'enqueue-failed' });
                 continue;
             }
+            // `queued`, or `timeout` — which may still land, so it counts.
             started++;
             logger.info('cadastre.lookup_fetch_queued', {
                 component: 'cadastre',
@@ -225,6 +251,18 @@ export async function lookupCadastreParcels(
                 ekatte,
             });
             mark(ekatte, { kind: 'pending' });
+        }
+        if (deferred > 0) {
+            // The deployment-wide slots are full. Logged with WHO asked, because
+            // the slots are not shared per caller (see
+            // CADASTRE_LOOKUP_MAX_FETCHES_IN_FLIGHT): one caller cycling unknown
+            // codes can hold them, and this line is where that starvation shows.
+            logger.info('cadastre.lookup_at_capacity', {
+                component: 'cadastre',
+                tenantId: ctx.tenantId,
+                userId: ctx.userId,
+                deferred,
+            });
         }
     }
 

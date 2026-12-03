@@ -28,13 +28,17 @@ phone ──GET …/lookup?ids=a,b,x──▶ getTenantCtx (MECHANISATOR already
                                 ◀── 200 {configured, unavailable, features, notFound, invalid, pending, retryAfterSeconds}
                                     + Retry-After: 5 and no-store when anything is pending
 
-worker ── cadastre-lookup-index {ekatte}
+worker ── cadastre-lookup-index {ekatte}   (own queue agrent-cadastre-lookup, concurrency 3)
+            fresh marker already? → return (a second job queued in a race reads nothing)
+            heartbeat: refresh the claim now and every 60 s while running
             resolveCadastreArchive (the IMPORT's code: cache-first CadastreArchive, else one walk + download)
             parseShapefileZip (the import's parser) → keep this settlement's three-part ids, usecode → nusetype
             source CRS: the .prj, else the PostGIS probe (the import's rule)
             reprojectedRepairedGeometrySql → ST_AsGeoJSON(…, 7), 200 outlines per query
             ONE transaction: delete the settlement's rows, insert the new ones, upsert its marker
-            not_found → absent marker · any other failure → negative cache · always: release the claim
+            not_found (a COMPLETE walk) → absent marker, unless it was indexed with parcels → failure
+            no_archive, protocol, any other failure → negative cache
+            always: stop the heartbeat, release the claim, prune ≤ 20 settlements older than 30 days
 ```
 
 ## Files
@@ -46,9 +50,10 @@ worker ── cadastre-lookup-index {ekatte}
 | `src/app-layer/jobs/cadastre-lookup-index.ts` | the job: archive → parse → select → reproject → replace the settlement's index |
 | `src/app-layer/jobs/cadastre-archive.ts` | `resolveCadastreArchive` + `looksProjected`, MOVED out of `cadastre-import.ts` so both jobs share one download path |
 | `src/lib/cadastre/lookup-index.ts` | pure: the constants and why, freshness, `usecode` → `nusetype`, row selection, the answer per id |
-| `src/lib/cadastre/lookup-state.ts` | Redis: the in-flight claim (one Lua script) and the negative cache |
+| `src/lib/cadastre/lookup-state.ts` | Redis: the in-flight claim (one Lua script, which also reads the failure key), the job's heartbeat, the negative cache |
+| `src/app-layer/jobs/queue.ts`, `scripts/worker.ts` | the job's own queue (`agrent-cadastre-lookup`) and worker, concurrency 3 |
 | `src/lib/cadastre/archive-freshness.ts` | the import's 14-day reuse rule, pure, shared |
-| `src/lib/cadastre/opendata-client.ts` | a top-level listing with no oblast is a `protocol` error, not `not_found` |
+| `src/lib/cadastre/opendata-client.ts` | one shared walk; `not_found` only after a COMPLETE walk (an empty listing anywhere on the way makes it `protocol`); a settlement folder without the zip is `no_archive` |
 | `src/lib/db/geo.ts` | `wgs84GeoJsonBatchSql`: the import's reprojection fragment, batched, read back as GeoJSON |
 | `src/lib/geo/cadastre-parcel-lookup.ts` | `parseLookupIds` only; the ArcGIS `where` builder and its cache helpers are gone |
 | `src/lib/dto/cadastre-lookup.dto.ts` | the response schema — `pending`, `retryAfterSeconds` added |
@@ -58,7 +63,9 @@ worker ── cadastre-lookup-index {ekatte}
 | `src/generated/openapi.json`, `tests/contracts/__snapshots__/api-schemas.test.ts.snap` | regenerated |
 | `tests/unit/cadastre-lookup-archive-to-answer.test.ts` | a fixture archive through pending → job → found / notFound, and a failure into the negative cache |
 | `tests/unit/cadastre-lookup-usecase.test.ts`, `tests/unit/cadastre-lookup-index-job.test.ts`, `tests/unit/cadastre-parcel-lookup.test.ts` | each half, and the HTTP contract |
-| `tests/integration/cadastre-lookup-index.test.ts`, `tests/integration/cadastre-lookup-claim.test.ts`, `tests/integration/bullmq-real-api.test.ts` | the real PostGIS transform, the real Lua, the real BullMQ deduplication |
+| `tests/integration/cadastre-lookup-index.test.ts`, `tests/integration/cadastre-lookup-claim.test.ts`, `tests/integration/bullmq-real-api.test.ts` | the real PostGIS transform and prune SQL, the real Lua and heartbeat, the real BullMQ deduplication |
+| `tests/guards/cadastre-lookup-has-its-own-queue.test.ts` | the queue in `types.ts`, `queue.ts` and `scripts/worker.ts` agree, and the worker's concurrency equals the in-flight bound |
+| `tests/unit/cadastre-opendata-client.test.ts` | empty oblast / община listings, a folder without the zip |
 
 ## Decisions
 
@@ -90,8 +97,8 @@ worker ── cadastre-lookup-index {ekatte}
   the lookup CLAIMS the settlement in one Lua script, so it knows whether this
   request started a fetch (which counts against the bound) or found one in
   flight (which does not).
-- **At most 3 NEW settlement fetches per request, and 3 in flight across the
-  deployment.** A new settlement costs a walk of the КАИС directory tree
+- **At most 3 NEW settlement fetches per request, and 3 running across the
+  deployment — the second bound is the worker, not the claim.** A new settlement costs a walk of the КАИС directory tree
   (oblast → община → settlement; ЕКАТТЕ has no arithmetic mapping to either, so
   about 150 directory reads on average and up to ~300, one request each) plus
   one download. Three lets the common case — a farm's parcels in a few
@@ -99,12 +106,50 @@ worker ── cadastre-lookup-index {ekatte}
   settlements cannot start twenty walks; the rest stay `pending` UNSTARTED, and
   the client's next request (it is told when) starts them. The per-request
   bound alone bounds nothing across requests: 120 reads a minute times three is
-  360 walks a minute from one person cycling ЕКАТТЕ codes, all on the main
-  worker, whose five slots are shared with the outbox that delivers email. So
-  the claim also caps settlements in flight at three, whoever asked. A claim a
-  job never released (a dead worker) stops counting after 15 minutes; it cannot
-  start a second job for the same settlement, because the BullMQ key still
-  holds.
+  360 walks a minute from one person cycling ЕКАТТЕ codes.
+
+  The first version put the job on the main worker (`concurrency: 5`, shared
+  with `process-outbox`, the email path) and bounded it with the Redis claim
+  alone, with claims going stale after 15 minutes. Review found the hole: a
+  walk is 150–300 SEQUENTIAL reads with a 20 s timeout each, so on a slow
+  portal (an average read over ~3 s) a job legitimately outlives 15 minutes,
+  every claim goes stale while its job still runs, and three more settlements
+  can start every 15 minutes — until the main worker's five slots are all
+  walks and email waits. So the bound is structural now: the job has its own
+  queue, `agrent-cadastre-lookup`, whose worker runs at concurrency 3 (the soil
+  and push queues are the precedent), and a guard holds that number equal to
+  `CADASTRE_LOOKUP_MAX_FETCHES_IN_FLIGHT`. However slow the portal, at most
+  three lookup walks run, and none on the email worker. The claim stays, for
+  what only it can do — tell a request that a settlement is already being
+  fetched (so it is `pending`, not started again) and keep the queue no longer
+  than three — and the running job refreshes it every minute, so a slow walk
+  never goes stale. Only a dead job's claim goes stale; that can let one more
+  job WAIT, never one more run, and never a second job for the same
+  settlement, because the BullMQ key still holds.
+- **The three slots are global, not per caller — a trade-off, logged.** One
+  caller sending a fresh unknown ЕКАТТЕ every few seconds keeps all three busy
+  (an unknown code costs a full walk before its absent verdict is cached), and
+  every other tenant's new settlement waits `pending`. A per-actor share would
+  need the job to know who claimed it, and the payload deliberately carries
+  nothing but the ЕКАТТЕ; the Edge read tier already caps a user at 120
+  requests a minute. So instead every at-capacity answer logs
+  `cadastre.lookup_at_capacity` with the tenant and user who asked, which is
+  where starvation would show.
+- **An enqueue that times out keeps its claim.** Queueing has a 2 s budget, but
+  the `queue.add` is not cancelled when it runs out and may still land. So a
+  timeout keeps the claim (the job's `finally` releases it, or it goes stale if
+  the add never landed) and reports the ids `pending`; only an add that throws
+  releases the claim and reports `unavailable`. Releasing on a timeout would
+  let a job run outside the bound while the response called its ids
+  unavailable.
+- **Two races closed where the state lives.** A request reads the markers and
+  the failure keys, then claims. If the settlement's job commits, or records a
+  failure, and releases in between, the claim succeeds and the BullMQ key is
+  free. For a failure the claim script itself now reads the failure key (the
+  job records it before it releases), so the race cannot start a second walk
+  of a failing portal. For a success or an absent verdict, which live in
+  Postgres where the script cannot see, the job starts by reading the marker
+  and returns at once if it is fresh.
 - **The index is in Postgres, per settlement — not Redis per id.** The
   production Redis is `--maxmemory 512mb --maxmemory-policy noeviction`
   (`deploy/docker-compose.vm.yml`): a full Redis refuses EVERY write, BullMQ's
@@ -159,17 +204,35 @@ worker ── cadastre-lookup-index {ekatte}
   walked again by every poll. The job itself does not retry (`attempts: 1`):
   the next lookup after the window is the retry, so the portal is only walked
   again while somebody is still asking.
-- **"КАИС publishes no such settlement" is a definite answer.** A walk that
-  completes without finding the ЕКАТТЕ — or finds the settlement with no
-  «поземлени имоти» archive — writes an `absent` marker, and its ids are
-  `notFound` for a day. That walk is the most expensive outcome (every oblast
-  and община is listed), so a mistyped ЕКАТТЕ is not walked again on every
-  request. Two things keep a broken portal from producing it: a top-level
-  listing with no oblast is now a `protocol` error in the client rather than a
-  walk over nothing that ends in `not_found` (this changes the import's error
-  text for the same case, not its outcome), and the job logs every absent
-  settlement at WARN — a portal that renamed its settlement folders would make
-  EVERY settlement absent, and the log is the only place that would show.
+- **"КАИС publishes no such settlement" is a definite answer — and only a
+  COMPLETE walk may give it.** A walk that lists every oblast and община and
+  finds no folder for the ЕКАТТЕ writes an `absent` marker, and its ids are
+  `notFound` for a day (clients may also cache that complete answer for an
+  hour). That walk is the most expensive outcome, so a mistyped ЕКАТТЕ is not
+  walked again on every request. Because the verdict is believed that long,
+  everything short of a complete walk is a failure instead:
+    - a listing with no directory in it — the top level (no oblast), an oblast
+      (no община) or an община (no settlement) — is what an outage that still
+      answers 200 looks like. The walk carries on past it, so a settlement
+      further on is still found, but if the ЕКАТТЕ is then not found the
+      client throws `protocol`, not `not_found`. Failing on any empty listing
+      outright was the other option and the worse one: the import walks the
+      same tree, and one legitimately empty община would then break every
+      import of a settlement walked after it;
+    - a settlement folder WITHOUT the «поземлени имоти» zip is `no_archive`,
+      a failure: КАИС regenerates archives per oblast on a rolling cycle
+      (`archive-freshness.ts`), so that can be a folder caught
+      mid-regeneration. The first version called it absent. (Both callers of
+      the client's other walk, the ownership register, get the same codes;
+      neither branches on them.)
+    - and an absent verdict never REPLACES a settlement that was indexed with
+      parcels: a village does not stop existing, a portal misbehaving does. The
+      job keeps the old rows (stale, so not served) and records a failure
+      (`absent-after-indexed`), so the ids are `unavailable` and retried after
+      the window.
+  The job still logs every absent settlement at WARN — a portal that renamed
+  its settlement folders would make EVERY settlement absent, and the log is
+  the only place that would show.
 - **The land-use code is the archive's `usecode`.** Measured on that real
   archive: the attribute table carries `usecode` (the НТП code — `2500` for a
   field, «Нива») beside `usetype`, its Bulgarian label. The code is what
@@ -201,10 +264,30 @@ worker ── cadastre-lookup-index {ekatte}
   (both lockdown suites pin the route), and HEAD answered 405 without resolving
   a context — #3315 is still the repo-wide gap. HEAD matters more now: each
   request with new settlements can start portal walks.
+- **The index is pruned, by every job.** Real ЕКАТТЕ codes are public, so
+  without a sweep anyone cycling them — a few settlements a minute even under
+  the bounds — would grow the global index toward the whole national cadastre
+  (~5,000 settlements; one small village is ~1 MB of outlines) with nothing to
+  remove it. Every index job therefore ends by deleting the rows and markers
+  of up to 20 settlements whose `indexedAt` is over 30 days old. Thirty rather
+  than fourteen keeps a stale index around long enough for the "never replace
+  an indexed settlement with absent" rule to have something to protect. The
+  prune is two statements, rows first: the rows' DELETE picks its settlements
+  and their rows from one snapshot, so it cannot remove a concurrent rebuild's
+  new rows, and the marker DELETE removes only markers still old AND left
+  without rows, so a fresh marker is never left vouching for rows that are
+  gone. Best-effort: a failed prune is logged, never the job's failure.
+- **A parcel the parser drops is `notFound`, and that gap is logged, not
+  closed.** The import's parser drops a feature with no polygonal geometry and
+  reports only how many (`skipped`), not which. Such an id gets no row, so it
+  is answered `notFound`, unlike a parcel whose outline is merely unusable
+  (stored without geometry, answered `unavailable`). Closing it needs the
+  shared parser to report dropped identities, which is a change to the
+  import's parser for an edge case that measured zero on the one real
+  archive; the job logs the count as `droppedNoPolygon` on
+  `cadastre.lookup_index_built` so it is visible.
 - **Not done here.** The import and a lookup job can still fetch the SAME
   settlement at the same moment — each is single-flight on its own path, and
-  both would have to find the archive stale within the same minute or two. Rows
-  of a settlement nobody asks about again stay until a rebuild replaces them,
-  as the archive ZIPs already do; a stale index is never served, so this costs
-  disk, not correctness. And a very large settlement is parsed whole in memory,
-  as the import already parses it.
+  both would have to find the archive stale within the same minute or two. And
+  a very large settlement is parsed whole in memory, as the import already
+  parses it.

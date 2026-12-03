@@ -155,4 +155,84 @@ describe('CadastreOpenDataClient', () => {
         const err = await client.fetchArchive('99999').catch((e: unknown) => e);
         expect((err as CadastreOpenDataError).code).toBe('not_found');
     });
+
+    /** A fetch over `tree` (target → listing); a target not in it lists nothing. */
+    function treeFetch(tree: Record<string, KaisEntry[]>, spy: { calls: string[] } = { calls: [] }): typeof fetch {
+        return (async (url: string | URL | Request, opts?: RequestInit) => {
+            const u = String(url);
+            spy.calls.push(u);
+            if (u.endsWith('/bg/OpenData')) {
+                return makeResponse({ text: `<input name="__RequestVerificationToken" value="${TOKEN}" />` });
+            }
+            if (u.includes('/bg/OpenData/Download')) return makeResponse({ bytes: LAND_ZIP });
+            const target = new URLSearchParams(String(opts?.body ?? '')).get('target') ?? '';
+            return makeResponse({ json: tree[target] ?? [] });
+        }) as unknown as typeof fetch;
+    }
+
+    async function codeOf(walk: Promise<unknown>): Promise<string> {
+        const err = await walk.catch((e: unknown) => e);
+        expect(err).toBeInstanceOf(CadastreOpenDataError);
+        return (err as CadastreOpenDataError).code;
+    }
+
+    // A second oblast whose listing comes back EMPTY (200, []), beside the real one.
+    const WITH_EMPTY_OBLAST: Record<string, KaisEntry[]> = {
+        ...TREE,
+        '': [dir('област Празна', 'област Празна'), dir('област Тест', 'област Тест')],
+        'област Празна': [],
+    };
+    // The real oblast, plus an община whose settlement listing is empty.
+    const WITH_EMPTY_OBSHTINA: Record<string, KaisEntry[]> = {
+        ...TREE,
+        'област Тест': [
+            dir('община Празна', 'област Тест/община Празна'),
+            dir('община Тест', 'област Тест/община Тест'),
+        ],
+        'област Тест/община Празна': [file('readme', 'област Тест/община Празна/readme.zip')],
+    };
+
+    it.each([
+        ['an oblast', WITH_EMPTY_OBLAST],
+        ['an община', WITH_EMPTY_OBSHTINA],
+    ])('an EMPTY listing of %s makes "not found" inconclusive: protocol, not not_found (#3307)', async (_, tree) => {
+        // An outage that answers 200 with [] below the top level would
+        // otherwise end the walk in `not_found`, which the lookup believes for
+        // a day — and which could replace a settlement's good index.
+        const client = new CadastreOpenDataClient({ baseUrl: BASE, fetchImpl: treeFetch(tree) });
+        expect(await codeOf(client.fetchArchive('99999'))).toBe('protocol');
+        expect(await codeOf(client.fetchOwnershipArchive('99999'))).toBe('protocol');
+    });
+
+    it.each([
+        ['an oblast', WITH_EMPTY_OBLAST],
+        ['an община', WITH_EMPTY_OBSHTINA],
+    ])('an empty listing of %s does not stop the walk: a settlement further on is still found', async (_, tree) => {
+        const client = new CadastreOpenDataClient({ baseUrl: BASE, fetchImpl: treeFetch(tree) });
+        const archive = await client.fetchArchive('12345');
+        expect(archive.buffer.equals(LAND_ZIP)).toBe(true);
+    });
+
+    it('a settlement folder WITHOUT the land-parcels zip is no_archive, not not_found — it may be mid-regeneration', async () => {
+        const tree: Record<string, KaisEntry[]> = {
+            ...TREE,
+            'област Тест/община Тест/с. Тест (12345)': [
+                file('собственост ПИ', 'област Тест/община Тест/с. Тест (12345)/собственост ПИ.zip'),
+            ],
+        };
+        const spy = { calls: [] as string[] };
+        const client = new CadastreOpenDataClient({ baseUrl: BASE, fetchImpl: treeFetch(tree, spy) });
+        expect(await codeOf(client.fetchArchive('12345'))).toBe('no_archive');
+        // And it never falls back to the ownership register.
+        expect(spy.calls.some((c) => c.includes('/Download'))).toBe(false);
+
+        const noOwnership: Record<string, KaisEntry[]> = {
+            ...TREE,
+            'област Тест/община Тест/с. Тест (12345)': [
+                file('поземлени имоти', 'област Тест/община Тест/с. Тест (12345)/поземлени имоти.zip'),
+            ],
+        };
+        const owners = new CadastreOpenDataClient({ baseUrl: BASE, fetchImpl: treeFetch(noOwnership) });
+        expect(await codeOf(owners.fetchOwnershipArchive('12345'))).toBe('no_archive');
+    });
 });

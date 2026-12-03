@@ -104,7 +104,10 @@ jest.mock('@/lib/prisma', () => ({
                 }),
             findMany: async (args: { where: { ekatte: { in: string[] } }; take: number }) =>
                 [...store.settlements.values()].filter((s) => args.where.ekatte.in.includes(s.ekatte)).slice(0, args.take),
+            findUnique: async ({ where }: { where: { ekatte: string } }) => store.settlements.get(where.ekatte) ?? null,
         },
+        // The prune (pruneStaleIndexes): nothing in this store is old enough.
+        $executeRaw: async () => 0,
         // The import's reprojection fragment, answered by a stand-in for
         // PostGIS: one row per bound outline, in order. The fixture is WGS84
         // already, so "reprojected" is the outline it was given.

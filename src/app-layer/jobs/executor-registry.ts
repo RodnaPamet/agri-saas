@@ -1589,6 +1589,7 @@ executorRegistry.register('cadastre-lookup-index', async (payload) => {
             parcels: r.parcels,
             unusable: r.unusable,
             skipped: r.skipped,
+            droppedNoPolygon: r.droppedNoPolygon,
             archiveCached: r.archiveCached,
             jobRunId: r.jobRunId,
         },

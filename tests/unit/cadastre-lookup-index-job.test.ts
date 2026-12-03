@@ -12,8 +12,11 @@
  * settlement's valid ids are indexed, with `usecode` as `nusetype`; the
  * reprojection is the import's PostGIS fragment, `.prj`-first and probe as the
  * fallback; the index and its marker are replaced in one transaction; an
- * absent settlement is a marker, every other failure is the negative cache;
- * and the in-flight claim is released whatever happens.
+ * absent settlement is a marker, every other failure is the negative cache —
+ * including a settlement folder without the zip, and an "absent" walk for a
+ * settlement that was indexed with parcels before; a job for a settlement that
+ * is already fresh reads nothing; the claim is refreshed while the job runs and
+ * released whatever happens; and every run prunes stale indexes.
  *
  * PostGIS itself is mocked here — `$queryRaw` answers for it — so this proves
  * the job's decisions, not the transform. The transform runs for real in
@@ -31,7 +34,9 @@ jest.mock('@/env', () => ({
 const archiveFindUnique = jest.fn();
 const archiveUpsert = jest.fn();
 const queryRaw = jest.fn();
+const executeRaw = jest.fn();
 const transaction = jest.fn();
+const settlementFindUnique = jest.fn();
 jest.mock('@/lib/prisma', () => ({
     prisma: {
         cadastreArchive: {
@@ -44,8 +49,11 @@ jest.mock('@/lib/prisma', () => ({
         },
         cadastreLookupSettlement: {
             upsert: (args: unknown) => ({ op: 'settlement.upsert', args }),
+            findUnique: (args: unknown) => settlementFindUnique(args),
         },
         $queryRaw: (sql: unknown) => queryRaw(sql),
+        // A tagged template: the strings, then the bound values.
+        $executeRaw: (strings: TemplateStringsArray, ...values: unknown[]) => executeRaw({ strings: [...strings], values }),
         $transaction: (ops: unknown) => transaction(ops),
     },
 }));
@@ -82,7 +90,12 @@ import RedisMock from 'ioredis-mock';
 import { Prisma } from '@prisma/client';
 import { runCadastreLookupIndex } from '@/app-layer/jobs/cadastre-lookup-index';
 import { CadastreOpenDataError } from '@/lib/cadastre/opendata-client';
-import { CADASTRE_LOOKUP_FAILURE_TTL_SECONDS } from '@/lib/cadastre/lookup-index';
+import {
+    CADASTRE_LOOKUP_FAILURE_TTL_SECONDS,
+    CADASTRE_LOOKUP_HEARTBEAT_MS,
+    CADASTRE_LOOKUP_PRUNE_AFTER_MS,
+    CADASTRE_LOOKUP_PRUNE_BATCH,
+} from '@/lib/cadastre/lookup-index';
 import { CADASTRE_LOOKUP_IN_FLIGHT_KEY, cadastreLookupFailureKey } from '@/lib/cadastre/lookup-state';
 import { logger } from '@/lib/observability/logger';
 import { buildCadastreShapefileZip, PRJ_WKT_7801 } from '../helpers/shapefile-fixture';
@@ -148,6 +161,8 @@ beforeEach(async () => {
     fetchArchive.mockReset();
     probeSourceSrid.mockReset();
     transaction.mockReset().mockResolvedValue([]);
+    settlementFindUnique.mockReset().mockResolvedValue(null);
+    executeRaw.mockReset().mockResolvedValue(0);
     queryRaw.mockReset().mockImplementation(async (sql: Prisma.Sql) => {
         // The batch: one bound GeoJSON value per outline, in order.
         const geometries = sql.values.filter((v): v is string => typeof v === 'string' && v.startsWith('{'));
@@ -290,6 +305,25 @@ describe('indexes a settlement', () => {
 });
 
 describe('a settlement КАИС does not publish', () => {
+    it('an "absent" walk does NOT replace a settlement previously indexed with parcels — it is a failure', async () => {
+        const old = new Date(Date.now() - 15 * 86_400_000);
+        settlementFindUnique.mockResolvedValue({ absent: false, archiveFetchedAt: old, indexedAt: old, parcelCount: 1845 });
+        fetchArchive.mockRejectedValue(new CadastreOpenDataError(`ЕКАТТЕ ${EK} not found in the КАИС index`, 'not_found'));
+        await claimed();
+        await expect(runCadastreLookupIndex({ ekatte: EK })).rejects.toThrow(/1845/);
+        // The old rows are kept: no replacing transaction ran.
+        expect(transaction).not.toHaveBeenCalled();
+        expect(await redis().get(cadastreLookupFailureKey(EK))).toBe('absent-after-indexed');
+        expect(await redis().zrange(CADASTRE_LOOKUP_IN_FLIGHT_KEY, 0, -1)).toEqual([]);
+    });
+
+    it('control: a previous ABSENT verdict (or none) may be replaced by a new absent one', async () => {
+        const old = new Date(Date.now() - 2 * 86_400_000);
+        settlementFindUnique.mockResolvedValue({ absent: true, archiveFetchedAt: null, indexedAt: old, parcelCount: 0 });
+        fetchArchive.mockRejectedValue(new CadastreOpenDataError('not there', 'not_found'));
+        expect(await runCadastreLookupIndex({ ekatte: EK })).toMatchObject({ outcome: 'absent' });
+    });
+
     it('is an ABSENT marker — a definite answer, not a failure', async () => {
         fetchArchive.mockRejectedValue(new CadastreOpenDataError(`ЕКАТТЕ ${EK} not found in the КАИС index`, 'not_found'));
         await claimed();
@@ -306,6 +340,86 @@ describe('a settlement КАИС does not publish', () => {
         // At WARN: a portal whose folder names changed would make every
         // settlement absent, and the log is the only place that would show.
         expect(logger.warn).toHaveBeenCalledWith('cadastre.lookup_index_absent', expect.objectContaining({ ekatte: EK }));
+    });
+});
+
+describe('a settlement that is already fresh', () => {
+    it('is not read again: a second job queued in the race after the first committed does nothing', async () => {
+        settlementFindUnique.mockResolvedValue({ absent: false, archiveFetchedAt: FRESH, indexedAt: FRESH, parcelCount: 12 });
+        await claimed();
+        const result = await runCadastreLookupIndex({ ekatte: EK });
+        expect(result).toMatchObject({ outcome: 'already-fresh', parcels: 0, archiveCached: null });
+        expect(archiveFindUnique).not.toHaveBeenCalled();
+        expect(fetchArchive).not.toHaveBeenCalled();
+        expect(transaction).not.toHaveBeenCalled();
+        expect(await redis().zrange(CADASTRE_LOOKUP_IN_FLIGHT_KEY, 0, -1)).toEqual([]);
+    });
+
+    it('a fresh ABSENT verdict is not walked again either', async () => {
+        settlementFindUnique.mockResolvedValue({ absent: true, archiveFetchedAt: null, indexedAt: new Date(), parcelCount: 0 });
+        expect(await runCadastreLookupIndex({ ekatte: EK })).toMatchObject({ outcome: 'already-fresh' });
+        expect(fetchArchive).not.toHaveBeenCalled();
+    });
+
+    it('control: a STALE index is rebuilt', async () => {
+        const old = new Date(Date.now() - 15 * 86_400_000);
+        settlementFindUnique.mockResolvedValue({ absent: false, archiveFetchedAt: old, indexedAt: old, parcelCount: 1 });
+        await cached([{ cadnum: `${EK}.1.1` }]);
+        expect(await runCadastreLookupIndex({ ekatte: EK })).toMatchObject({ outcome: 'indexed', parcels: 1 });
+    });
+});
+
+describe('the in-flight claim while the job runs', () => {
+    it('is refreshed at the start and by the heartbeat, so a slow walk never goes stale', async () => {
+        const intervals = jest.spyOn(global, 'setInterval');
+        const clears = jest.spyOn(global, 'clearInterval');
+        await redis().zadd(CADASTRE_LOOKUP_IN_FLIGHT_KEY, 1, EK); // claimed long ago
+        const scores: number[] = [];
+        fetchArchive.mockImplementation(async () => {
+            scores.push(Number(await redis().zscore(CADASTRE_LOOKUP_IN_FLIGHT_KEY, EK)));
+            // The walk is slow: a heartbeat tick fires while it runs.
+            await redis().zadd(CADASTRE_LOOKUP_IN_FLIGHT_KEY, 2, EK);
+            const tick = intervals.mock.calls.find((c) => c[1] === CADASTRE_LOOKUP_HEARTBEAT_MS)?.[0] as () => void;
+            expect(tick).toBeDefined();
+            tick();
+            await new Promise((r) => setTimeout(r, 10));
+            scores.push(Number(await redis().zscore(CADASTRE_LOOKUP_IN_FLIGHT_KEY, EK)));
+            throw new CadastreOpenDataError('portal says no', 'http');
+        });
+        const started = Date.now();
+        await expect(runCadastreLookupIndex({ ekatte: EK })).rejects.toThrow();
+        expect(scores[0]).toBeGreaterThanOrEqual(started);
+        expect(scores[1]).toBeGreaterThanOrEqual(started);
+        // And the last refresh settled BEFORE the release: no claim survives the job.
+        expect(await redis().zrange(CADASTRE_LOOKUP_IN_FLIGHT_KEY, 0, -1)).toEqual([]);
+        // The heartbeat is stopped.
+        const id = intervals.mock.results.find((_, i) => intervals.mock.calls[i][1] === CADASTRE_LOOKUP_HEARTBEAT_MS)?.value;
+        expect(id).toBeDefined();
+        expect(clears).toHaveBeenCalledWith(id);
+    });
+});
+
+describe('every run prunes stale indexes', () => {
+    it('rows first, then markers left without rows, both bounded by the prune window', async () => {
+        await cached([{ cadnum: `${EK}.1.1` }]);
+        executeRaw.mockResolvedValueOnce(40).mockResolvedValueOnce(2);
+        const before = Date.now();
+        await runCadastreLookupIndex({ ekatte: EK });
+        expect(executeRaw).toHaveBeenCalledTimes(2);
+        const [rows, markers] = executeRaw.mock.calls.map((c) => c[0] as { strings: string[]; values: unknown[] });
+        expect(rows.strings.join('?')).toMatch(/DELETE FROM "CadastreLookupParcel"[\s\S]*"indexedAt" <[\s\S]*LIMIT/);
+        expect(markers.strings.join('?')).toMatch(/DELETE FROM "CadastreLookupSettlement"[\s\S]*NOT EXISTS/);
+        const cutoff = rows.values.find((v): v is Date => v instanceof Date)!;
+        expect(before - cutoff.getTime()).toBeGreaterThanOrEqual(CADASTRE_LOOKUP_PRUNE_AFTER_MS - 1000);
+        expect(rows.values).toContain(CADASTRE_LOOKUP_PRUNE_BATCH);
+        expect(logger.info).toHaveBeenCalledWith('cadastre.lookup_index_pruned', expect.objectContaining({ rows: 42 }));
+    });
+
+    it('a failed prune is logged and does not fail the job', async () => {
+        await cached([{ cadnum: `${EK}.1.1` }]);
+        executeRaw.mockRejectedValue(new Error('deadlock'));
+        expect(await runCadastreLookupIndex({ ekatte: EK })).toMatchObject({ outcome: 'indexed' });
+        expect(logger.warn).toHaveBeenCalledWith('cadastre.lookup_index_prune_failed', expect.anything());
     });
 });
 
@@ -328,6 +442,9 @@ describe('a failure is the negative cache — never an index that says "not foun
         ['protocol', 'opendata-protocol'],
         ['too_large', 'opendata-too_large'],
         ['walk_budget', 'opendata-walk_budget'],
+        // The settlement folder is there without its land-parcels zip — maybe
+        // mid-regeneration. Not "КАИС has no such settlement".
+        ['no_archive', 'opendata-no_archive'],
     ] as const)('the portal fails with %s', async (code, reason) => {
         fetchArchive.mockRejectedValue(new CadastreOpenDataError('portal says no', code));
         await expectFailure(reason);
