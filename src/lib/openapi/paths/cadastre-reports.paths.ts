@@ -14,9 +14,10 @@
  * not infer absence from an empty result.
  *
  * The lookup by identifier (#3307) carries that boolean IN its answer instead,
- * beside an `unavailable` one, because there an empty result would otherwise
- * read as "these parcels do not exist" — the one conclusion a failed or
- * unconfigured source must never produce.
+ * beside `unavailable` and `pending`, because there an empty result would
+ * otherwise read as "these parcels do not exist" — the one conclusion a failed,
+ * unconfigured or still-loading source must never produce. Its source is КАИС
+ * OpenData, not the viewport layer, so its `configured` is its own.
  *
  * ── reports: four routes, four different content types ──
  *
@@ -112,22 +113,32 @@ export function registerCadastreAndReportPaths(registry: OpenAPIRegistry): void 
         operationId: 'lookupCadastreParcels',
         summary: 'Cadastre parcels by identifier',
         description:
-            'Finds parcels anywhere in Bulgaria by their cadastral identifier (`ЕКАТТЕ.масив.имот`), in the ' +
-            'same АГКК «Имоти (кадастър)» layer `GET /cadastre/parcels` reads by viewport (#3307).' +
+            'Finds parcels anywhere in Bulgaria by their cadastral identifier (`ЕКАТТЕ.масив.имот`), in ' +
+            'КАИС OpenData: the «поземлени имоти» archive of the settlement the identifier starts with, ' +
+            'the same archive the КАИС import reads (#3307).' +
             '\n\nEach id is trimmed and has its inner spaces removed, then must be three dot-separated ' +
             'digit groups, the first exactly five digits (the ЕКАТТЕ, whose leading zeros are kept). ' +
             'What fails comes back in `invalid` and is not an error: a request whose ids are ALL invalid ' +
             'is a 200 with nothing looked up. Duplicates count once.' +
-            '\n\nRead the 200 in this order. `configured: false` — this deployment has no cadastre ' +
-            'source; hide the search. `unavailable: true` — the source failed, timed out or answered ' +
-            'something unusable; `features` and `notFound` are then both empty because nothing is ' +
-            'known, so retry later rather than telling anybody a parcel does not exist. A parcel the ' +
-            'layer returned with an outline that is not a valid polygon makes the answer `unavailable` ' +
-            'too: the layer has that parcel, so it is not `notFound`. Otherwise every valid id is ' +
-            'either in `features` or in `notFound`.' +
-            '\n\nAnswers are cached per id on the server — a day for a parcel found, an hour for one ' +
-            'not found — and a definite 200 carries `Cache-Control: private, max-age=3600`; an ' +
-            '`unavailable` or unconfigured one carries `no-store`.' +
+            '\n\nRead the 200 in this order. `configured: false` — this deployment has no КАИС OpenData ' +
+            'source; hide the search. (It is this answer’s own flag: `GET /cadastre/parcels/config` ' +
+            'describes the viewport layer, a different source.) Then, per valid id: in `features` — ' +
+            'found; in `notFound` — the settlement’s archive was read and has no such parcel, or КАИС ' +
+            'publishes no archive for that settlement; in `pending` — that settlement’s archive is ' +
+            'being fetched or indexed, so ask again for those ids after `retryAfterSeconds`; in none of ' +
+            'them while `unavailable` is true — its settlement could not be fetched or read, or its ' +
+            'outline is not a usable polygon, so say the cadastre did not answer rather than that the ' +
+            'parcel does not exist. One settlement failing does not hide the answers for another.' +
+            '\n\nThe first lookup in a settlement starts a background fetch of its archive and answers ' +
+            '`pending`; a settlement the server has already indexed is answered at once, for as long as ' +
+            'its archive is fresh (14 days, the КАИС import’s own reuse window). At most three new ' +
+            'settlements are started per request, and at most three are fetched at a time across the ' +
+            'deployment — a request naming more settlements than that gets the rest as `pending`, and ' +
+            'its follow-ups start them. A settlement whose fetch failed is not tried again for about ten ' +
+            'minutes; its ids are unavailable meanwhile.' +
+            '\n\nA complete answer carries `Cache-Control: private, max-age=3600`. One with anything ' +
+            '`pending` or `unavailable`, or unconfigured, carries `no-store`, and a pending one also ' +
+            'carries `Retry-After`.' +
             '\n\nA MECHANISATOR is refused at the Edge with 403 `operator_scope`, as on every ' +
             '`/cadastre` route.',
         tags: ['Cadastre'],
@@ -145,6 +156,14 @@ export function registerCadastreAndReportPaths(registry: OpenAPIRegistry): void 
             status: 200,
             description: 'The lookup — see the operation description for how to read it.',
             schema: CadastreLookupResponseSchema,
+            headers: {
+                'Retry-After': {
+                    description:
+                        'Present exactly when `pending` is non-empty: whole seconds before asking again ' +
+                        'about the pending ids — the same number as the body’s `retryAfterSeconds`.',
+                    schema: { type: 'integer', minimum: 1 },
+                },
+            },
         },
         extraResponses: codedErrorResponses({
             400:

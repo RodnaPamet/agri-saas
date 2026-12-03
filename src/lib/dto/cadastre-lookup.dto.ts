@@ -3,11 +3,12 @@
  * `GET /api/t/{tenantSlug}/cadastre/parcels/lookup?ids=` (#3307).
  *
  * ONE definition for three readers: the route's return type is `z.infer` of
- * these schemas, the route validates every upstream geometry with the SAME
- * geometry schema before it is sent or cached, and the published spec is
- * generated from them. A hand-written TypeScript interface beside a Zod mirror
- * would be two spellings of one payload, free to drift — the reason
- * `openapi-response-shapes-ratchet` asks for a single source of truth.
+ * these schemas, every outline is validated with the SAME geometry schema
+ * before it is stored in the lookup index and again before it is sent, and the
+ * published spec is generated from them. A hand-written TypeScript interface
+ * beside a Zod mirror would be two spellings of one payload, free to drift —
+ * the reason `openapi-response-shapes-ratchet` asks for a single source of
+ * truth.
  *
  * The geometry is validated by the two members of `PolygonGeometrySchema`, the
  * schema `POST …/parcels` validates its body with — so a parcel found here can
@@ -33,11 +34,11 @@ export const CadastreLookupGeometrySchema = z
     .discriminatedUnion('type', PolygonGeometrySchema.options)
     .openapi({
         description:
-            'The parcel outline as GeoJSON **Polygon or MultiPolygon** in WGS84 (lon, lat), as ' +
-            'АГКК publishes it — both occur, so decode both. Rings have at least four positions ' +
-            'and every coordinate is in range. If the source returns a requested parcel whose ' +
-            'outline fails that check, the whole answer is `unavailable`: that feature is never ' +
-            'sent, and its id is never reported in `notFound`.',
+            'The parcel outline as GeoJSON **Polygon or MultiPolygon** in WGS84 (lon, lat). The КАИС ' +
+            'source is reprojected from КС2005 by the same pipeline as a parcel import, which yields ' +
+            'a MultiPolygon today; decode both anyway. Rings have at least four positions and every ' +
+            'coordinate is in range — an outline that fails that check is never sent, and its id is ' +
+            'never reported in `notFound` (it is unavailable instead).',
     });
 
 export const CadastreLookupFeatureSchema = z
@@ -55,36 +56,41 @@ export const CadastreLookupFeatureSchema = z
             }),
             ekatte: z.string().nullable().openapi({
                 description:
-                    'The settlement code (ЕКАТТЕ) as the layer carries it, or null when the layer has ' +
-                    'none. A string, five digits: a layer that stores it as a number has its leading ' +
-                    'zeros put back.',
+                    'The settlement code (ЕКАТТЕ) — the five digits the identifier starts with, as a ' +
+                    'string with its leading zeros. Nullable for compatibility; the КАИС source always ' +
+                    'fills it.',
                 example: '68134',
             }),
             nusetype: z.string().nullable().openapi({
                 description:
-                    'The layer’s land-use code (НТП), verbatim, or null. A code, not a label — map it ' +
-                    'yourself or do not show it.',
-                example: '3',
+                    'The land-use code (НТП) — the КАИС archive’s `usecode` column, verbatim — or null ' +
+                    'when the archive has none. A code, not a label: map it yourself or do not show it.',
+                example: '2500',
             }),
         }),
     })
     .openapi('CadastreLookupFeature', {
-        description: 'One parcel from the АГКК «Имоти (кадастър)» layer, trimmed to three properties.',
+        description:
+            'One parcel from the КАИС OpenData «поземлени имоти» archive of its settlement, trimmed to ' +
+            'three properties.',
     });
 
 export const CadastreLookupResponseSchema = z
     .object({
         configured: z.boolean().openapi({
             description:
-                'False when this deployment has no cadastre parcel source. `features` and `notFound` ' +
-                'are then empty and `unavailable` is false — hide the search rather than report every ' +
-                'id as missing.',
+                'False when this deployment has no cadastre source (КАИС OpenData is not configured). ' +
+                '`features`, `notFound` and `pending` are then empty and `unavailable` is false — hide ' +
+                'the search rather than report every id as missing.',
         }),
         unavailable: z.boolean().openapi({
             description:
-                'True when the cadastre source failed, timed out or answered something unusable. ' +
-                '`features` and `notFound` are then BOTH empty: nothing is known about the ids, so ' +
-                'none of them is reported as not found. Retry later.',
+                'True when at least one valid id could not be answered: its settlement’s archive could ' +
+                'not be fetched or read (a failure is remembered for about ten minutes, so asking again ' +
+                'at once does not help), or the archive has the parcel with an outline that is not a ' +
+                'usable polygon. Those ids are in NONE of `features`, `notFound` and `pending` — nothing ' +
+                'is known about them, so none is reported as not found. Every other id is answered as ' +
+                'usual: one settlement failing says nothing about another.',
         }),
         features: z.array(CadastreLookupFeatureSchema).openapi({
             description:
@@ -93,8 +99,9 @@ export const CadastreLookupResponseSchema = z
         }),
         notFound: z.array(z.string()).openapi({
             description:
-                'Normalised valid ids the layer did not return — a definite answer, unlike ' +
-                '`unavailable`. In the order they were sent.',
+                'Normalised valid ids the source does not have — a definite answer, unlike ' +
+                '`unavailable` and `pending`: the settlement’s archive was read and holds no such ' +
+                'parcel, or КАИС publishes no archive for that settlement. In the order they were sent.',
         }),
         invalid: z.array(z.string()).openapi({
             description:
@@ -102,12 +109,28 @@ export const CadastreLookupResponseSchema = z
                 'trimming), each once. They never reach the cadastre source. Filled whatever ' +
                 '`configured` and `unavailable` say.',
         }),
+        pending: z.array(z.string()).openapi({
+            description:
+                'Normalised valid ids whose settlement archive is being fetched from КАИС or indexed ' +
+                'right now, or is waiting its turn — at most three new settlements start per request ' +
+                'and per deployment at once, and the rest are started by later requests. Nothing is ' +
+                'known about these ids yet: ask again for them after `retryAfterSeconds`. A settlement ' +
+                'already in storage is usually ready on the first retry; one that has to be fetched ' +
+                'takes longer. In the order they were sent.',
+        }),
+        retryAfterSeconds: z.number().int().positive().nullable().openapi({
+            description:
+                'Whole seconds to wait before asking again about `pending`. Set — together with a ' +
+                '`Retry-After` header carrying the same number — exactly when `pending` is non-empty; ' +
+                'null otherwise.',
+            example: 5,
+        }),
     })
     .openapi('CadastreParcelLookup', {
         description:
-            'Answer to a lookup by identifier. Every valid id ends up in exactly one place: a feature ' +
-            'in `features`, an entry in `notFound`, or — when `configured` is false or `unavailable` ' +
-            'is true — nowhere, because nothing is known about it.',
+            'Answer to a lookup by identifier. Every valid id ends up in exactly one of `features`, ' +
+            '`notFound` and `pending` — or, when `configured` is false or `unavailable` is true, ' +
+            'possibly in none, because nothing is known about it.',
     });
 
 export type CadastreLookupFeature = z.infer<typeof CadastreLookupFeatureSchema>;

@@ -128,4 +128,31 @@ describe('CadastreOpenDataClient', () => {
         const client = new CadastreOpenDataClient({ baseUrl: BASE, fetchImpl: badFetch });
         await expect(client.fetchIndex()).rejects.toThrow(/token/i);
     });
+
+    it('an index that lists no oblasti is a PROTOCOL error, not "not found" (#3307)', async () => {
+        // A portal answering 200 with an empty top-level listing would
+        // otherwise end the walk in `not_found` — which the cadastre lookup
+        // reads as "КАИС has no such settlement" and believes for a day.
+        for (const top of [[], [file('readme', 'readme.zip')]]) {
+            const emptyIndex = (async (url: string | URL | Request, opts?: RequestInit) => {
+                const u = String(url);
+                if (u.endsWith('/bg/OpenData')) {
+                    return makeResponse({ text: `<input name="__RequestVerificationToken" value="${TOKEN}" />` });
+                }
+                const target = new URLSearchParams(String(opts?.body ?? '')).get('target') ?? '';
+                return makeResponse({ json: target === '' ? top : [] });
+            }) as unknown as typeof fetch;
+            const client = new CadastreOpenDataClient({ baseUrl: BASE, fetchImpl: emptyIndex });
+            for (const walk of [client.fetchArchive('12345'), client.fetchOwnershipArchive('12345')]) {
+                const err = await walk.catch((e: unknown) => e);
+                expect(err).toBeInstanceOf(CadastreOpenDataError);
+                expect((err as CadastreOpenDataError).code).toBe('protocol');
+            }
+        }
+        // Control: a real tree without the settlement is still `not_found`.
+        const spy = { calls: [] as string[] };
+        const client = new CadastreOpenDataClient({ baseUrl: BASE, fetchImpl: makeFetch(spy) });
+        const err = await client.fetchArchive('99999').catch((e: unknown) => e);
+        expect((err as CadastreOpenDataError).code).toBe('not_found');
+    });
 });

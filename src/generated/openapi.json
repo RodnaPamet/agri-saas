@@ -4509,7 +4509,7 @@
                 ]
               }
             ],
-            "description": "The parcel outline as GeoJSON **Polygon or MultiPolygon** in WGS84 (lon, lat), as АГКК publishes it — both occur, so decode both. Rings have at least four positions and every coordinate is in range. If the source returns a requested parcel whose outline fails that check, the whole answer is `unavailable`: that feature is never sent, and its id is never reported in `notFound`."
+            "description": "The parcel outline as GeoJSON **Polygon or MultiPolygon** in WGS84 (lon, lat). The КАИС source is reprojected from КС2005 by the same pipeline as a parcel import, which yields a MultiPolygon today; decode both anyway. Rings have at least four positions and every coordinate is in range — an outline that fails that check is never sent, and its id is never reported in `notFound` (it is unavailable instead)."
           },
           "properties": {
             "type": "object",
@@ -4524,7 +4524,7 @@
                   "string",
                   "null"
                 ],
-                "description": "The settlement code (ЕКАТТЕ) as the layer carries it, or null when the layer has none. A string, five digits: a layer that stores it as a number has its leading zeros put back.",
+                "description": "The settlement code (ЕКАТТЕ) — the five digits the identifier starts with, as a string with its leading zeros. Nullable for compatibility; the КАИС source always fills it.",
                 "example": "68134"
               },
               "nusetype": {
@@ -4532,8 +4532,8 @@
                   "string",
                   "null"
                 ],
-                "description": "The layer’s land-use code (НТП), verbatim, or null. A code, not a label — map it yourself or do not show it.",
-                "example": "3"
+                "description": "The land-use code (НТП) — the КАИС archive’s `usecode` column, verbatim — or null when the archive has none. A code, not a label: map it yourself or do not show it.",
+                "example": "2500"
               }
             },
             "required": [
@@ -4548,18 +4548,18 @@
           "geometry",
           "properties"
         ],
-        "description": "One parcel from the АГКК «Имоти (кадастър)» layer, trimmed to three properties."
+        "description": "One parcel from the КАИС OpenData «поземлени имоти» archive of its settlement, trimmed to three properties."
       },
       "CadastreParcelLookup": {
         "type": "object",
         "properties": {
           "configured": {
             "type": "boolean",
-            "description": "False when this deployment has no cadastre parcel source. `features` and `notFound` are then empty and `unavailable` is false — hide the search rather than report every id as missing."
+            "description": "False when this deployment has no cadastre source (КАИС OpenData is not configured). `features`, `notFound` and `pending` are then empty and `unavailable` is false — hide the search rather than report every id as missing."
           },
           "unavailable": {
             "type": "boolean",
-            "description": "True when the cadastre source failed, timed out or answered something unusable. `features` and `notFound` are then BOTH empty: nothing is known about the ids, so none of them is reported as not found. Retry later."
+            "description": "True when at least one valid id could not be answered: its settlement’s archive could not be fetched or read (a failure is remembered for about ten minutes, so asking again at once does not help), or the archive has the parcel with an outline that is not a usable polygon. Those ids are in NONE of `features`, `notFound` and `pending` — nothing is known about them, so none is reported as not found. Every other id is answered as usual: one settlement failing says nothing about another."
           },
           "features": {
             "type": "array",
@@ -4573,7 +4573,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Normalised valid ids the layer did not return — a definite answer, unlike `unavailable`. In the order they were sent."
+            "description": "Normalised valid ids the source does not have — a definite answer, unlike `unavailable` and `pending`: the settlement’s archive was read and holds no such parcel, or КАИС publishes no archive for that settlement. In the order they were sent."
           },
           "invalid": {
             "type": "array",
@@ -4581,6 +4581,22 @@
               "type": "string"
             },
             "description": "The inputs that are not a cadastral identifier, as they were received (before trimming), each once. They never reach the cadastre source. Filled whatever `configured` and `unavailable` say."
+          },
+          "pending": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Normalised valid ids whose settlement archive is being fetched from КАИС or indexed right now, or is waiting its turn — at most three new settlements start per request and per deployment at once, and the rest are started by later requests. Nothing is known about these ids yet: ask again for them after `retryAfterSeconds`. A settlement already in storage is usually ready on the first retry; one that has to be fetched takes longer. In the order they were sent."
+          },
+          "retryAfterSeconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "exclusiveMinimum": 0,
+            "description": "Whole seconds to wait before asking again about `pending`. Set — together with a `Retry-After` header carrying the same number — exactly when `pending` is non-empty; null otherwise.",
+            "example": 5
           }
         },
         "required": [
@@ -4588,9 +4604,11 @@
           "unavailable",
           "features",
           "notFound",
-          "invalid"
+          "invalid",
+          "pending",
+          "retryAfterSeconds"
         ],
-        "description": "Answer to a lookup by identifier. Every valid id ends up in exactly one place: a feature in `features`, an entry in `notFound`, or — when `configured` is false or `unavailable` is true — nowhere, because nothing is known about it."
+        "description": "Answer to a lookup by identifier. Every valid id ends up in exactly one of `features`, `notFound` and `pending` — or, when `configured` is false or `unavailable` is true, possibly in none, because nothing is known about it."
       },
       "CalculatorBreakEvenFigures": {
         "type": "object",
@@ -72733,7 +72751,7 @@
       "get": {
         "operationId": "lookupCadastreParcels",
         "summary": "Cadastre parcels by identifier",
-        "description": "Finds parcels anywhere in Bulgaria by their cadastral identifier (`ЕКАТТЕ.масив.имот`), in the same АГКК «Имоти (кадастър)» layer `GET /cadastre/parcels` reads by viewport (#3307).\n\nEach id is trimmed and has its inner spaces removed, then must be three dot-separated digit groups, the first exactly five digits (the ЕКАТТЕ, whose leading zeros are kept). What fails comes back in `invalid` and is not an error: a request whose ids are ALL invalid is a 200 with nothing looked up. Duplicates count once.\n\nRead the 200 in this order. `configured: false` — this deployment has no cadastre source; hide the search. `unavailable: true` — the source failed, timed out or answered something unusable; `features` and `notFound` are then both empty because nothing is known, so retry later rather than telling anybody a parcel does not exist. A parcel the layer returned with an outline that is not a valid polygon makes the answer `unavailable` too: the layer has that parcel, so it is not `notFound`. Otherwise every valid id is either in `features` or in `notFound`.\n\nAnswers are cached per id on the server — a day for a parcel found, an hour for one not found — and a definite 200 carries `Cache-Control: private, max-age=3600`; an `unavailable` or unconfigured one carries `no-store`.\n\nA MECHANISATOR is refused at the Edge with 403 `operator_scope`, as on every `/cadastre` route.",
+        "description": "Finds parcels anywhere in Bulgaria by their cadastral identifier (`ЕКАТТЕ.масив.имот`), in КАИС OpenData: the «поземлени имоти» archive of the settlement the identifier starts with, the same archive the КАИС import reads (#3307).\n\nEach id is trimmed and has its inner spaces removed, then must be three dot-separated digit groups, the first exactly five digits (the ЕКАТТЕ, whose leading zeros are kept). What fails comes back in `invalid` and is not an error: a request whose ids are ALL invalid is a 200 with nothing looked up. Duplicates count once.\n\nRead the 200 in this order. `configured: false` — this deployment has no КАИС OpenData source; hide the search. (It is this answer’s own flag: `GET /cadastre/parcels/config` describes the viewport layer, a different source.) Then, per valid id: in `features` — found; in `notFound` — the settlement’s archive was read and has no such parcel, or КАИС publishes no archive for that settlement; in `pending` — that settlement’s archive is being fetched or indexed, so ask again for those ids after `retryAfterSeconds`; in none of them while `unavailable` is true — its settlement could not be fetched or read, or its outline is not a usable polygon, so say the cadastre did not answer rather than that the parcel does not exist. One settlement failing does not hide the answers for another.\n\nThe first lookup in a settlement starts a background fetch of its archive and answers `pending`; a settlement the server has already indexed is answered at once, for as long as its archive is fresh (14 days, the КАИС import’s own reuse window). At most three new settlements are started per request, and at most three are fetched at a time across the deployment — a request naming more settlements than that gets the rest as `pending`, and its follow-ups start them. A settlement whose fetch failed is not tried again for about ten minutes; its ids are unavailable meanwhile.\n\nA complete answer carries `Cache-Control: private, max-age=3600`. One with anything `pending` or `unavailable`, or unconfigured, carries `no-store`, and a pending one also carries `Retry-After`.\n\nA MECHANISATOR is refused at the Edge with 403 `operator_scope`, as on every `/cadastre` route.",
         "tags": [
           "Cadastre"
         ],
@@ -72770,6 +72788,15 @@
         "responses": {
           "200": {
             "description": "The lookup — see the operation description for how to read it.",
+            "headers": {
+              "Retry-After": {
+                "description": "Present exactly when `pending` is non-empty: whole seconds before asking again about the pending ids — the same number as the body’s `retryAfterSeconds`.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {

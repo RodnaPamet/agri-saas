@@ -32,7 +32,7 @@
  * 2xx with content, and attaches the standard error envelope every route
  * shares through `withApiErrorHandling`.
  */
-import type { OpenAPIRegistry, RouteConfig } from '@asteasolutions/zod-to-openapi';
+import type { OpenAPIRegistry, ResponseConfig, RouteConfig } from '@asteasolutions/zod-to-openapi';
 // `ZodObject`, not `AnyZodObject` — the latter is zod v3 vintage and this
 // repo is on zod 4.
 import type { ZodObject, ZodTypeAny } from 'zod';
@@ -499,6 +499,13 @@ export interface OperationInput {
         description: string;
         schema?: ZodTypeAny;
         content?: Record<string, ZodTypeAny>;
+        /**
+         * RESPONSE headers the success can carry — the sibling of the REQUEST
+         * `headers` above. Added for the cadastre lookup's `Retry-After` on a
+         * pending answer (#3307): a header a client must act on belongs in the
+         * document, as the 429's do, not only in a description.
+         */
+        headers?: ResponseConfig['headers'];
     };
     /** Extra statuses this operation specifically can return, e.g. 409 on an optimistic lock. */
     extraResponses?: RouteConfig['responses'];
@@ -515,6 +522,7 @@ export function op(registry: OpenAPIRegistry, input: OperationInput): void {
         ...(input.extraResponses ?? {}),
         [input.success.status]: {
             description: input.success.description,
+            ...(input.success.headers ? { headers: input.success.headers } : {}),
             ...(successBodies
                 ? {
                       content: Object.fromEntries(

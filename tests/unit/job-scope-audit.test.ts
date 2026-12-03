@@ -216,7 +216,16 @@ describe('Executor Registry — tenantId propagation audit', () => {
             // farm. The job's population comes from the committed calendar
             // dataset rather than from any farm's rows, so there is no tenant
             // it could have forgotten and a payload one would be invented.
-            if (['person-push-send', 'person-push-summary', 'channel-cards', 'channel-digest', 'zarnoborsa-pull', 'mzh-prices-pull', 'source-document-watch', 'source-document-discovery', 'channel-auto-hide', 'usage-event-retention', 'machine-position-sweep', 'health-check', 'sync-pull', 'schedule-trigger-sweep', 'sharepoint-delta-sync-dispatch', 'sharepoint-subscription-renew', 'risk-appetite-monitor', 'risk-snapshot', 'report-delivery', 'exchange-expiry-sweep', 'market-prices-pull', 'market-prices-barchart', 'market-news-pull', 'news-event-extraction', 'support-scheme-extraction', 'promotion-lead-retention', 'insurance-lead-retention', 'process-outbox', 'zero-success-route-check', 'unverified-account-sweep', 'mail-canary', 'statement-dispatch', 'notice-score', 'account-erasure-sweep', 'notice-triage-alert', 'document-retention-sweep', 'document-drive-copy-sweep', 'memory-extract'].includes(jobName)) continue;
+            // cadastre-lookup-index (#3307) builds the GLOBAL lookup index of
+            // one settlement from its КАИС OpenData archive. Tenantless for
+            // `source-document-watch`'s reason: the subject is a published
+            // archive, one fact for every farm, and `CadastreLookupParcel` /
+            // `CadastreLookupSettlement` carry no tenantId, like
+            // `CadastreArchive`. The payload is the ЕКАТТЕ alone; the lookup
+            // that queued it may be any farm's, and the index it writes serves
+            // them all, so a payload tenantId would name a party the job has
+            // nothing to do with.
+            if (['cadastre-lookup-index', 'person-push-send', 'person-push-summary', 'channel-cards', 'channel-digest', 'zarnoborsa-pull', 'mzh-prices-pull', 'source-document-watch', 'source-document-discovery', 'channel-auto-hide', 'usage-event-retention', 'machine-position-sweep', 'health-check', 'sync-pull', 'schedule-trigger-sweep', 'sharepoint-delta-sync-dispatch', 'sharepoint-subscription-renew', 'risk-appetite-monitor', 'risk-snapshot', 'report-delivery', 'exchange-expiry-sweep', 'market-prices-pull', 'market-prices-barchart', 'market-news-pull', 'news-event-extraction', 'support-scheme-extraction', 'promotion-lead-retention', 'insurance-lead-retention', 'process-outbox', 'zero-success-route-check', 'unverified-account-sweep', 'mail-canary', 'statement-dispatch', 'notice-score', 'account-erasure-sweep', 'notice-triage-alert', 'document-retention-sweep', 'document-drive-copy-sweep', 'memory-extract'].includes(jobName)) continue;
 
             // If the parameter is named _payload, it means tenantId is being ignored
             if (paramName.startsWith('_')) {

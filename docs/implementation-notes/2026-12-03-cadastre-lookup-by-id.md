@@ -3,162 +3,208 @@
 ## Design
 
 `GET /api/t/{tenantSlug}/cadastre/parcels/lookup?ids=<id>[,<id>…]` finds parcels
-anywhere in Bulgaria by their cadastral identifier (`ЕКАТТЕ.масив.имот`), in the
-same АГКК «Имоти (кадастър)» layer (`CADASTRE_PARCELS_URL`, spp.api.bg
-CadBaseMap MapServer/2) that `GET /cadastre/parcels?bbox=` reads by viewport.
-The phone's parcel map searches by number with it.
+anywhere in Bulgaria by their cadastral identifier (`ЕКАТТЕ.масив.имот`). The
+phone's parcel map searches by number with it.
+
+Its source is **КАИС OpenData** (`CADASTRE_OPENDATA_INDEX_URL`): the
+«поземлени имоти» archive of the settlement each id starts with, the same
+archive the КАИС import reads. A settlement's archive is parsed ONCE, by a
+background job, into a global index already reprojected to WGS84; a lookup is
+an indexed read of that index. A settlement nobody has asked about yet answers
+`pending` while its archive is fetched.
 
 ```
 phone ──GET …/lookup?ids=a,b,x──▶ getTenantCtx (MECHANISATOR already refused at the Edge)
                                    parseLookupIds → 400 CADASTRE_IDS_REQUIRED / CADASTRE_TOO_MANY_IDS
-                                   configured? ── no ─▶ 200 {configured:false, …, invalid}
-                                   Redis MGET cadastre:parcel-lookup:v1:<id> (per id)
-                                   ONE ArcGIS /query for the misses:
-                                     where=upi IN ('a','b') outFields=upi,ekatte,nusetype
-                                     outSR=4326 f=geojson resultRecordCount=100   (8 s, body included)
-                                   readLookupPayload ── refusal ─▶ 200 {unavailable:true, features:[], notFound:[]}
-                                   Redis SET per id (found 1 day, not found 1 hour)
-                                ◀── 200 {configured, unavailable, features, notFound, invalid}
-```
+                                   configured? (CADASTRE_OPENDATA_INDEX_URL) ── no ─▶ 200 {configured:false, …}
+                                   lookupCadastreParcels — group the valid ids by ЕКАТТЕ, then per settlement:
+                                     fresh CadastreLookupSettlement (≤ 14 days, the import's rule)
+                                        → CadastreLookupParcel rows WHERE cadastralId IN (…) → features / notFound
+                                     absent marker (≤ 1 day: КАИС publishes no such settlement) → notFound
+                                     in the negative cache (failed ≤ 10 min ago)                → unavailable
+                                     otherwise → claim (Lua, ≤ 3 in flight) → enqueue cadastre-lookup-index
+                                                 {ekatte}, deduplication id = ЕКАТТЕ        → pending
+                                                 (≤ 3 NEW per request; the rest pending, unstarted)
+                                ◀── 200 {configured, unavailable, features, notFound, invalid, pending, retryAfterSeconds}
+                                    + Retry-After: 5 and no-store when anything is pending
 
-The response shape is one Zod definition (`src/lib/dto/cadastre-lookup.dto.ts`):
-the route's body is `z.infer` of it, the route validates every upstream geometry
-with its geometry schema, and the spec is generated from it
-(`CadastreParcelLookup`, `CadastreLookupFeature`).
+worker ── cadastre-lookup-index {ekatte}
+            resolveCadastreArchive (the IMPORT's code: cache-first CadastreArchive, else one walk + download)
+            parseShapefileZip (the import's parser) → keep this settlement's three-part ids, usecode → nusetype
+            source CRS: the .prj, else the PostGIS probe (the import's rule)
+            reprojectedRepairedGeometrySql → ST_AsGeoJSON(…, 7), 200 outlines per query
+            ONE transaction: delete the settlement's rows, insert the new ones, upsert its marker
+            not_found → absent marker · any other failure → negative cache · always: release the claim
+```
 
 ## Files
 
 | File | Role |
 | --- | --- |
-| `src/app/api/t/[tenantSlug]/cadastre/parcels/lookup/route.ts` | the route: validation, configured, per-id cache, one upstream query, unavailable; HEAD answered 405 |
-| `src/lib/geo/cadastre-parcel-lookup.ts` | pure helpers: `parseLookupIds`, `buildUpiWhereClause`, the `/query` URL, `readLookupPayload`, the cache entry |
-| `src/lib/dto/cadastre-lookup.dto.ts` | the response schema and its types — the single source of truth |
-| `src/lib/openapi/paths/cadastre-reports.paths.ts` | `lookupCadastreParcels`, both 400 codes documented |
-| `messages/{bg,en}/app.json` | `errors.CADASTRE_IDS_REQUIRED`, `errors.CADASTRE_TOO_MANY_IDS` (`{limit}`) |
-| `src/generated/openapi.json`, `src/generated/route-inventory.json`, `tests/contracts/__snapshots__/api-schemas.test.ts.snap` | regenerated |
-| `tests/unit/cadastre-parcel-lookup.test.ts` | helpers, injection, payload reading, cache, the route end to end |
-| `tests/unit/operator-lockdown.test.ts`, `tests/unit/operator-lockdown-enforced.test.ts` | the lookup refused to a MECHANISATOR like its siblings, at the predicate and through the real middleware |
+| `src/app/api/t/[tenantSlug]/cadastre/parcels/lookup/route.ts` | the route: validation, `configured`, `Retry-After`, `Cache-Control`; HEAD answered 405 |
+| `src/app-layer/usecases/cadastre-lookup.ts` | per-settlement decision: index answer, absent, negative cache, claim + enqueue, the bounds |
+| `src/app-layer/jobs/cadastre-lookup-index.ts` | the job: archive → parse → select → reproject → replace the settlement's index |
+| `src/app-layer/jobs/cadastre-archive.ts` | `resolveCadastreArchive` + `looksProjected`, MOVED out of `cadastre-import.ts` so both jobs share one download path |
+| `src/lib/cadastre/lookup-index.ts` | pure: the constants and why, freshness, `usecode` → `nusetype`, row selection, the answer per id |
+| `src/lib/cadastre/lookup-state.ts` | Redis: the in-flight claim (one Lua script) and the negative cache |
+| `src/lib/cadastre/archive-freshness.ts` | the import's 14-day reuse rule, pure, shared |
+| `src/lib/cadastre/opendata-client.ts` | a top-level listing with no oblast is a `protocol` error, not `not_found` |
+| `src/lib/db/geo.ts` | `wgs84GeoJsonBatchSql`: the import's reprojection fragment, batched, read back as GeoJSON |
+| `src/lib/geo/cadastre-parcel-lookup.ts` | `parseLookupIds` only; the ArcGIS `where` builder and its cache helpers are gone |
+| `src/lib/dto/cadastre-lookup.dto.ts` | the response schema — `pending`, `retryAfterSeconds` added |
+| `src/lib/openapi/paths/cadastre-reports.paths.ts`, `src/lib/openapi/paths/helpers.ts` | the operation's prose; `op()` can now declare success-response headers (`Retry-After`) |
+| `prisma/schema/agriculture.prisma`, `prisma/migrations/20261203120000_cadastre_lookup_index/` | `CadastreLookupParcel`, `CadastreLookupSettlement` — global, no RLS, additive |
+| `src/app-layer/jobs/{types,executor-registry}.ts` | the job's payload, defaults and executor |
+| `src/generated/openapi.json`, `tests/contracts/__snapshots__/api-schemas.test.ts.snap` | regenerated |
+| `tests/unit/cadastre-lookup-archive-to-answer.test.ts` | a fixture archive through pending → job → found / notFound, and a failure into the negative cache |
+| `tests/unit/cadastre-lookup-usecase.test.ts`, `tests/unit/cadastre-lookup-index-job.test.ts`, `tests/unit/cadastre-parcel-lookup.test.ts` | each half, and the HTTP contract |
+| `tests/integration/cadastre-lookup-index.test.ts`, `tests/integration/cadastre-lookup-claim.test.ts`, `tests/integration/bullmq-real-api.test.ts` | the real PostGIS transform, the real Lua, the real BullMQ deduplication |
 
 ## Decisions
 
-- **The upstream's support for a `where` on `upi` is UNVERIFIED, so this
-  change references #3307 and leaves it open.** The one permitted probe — a
-  single read-only GET from a developer machine on 2026-12-03 to the layer's
-  `/query` with `where=upi IN ('68134.8360.729','43298.502.517')`,
-  `outFields=upi,ekatte,nusetype`, `outSR=4326`, `returnGeometry=true`,
-  `resultRecordCount=5`, `f=geojson` — answered **`HTTP/2 403` from
-  `nginx/1.18.0 (Ubuntu)`, a 162-byte HTML page, in 0.15 s.** Review then sent
-  one GET to the layer METADATA (`MapServer/2?f=json`, no query at all) and got
-  the same 403 in 0.22 s, so that machine is blocked from the whole service
-  and nothing run from it can say anything about the clause. The probe ids
-  were weak evidence anyway: they are synthetic, the example values of this
-  repo's cadastre tests, so even an empty 200 would not have shown that `upi`
-  holds ids in that form. The route is therefore built so that every upstream
-  behaviour gives an honest answer, and the check that settles it — read one
-  real `upi` with the bbox-shaped query, then ask for it with the lookup-shaped
-  one, both from the production VM — is **#3314**, which also records whether
-  production has `CADASTRE_PARCELS_URL` set at all (not looked at here: no
-  production access in this change). Until it is run, a deployment whose
-  upstream rejects or ignores the clause answers `unavailable` to every
-  uncached lookup — honest, and invisible to anybody not reading warn logs,
-  which is the #1087 shape. A merged PR body is not a tracker, so the check
-  lives on an open issue rather than here.
-- **Every untrustworthy answer is `unavailable`, never `notFound`.** `notFound`
-  is a statement about the cadastre and the phone shows it as one. A network
-  failure, a timeout, any non-2xx (the 403 above included), a body that is not
-  JSON, an ArcGIS error body (ArcGIS answers many failures with HTTP 200 and
-  `{ "error": … }`), a payload that is not a FeatureCollection, a truncated
-  result (`exceededTransferLimit`), a requested parcel whose outline is not a
-  usable polygon, and a feature whose `upi` was not asked for are all
-  `unavailable: true` with `features` and `notFound` empty. The last one is the
-  case a bbox query cannot have: a server that ignores the `where` returns
-  arbitrary parcels, and without the check every requested id would look
-  missing. So whether the layer honours, rejects or ignores the clause, the
-  route never fakes a "not found".
-- **An unusable outline is `unavailable`, not `notFound` (changed in review).**
-  The first version dropped such a feature, logged the drop, and put an id left
-  with nothing in `notFound` — cached as a negative for an hour. But the layer
-  DID return that parcel, so `notFound` was a false statement, against this
-  route's own rule. It is also the likeliest symptom of an answer wrong as a
-  whole: coordinates outside the WGS84 range are what a server that ignored
-  `outSR=4326` sends, for every parcel. So `readLookupPayload` refuses with
-  `unusable-geometry`, the route logs `cadastre.lookup_unavailable` with that
-  reason, and nothing is cached. The cost is that one parcel with a broken
-  outline makes every lookup that includes it `unavailable`, which is the
-  honest answer to a question the source cannot answer.
-- **Not done: a fallback that does not need the `where`.** If the VM probe
-  shows the clause is rejected or ignored, the closest correct alternative is to
-  map the ЕКАТТЕ to the settlement's envelope and run the bbox query over it in
-  ≤0.2° tiles, keeping the requested `upi`s. That needs a settlement envelope
-  source this repo does not have, and a settlement can exceed the 3000-feature
-  cap a tile query carries — so it is a separate piece of work, tracked with
-  the probe on #3314, not something to guess at here.
-- **The `where` clause has two layers between it and a caller.** `parseLookupIds`
-  admits only `\d{5}\.\d+\.\d+` (`@/lib/cadastre/identifier`) — ASCII digits
-  and dots, anchored, no `m` or `u` flag — and returns everything else in
-  `invalid`. `buildUpiWhereClause` takes branded ids that only the parser mints
-  and re-validates them anyway, throwing rather than quoting, because a cast can
-  forge a brand. The tests send quotes (ASCII and typographic), comment markers,
-  statement separators, keywords, a NUL, a newline, full-width digits and a
-  double-encoded quote through a real request and assert the upstream `where`
-  is exactly `upi IN ('68134.8360.729')`.
-- **The builder's refusal is a 500, so the URL is built outside the fetch's
-  `try`.** The first version built it inside, where the catch meant for a
-  network failure caught the throw too: a programming error came back as a 200
-  `unavailable` and was logged as `fetch-failed`, an upstream outage that never
-  happened. `askUpstream` now builds the URL first, before the timer is armed,
-  and a test hands the real builder a forged id and asserts the 500.
-- **The timeout covers the body.** The bbox route clears its 8 s timer once the
-  headers arrive, so an upstream that answers promptly and then stalls holds the
-  request open. Here the timer is cleared only after `res.json()`; a test that
-  honours `clearTimeout` fails if it is moved back.
-- **Cached per id, negatives for less time.** A found parcel is cached for the
-  bbox route's day. A not-found one is cached for an hour: a split or merge
-  mints new identifiers, and a parcel registered today should be findable
-  within the hour, while a mistyped number asked for repeatedly still reaches
-  the upstream at most once an hour. A failed lookup caches nothing, and it
-  also drops the cached answers of the same request: the contract pairs
-  `unavailable` with empty `features` and `notFound`, so a partial answer is
-  never sent. A cache entry is re-validated on read and a bad one is a miss,
-  never a "not found".
-- **`private, max-age=3600`, not the bbox route's `public`.** The route sits
-  behind auth and no shared cache needs it. `unavailable`, unconfigured and
-  nothing-looked-up answers are `no-store` so the next request asks again.
-- **Validation runs before the configuration check.** A request with no ids is
-  a 400 whether or not the deployment has a source, so a client bug shows up in
-  a development environment that has none. When unconfigured, `invalid` is
-  still filled; `features` and `notFound` are empty.
-- **`invalid` echoes the input as received**, before trimming, each once —
-  the phone matches it against what it sent. Blank entries are dropped, and a
-  request with nothing but blanks is `CADASTRE_IDS_REQUIRED`. The limit of 20
-  counts distinct VALID ids only.
-- **The geometry is `POST …/parcels`'s.** The response geometry is a union over
-  `PolygonGeometrySchema`'s own members, so a parcel found here can be posted
-  as a parcel without reshaping. Polygon and MultiPolygon both pass through as
-  АГКК returns them. A requested feature whose geometry fails the schema makes
-  the whole answer `unavailable` (above), and the spec says so.
-  The union is built afresh with the extended `z` rather than calling
-  `.openapi()` on the imported schema: Zod 4 attaches methods per instance at
-  construction, so `.openapi` exists only on schemas built after
-  `extendZodWithOpenApi` ran, and the first draft failed with
-  `PolygonGeometrySchema.openapi is not a function` because `geo.schemas` had
-  loaded first. Load order is not something to depend on.
-- **ЕКАТТЕ keeps its leading zeros.** A layer that stores it as a number has
-  lost them, so a numeric value is padded back to five digits.
-- **MECHANISATOR needs no new rule.** `isOperatorAllowedPath` allows no
-  `/cadastre` path, so the lookup is refused at the Edge with 403
-  `operator_scope` exactly as its siblings are. The predicate suite now pins
-  every cadastre route, and the enforced suite drives four of them through the
-  real middleware, each with an EDITOR control on the same URL.
-- **HEAD is a 405 here, and the reason is not local.** Next answers a HEAD on
-  a route that exports only GET by running GET in full, and the Edge read tier
-  (`isApiReadRateLimited`) counts GET alone, so every GET route in the repo can
-  be driven without a budget through HEAD. On most routes that costs database
-  reads; on this one each request with new ids is an ArcGIS query from the
-  VM's address, at a third party's expense, and an upstream block would take
-  the bbox overlay down with it. The route therefore exports its own `HEAD`
-  that answers 405 (`Allow: GET, OPTIONS`) without resolving a context or
-  touching the cache. That is a stopgap for one route: the repo-wide change —
-  counting HEAD in the read tier — is #3315, and this export can go when it
-  lands. The bbox and WMS siblings have the same exposure today and are left
-  to that issue rather than patched one by one.
+- **Why КАИС OpenData: the АГКК layer refuses production.** The first version
+  of this PR asked the АГКК «Имоти (кадастър)» layer (`CADASTRE_PARCELS_URL`,
+  spp.api.bg CadBaseMap `MapServer/2`) with `where=upi IN (…)`. Measured from
+  inside the production `agrent-app` container on 2026-12-03, that layer
+  answers **403 Forbidden** (an nginx HTML page) to every query — by `upi`, and
+  the bbox route's own `where=1=1` plus an envelope as well (#3314, #3325).
+  Getting past that refusal would be circumventing the service's access
+  control, so nothing here tries. The same measurement found
+  `CADASTRE_OPENDATA_INDEX_URL` present and the КАИС OpenData index answering
+  200. So `configured` now means КАИС OpenData is configured, and the ArcGIS
+  query is gone from the lookup path entirely. The bbox route is left as it is:
+  its empty overlay is #3325's.
+- **One fetch per settlement, through the import's own code.**
+  `resolveCadastreArchive` moved from `cadastre-import.ts` to
+  `jobs/cadastre-archive.ts` unchanged — the same cache-first read of the
+  global `CadastreArchive`, the same 14-day reuse, the same client with its
+  20 s per-request timeout, 64 MB cap and walk budget, the same storage keys.
+  An archive the import already holds is indexed without touching the portal,
+  and one the lookup fetched is reused by the next import.
+- **The job is keyed by ЕКАТТЕ twice.** BullMQ `deduplication: { id }` keyed by
+  the ЕКАТТЕ means a second add while the job waits or runs queues nothing, and
+  the key is released when the job completes or fails (exercised against a real
+  Redis in `bullmq-real-api`). `jobId` was the other way to key it and the
+  wrong one: a finished job keeps its id while it is retained, which would block
+  the next fetch of that settlement until the job was pruned. In front of that,
+  the lookup CLAIMS the settlement in one Lua script, so it knows whether this
+  request started a fetch (which counts against the bound) or found one in
+  flight (which does not).
+- **At most 3 NEW settlement fetches per request, and 3 in flight across the
+  deployment.** A new settlement costs a walk of the КАИС directory tree
+  (oblast → община → settlement; ЕКАТТЕ has no arithmetic mapping to either, so
+  about 150 directory reads on average and up to ~300, one request each) plus
+  one download. Three lets the common case — a farm's parcels in a few
+  neighbouring settlements — start at once, while twenty ids in twenty
+  settlements cannot start twenty walks; the rest stay `pending` UNSTARTED, and
+  the client's next request (it is told when) starts them. The per-request
+  bound alone bounds nothing across requests: 120 reads a minute times three is
+  360 walks a minute from one person cycling ЕКАТТЕ codes, all on the main
+  worker, whose five slots are shared with the outbox that delivers email. So
+  the claim also caps settlements in flight at three, whoever asked. A claim a
+  job never released (a dead worker) stops counting after 15 minutes; it cannot
+  start a second job for the same settlement, because the BullMQ key still
+  holds.
+- **The index is in Postgres, per settlement — not Redis per id.** The
+  production Redis is `--maxmemory 512mb --maxmemory-policy noeviction`
+  (`deploy/docker-compose.vm.yml`): a full Redis refuses EVERY write, BullMQ's
+  included. One real «поземлени имоти» archive measured here — a village —
+  held 1,845 parcels behind a 9.5 MB attribute table, about 1 MB of outline
+  JSON; a town is tens of thousands. Caching every parcel of every settlement
+  asked about, per id, would be the one cache in this product that can stop the
+  job queue. A per-id cache of only the ids ASKED for would not make the next
+  lookup in the same settlement cheap, which is the point. So
+  `CadastreLookupParcel` holds one row per parcel (normalised id, WGS84 outline,
+  land-use code), indexed on `cadastralId`, and a lookup reads at most twenty
+  ids' rows in one query. The rows live as long as their archive is fresh — 14
+  days, not Redis's day — because the archive is what they are a copy of.
+- **Parsing per request is not an option.** The same village archive took
+  0.6–0.9 s to parse on a developer machine, before any reprojection; a town is
+  ten times that. And a parse per request is a parse per POLL while the phone
+  waits, so the work is done once, in the job.
+- **`CadastreLookupSettlement` is what turns "no row" into `notFound`.** Rows
+  alone cannot tell a settlement that was indexed and lacks the parcel from one
+  that was never indexed. The marker is written in the SAME transaction as the
+  rows, so a lookup sees the old index or the new one, never half of either.
+  Its `archiveFetchedAt` is the archive's `fetchedAt`, and the 14-day rule is
+  applied to that, so an index is never fresher than its archive: an index
+  built from an archive the import fetched thirteen days ago is good for one
+  more day, then rebuilt.
+- **`pending` is honest about what is happening, and says when to ask again.**
+  `pending` lists the valid ids whose settlement is being fetched or indexed —
+  or waiting its turn behind the bounds. `retryAfterSeconds` is 5 exactly when
+  `pending` is non-empty, null otherwise, and a `Retry-After` header carries the
+  same number. Five seconds because an archive already in storage is indexed in
+  a few seconds, and one that must be fetched takes a walk first: a client
+  polling at that rate sees most answers on its first or second retry. Such an
+  answer is `no-store`, like an `unavailable` one; only a complete answer may
+  sit in the caller's cache (`private, max-age=3600`).
+- **`unavailable` is per SETTLEMENT now, not per request.** The ArcGIS version
+  made one query for every id, so a failure said nothing about any of them and
+  the whole answer was emptied. Here each settlement is its own source: one
+  whose fetch or read failed puts its ids in NONE of `features`, `notFound` and
+  `pending`, sets `unavailable`, and leaves every other settlement's answers in
+  place. A failure is never a `notFound`. The cases: the portal failed, timed
+  out, broke protocol, sent an archive over the cap or blew the walk budget;
+  the archive could not be parsed, or yielded no parcel of its settlement (a
+  reading problem, not an empty settlement); the CRS could not be resolved;
+  Redis or the queue could not take the job; the index read came back capped;
+  or the archive HAS the parcel but its outline is not a usable polygon after
+  reprojection — that row is stored with no geometry, so the answer is
+  `unavailable` rather than a false `notFound`.
+- **A failed settlement is not retried on every request.** The job records the
+  failure in Redis for ten minutes, and a lookup inside that window answers
+  `unavailable` without queueing anything. Short, because most failures are a
+  portal blip; long enough that a portal which is slow rather than down is not
+  walked again by every poll. The job itself does not retry (`attempts: 1`):
+  the next lookup after the window is the retry, so the portal is only walked
+  again while somebody is still asking.
+- **"КАИС publishes no such settlement" is a definite answer.** A walk that
+  completes without finding the ЕКАТТЕ — or finds the settlement with no
+  «поземлени имоти» archive — writes an `absent` marker, and its ids are
+  `notFound` for a day. That walk is the most expensive outcome (every oblast
+  and община is listed), so a mistyped ЕКАТТЕ is not walked again on every
+  request. Two things keep a broken portal from producing it: a top-level
+  listing with no oblast is now a `protocol` error in the client rather than a
+  walk over nothing that ends in `not_found` (this changes the import's error
+  text for the same case, not its outcome), and the job logs every absent
+  settlement at WARN — a portal that renamed its settlement folders would make
+  EVERY settlement absent, and the log is the only place that would show.
+- **The land-use code is the archive's `usecode`.** Measured on that real
+  archive: the attribute table carries `usecode` (the НТП code — `2500` for a
+  field, «Нива») beside `usetype`, its Bulgarian label. The code is what
+  `nusetype` has always published ("a code, not a label"), so it is mapped
+  verbatim, matched case-insensitively because a DBF field name's case is the
+  exporter's. The identifier column is `cadnum`, which the import's parser
+  already reads. Only the identifier, the outline and the code reach the index:
+  the archive's address and ownership-type columns never leave the job.
+- **No injection surface — there is nothing left to inject into.** The ArcGIS
+  `where` clause and its two-layer defence are gone with the ArcGIS query. A
+  valid id is still only `\d{5}\.\d+\.\d+` after normalisation (the parser is
+  unchanged, and its hostile-input tests still run through a real request), and
+  it reaches the database as a bound parameter of `cadastralId IN (…)`, matched
+  by exact equality against ids the job normalised the same way. `…10.1` does
+  not match `…10.10`; a four-part building id in the archive is never indexed;
+  and a feature filed under another settlement's prefix is never read out of a
+  neighbour's archive.
+- **The geometry is the import's, so a parcel found here can be posted as a
+  parcel.** The outline goes through `reprojectedRepairedGeometrySql` — the
+  fragment the import writes with: `ST_Transform` from the `.prj`'s CRS (or the
+  probe's) to 4326, then `ST_MakeValid`, polygons only, `ST_Multi` — and is read
+  back with `ST_AsGeoJSON(…, 7)`, about a centimetre. It is validated with the
+  response's own geometry schema before it is stored and again before it is
+  sent. The schema still documents Polygon or MultiPolygon (the feature shape is
+  unchanged), though this pipeline only ever yields a MultiPolygon.
+- **Kept from the first version.** Validation before the configuration check,
+  the two coded 400s and their catalogue entries, `invalid` echoed as received,
+  the limit of 20 counting distinct valid ids, MECHANISATOR refused at the Edge
+  (both lockdown suites pin the route), and HEAD answered 405 without resolving
+  a context — #3315 is still the repo-wide gap. HEAD matters more now: each
+  request with new settlements can start portal walks.
+- **Not done here.** The import and a lookup job can still fetch the SAME
+  settlement at the same moment — each is single-flight on its own path, and
+  both would have to find the archive stale within the same minute or two. Rows
+  of a settlement nobody asks about again stay until a rebuild replaces them,
+  as the archive ZIPs already do; a stale index is never served, so this costs
+  disk, not correctness. And a very large settlement is parsed whole in memory,
+  as the import already parses it.

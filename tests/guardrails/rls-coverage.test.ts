@@ -548,6 +548,17 @@ const GLOBAL_BY_DESIGN_MODELS: ReadonlyMap<string, string> = new Map([
     ['SoilSample', 'Global soil cache keyed by a rounded lat/lon cell; open non-tenant data.'],
     ['CadastreArchive', 'Global cache of a КАИС OpenData settlement archive, keyed by ЕКАТТЕ.'],
     ['CadastreOwner', 'Legal-entity cadastral ownership from КАИС open data. Physical persons are never stored.'],
+    [
+        'CadastreLookupParcel',
+        '#3307 — the lookup-by-identifier index built from a CadastreArchive: identifier, WGS84 ' +
+            'outline and land-use code per parcel, nothing else. Global for CadastreArchive\'s reason; ' +
+            'written only by the cadastre-lookup-index job.',
+    ],
+    [
+        'CadastreLookupSettlement',
+        '#3307 — the per-settlement commit marker of CadastreLookupParcel (ЕКАТТЕ, freshness, ' +
+            'count). Inherits that table\'s decision.',
+    ],
     ['MarketPriceSeries', 'Global market-price series — public reference data / k-anonymised aggregate.'],
     ['MarketPricePoint', 'A dated observation on a MarketPriceSeries; inherits the series decision.'],
     ['MarketNewsItem', 'Global agri-news cache aggregated from public feeds.'],

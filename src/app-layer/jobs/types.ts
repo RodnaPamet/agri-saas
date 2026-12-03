@@ -1148,6 +1148,22 @@ export interface CadastreImportJobPayload {
     requestId?: string;
 }
 
+/**
+ * Cadastre lookup index (#3307) — parse ONE settlement's КАИС «поземлени имоти»
+ * archive into the global `CadastreLookupParcel` index, so the lookup by
+ * identifier answers from indexed rows instead of a shapefile.
+ *
+ * Queued by the lookup with BullMQ `deduplication` keyed by the ЕКАТТЕ
+ * (`cadastreLookupIndexJobKey`), so concurrent lookups never queue two for the
+ * same settlement. Deliberately NO tenantId: the index is public open data
+ * shared by every tenant, like `CadastreArchive`, and the archive is fetched
+ * through the import's own cache-first code.
+ */
+export interface CadastreLookupIndexJobPayload {
+    /** 5-digit ЕКАТТЕ of the settlement to index (leading zeros kept). */
+    ekatte: string;
+}
+
 export interface JobPayloadMap {
     'health-check': HealthCheckPayload;
     'embed-chunks': EmbedChunksPayload;
@@ -1202,6 +1218,7 @@ export interface JobPayloadMap {
     'weather-pull': WeatherPullPayload;
     'spatial-import': SpatialImportJobPayload;
     'cadastre-import': CadastreImportJobPayload;
+    'cadastre-lookup-index': CadastreLookupIndexJobPayload;
     'farm-record-pdf': FarmRecordPdfPayload;
     'channel-cards': ChannelCardsPayload;
     'channel-digest': ChannelDigestPayload;
@@ -1931,6 +1948,20 @@ export const JOB_DEFAULTS: Record<JobName, {
         backoff: { type: 'fixed', delay: 0 },
         removeOnComplete: 200,
         removeOnFail: 1000,
+    },
+    'cadastre-lookup-index': {
+        // ONE attempt, no retry here: a failed build puts the settlement in
+        // the lookup's short negative cache, and the next lookup that names it
+        // after that window queues a fresh job — so the retry is driven by
+        // demand rather than by a backoff that would walk the КАИС portal
+        // again whether or not anybody is still asking. Finished jobs are kept
+        // for inspection; the ЕКАТТЕ deduplication key is released when a job
+        // completes or fails, so keeping them does not block the next one.
+        attempts: 1,
+        // Required by the shared options type and unreachable at attempts: 1.
+        backoff: { type: 'fixed', delay: 0 },
+        removeOnComplete: 100,
+        removeOnFail: 200,
     },
     'farm-record-pdf': {
         // Regenerating the register diary is idempotent (a fresh FileRecord),

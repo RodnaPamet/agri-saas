@@ -238,7 +238,7 @@ export class CadastreOpenDataClient {
         const marker = `(${ekatte})`;
         let nodes = 0;
 
-        const oblasti = await this.read(session, '');
+        const oblasti = assertListsOblasti(await this.read(session, ''));
         nodes++;
         for (const oblast of oblasti) {
             if (!oblast.IsDirectory) continue;
@@ -305,7 +305,7 @@ export class CadastreOpenDataClient {
         const marker = `(${ekatte})`;
         let nodes = 0;
 
-        const oblasti = await this.read(session, '');
+        const oblasti = assertListsOblasti(await this.read(session, ''));
         nodes++;
         for (const oblast of oblasti) {
             if (!oblast.IsDirectory) continue;
@@ -347,6 +347,20 @@ export class CadastreOpenDataClient {
         }
         throw new CadastreOpenDataError(`ЕКАТТЕ ${ekatte} not found in the КАИС index`, 'not_found');
     }
+}
+
+/**
+ * The top of the КАИС tree is the 28 oblasti. A top-level listing with no
+ * directory in it is a broken answer — an outage that still says 200 — and
+ * walking it would end in `not_found`, which callers read as "КАИС has no such
+ * settlement": the cadastre lookup caches that verdict for a day and reports
+ * the settlement's ids as not found (#3307). So it is a `protocol` error.
+ */
+function assertListsOblasti(entries: KaisEntry[]): KaisEntry[] {
+    if (!entries.some((e) => e.IsDirectory)) {
+        throw new CadastreOpenDataError('the КАИС index lists no oblasti', 'protocol');
+    }
+    return entries;
 }
 
 /** Concatenate Set-Cookie name=value pairs into a Cookie header value. */
