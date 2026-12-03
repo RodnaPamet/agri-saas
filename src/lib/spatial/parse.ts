@@ -4,12 +4,34 @@
  *
  * Supported inputs (normalized to WGS84 / EPSG:4326 GeoJSON):
  *   • GeoJSON  (.geojson / .json)  — assumed 4326 per RFC 7946.
- *   • KML / KMZ (.kml / .kmz)      — 4326 by the KML spec; via @tmcw/togeojson.
+ *   • KML      (.kml)              — 4326 by the KML spec; via @tmcw/togeojson.
+ *   • KMZ      (.kmz)              — a ZIP around a KML: `doc.kml`, else the
+ *     first `.kml` entry, unpacked under the KML byte cap and then read as
+ *     KML (#3309). Until then a KMZ was decoded as UTF-8 TEXT, so every one
+ *     failed. Told apart from KML by its ZIP signature, not its extension.
  *   • ESRI Shapefile ZIP (.zip)    — via shpjs. Bulgarian КАИС / КВС / КККР
  *     cadastre exports in EPSG:7801 (BGS2005 / CCS2005 Lambert) or EPSG:32635
  *     (UTM 35N) are detected from the `.prj` (or, prj-less, a Bulgarian metre
  *     bbox) and carry a `ParseResult.srid` so the repo reprojects them via
  *     PostGIS `ST_Transform` on write — geometry then lands as 4326.
+ *
+ * Every refusal names itself (#3309). `parseSpatialFile` runs in the
+ * `spatial-import` job, whose failures a client reads from the poll's
+ * `failedCode`, so each one is a `SpatialLimitError` carrying a code:
+ *   • `SPATIAL_FILE_UNREADABLE`   — not GeoJSON / KML / a ZIP for its format,
+ *                                   or geometry too malformed to read. Valid
+ *                                   JSON that is not GeoJSON (Esri JSON,
+ *                                   TopoJSON) and valid XML that is not KML
+ *                                   (a GPX, an HTML page) count.
+ *   • `SPATIAL_KMZ_NO_KML`        — a KMZ archive with no `.kml` inside.
+ *   • `SPATIAL_NO_POLYGONS`       — it is GeoJSON / KML / a shapefile, and
+ *                                   holds no polygons.
+ *   • `SPATIAL_COORDINATES_OUT_OF_RANGE` — neither WGS84 degrees nor Bulgarian
+ *                                   cadastre metres.
+ *   • `SPATIAL_UPLOAD_TOO_LARGE`  — a KMZ whose KML is over the KML cap once
+ *                                   unpacked (`limits.ts`).
+ * Before that, the class thrown here carried no code at all, so every one of
+ * these reached the phone as `failedCode: null` — "server error".
  *
  * Pure module: no Prisma, no I/O beyond the provided Buffer/string, so
  * it is unit-testable in isolation. The repository layer is responsible
@@ -21,7 +43,9 @@
  */
 import bbox from '@turf/bbox';
 import { DOMParser } from '@xmldom/xmldom';
+import type JSZip from 'jszip';
 import { DOC_AREA_DCA_KEY } from '@/lib/agriculture/cadastre';
+import { isCodedFailure } from '@/lib/errors/coded-failure';
 import type {
     Feature,
     FeatureCollection,
@@ -30,7 +54,15 @@ import type {
     Polygon,
 } from 'geojson';
 
+import { SPATIAL_UPLOAD_LIMITS, SpatialLimitError, uploadTooLargeError } from './limits';
+
 export type SpatialFormat = 'geojson' | 'kml' | 'shapefile';
+
+/**
+ * The extensions the upload route accepts. Held here, beside `detectFormat`,
+ * so the route's 415 and the parser's own refusal list the same set.
+ */
+export const SPATIAL_UPLOAD_EXTENSIONS = ['.zip', '.kml', '.kmz', '.geojson', '.json'] as const;
 
 /**
  * Source SRIDs the importer can ingest via a PostGIS `ST_Transform` on
@@ -99,11 +131,45 @@ export interface ParseResult {
     sourceCrs?: 'projected-candidate';
 }
 
-export class SpatialParseError extends Error {
-    constructor(message: string) {
-        super(message);
-        this.name = 'SpatialParseError';
-    }
+/** How the English fallback names each format. */
+const FORMAT_NOUN: Readonly<Record<SpatialFormat, string>> = {
+    geojson: 'GeoJSON',
+    kml: 'KML or KMZ',
+    shapefile: 'a zipped shapefile',
+};
+
+/**
+ * The refusal for bytes that are not what their format says they are.
+ *
+ * `cause` keeps the library's own error for anyone debugging. It never
+ * reaches a client: the poll publishes the code, its params and this message,
+ * and a parser's message can quote the file — Node's `JSON.parse` error
+ * includes a snippet of the text it choked on.
+ */
+function unreadable(format: SpatialFormat, cause?: unknown, message?: string): SpatialLimitError {
+    const err = new SpatialLimitError(
+        message ??
+            `The file could not be read as ${FORMAT_NOUN[format]}. Re-export it and upload it again.`,
+        'SPATIAL_FILE_UNREADABLE',
+        422,
+        { format },
+    );
+    if (cause !== undefined) err.cause = cause;
+    return err;
+}
+
+/**
+ * The file's bytes as text, without a UTF-8 byte-order mark.
+ *
+ * Some Windows tools write one, and both readers here refuse it: `JSON.parse`
+ * throws on it, and xmldom calls an XML declaration after it a fatal error.
+ * Measured on both. So a perfectly good file would have been refused as
+ * unreadable — the one verdict that sends a farmer off to re-export something
+ * that was never wrong. RFC 8259 §8.1 lets a JSON parser ignore the mark.
+ */
+function decodeText(buffer: Buffer): string {
+    const text = buffer.toString('utf8');
+    return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
 }
 
 /**
@@ -353,23 +419,230 @@ export function detectFormat(filename: string, mimeType?: string): SpatialFormat
     return null;
 }
 
+/** The nine object types RFC 7946 defines. Every GeoJSON object's `type` is one of them. */
+const GEOJSON_TYPES: ReadonlySet<string> = new Set([
+    'FeatureCollection',
+    'Feature',
+    'Point',
+    'MultiPoint',
+    'LineString',
+    'MultiLineString',
+    'Polygon',
+    'MultiPolygon',
+    'GeometryCollection',
+]);
+
+/**
+ * Is there any GeoJSON in this parsed JSON: a GeoJSON object at the top, or a
+ * top-level array holding one at any depth, which is how `collectFeatures`
+ * walks it?
+ *
+ * Without this, any JSON at all was "GeoJSON holding nothing". An Esri JSON
+ * export (ArcGIS `f=json`) carries its rings under `features[].geometry.rings`
+ * and has no `type`, so a file full of polygons was refused as
+ * `SPATIAL_NO_POLYGONS {skipped: 0}`, which says it has none. It has them, in
+ * a shape this reader does not take. TopoJSON (`"type": "Topology"`) was read
+ * as one bare geometry of an unknown type and came out as `{skipped: 1}`,
+ * which says "only points and lines".
+ *
+ * "Any", not "every", so that no file that imported before is refused now. A
+ * file only ever produced a parcel through an object typed `Polygon`,
+ * `MultiPolygon`, `GeometryCollection`, `Feature` or `FeatureCollection`, and
+ * each of those passes.
+ */
+function holdsGeoJson(value: unknown): boolean {
+    if (Array.isArray(value)) return value.some(holdsGeoJson);
+    if (typeof value !== 'object' || value === null) return false;
+    const { type } = value as { type?: unknown };
+    return typeof type === 'string' && GEOJSON_TYPES.has(type);
+}
+
 export function parseGeoJson(text: string): { parcels: ParsedParcel[]; skipped: number } {
     let json: unknown;
     try {
         json = JSON.parse(text);
-    } catch {
-        throw new SpatialParseError('File is not valid JSON.');
+    } catch (err) {
+        throw unreadable('geojson', err, 'File is not valid JSON, so it could not be read as GeoJSON.');
+    }
+    if (!holdsGeoJson(json)) {
+        throw unreadable(
+            'geojson',
+            undefined,
+            'The file is JSON but not GeoJSON, so it could not be read. Export the layer as GeoJSON and upload it again.',
+        );
     }
     return normalizeToParcels(json);
 }
 
+/** togeojson, loaded on first use. Lazy require keeps the CJS build out of the module's static graph. */
+function loadTogeojson(): typeof import('@tmcw/togeojson') {
+    return require('@tmcw/togeojson') as typeof import('@tmcw/togeojson');
+}
+
 export function parseKml(text: string): { parcels: ParsedParcel[]; skipped: number } {
+    const { kml } = loadTogeojson();
     // togeojson needs a DOM Document; @xmldom/xmldom provides one in Node.
-    const doc = new DOMParser().parseFromString(text, 'text/xml');
-    // Lazy require keeps the CJS build out of the module's static graph.
-    const { kml } = require('@tmcw/togeojson') as typeof import('@tmcw/togeojson');
+    //
+    // `onError` is passed to SILENCE xmldom, not to change what it refuses:
+    // with no handler it writes every warning and error to `console`, which in
+    // the worker is log noise from a farmer's file. A FATAL error still throws
+    // `ParseError` whatever the handler does — that is the "not XML" case
+    // below. Recoverable ones (an undefined entity, a stray character) are
+    // tolerated exactly as before, so no file that imported stops importing.
+    let doc: ReturnType<DOMParser['parseFromString']>;
+    try {
+        doc = new DOMParser({ onError: () => undefined }).parseFromString(text, 'text/xml');
+    } catch (err) {
+        throw unreadable('kml', err, 'File is not valid XML, so it could not be read as KML.');
+    }
     const fc = kml(doc as unknown as Document);
+    // Well-formed XML is not the same as KML. A GPX saved as `.kml`, or the HTML
+    // page a download link returns in place of the file (Google Drive's virus
+    // scan warning is well-formed), parses without error and has no placemarks.
+    // Until this check, both were refused as `SPATIAL_NO_POLYGONS {skipped: 0}`,
+    // which tells the farmer the file was read. A non-well-formed page threw
+    // and was `SPATIAL_FILE_UNREADABLE`. So the code depended on how tidy the
+    // page's markup happened to be.
+    //
+    // Refused only when togeojson ALSO found nothing. A `<Document>` or
+    // `<Placemark>` fragment with no `<kml>` wrapper is not valid KML, but
+    // togeojson reads its polygons (measured), and it imported before this, so
+    // it must still import now. A real `<kml>` with no placemarks is still
+    // `SPATIAL_NO_POLYGONS`.
+    if (fc.features.length === 0 && doc.documentElement?.localName?.toLowerCase() !== 'kml') {
+        throw unreadable(
+            'kml',
+            undefined,
+            'The file is XML but not KML, so it could not be read. Export the layer as KML and upload it again.',
+        );
+    }
     return normalizeToParcels(fc);
+}
+
+/**
+ * Is this buffer a ZIP archive? Read from the signature, never the extension.
+ *
+ * `PK\x03\x04` opens an archive's first entry and `PK\x05\x06` is the whole of
+ * an EMPTY one. Sniffing rather than trusting `.kmz` means a mislabelled file
+ * still imports in both directions — plain KML text named `.kmz`, and a KMZ
+ * named `.kml` — where trusting the name would refuse both as unreadable.
+ */
+function isZipArchive(buffer: Buffer): boolean {
+    return (
+        buffer.length >= 4 &&
+        buffer[0] === 0x50 &&
+        buffer[1] === 0x4b &&
+        ((buffer[2] === 0x03 && buffer[3] === 0x04) || (buffer[2] === 0x05 && buffer[3] === 0x06))
+    );
+}
+
+/**
+ * The KML a KMZ archive carries: `doc.kml` at the root, else the first `.kml`
+ * entry in archive order (#3309).
+ *
+ * That is the rule KMZ readers follow — Google's reference says the first
+ * `.kml` in the archive is the one opened, conventionally named `doc.kml`.
+ * Directories and macOS metadata (`__MACOSX/`, `._name.kml` AppleDouble
+ * forks) are passed over: an archive zipped on a Mac carries a `._doc.kml`
+ * that ends in `.kml` and is not KML.
+ */
+function kmlEntryOf(zip: JSZip): JSZip.JSZipObject | null {
+    const kmls = Object.values(zip.files).filter((entry) => {
+        if (entry.dir) return false;
+        const name = entry.name.toLowerCase();
+        const base = name.slice(name.lastIndexOf('/') + 1);
+        return name.endsWith('.kml') && !name.startsWith('__macosx/') && !base.startsWith('._');
+    });
+    return kmls.find((entry) => entry.name.toLowerCase() === 'doc.kml') ?? kmls[0] ?? null;
+}
+
+/**
+ * Unpack one archive entry, refusing the moment it passes `cap` bytes.
+ *
+ * A KMZ is compressed, so the 10 MB the route lets in can inflate to far more
+ * — deflate reaches ~1000:1 — and the job's 30s budget cannot pre-empt a
+ * synchronous parse. So the unpacked KML is held to the KML cap, which keeps
+ * the job's own premise true: the byte cap bounds the parse.
+ *
+ * The size the archive DECLARES is checked first, because it is free. But it
+ * is the archive's own claim, and JSZip only notices a false one at the END of
+ * the inflate, with every byte already in memory — the zip-bomb shape. So the
+ * bytes are also COUNTED as they inflate, and the stream is abandoned the
+ * moment the count passes the cap.
+ */
+function unpackWithinCap(entry: JSZip.JSZipObject, cap: number): Promise<Buffer> {
+    // jszip keeps the central directory's sizes on an internal field and does
+    // not type it; `evidence-import.ts` reads the same one.
+    const declared = (entry as unknown as { _data?: { uncompressedSize?: unknown } })._data
+        ?.uncompressedSize;
+    if (typeof declared === 'number' && declared > cap) {
+        return Promise.reject(uploadTooLargeError('kml', declared));
+    }
+    return new Promise<Buffer>((resolve, reject) => {
+        const chunks: Buffer[] = [];
+        let total = 0;
+        let settled = false;
+        const stream = entry.nodeStream('nodebuffer');
+        stream.on('data', (chunk: Buffer) => {
+            if (settled) return;
+            total += chunk.length;
+            if (total > cap) {
+                // Pausing stops the inflate: the stream stops reading, so
+                // jszip's worker pauses once its buffer is full.
+                settled = true;
+                stream.pause();
+                reject(uploadTooLargeError('kml', total));
+                return;
+            }
+            chunks.push(chunk);
+        });
+        stream.on('error', (err: unknown) => {
+            if (settled) return;
+            settled = true;
+            reject(err);
+        });
+        stream.on('end', () => {
+            if (settled) return;
+            settled = true;
+            resolve(Buffer.concat(chunks, total));
+        });
+    });
+}
+
+/**
+ * Parse a KMZ: unzip it, pick its KML, read that as KML (#3309).
+ *
+ * Exported for unit tests; production reaches it through `parseSpatialFile`,
+ * which routes any `kml`-format upload with a ZIP signature here.
+ */
+export async function parseKmz(buffer: Buffer): Promise<{ parcels: ParsedParcel[]; skipped: number }> {
+    // Loaded OUTSIDE the try: a module that fails to load is a server fault,
+    // and must not reach a farmer as "your file is unreadable".
+    const JSZipLib = (await import('jszip')).default;
+    let zip: JSZip;
+    try {
+        zip = await JSZipLib.loadAsync(buffer);
+    } catch (err) {
+        throw unreadable('kml', err, 'The KMZ could not be opened as a ZIP archive.');
+    }
+    const entry = kmlEntryOf(zip);
+    if (!entry) {
+        throw new SpatialLimitError(
+            'The KMZ archive contains no .kml document.',
+            'SPATIAL_KMZ_NO_KML',
+            422,
+        );
+    }
+    let bytes: Buffer;
+    try {
+        bytes = await unpackWithinCap(entry, SPATIAL_UPLOAD_LIMITS.kml);
+    } catch (err) {
+        // Over the cap is its own refusal, already coded; anything else is a
+        // damaged archive — bad deflate data, or a size that does not match.
+        if (isCodedFailure(err)) throw err;
+        throw unreadable('kml', err, 'The KML inside the KMZ could not be unpacked.');
+    }
+    return parseKml(decodeText(bytes));
 }
 
 /**
@@ -422,18 +695,29 @@ async function stripPrjFromZip(buffer: Buffer): Promise<Buffer> {
     return zip.generateAsync({ type: 'nodebuffer' });
 }
 
-export async function parseShapefileZip(
-    buffer: Buffer,
-): Promise<{ parcels: ParsedParcel[]; skipped: number; srid?: SupportedSourceSrid }> {
+type ShpFn = (b: ArrayBuffer | Buffer) => Promise<unknown>;
+
+/** shpjs, loaded on first use. */
+async function loadShpjs(): Promise<ShpFn> {
     // shpjs is a browser-oriented bundle that references the `self`
     // global; polyfill it before loading so it runs server-side. Dynamic
     // import (after the polyfill) avoids static-hoisting the reference.
     const g = globalThis as unknown as { self?: unknown };
     if (typeof g.self === 'undefined') g.self = globalThis;
-    const mod = (await import('shpjs')) as unknown as {
-        default?: (b: ArrayBuffer | Buffer) => Promise<unknown>;
-    };
-    const shp = mod.default ?? (mod as unknown as (b: ArrayBuffer | Buffer) => Promise<unknown>);
+    const mod = (await import('shpjs')) as unknown as { default?: ShpFn };
+    return mod.default ?? (mod as unknown as ShpFn);
+}
+
+/**
+ * Parse a zipped shapefile. Its failures are NOT coded here: the cadastre
+ * import calls this on an archive nobody uploaded, so "your file is
+ * unreadable" would be the wrong sentence there — `parseSpatialFile` codes
+ * them for the upload path.
+ */
+export async function parseShapefileZip(
+    buffer: Buffer,
+): Promise<{ parcels: ParsedParcel[]; skipped: number; srid?: SupportedSourceSrid }> {
+    const shp = await loadShpjs();
 
     // Detect the source CRS from the `.prj` ourselves. When it is a supported
     // projected cadastre CRS (7801 / 32635), STRIP the `.prj` so shpjs yields
@@ -469,9 +753,82 @@ function looksLikeBulgarianProjectedMetres(
 }
 
 /**
+ * Is this MultiPolygon SHAPED like one — polygons that are arrays of rings,
+ * rings that are arrays of positions, positions that are arrays of at least
+ * two values?
+ *
+ * The readers only guarantee the TYPE is polygonal. A hand-written GeoJSON can
+ * say `"type": "Polygon"` over `null`, a number or a bare string, and that used
+ * to get past the parse and throw a `TypeError` further on — in the bounds, or
+ * in the job's vertex count — which a client reads as "server error". KML and
+ * shapefile output is library-built and always passes.
+ *
+ * Shape only, deliberately: what the VALUES are is left to PostGIS, which
+ * refuses what it cannot read with `SPATIAL_GEOMETRY_UNPARSEABLE`, exactly as
+ * before. Checking them here as well could refuse a file PostGIS would have
+ * taken; checking the shape refuses only files that crashed.
+ */
+function isWellFormed(geometry: MultiPolygon): boolean {
+    const positions = (ring: unknown): boolean =>
+        Array.isArray(ring) && ring.every((p) => Array.isArray(p) && p.length >= 2);
+    const coordinates: unknown = geometry.coordinates;
+    return (
+        Array.isArray(coordinates) &&
+        coordinates.every((polygon) => Array.isArray(polygon) && polygon.every(positions))
+    );
+}
+
+type Extraction = { parcels: ParsedParcel[]; skipped: number; srid?: SupportedSourceSrid };
+
+/**
+ * Read the file into parcels, with every failure CODED (#3309).
+ *
+ * The readers code the failures they can name. Anything else thrown while
+ * reading — shpjs on a zip with no `.shp`, jszip on a damaged archive,
+ * togeojson, a structurally broken GeoJSON tripping `normalizeToParcels` — is
+ * the file failing to be what its format says, and becomes
+ * `SPATIAL_FILE_UNREADABLE`. Before this nothing caught them, so each reached
+ * the poll with no code.
+ *
+ * The parsers are LOADED before that catch-all. A module that fails to load is
+ * a server fault, and the poll contract says a server fault carries NO code so
+ * the client shows its own "something went wrong"; caught here it would tell a
+ * farmer to re-export a file that was never the problem.
+ */
+async function readParcels(format: SpatialFormat, buffer: Buffer): Promise<Extraction> {
+    if (format === 'shapefile') await Promise.all([loadShpjs(), import('jszip')]);
+    if (format === 'kml') {
+        loadTogeojson();
+        await import('jszip');
+    }
+
+    let extraction: Extraction;
+    try {
+        if (format === 'geojson') {
+            extraction = parseGeoJson(decodeText(buffer));
+        } else if (format === 'kml') {
+            extraction = isZipArchive(buffer) ? await parseKmz(buffer) : parseKml(decodeText(buffer));
+        } else {
+            extraction = await parseShapefileZip(buffer);
+        }
+    } catch (err) {
+        if (isCodedFailure(err)) throw err;
+        throw unreadable(format, err);
+    }
+    if (!extraction.parcels.every((p) => isWellFormed(p.geometry))) {
+        throw unreadable(
+            format,
+            undefined,
+            'The file contains polygon geometry whose coordinates are malformed, so it could not be read.',
+        );
+    }
+    return extraction;
+}
+
+/**
  * Top-level entry: parse an uploaded spatial file into normalized
- * parcels + a bounding box. Throws SpatialParseError on unsupported
- * format or when no polygonal features are found.
+ * parcels + a bounding box. Every refusal is a coded `SpatialLimitError`
+ * — see the file's docblock for the codes and what each means.
  */
 export async function parseSpatialFile(args: {
     filename: string;
@@ -480,25 +837,31 @@ export async function parseSpatialFile(args: {
 }): Promise<ParseResult> {
     const format = detectFormat(args.filename, args.mimeType);
     if (!format) {
-        throw new SpatialParseError(
-            'Unsupported file type. Upload a shapefile (.zip), KML (.kml), or GeoJSON (.geojson).',
+        // Unreachable through the upload route, which refuses the extension
+        // with a 415 before anything is staged — so the same code, as the
+        // same refusal.
+        throw new SpatialLimitError(
+            'Unsupported file type. Upload a shapefile (.zip), KML (.kml/.kmz), or GeoJSON (.geojson/.json).',
+            'UNSUPPORTED_FILE_TYPE',
+            422,
+            { allowed: SPATIAL_UPLOAD_EXTENSIONS.join(' ') },
         );
     }
 
-    let extraction: { parcels: ParsedParcel[]; skipped: number; srid?: SupportedSourceSrid };
-    if (format === 'geojson') {
-        extraction = parseGeoJson(args.buffer.toString('utf8'));
-    } else if (format === 'kml') {
-        extraction = parseKml(args.buffer.toString('utf8'));
-    } else {
-        extraction = await parseShapefileZip(args.buffer);
-    }
-    const { parcels, skipped } = extraction;
-    const srid = extraction.srid;
+    const { parcels, skipped, srid } = await readParcels(format, args.buffer);
     let sourceCrs: 'projected-candidate' | undefined;
 
     if (!parcels.length) {
-        throw new SpatialParseError('No polygon parcels found in the uploaded file.');
+        throw new SpatialLimitError(
+            'No polygon parcels found in the uploaded file.',
+            'SPATIAL_NO_POLYGONS',
+            422,
+            // How many features were passed over for not being polygons, so a
+            // client can tell "only points and lines" (skipped > 0) from "an
+            // empty layer" (skipped 0). A file that is not GeoJSON or KML at
+            // all no longer arrives here: it is `SPATIAL_FILE_UNREADABLE`.
+            { skipped },
+        );
     }
 
     const bounds = computeBounds(parcels);
@@ -518,9 +881,15 @@ export async function parseSpatialFile(args: {
             if (looksLikeBulgarianProjectedMetres(bounds)) {
                 sourceCrs = 'projected-candidate';
             } else {
-                throw new SpatialParseError(
+                throw new SpatialLimitError(
                     `Coordinates fall outside the valid WGS84 range (bounds [${w.toFixed(1)}, ${s.toFixed(1)}, ${e.toFixed(1)}, ${n.toFixed(1)}]; expected longitude -180..180, latitude -90..90). ` +
                         `The file's projection could not be reprojected to WGS84. Re-export the layer as WGS84 / EPSG:4326 (or a Bulgarian cadastre CRS — КС2005 / EPSG:7801, or EPSG:32635 UTM 35N — with a .prj) and upload again.`,
+                    'SPATIAL_COORDINATES_OUT_OF_RANGE',
+                    422,
+                    // No params. The bounds stay in the English message: they
+                    // describe the file's geometry, and the remedy a client
+                    // names — re-export as WGS84, or with a `.prj` — does not
+                    // depend on them.
                 );
             }
         }
