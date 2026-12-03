@@ -978,6 +978,7 @@ export async function expectRouteTransition(
                       ` a DROP means the set changed under the gesture\n`) +
                 (await describeNavDelta(page, opts.navBefore)) +
                 (await describeUrlChanges(page)) +
+                (await describeRouterCalls(page)) +
                 (await describeListState(page)) +
                 (await describeColumnState(page)),
         );
@@ -1042,6 +1043,7 @@ export async function expectRouteTransition(
                 // rollback is what needs explaining, and only this line says
                 // which mechanism performed it (#1076).
                 (await describeUrlChanges(page)) +
+                (await describeRouterCalls(page)) +
                 (rolledBack
                     ? `  --- the URL ROLLED BACK to a non-matching route, so the list state below is THIS page's ---\n` +
                       (await describeListState(page))
@@ -1169,6 +1171,10 @@ async function describeDetailPaintState(
  * that later passes on retry (#1493).
  */
 export async function instrumentRowGestures(page: Page): Promise<void> {
+    // The router probe rides along (#1076, #1700): every spec that arms the
+    // gesture probe is a spec whose failure needs to say whether the row
+    // action ever reached the router.
+    await instrumentRouterCalls(page);
     await page.evaluate(() => {
         interface Rec {
             type: string;
@@ -1464,6 +1470,139 @@ export async function describeUrlChanges(page: Page): Promise<string> {
         );
     } catch {
         return '  url changes        : (unreadable — page closed)\n';
+    }
+}
+
+/**
+ * Record every call into Next's App Router — `push`, `replace`, `refresh`,
+ * `back`, `forward` — with its target, its time and who called it (#1076,
+ * #1700).
+ *
+ * ## Why the router, after the URL
+ *
+ * Three captures of the row double-click flake agree (2026-11-16, the 99-run
+ * measurement on #1076): the gesture dispatches onto the intended row, nothing
+ * moves under the pointer, ZERO navigations are committed, and the only history
+ * operation is one framework-issued `replaceState` from the list URL to the
+ * SAME list URL. A history probe structurally cannot say whether a navigation
+ * was STARTED and then dropped, and that is the question left.
+ *
+ * The App Router drops a pending navigation when a later one begins, and a
+ * same-URL `replaceState` from framework code is what a commit that is not a
+ * push looks like — a `replace` or a `refresh`. So the hypothesis this probe
+ * can confirm or kill in one capture: the double-click DID call
+ * `push(detail)`, and something called `replace`/`refresh` on the list while
+ * it was in flight. The caller's frames say who.
+ *
+ * `window.next.router` is Next's own debugging handle ("Exists for debugging
+ * purposes. Don't use in application code." — app-router-instance.js), so it
+ * is the instrument's to use and the app's not to. Wrapped methods DELEGATE:
+ * the probe records and never changes what the page does.
+ *
+ * Armed before the gesture, idempotent, tolerant — the `instrumentUrlChanges`
+ * contract, including its three states, plus a fourth: the page may have NO
+ * App Router on `window.next` at all, which is a different finding from an
+ * install that failed.
+ */
+export async function instrumentRouterCalls(page: Page): Promise<void> {
+    try {
+        await page.evaluate(() => {
+            interface RouterRec {
+                method: string;
+                href: string;
+                at: string;
+                t: number;
+                frames: string[];
+            }
+            const w = window as unknown as {
+                next?: { router?: Record<string, unknown> };
+                __routerCalls?: RouterRec[];
+                __routerCallsArmed?: 'armed' | 'no-router';
+            };
+            if (w.__routerCalls) return; // idempotent
+            const router = w.next?.router;
+            if (!router) {
+                w.__routerCalls = [];
+                w.__routerCallsArmed = 'no-router';
+                return;
+            }
+            const log: RouterRec[] = [];
+            w.__routerCalls = log;
+            const started = performance.now();
+
+            // Six frames, skipping this wrapper's own: the caller is an app
+            // chunk or a framework chunk, and the chunk PATH is the signal.
+            const frames = (): string[] =>
+                (new Error().stack ?? '')
+                    .split('\n')
+                    .slice(2, 8)
+                    .map((l) => l.trim().replace(/^at\s+/, ''))
+                    .filter(Boolean);
+
+            for (const method of ['push', 'replace', 'refresh', 'back', 'forward']) {
+                const original = router[method];
+                if (typeof original !== 'function') continue;
+                const bound = (original as (...a: unknown[]) => unknown).bind(router);
+                // Anonymous, for the reason `instrumentUrlChanges` gives.
+                router[method] = (...args: unknown[]) => {
+                    log.push({
+                        method,
+                        href: typeof args[0] === 'string' ? args[0] : '',
+                        at: location.pathname + location.search,
+                        t: Math.round(performance.now() - started),
+                        frames: frames(),
+                    });
+                    return bound(...args);
+                };
+            }
+            w.__routerCallsArmed = 'armed';
+        });
+    } catch {
+        /* a closed page — `__routerCallsArmed` stays unset and the dump says
+           the install FAILED rather than staying silent */
+    }
+}
+
+/**
+ * The recorded router calls, oldest first (#1076, #1700). Printed, never
+ * asserted, beside `describeUrlChanges`. Exported for its self-test in
+ * `e2e-utils-isolation.spec.ts`, as it runs only on a failure path.
+ */
+export async function describeRouterCalls(page: Page): Promise<string> {
+    try {
+        const probe = await page.evaluate(() => {
+            const w = window as unknown as {
+                __routerCalls?: Array<{ method: string; href: string; at: string; t: number; frames: string[] }>;
+                __routerCallsArmed?: string;
+            };
+            return { recs: w.__routerCalls ?? null, armed: w.__routerCallsArmed ?? null };
+        });
+        if (probe.recs === null) {
+            return '  router calls       : NOT INSTRUMENTED (call `await instrumentRouterCalls(page)` before the gesture)\n';
+        }
+        if (probe.armed === 'no-router') {
+            return '  router calls       : NO APP ROUTER on window.next — nothing to wrap, so nothing below is evidence\n';
+        }
+        if (probe.armed !== 'armed') {
+            return (
+                '  router calls       : INSTALL FAILED — the router was not wrapped, so the\n' +
+                '                       absence of records below is NOT evidence about navigation\n'
+            );
+        }
+        if (probe.recs.length === 0) {
+            return '  router calls       : NONE after instrumenting   <- the row action never asked the router to navigate\n';
+        }
+        const lines = probe.recs.map((r, i) => {
+            const where = r.frames.length === 0 ? '' : `\n                         via ${r.frames.join('  <- ')}`;
+            return `    ${i + 1}. +${r.t}ms ${r.method.padEnd(8)} ${r.href || '(no href)'}   (on ${r.at})${where}`;
+        });
+        return (
+            `  router calls       : ${probe.recs.length}\n${lines.join('\n')}\n` +
+            '                       <- a push to the detail page followed by a replace/refresh of the list is a\n' +
+            '                          navigation STARTED and then superseded; the frames name who superseded it\n'
+        );
+    } catch {
+        return '  router calls       : (unreadable — page closed)\n';
     }
 }
 
