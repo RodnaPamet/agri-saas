@@ -34,11 +34,32 @@ import { REPO_ROOT } from '../helpers/collect-files';
  * cap — are thrown there and propagate out through the job untouched. Scoping
  * this to `app-layer/jobs` would have covered 8 of the 12 codes while reading
  * as though it covered the surface.
+ *
+ * `parse.ts` joined it in #3309, for the same reason and a worse one. The upload
+ * job's FIRST step is `parseSpatialFile`, so a file the parser could not read
+ * was the commonest failure a farmer met — and it threw a class with no code,
+ * so every one reached the poll as `failedCode: null`, which the phone can only
+ * render as "server error". The file was outside this list, so nothing here
+ * could see it.
  */
 const POLLED_SOURCES = [
     'src/app-layer/jobs/spatial-import.ts',
     'src/app-layer/jobs/cadastre-import.ts',
     'src/lib/spatial/limits.ts',
+    'src/lib/spatial/parse.ts',
+] as const;
+
+/**
+ * The parse refusals agrent-ios builds its upload screen against (#3309). They
+ * are the CONTRACT, so their presence is asserted by name rather than left to a
+ * count: a refactor that renamed one, or moved its throw somewhere this scan
+ * does not read, would otherwise pass the floor below with room to spare.
+ */
+const PARSE_CONTRACT_CODES = [
+    'SPATIAL_FILE_UNREADABLE',
+    'SPATIAL_NO_POLYGONS',
+    'SPATIAL_COORDINATES_OUT_OF_RANGE',
+    'SPATIAL_KMZ_NO_KML',
 ] as const;
 
 /** The spec, for the "documented" half of the rule. */
@@ -111,11 +132,14 @@ describe('an import job failure carries a code, not just English (#1447)', () =>
         for (const rel of POLLED_SOURCES) {
             for (const m of codeOf(rel).matchAll(CODED_THROW)) codes.add(m[1]);
         }
-        // Twelve today: five from the upload job, five from cadastre, four
-        // from `limits.ts` (two of which the upload job re-throws). A floor
+        // Nineteen today, measured: five from the upload job, five from
+        // cadastre, four from `limits.ts`, and five from `parse.ts` (#3309) —
+        // the four the phone switches on plus `UNSUPPORTED_FILE_TYPE`, the
+        // route's own code for a refusal the route makes unreachable. (This
+        // said "twelve" while the first three files held fourteen.) A floor
         // rather than an equality so adding a refusal does not fail this
         // line — the documentation requirement below is what must hold.
-        expect(codes.size).toBeGreaterThanOrEqual(12);
+        expect(codes.size).toBeGreaterThanOrEqual(19);
         // `\b…\b` and NOT `spec.includes(c)`. This is #1632's defect and it
         // bit here first: a mutation that renamed `SPATIAL_PARCEL_TOO_COMPLEX`
         // to `…COMPLEXX` in the spec SURVIVED, because the longer string
@@ -133,6 +157,23 @@ describe('an import job failure carries a code, not just English (#1447)', () =>
         const nearMiss = spec.replace(/SPATIAL_PARCEL_TOO_COMPLEX/g, 'SPATIAL_PARCEL_TOO_COMPLEXX');
         expect(nearMiss.includes('SPATIAL_PARCEL_TOO_COMPLEX')).toBe(true);
         expect(/\bSPATIAL_PARCEL_TOO_COMPLEX\b/.test(nearMiss)).toBe(false);
+    });
+
+    it('the parser throws every code the phone is built against (#3309)', () => {
+        const fromParser = new Set(
+            [...codeOf('src/lib/spatial/parse.ts').matchAll(CODED_THROW)].map((m) => m[1]),
+        );
+        console.log(`[import-job-codes] parse.ts throws: ${[...fromParser].sort().join(', ')}`);
+        expect(PARSE_CONTRACT_CODES.filter((c) => !fromParser.has(c))).toEqual([]);
+
+        // Control: the check fails when the parser stops throwing one — the
+        // first contract code renamed in the source is reported missing.
+        const renamed = codeOf('src/lib/spatial/parse.ts').replace(
+            new RegExp(`'${PARSE_CONTRACT_CODES[0]}'`, 'g'),
+            "'SPATIAL_SOMETHING_ELSE'",
+        );
+        const afterRename = new Set([...renamed.matchAll(CODED_THROW)].map((m) => m[1]));
+        expect(PARSE_CONTRACT_CODES.filter((c) => !afterRename.has(c))).toEqual([PARSE_CONTRACT_CODES[0]]);
     });
 
     it('no code CONTAINS another — the substring trap (#1632)', () => {

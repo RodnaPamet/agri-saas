@@ -65,6 +65,29 @@ const defaultOptions = {
             'lucide-react',
             '@tanstack/react-query',
         ],
+        // The largest request body any API route is let read, in bytes (#3309).
+        //
+        // Whenever the middleware runs — and `src/middleware.ts` matches every
+        // `/api` path — Next copies the request body for it and hands the route
+        // only the first `proxyClientMaxBodySize` bytes. Its default is 10 MB
+        // exactly, which is the GeoJSON/KML upload cap, so a parcel file just
+        // under the cap plus its multipart framing was cut short, the route's
+        // `req.formData()` threw, and the farmer got a 500 instead of an import.
+        //
+        // This is that cap plus 64 KB for the framing (boundaries, part headers,
+        // a long filename, the crop field): SPATIAL_UPLOAD_MAX_BODY_BYTES in
+        // src/lib/spatial/limits.ts, which explains the 64 KB. It cannot be
+        // imported from TypeScript here, so the number is repeated, and
+        // tests/unit/spatial/upload-body-limit.test.ts fails if the two part.
+        //
+        // As small as that allows, on purpose: Next holds the copy in memory, so
+        // this is also how much one request can make the server buffer. A body
+        // over it is still truncated, and the spatial route refuses it on its
+        // Content-Length with a coded 413 rather than trying to parse it. Routes
+        // that take bigger files (evidence imports, the ПРЗ register) are capped
+        // by this too, as they were by the default; raising it for them is a
+        // separate decision.
+        proxyClientMaxBodySize: 10 * 1024 * 1024 + 64 * 1024,
     },
     async headers() {
         return [
