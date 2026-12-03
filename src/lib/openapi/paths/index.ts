@@ -77,6 +77,7 @@ import { registerIdentityAdminPaths } from './identity-admin.paths';
 import { registerOnboardingPaths } from './onboarding.paths';
 import { registerCredentialAdminPaths } from './credential-admin.paths';
 import { registerTenantConfigPaths } from './tenant-config.paths';
+import { registerSharePointPaths } from './sharepoint.paths';
 
 export function registerAllPaths(registry: OpenAPIRegistry): void {
     registerSecuritySchemes(registry);
@@ -169,4 +170,5 @@ export function registerAllPaths(registry: OpenAPIRegistry): void {
     registerOnboardingPaths(registry);
     registerCredentialAdminPaths(registry);
     registerTenantConfigPaths(registry);
+    registerSharePointPaths(registry);
 }
