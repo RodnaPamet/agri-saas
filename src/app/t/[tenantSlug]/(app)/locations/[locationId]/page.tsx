@@ -1149,15 +1149,23 @@ function LocationDetailBody() {
                 open={showImport}
                 setOpen={setShowImport}
                 cadastreEnabled={cadastreEnabled}
-                onImported={({ parcelCount, skipped, notFound }) => {
-                    toast.success(
+                onImported={({ parcelCount, skipped, notFound, unavailable }) => {
+                    const message =
                         t('importedToast', { count: parcelCount }) +
-                            (skipped > 0 ? t('importedSkipped', { count: skipped }) : '') +
-                            (notFound && notFound.length > 0
-                                ? t('importedNotFound', { list: notFound.slice(0, 5).join(', ') })
-                                : '') +
-                            '.',
-                    );
+                        (skipped > 0 ? t('importedSkipped', { count: skipped }) : '') +
+                        (notFound && notFound.length > 0
+                            ? t('importedNotFound', { list: notFound.slice(0, 5).join(', ') })
+                            : '') +
+                        // Not "not found": КАИС did not answer for these, and
+                        // asking again may find them (#3334).
+                        (unavailable && unavailable.length > 0
+                            ? t('importedUnavailable', { list: unavailable.slice(0, 5).join(', ') })
+                            : '') +
+                        '.';
+                    // Nothing imported because the source did not answer is a
+                    // failure to report, not a success with a footnote.
+                    if (parcelCount === 0 && unavailable && unavailable.length > 0) toast.error(message);
+                    else toast.success(message);
                     locQ.mutate();
                     parcelsQ.mutate();
                 }}

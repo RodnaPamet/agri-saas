@@ -5308,6 +5308,7 @@
             "importedToast": "Импортирани {count, plural, one {# парцел} other {# парцела}}",
             "importedSkipped": "{count, plural, one { — # неполигонален обект пропуснат} other { — # неполигонални обекта пропуснати}}",
             "importedNotFound": " — не бяха намерени: {list}",
+            "importedUnavailable": " — КАИС не отговори за: {list}; опитайте отново",
             "mergeTitle": "Обедини парцели",
             "mergeDescription": "Дайте име на парцела, образуван при обединяването на избраните парцели.",
             "mergeHeaderDescription": "Обединете {count} избрани парцела в един. Оригиналите се заменят.",
