@@ -15,7 +15,8 @@
  */
 import { prisma } from '@/lib/prisma';
 import { env } from '@/env';
-import { CadastreOpenDataClient } from '@/lib/cadastre/opendata-client';
+import { CadastreOpenDataClient, CadastreOpenDataError } from '@/lib/cadastre/opendata-client';
+import { prismaFolderSource, queueFolderMapBuild } from '@/app-layer/jobs/cadastre-folder-map';
 import { extractCompanyOwnersFromZip } from '@/lib/cadastre/ownership';
 import { logger } from '@/lib/observability/logger';
 
@@ -54,8 +55,18 @@ export async function fetchAndStoreCadastreOwners(
         if (fresh) return { status: 'fresh' };
     }
 
-    const client = new CadastreOpenDataClient({ baseUrl });
-    const archive = await client.fetchOwnershipArchive(ekatte);
+    const client = new CadastreOpenDataClient({ baseUrl, folders: prismaFolderSource() });
+    let archive: Awaited<ReturnType<CadastreOpenDataClient['fetchOwnershipArchive']>>;
+    try {
+        archive = await client.fetchOwnershipArchive(ekatte);
+    } catch (err) {
+        // #3333: without the folder map nothing can be found; queue it so the
+        // next attempt can.
+        if (err instanceof CadastreOpenDataError && err.code === 'map_pending') {
+            await queueFolderMapBuild('owners');
+        }
+        throw err;
+    }
     const owners = await extractCompanyOwnersFromZip(archive.buffer);
     const sourceDate = new Date(archive.sourceDate);
 

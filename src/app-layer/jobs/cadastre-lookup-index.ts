@@ -87,6 +87,7 @@ import {
 } from '@/lib/cadastre/lookup-state';
 import type { CadastreLookupFeature } from '@/lib/dto/cadastre-lookup.dto';
 import { looksProjected, resolveCadastreArchive } from './cadastre-archive';
+import { isFolderMapStale, prismaFolderSource, queueFolderMapBuild } from './cadastre-folder-map';
 import type { CadastreLookupIndexJobPayload } from './types';
 
 /**
@@ -109,6 +110,8 @@ export type CadastreLookupIndexFailure =
     | 'opendata-too_large'
     | 'opendata-walk_budget'
     | 'opendata-no_archive'
+    | 'opendata-rate_limited'
+    | 'opendata-map_pending'
     | 'absent-after-indexed'
     | 'archive-unreadable'
     | 'archive-empty'
@@ -133,8 +136,13 @@ function failureReason(err: unknown): CadastreLookupIndexFailure {
 
 export interface CadastreLookupIndexJobResult {
     ekatte: string;
-    /** `already-fresh`: another job indexed the settlement first; nothing was read. */
-    outcome: 'indexed' | 'absent' | 'already-fresh';
+    /**
+     * `already-fresh`: another job indexed the settlement first; nothing was read.
+     * `waiting-for-map`: the КАИС folder map has no entry for the settlement yet
+     * and is being built (#3333); nothing was read, nothing recorded as failed,
+     * and the next lookup asks again.
+     */
+    outcome: 'indexed' | 'absent' | 'already-fresh' | 'waiting-for-map';
     /** `CadastreLookupParcel` rows written. */
     parcels: number;
     /** Rows written with no usable outline — answered `unavailable`. */
@@ -322,11 +330,30 @@ export async function runCadastreLookupIndex(
                 throw new IndexBuildError('not-configured', 'CADASTRE_OPENDATA_INDEX_URL is not set');
             }
 
-            const client = new CadastreOpenDataClient({ baseUrl });
+            const client = new CadastreOpenDataClient({ baseUrl, folders: prismaFolderSource() });
             let archive: Awaited<ReturnType<typeof resolveCadastreArchive>>;
             try {
                 archive = await resolveCadastreArchive(client, ekatte);
             } catch (err) {
+                if (err instanceof CadastreOpenDataError && err.code === 'map_pending') {
+                    // Not a failure: the map that says where the settlement is
+                    // is still being built. No negative-cache entry, so the
+                    // lookup keeps answering `pending` and asks again; that
+                    // costs the portal nothing (the map is read before a
+                    // session is opened).
+                    await queueFolderMapBuild('lookup-index');
+                    logger.info('cadastre.lookup_index_waiting_for_map', { component: 'cadastre', ekatte, jobRunId });
+                    return {
+                        ekatte,
+                        outcome: 'waiting-for-map' as const,
+                        parcels: 0,
+                        unusable: 0,
+                        skipped: 0,
+                        droppedNoPolygon: 0,
+                        archiveCached: null,
+                        jobRunId,
+                    };
+                }
                 if (err instanceof CadastreOpenDataError && err.code === 'not_found') {
                     // A COMPLETE walk (the client throws `not_found` only when
                     // no listing on the way was empty): КАИС has no such
@@ -385,6 +412,10 @@ export async function runCadastreLookupIndex(
             const rows = await reprojectToWgs84(selected, sourceSrid);
             await replaceSettlementIndex(ekatte, { archiveFetchedAt: archive.fetchedAt, absent: false }, rows);
             await clearSettlementFailure(ekatte);
+            // A map older than its window is rebuilt on demand — this is the
+            // demand. The build skips nothing then, so it re-lists every
+            // commune and picks up settlement folders КАИС has added.
+            if (await isFolderMapStale()) await queueFolderMapBuild('stale');
 
             const unusable = rows.filter((row) => row.geometry === null).length;
             logger.info('cadastre.lookup_index_built', {
