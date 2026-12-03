@@ -62,6 +62,20 @@ const NON_CODE: Readonly<Record<string, string>> = {
         'the native hand-off is pre-session, so there is no envelope to carry a ' +
         'code. Its identifier is the literal `session_not_tracked`, which the ' +
         'description names, and the description says it is bare.',
+    'POST /api/t/{tenantSlug}/security/mfa/enroll/start':
+        'Answers a BARE body — `{ "error": "MFA is already enrolled and verified. ' +
+        'Remove existing enrollment first." }` — so there is no UPPER_SNAKE `code` ' +
+        'to name, and the operation says so rather than implying one. Unlike the ' +
+        'two auth routes above this is NOT pre-session, so it could carry the ' +
+        'envelope; it is listed rather than fixed because the only consumer, ' +
+        '`security/mfa/page.tsx`, renders `data.error` to the operator as prose, so ' +
+        'coding it is a coordinated route-and-UI change that would also move ' +
+        'user-facing copy — out of scope for the #3080 chunk that documented the ' +
+        'path. The 409 is unambiguous in practice: this operation has exactly one ' +
+        '409 cause, a verified enrolment already existing, and the remedy is in the ' +
+        'description (remove it first). Delete this entry when the route adopts a ' +
+        'coded conflict; its sibling 404 on `DELETE .../enroll` was converted in ' +
+        'that same chunk, because nothing read its body.',
 };
 
 const spec = (): Spec =>

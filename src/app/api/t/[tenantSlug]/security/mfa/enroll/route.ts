@@ -4,6 +4,7 @@ import { getUserMfaStatus } from '@/app-layer/usecases/mfa';
 import { removeMfaEnrollment } from '@/app-layer/usecases/mfa-enrollment';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { jsonResponse } from '@/lib/api-response';
+import { codedNotFound } from '@/lib/errors/types';
 
 /**
  * GET /api/t/[tenantSlug]/security/mfa/enroll
@@ -47,10 +48,17 @@ export const DELETE = withApiErrorHandling(async (
     const result = await removeMfaEnrollment(ctx, targetUserId);
 
     if (!result.removed) {
-        return jsonResponse(
-            { error: 'No MFA enrollment found to remove.' },
-            { status: 404 },
-        );
+        // CODED, not a bare `{ error: string }` (#3080). This path's 404 also
+        // carries the tenant resolver's own coded refusals — every `/api/t/**`
+        // route does — so a bare string here CONTRADICTED the envelope the spec
+        // declares for the status, and a client switching on `error.code` read
+        // `undefined`. `error-bodies-match-their-declared-schema` is what
+        // refuses the mismatch, and it only surfaced once the path was
+        // documented.
+        //
+        // Safe to change: the only in-repo consumer is the MFA settings page,
+        // which checks `res.ok` and never reads this body.
+        throw codedNotFound('MFA_ENROLLMENT_NOT_FOUND', 'No MFA enrollment found to remove.');
     }
 
     return jsonResponse({ success: true, message: 'MFA enrollment removed.' });

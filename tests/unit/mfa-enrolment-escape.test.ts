@@ -54,9 +54,44 @@ describe('where the escape may be used (#3185)', () => {
     // comment blanking so a docblock naming the option is not read as a use.
     const read = (f: string) => blankNonCode(fs.readFileSync(f, 'utf8'));
 
+    /**
+     * The OpenAPI spec tree is excluded, and comment blanking is not enough to
+     * do it.
+     *
+     * #3080 documents these routes, and the `allowOwedSecondFactor` split is
+     * the single most important thing to say about them — three operations
+     * are reachable mid-sign-in and two are not, which a client cannot
+     * discover from a 403. So `identity-admin.paths.ts` names the option in
+     * its operation DESCRIPTIONS, and those are string literals rather than
+     * comments: `blankNonCode` strips the docblock and leaves them, exactly as
+     * it should, because a string literal is code.
+     *
+     * A description cannot pass an option to anything, so this is a mention
+     * and not a use — but the exclusion still narrows the population, which is
+     * how a guard quietly loses its teeth. The control below is what keeps it
+     * honest: the spec tree must contain no `getTenantCtx` call at all, so
+     * there is nothing in there that COULD pass the escape. If a spec module
+     * ever starts resolving a context, that control fails and this exclusion
+     * has to be revisited rather than widened.
+     */
+    const SPEC_TREE = path.join('src', 'lib', 'openapi') + path.sep;
+
+    it('control: the spec tree resolves no tenant context, so excluding it hides nothing', () => {
+        const callers = collectSourceFiles({ roots: ['src/lib/openapi'], extensions: ['.ts'] })
+            .filter((f) => /\bgetTenantCtx\s*\(/.test(read(f)))
+            .map((f) => path.relative(ROOT, f).split(path.sep).join('/'));
+        expect(callers).toEqual([]);
+        // ...and the population it excludes is non-empty, or the control is
+        // about nothing.
+        expect(
+            collectSourceFiles({ roots: ['src/lib/openapi'], extensions: ['.ts'] }).length,
+        ).toBeGreaterThan(20);
+    });
+
     it('is passed by exactly the three enrolment handlers', () => {
         const users = collectSourceFiles({ roots: ['src'], extensions: ['.ts', '.tsx'] })
             .filter((f) => !f.endsWith(path.join('app-layer', 'context.ts')))
+            .filter((f) => !path.relative(ROOT, f).includes(SPEC_TREE))
             .filter((f) => read(f).includes('allowOwedSecondFactor'))
             .map((f) => path.relative(ROOT, f).split(path.sep).join('/'))
             .sort();

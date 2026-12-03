@@ -9,7 +9,15 @@ import { jsonResponse } from '@/lib/api-response';
  * Gated by `admin.manage`; denials audit as AUTHZ_DENIED (Epic C.1).
  */
 
-/** GET — current Entra provider config (no secrets stored, but masked for parity). */
+/**
+ * GET — current Entra provider config, returned VERBATIM.
+ *
+ * This said "no secrets stored, but masked for parity" until #3080. The first
+ * half is right and the second was not — `configJson` is passed straight
+ * through. That is correct today because the config holds no secret (see
+ * `EntraProviderConfigSchema`); it stops being correct the moment one is
+ * added, so mask then rather than believing this already does.
+ */
 export const GET = withApiErrorHandling(
     requirePermission('admin.manage', async (_req: NextRequest, _routeArgs, ctx) => {
         const provider = await getEntraProvider(ctx);

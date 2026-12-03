@@ -10470,6 +10470,229 @@ exports[`API contract — per-schema snapshots schema: EmptyBody 1`] = `
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: EntraGroupMapping 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "tenantId": {
+      "type": "string"
+    },
+    "aadGroupId": {
+      "type": "string"
+    },
+    "aadGroupName": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "role": {
+      "type": "string",
+      "enum": [
+        "ADMIN",
+        "EDITOR",
+        "READER",
+        "AUDITOR"
+      ]
+    },
+    "priority": {
+      "type": "integer"
+    },
+    "createdByUserId": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "updatedAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "id",
+    "tenantId",
+    "aadGroupId",
+    "aadGroupName",
+    "role",
+    "priority",
+    "createdByUserId",
+    "createdAt",
+    "updatedAt"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: EntraGroupMappingCreateRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "aadGroupId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "The Entra security group's object id. A GUID, not a display name — the name is cosmetic and may change in the directory without the mapping breaking.",
+      "example": "7f1a6c4e-9b2d-4e3a-8c51-2d0f4b7a9e13"
+    },
+    "aadGroupName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "description": "Cached Graph display name, for the admin UI only. Nothing resolves a mapping by it, and it is not refreshed from the directory."
+    },
+    "role": {
+      "type": "string",
+      "enum": [
+        "ADMIN",
+        "EDITOR",
+        "READER",
+        "AUDITOR"
+      ],
+      "description": "The tenant role a member of this group receives. **OWNER and MECHANISATOR are deliberately absent**: ownership is not grantable by a group claim from somebody else's directory, and MECHANISATOR is a confined operator persona that is never an SSO-mappable target."
+    },
+    "priority": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1000,
+      "default": 0,
+      "description": "Higher wins when a user belongs to several mapped groups. Defaults to 0, so adding a second mapping at the default leaves the tie to be broken by \`createdAt\` ascending.",
+      "example": 100
+    }
+  },
+  "required": [
+    "aadGroupId",
+    "role"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: EntraGroupMappingUpdateRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "aadGroupName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "role": {
+      "type": "string",
+      "enum": [
+        "ADMIN",
+        "EDITOR",
+        "READER",
+        "AUDITOR"
+      ]
+    },
+    "priority": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1000
+    }
+  },
+  "description": "At least one of the three. \`aadGroupId\` is NOT updatable — a mapping names one directory group for its life; point at a different group by deleting this mapping and creating another."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: EntraProvider 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "isEnabled": {
+      "type": "boolean"
+    },
+    "config": {
+      "$ref": "#/components/schemas/EntraProviderConfig"
+    }
+  },
+  "required": [
+    "id",
+    "isEnabled",
+    "config"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: EntraProviderConfig 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "aadTenantId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "clientId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "groupClaimMode": {
+      "type": "string",
+      "enum": [
+        "securityGroup",
+        "applicationRole"
+      ],
+      "default": "securityGroup"
+    },
+    "enforceGroupGate": {
+      "type": "boolean",
+      "default": false
+    },
+    "allowedDomains": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "aadTenantId",
+    "clientId"
+  ],
+  "description": "The Entra provider configuration. **It holds no secret** — an app registration's client ID is public by design and the client SECRET is not stored here or anywhere on this model, which is why the read returns the config verbatim. If a secret is ever added to this shape, the read route must start masking it; nothing masks anything today."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: EntraProviderOrNull 1`] = `
+"{
+  "anyOf": [
+    {
+      "$ref": "#/components/schemas/EntraProvider"
+    },
+    {
+      "type": "null"
+    }
+  ],
+  "description": "The configured provider, or \`null\` when this farm has none. Check for null before reading \`config\`."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: EntraProviderUpserted 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "config": {
+      "$ref": "#/components/schemas/EntraProviderConfig"
+    }
+  },
+  "required": [
+    "id",
+    "config"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: ErrorResponse 1`] = `
 "{
   "type": "object",
@@ -18262,6 +18485,245 @@ exports[`API contract — per-schema snapshots schema: MessageReaction 1`] = `
     "emoji"
   ],
   "description": "A short reaction symbol. Not free text."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: MfaChallengeResult 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "success": {
+      "type": "boolean"
+    },
+    "message": {
+      "type": "string",
+      "description": "Server-authored English prose, not a translation key and not a code. A client that shows it to a Bulgarian-speaking operator is showing them English; compose your own copy from \`success\` and \`remaining\`."
+    },
+    "remaining": {
+      "type": "integer",
+      "description": "Attempts left before the limiter refuses, when the server chooses to disclose it. Absent is not zero."
+    }
+  },
+  "required": [
+    "success",
+    "message"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: MfaEnrollmentRemoveRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "targetUserId": {
+      "type": "string",
+      "description": "The member to reset. Omit for yourself. ADMIN required for anyone else — and note the hazard above: an unrecognised or empty value is treated as \\"omitted\\", not as an error (#3330)."
+    }
+  },
+  "description": "The whole body is optional; no body at all means \\"remove mine\\"."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: MfaEnrollmentRemoved 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "success": {
+      "type": "boolean",
+      "enum": [
+        true
+      ]
+    },
+    "message": {
+      "type": "string",
+      "description": "Server-authored English, not a translation key."
+    }
+  },
+  "required": [
+    "success",
+    "message"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: MfaEnrollmentStart 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "otpauthUrl": {
+      "type": "string",
+      "description": "The \`otpauth://\` URI to render as a QR code. Carries the secret, so it is as sensitive as \`secret\` and must not be logged.",
+      "example": "otpauth://totp/Agrent:ivan%40example.com?secret=JBSWY3DPEHPK3PXP&issuer=Agrent"
+    },
+    "secret": {
+      "type": "string",
+      "description": "The Base32 TOTP secret, for manual entry. **Returned here and nowhere else, ever** — it is encrypted at rest and there is no read path. A client that loses it must call this operation again, which replaces the unverified enrolment."
+    },
+    "enrollmentId": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "otpauthUrl",
+    "secret",
+    "enrollmentId"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: MfaEnrollmentVerifyResult 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "success": {
+      "type": "boolean",
+      "description": "THE field to branch on. A wrong code is also a 200, with this false."
+    },
+    "enrollmentId": {
+      "type": "string",
+      "description": "Present on both outcomes."
+    },
+    "message": {
+      "type": "string",
+      "description": "Server-authored English, present on SUCCESS only. Not a translation key — compose your own copy."
+    },
+    "error": {
+      "type": "string",
+      "description": "Server-authored English, present on FAILURE only. The two prose fields are mutually exclusive and neither is a code."
+    }
+  },
+  "required": [
+    "success",
+    "enrollmentId"
+  ],
+  "description": "One 200 for both outcomes. \`success\` discriminates; \`message\` and \`error\` are the prose halves of each."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: MfaPolicySettings 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "mfaPolicy": {
+      "type": "string",
+      "enum": [
+        "DISABLED",
+        "OPTIONAL",
+        "REQUIRED"
+      ]
+    },
+    "sessionMaxAgeMinutes": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "description": "The farm's session cap, or \`null\` for none. Defaults answer \`DISABLED\` / \`null\` when the farm has no settings row at all, so an absent row and an explicitly disabled policy read alike."
+    }
+  },
+  "required": [
+    "mfaPolicy",
+    "sessionMaxAgeMinutes"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: MfaPolicyUpdateRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "mfaPolicy": {
+      "type": "string",
+      "enum": [
+        "DISABLED",
+        "OPTIONAL",
+        "REQUIRED"
+      ],
+      "description": "\`DISABLED\` — nobody is challenged. \`OPTIONAL\` — a member may enrol and is challenged if they have. \`REQUIRED\` — every member must enrol, and \`mfaRequired\` on the status read goes true for those who have not."
+    },
+    "sessionMaxAgeMinutes": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 5,
+      "maximum": 43200,
+      "description": "Session cap in minutes, 5 to 43200 (30 days). \`null\` clears it. For a NATIVE client this is an IDLE window rather than an absolute age — a successful token refresh slides it — while the web path takes \`min(14 days, this)\`, so lowering it still tightens both. Omitting the field leaves the stored value alone; sending \`null\` is not the same thing.",
+      "example": 43200
+    }
+  },
+  "required": [
+    "mfaPolicy"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: MfaStatus 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "isEnrolled": {
+      "type": "boolean",
+      "description": "An enrolment row exists — verified or not."
+    },
+    "isVerified": {
+      "type": "boolean",
+      "description": "The enrolment completed. \`isEnrolled: true\` with this false is the abandoned-mid-setup state, and starting again replaces that row rather than colliding with it."
+    },
+    "enrolledAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "verifiedAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "tenantMfaPolicy": {
+      "type": "string",
+      "enum": [
+        "DISABLED",
+        "OPTIONAL",
+        "REQUIRED"
+      ],
+      "description": "The farm's policy, echoed so one read drives the whole screen."
+    },
+    "mfaRequired": {
+      "type": "boolean",
+      "description": "Whether THIS caller must enrol — the policy combined with their own state, not a copy of the policy."
+    }
+  },
+  "required": [
+    "isEnrolled",
+    "isVerified",
+    "enrolledAt",
+    "verifiedAt",
+    "tenantMfaPolicy",
+    "mfaRequired"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: MfaVerifyRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "code": {
+      "type": "string",
+      "minLength": 6,
+      "maxLength": 6,
+      "pattern": "^\\\\d{6}$",
+      "description": "The six-digit TOTP code from the authenticator. Exactly six ASCII digits — not trimmed, and a leading zero is significant, so send it as a string rather than a number.",
+      "example": "492018"
+    }
+  },
+  "required": [
+    "code"
+  ]
 }"
 `;
 

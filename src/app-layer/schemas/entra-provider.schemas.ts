@@ -4,7 +4,9 @@
  * the group-sync + SCIM-Groups paths gate on `type === 'ENTRA_ID'` without
  * inspecting free-form config.
  */
-import { z } from 'zod';
+// The EXTENDED zod — `schema-openapi-zod-import`, once #3080 registers this
+// body. Same runtime zod; `.openapi()` is the only addition.
+import { z } from '@/lib/openapi/zod';
 
 export const EntraProviderConfigSchema = z.object({
     /** The tenant's AAD directory tenant ID (NOT IC's tenant). */
@@ -28,6 +30,13 @@ export const EntraProviderConfigSchema = z.object({
     enforceGroupGate: z.boolean().default(false),
     /** Optional — restrict sign-in to these AAD email domains only. */
     allowedDomains: z.array(z.string()).optional(),
+}).openapi('EntraProviderConfig', {
+    description:
+        'The Entra provider configuration. **It holds no secret** — an app '
+        + "registration's client ID is public by design and the client SECRET is not "
+        + 'stored here or anywhere on this model, which is why the read returns the '
+        + 'config verbatim. If a secret is ever added to this shape, the read route '
+        + 'must start masking it; nothing masks anything today.',
 });
 
 export type EntraProviderConfig = z.infer<typeof EntraProviderConfigSchema>;

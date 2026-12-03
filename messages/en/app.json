@@ -7362,6 +7362,7 @@
         "MFA_CODE_INVALID": "That code is not right. Attempts remaining: {attemptsRemaining}.",
         "MFA_CODE_MALFORMED": "A six-digit code is required.",
         "MFA_ENROLLMENT_REQUIRED": "This farm requires a second factor and this account has none set up yet. Set up an authenticator app from the web, then sign in again.",
+        "MFA_ENROLLMENT_NOT_FOUND": "There is no two-factor enrolment to remove.",
         "MFA_REQUIRED": "This farm requires a second factor. Confirm with a code from your authenticator app.",
         "MFA_TICKET_INVALID": "This sign-in attempt is no longer valid. Start again from the beginning.",
         "MODERATION_ACTION_NOT_FOUND": "That moderation action was not found.",
