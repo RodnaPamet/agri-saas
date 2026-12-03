@@ -2216,6 +2216,11 @@
       "documented": false
     },
     {
+      "path": "/api/t/{tenantSlug}/mzh/documents",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/notification-settings",
       "status": "live",
       "documented": false

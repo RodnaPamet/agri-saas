@@ -76,6 +76,13 @@ export const API_KEY_SCOPE_FAMILIES: readonly string[] = [
     'leases',
     'locations',
     'me',
+    // #3308 — МЗХ's newly published documents. Scopable like `trends` and
+    // `schemes`, its nearest neighbours: national reference data, identical
+    // for every farm, so a key reading it learns nothing about the farm and
+    // spends nothing (the summaries are written once, by the daily job).
+    // Unlike `ortho` there is no redistribution question — this serves
+    // МЗХ's LINKS and our own one-line summary, never the documents' bytes.
+    'mzh',
     'notifications',
     'notification-settings',
     'offers',

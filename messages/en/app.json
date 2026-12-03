@@ -7297,6 +7297,7 @@
         "INVALID_LIMIT": {
             "empty": "No value for the \"{label}\" parameter. Omit it for the default, or send a positive integer.",
             "not_an_integer": "Invalid \"{label}\": must be a positive integer.",
+            "out_of_range": "Invalid \"{label}\": must be a whole number from 1 to {max}.",
             "default": "Invalid \"{label}\"."
         },
         "INVALID_LINK": "One of the linked records was not found.",
