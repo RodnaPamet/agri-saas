@@ -843,17 +843,17 @@
     {
       "path": "/api/t/{tenantSlug}/admin/api-keys",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/t/{tenantSlug}/admin/api-keys/bulk/delete",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/t/{tenantSlug}/admin/api-keys/{keyId}",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/t/{tenantSlug}/admin/companies",
@@ -953,7 +953,7 @@
     {
       "path": "/api/t/{tenantSlug}/admin/key-rotation",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/t/{tenantSlug}/admin/ledger-reconciliation",
@@ -1098,7 +1098,7 @@
     {
       "path": "/api/t/{tenantSlug}/admin/rotate-dek",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/t/{tenantSlug}/admin/scim",
@@ -1108,7 +1108,7 @@
     {
       "path": "/api/t/{tenantSlug}/admin/sessions",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/t/{tenantSlug}/admin/settings",
@@ -1118,7 +1118,7 @@
     {
       "path": "/api/t/{tenantSlug}/admin/tenant-dek-rotation",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/t/{tenantSlug}/agro/data-streams",

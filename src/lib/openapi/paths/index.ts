@@ -75,6 +75,7 @@ import { registerMzhDocumentPaths } from './mzh-documents.paths';
 import { registerAutomationPaths } from './automation.paths';
 import { registerIdentityAdminPaths } from './identity-admin.paths';
 import { registerOnboardingPaths } from './onboarding.paths';
+import { registerCredentialAdminPaths } from './credential-admin.paths';
 
 export function registerAllPaths(registry: OpenAPIRegistry): void {
     registerSecuritySchemes(registry);
@@ -165,4 +166,5 @@ export function registerAllPaths(registry: OpenAPIRegistry): void {
     registerAutomationPaths(registry);
     registerIdentityAdminPaths(registry);
     registerOnboardingPaths(registry);
+    registerCredentialAdminPaths(registry);
 }

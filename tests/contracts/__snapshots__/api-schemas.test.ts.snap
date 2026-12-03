@@ -673,6 +673,90 @@ exports[`API contract — per-schema snapshots schema: ActOnNotice 1`] = `
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: ActiveSession 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "userId": {
+      "type": "string"
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "expiresAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time",
+      "description": "For a NATIVE client this is an IDLE window, not an absolute age — a successful token refresh slides it forward. The web path takes the smaller of 14 days and the tenant policy, which is why \`SESSION_MAX_AGE_DAYS\` and \`SESSION_IDLE_MAX_AGE_MINUTES\` are deliberately different numbers."
+    },
+    "revokedAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "lastSeenAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "userAgent": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "ipAddress": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Shown to an admin so they can recognise a device. This is the one place on the tenant API where an IP reaches a response body — the 429 envelope deliberately omits it."
+    }
+  },
+  "required": [
+    "id",
+    "userId",
+    "createdAt",
+    "expiresAt",
+    "revokedAt",
+    "lastSeenAt",
+    "userAgent",
+    "ipAddress"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: ActiveSessionList 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "sessions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/ActiveSession"
+      }
+    },
+    "count": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "sessions",
+    "count"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: AddParcelComment 1`] = `
 "{
   "type": "object",
@@ -2663,6 +2747,80 @@ exports[`API contract — per-schema snapshots schema: AgroThresholds 1`] = `
     "conventions",
     "sources",
     "thresholds"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: ApiKeyBulkRevokeRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "apiKeyIds": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "minItems": 1,
+      "maxItems": 100,
+      "description": "Between 1 and 100 key ids. Ids that do not exist, belong to another farm, or are already revoked are simply not counted — see the operation, because this tolerance is the opposite of what the single-key DELETE does with the same input."
+    }
+  },
+  "required": [
+    "apiKeyIds"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: ApiKeyBulkRevokeResult 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "revoked": {
+      "type": "integer",
+      "description": "Rows that MOVED. Never an error, and 0 is a legitimate success."
+    }
+  },
+  "required": [
+    "revoked"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: ApiKeyCreateRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "description": "Operator-chosen label. Trimmed by the usecase, and a name that is only whitespace is a 400 — \`sanitizePlainText\` trims, so the blank check bites.",
+      "example": "nightly export job"
+    },
+    "scopes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1,
+      "description": "At least one scope. Validated against the vocabulary in \`api-key-scope.ts\` by the usecase, not by this schema, so an unknown scope is a 400 that NAMES the offenders rather than a generic enum rejection. Scopes are enforced per request at \`getTenantCtx\` via \`assertApiKeyMayReachPath\`, which every one of the tenant routes reaches — not at \`requirePermission\`, which would have covered about 23 of them.",
+      "example": [
+        "tasks:read",
+        "journal:write"
+      ]
+    },
+    "expiresAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "ISO timestamp. **Must be in the future** — a past or present value is a 400, not a key that is born expired. \`null\` and omitted both mean no expiry, so a key with no \`expiresAt\` never ages out and only revocation ends it."
+    }
+  },
+  "required": [
+    "name",
+    "scopes"
   ]
 }"
 `;
@@ -15970,6 +16128,71 @@ exports[`API contract — per-schema snapshots schema: JournalFoldedRow 1`] = `
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: KeyRotationQueued 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "status": {
+      "type": "string",
+      "enum": [
+        "queued"
+      ]
+    },
+    "jobId": {
+      "type": "string",
+      "description": "Poll the GET on this same path with it."
+    },
+    "tenantId": {
+      "type": "string"
+    },
+    "initiatedByUserId": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "status",
+    "jobId",
+    "tenantId",
+    "initiatedByUserId"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: KeyRotationStatus 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "jobId": {
+      "type": "string"
+    },
+    "state": {
+      "type": "string",
+      "description": "BullMQ's own state string — \`waiting\`, \`active\`, \`completed\`, \`failed\`, \`delayed\`. Not an enum this API owns, so treat an unknown value as in-flight."
+    },
+    "progress": {
+      "description": "BullMQ's \`job.progress\`, whatever the sweep last reported. Shape is the job's to choose; it is not a percentage by contract."
+    },
+    "result": {
+      "description": "The job's return value once it has completed, else \`null\`. Named \`result\` here and \`returnvalue\` inside BullMQ."
+    },
+    "failedReason": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "jobId",
+    "state",
+    "failedReason"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: KnowledgeAcknowledgement 1`] = `
 "{
   "type": "object",
@@ -25219,6 +25442,54 @@ exports[`API contract — per-schema snapshots schema: SendExchangeMessage 1`] =
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: SessionRevokeRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "sessionId": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The \`UserSession\` id, from the list read on the same path."
+    },
+    "reason": {
+      "type": "string",
+      "maxLength": 280,
+      "description": "Free-form note that lands in the audit row — e.g. \\"stolen device reported by user\\". Bounded at 280 to keep the audit row sane. Absent defaults to \`admin:<the acting admin's userId>\`, so the trail always records WHO revoked even when no reason is given."
+    }
+  },
+  "required": [
+    "sessionId"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: SessionRevoked 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "ok": {
+      "type": "boolean",
+      "enum": [
+        true
+      ]
+    },
+    "sessionId": {
+      "type": "string"
+    },
+    "userId": {
+      "type": "string",
+      "description": "Whose session it was — echoed so an admin UI can refresh the right row without re-reading the list."
+    }
+  },
+  "required": [
+    "ok",
+    "sessionId",
+    "userId"
+  ],
+  "description": "There is no \`revoked: false\` — a session that could not be revoked is the 404 above."
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: SetBottomTabOrderRequest 1`] = `
 "{
   "type": "object",
@@ -26954,6 +27225,198 @@ exports[`API contract — per-schema snapshots schema: TaskWatcher 1`] = `
     "userId"
   ],
   "additionalProperties": {}
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: TenantApiKey 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "keyPrefix": {
+      "type": "string",
+      "description": "The leading, non-secret portion — enough for an operator to tell two keys apart in a list. The remainder exists only as a hash."
+    },
+    "scopes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "expiresAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "revokedAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time",
+      "description": "Non-null means revoked. Revoked keys STAY in the list rather than disappearing, which is what makes the single-revoke 400 below reachable."
+    },
+    "lastUsedAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "createdBy": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "email": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "email"
+      ],
+      "description": "Who minted it. Nullable because the creator may since have been erased — P5.6b keeps the \`User\` row and pseudonymises it."
+    }
+  },
+  "required": [
+    "id",
+    "name",
+    "keyPrefix",
+    "scopes",
+    "expiresAt",
+    "revokedAt",
+    "lastUsedAt",
+    "createdAt",
+    "createdBy"
+  ],
+  "description": "A stored key. **Never carries the secret** — see the create response."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: TenantApiKeyCreated 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "keyPrefix": {
+      "type": "string"
+    },
+    "scopes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "expiresAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "plaintext": {
+      "type": "string",
+      "description": "The plaintext key, \`iflk_…\`. **Returned here and nowhere else, ever** — only \`keyPrefix\` and a hash are stored, so there is no read path and no \\"show it again\\". Treat it like a password: it must not be logged. Note the field is \`plaintext\` — the create response is the stored row spread with this one extra key, so every other field here is the same as on a list row."
+    }
+  },
+  "required": [
+    "id",
+    "name",
+    "keyPrefix",
+    "scopes",
+    "expiresAt",
+    "createdAt",
+    "plaintext"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: TenantDekRotationStatus 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "jobId": {
+      "type": "string"
+    },
+    "state": {
+      "type": "string"
+    },
+    "progress": {},
+    "result": {},
+    "failedReason": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "jobId",
+    "state",
+    "failedReason"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: TenantDekRotationStatusAlias 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "jobId": {
+      "type": "string"
+    },
+    "state": {
+      "type": "string"
+    },
+    "progress": {},
+    "result": {},
+    "failedReason": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "jobId",
+    "state",
+    "failedReason"
+  ]
 }"
 `;
 
