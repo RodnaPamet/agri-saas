@@ -64,7 +64,9 @@ const URL_BASE = 'http://localhost:3000/api/t/acme/locations/loc-1/spatial-impor
  */
 async function multipart(file: Buffer, filename: string): Promise<{ bytes: Buffer; contentType: string }> {
     const fd = new FormData();
-    fd.set('file', new File([file], filename, { type: 'application/octet-stream' }));
+    // `Uint8Array` and not the Buffer: a Buffer may sit on a SharedArrayBuffer,
+    // which is not a `BlobPart` (nor, below, a `BodyInit`).
+    fd.set('file', new File([new Uint8Array(file)], filename, { type: 'application/octet-stream' }));
     fd.set('cropType', 'Пшеница');
     const req = new Request('http://serialise.invalid/', { method: 'POST', body: fd });
     return {
@@ -97,7 +99,7 @@ async function throughProxy(bytes: Buffer, limit: number): Promise<Buffer> {
 function post(body: Buffer, contentType: string, contentLength: number) {
     const req = new NextRequest(URL_BASE, {
         method: 'POST',
-        body,
+        body: new Uint8Array(body),
         headers: { 'content-type': contentType, 'content-length': String(contentLength) },
     });
     return route.POST(req, { params: Promise.resolve({ tenantSlug: 'acme', id: 'loc-1' }) });
@@ -182,7 +184,11 @@ describe('a body the proxy cannot pass still gets the route’s 413 (#3309)', ()
         // below cannot be the per-format check, which would need the form.
         expect(received.length).toBeLessThan(bytes.length);
         await expect(
-            new Request('http://x.invalid/', { method: 'POST', body: received, headers: { 'content-type': contentType } }).formData(),
+            new Request('http://x.invalid/', {
+                method: 'POST',
+                body: new Uint8Array(received),
+                headers: { 'content-type': contentType },
+            }).formData(),
         ).rejects.toThrow();
 
         const res = await post(received, contentType, bytes.length);
