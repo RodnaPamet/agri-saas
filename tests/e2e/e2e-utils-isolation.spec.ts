@@ -25,7 +25,9 @@
 import { expect, test } from '@playwright/test';
 import {
     createIsolatedTenant,
+    describeRouterCalls,
     describeUrlChanges,
+    instrumentRouterCalls,
     instrumentUrlChanges,
     signInAs,
     type IsolatedTenantCredentials,
@@ -199,5 +201,59 @@ test.describe('#1076 — instrumentUrlChanges', () => {
         const after = await describeUrlChanges(page);
         expect(after).toContain('NONE recorded after instrumenting');
         expect(after).not.toContain('NOT INSTRUMENTED');
+    });
+});
+
+/**
+ * `instrumentRouterCalls` self-test (#1076, #1700). `/api/health` has no App
+ * Router, which is the "NO APP ROUTER" state; a stub `window.next.router`
+ * stands in for the real one to prove the wrapper records AND delegates.
+ */
+test.describe('#1076 — instrumentRouterCalls', () => {
+    test('says when there is no App Router, rather than implying nothing was called', async ({ page }) => {
+        await page.goto('/api/health');
+        expect(await describeRouterCalls(page)).toContain('NOT INSTRUMENTED');
+        await instrumentRouterCalls(page);
+        expect(await describeRouterCalls(page)).toContain('NO APP ROUTER');
+    });
+
+    test('records each call in order AND still makes it', async ({ page }) => {
+        await page.goto('/api/health');
+        await page.evaluate(() => {
+            const calls: string[] = [];
+            (window as unknown as { __stubCalls: string[] }).__stubCalls = calls;
+            (window as unknown as { next: { router: Record<string, unknown> } }).next = {
+                router: {
+                    push: (href: string) => calls.push(`push ${href}`),
+                    replace: (href: string) => calls.push(`replace ${href}`),
+                    refresh: () => calls.push('refresh'),
+                },
+            };
+        });
+        await instrumentRouterCalls(page);
+        await instrumentRouterCalls(page); // idempotent: the specs may call it twice
+        expect(await describeRouterCalls(page)).toContain('NONE after instrumenting');
+
+        await page.evaluate(() => {
+            const r = (window as unknown as { next: { router: Record<string, (h?: string) => void> } }).next.router;
+            r.push('/t/x/tasks/1');
+            r.replace('/t/x/tasks');
+            r.refresh();
+        });
+
+        // THE load-bearing assertion: the wrapper delegates. One that
+        // recorded and swallowed would pass every line below while stopping
+        // every navigation in the specs that arm it.
+        expect(await page.evaluate(() => (window as unknown as { __stubCalls: string[] }).__stubCalls)).toEqual([
+            'push /t/x/tasks/1',
+            'replace /t/x/tasks',
+            'refresh',
+        ]);
+        const dump = await describeRouterCalls(page);
+        expect(dump).toContain('router calls       : 3');
+        expect(dump).toMatch(/1\. \+\d+ms push\s+\/t\/x\/tasks\/1/);
+        expect(dump).toContain('replace  /t/x/tasks');
+        expect(dump).toContain('refresh  (no href)');
+        expect(dump).toContain('via ');
     });
 });
