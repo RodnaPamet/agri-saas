@@ -710,13 +710,16 @@ const ImportJobStatus = z
                     'in their client before the spec said it.)\n\n' +
                     'A boundary upload (`getSpatialImportJob`) sends, for a file it could not ' +
                     'read (#3309): `SPATIAL_FILE_UNREADABLE` (`params.format`: `geojson`, `kml` ' +
-                    'or `shapefile`) when the bytes are not valid JSON, XML or ZIP for that ' +
-                    'format — or the ZIP holds no readable shapefile, or the geometry is too ' +
-                    'malformed to read — so the remedy is to re-export the file; ' +
-                    '`SPATIAL_KMZ_NO_KML` when a `.kmz` archive holds no `.kml` document; ' +
-                    '`SPATIAL_NO_POLYGONS` (`params.skipped`, the number of non-polygon ' +
-                    'features passed over — points and lines when it is above zero) when the ' +
-                    'file was read and holds no polygons; `SPATIAL_COORDINATES_OUT_OF_RANGE` ' +
+                    'or `shapefile`) when the bytes are not GeoJSON, KML or a ZIP for that ' +
+                    'format — valid JSON that is not GeoJSON (an Esri JSON or TopoJSON ' +
+                    'export) and valid XML that is not KML (a GPX, or an HTML page saved in ' +
+                    'place of the file) included — or the ZIP holds no readable shapefile, or ' +
+                    'the geometry is too malformed to read, so the remedy is to re-export the ' +
+                    'file; `SPATIAL_KMZ_NO_KML` when a `.kmz` archive holds no `.kml` ' +
+                    'document; `SPATIAL_NO_POLYGONS` (`params.skipped`, the number of ' +
+                    'non-polygon features passed over: points and lines when it is above ' +
+                    'zero, an empty layer when it is zero) when the file is GeoJSON, KML or ' +
+                    'a shapefile and holds no polygons; `SPATIAL_COORDINATES_OUT_OF_RANGE` ' +
                     'when the coordinates are neither WGS84 degrees nor Bulgarian cadastre ' +
                     'metres, which usually means a projected layer exported without its ' +
                     '`.prj`; and `SPATIAL_UPLOAD_TOO_LARGE` (`params.sizeBytes`, ' +

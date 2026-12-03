@@ -43,9 +43,9 @@ error". Parse refusals are now `SpatialLimitError`s with these codes:
 
 | code | params | when |
 |---|---|---|
-| `SPATIAL_FILE_UNREADABLE` | `format` | not valid JSON / XML / ZIP for the format, no shapefile in the ZIP, or geometry too malformed to read |
+| `SPATIAL_FILE_UNREADABLE` | `format` | not GeoJSON / KML / a ZIP for the format (valid JSON that is not GeoJSON and valid XML that is not KML included), no shapefile in the ZIP, or geometry too malformed to read |
 | `SPATIAL_KMZ_NO_KML` | — | a KMZ archive with no `.kml` |
-| `SPATIAL_NO_POLYGONS` | `skipped` | read fine, no polygons |
+| `SPATIAL_NO_POLYGONS` | `skipped` | GeoJSON / KML / a shapefile with no polygons: points and lines when `skipped` > 0, an empty layer when it is 0 |
 | `SPATIAL_COORDINATES_OUT_OF_RANGE` | — | neither WGS84 degrees nor Bulgarian cadastre metres |
 | `SPATIAL_UPLOAD_TOO_LARGE` | `sizeBytes`, `limitBytes`, `format` | a KMZ whose KML is over the KML cap once unpacked |
 | `UNSUPPORTED_FILE_TYPE` | `allowed` | unreachable through the route, which 415s first |
@@ -56,11 +56,11 @@ error". Parse refusals are now `SpatialLimitError`s with these codes:
 |---|---|
 | `next.config.js` | `experimental.proxyClientMaxBodySize` = 10 MB + 64 KB |
 | `src/lib/spatial/limits.ts` | `SPATIAL_UPLOAD_MAX_BODY_BYTES`, `assertUploadBodyWithinLimit`, `uploadTooLargeError` |
-| `src/lib/spatial/parse.ts` | KMZ reader, coded refusals, catch-all, BOM strip, shape check |
+| `src/lib/spatial/parse.ts` | KMZ reader, coded refusals, catch-all, BOM strip, shape check, JSON-is-GeoJSON and XML-is-KML checks |
 | `src/app/api/t/[tenantSlug]/locations/[id]/spatial-import/route.ts` | Content-Length refusal; corrected comments |
 | `src/app-layer/jobs/spatial-import.ts` | docblock: the unpack cap and the parse codes |
 | `src/lib/openapi/paths/locations.paths.ts` | the new poll codes; corrected "before buffering" and "replaces" |
-| `tests/guards/import-job-failures-are-coded.test.ts` | `parse.ts` in `POLLED_SOURCES`; the phone's codes pinned by name |
+| `tests/guards/import-job-failures-are-coded.test.ts` | `parse.ts` in `POLLED_SOURCES`; the phone's codes pinned by name; any uncoded `throw new <Class>(` refused, not only `Error` |
 
 ## Decisions
 
@@ -87,6 +87,26 @@ error". Parse refusals are now `SpatialLimitError`s with these codes:
 - **The byte-order mark is stripped.** `JSON.parse` and xmldom both refuse a
   leading BOM (measured). Left in, a valid file from a Windows tool would be
   called unreadable.
+- **JSON that is not GeoJSON, and XML that is not KML, are unreadable, not
+  empty.** Both parse without error, so until the review of #3311 they reached
+  `SPATIAL_NO_POLYGONS {skipped: 0}`. For an Esri JSON export that was a
+  confident wrong answer: the file holds polygons, in a shape this reader does
+  not take. For KML the code depended on how tidy an HTML page's markup was,
+  because a well-formed page parsed and a sloppy one threw. Now a JSON file must
+  hold an object typed with one of RFC 7946's nine types, at the top or inside a
+  top-level array. An XML file whose root is not `kml` is refused when
+  togeojson finds nothing in it.
+- **Both checks refuse only what never imported.** "Any GeoJSON object", not
+  "every element", because a file only ever produced a parcel through a typed
+  object. The KML root is checked only when togeojson found no features,
+  because a `<Document>` or `<Placemark>` fragment with no `<kml>` wrapper is
+  read by togeojson, polygons and all (measured), and refusing every non-`kml`
+  root would have refused files that work.
+- **The guard reads every class, not only `Error`.** `import-job-failures-are-coded`
+  matched `throw new Error(` alone, and the merge-base parser threw four
+  `new SpatialParseError(` with no code, which it never saw. Any
+  `throw new <Class>(` other than the two coded classes now fails, with a
+  control built from that merge-base shape.
 - **The shape check covers shape, not values.** It stops the `TypeError`s a
   `null` or bare-number `coordinates` used to throw. What the values are stays
   PostGIS's call (`SPATIAL_GEOMETRY_UNPARSEABLE`), so no file it accepted is
@@ -103,9 +123,13 @@ error". Parse refusals are now `SpatialLimitError`s with these codes:
 ## Not done here
 
 - Other upload routes take bigger files than this limit lets through (evidence
-  imports 100 MB, the ПРЗ register 32 MB). They were truncated at the old
-  default too.
-- shpjs inflates a shapefile ZIP with no size cap. That is the same zip-bomb
-  shape the KMZ reader now guards against.
+  imports 100 MB; document, evidence, journal, invoice, leaflet and farm-media
+  uploads 50 MB; the ПРЗ register 32 MB). Between the limit and their cap they
+  answer a 500, as they did at the old default. #3316.
+- shpjs inflates a shapefile ZIP with no size cap, and so do the jszip passes
+  `parseShapefileZip` makes before it. That is the same zip-bomb shape the
+  KMZ reader now guards against. #3317.
 - The web import modal still shows `failedReason` (English) and ignores
-  `failedCode`.
+  `failedCode`. #3318.
+- A chunked upload (no `Content-Length`) over the limit still gets a 500,
+  because the `Content-Length` refusal cannot see it. #3319.

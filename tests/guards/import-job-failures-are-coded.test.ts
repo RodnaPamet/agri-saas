@@ -80,8 +80,27 @@ function codeOf(rel: string): string {
     return blankNonCode(fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8'));
 }
 
-/** A bare `throw new Error(` — the shape with nothing for a client to switch on. */
-const BARE_THROW = /\bthrow\s+new\s+Error\s*\(/g;
+/**
+ * A `throw new <Class>(` for any class but the two coded ones: a refusal with
+ * nothing for a client to switch on.
+ *
+ * This matched only `throw new Error(` until #3309, and that is how the parser's
+ * own defect stayed invisible. The merge-base `parse.ts` threw four
+ * `new SpatialParseError(...)`, a class with no code, so every parse refusal
+ * reached the poll as `failedCode: null`. This pattern found none of them. Any
+ * class is uncoded until shown otherwise, so this lists the coded ones and
+ * reports everything else. `.` and `$` are allowed so that `new errors.Foo(`
+ * is caught too.
+ *
+ * A NEW coded subclass is reported here as well. That is deliberate:
+ * `CODED_THROW` below reads codes off these same two class names, so a third
+ * class would also hide its codes from the documentation check. Add it to both
+ * patterns.
+ */
+const UNCODED_THROW = /\bthrow\s+new\s+(?!(?:SpatialLimitError|CodedFailureError)\b)[A-Za-z_$][\w$.]*\s*\(/g;
+
+/** The coded throws `UNCODED_THROW` lets through, counted to show the exclusion is exercised. */
+const CODED_NEW_THROW = /\bthrow\s+new\s+(?:SpatialLimitError|CodedFailureError)\s*\(/g;
 
 /** Every UPPER_SNAKE literal passed to one of our coded throwers. */
 const CODED_THROW =
@@ -98,32 +117,66 @@ describe('an import job failure carries a code, not just English (#1447)', () =>
         }
     });
 
-    it('no polled import job throws a bare Error', () => {
+    it('no polled import job throws an uncoded class — Error or any other', () => {
         const offenders: string[] = [];
+        let coded = 0;
         for (const rel of POLLED_SOURCES) {
             const src = codeOf(rel);
-            for (const m of src.matchAll(BARE_THROW)) {
+            for (const m of src.matchAll(UNCODED_THROW)) {
                 const line = src.slice(0, m.index).split('\n').length;
-                offenders.push(`${rel}:${line}`);
+                offenders.push(`${rel}:${line} ${m[0]}`);
             }
+            coded += [...src.matchAll(CODED_NEW_THROW)].length;
         }
-        // `throw new Error(...)` reaches a farmer as `failedReason` and gives a
-        // client nothing to translate by. Throw a `SpatialLimitError` (for a
-        // refusal the uploader can act on) or a `CodedFailureError`.
+        console.log(`[import-job-codes] throw-new sites: ${coded} coded, ${offenders.length} uncoded`);
+        // An uncoded throw reaches a farmer as `failedReason` and gives a client
+        // nothing to translate by. Throw a `SpatialLimitError` (for a refusal
+        // the uploader can act on) or a `CodedFailureError`.
         expect(offenders).toEqual([]);
+        // Control: the files DO construct errors in a throw. Fifteen today,
+        // measured, every one coded. So the empty list above means the
+        // exclusion let them through, not that there was nothing to look at.
+        expect(coded).toBeGreaterThanOrEqual(15);
     });
 
-    it('control: the bare-throw scan DETECTS one when it is there', () => {
+    it('control: the scan DETECTS a bare Error when it is there', () => {
         // Teeth. The assertion above passes trivially on an empty selection,
         // so prove the pattern fires on the exact shape it forbids — with the
         // surrounding file as context, not a bare string, so a change to
-        // `BARE_THROW` that stops matching real code fails here.
+        // `UNCODED_THROW` that stops matching real code fails here.
         const mutated = codeOf(POLLED_SOURCES[0]).replace(
             'throw internalImportFailure();',
             "throw new Error('spatial-import: regressed to English');",
         );
         expect(mutated).not.toBe(codeOf(POLLED_SOURCES[0]));
-        expect([...mutated.matchAll(BARE_THROW)]).toHaveLength(1);
+        expect([...mutated.matchAll(UNCODED_THROW)]).toHaveLength(1);
+    });
+
+    it('control: the scan DETECTS the merge-base parser shape, which `throw new Error(` missed (#3309)', () => {
+        // The NO_POLYGONS refusal put back the way it was thrown before #3309:
+        // `throw new SpatialParseError('No polygon parcels found…')`, a class
+        // with no code.
+        const parse = codeOf('src/lib/spatial/parse.ts');
+        const mutated = parse.replace(
+            /new SpatialLimitError\((\s*'No polygon parcels found)/,
+            'new SpatialParseError($1',
+        );
+        expect(mutated).not.toBe(parse);
+        const found = [...mutated.matchAll(UNCODED_THROW)].map((m) => m[0]);
+        expect(found).toEqual(['throw new SpatialParseError(']);
+        // The pattern this replaced reports nothing for it. That is the
+        // defect, kept here as a measurement and not only as history.
+        expect([...mutated.matchAll(/\bthrow\s+new\s+Error\s*\(/g)]).toHaveLength(0);
+    });
+
+    it('control: only the two coded classes are let through', () => {
+        const hits = (src: string) => [...src.matchAll(UNCODED_THROW)].length;
+        expect(hits("throw new SpatialLimitError('m', 'CODE', 422);")).toBe(0);
+        expect(hits("throw new CodedFailureError('m', 'CODE');")).toBe(0);
+        // A name that merely STARTS with a coded class is a different class.
+        expect(hits("throw new SpatialLimitErrorLike('m');")).toBe(1);
+        expect(hits("throw new errors.ParseError('m');")).toBe(1);
+        expect(hits("throw new TypeError('m');")).toBe(1);
     });
 
     it('every code these jobs throw is named in the spec', () => {

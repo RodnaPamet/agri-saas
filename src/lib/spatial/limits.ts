@@ -52,14 +52,17 @@ export const MULTIPART_FRAMING_ALLOWANCE_BYTES = 64 * 1024;
  * largest cap plus the framing allowance (#3309).
  *
  * `next.config.js` sets `experimental.proxyClientMaxBodySize` to this number,
- * and it has to. Next truncates any request body over that limit whenever the
- * middleware runs — which `src/middleware.ts` does for every `/api` path — and
- * its default was 10 MB exactly: the GeoJSON/KML cap. A file just under the cap
- * plus its framing was cut off before the route could read it, so
+ * and it must never be less. Next truncates any request body over that limit
+ * whenever the middleware runs — which `src/middleware.ts` does for every `/api`
+ * path — and its default was 10 MB exactly: the GeoJSON/KML cap. A file just
+ * under the cap plus its framing was cut off before the route could read it, so
  * `req.formData()` threw and the farmer got a 500 for a file the route would
  * have accepted. JavaScript cannot import this TypeScript module from
  * `next.config.js`, so the number is written there too, and
- * `tests/unit/spatial/upload-body-limit.test.ts` holds the two together.
+ * `tests/unit/spatial/upload-body-limit.test.ts` fails if the configured limit
+ * falls below this one. It may be raised above it — other upload routes take
+ * bigger files (#3316) — and nothing fails then, because this route refuses
+ * anything over its own ceiling on `Content-Length` either way.
  */
 export const SPATIAL_UPLOAD_MAX_BODY_BYTES = SPATIAL_UPLOAD_LARGEST_CAP + MULTIPART_FRAMING_ALLOWANCE_BYTES;
 
@@ -193,8 +196,8 @@ export function assertUploadWithinSize(format: SpatialUploadFormat, byteLength: 
  * the whole request (the file plus a few hundred bytes of framing), and there
  * is no `format`, because the file was never read. Node's HTTP parser holds a
  * request to its `Content-Length`, so the header is the body's real size when
- * it is present; a request without one (chunked) passes through to the parse
- * as it always did.
+ * it is present. A request without one (chunked) passes through to the parse
+ * as it always did, and over the limit it still gets a 500 (#3319).
  */
 export function assertUploadBodyWithinLimit(contentLength: string | null): void {
     if (contentLength === null) return;

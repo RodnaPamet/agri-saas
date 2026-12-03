@@ -18,10 +18,14 @@
  * Every refusal names itself (#3309). `parseSpatialFile` runs in the
  * `spatial-import` job, whose failures a client reads from the poll's
  * `failedCode`, so each one is a `SpatialLimitError` carrying a code:
- *   • `SPATIAL_FILE_UNREADABLE`   — not valid JSON / XML / ZIP for its format,
- *                                   or geometry too malformed to read.
+ *   • `SPATIAL_FILE_UNREADABLE`   — not GeoJSON / KML / a ZIP for its format,
+ *                                   or geometry too malformed to read. Valid
+ *                                   JSON that is not GeoJSON (Esri JSON,
+ *                                   TopoJSON) and valid XML that is not KML
+ *                                   (a GPX, an HTML page) count.
  *   • `SPATIAL_KMZ_NO_KML`        — a KMZ archive with no `.kml` inside.
- *   • `SPATIAL_NO_POLYGONS`       — it read fine, and holds no polygons.
+ *   • `SPATIAL_NO_POLYGONS`       — it is GeoJSON / KML / a shapefile, and
+ *                                   holds no polygons.
  *   • `SPATIAL_COORDINATES_OUT_OF_RANGE` — neither WGS84 degrees nor Bulgarian
  *                                   cadastre metres.
  *   • `SPATIAL_UPLOAD_TOO_LARGE`  — a KMZ whose KML is over the KML cap once
@@ -415,12 +419,57 @@ export function detectFormat(filename: string, mimeType?: string): SpatialFormat
     return null;
 }
 
+/** The nine object types RFC 7946 defines. Every GeoJSON object's `type` is one of them. */
+const GEOJSON_TYPES: ReadonlySet<string> = new Set([
+    'FeatureCollection',
+    'Feature',
+    'Point',
+    'MultiPoint',
+    'LineString',
+    'MultiLineString',
+    'Polygon',
+    'MultiPolygon',
+    'GeometryCollection',
+]);
+
+/**
+ * Is there any GeoJSON in this parsed JSON: a GeoJSON object at the top, or a
+ * top-level array holding one at any depth, which is how `collectFeatures`
+ * walks it?
+ *
+ * Without this, any JSON at all was "GeoJSON holding nothing". An Esri JSON
+ * export (ArcGIS `f=json`) carries its rings under `features[].geometry.rings`
+ * and has no `type`, so a file full of polygons was refused as
+ * `SPATIAL_NO_POLYGONS {skipped: 0}`, which says it has none. It has them, in
+ * a shape this reader does not take. TopoJSON (`"type": "Topology"`) was read
+ * as one bare geometry of an unknown type and came out as `{skipped: 1}`,
+ * which says "only points and lines".
+ *
+ * "Any", not "every", so that no file that imported before is refused now. A
+ * file only ever produced a parcel through an object typed `Polygon`,
+ * `MultiPolygon`, `GeometryCollection`, `Feature` or `FeatureCollection`, and
+ * each of those passes.
+ */
+function holdsGeoJson(value: unknown): boolean {
+    if (Array.isArray(value)) return value.some(holdsGeoJson);
+    if (typeof value !== 'object' || value === null) return false;
+    const { type } = value as { type?: unknown };
+    return typeof type === 'string' && GEOJSON_TYPES.has(type);
+}
+
 export function parseGeoJson(text: string): { parcels: ParsedParcel[]; skipped: number } {
     let json: unknown;
     try {
         json = JSON.parse(text);
     } catch (err) {
         throw unreadable('geojson', err, 'File is not valid JSON, so it could not be read as GeoJSON.');
+    }
+    if (!holdsGeoJson(json)) {
+        throw unreadable(
+            'geojson',
+            undefined,
+            'The file is JSON but not GeoJSON, so it could not be read. Export the layer as GeoJSON and upload it again.',
+        );
     }
     return normalizeToParcels(json);
 }
@@ -447,6 +496,26 @@ export function parseKml(text: string): { parcels: ParsedParcel[]; skipped: numb
         throw unreadable('kml', err, 'File is not valid XML, so it could not be read as KML.');
     }
     const fc = kml(doc as unknown as Document);
+    // Well-formed XML is not the same as KML. A GPX saved as `.kml`, or the HTML
+    // page a download link returns in place of the file (Google Drive's virus
+    // scan warning is well-formed), parses without error and has no placemarks.
+    // Until this check, both were refused as `SPATIAL_NO_POLYGONS {skipped: 0}`,
+    // which tells the farmer the file was read. A non-well-formed page threw
+    // and was `SPATIAL_FILE_UNREADABLE`. So the code depended on how tidy the
+    // page's markup happened to be.
+    //
+    // Refused only when togeojson ALSO found nothing. A `<Document>` or
+    // `<Placemark>` fragment with no `<kml>` wrapper is not valid KML, but
+    // togeojson reads its polygons (measured), and it imported before this, so
+    // it must still import now. A real `<kml>` with no placemarks is still
+    // `SPATIAL_NO_POLYGONS`.
+    if (fc.features.length === 0 && doc.documentElement?.localName?.toLowerCase() !== 'kml') {
+        throw unreadable(
+            'kml',
+            undefined,
+            'The file is XML but not KML, so it could not be read. Export the layer as KML and upload it again.',
+        );
+    }
     return normalizeToParcels(fc);
 }
 
@@ -789,7 +858,8 @@ export async function parseSpatialFile(args: {
             422,
             // How many features were passed over for not being polygons, so a
             // client can tell "only points and lines" (skipped > 0) from "an
-            // empty layer, or not GeoJSON/KML at all" (skipped 0).
+            // empty layer" (skipped 0). A file that is not GeoJSON or KML at
+            // all no longer arrives here: it is `SPATIAL_FILE_UNREADABLE`.
             { skipped },
         );
     }

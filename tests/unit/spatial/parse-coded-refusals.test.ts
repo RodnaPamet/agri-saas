@@ -281,10 +281,10 @@ describe('every parse refusal carries a code (#3309)', () => {
     });
 
     it.each([
-        ['JSON that is not GeoJSON', 'fields.geojson', JSON.stringify({ hello: 'world' })],
-        ['XML that is not KML', 'fields.kml', '<html><body>sign in to download</body></html>'],
+        ['a FeatureCollection with no features', 'fields.geojson', JSON.stringify({ type: 'FeatureCollection', features: [] })],
         ['a KML with no placemarks', 'fields.kml', '<kml><Document/></kml>'],
-    ])('%s parses, and holds nothing → SPATIAL_NO_POLYGONS with skipped 0', async (_label, filename, text) => {
+        ['a namespaced KML with no placemarks', 'fields.kml', '<kml xmlns="http://www.opengis.net/kml/2.2"><Document/></kml>'],
+    ])('real GeoJSON/KML holding nothing — %s — is SPATIAL_NO_POLYGONS with skipped 0', async (_label, filename, text) => {
         const err = await refusal(parse(filename, Buffer.from(text)));
         expect(err.code).toBe('SPATIAL_NO_POLYGONS');
         expect(err.params).toEqual({ skipped: 0 });
@@ -302,6 +302,113 @@ describe('every parse refusal carries a code (#3309)', () => {
         const err = await refusal(parseSpatialFile({ filename: 'notes.txt', buffer: Buffer.from('x'), mimeType: 'text/plain' }));
         expect(err.code).toBe('UNSUPPORTED_FILE_TYPE');
         expect(err.params).toEqual({ allowed: '.zip .kml .kmz .geojson .json' });
+    });
+});
+
+/**
+ * Valid JSON that is not GeoJSON, and valid XML that is not KML, are files we
+ * could not read, not files holding nothing (#3309 review).
+ *
+ * Each of these parses without error, so before the check each one was
+ * `SPATIAL_NO_POLYGONS {skipped: 0}`: "your file has no polygons". For the Esri
+ * export that was simply false. It holds a polygon, in a shape we do not read.
+ * The spec gives the two codes different remedies (re-export the file, against
+ * a file read whole that has no polygons in it), and a client says whichever one
+ * the code names.
+ */
+describe('a file in the wrong format is unreadable, not empty (#3309)', () => {
+    /** An ArcGIS REST `f=json` export holding one polygon ring. */
+    const ESRI_JSON = {
+        displayFieldName: 'NAME',
+        geometryType: 'esriGeometryPolygon',
+        spatialReference: { wkid: 4326, latestWkid: 4326 },
+        fields: [{ name: 'NAME', type: 'esriFieldTypeString', alias: 'NAME', length: 50 }],
+        features: [
+            {
+                attributes: { NAME: 'Нива 1' },
+                geometry: { rings: [[[23, 42], [23, 42.01], [23.01, 42.01], [23.01, 42], [23, 42]]] },
+            },
+        ],
+    };
+    const TOPOJSON = {
+        type: 'Topology',
+        objects: { fields: { type: 'GeometryCollection', geometries: [{ type: 'Polygon', arcs: [[0]] }] } },
+        arcs: [[[23, 42], [0, 1], [1, 0], [0, -1], [-1, 0]]],
+    };
+    const GPX =
+        '<?xml version="1.0" encoding="UTF-8"?>' +
+        '<gpx version="1.1" creator="tracker" xmlns="http://www.topografix.com/GPX/1/1">' +
+        '<trk><name>Обиколка</name><trkseg><trkpt lat="42" lon="23"/><trkpt lat="42.01" lon="23.01"/></trkseg></trk>' +
+        '</gpx>';
+    /** The shape of Google Drive's "can't scan this file for viruses" page: well-formed, so it parses. */
+    const DRIVE_WARNING =
+        '<!DOCTYPE html><html><head><title>Google Drive - Virus scan warning</title></head>' +
+        '<body><form id="download-form" action="https://drive.usercontent.google.com/download" method="get">' +
+        '<input type="submit" value="Download anyway"/></form></body></html>';
+
+    it.each([
+        ['an Esri JSON export holding a polygon', 'parcels.json', JSON.stringify(ESRI_JSON)],
+        ['a TopoJSON topology', 'parcels.json', JSON.stringify(TOPOJSON)],
+        ['JSON with no GeoJSON anywhere', 'fields.geojson', JSON.stringify({ hello: 'world' })],
+        ['a JSON array of things that are not GeoJSON', 'fields.geojson', JSON.stringify([{ hello: 'world' }])],
+        ['an empty JSON array', 'fields.geojson', '[]'],
+        ['JSON null', 'fields.geojson', 'null'],
+        ['a JSON string', 'fields.geojson', '"parcels"'],
+    ])('%s → SPATIAL_FILE_UNREADABLE (geojson)', async (_label, filename, text) => {
+        const err = await refusal(parse(filename, Buffer.from(text)));
+        expect(err.code).toBe('SPATIAL_FILE_UNREADABLE');
+        expect(err.params).toEqual({ format: 'geojson' });
+    });
+
+    it.each([
+        ['a GPX saved as .kml', 'track.kml', GPX],
+        ['a well-formed HTML page', 'fields.kml', '<html><body>sign in to download</body></html>'],
+        ['the Drive virus-scan warning page', 'fields.kml', DRIVE_WARNING],
+    ])('%s → SPATIAL_FILE_UNREADABLE (kml)', async (_label, filename, text) => {
+        const err = await refusal(parse(filename, Buffer.from(text)));
+        expect(err.code).toBe('SPATIAL_FILE_UNREADABLE');
+        expect(err.params).toEqual({ format: 'kml' });
+    });
+
+    it('control: the same page NOT well-formed was already unreadable, so the code no longer depends on the markup', async () => {
+        const sloppy = '<html><body><p>sign in to download<br></body></html>';
+        expect((await refusal(parse('fields.kml', Buffer.from(sloppy)))).code).toBe('SPATIAL_FILE_UNREADABLE');
+    });
+
+    it('a KMZ whose doc.kml is an HTML page → SPATIAL_FILE_UNREADABLE', async () => {
+        const err = await refusal(parse('farm.kmz', await kmz({ 'doc.kml': DRIVE_WARNING })));
+        expect(err.code).toBe('SPATIAL_FILE_UNREADABLE');
+        expect(err.params).toEqual({ format: 'kml' });
+    });
+
+    it('a GPX of waypoints only is unreadable too — the GPX check is not a points-and-lines check', async () => {
+        const waypoints =
+            '<gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1"><wpt lat="42" lon="23"><name>A</name></wpt></gpx>';
+        expect((await refusal(parse('points.kml', Buffer.from(waypoints)))).code).toBe('SPATIAL_FILE_UNREADABLE');
+    });
+
+    // What did import before the check must still import: each of these
+    // carries a polygon in a shape the readers already understood.
+    it('control: a KML fragment with no <kml> wrapper, which togeojson reads, still imports', async () => {
+        const polygon =
+            '<Placemark><name>Fragment</name><Polygon><outerBoundaryIs><LinearRing>' +
+            '<coordinates>0,0 0,1 1,1 1,0 0,0</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>';
+        expect((await parse('fields.kml', Buffer.from(`<Document>${polygon}</Document>`))).parcels.map((p) => p.name)).toEqual(['Fragment']);
+        expect((await parse('fields.kml', Buffer.from(polygon))).parcels.map((p) => p.name)).toEqual(['Fragment']);
+    });
+
+    it('control: a top-level array holding GeoJSON still imports, even beside things that are not', async () => {
+        const fc = {
+            type: 'FeatureCollection',
+            features: [{ type: 'Feature', properties: { name: 'In array' }, geometry: { type: 'Polygon', coordinates: [[[0, 0], [0, 1], [1, 1], [0, 0]]] } }],
+        };
+        expect((await parse('fields.geojson', Buffer.from(JSON.stringify([fc])))).parcels.map((p) => p.name)).toEqual(['In array']);
+        expect((await parse('fields.geojson', Buffer.from(JSON.stringify([{ note: 'x' }, fc])))).parcels.map((p) => p.name)).toEqual(['In array']);
+    });
+
+    it('control: a bare GeoJSON geometry still imports', async () => {
+        const polygon = { type: 'Polygon', coordinates: [[[0, 0], [0, 1], [1, 1], [0, 0]]] };
+        expect((await parse('fields.geojson', Buffer.from(JSON.stringify(polygon)))).parcels).toHaveLength(1);
     });
 });
 

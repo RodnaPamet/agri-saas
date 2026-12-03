@@ -78,15 +78,17 @@ const defaultOptions = {
         // a long filename, the crop field): SPATIAL_UPLOAD_MAX_BODY_BYTES in
         // src/lib/spatial/limits.ts, which explains the 64 KB. It cannot be
         // imported from TypeScript here, so the number is repeated, and
-        // tests/unit/spatial/upload-body-limit.test.ts fails if the two part.
+        // tests/unit/spatial/upload-body-limit.test.ts fails if this limit
+        // falls below SPATIAL_UPLOAD_MAX_BODY_BYTES. Raising it fails nothing.
         //
         // As small as that allows, on purpose: Next holds the copy in memory, so
         // this is also how much one request can make the server buffer. A body
         // over it is still truncated, and the spatial route refuses it on its
         // Content-Length with a coded 413 rather than trying to parse it. Routes
-        // that take bigger files (evidence imports, the ПРЗ register) are capped
-        // by this too, as they were by the default; raising it for them is a
-        // separate decision.
+        // whose own cap is higher (evidence imports at 100 MB, the 50 MB
+        // document, evidence, journal and invoice uploads, the ПРЗ register at
+        // 32 MB) are still cut off here, as they were at the default, and
+        // answer a 500 for a file between this and their cap. That is #3316.
         proxyClientMaxBodySize: 10 * 1024 * 1024 + 64 * 1024,
     },
     async headers() {

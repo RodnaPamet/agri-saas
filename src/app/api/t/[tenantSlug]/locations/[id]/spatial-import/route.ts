@@ -66,10 +66,12 @@ export const POST = withApiErrorHandling(async (req: NextRequest, { params: para
     const ctx = await getTenantCtx(params, req);
 
     // Before the parse, on the DECLARED length (#3309). A body over
-    // `SPATIAL_UPLOAD_MAX_BODY_BYTES` never reaches this handler whole — the
-    // proxy truncates it at that same number — and `req.formData()` throws on
-    // what is left, which reached the farmer as a 500. Such a body is over
-    // every format's cap, so it gets the same 413 code without being parsed.
+    // `SPATIAL_UPLOAD_MAX_BODY_BYTES` is over every format's cap, so it gets the
+    // same 413 code without being parsed. It also may not reach this handler
+    // whole: `next.config.js` sets the proxy's limit to that number, the proxy
+    // truncates anything longer, and `req.formData()` throws on what is left,
+    // which reached the farmer as a 500. With no `Content-Length` (chunked)
+    // that 500 still happens (#3319).
     try {
         assertUploadBodyWithinLimit(req.headers.get('content-length'));
     } catch (err) {
