@@ -10,17 +10,14 @@ import { NextRequest } from 'next/server';
 import { requirePermission } from '@/lib/security/permission-middleware';
 import { bulkDeleteCustomRole } from '@/app-layer/usecases/custom-roles';
 import { withApiErrorHandling } from '@/lib/errors/api';
-import { z } from 'zod';
 import { jsonResponse } from '@/lib/api-response';
+import { BulkDeleteCustomRoleSchema } from '@/app-layer/schemas/tenant-config.schemas';
 
-const BulkDeleteRoleSchema = z.object({
-    roleIds: z.array(z.string().min(1)).min(1).max(100),
-});
 
 export const POST = withApiErrorHandling(
     requirePermission('admin.manage', async (req: NextRequest, _routeArgs, ctx) => {
         const body = await req.json();
-        const { roleIds } = BulkDeleteRoleSchema.parse(body);
+        const { roleIds } = BulkDeleteCustomRoleSchema.parse(body);
         const result = await bulkDeleteCustomRole(ctx, { roleIds });
         return jsonResponse(result);
     }),

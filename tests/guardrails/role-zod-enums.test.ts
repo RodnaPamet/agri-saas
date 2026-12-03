@@ -27,22 +27,34 @@
  * rejection control below pins the other direction, so "accepts OWNER" cannot
  * be satisfied by a schema that accepts everything.
  *
- * ## The exemption half still reads the file, deliberately
+ * ## The exemption half PARSES TOO, since #3080
  *
- * `admin/roles` and `admin/roles/[roleId]` declare their enums inline and are
- * not part of #1555's conversion, so there is no exported schema to parse.
- * Their check is unchanged. If they are ever converted, move them across the
- * same way rather than widening the regex — the regex is the part that broke.
+ * It used to read those two route files for the same literal, with a note
+ * saying: "If they are ever converted, move them across the same way rather
+ * than widening the regex — the regex is the part that broke." #3080's
+ * tenant-config chunk converted them — `request-body-declared-once` required
+ * the bodies to move into `src/app-layer/schemas/tenant-config.schemas.ts` so
+ * the spec could reference them — and the regex went red on two files whose
+ * behaviour had not changed at all. Exactly the failure that note predicted,
+ * for the second time in this file.
+ *
+ * So both halves now assert on BEHAVIOUR. `CreateCustomRoleSchema.safeParse`
+ * refusing `baseRole: 'OWNER'` is the property the rationale is about, and it
+ * cannot be fooled by where the enum is declared, by a `const` indirection,
+ * or by a second enum in the file matching the pattern first.
+ *
+ * `ROLE_ENUM_PATTERN` and the `fs`/`path` reads are gone with it — nothing in
+ * this file greps a route any more.
  *
  * Keep this in lockstep with the Prisma `Role` enum shape.
  */
 
-import * as fs from 'fs';
-import * as path from 'path';
 
 import { InviteMemberSchema, UpdateAdminMemberSchema } from '@/lib/schemas';
-
-const ROOT = path.resolve(__dirname, '../..');
+import {
+    CreateCustomRoleSchema,
+    UpdateCustomRoleSchema,
+} from '@/app-layer/schemas/tenant-config.schemas';
 
 /**
  * The member-management bodies, as the SCHEMAS their routes parse — not as
@@ -66,24 +78,30 @@ const MEMBER_MGMT_SCHEMAS: Array<{
     },
 ];
 
-const OWNER_EXEMPT_FILES: Array<{ file: string; reason: string }> = [
+/**
+ * The custom-role bodies, as the SCHEMAS their routes parse.
+ *
+ * A custom role may not anchor to OWNER — that tier is reserved for the
+ * built-in role and is not grantable by configuration — nor to MECHANISATOR,
+ * whose confinement is the middleware lockdown rather than a permission set,
+ * so basing a role on it would widen it.
+ */
+const CUSTOM_ROLE_SCHEMAS: Array<{
+    label: string;
+    schema: { safeParse: (v: unknown) => { success: boolean } };
+    valid: Record<string, unknown>;
+}> = [
     {
-        file: 'src/app/api/t/[tenantSlug]/admin/roles/route.ts',
-        reason:
-            'Custom-role baseRole. By design custom roles cannot anchor ' +
-            'to OWNER — that tier is reserved for the built-in OWNER role.',
+        label: 'POST /admin/roles (CreateCustomRoleSchema)',
+        schema: CreateCustomRoleSchema,
+        valid: { name: 'Field supervisor', permissionsJson: {} },
     },
     {
-        file: 'src/app/api/t/[tenantSlug]/admin/roles/[roleId]/route.ts',
-        reason: 'Same rationale as the create route above.',
+        label: 'PATCH /admin/roles/{roleId} (UpdateCustomRoleSchema)',
+        schema: UpdateCustomRoleSchema,
+        valid: {},
     },
 ];
-
-const ROLE_ENUM_PATTERN = /z\.enum\(\[[^\]]*['"]ADMIN['"][^\]]*\]/;
-
-function readFile(rel: string): string {
-    return fs.readFileSync(path.join(ROOT, rel), 'utf8');
-}
 
 describe('Role Zod enums include OWNER where member-management relevant', () => {
     describe.each(MEMBER_MGMT_SCHEMAS.map((s) => [s.label, s] as const))('%s', (_label, entry) => {
@@ -107,14 +125,33 @@ describe('Role Zod enums include OWNER where member-management relevant', () => 
         });
     });
 
-    it.each(OWNER_EXEMPT_FILES)(
-        '%s intentionally omits OWNER from its role enum',
-        ({ file }) => {
-            const content = readFile(file);
-            expect(content).toMatch(ROLE_ENUM_PATTERN);
-            const match = content.match(ROLE_ENUM_PATTERN);
-            expect(match).not.toBeNull();
-            expect(match![0]).not.toMatch(/['"]OWNER['"]/);
+    describe.each(CUSTOM_ROLE_SCHEMAS.map((e) => [e.label, e] as const))(
+        '%s',
+        (_label, entry) => {
+            it('REFUSES baseRole OWNER', () => {
+                expect(
+                    entry.schema.safeParse({ ...entry.valid, baseRole: 'OWNER' }).success,
+                ).toBe(false);
+            });
+
+            it('REFUSES baseRole MECHANISATOR', () => {
+                expect(
+                    entry.schema.safeParse({ ...entry.valid, baseRole: 'MECHANISATOR' })
+                        .success,
+                ).toBe(false);
+            });
+
+            it('ACCEPTS the four anchorable roles — the control', () => {
+                // Without this, "refuses OWNER" is satisfied by a schema that
+                // refuses every baseRole, which is the opposite defect and just
+                // as invisible. The member-management half carries the mirror
+                // of this control.
+                for (const baseRole of ['ADMIN', 'EDITOR', 'AUDITOR', 'READER']) {
+                    expect(
+                        entry.schema.safeParse({ ...entry.valid, baseRole }).success,
+                    ).toBe(true);
+                }
+            });
         },
     );
 });

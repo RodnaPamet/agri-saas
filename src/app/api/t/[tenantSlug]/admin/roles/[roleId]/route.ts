@@ -2,22 +2,16 @@ import { NextRequest } from 'next/server';
 import { requirePermission } from '@/lib/security/permission-middleware';
 import { updateCustomRole, deleteCustomRole } from '@/app-layer/usecases/custom-roles';
 import { withApiErrorHandling } from '@/lib/errors/api';
-import { z } from 'zod';
 import { jsonResponse } from '@/lib/api-response';
+import { UpdateCustomRoleSchema } from '@/app-layer/schemas/tenant-config.schemas';
 
-const UpdateRoleSchema = z.object({
-    name: z.string().min(1).max(100).optional(),
-    description: z.string().max(500).optional().nullable(),
-    baseRole: z.enum(['ADMIN', 'EDITOR', 'AUDITOR', 'READER']).optional(),
-    permissionsJson: z.record(z.string(), z.record(z.string(), z.boolean())).optional(),
-});
 
 export const PATCH = withApiErrorHandling(
     requirePermission<{ tenantSlug: string; roleId: string }>(
         'admin.manage',
         async (req: NextRequest, { params }, ctx) => {
             const body = await req.json();
-            const input = UpdateRoleSchema.parse(body);
+            const input = UpdateCustomRoleSchema.parse(body);
             const role = await updateCustomRole(ctx, params.roleId, input);
             return jsonResponse(role);
         },
