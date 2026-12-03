@@ -92,7 +92,10 @@ describe('the 200 is the contract', () => {
         expect(findMany).toHaveBeenCalledTimes(1);
         const args = findMany.mock.calls[0][0];
         expect(args.where).toEqual({ baseline: false });
-        expect(args.orderBy).toEqual([{ firstSeenAt: 'desc' }, { id: 'desc' }]);
+        // `id` ASCENDING: a run's finds tie on `firstSeenAt`, and ascending
+        // ids are the order the run inserted them — МЗХ's own page order.
+        // What that order IS on a real database is the integration suite's.
+        expect(args.orderBy).toEqual([{ firstSeenAt: 'desc' }, { id: 'asc' }]);
         expect(args.take).toBe(MZH_DOCUMENTS_DEFAULT_LIMIT);
         // The SELECT is the second wall after the mapper: a column it does not
         // name never leaves the database.

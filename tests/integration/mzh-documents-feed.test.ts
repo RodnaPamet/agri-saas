@@ -13,9 +13,11 @@
  *      new" nor a suggestion appears anywhere in the response bytes. That is
  *      the owner's rule for this feed, asserted on what actually leaves the
  *      server rather than on a mapper.
- *   3. Baseline rows are absent, newest-first holds across runs, and a tie
- *      inside one run (one `createMany`, one transaction-stable `now()`)
- *      comes back in the same order every time — the ETag depends on it.
+ *   3. Baseline rows are absent, newest-first holds across runs, and the
+ *      documents one run found — which share that run's `firstSeenAt` — come
+ *      back in МЗХ's own page order, the same on every read (the ETag depends
+ *      on it). That order is `id` ascending over the ids PRISMA generates
+ *      (cuid: timestamp, then a counter), which no mocked suite can show.
  *
  * The caller is mocked (`getTenantCtx`): membership resolution has its own
  * suites, and the payload is identical for every farm.
@@ -179,9 +181,15 @@ describeFn('МЗХ documents feed (integration — real DB)', () => {
         expect(raw).not.toContain('Пипер');
 
         const { documents } = JSON.parse(raw) as { documents: Array<Record<string, unknown>> };
-        // The three baseline documents are not here; the two new ones are.
+        // The three baseline documents are not here; the two new ones are…
         expect(documents).toHaveLength(2);
-        expect(documents.map((d) => d.series).sort()).toEqual(['coupled-support', 'technology-card']);
+        // …with ONE instant, the run's, although two `createMany` calls a
+        // fetch apart inserted them (the contract: "found in one run share
+        // it")…
+        expect(new Set(documents.map((d) => d.firstSeenAt))).toEqual(new Set([at.toISOString()]));
+        // …in the order the run read them: the technology-card page before
+        // the news list.
+        expect(documents.map((d) => d.series)).toEqual(['technology-card', 'coupled-support']);
         for (const d of documents) {
             expect(Object.keys(d).sort()).toEqual(['firstSeenAt', 'id', 'series', 'seriesLabel', 'summary', 'title', 'url']);
             expect(d.summary).toMatch(/^Резюме на /);
@@ -191,29 +199,35 @@ describeFn('МЗХ documents feed (integration — real DB)', () => {
         expect(documents.find((d) => d.series === 'coupled-support')?.seriesLabel).toBe('Обвързано подпомагане');
     });
 
-    it('newest first across runs, a stable order inside one, and `limit` takes from the top', async () => {
+    it('newest run first, a run’s finds in МЗХ’s page order on every read, and `limit` takes from the top', async () => {
         await runSourceDocumentDiscovery({ fetchImpl }); // baseline
-        site[TK] += pdf('2026/11/17/tk_a', 'Технологична карта А') + pdf('2026/11/17/tk_b', 'Технологична карта Б');
-        await runSourceDocumentDiscovery({ fetchImpl });
-        // Backdate the first finds so "later" does not hang on the clock
-        // advancing a millisecond between two runs.
-        await prisma.sourceDocumentDiscovery.updateMany({
-            where: { baseline: false },
-            data: { firstSeenAt: new Date('2026-11-18T05:10:00Z') },
-        });
+        // Three cards appear between two runs, listed on the page as А, Б, В.
+        site[TK] +=
+            pdf('2026/11/17/tk_a', 'Технологична карта А') +
+            pdf('2026/11/17/tk_b', 'Технологична карта Б') +
+            pdf('2026/11/17/tk_c', 'Технологична карта В');
+        const earlier = new Date('2026-11-18T05:10:00Z');
+        await runSourceDocumentDiscovery({ fetchImpl, now: earlier });
         site[AD] += pdf('2026/12/08/ad_2026', 'Аграрен доклад 2026');
-        await runSourceDocumentDiscovery({ fetchImpl });
+        await runSourceDocumentDiscovery({ fetchImpl, now: new Date('2026-12-09T05:10:00Z') });
 
         const first = await call();
         const { documents } = (await first.json()) as { documents: Array<{ title: string; summary: unknown; firstSeenAt: string }> };
-        expect(documents.map((d) => d.title)[0]).toBe('Аграрен доклад 2026');
-        expect(documents).toHaveLength(3);
+        // The later run on top. Then the earlier run's three, which TIE on
+        // `firstSeenAt` and come back as МЗХ listed them: `id` ascending over
+        // Prisma's insertion-ordered cuids. Descending would read В, Б, А —
+        // on a newest-first page, the older document above the newer one.
+        expect(documents.map((d) => d.title)).toEqual([
+            'Аграрен доклад 2026',
+            'Технологична карта А',
+            'Технологична карта Б',
+            'Технологична карта В',
+        ]);
+        expect(new Set(documents.slice(1).map((d) => d.firstSeenAt))).toEqual(new Set([earlier.toISOString()]));
         // Not analysed (no `analyse` injected, no API key in tests): listed
         // anyway, with a null summary.
         expect(documents.every((d) => d.summary === null)).toBe(true);
-        // The two from one run TIE on `firstSeenAt`, and still come back in
-        // one order on every read — which is what keeps the ETag stable.
-        expect(documents[1].firstSeenAt).toBe(documents[2].firstSeenAt);
+        // One order on every read — which is what keeps the ETag stable.
         const again = await call();
         expect(again.headers.get('ETag')).toBe(first.headers.get('ETag'));
 

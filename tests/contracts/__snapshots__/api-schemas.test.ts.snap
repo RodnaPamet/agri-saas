@@ -16774,7 +16774,7 @@ exports[`API contract — per-schema snapshots schema: MzhDocument 1`] = `
     },
     "seriesLabel": {
       "type": "string",
-      "description": "The series’ name in Bulgarian, the same name the owner’s discovery email uses. Render this. Falls back to the \`series\` key only if the server has no name for it, which a server test forbids for every series it watches.",
+      "description": "The series’ name in Bulgarian, the same name the owner’s discovery email uses. Render this. Falls back to the \`series\` key only if the server has no name for it, which a server test forbids for every series it watches or has watched.",
       "example": "Технологична карта"
     },
     "title": {
@@ -16829,7 +16829,7 @@ exports[`API contract — per-schema snapshots schema: MzhDocumentsResponse 1`] 
       "items": {
         "$ref": "#/components/schemas/MzhDocument"
       },
-      "description": "Newest first by \`firstSeenAt\` (ties, which one run produces, in a fixed order). EMPTY is a normal answer, not a failure — before discovery has found anything new, every row is the BASELINE (what was already on МЗХ’s pages when watching began), and baseline rows are never listed."
+      "description": "Newest first by \`firstSeenAt\`. Documents one run found share it and keep the order that run read them in, which is МЗХ’s own order on each of its pages; that order is the same on every read. EMPTY is a normal answer, not a failure — before discovery has found anything new, every row is the BASELINE (what was already on МЗХ’s pages when watching began), and baseline rows are never listed."
     }
   },
   "required": [

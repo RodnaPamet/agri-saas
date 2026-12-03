@@ -38,7 +38,12 @@
  * the table is a farmer-facing feed. The write happens as soon as the analysis
  * returns, before the email — the summary describes the document, not the
  * email — and it is best-effort, for the email's own reason: a failed write
- * is logged and the email still goes out.
+ * is logged and the email still goes out. A summary that names the app is
+ * owner advice in the wrong field, and is refused (`storeSummary`).
+ *
+ * Every document one run finds carries that run's instant as `firstSeenAt`,
+ * and the rows go in listing by listing, each in МЗХ's page order — which is
+ * the order the feed shows a run's finds in (see `listMzhDocuments`).
  */
 import {
     analyseMzhDocument,
@@ -156,6 +161,12 @@ async function readListing(
 export async function runSourceDocumentDiscovery(opts: DiscoveryOptions = {}): Promise<DiscoveryResult> {
     const listings: ListingOutcome[] = [];
     const listingUrls = MZH_LISTINGS.map((l) => `${MZH_BASE}${l.path}`);
+    // ONE instant for every document this run finds, whichever listing it is
+    // on: the feed's contract says documents found in one run share
+    // `firstSeenAt` (#3308). The column default cannot give that — Prisma
+    // stamps `@default(now())` itself, once per QUERY, and each listing is its
+    // own `createMany`, an HTTP fetch or three after the last.
+    const foundAt = opts.now ?? new Date();
 
     // Both reads hoisted out of the per-listing loop (D1): which listings have
     // been read before, and every URL already recorded for them.
@@ -198,12 +209,16 @@ export async function runSourceDocumentDiscovery(opts: DiscoveryOptions = {}): P
         const fresh = read.docs.filter((d) => !seen.has(d.url));
         if (fresh.length > 0) {
             await prisma.sourceDocumentDiscovery.createMany({
+                // In page order: the feed breaks `firstSeenAt` ties by `id`
+                // ascending, and Prisma's cuids grow with insertion order, so
+                // this order is the one a farmer sees.
                 data: fresh.map((d) => ({
                     url: d.url,
                     series: d.series,
                     listingUrl,
                     title: d.title,
                     baseline: firstRead,
+                    firstSeenAt: foundAt,
                 })),
                 // The same PDF can sit on two listings; the first one keeps it.
                 skipDuplicates: true,
@@ -226,7 +241,10 @@ export async function runSourceDocumentDiscovery(opts: DiscoveryOptions = {}): P
     const found = listings.reduce((n, l) => n + l.found, 0);
     const pending = await prisma.sourceDocumentDiscovery.findMany({
         where: { baseline: false, notifiedAt: null },
-        orderBy: { firstSeenAt: 'asc' },
+        // Oldest run first, and inside a run in the order it read them — a
+        // run's finds all tie on `firstSeenAt`, so without `id` the five that
+        // get analysed would be whichever the sort happened to hand back.
+        orderBy: [{ firstSeenAt: 'asc' }, { id: 'asc' }],
         take: KNOWN_URLS_TAKE,
         select: { id: true, url: true, series: true, title: true },
     });
@@ -312,6 +330,14 @@ export async function runSourceDocumentDiscovery(opts: DiscoveryOptions = {}): P
 }
 
 /**
+ * The app's name, in either script: the model writes Bulgarian and may
+ * transliterate it. Deliberately NOT «приложение» — in an МЗХ document that
+ * word is usually an annex («Приложение № 1»), so matching it would refuse
+ * honest summaries of orders that have one.
+ */
+const NAMES_THE_APP = /agrent|агрент/i;
+
+/**
  * Keep a document's summary for the farmers' feed (#3308). Returns whether it
  * was stored.
  *
@@ -325,11 +351,22 @@ export async function runSourceDocumentDiscovery(opts: DiscoveryOptions = {}): P
  * stores nothing rather than an empty string, which a client would render as a
  * blank line.
  *
+ * A summary that names the app is REFUSED (`NAMES_THE_APP`). The model is
+ * asked to describe the document for farmers, but the rest of its brief is
+ * advice to the owner about Agrent, and nothing else checks which of the two
+ * it wrote here. A summary that says what Agrent already uses or should add
+ * is that advice, and it would reach every farm's «Начало». Refused, it is
+ * logged and still goes to the owner in the email.
+ *
  * Best-effort: a failed write is logged and the email still goes out.
  */
 async function storeSummary(id: string, summary: string, at: Date): Promise<boolean> {
     const text = sanitizePlainText(summary);
     if (!text) return false;
+    if (NAMES_THE_APP.test(text)) {
+        logger.warn('mzh-discovery.summary_refused', { component: 'mzh-discovery', id, reason: 'names-the-app' });
+        return false;
+    }
     try {
         await prisma.sourceDocumentDiscovery.update({
             where: { id },

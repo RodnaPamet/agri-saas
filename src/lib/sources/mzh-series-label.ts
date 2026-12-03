@@ -6,8 +6,9 @@
  * The names live in the catalogue under `mzhDiscovery.series.<slug>`, where the
  * email already read them, rather than in a second table beside the registry:
  * two spellings of one name is how the email and the phone would come to
- * disagree. `MZH_SERIES` in `./mzh-listings` is the population, and a unit test
- * asserts every member has a Bulgarian entry.
+ * disagree. `MZH_SERIES` and `RETIRED_MZH_SERIES` in `./mzh-listings` are the
+ * population — every series a stored row can carry — and a unit test asserts
+ * every member has a Bulgarian entry.
  *
  * Kept out of `mzh-listings.ts` on purpose: that module is pure parsing with
  * no imports, and the OpenAPI build reads its series list. This one loads a

@@ -48,6 +48,11 @@ it('asks for a summary a FARMER can read — the stored field is shown on «На
     };
     expect(schema.properties.summary.description).toMatch(/Farmers read this/);
     expect(schema.properties.summary.description).toMatch(/never mention Agrent/);
+    // …and in the system prompt, whose every other line frames the answer for
+    // the OWNER — the one place a field description could be outweighed.
+    const system = create.mock.calls[0][0].system as string;
+    expect(system).toMatch(/The summary is the one part farmers see/);
+    expect(system).toMatch(/never mentions Agrent or the app/);
 });
 
 it('is skipped, without a call, when the platform budget is spent', async () => {

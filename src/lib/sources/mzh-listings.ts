@@ -76,6 +76,7 @@ export function newsSeries(title: string): string | null {
  * Each one needs a Bulgarian name under `mzhDiscovery.series.*`, which the
  * owner's email and the farmers' feed (#3308) both show; a unit test holds
  * that, so a series added here without a name fails before it ships a slug.
+ * Removing one does not remove its documents: see `RETIRED_MZH_SERIES`.
  */
 export const MZH_SERIES: readonly string[] = [
     ...new Set([
@@ -83,6 +84,19 @@ export const MZH_SERIES: readonly string[] = [
         ...NEWS_SERIES.map((s) => s.series),
     ]),
 ];
+
+/**
+ * Series discovery NO LONGER files under, whose documents may still be in the
+ * table. The farmers' feed (#3308) serves every non-baseline row whatever its
+ * series, so a retired series keeps its catalogue name, or its old documents
+ * reach «Начало» labelled with the raw slug.
+ *
+ * Retiring a series is therefore two edits: remove its listing or news rule
+ * above, and add its key here. Never delete its name — the unit test that
+ * checks the catalogue against the registry counts this list as registered.
+ * Empty: nothing has been retired.
+ */
+export const RETIRED_MZH_SERIES: readonly string[] = [];
 
 export interface ListedDocument {
     readonly url: string;

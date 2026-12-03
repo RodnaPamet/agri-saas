@@ -20,7 +20,10 @@
 import { z } from '@/lib/openapi/zod';
 
 import { httpsUrl } from '@/lib/schemas/url';
-import { MZH_SERIES } from '@/lib/sources/mzh-listings';
+import { MZH_SERIES, RETIRED_MZH_SERIES } from '@/lib/sources/mzh-listings';
+
+/** Every series a listed document can carry: watched now, or watched before. */
+const SERVABLE_SERIES = [...MZH_SERIES, ...RETIRED_MZH_SERIES];
 
 /** Documents returned when `?limit=` is absent. */
 export const MZH_DOCUMENTS_DEFAULT_LIMIT = 10;
@@ -59,7 +62,7 @@ export const MzhDocumentSchema = z
         }),
         series: z.string().openapi({
             description:
-                `Which watched МЗХ series it belongs to — today one of ${MZH_SERIES.map((s) => `\`${s}\``).join(', ')}. ` +
+                `Which watched МЗХ series it belongs to — today one of ${SERVABLE_SERIES.map((s) => `\`${s}\``).join(', ')}. ` +
                 'A KEY, not copy: show `seriesLabel`, and treat a value you do not recognise as a series you cannot ' +
                 'style rather than as an error, because the server watches more series over time.',
             example: 'technology-card',
@@ -68,7 +71,7 @@ export const MzhDocumentSchema = z
             description:
                 'The series’ name in Bulgarian, the same name the owner’s discovery email uses. Render this. ' +
                 'Falls back to the `series` key only if the server has no name for it, which a server test forbids for ' +
-                'every series it watches.',
+                'every series it watches or has watched.',
             example: 'Технологична карта',
         }),
         title: z.string().nullable().openapi({
@@ -106,9 +109,10 @@ export const MzhDocumentsResponseSchema = z
     .object({
         documents: z.array(MzhDocumentSchema).openapi({
             description:
-                'Newest first by `firstSeenAt` (ties, which one run produces, in a fixed order). EMPTY is a normal ' +
-                'answer, not a failure — before discovery has found anything new, every row is the BASELINE (what was ' +
-                'already on МЗХ’s pages when watching began), and baseline rows are never listed.',
+                'Newest first by `firstSeenAt`. Documents one run found share it and keep the order that run read ' +
+                'them in, which is МЗХ’s own order on each of its pages; that order is the same on every read. ' +
+                'EMPTY is a normal answer, not a failure — before discovery has found anything new, every row is the ' +
+                'BASELINE (what was already on МЗХ’s pages when watching began), and baseline rows are never listed.',
         }),
     })
     .openapi('MzhDocumentsResponse', {

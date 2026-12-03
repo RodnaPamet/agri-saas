@@ -15,6 +15,8 @@ let nextId = 0;
 const updates: Array<{ where: { id: string }; data: Record<string, unknown> }> = [];
 /** Set to make the next summary write fail, as a database error would. */
 let failUpdate = false;
+/** The `orderBy` of the job's last read of pending rows, as it asked for it. */
+let pendingOrderBy: unknown;
 
 jest.mock('@/lib/prisma', () => ({
     prisma: {
@@ -29,22 +31,26 @@ jest.mock('@/lib/prisma', () => ({
             },
         },
         sourceDocumentDiscovery: {
-            findMany: async ({ where, take }: { where: Record<string, unknown>; take?: number }) => {
+            findMany: async ({ where, take, orderBy }: { where: Record<string, unknown>; take?: number; orderBy?: unknown }) => {
                 expect(typeof take).toBe('number');
                 const rows = [...store.values()];
                 if ('listingUrl' in where) {
                     const urls = (where.listingUrl as { in: string[] }).in;
                     return rows.filter((r) => urls.includes(r.listingUrl));
                 }
+                pendingOrderBy = orderBy;
                 return rows
                     .filter((r) => r.baseline === where.baseline && r.notifiedAt === null)
                     .sort((a, b) => a.firstSeenAt.getTime() - b.firstSeenAt.getTime());
             },
-            createMany: async ({ data }: { data: Array<Omit<Row, 'id' | 'firstSeenAt' | 'notifiedAt'>> }) => {
+            createMany: async ({ data }: { data: Array<Omit<Row, 'id' | 'firstSeenAt' | 'notifiedAt'> & { firstSeenAt?: Date }> }) => {
                 let count = 0;
                 for (const d of data) {
                     if (store.has(d.url)) continue;
-                    store.set(d.url, { ...d, id: `d${++nextId}`, firstSeenAt: new Date(nextId), notifiedAt: null });
+                    // The instant the job passed; the column default only if
+                    // it passed none — a distinct value per row, as Prisma's
+                    // per-query `now()` across listings would be.
+                    store.set(d.url, { ...d, id: `d${++nextId}`, firstSeenAt: d.firstSeenAt ?? new Date(nextId), notifiedAt: null });
                     count += 1;
                 }
                 return { count };
@@ -135,6 +141,7 @@ beforeEach(() => {
     nextId = 0;
     updates.length = 0;
     failUpdate = false;
+    pendingOrderBy = undefined;
     notifyEmail = 'owner@example.test';
     [sendEmail, warn, info, error].forEach((m) => m.mockReset());
     sendEmail.mockResolvedValue(undefined);
@@ -219,6 +226,42 @@ it('a listing that fails or parses to nothing is named, and the others are still
     // A listing that was never read has not been baselined: when it comes
     // back, its first good read baselines rather than announcing everything.
     expect([...store.values()].some((row) => row.series === 'technology-card')).toBe(false);
+});
+
+describe('one run, one instant — the feed’s `firstSeenAt` contract (#3308)', () => {
+    it('every document a run finds shares `firstSeenAt`, whichever listing it was on', async () => {
+        await runSourceDocumentDiscovery({ fetchImpl });
+        site[TK] += pdf('2026/11/17/tk_zelenchuci_2026', 'Технологични карти — зеленчуци 2026');
+        site[AD] += pdf('2026/12/08/ad_2026', 'Аграрен доклад 2026');
+        site[NEWS] += news('stavki-2026', 'Определени са ставките за обвързаното подпомагане за Кампания 2026');
+
+        // No clock injected: three listings, three `createMany` calls, and
+        // still ONE value — the run's, not each insert's.
+        const r = await runSourceDocumentDiscovery({ fetchImpl });
+        expect(r.found).toBe(3);
+        const found = [...store.values()].filter((row) => !row.baseline);
+        expect(found.map((row) => row.series).sort()).toEqual(['agraren-doklad', 'coupled-support', 'technology-card']);
+        expect(new Set(found.map((row) => row.firstSeenAt.getTime())).size).toBe(1);
+    });
+
+    it('is the injected clock when there is one', async () => {
+        await runSourceDocumentDiscovery({ fetchImpl });
+        site[OA] += pdf('2026/11/18/operativen_analiz_2026-11-18', 'Оперативен анализ към 18.11.2026');
+        const now = new Date('2026-11-18T05:10:00Z');
+        await runSourceDocumentDiscovery({ fetchImpl, now });
+        const found = [...store.values()].filter((row) => !row.baseline);
+        expect(found.map((row) => row.firstSeenAt)).toEqual([now]);
+    });
+
+    it('takes pending rows oldest run first, and a run’s own finds in the order it read them', async () => {
+        await runSourceDocumentDiscovery({ fetchImpl });
+        site[TK] += pdf('2026/11/17/tk_zelenchuci_2026', 'Технологични карти — зеленчуци 2026');
+        await runSourceDocumentDiscovery({ fetchImpl });
+        // A run's finds all tie on `firstSeenAt`, so `id` (insertion order) is
+        // what decides which five are analysed. The sort itself is the
+        // database's; the query is what this can hold.
+        expect(pendingOrderBy).toEqual([{ firstSeenAt: 'asc' }, { id: 'asc' }]);
+    });
 });
 
 describe('the analysis of each new document (owner, 2026-11-26)', () => {
@@ -319,6 +362,30 @@ describe('the summary is kept for the farmers’ feed, and nothing else of the a
         expect((sendEmail.mock.calls[0][0] as { text: string }).text).toContain(analysis.summary);
         // The run line carries both counts, so the gap is visible there too.
         expect(info).toHaveBeenCalledWith('mzh-discovery.run', expect.objectContaining({ analysed: 1, summarised: 0 }));
+    });
+
+    it.each([
+        ['in Latin', 'Технологична карта за домати за 2026 г. Agrent вече показва сроковете от предишната.'],
+        ['in Cyrillic', 'Агрент може да добави новите срокове за засаждане в календара.'],
+    ])('refuses a summary that names the app %s — logged, not stored, and still in the owner’s email', async (_script, summary) => {
+        // The owner's brief leaking into the one field farmers read: the
+        // prompt asks the model not to, and this is what holds if it does.
+        const r = await laterRun({ analyse: async () => ({ ...analysis, summary }) });
+        expect(r).toMatchObject({ mail: 'sent', summarised: 0 });
+        expect(updates).toEqual([]);
+        expect(theNewRow()?.summary).toBeUndefined();
+        expect(warn).toHaveBeenCalledWith('mzh-discovery.summary_refused', expect.objectContaining({ id: theNewRow()?.id }));
+        expect((sendEmail.mock.calls[0][0] as { text: string }).text).toContain(summary);
+        // The gap between the two counts is how the run line shows it.
+        expect(info).toHaveBeenCalledWith('mzh-discovery.run', expect.objectContaining({ analysed: 1, summarised: 0 }));
+    });
+
+    it('CONTROL — «приложение» is a document’s annex, and a summary naming one is stored', async () => {
+        const summary = 'Заповед за ставките по схемите за обвързано подпомагане, с приложение № 1 по култури.';
+        const r = await laterRun({ analyse: async () => ({ ...analysis, summary }) });
+        expect(r.summarised).toBe(1);
+        expect(theNewRow()?.summary).toBe(summary);
+        expect(warn).not.toHaveBeenCalledWith('mzh-discovery.summary_refused', expect.anything());
     });
 
     it('keeps the TEXT of a summary that carries markup, and nothing of one that is only markup', async () => {

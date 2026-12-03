@@ -5,9 +5,10 @@
  * each new document gets a short summary and concrete suggestions under it.
  *
  * The SUMMARY has a second reader since #3308: the discovery job stores it,
- * and farmers see it on «Начало». So the tool schema asks for a summary that
- * describes the document alone, and the other two fields — advice to the
- * owner about the product — are never stored.
+ * and farmers see it on «Начало». So the system prompt and the tool schema
+ * both ask for a summary that describes the document alone, and the other two
+ * fields — advice to the owner about the product — are never stored. Asking
+ * is not the guarantee: the job refuses to store a summary that names the app.
  *
  * ## Suggestions, never actions
  *
@@ -68,6 +69,10 @@ const SYSTEM_PROMPT = [
     'campaign, a corrected window, a new crop card) over a new feature. If nothing in the document',
     'is useful to a farmer in the app, say so and give no suggestions. Never invent a figure:',
     'quote only what the document says, with its page when you can tell it.',
+    '',
+    'The summary is the one part farmers see: the app shows it to them as you write it. So the',
+    'summary describes the document only and never mentions Agrent or the app; keep that for the',
+    'other two fields.',
 ].join('\n');
 
 const TOOL_INPUT_SCHEMA = {

@@ -4,15 +4,22 @@
  * The farmers' feed promises a Bulgarian `seriesLabel` and "never a raw slug
  * if a name exists". The names live in the catalogue, so the promise is only
  * as good as the catalogue's coverage of the series discovery can record —
- * which these hold against the REGISTRY, not against a list restated here.
+ * which these hold against the REGISTRY, not against a list restated here,
+ * retired series included: their documents are still in the feed.
  */
-import { MZH_LISTINGS, MZH_SERIES, NEWS_SERIES, isMzhHost } from '@/lib/sources/mzh-listings';
+import { MZH_LISTINGS, MZH_SERIES, NEWS_SERIES, RETIRED_MZH_SERIES, isMzhHost } from '@/lib/sources/mzh-listings';
 import { mzhSeriesKey, mzhSeriesLabel } from '@/lib/sources/mzh-series-label';
 import { readCatalogue } from '../../helpers/catalogue';
 
 type Names = Record<string, string>;
 const names = (locale: string): Names =>
     ((readCatalogue(locale) as unknown as { mzhDiscovery: { series: Names } }).mzhDiscovery.series);
+
+/**
+ * Every series a stored row can carry, so every series the feed can serve:
+ * the ones watched now, and the ones watched before whose documents remain.
+ */
+const SERVABLE = [...MZH_SERIES, ...RETIRED_MZH_SERIES];
 
 describe('MZH_SERIES — derived from the registry', () => {
     it('is every PDF listing’s key plus every news series, once each, and never `news`', () => {
@@ -29,7 +36,7 @@ describe('MZH_SERIES — derived from the registry', () => {
 });
 
 describe('every series has a name, in both catalogues', () => {
-    it.each(MZH_SERIES.map((s) => [s]))('%s', (series) => {
+    it.each(SERVABLE.map((s) => [s]))('%s', (series) => {
         const bg = names('bg')[series];
         const en = names('en')[series];
         expect(bg).toEqual(expect.any(String));
@@ -39,10 +46,21 @@ describe('every series has a name, in both catalogues', () => {
         expect(bg).not.toBe(en);
     });
 
-    it('no catalogue name is left over for a series the registry no longer has', () => {
+    it('no catalogue name is left over for a series the registry does not know', () => {
         // The other direction: a name nothing can be filed under is dead copy
-        // that reads as coverage.
-        expect(Object.keys(names('bg')).sort()).toEqual([...MZH_SERIES].sort());
+        // that reads as coverage. A series the registry STOPPED watching is
+        // not that — its documents are still served, under this name. If this
+        // fails after you removed a listing or a news rule, add the key to
+        // RETIRED_MZH_SERIES and keep the name: deleting it is what would put
+        // the raw slug on a farmer's screen.
+        expect(Object.keys(names('bg')).sort()).toEqual([...SERVABLE].sort());
+    });
+
+    it('a retired series is not also a watched one', () => {
+        // Listed in both, it would read as retired while discovery still
+        // files new documents under it.
+        expect(RETIRED_MZH_SERIES.filter((s) => MZH_SERIES.includes(s))).toEqual([]);
+        expect(new Set(RETIRED_MZH_SERIES).size).toBe(RETIRED_MZH_SERIES.length);
     });
 });
 

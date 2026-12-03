@@ -75,11 +75,19 @@ export async function listMzhDocuments(
 
     const rows = await prisma.sourceDocumentDiscovery.findMany({
         where: { baseline: false },
-        // One discovery run writes its finds in one `createMany`, and Postgres
-        // `now()` is transaction-stable, so ties on `firstSeenAt` are the
+        // Every document one discovery run finds is stamped with that run's
+        // instant (`foundAt` in the job), so ties on `firstSeenAt` are the
         // NORMAL case. `id` breaks them, which keeps the order — and with it
         // the ETag — the same on every read.
-        orderBy: [{ firstSeenAt: 'desc' }, { id: 'desc' }],
+        //
+        // ASCENDING, because that is the order the run inserted them in:
+        // Prisma generates `cuid()` ids itself, and a cuid begins with its
+        // timestamp and a per-process counter, so a row inserted later sorts
+        // later. The job inserts listing by listing (`MZH_LISTINGS` order),
+        // each listing in МЗХ's own page order — newest first on its dated
+        // pages. Descending would turn every batch upside down: bulletin №33
+        // above №34. The integration suite pins this on the real client.
+        orderBy: [{ firstSeenAt: 'desc' }, { id: 'asc' }],
         take,
         select: { id: true, series: true, title: true, url: true, firstSeenAt: true, summary: true },
     });
