@@ -7,7 +7,8 @@
  * features (CADNUM `12345.10.1` / `12345.10.2`) plus an owner column; the import
  * requests one present + one missing identifier and asserts:
  *   • only the requested-and-present feature is imported (selection),
- *   • the missing identifier is reported in `notFound`,
+ *   • the missing identifier is reported in `notFound`, and an identifier
+ *     whose settlement could not be read in `unavailable` (#3334),
  *   • the owner column is STRIPPED from persisted properties (privacy),
  *   • geometry lands as valid WGS84 inside Bulgaria (7801 reprojection).
  */
@@ -181,6 +182,51 @@ describeFn('Part B — КАИС cadastre import job (cache-seeded)', () => {
             expect(lon).toBeLessThan(29);
             expect(lat).toBeGreaterThan(41);
             expect(lat).toBeLessThan(44.5);
+        }
+    });
+
+    // #3334: a settlement the source did not serve is NOT "not found". The
+    // folder map decides which, before any request is made: missing from an
+    // INCOMPLETE map, the settlement cannot be read yet; missing from a
+    // COMPLETE one, КАИС does not publish it. Neither case reaches the portal.
+    test('a settlement that could not be read is reported unavailable, not notFound', async () => {
+        const map = await testPrisma.cadastreFolderMap.findUnique({ where: { id: 'kais' } });
+        expect(map?.completedAt ?? null).toBeNull(); // positive control: the map is not complete here
+        const result = await runCadastreImport({
+            tenantId,
+            initiatedByUserId: editorId,
+            locationId,
+            identifiers: [`${EKATTE}.10.2`, '99977.1.1'],
+        });
+        expect(result.imported).toBe(1);
+        expect(result.unavailable).toEqual(['99977.1.1']);
+        expect(result.notFound).toEqual([]);
+    });
+
+    test('control: a settlement missing from a COMPLETE folder map is notFound', async () => {
+        const before = await testPrisma.cadastreFolderMap.findUnique({ where: { id: 'kais' } });
+        await testPrisma.cadastreFolderMap.upsert({
+            where: { id: 'kais' },
+            create: { id: 'kais', completedAt: new Date() },
+            update: { completedAt: new Date() },
+        });
+        try {
+            const result = await runCadastreImport({
+                tenantId,
+                initiatedByUserId: editorId,
+                locationId,
+                identifiers: ['99978.1.1'],
+            });
+            expect(result.imported).toBe(0);
+            expect(result.notFound).toEqual(['99978.1.1']);
+            expect(result.unavailable).toEqual([]);
+        } finally {
+            // The map row is global: put it back as it was.
+            if (before) {
+                await testPrisma.cadastreFolderMap.update({ where: { id: 'kais' }, data: { completedAt: before.completedAt } });
+            } else {
+                await testPrisma.cadastreFolderMap.delete({ where: { id: 'kais' } });
+            }
         }
     });
 });

@@ -1545,7 +1545,8 @@ executorRegistry.register('spatial-import', async (payload) => {
 // each settlement's land-parcels archive from КАИС OpenData (cache-first via
 // the global CadastreArchive row), parses + selects the requested features,
 // strips owner-ish attributes, reprojects КС2005 → 4326, and appends them to
-// the location. Reports not-found identifiers. See `cadastre-import.ts`.
+// the location. Reports identifiers not found, and those whose settlement
+// could not be read (#3334). See `cadastre-import.ts`.
 executorRegistry.register('cadastre-import', async (payload) => {
     const startedAt = new Date().toISOString();
     const startMs = performance.now();
@@ -1553,13 +1554,16 @@ executorRegistry.register('cadastre-import', async (payload) => {
     const r = await runCadastreImport(payload);
     return makeResult(
         'cadastre-import', startedAt, startMs,
-        r.requested, r.imported, r.notFound.length,
+        r.requested, r.imported, r.notFound.length + r.unavailable.length,
         {
             tenantId: r.tenantId,
             locationId: r.locationId,
             requested: r.requested,
             imported: r.imported,
             notFound: r.notFound,
+            // Settlements КАИС did not serve this time (#3334): ask again,
+            // unlike `notFound`.
+            unavailable: r.unavailable,
             ekatteCached: r.ekatteCached,
             ekatteFetched: r.ekatteFetched,
             bounds: r.bounds,

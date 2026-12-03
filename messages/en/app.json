@@ -5308,6 +5308,7 @@
             "importedToast": "Imported {count, plural, one {# parcel} other {# parcels}}",
             "importedSkipped": "{count, plural, one { — # non-polygon feature skipped} other { — # non-polygon features skipped}}",
             "importedNotFound": " — not found: {list}",
+            "importedUnavailable": " — the cadastre did not answer for: {list}; try again",
             "mergeTitle": "Merge parcels",
             "mergeDescription": "Name the parcel formed by merging the selected parcels.",
             "mergeHeaderDescription": "Combine {count} selected parcels into one. The originals are replaced.",
