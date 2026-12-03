@@ -1148,6 +1148,22 @@ export interface CadastreImportJobPayload {
     requestId?: string;
 }
 
+/**
+ * Cadastre lookup index (#3307) — parse ONE settlement's КАИС «поземлени имоти»
+ * archive into the global `CadastreLookupParcel` index, so the lookup by
+ * identifier answers from indexed rows instead of a shapefile.
+ *
+ * Queued by the lookup with BullMQ `deduplication` keyed by the ЕКАТТЕ
+ * (`cadastreLookupIndexJobKey`), so concurrent lookups never queue two for the
+ * same settlement. Deliberately NO tenantId: the index is public open data
+ * shared by every tenant, like `CadastreArchive`, and the archive is fetched
+ * through the import's own cache-first code.
+ */
+export interface CadastreLookupIndexJobPayload {
+    /** 5-digit ЕКАТТЕ of the settlement to index (leading zeros kept). */
+    ekatte: string;
+}
+
 export interface JobPayloadMap {
     'health-check': HealthCheckPayload;
     'embed-chunks': EmbedChunksPayload;
@@ -1202,6 +1218,7 @@ export interface JobPayloadMap {
     'weather-pull': WeatherPullPayload;
     'spatial-import': SpatialImportJobPayload;
     'cadastre-import': CadastreImportJobPayload;
+    'cadastre-lookup-index': CadastreLookupIndexJobPayload;
     'farm-record-pdf': FarmRecordPdfPayload;
     'channel-cards': ChannelCardsPayload;
     'channel-digest': ChannelDigestPayload;
@@ -1932,6 +1949,20 @@ export const JOB_DEFAULTS: Record<JobName, {
         removeOnComplete: 200,
         removeOnFail: 1000,
     },
+    'cadastre-lookup-index': {
+        // ONE attempt, no retry here: a failed build puts the settlement in
+        // the lookup's short negative cache, and the next lookup that names it
+        // after that window queues a fresh job — so the retry is driven by
+        // demand rather than by a backoff that would walk the КАИС portal
+        // again whether or not anybody is still asking. Finished jobs are kept
+        // for inspection; the ЕКАТТЕ deduplication key is released when a job
+        // completes or fails, so keeping them does not block the next one.
+        attempts: 1,
+        // Required by the shared options type and unreachable at attempts: 1.
+        backoff: { type: 'fixed', delay: 0 },
+        removeOnComplete: 100,
+        removeOnFail: 200,
+    },
     'farm-record-pdf': {
         // Regenerating the register diary is idempotent (a fresh FileRecord),
         // so retry a transient storage/render flake a couple of times. The
@@ -2030,6 +2061,27 @@ export const SOIL_QUEUE_JOBS: ReadonlySet<JobName> = new Set(['soil-fetch']);
  * inconsistency is the honest record of when each queue was added.
  */
 export const PUSH_QUEUE_NAME = 'agrent-push';
+
+/**
+ * Dedicated queue for the cadastre lookup's index job (#3307).
+ *
+ * One `cadastre-lookup-index` job is a walk of the КАИС OpenData directory tree
+ * (about 150 sequential reads, up to ~300, each with the client's 20 s
+ * timeout) plus a download — minutes, and longer when the portal is slow. On
+ * the main worker those walks would hold its slots (`concurrency: 5`, shared
+ * with `process-outbox`, the email path). Here their Worker's concurrency IS
+ * the bound on settlement fetches running at once
+ * (`CADASTRE_LOOKUP_MAX_FETCHES_IN_FLIGHT`), however long a walk takes: the
+ * lookup's Redis claim only reports what is in flight and keeps the queue
+ * short, it does not have to hold the line on its own.
+ *
+ * `agrent-` for the reason `PUSH_QUEUE_NAME` gives: a new queue has nothing to
+ * orphan, so it carries the current brand.
+ */
+export const CADASTRE_LOOKUP_QUEUE_NAME = 'agrent-cadastre-lookup';
+
+/** Job names that run on the dedicated cadastre lookup queue. */
+export const CADASTRE_LOOKUP_QUEUE_JOBS: ReadonlySet<JobName> = new Set(['cadastre-lookup-index']);
 
 /** Job names that run on the dedicated push queue. */
 export const PUSH_QUEUE_JOBS: ReadonlySet<JobName> = new Set([

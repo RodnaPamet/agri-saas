@@ -127,3 +127,22 @@ describe('isOperatorAllowedPath — back-office subtrees under /locations (#3214
         expect(isOperatorAllowedPath(path, slug)).toBe(true);
     });
 });
+
+describe('isOperatorAllowedPath — the cadastre routes, the lookup by identifier included (#3307)', () => {
+    // Nothing allows `/cadastre`, so every route under it is refused by the
+    // same rule — the lookup inherits the siblings' refusal rather than
+    // carrying one of its own. Pinned so a future allowance for one cadastre
+    // route has to decide about the others in the same diff.
+    const slug = 'acme';
+    it.each([
+        '/api/t/acme/cadastre/config',
+        '/api/t/acme/cadastre/parcels',
+        '/api/t/acme/cadastre/parcels?bbox=23.30,42.60,23.31,42.61',
+        '/api/t/acme/cadastre/parcels/config',
+        '/api/t/acme/cadastre/parcels/lookup',
+        '/api/t/acme/cadastre/parcels/lookup?ids=68134.8360.729',
+        '/api/t/acme/cadastre/wms/12/2290/1500',
+    ])('blocks %s', (path) => {
+        expect(isOperatorAllowedPath(path, slug)).toBe(false);
+    });
+});

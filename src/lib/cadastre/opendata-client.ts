@@ -79,8 +79,22 @@ export interface CadastreOpenDataOptions {
     fetchImpl?: typeof fetch;
 }
 
+/**
+ * - `not_found` — a COMPLETE walk (every oblast and община listed something)
+ *   found no settlement folder for the ЕКАТТЕ. The only code that says "КАИС
+ *   publishes no such settlement".
+ * - `no_archive` — the settlement folder IS there but the wanted file is not in
+ *   it. Not "no such settlement": КАИС regenerates archives per oblast on a
+ *   rolling cycle (`archive-freshness.ts`), so this can be a folder caught
+ *   mid-regeneration.
+ * - `protocol` — the portal answered something the walk cannot trust,
+ *   including a walk that found nothing while some listing on the way was
+ *   empty (an outage that still says 200 makes the walk inconclusive).
+ */
+export type CadastreOpenDataErrorCode = 'http' | 'not_found' | 'no_archive' | 'too_large' | 'walk_budget' | 'protocol';
+
 export class CadastreOpenDataError extends Error {
-    constructor(message: string, readonly code: 'http' | 'not_found' | 'too_large' | 'walk_budget' | 'protocol') {
+    constructor(message: string, readonly code: CadastreOpenDataErrorCode) {
         super(message);
         this.name = 'CadastreOpenDataError';
     }
@@ -225,20 +239,25 @@ export class CadastreOpenDataClient {
     }
 
     /**
-     * `fetchArchive(ekatte)` — resolve a settlement's land-parcels ZIP.
+     * Walk the tree oblast → община → settlement and list the files of the
+     * settlement whose folder Name embeds `(<ekatte>)`. Early-terminates on the
+     * first match; a `maxWalkNodes` budget guards against a runaway walk.
      *
-     * Walks the tree oblast → община → settlement, matching the settlement whose
-     * folder Name embeds `(<ekatte>)`, then downloads ONLY "поземлени имоти.zip"
-     * from it. Early-terminates on the first match. `HasDirectories: false`
-     * prunes leaf nodes; a `maxWalkNodes` budget guards against a runaway walk.
-     * Throws `CadastreOpenDataError('not_found')` when the ЕКАТТЕ is not present.
+     * Throws `not_found` ONLY after a complete walk. A listing on the way that
+     * holds no directory — an oblast with no община, an община with no
+     * settlement — is skipped, but if the settlement is then not found the walk
+     * is inconclusive and throws `protocol` instead: an empty listing is
+     * exactly what a portal outage that still answers 200 looks like, and
+     * `not_found` is read as "КАИС has no such settlement" (the cadastre lookup
+     * believes that for a day, #3307). An empty listing does not stop the walk,
+     * so a settlement further on is still found.
      */
-    async fetchArchive(ekatte: string): Promise<FetchedArchive> {
-        const session = await this.openSession();
+    private async listSettlementFiles(session: Session, ekatte: string): Promise<KaisEntry[]> {
         const marker = `(${ekatte})`;
         let nodes = 0;
+        let emptyListings = 0;
 
-        const oblasti = await this.read(session, '');
+        const oblasti = assertListsOblasti(await this.read(session, ''));
         nodes++;
         for (const oblast of oblasti) {
             if (!oblast.IsDirectory) continue;
@@ -246,48 +265,71 @@ export class CadastreOpenDataClient {
             if (++nodes > this.maxWalkNodes) {
                 throw new CadastreOpenDataError(`walk exceeded ${this.maxWalkNodes} nodes`, 'walk_budget');
             }
+            if (!listsDirectories(obshtini)) {
+                emptyListings++;
+                continue;
+            }
             for (const obshtina of obshtini) {
                 if (!obshtina.IsDirectory) continue;
                 const settlements = await this.read(session, obshtina.Path);
                 if (++nodes > this.maxWalkNodes) {
                     throw new CadastreOpenDataError(`walk exceeded ${this.maxWalkNodes} nodes`, 'walk_budget');
                 }
-                const match = settlements.find(
-                    (s) => s.IsDirectory && s.Name.includes(marker),
-                );
+                if (!listsDirectories(settlements)) {
+                    emptyListings++;
+                    continue;
+                }
+                const match = settlements.find((s) => s.IsDirectory && s.Name.includes(marker));
                 if (!match) continue;
 
-                // Found the settlement — list its files, pick land-parcels ONLY.
-                const files = await this.read(session, match.Path);
-                nodes++;
-                const landParcels = files.find(
-                    (f) =>
-                        !f.IsDirectory &&
-                        f.Extension.toLowerCase() === '.zip' &&
-                        f.Name.trim().toLowerCase() === LAND_PARCELS_NAME,
-                );
-                if (!landParcels) {
-                    // Never fall back to an ownership register.
-                    throw new CadastreOpenDataError(
-                        `settlement ${ekatte} has no "${LAND_PARCELS_NAME}" archive`,
-                        'not_found',
-                    );
-                }
-                // Defence-in-depth: refuse anything that looks like ownership.
-                if (landParcels.Name.trim().toLowerCase().startsWith(OWNERSHIP_NAME_PREFIX)) {
-                    throw new CadastreOpenDataError('refusing to fetch an ownership register', 'protocol');
-                }
-                const buffer = await this.download(session, landParcels.Path);
-                return {
-                    ekatte,
-                    buffer,
-                    sourcePath: landParcels.Path,
-                    sourceDate: landParcels.ModifiedUtc ?? landParcels.Modified ?? new Date().toISOString(),
-                    sizeBytes: buffer.byteLength,
-                };
+                return this.read(session, match.Path);
             }
         }
+        if (emptyListings > 0) {
+            throw new CadastreOpenDataError(
+                `ЕКАТТЕ ${ekatte} not found, but ${emptyListings} listing(s) on the walk held no directory — inconclusive`,
+                'protocol',
+            );
+        }
         throw new CadastreOpenDataError(`ЕКАТТЕ ${ekatte} not found in the КАИС index`, 'not_found');
+    }
+
+    /**
+     * `fetchArchive(ekatte)` — resolve a settlement's land-parcels ZIP.
+     *
+     * Finds the settlement's folder (`listSettlementFiles`), then downloads ONLY
+     * "поземлени имоти.zip" from it. Throws `not_found` when a complete walk
+     * finds no such settlement, and `no_archive` when the folder is there
+     * without the land-parcels file.
+     */
+    async fetchArchive(ekatte: string): Promise<FetchedArchive> {
+        const session = await this.openSession();
+        const files = await this.listSettlementFiles(session, ekatte);
+        const landParcels = files.find(
+            (f) =>
+                !f.IsDirectory &&
+                f.Extension.toLowerCase() === '.zip' &&
+                f.Name.trim().toLowerCase() === LAND_PARCELS_NAME,
+        );
+        if (!landParcels) {
+            // Never fall back to an ownership register.
+            throw new CadastreOpenDataError(
+                `settlement ${ekatte} has no "${LAND_PARCELS_NAME}" archive`,
+                'no_archive',
+            );
+        }
+        // Defence-in-depth: refuse anything that looks like ownership.
+        if (landParcels.Name.trim().toLowerCase().startsWith(OWNERSHIP_NAME_PREFIX)) {
+            throw new CadastreOpenDataError('refusing to fetch an ownership register', 'protocol');
+        }
+        const buffer = await this.download(session, landParcels.Path);
+        return {
+            ekatte,
+            buffer,
+            sourcePath: landParcels.Path,
+            sourceDate: landParcels.ModifiedUtc ?? landParcels.Modified ?? new Date().toISOString(),
+            sizeBytes: buffer.byteLength,
+        };
     }
 
     /**
@@ -302,51 +344,46 @@ export class CadastreOpenDataClient {
      */
     async fetchOwnershipArchive(ekatte: string): Promise<FetchedArchive> {
         const session = await this.openSession();
-        const marker = `(${ekatte})`;
-        let nodes = 0;
-
-        const oblasti = await this.read(session, '');
-        nodes++;
-        for (const oblast of oblasti) {
-            if (!oblast.IsDirectory) continue;
-            const obshtini = await this.read(session, oblast.Path);
-            if (++nodes > this.maxWalkNodes) {
-                throw new CadastreOpenDataError(`walk exceeded ${this.maxWalkNodes} nodes`, 'walk_budget');
-            }
-            for (const obshtina of obshtini) {
-                if (!obshtina.IsDirectory) continue;
-                const settlements = await this.read(session, obshtina.Path);
-                if (++nodes > this.maxWalkNodes) {
-                    throw new CadastreOpenDataError(`walk exceeded ${this.maxWalkNodes} nodes`, 'walk_budget');
-                }
-                const match = settlements.find((s) => s.IsDirectory && s.Name.includes(marker));
-                if (!match) continue;
-
-                const files = await this.read(session, match.Path);
-                nodes++;
-                const ownership = files.find(
-                    (f) =>
-                        !f.IsDirectory &&
-                        f.Name.trim().toLowerCase() === OWNERSHIP_LAND_PARCELS_NAME,
-                );
-                if (!ownership) {
-                    throw new CadastreOpenDataError(
-                        `settlement ${ekatte} has no "${OWNERSHIP_LAND_PARCELS_NAME}" archive`,
-                        'not_found',
-                    );
-                }
-                const buffer = await this.download(session, ownership.Path);
-                return {
-                    ekatte,
-                    buffer,
-                    sourcePath: ownership.Path,
-                    sourceDate: ownership.ModifiedUtc ?? ownership.Modified ?? new Date().toISOString(),
-                    sizeBytes: buffer.byteLength,
-                };
-            }
+        const files = await this.listSettlementFiles(session, ekatte);
+        const ownership = files.find(
+            (f) =>
+                !f.IsDirectory &&
+                f.Name.trim().toLowerCase() === OWNERSHIP_LAND_PARCELS_NAME,
+        );
+        if (!ownership) {
+            throw new CadastreOpenDataError(
+                `settlement ${ekatte} has no "${OWNERSHIP_LAND_PARCELS_NAME}" archive`,
+                'no_archive',
+            );
         }
-        throw new CadastreOpenDataError(`ЕКАТТЕ ${ekatte} not found in the КАИС index`, 'not_found');
+        const buffer = await this.download(session, ownership.Path);
+        return {
+            ekatte,
+            buffer,
+            sourcePath: ownership.Path,
+            sourceDate: ownership.ModifiedUtc ?? ownership.Modified ?? new Date().toISOString(),
+            sizeBytes: buffer.byteLength,
+        };
     }
+}
+
+/**
+ * The top of the КАИС tree is the 28 oblasti. A top-level listing with no
+ * directory in it is a broken answer — an outage that still says 200 — and
+ * walking it would end in `not_found`, which callers read as "КАИС has no such
+ * settlement": the cadastre lookup caches that verdict for a day and reports
+ * the settlement's ids as not found (#3307). So it is a `protocol` error.
+ */
+function assertListsOblasti(entries: KaisEntry[]): KaisEntry[] {
+    if (!listsDirectories(entries)) {
+        throw new CadastreOpenDataError('the КАИС index lists no oblasti', 'protocol');
+    }
+    return entries;
+}
+
+/** Whether a directory listing holds at least one directory. */
+function listsDirectories(entries: readonly KaisEntry[]): boolean {
+    return entries.some((e) => e.IsDirectory);
 }
 
 /** Concatenate Set-Cookie name=value pairs into a Cookie header value. */

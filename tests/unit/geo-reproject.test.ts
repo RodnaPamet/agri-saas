@@ -11,7 +11,9 @@
 import {
     reprojectedGeometrySql,
     reprojectedRepairedGeometrySql,
+    repairedGeometrySql,
     probeCandidateSridSql,
+    wgs84GeoJsonBatchSql,
 } from '@/lib/db/geo';
 import type { Polygon } from 'geojson';
 
@@ -82,5 +84,42 @@ describe('probeCandidateSridSql (Part A candidate-SRID probe)', () => {
     it('rejects a non-integer / non-positive candidate SRID', () => {
         expect(() => probeCandidateSridSql([POLY], [0])).toThrow();
         expect(() => probeCandidateSridSql([POLY], [7801, 4326.5])).toThrow();
+    });
+});
+
+describe('wgs84GeoJsonBatchSql (#3307 — the cadastre lookup index)', () => {
+    const MULTI = { type: 'MultiPolygon' as const, coordinates: [POLY.coordinates] };
+
+    it('wraps EXACTLY the import\'s reproject-then-repair fragment, once per geometry', () => {
+        const frag = wgs84GeoJsonBatchSql([POLY, MULTI], 7801);
+        const text = frag.strings.join('');
+        const single = reprojectedRepairedGeometrySql(POLY, 7801).strings.join('');
+        // The per-geometry fragment appears verbatim inside the batch: the
+        // lookup's outline and an imported parcel's come from one pipeline.
+        expect(text).toContain(single);
+        expect(text.split('ST_Transform').length - 1).toBe(2);
+        expect(text).toContain('ST_AsGeoJSON');
+        expect(text).toContain('7801');
+        // Each geometry is a bound parameter; nothing else is.
+        expect(frag.values).toEqual([JSON.stringify(POLY), JSON.stringify(MULTI)]);
+    });
+
+    it('repairs without transforming when the source is already WGS84', () => {
+        const frag = wgs84GeoJsonBatchSql([POLY]);
+        const text = frag.strings.join('');
+        expect(text).toContain(repairedGeometrySql(POLY).strings.join(''));
+        expect(text).not.toContain('ST_Transform');
+    });
+
+    it('rounds to 7 decimals by default — about a centimetre', () => {
+        expect(wgs84GeoJsonBatchSql([POLY], 7801).strings.join('')).toMatch(/ST_AsGeoJSON\(.*, 7\)/s);
+        expect(wgs84GeoJsonBatchSql([POLY], 7801, 9).strings.join('')).toMatch(/, 9\)/);
+    });
+
+    it('refuses an empty batch, a bad digit count and a bad SRID', () => {
+        expect(() => wgs84GeoJsonBatchSql([])).toThrow();
+        expect(() => wgs84GeoJsonBatchSql([POLY], 7801, 1.5)).toThrow();
+        expect(() => wgs84GeoJsonBatchSql([POLY], 7801, 16)).toThrow();
+        expect(() => wgs84GeoJsonBatchSql([POLY], 0)).toThrow();
     });
 });

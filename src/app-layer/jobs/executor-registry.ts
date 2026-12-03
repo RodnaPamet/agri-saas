@@ -1568,6 +1568,35 @@ executorRegistry.register('cadastre-import', async (payload) => {
     );
 });
 
+// ── cadastre-lookup-index (#3307) ─────────────────────────────────────
+//
+// One invocation per settlement the lookup by identifier has no fresh index
+// for, queued with BullMQ deduplication keyed by the ЕКАТТЕ. Resolves the
+// settlement's КАИС archive through the import's cache-first code, parses it,
+// reprojects every outline to WGS84 and replaces the settlement's rows in the
+// global CadastreLookupParcel index. GLOBAL — no tenant axis (see
+// tests/unit/job-scope-audit.test.ts). See `cadastre-lookup-index.ts`.
+executorRegistry.register('cadastre-lookup-index', async (payload) => {
+    const startedAt = new Date().toISOString();
+    const startMs = performance.now();
+    const { runCadastreLookupIndex } = await import('./cadastre-lookup-index');
+    const r = await runCadastreLookupIndex(payload);
+    return makeResult(
+        'cadastre-lookup-index', startedAt, startMs,
+        r.parcels + r.skipped, r.parcels, r.skipped,
+        {
+            ekatte: r.ekatte,
+            outcome: r.outcome,
+            parcels: r.parcels,
+            unusable: r.unusable,
+            skipped: r.skipped,
+            droppedNoPolygon: r.droppedNoPolygon,
+            archiveCached: r.archiveCached,
+            jobRunId: r.jobRunId,
+        },
+    );
+});
+
 // RQ-9 — daily cross-tenant risk + portfolio snapshot.
 
 // БАБХ farm-record — regenerate a location's current-season ДНЕВНИК into its

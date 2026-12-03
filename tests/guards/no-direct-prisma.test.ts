@@ -654,6 +654,13 @@ describe('CI Guard: No direct prisma in tenant-scoped code', () => {
         // no tenant to bind and no business data — physical persons are dropped
         // by lib/cadastre/ownership.ts before any write.
         'cadastre-owners.ts',
+        // #3307 — the cadastre lookup by identifier reads `CadastreLookupParcel`
+        // / `CadastreLookupSettlement`, GLOBAL open-data tables (no tenantId /
+        // no RLS, like CadastreArchive) built from КАИС archives by the
+        // `cadastre-lookup-index` job. Read-only here, with the global client
+        // because there is no tenant to bind; the route calls getTenantCtx
+        // before the usecase runs, and the payload is public reference data.
+        'cadastre-lookup.ts',
         // Trends (feat/trends-data-backbone) — `MarketPriceSeries` /
         // `MarketPricePoint` are GLOBAL market-price cache tables (no tenantId
         // / no RLS, like SoilSample / CadastreArchive / Framework), shared
