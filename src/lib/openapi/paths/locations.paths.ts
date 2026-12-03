@@ -1396,7 +1396,9 @@ export function registerLocationPaths(registry: OpenAPIRegistry): void {
         path: '/api/t/{tenantSlug}/locations/{id}/cadastre-import/{jobId}',
         operationId: 'getCadastreImportJob',
         summary: 'Poll a cadastre import',
-        description: 'On completion `result` carries the imported / notFound counters.',
+        description:
+            'On completion `result.details` carries `imported`, `notFound` (identifiers КАИС does not have) and ' +
+            '`unavailable` (identifiers whose settlement could not be read this time — ask again; #3334).',
         tags: ['Imports'],
         params: JobParams,
         success: { status: 200, description: 'The job’s state.', schema: ImportJobStatus },

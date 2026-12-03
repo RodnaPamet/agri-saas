@@ -36336,7 +36336,7 @@
       "get": {
         "operationId": "getCadastreImportJob",
         "summary": "Poll a cadastre import",
-        "description": "On completion `result` carries the imported / notFound counters.",
+        "description": "On completion `result.details` carries `imported`, `notFound` (identifiers КАИС does not have) and `unavailable` (identifiers whose settlement could not be read this time — ask again; #3334).",
         "tags": [
           "Imports"
         ],

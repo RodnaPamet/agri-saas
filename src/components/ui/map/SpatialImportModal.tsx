@@ -34,8 +34,13 @@ export interface SpatialImportModalProps {
         parcelCount: number;
         format: string;
         skipped: number;
-        /** Requested cadastral identifiers with no match (cadastre tab). */
+        /** Requested cadastral identifiers КАИС does not have (cadastre tab). */
         notFound?: string[];
+        /**
+         * Requested identifiers whose settlement КАИС did not serve this time
+         * (cadastre tab, #3334): ask again, unlike `notFound`.
+         */
+        unavailable?: string[];
         source?: 'file' | 'cadastre';
     }) => void;
 }
@@ -51,6 +56,7 @@ interface JobStatus {
             format?: string;
             skipped?: number;
             notFound?: string[];
+            unavailable?: string[];
         };
     } | null;
     failedReason?: string | null;
@@ -150,6 +156,7 @@ export function SpatialImportModal({ locationId, open, setOpen, cadastreEnabled,
             format: 'cadastre',
             skipped: 0,
             notFound: details.notFound ?? [],
+            unavailable: details.unavailable ?? [],
             source: 'cadastre',
         });
         resetAndClose();

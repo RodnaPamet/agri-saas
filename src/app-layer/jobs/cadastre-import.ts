@@ -54,13 +54,38 @@ export interface CadastreImportJobResult {
     requested: number;
     /** Parcels created (features that matched a requested identifier). */
     imported: number;
-    /** Requested identifiers with no matching feature / settlement. */
+    /**
+     * Requested identifiers КАИС does not have: their settlement is not
+     * published, or its archive holds no such parcel. A statement about the
+     * SOURCE (#3334).
+     */
     notFound: string[];
+    /**
+     * Requested identifiers whose settlement could not be READ this time —
+     * the portal refused or timed out, its folder map is still being built,
+     * or the folder is there without its land-parcels archive. A statement
+     * about our access, never about the parcel: asking again later may find
+     * it. Until #3334 these were reported as `notFound`, which told a farmer
+     * a real parcel did not exist.
+     */
+    unavailable: string[];
     /** ЕКАТТЕ archives served from cache vs freshly fetched. */
     ekatteCached: string[];
     ekatteFetched: string[];
     bounds: [number, number, number, number] | null;
     jobRunId: string;
+}
+
+/**
+ * Whether a failure to resolve a settlement's archive means КАИС does not
+ * publish it — a COMPLETE walk or folder map without it (`not_found`).
+ * Everything else is a failure to read: a refusal (`rate_limited`, `http`),
+ * a map still being built (`map_pending`), a folder without its land-parcels
+ * archive (`no_archive`, possibly mid-regeneration), a timeout. Exported for
+ * its test.
+ */
+export function isSettlementAbsent(err: unknown): boolean {
+    return err instanceof CadastreOpenDataError && err.code === 'not_found';
 }
 
 /** Build the job's RequestContext from the requester's ACTIVE membership. */
@@ -150,6 +175,8 @@ export async function runCadastreImport(
         const selected: ParsedParcel[] = [];
         const ekatteCached: string[] = [];
         const ekatteFetched: string[] = [];
+        // Identifiers of settlements the source did not serve (#3334).
+        const unreadable = new Set<string>();
         // Source SRID resolved from a shapefile `.prj` (КАИС ships КС2005/7801).
         // Preferred over the probe; the probe is the prj-less fallback.
         let detectedSrid: number | undefined;
@@ -171,7 +198,10 @@ export async function runCadastreImport(
                     ekatte,
                     error: err instanceof Error ? err.message : String(err),
                 });
-                continue; // its identifiers stay in notFound
+                // Only a settlement КАИС does not publish is "not found";
+                // anything else is a failure to read it (#3334).
+                if (!isSettlementAbsent(err)) for (const id of ids) unreadable.add(id);
+                continue;
             }
             (archive.cached ? ekatteCached : ekatteFetched).push(ekatte);
 
@@ -185,7 +215,8 @@ export async function runCadastreImport(
             }
         }
 
-        const notFound = payload.identifiers.filter((id) => !matched.has(id));
+        const unavailable = payload.identifiers.filter((id) => !matched.has(id) && unreadable.has(id));
+        const notFound = payload.identifiers.filter((id) => !matched.has(id) && !unreadable.has(id));
 
         if (selected.length === 0) {
             logger.info('cadastre-import.no_matches', {
@@ -193,6 +224,7 @@ export async function runCadastreImport(
                 tenantId: ctx.tenantId,
                 locationId: payload.locationId,
                 requested: requestedSet.size,
+                unavailable: unavailable.length,
             });
             return {
                 tenantId: ctx.tenantId,
@@ -200,6 +232,7 @@ export async function runCadastreImport(
                 requested: requestedSet.size,
                 imported: 0,
                 notFound,
+                unavailable,
                 ekatteCached,
                 ekatteFetched,
                 bounds: null,
@@ -348,6 +381,7 @@ export async function runCadastreImport(
             jobRunId,
             imported,
             notFound: notFound.length,
+            unavailable: unavailable.length,
         });
 
         return {
@@ -356,6 +390,7 @@ export async function runCadastreImport(
             requested: requestedSet.size,
             imported,
             notFound,
+            unavailable,
             ekatteCached,
             ekatteFetched,
             bounds,
