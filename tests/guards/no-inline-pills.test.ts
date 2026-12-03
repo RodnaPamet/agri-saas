@@ -96,6 +96,17 @@ function walk(dir: string): string[] {
 }
 
 describe('No inline status pills in app code (Roadmap-2 PR-7)', () => {
+    // Selector teeth, weekly audit of 2026-11-29: with walk() returning [] the
+    // test below still passed, because an empty scan reads exactly like a
+    // clean one. The denominator is asserted here (floor well under the 276
+    // files measured on 2026-12-03, so deleting pages never trips it) and
+    // printed for the step summary.
+    it('scans the app tree (positive control)', () => {
+        const files = walk(SCAN_ROOT);
+        console.log(`[no-inline-pills] ${files.length} .tsx/.jsx files under src/app`);
+        expect(files.length).toBeGreaterThan(150);
+    });
+
     it('every pill-shaped element in src/app uses the canonical primitive', () => {
         const offenders: Hit[] = [];
         for (const file of walk(SCAN_ROOT)) {

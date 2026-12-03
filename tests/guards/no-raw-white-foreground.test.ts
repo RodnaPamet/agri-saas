@@ -63,6 +63,15 @@ function walk(dir: string): string[] {
 }
 
 describe('No raw text-white / text-black foreground in components', () => {
+    // Selector teeth, weekly audit of 2026-11-29: with walk() returning [] the
+    // test below still passed — an empty scan reads as a clean one. Floor well
+    // under the 366 files measured on 2026-12-03; printed for the summary.
+    it('scans src/components (positive control)', () => {
+        const files = walk(COMPONENTS);
+        console.log(`[no-raw-white-foreground] ${files.length} .ts/.tsx files under src/components`);
+        expect(files.length).toBeGreaterThan(200);
+    });
+
     it('only the allow-listed brand/dark/chart surfaces use it', () => {
         const offenders: { file: string; line: number; text: string }[] = [];
         for (const abs of walk(COMPONENTS)) {
