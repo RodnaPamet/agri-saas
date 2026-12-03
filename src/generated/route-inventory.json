@@ -2448,27 +2448,27 @@
     {
       "path": "/api/t/{tenantSlug}/security/mfa/challenge/verify",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/t/{tenantSlug}/security/mfa/enroll",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/t/{tenantSlug}/security/mfa/enroll/start",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/t/{tenantSlug}/security/mfa/enroll/verify",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/t/{tenantSlug}/security/mfa/policy",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/t/{tenantSlug}/security/sessions/revoke-all",
@@ -2503,17 +2503,17 @@
     {
       "path": "/api/t/{tenantSlug}/sso/entra",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/t/{tenantSlug}/sso/entra/group-mappings",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/t/{tenantSlug}/sso/entra/group-mappings/{mappingId}",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/t/{tenantSlug}/tasks",

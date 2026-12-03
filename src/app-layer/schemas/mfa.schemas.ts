@@ -1,33 +1,63 @@
 /**
  * Zod schemas for MFA & Session Security inputs.
  */
-import { z } from 'zod';
+// The EXTENDED zod, required by `schema-openapi-zod-import` once anything in
+// this file calls `.openapi()` — which #3080 does, to document the MFA request
+// bodies. Same runtime zod; `.openapi()` is the only addition.
+import { z } from '@/lib/openapi/zod';
 
 // ─── MFA Policy ─────────────────────────────────────────────────────
 
 export const MfaPolicyEnum = z.enum(['DISABLED', 'OPTIONAL', 'REQUIRED']);
 export type MfaPolicyType = z.infer<typeof MfaPolicyEnum>;
 
-export const UpdateMfaPolicyInput = z.object({
-    mfaPolicy: MfaPolicyEnum,
-    sessionMaxAgeMinutes: z
-        .number()
-        .int()
-        .min(5, 'Session max age must be at least 5 minutes')
-        .max(43200, 'Session max age cannot exceed 30 days')
-        .nullable()
-        .optional(),
-});
+export const UpdateMfaPolicyInput = z
+    .object({
+        mfaPolicy: MfaPolicyEnum.openapi({
+            description:
+                '`DISABLED` — nobody is challenged. `OPTIONAL` — a member may enrol '
+                + 'and is challenged if they have. `REQUIRED` — every member must '
+                + 'enrol, and `mfaRequired` on the status read goes true for those who '
+                + 'have not.',
+        }),
+        sessionMaxAgeMinutes: z
+            .number()
+            .int()
+            .min(5, 'Session max age must be at least 5 minutes')
+            .max(43200, 'Session max age cannot exceed 30 days')
+            .nullable()
+            .optional()
+            .openapi({
+                description:
+                    'Session cap in minutes, 5 to 43200 (30 days). `null` clears it. For '
+                    + 'a NATIVE client this is an IDLE window rather than an absolute '
+                    + 'age — a successful token refresh slides it — while the web path '
+                    + 'takes `min(14 days, this)`, so lowering it still tightens both. '
+                    + 'Omitting the field leaves the stored value alone; sending `null` '
+                    + 'is not the same thing.',
+                example: 43200,
+            }),
+    })
+    .openapi('MfaPolicyUpdateRequest');
 export type UpdateMfaPolicyInputType = z.infer<typeof UpdateMfaPolicyInput>;
 
 // ─── MFA Enrollment ─────────────────────────────────────────────────
 
-export const VerifyMfaInput = z.object({
-    code: z
-        .string()
-        .length(6, 'TOTP code must be exactly 6 digits')
-        .regex(/^\d{6}$/, 'TOTP code must be numeric'),
-});
+export const VerifyMfaInput = z
+    .object({
+        code: z
+            .string()
+            .length(6, 'TOTP code must be exactly 6 digits')
+            .regex(/^\d{6}$/, 'TOTP code must be numeric')
+            .openapi({
+                description:
+                    'The six-digit TOTP code from the authenticator. Exactly six ASCII '
+                    + 'digits — not trimmed, and a leading zero is significant, so send '
+                    + 'it as a string rather than a number.',
+                example: '492018',
+            }),
+    })
+    .openapi('MfaVerifyRequest');
 export type VerifyMfaInputType = z.infer<typeof VerifyMfaInput>;
 
 // ─── Session Revocation ─────────────────────────────────────────────

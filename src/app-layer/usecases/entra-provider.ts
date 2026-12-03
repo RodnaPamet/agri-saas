@@ -3,7 +3,15 @@
  *
  * Stores the per-tenant `TenantIdentityProvider` row (type = ENTRA_ID) whose
  * `configJson` is the validated `EntraProviderConfig`. One Entra provider per
- * tenant (a fixed `name`). Admin-gated; secrets are masked at the route layer.
+ * tenant (a fixed `name`). Admin-gated.
+ *
+ * This line read "secrets are masked at the route layer" until #3080. Nothing
+ * is masked, and nothing needs to be: `EntraProviderConfigSchema` holds
+ * `aadTenantId`, `clientId`, `groupClaimMode`, `enforceGroupGate` and
+ * `allowedDomains` — no client secret, and an OAuth client ID is public by
+ * design. The claim was false in the direction that invites a defect: it tells
+ * the next person that adding a `clientSecret` here would be masked on the way
+ * out, and it would not be.
  */
 import { RequestContext } from '../types';
 import { assertCanAdmin } from '../policies/common';
