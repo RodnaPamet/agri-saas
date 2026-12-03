@@ -10404,6 +10404,228 @@ exports[`API contract — per-schema snapshots schema: CurrentUser 1`] = `
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: CustomRole 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "tenantId": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "description": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "baseRole": {
+      "type": "string",
+      "enum": [
+        "ADMIN",
+        "EDITOR",
+        "AUDITOR",
+        "READER"
+      ]
+    },
+    "permissionsJson": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "boolean"
+        }
+      },
+      "description": "Overrides on top of \`baseRole\`, as \`{ area: { action: boolean } }\`."
+    },
+    "isActive": {
+      "type": "boolean",
+      "description": "Deletion is a soft delete, so a deleted role may still be present with this false rather than absent."
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "updatedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "_count": {
+      "type": "object",
+      "properties": {
+        "memberships": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "memberships"
+      ],
+      "description": "How many memberships hold this role — present on the LIST read only. This is the number of people who silently fall back to their enum role if the role is deleted, so it is the figure to show in a delete confirmation."
+    }
+  },
+  "required": [
+    "id",
+    "tenantId",
+    "name",
+    "description",
+    "baseRole",
+    "permissionsJson",
+    "createdAt",
+    "updatedAt"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: CustomRoleBulkDeleteRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "roleIds": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "minItems": 1,
+      "maxItems": 100,
+      "description": "Between 1 and 100 role ids. Ids that are already deleted or belong to another farm are SKIPPED rather than refused — the response counts only what was actually deleted."
+    }
+  },
+  "required": [
+    "roleIds"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: CustomRoleBulkDeleteResult 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "deleted": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "deleted"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: CustomRoleCreateRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "description": "Unique within the farm. A collision is a 400, not a 409."
+    },
+    "description": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 500
+    },
+    "baseRole": {
+      "type": "string",
+      "enum": [
+        "ADMIN",
+        "EDITOR",
+        "AUDITOR",
+        "READER"
+      ],
+      "description": "The enum role this custom role starts from, and the role a member falls back to if it is ever deleted. OWNER and MECHANISATOR are not available — see the module docblock."
+    },
+    "permissionsJson": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "boolean"
+        }
+      },
+      "description": "Overrides on top of \`baseRole\`. **You cannot grant a permission you do not hold** — the usecase compares against the caller's EFFECTIVE set (\`ctx.appPermissions\`), so the limit holds transitively and a role granted through a custom role cannot be used to mint a stronger one. Exceeding it is a 403 naming the permissions."
+    }
+  },
+  "required": [
+    "name",
+    "baseRole",
+    "permissionsJson"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: CustomRoleDeleted 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "deleted": {
+      "allOf": [
+        {
+          "$ref": "#/components/schemas/CustomRole"
+        },
+        {
+          "description": "The row, now \`isActive: false\`."
+        }
+      ]
+    },
+    "membersCleared": {
+      "type": "integer",
+      "description": "Memberships whose \`customRoleId\` was cleared, i.e. people who just fell back to their enum role. May be 0."
+    }
+  },
+  "required": [
+    "deleted",
+    "membersCleared"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: CustomRoleUpdateRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100
+    },
+    "description": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 500
+    },
+    "baseRole": {
+      "type": "string",
+      "enum": [
+        "ADMIN",
+        "EDITOR",
+        "AUDITOR",
+        "READER"
+      ]
+    },
+    "permissionsJson": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "boolean"
+        }
+      }
+    }
+  },
+  "description": "A partial update. **An empty body is a 400** (\\"No fields to update\\") rather than a 200 that changed nothing."
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: DataStream 1`] = `
 "{
   "type": "object",
@@ -27228,6 +27450,114 @@ exports[`API contract — per-schema snapshots schema: TaskWatcher 1`] = `
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: TenantAdminSettings 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "tenant": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "slug": {
+          "type": "string"
+        },
+        "industry": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "slug",
+        "industry",
+        "createdAt"
+      ],
+      "description": "Nullable because the lookup is a \`findUnique\` that is not asserted — in practice the tenant resolver has already proved it exists."
+    },
+    "members": {
+      "type": "object",
+      "properties": {
+        "active": {
+          "type": "integer"
+        },
+        "invited": {
+          "type": "integer"
+        },
+        "deactivated": {
+          "type": "integer"
+        },
+        "total": {
+          "type": "integer",
+          "description": "Every membership row, so it may exceed the three named counts combined."
+        }
+      },
+      "required": [
+        "active",
+        "invited",
+        "deactivated",
+        "total"
+      ],
+      "description": "Membership counts by status."
+    },
+    "pendingInvites": {
+      "type": "integer",
+      "description": "Invites neither accepted, revoked, nor expired — so an expired invite is not counted and not surfaced here."
+    },
+    "identityProviders": {
+      "type": "array",
+      "items": {},
+      "description": "The farm's \`TenantIdentityProvider\` rows. Note that the SAML and OIDC surfaces are dormant behind \`auth.tenant-sso\`, so a provider listed here may be unusable; Entra is not behind that flag."
+    },
+    "security": {
+      "type": "object",
+      "properties": {
+        "mfaPolicy": {
+          "type": "string",
+          "enum": [
+            "DISABLED",
+            "OPTIONAL",
+            "REQUIRED"
+          ]
+        },
+        "sessionMaxAgeMinutes": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "mfaPolicy",
+        "sessionMaxAgeMinutes"
+      ],
+      "description": "Defaults when no row exists — see above."
+    }
+  },
+  "required": [
+    "tenant",
+    "members",
+    "pendingInvites",
+    "identityProviders",
+    "security"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: TenantApiKey 1`] = `
 "{
   "type": "object",
@@ -27416,6 +27746,114 @@ exports[`API contract — per-schema snapshots schema: TenantDekRotationStatusAl
     "jobId",
     "state",
     "failedReason"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: TenantModuleSettings 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "enabledModules": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "JOURNAL",
+          "INVENTORY",
+          "PLANNING",
+          "CERTIFICATION",
+          "AUTOMATION",
+          "PROCESSES",
+          "AI",
+          "GRAIN",
+          "EXCHANGE"
+        ]
+      },
+      "description": "The farm's effective set. With no stored row this is ALL nine — the documented backward-compatible default, so an empty-ish farm reads as fully enabled rather than fully disabled."
+    },
+    "customized": {
+      "type": "boolean",
+      "description": "Whether a \`TenantModuleSettings\` row exists at all. \`false\` means \`enabledModules\` is the default rather than a choice — which is the only way to tell \\"everything on because nobody chose\\" from \\"everything on because somebody chose it\\"."
+    },
+    "allModules": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "JOURNAL",
+          "INVENTORY",
+          "PLANNING",
+          "CERTIFICATION",
+          "AUTOMATION",
+          "PROCESSES",
+          "AI",
+          "GRAIN",
+          "EXCHANGE"
+        ]
+      },
+      "description": "The full nine-value vocabulary, echoed so a client can render the switches without hardcoding it. **Note it is wider than what the PUT accepts** (#3339) — sending everything you read back here is a 400."
+    }
+  },
+  "required": [
+    "enabledModules",
+    "customized",
+    "allModules"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: TenantModulesUpdateRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "enabledModules": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "JOURNAL",
+          "INVENTORY",
+          "PLANNING",
+          "CERTIFICATION",
+          "AUTOMATION",
+          "PROCESSES",
+          "AI"
+        ]
+      },
+      "description": "The COMPLETE enabled set — this replaces the stored list rather than merging into it, so anything omitted is switched off.\\n\\n**This enum is SEVEN values and \`ALL_MODULES\` is NINE: \`GRAIN\` and \`EXCHANGE\` cannot be expressed here (#3339).** Because the write replaces, and because a farm with no settings row has ALL modules on by default, the admin page's own default payload is refused with a 400 — and the only payload this accepts is one that switches both of those modules off, with no way to switch them back on. Do not call this route until #3339 is fixed."
+    }
+  },
+  "required": [
+    "enabledModules"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: TenantModulesUpdated 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "enabledModules": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "JOURNAL",
+          "INVENTORY",
+          "PLANNING",
+          "CERTIFICATION",
+          "AUTOMATION",
+          "PROCESSES",
+          "AI",
+          "GRAIN",
+          "EXCHANGE"
+        ]
+      }
+    }
+  },
+  "required": [
+    "enabledModules"
   ]
 }"
 `;

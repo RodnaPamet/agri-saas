@@ -3,13 +3,8 @@ import { requirePermission } from '@/lib/security/permission-middleware';
 import { getModuleSettings, setEnabledModules } from '@/app-layer/usecases/modules';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { jsonResponse } from '@/lib/api-response';
-import { z } from 'zod';
+import { UpdateModulesSchema } from '@/app-layer/schemas/tenant-config.schemas';
 
-const UpdateModulesSchema = z.object({
-    enabledModules: z.array(
-        z.enum(['JOURNAL', 'INVENTORY', 'PLANNING', 'CERTIFICATION', 'AUTOMATION', 'PROCESSES', 'AI']),
-    ),
-}).strip();
 
 export const GET = withApiErrorHandling(
     requirePermission('admin.manage', async (_req: NextRequest, _routeArgs, ctx) => {

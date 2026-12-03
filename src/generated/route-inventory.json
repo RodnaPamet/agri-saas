@@ -1043,7 +1043,7 @@
     {
       "path": "/api/t/{tenantSlug}/admin/modules",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/t/{tenantSlug}/admin/ppp-register",
@@ -1083,17 +1083,17 @@
     {
       "path": "/api/t/{tenantSlug}/admin/roles",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/t/{tenantSlug}/admin/roles/bulk/delete",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/t/{tenantSlug}/admin/roles/{roleId}",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/t/{tenantSlug}/admin/rotate-dek",
@@ -1113,7 +1113,7 @@
     {
       "path": "/api/t/{tenantSlug}/admin/settings",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/t/{tenantSlug}/admin/tenant-dek-rotation",

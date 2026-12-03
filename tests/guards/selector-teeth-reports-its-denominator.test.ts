@@ -84,7 +84,32 @@ const ROOT = path.resolve(__dirname, '../..');
  * guards, which is the restructuring #2423 names rather than a tool fix. Do not
  * read the ceiling as a backlog the auditor can work off.
  */
-const UNAUDITABLE_CEILING = 200;
+/**
+ * 200 → 201 (#3080, tenant-config chunk).
+ *
+ * `tests/guardrails/role-zod-enums.test.ts` entered this population because
+ * it STOPPED SELECTING, not because it got weaker. Its custom-role half used
+ * to read two route files for a `z.enum([… 'ADMIN' …])` literal and assert
+ * `OWNER` was absent from the match; `request-body-declared-once` required
+ * those bodies to move into `src/app-layer/schemas/tenant-config.schemas.ts`
+ * so the spec could reference them, and the regex went red on two files whose
+ * behaviour had not changed — which is the second time that exact thing has
+ * happened in that file, and which its own docblock had predicted and told
+ * the next person to fix by converting rather than widening.
+ *
+ * So it now does what its member-management half already did: parses the
+ * schemas and asserts `baseRole: 'OWNER'` and `'MECHANISATOR'` are REFUSED,
+ * with a control that the four anchorable roles are accepted so "refuses
+ * OWNER" cannot be satisfied by a schema refusing everything.
+ *
+ * A behavioural test has no selector to be dead, so there is nothing to
+ * extract and the audit genuinely cannot reach it — the +1 buys a file that
+ * is strictly stronger than the one it replaces. That is the opposite of the
+ * usual reason this number moves, so it is written down here rather than
+ * absorbed. Mutation-proved: widening `BaseRole` to admit OWNER fails 2 of
+ * its 12 tests.
+ */
+const UNAUDITABLE_CEILING = 201;
 
 const TOOL = path.join(ROOT, 'scripts/selector-teeth.mjs');
 
