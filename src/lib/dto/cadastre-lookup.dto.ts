@@ -35,8 +35,9 @@ export const CadastreLookupGeometrySchema = z
         description:
             'The parcel outline as GeoJSON **Polygon or MultiPolygon** in WGS84 (lon, lat), as ' +
             'АГКК publishes it — both occur, so decode both. Rings have at least four positions ' +
-            'and every coordinate is in range; a feature whose geometry fails that check is not ' +
-            'sent at all.',
+            'and every coordinate is in range. If the source returns a requested parcel whose ' +
+            'outline fails that check, the whole answer is `unavailable`: that feature is never ' +
+            'sent, and its id is never reported in `notFound`.',
     });
 
 export const CadastreLookupFeatureSchema = z

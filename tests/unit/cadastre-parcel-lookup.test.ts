@@ -10,8 +10,11 @@
  *      other one is "unavailable" rather than "not found".
  *   4. The per-id cache entry.
  *   5. The route: the two 400s, `configured`, `unavailable` (network, HTTP,
- *      ArcGIS error body, a `where` the server ignored, truncation, a timeout
- *      before the headers AND one during the body), `notFound`, the cache.
+ *      ArcGIS error body, a `where` the server ignored, truncation, a returned
+ *      parcel with an unusable outline, a timeout before the headers AND one
+ *      during the body, and cached answers dropped beside a failure),
+ *      `notFound`, the cache, a refused where clause as a 500 rather than an
+ *      outage, and HEAD as a 405.
  *
  * The tenant ctx, the env-reading source resolver, Redis and `fetch` are
  * mocked — no network, database or env. No upstream URL is committed; the base
@@ -35,7 +38,8 @@ jest.mock('@/lib/redis', () => ({
 }));
 
 import { NextRequest } from 'next/server';
-import { GET } from '@/app/api/t/[tenantSlug]/cadastre/parcels/lookup/route';
+import { GET, HEAD } from '@/app/api/t/[tenantSlug]/cadastre/parcels/lookup/route';
+import * as lookupModule from '@/lib/geo/cadastre-parcel-lookup';
 import {
     CADASTRE_LOOKUP_MAX_IDS,
     CADASTRE_LOOKUP_RESULT_RECORD_COUNT,
@@ -62,6 +66,22 @@ const POLYGON = {
     coordinates: [[[23.3, 42.6], [23.3, 42.61], [23.31, 42.61], [23.3, 42.6]]],
 };
 const MULTI = { type: 'MultiPolygon', coordinates: [POLYGON.coordinates] };
+
+/**
+ * Outlines the published polygon schema refuses. The last is the one to fear:
+ * projected metres (BGS2005-like) are what a server that ignored `outSR=4326`
+ * sends — for every parcel in the answer, not just one.
+ */
+const PROJECTED = {
+    type: 'Polygon',
+    coordinates: [[[321000, 4720000], [321000, 4720100], [321100, 4720100], [321000, 4720000]]],
+};
+const UNUSABLE_OUTLINES: unknown[] = [
+    null,
+    { type: 'Point', coordinates: [23.3, 42.6] },
+    { type: 'Polygon', coordinates: [[[23.3, 42.6], [23.31, 42.61], [23.3, 42.6]]] }, // a ring under four positions
+    PROJECTED,
+];
 
 /** Mint a branded id the way only a test may — through the parser. */
 function ids(...values: string[]): CadastreIdentifier[] {
@@ -236,7 +256,6 @@ describe('readLookupPayload', () => {
             ids(A, B, C),
         );
         if (!reading.ok) throw new Error(reading.reason);
-        expect(reading.unusable).toBe(0);
         expect(reading.byId.get(A as CadastreIdentifier)).toEqual([
             { type: 'Feature', geometry: POLYGON, properties: { upi: A, ekatte: '68134', nusetype: '3' } },
         ]);
@@ -277,18 +296,21 @@ describe('readLookupPayload', () => {
         expect(reading.ok && reading.byId.get(A as CadastreIdentifier)?.[0].geometry).toEqual(POLYGON);
     });
 
-    it('drops a feature whose geometry is not a usable polygon, and counts it', () => {
-        const reading = readLookupPayload(
-            featureCollection(
-                upstreamFeature(A, null),
-                upstreamFeature(B, { type: 'Point', coordinates: [23.3, 42.6] }),
-                upstreamFeature(C, { type: 'Polygon', coordinates: [[[23.3, 42.6], [23.31, 42.61], [23.3, 42.6]]] }),
-            ),
-            ids(A, B, C),
-        );
-        if (!reading.ok) throw new Error(reading.reason);
-        expect(reading.unusable).toBe(3);
-        expect(reading.byId.size).toBe(0);
+    it('a requested parcel with an unusable outline is a refusal — the layer did return it', () => {
+        // Reported as not found, the id would be a false statement about the
+        // cadastre, cached for an hour.
+        for (const geometry of UNUSABLE_OUTLINES) {
+            expect([geometry, readLookupPayload(featureCollection(upstreamFeature(A, geometry)), ids(A, B))]).toEqual([
+                geometry,
+                { ok: false, reason: 'unusable-geometry' },
+            ]);
+        }
+        // One bad row spoils the answer even beside a good one for the same
+        // id: half an outline is not an answer either.
+        expect(readLookupPayload(featureCollection(upstreamFeature(A), upstreamFeature(A, null)), ids(A))).toEqual({
+            ok: false,
+            reason: 'unusable-geometry',
+        });
     });
 
     it('an ArcGIS error body (HTTP 200 with `error`) is a refusal, not an empty answer', () => {
@@ -547,12 +569,6 @@ describe('GET /cadastre/parcels/lookup — answers', () => {
         expect(global.fetch).toHaveBeenCalledTimes(2);
     });
 
-    it('an id whose only outline is unusable is not found, and the drop is logged', async () => {
-        fetchMock().mockResolvedValue(jsonOk(featureCollection(upstreamFeature(A, null))));
-        const body = await (await call(qs(A))).json();
-        expect(body.notFound).toEqual([A]);
-        expect(warn).toHaveBeenCalledWith('cadastre.lookup_unusable_geometry', expect.objectContaining({ dropped: 1 }));
-    });
 });
 
 describe('GET /cadastre/parcels/lookup — configured: false', () => {
@@ -636,6 +652,44 @@ describe('GET /cadastre/parcels/lookup — unavailable, never "not found"', () =
         await expectUnavailable('truncated');
     });
 
+    it('when the layer returned a requested parcel with no usable outline — never notFound, never cached', async () => {
+        // The layer HAS the parcel: `notFound` would be false, and the old
+        // reading cached it as a negative for an hour.
+        fetchMock().mockResolvedValue(jsonOk(featureCollection(upstreamFeature(A, null), upstreamFeature(B))));
+        await expectUnavailable('unusable-geometry');
+    });
+
+    it('when the coordinates are not WGS84 — a server that ignored outSR', async () => {
+        fetchMock().mockResolvedValue(jsonOk(featureCollection(upstreamFeature(A, PROJECTED), upstreamFeature(B, PROJECTED))));
+        await expectUnavailable('unusable-geometry');
+    });
+
+    it('drops the CACHED answers too when an uncached id fails — never a partial answer', async () => {
+        // A is cached as found and C as not found; only B goes upstream, and
+        // that fails. The contract pairs `unavailable` with EMPTY features and
+        // notFound, so neither cached answer may be sent beside it.
+        const cachedA = serialiseLookupEntry([
+            { type: 'Feature', geometry: POLYGON as never, properties: { upi: A, ekatte: '68134', nusetype: '3' } },
+        ]);
+        redisMget.mockResolvedValue([cachedA, null, serialiseLookupEntry([])]);
+        fetchMock().mockRejectedValue(new TypeError('fetch failed'));
+
+        const res = await call(qs(`${A},${B},${C}`));
+        expect(res.status).toBe(200);
+        expect(res.headers.get('cache-control')).toBe('no-store');
+        expect(await res.json()).toEqual({
+            configured: true,
+            unavailable: true,
+            features: [],
+            notFound: [],
+            invalid: [],
+        });
+        // Control: the cache really was read — only the miss was asked for.
+        expect(global.fetch).toHaveBeenCalledTimes(1);
+        expect(whereOf()).toBe(`upi IN ('${B}')`);
+        expect(redisSet).not.toHaveBeenCalled();
+    });
+
     /**
      * The 8 s timer, captured rather than waited for. `fire()` does what the
      * clock would do — including NOTHING once the route has cleared it, which
@@ -712,6 +766,47 @@ describe('GET /cadastre/parcels/lookup — unavailable, never "not found"', () =
         expect(timer.fire()).toBe(true);
         expect(await (await pending).json()).toEqual(UNAVAILABLE);
         expect(warn).toHaveBeenCalledWith('cadastre.lookup_unavailable', expect.objectContaining({ reason: 'timeout' }));
+    });
+});
+
+describe('GET /cadastre/parcels/lookup — a refused where clause is a 500, not an outage', () => {
+    it('a forged id reaching the builder surfaces as a 500 and is never logged as unavailable', async () => {
+        // Unreachable through the real parser, so the parser is made to hand
+        // the REAL builder a forged id. Caught inside the fetch's try, this
+        // was a 200 `unavailable` logged as `fetch-failed` — an upstream
+        // outage in the logs where there was a programming error.
+        jest.spyOn(lookupModule, 'parseLookupIds').mockReturnValue({
+            valid: [`${A}' OR '1'='1` as CadastreIdentifier],
+            invalid: [],
+        });
+        const error = jest.spyOn(logger, 'error').mockImplementation(() => undefined);
+
+        const res = await call(qs(A));
+        expect(res.status).toBe(500);
+        expect((await res.json()).error).toEqual(expect.objectContaining({ requestId: expect.any(String) }));
+        expect(global.fetch).not.toHaveBeenCalled();
+        expect(redisSet).not.toHaveBeenCalled();
+        expect(warn).not.toHaveBeenCalledWith('cadastre.lookup_unavailable', expect.anything());
+        // Control: the request did reach the cache read, so the 500 came from
+        // the builder, not from anything before it.
+        expect(redisMget).toHaveBeenCalledTimes(1);
+        expect(error).toHaveBeenCalled();
+    });
+});
+
+describe('HEAD /cadastre/parcels/lookup', () => {
+    it('is a 405 that does no work — no context, no cache, no upstream', async () => {
+        // Next would otherwise run GET for a HEAD, and the Edge read tier
+        // counts GET only (#3315): an unthrottled way to drive the upstream.
+        const req = new NextRequest(`http://localhost/api/t/acme/cadastre/parcels/lookup${qs(A, B)}`, {
+            method: 'HEAD',
+        });
+        const res = await HEAD(req, { params: Promise.resolve({ tenantSlug: 'acme' }) });
+        expect(res.status).toBe(405);
+        expect(res.headers.get('allow')).toBe('GET, OPTIONS');
+        expect(getTenantCtxMock).not.toHaveBeenCalled();
+        expect(redisMget).not.toHaveBeenCalled();
+        expect(global.fetch).not.toHaveBeenCalled();
     });
 });
 

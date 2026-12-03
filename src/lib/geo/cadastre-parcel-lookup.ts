@@ -33,10 +33,19 @@
  * as one. So anything that makes the upstream answer untrustworthy reports the
  * whole lookup as unavailable instead: an ArcGIS error body (ArcGIS answers
  * many failures with HTTP 200 and `{ "error": … }`), a payload that is not a
- * FeatureCollection, a truncated result, and — the case a bbox query cannot
- * have — a feature whose `upi` was not asked for. That last one means the
- * server ignored the `where` clause; without the check, an ignoring server
- * would make every requested id look missing.
+ * FeatureCollection, a truncated result, a requested parcel whose outline is
+ * not a usable polygon, and — the case a bbox query cannot have — a feature
+ * whose `upi` was not asked for. That last one means the server ignored the
+ * `where` clause; without the check, an ignoring server would make every
+ * requested id look missing.
+ *
+ * The unusable outline belongs on that list for two reasons. The layer DID
+ * return the parcel, so `notFound` would be false — and it would be cached as
+ * a negative for an hour. And the likeliest way to get one is an answer gone
+ * wrong as a whole: coordinates out of the WGS84 range are what a server that
+ * ignored `outSR=4326` sends, for every parcel in it. A null geometry or a ring
+ * under four positions is rarer, and is treated the same way rather than
+ * guessed at.
  *
  * @module lib/geo/cadastre-parcel-lookup
  */
@@ -198,15 +207,14 @@ export type LookupRefusal =
     | 'arcgis-error'
     | 'not-a-feature-collection'
     | 'truncated'
-    | 'unrequested-parcel';
+    | 'unrequested-parcel'
+    | 'unusable-geometry';
 
 export type LookupPayloadReading =
     | {
           ok: true;
           /** Features per requested id. An id with no entry was not returned. */
           byId: Map<CadastreIdentifier, CadastreLookupFeature[]>;
-          /** Features dropped because their geometry is not a usable polygon. */
-          unusable: number;
       }
     | { ok: false; reason: LookupRefusal };
 
@@ -235,21 +243,19 @@ export function readLookupPayload(
 
     const wanted = new Map<string, CadastreIdentifier>(requested.map((id) => [id, id]));
     const byId = new Map<CadastreIdentifier, CadastreLookupFeature[]>();
-    let unusable = 0;
     for (const raw of json.features) {
         const props = isRecord(raw) && isRecord(raw.properties) ? raw.properties : {};
         const upi = typeof props.upi === 'string' ? wanted.get(normalizeCadastreIdentifier(props.upi)) : undefined;
         if (!upi) return { ok: false, reason: 'unrequested-parcel' };
+        // Returned, but with nothing drawable: neither a feature to send nor a
+        // "not found" to state. See the module docblock.
         const feature = toLookupFeature(raw, upi);
-        if (!feature) {
-            unusable += 1;
-            continue;
-        }
+        if (!feature) return { ok: false, reason: 'unusable-geometry' };
         const list = byId.get(upi);
         if (list) list.push(feature);
         else byId.set(upi, [feature]);
     }
-    return { ok: true, byId, unusable };
+    return { ok: true, byId };
 }
 
 /**

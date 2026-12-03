@@ -29,7 +29,8 @@
  * Edge — `/cadastre` is outside `isOperatorAllowedPath`), at most 20 ids and so
  * at most ONE upstream query per request, an 8 s timeout that covers the body
  * as well as the headers, and a per-id Redis cache. The upstream URL stays
- * server-side; the caller's cookies never travel to it.
+ * server-side; the caller's cookies never travel to it. HEAD is a 405, not a
+ * second way in — see the `HEAD` export at the bottom.
  */
 import { NextRequest } from 'next/server';
 import { getTenantCtx } from '@/app-layer/context';
@@ -76,7 +77,7 @@ const ANSWERED = 'private, max-age=3600';
 const NO_STORE = 'no-store';
 
 type UpstreamAnswer =
-    | { ok: true; byId: Map<CadastreIdentifier, CadastreLookupFeature[]>; unusable: number }
+    | { ok: true; byId: Map<CadastreIdentifier, CadastreLookupFeature[]> }
     | { ok: false; reason: string; status?: number };
 
 function respond(body: CadastreLookupResponse, cacheControl: string) {
@@ -92,6 +93,12 @@ async function askUpstream(
     baseUrl: string,
     ids: readonly CadastreIdentifier[],
 ): Promise<UpstreamAnswer> {
+    // Built BEFORE any try below, and before the timer is armed. The where
+    // builder throws when handed something that is not an identifier, which
+    // is a programming error: it has to reach `withApiErrorHandling` as a 500
+    // with a request id. Inside the fetch's try it was caught as a network
+    // failure and logged as an upstream outage.
+    const url = buildCadastreLookupQueryUrl(baseUrl, ids);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
     try {
@@ -99,7 +106,7 @@ async function askUpstream(
         try {
             // Server-side fetch: never forward the caller's cookies or
             // credentials to the public upstream.
-            res = await fetch(buildCadastreLookupQueryUrl(baseUrl, ids), {
+            res = await fetch(url, {
                 headers: { Accept: 'application/json,*/*' },
                 signal: controller.signal,
             });
@@ -116,9 +123,7 @@ async function askUpstream(
         }
 
         const reading = readLookupPayload(payload, ids);
-        return reading.ok
-            ? { ok: true, byId: reading.byId, unusable: reading.unusable }
-            : { ok: false, reason: reading.reason };
+        return reading.ok ? { ok: true, byId: reading.byId } : { ok: false, reason: reading.reason };
     } finally {
         clearTimeout(timer);
     }
@@ -189,12 +194,6 @@ export const GET = withApiErrorHandling(
                     NO_STORE,
                 );
             }
-            if (answer.unusable > 0) {
-                logger.warn('cadastre.lookup_unusable_geometry', {
-                    component: 'cadastre',
-                    dropped: answer.unusable,
-                });
-            }
 
             for (const id of missing) known.set(id, answer.byId.get(id) ?? []);
 
@@ -228,4 +227,21 @@ export const GET = withApiErrorHandling(
             ANSWERED,
         );
     },
+);
+
+/**
+ * HEAD is refused (405), not served.
+ *
+ * Next answers a HEAD on a route that exports only GET by running GET in full
+ * (`auto-implement-methods.js`), and the Edge read tier counts GET alone
+ * (`isApiReadRateLimited`). Without this export a HEAD with twenty new ids was
+ * an unthrottled way to make the server query a third party's cadastre from
+ * the VM's address. That gap covers every GET route and is tracked as #3315.
+ * This route shuts it for itself now, because every request it serves can
+ * become an outbound query; once the read tier counts HEAD, this export can
+ * go. A 405 does no work and reveals nothing the route inventory does not
+ * already publish, so it asks for no tenant context.
+ */
+export const HEAD = withApiErrorHandling(
+    async () => new Response(null, { status: 405, headers: { Allow: 'GET, OPTIONS' } }),
 );

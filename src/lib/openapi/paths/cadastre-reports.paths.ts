@@ -121,9 +121,10 @@ export function registerCadastreAndReportPaths(registry: OpenAPIRegistry): void 
             '\n\nRead the 200 in this order. `configured: false` — this deployment has no cadastre ' +
             'source; hide the search. `unavailable: true` — the source failed, timed out or answered ' +
             'something unusable; `features` and `notFound` are then both empty because nothing is ' +
-            'known, so retry later rather than telling anybody a parcel does not exist. Otherwise every ' +
-            'valid id is either in `features` or in `notFound`. An id whose parcel the layer returned ' +
-            'only with an unusable outline is in `notFound` too, since there is nothing to draw.' +
+            'known, so retry later rather than telling anybody a parcel does not exist. A parcel the ' +
+            'layer returned with an outline that is not a valid polygon makes the answer `unavailable` ' +
+            'too: the layer has that parcel, so it is not `notFound`. Otherwise every valid id is ' +
+            'either in `features` or in `notFound`.' +
             '\n\nAnswers are cached per id on the server — a day for a parcel found, an hour for one ' +
             'not found — and a definite 200 carries `Cache-Control: private, max-age=3600`; an ' +
             '`unavailable` or unconfigured one carries `no-store`.' +
