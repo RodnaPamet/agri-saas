@@ -26,6 +26,8 @@ import {
     PUSH_QUEUE_NAME,
     PUSH_QUEUE_JOBS,
     SOIL_QUEUE_JOBS,
+    CADASTRE_LOOKUP_QUEUE_NAME,
+    CADASTRE_LOOKUP_QUEUE_JOBS,
     JOB_DEFAULTS,
     type JobName,
     type JobPayload,
@@ -38,6 +40,7 @@ const globalForQueue = globalThis as unknown as {
     __bullmq_queue?: Queue;
     __bullmq_soil_queue?: Queue;
     __bullmq_push_queue?: Queue;
+    __bullmq_cadastre_lookup_queue?: Queue;
 };
 
 /**
@@ -135,6 +138,39 @@ export function getSoilQueue(): Queue {
 }
 
 /**
+ * Returns the shared BullMQ Queue for the cadastre lookup's index job (#3307).
+ * Separate queue so its Worker's concurrency bounds the КАИС directory walks
+ * running at once and keeps them off the main worker's slots — see
+ * `CADASTRE_LOOKUP_QUEUE_NAME`. Same Redis connection lifecycle as `getQueue`.
+ */
+export function getCadastreLookupQueue(): Queue {
+    if (!globalForQueue.__bullmq_cadastre_lookup_queue) {
+        const connection = createRedisClient();
+        globalForQueue.__bullmq_cadastre_lookup_queue = new Queue(CADASTRE_LOOKUP_QUEUE_NAME, {
+            connection: connection as ConnectionOptions,
+            defaultJobOptions: {
+                attempts: 1,
+                removeOnComplete: 100,
+                removeOnFail: 200,
+            },
+        });
+        logger.info('BullMQ cadastre lookup queue initialized', {
+            component: 'queue',
+            queueName: CADASTRE_LOOKUP_QUEUE_NAME,
+        });
+    }
+    return globalForQueue.__bullmq_cadastre_lookup_queue;
+}
+
+/** The queue a job name runs on — one dedicated queue per set, else the main one. */
+function queueFor(name: JobName): Queue {
+    if (PUSH_QUEUE_JOBS.has(name)) return getPushQueue();
+    if (SOIL_QUEUE_JOBS.has(name)) return getSoilQueue();
+    if (CADASTRE_LOOKUP_QUEUE_JOBS.has(name)) return getCadastreLookupQueue();
+    return getQueue();
+}
+
+/**
  * Enqueue a typed job.
  *
  * @param name — job name (must be a key of JobPayloadMap)
@@ -151,14 +187,8 @@ export async function enqueue<T extends JobName>(
     payload: JobPayload<T>,
     options?: Partial<JobsOptions>,
 ) {
-    // Routing by job name, the same mechanism the soil queue introduced. A
-    // chain rather than a map because there are three: adding a fourth
-    // dedicated queue is the point at which this should become a lookup.
-    const queue = PUSH_QUEUE_JOBS.has(name)
-        ? getPushQueue()
-        : SOIL_QUEUE_JOBS.has(name)
-          ? getSoilQueue()
-          : getQueue();
+    // Routing by job name, the mechanism the soil queue introduced (`queueFor`).
+    const queue = queueFor(name);
     const defaults = JOB_DEFAULTS[name];
 
     const job = await queue.add(name, payload, {
@@ -191,5 +221,10 @@ export async function closeQueue(): Promise<void> {
         await globalForQueue.__bullmq_soil_queue.close();
         globalForQueue.__bullmq_soil_queue = undefined;
         logger.info('BullMQ soil queue closed', { component: 'queue' });
+    }
+    if (globalForQueue.__bullmq_cadastre_lookup_queue) {
+        await globalForQueue.__bullmq_cadastre_lookup_queue.close();
+        globalForQueue.__bullmq_cadastre_lookup_queue = undefined;
+        logger.info('BullMQ cadastre lookup queue closed', { component: 'queue' });
     }
 }

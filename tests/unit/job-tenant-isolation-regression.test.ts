@@ -321,7 +321,17 @@ describe('Executor Registry — structural tenant-scope guards', () => {
         'source-document-watch',
         // #3146 second slice — reads МЗХ's listing pages; the rows it writes
         // are published documents, which have no farm.
-        'source-document-discovery'];
+        'source-document-discovery',
+        // #3307 — builds the GLOBAL cadastre lookup index of ONE settlement
+        // from its КАИС OpenData archive. `CadastreLookupParcel` and
+        // `CadastreLookupSettlement` carry no tenantId, like `CadastreArchive`:
+        // a published archive is one fact for every farm, and the index built
+        // from it answers every farm's lookups. The farm whose lookup queued
+        // the job is incidental — a second farm asking a second later is
+        // deduplicated onto the same job — so a payload tenantId would name
+        // one arbitrary requester of a shared result. The payload is the
+        // ЕКАТТЕ alone, validated as five digits before anything is read.
+        'cadastre-lookup-index'];
 
     test('no executor uses _payload (unused parameter = ignored tenantId)', () => {
         const pattern = /executorRegistry\.register\('[^']+',\s*async\s*\(_payload\)/g;
@@ -481,7 +491,11 @@ describe('Payload Type Contract — tenantId field audit', () => {
         // `PushSendPayload` with an optional tenant, precisely so this audit
         // reads an ABSENCE that was decided rather than a field somebody
         // forgot.
-        'PersonPushSendPayload'];
+        'PersonPushSendPayload',
+        // #3307 — see `cadastre-lookup-index` in EXEMPT_JOBS above: the index
+        // it builds is global open data, deduplicated by ЕКАТТЕ across every
+        // farm that asks, so the ЕКАТТЕ is the whole payload.
+        'CadastreLookupIndexJobPayload'];
 
     test('every non-exempt payload interface has tenantId field', () => {
         // Extract all payload interfaces

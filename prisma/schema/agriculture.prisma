@@ -971,6 +971,59 @@ model CadastreOwner {
   @@index([ekatte])
 }
 
+/// GLOBAL index behind the cadastre lookup by identifier (#3307): one row per
+/// land parcel of a settlement's КАИС OpenData «поземлени имоти» archive, with
+/// its outline already reprojected to WGS84 by the import's PostGIS pipeline,
+/// so a lookup is an indexed read instead of a shapefile parse. No tenantId /
+/// no RLS, like `CadastreArchive`: the archive is public open data and the
+/// same for every tenant.
+///
+/// Built and REPLACED per settlement by the `cadastre-lookup-index` job, in
+/// one transaction with its `CadastreLookupSettlement` marker. Only geometry,
+/// identifier and land-use code are kept — the archive's address and
+/// ownership-type columns never reach this table.
+model CadastreLookupParcel {
+  id          String   @id @default(cuid())
+  /// Normalised `ЕКАТТЕ.масив.имот` — matched EXACTLY against a lookup's
+  /// normalised ids, never by pattern.
+  cadastralId String
+  /// The settlement the row was indexed from (the identifier's first five
+  /// digits) — the unit a rebuild deletes and replaces.
+  ekatte      String
+  /// The outline as GeoJSON Polygon / MultiPolygon in WGS84. NULL when the
+  /// archive's outline could not be made usable: the lookup answers
+  /// `unavailable` for that id, never `notFound` — the archive has the parcel.
+  geometry    Json?
+  /// The archive's land-use code (НТП, the `usecode` column), verbatim.
+  nusetype    String?
+  createdAt   DateTime @default(now())
+
+  @@index([cadastralId])
+  @@index([ekatte])
+}
+
+/// One row per settlement whose lookup index is in `CadastreLookupParcel` —
+/// the commit marker that turns "no row for this id" into a definite
+/// `notFound`. Written in the same transaction as the settlement's rows.
+model CadastreLookupSettlement {
+  id               String    @id @default(cuid())
+  /// 5-digit ЕКАТТЕ settlement code (leading zeros significant).
+  ekatte           String    @unique
+  /// `CadastreArchive.fetchedAt` of the archive the rows were built from. The
+  /// import's 14-day freshness rule is applied to THIS, so the index is never
+  /// fresher than its archive. NULL when `absent`.
+  archiveFetchedAt DateTime?
+  /// КАИС OpenData publishes no land-parcels archive for this ЕКАТТЕ (the
+  /// directory walk completed without finding it). Every id in it is then
+  /// `notFound`, re-checked after a day.
+  absent           Boolean   @default(false)
+  /// Rows written for the settlement (accounting / logs).
+  parcelCount      Int       @default(0)
+  indexedAt        DateTime  @default(now())
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+}
+
 /// The per-parcel prescription line — the heart of the feature. The
 /// spray "job" is a FIELD_OPERATION Task (assignment, status,
 /// comments, notifications all reused); each parcel in the job gets

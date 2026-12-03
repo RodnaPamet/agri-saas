@@ -226,6 +226,32 @@ describe('an out-of-scope request from a MECHANISATOR is refused', () => {
     });
 });
 
+describe('the cadastre lookup is refused exactly as its sibling cadastre routes are (#3307)', () => {
+    // The lookup gets no rule of its own: `/cadastre` is outside the operator
+    // allowlist, so the same branch refuses all four. Each path is asked of
+    // BOTH personas — the EDITOR's 200 is what proves the 403 came from the
+    // lockdown and not from an earlier gate.
+    // Typed rather than `{} as any`: every `any` under this file's disable is
+    // a suppression the lint ceiling counts.
+    const NO_EVENT = {} as unknown as Parameters<typeof middleware>[1];
+
+    it.each([
+        `/api/t/${SLUG}/cadastre/parcels/lookup?ids=68134.8360.729`,
+        `/api/t/${SLUG}/cadastre/parcels?bbox=23.30,42.60,23.31,42.61`,
+        `/api/t/${SLUG}/cadastre/parcels/config`,
+        `/api/t/${SLUG}/cadastre/config`,
+    ])('%s => 403 operator_scope for a MECHANISATOR, 200 for an EDITOR', async (path) => {
+        getToken.mockResolvedValue(operatorToken());
+        const refused = await middleware(req(path), NO_EVENT);
+        expect(refused.status).toBe(403);
+        expect(await reason(refused)).toBe('operator_scope');
+
+        getToken.mockResolvedValue(editorToken());
+        const allowed = await middleware(req(path), NO_EVENT);
+        expect(allowed.status).toBe(200);
+    });
+});
+
 describe('the lockdown is precise — it must not stop the operator doing the job', () => {
     it('the queue, completion, task-status, fields and tile APIs all pass', async () => {
         // `toBe(200)`, never `not.toBe(403)`: five statuses (200, 307, 401,

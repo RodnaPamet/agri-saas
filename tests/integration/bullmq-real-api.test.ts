@@ -274,6 +274,69 @@ describe('bullmq real-API smoke', () => {
         }, 30_000);
     });
 
+    /**
+     * `deduplication` — the cadastre lookup's "one job per settlement" (#3307).
+     *
+     * The lookup queues `cadastre-lookup-index` with `deduplication: { id }`
+     * keyed by the ЕКАТТЕ, and relies on two properties of it that are BullMQ's
+     * and not ours: a second add while the first job exists queues nothing,
+     * and the key is RELEASED when the job finishes — completed or failed —
+     * so the next lookup after a failure can queue a fresh one. Its unit tests
+     * mock the queue, so only this file can notice either changing.
+     */
+    describe('deduplication by key (cadastre-lookup-index)', () => {
+        let queue: Queue | undefined;
+        let worker: Worker | undefined;
+
+        afterAll(async () => {
+            await worker?.close().catch(() => undefined);
+            await queue?.close().catch(() => undefined);
+        });
+
+        it('queues one job per key while it exists, and frees the key when it completes or fails', async () => {
+            if (!redisAvailable) return;
+
+            const QN = `${QUEUE}-dedup`;
+            queue = new Queue(QN, { connection: conn() });
+            const key = 'cadastre-lookup-index-90001';
+            // The options `enqueue()` passes for this job (JOB_DEFAULTS) plus
+            // the deduplication the lookup adds.
+            const opts = {
+                attempts: 1,
+                removeOnComplete: 100,
+                removeOnFail: 200,
+                deduplication: { id: key },
+            };
+
+            const first = await queue.add('cadastre-lookup-index', { ekatte: '90001' }, opts);
+            const second = await queue.add('cadastre-lookup-index', { ekatte: '90001' }, opts);
+            expect(await queue.getDeduplicationJobId(key)).toBe(String(first.id));
+            expect(second.id).toBe(first.id);
+            expect(await queue.getWaitingCount()).toBe(1);
+
+            // Run it to a FAILURE — the lookup's negative-cache path.
+            let fail = true;
+            worker = new Worker(
+                QN,
+                async () => {
+                    if (fail) throw new Error('portal says no');
+                    return { ok: true };
+                },
+                { connection: conn(), concurrency: 1 },
+            );
+            await new Promise<void>((resolve) => worker!.once('failed', () => resolve()));
+            expect(await queue.getDeduplicationJobId(key)).toBeNull();
+
+            // A failed job does not block the next one, and that one completes.
+            fail = false;
+            const done = new Promise<void>((resolve) => worker!.once('completed', () => resolve()));
+            const third = await queue.add('cadastre-lookup-index', { ekatte: '90001' }, opts);
+            expect(third.id).not.toBe(first.id);
+            await done;
+            expect(await queue.getDeduplicationJobId(key)).toBeNull();
+        }, 30_000);
+    });
+
     describe('job scheduler API', () => {
         let queue: Queue | undefined;
         afterAll(async () => {

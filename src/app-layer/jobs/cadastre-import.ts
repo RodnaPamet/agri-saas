@@ -8,7 +8,9 @@
  *   2. for each ЕКАТТЕ, resolves the land-parcels ZIP CACHE-FIRST — a fresh
  *      global `CadastreArchive` row (within the TTL) reuses the stored ZIP;
  *      otherwise it fetches from КАИС OpenData (`CadastreOpenDataClient`),
- *      stores the bytes, and upserts the archive row;
+ *      stores the bytes, and upserts the archive row. That step is
+ *      `resolveCadastreArchive` in `./cadastre-archive`, shared with the
+ *      cadastre lookup's index job (#3307) so the two cannot drift;
  *   3. parses the shapefile ZIP (`parseShapefileZip`) and selects only the
  *      features whose parsed `cadastralId` was requested;
  *   4. STRIPS owner-ish attributes (privacy) from every selected feature;
@@ -28,7 +30,6 @@ import { Prisma } from '@prisma/client';
 
 import { prisma } from '@/lib/prisma';
 import { env } from '@/env';
-import { getStorageProvider } from '@/lib/storage';
 import { logger } from '@/lib/observability/logger';
 import { runJob } from '@/lib/observability/job-runner';
 import { runInTenantContext } from '@/lib/db-context';
@@ -40,13 +41,11 @@ import { logEvent } from '@/app-layer/events/audit';
 import { computePermissions } from '@/lib/tenant-context';
 import { getPermissionsForRole, parsePermissionsJson } from '@/lib/permissions';
 import { CadastreOpenDataClient } from '@/lib/cadastre/opendata-client';
+import { looksProjected, resolveCadastreArchive } from './cadastre-archive';
 import { groupByEkatte } from '@/lib/cadastre/identifier';
 import { stripOwnerAttributes } from '@/lib/cadastre/privacy';
 import type { RequestContext } from '@/app-layer/types';
 import type { CadastreImportJobPayload } from './types';
-
-/** Reuse a cached settlement archive fetched within this many days. */
-const CADASTRE_ARCHIVE_TTL_DAYS = 14;
 
 export interface CadastreImportJobResult {
     tenantId: string;
@@ -89,80 +88,6 @@ async function buildJobContext(payload: CadastreImportJobPayload): Promise<Reque
         permissions: computePermissions(effectiveRole),
         appPermissions,
     };
-}
-
-async function streamToBuffer(stream: NodeJS.ReadableStream): Promise<Buffer> {
-    const chunks: Buffer[] = [];
-    for await (const chunk of stream) {
-        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as string));
-    }
-    return Buffer.concat(chunks);
-}
-
-/** Are the parcels' coordinates in projected metres (magnitude ≫ WGS84 range)? */
-function looksProjected(parcels: ReadonlyArray<ParsedParcel>): boolean {
-    for (const p of parcels.slice(0, 4)) {
-        for (const poly of p.geometry.coordinates) {
-            for (const ring of poly) {
-                for (const [x, y] of ring) {
-                    if (Math.abs(x) > 180 || Math.abs(y) > 90) return true;
-                }
-            }
-        }
-    }
-    return false;
-}
-
-/**
- * Resolve + cache the land-parcels ZIP for one ЕКАТТЕ. Returns the bytes plus
- * whether they came from cache. Cache-first: a `CadastreArchive` row fetched
- * within the TTL reuses the stored ZIP.
- */
-async function resolveArchive(
-    client: CadastreOpenDataClient,
-    ekatte: string,
-): Promise<{ buffer: Buffer; cached: boolean }> {
-    const storage = getStorageProvider();
-    const existing = await prisma.cadastreArchive.findUnique({ where: { ekatte } });
-    const now = Date.now();
-    if (existing && now - existing.fetchedAt.getTime() < CADASTRE_ARCHIVE_TTL_DAYS * 86_400_000) {
-        try {
-            const buffer = await streamToBuffer(storage.readStream(existing.storageKey));
-            if (buffer.byteLength > 0) return { buffer, cached: true };
-        } catch (err) {
-            logger.warn('cadastre-import.cache_read_failed', {
-                component: 'cadastre-import',
-                ekatte,
-                error: err instanceof Error ? err.message : String(err),
-            });
-            // fall through to a fresh fetch
-        }
-    }
-
-    const fetched = await client.fetchArchive(ekatte);
-    // GLOBAL cache key (no tenant — the archive is public data shared across
-    // tenants, like SoilSample). Written through the storage abstraction.
-    const storageKey = `cadastre-opendata/${ekatte}/${crypto.randomUUID()}.zip`;
-    const writeResult = await storage.write(storageKey, fetched.buffer, { mimeType: 'application/zip' });
-    await prisma.cadastreArchive.upsert({
-        where: { ekatte },
-        create: {
-            ekatte,
-            sourceDate: new Date(fetched.sourceDate),
-            storageKey,
-            sizeBytes: writeResult.sizeBytes,
-            sourcePath: fetched.sourcePath,
-            fetchedAt: new Date(),
-        },
-        update: {
-            sourceDate: new Date(fetched.sourceDate),
-            storageKey,
-            sizeBytes: writeResult.sizeBytes,
-            sourcePath: fetched.sourcePath,
-            fetchedAt: new Date(),
-        },
-    });
-    return { buffer: fetched.buffer, cached: false };
 }
 
 /**
@@ -229,7 +154,7 @@ export async function runCadastreImport(
             const idSet = new Set(ids);
             let archive: { buffer: Buffer; cached: boolean };
             try {
-                archive = await resolveArchive(client, ekatte);
+                archive = await resolveCadastreArchive(client, ekatte);
             } catch (err) {
                 logger.warn('cadastre-import.archive_unresolved', {
                     component: 'cadastre-import',

@@ -88,6 +88,48 @@ export function reprojectedRepairedGeometrySql(
 }
 
 /**
+ * WGS84 GeoJSON for a BATCH of parsed cadastre geometries, without writing
+ * them anywhere — the cadastre lookup's index build (#3307).
+ *
+ * Each geometry goes through EXACTLY the fragment the parcel write path uses:
+ * `reprojectedRepairedGeometrySql` when the archive's CRS is known (КС2005 /
+ * UTM 35N → 4326, then repair), `repairedGeometrySql` when it is already WGS84.
+ * Composed from those two rather than restated, so the lookup's outline and an
+ * imported parcel's outline cannot be produced by two pipelines that drift.
+ *
+ * One row per input, `"i"` its position in `geometries`. `"geojson"` is NULL
+ * when PostGIS produced nothing (a degenerate ring), and the caller treats that
+ * as an unusable outline. `maxDecimalDigits` 7 is about 1 cm — far finer than a
+ * cadastral survey, and it keeps a stored outline a fraction of PostGIS's
+ * default 9-digit text.
+ *
+ * Every geometry rides as a bound parameter; the SRID and the digit count are
+ * validated integers inlined as literals, the same rule as the fragments it
+ * composes.
+ */
+export function wgs84GeoJsonBatchSql(
+    geometries: ReadonlyArray<Polygon | MultiPolygon>,
+    sourceSrid?: number,
+    maxDecimalDigits = 7,
+): Prisma.Sql {
+    if (geometries.length === 0) {
+        throw new Error('wgs84GeoJsonBatchSql: no geometries');
+    }
+    if (!Number.isInteger(maxDecimalDigits) || maxDecimalDigits < 0 || maxDecimalDigits > 15) {
+        throw new Error(`wgs84GeoJsonBatchSql: maxDecimalDigits must be an integer 0-15, got ${maxDecimalDigits}`);
+    }
+    const digits = Prisma.raw(String(maxDecimalDigits));
+    const rows = geometries.map((geometry, i) => {
+        const geom =
+            sourceSrid === undefined
+                ? repairedGeometrySql(geometry)
+                : reprojectedRepairedGeometrySql(geometry, sourceSrid);
+        return Prisma.sql`(${Prisma.raw(String(i))}, ST_AsGeoJSON(${geom}, ${digits}))`;
+    });
+    return Prisma.sql`SELECT v."i" AS "i", v."geojson" AS "geojson" FROM (VALUES ${Prisma.join(rows)}) AS v("i", "geojson")`;
+}
+
+/**
  * Part A (PR2) — CANDIDATE-SRID PROBE. Given a sample of raw source-CRS
  * geometries (their coordinates are projected metres, SRID not yet stamped) and
  * a list of candidate SRIDs, transform the WHOLE sample from EACH candidate to

@@ -28,6 +28,7 @@ import {
     QUEUE_NAME,
     SOIL_QUEUE_NAME,
     PUSH_QUEUE_NAME,
+    CADASTRE_LOOKUP_QUEUE_NAME,
     type JobName,
 } from '../src/app-layer/jobs/types';
 import { assertProductionEncryptionReady } from '../src/lib/security/startup-gate';
@@ -237,6 +238,7 @@ async function processJob(job: Job) {
 let worker: Worker;
 let soilWorker: Worker;
 let pushWorker: Worker | undefined;
+let cadastreLookupWorker: Worker | undefined;
 
 /**
  * Construct both workers and attach their event handlers.
@@ -299,6 +301,23 @@ function startWorkers(): void {
         },
     );
 
+    // Dedicated cadastre lookup worker (#3307). Its concurrency is the bound
+    // on КАИС OpenData directory walks running at once — it must equal
+    // `CADASTRE_LOOKUP_MAX_FETCHES_IN_FLIGHT` (lib/cadastre/lookup-index.ts;
+    // tests/guards/cadastre-lookup-has-its-own-queue.test.ts holds the two
+    // together). A walk is minutes of sequential reads, so on the main worker
+    // it would hold slots the outbox (email) needs; here it cannot, and a slow
+    // portal cannot raise the number of walks either. No limiter: the walks
+    // are long, not frequent, and concurrency is the constraint that matters.
+    cadastreLookupWorker = new Worker(
+        CADASTRE_LOOKUP_QUEUE_NAME,
+        processJob,
+        {
+            connection: createWorkerConnection(),
+            concurrency: 3,
+        },
+    );
+
     attachWorkerEvents();
 }
 
@@ -331,6 +350,16 @@ pushWorker?.on('failed', (job, error) => {
 });
 pushWorker?.on('error', (error) => {
     log.error({ err: error }, 'push worker error');
+});
+
+cadastreLookupWorker?.on('ready', () => {
+    log.info({ queueName: CADASTRE_LOOKUP_QUEUE_NAME, note: 'concurrency 3' }, 'cadastre lookup worker ready');
+});
+cadastreLookupWorker?.on('failed', (job, error) => {
+    log.error({ jobName: job?.name, jobId: job?.id, err: error }, 'cadastre lookup job failed');
+});
+cadastreLookupWorker?.on('error', (error) => {
+    log.error({ err: error }, 'cadastre lookup worker error');
 });
 
 // The heartbeat, written from a BullMQ event rather than a timer — a
@@ -376,7 +405,7 @@ async function shutdown(signal: string) {
         // were constructed at module scope so they were always defined by the
         // time a handler could fire; now they are not, and a shutdown that
         // threw here would exit 1 on an orderly stop.
-        await Promise.all([worker?.close(), soilWorker?.close(), pushWorker?.close()]);
+        await Promise.all([worker?.close(), soilWorker?.close(), pushWorker?.close(), cadastreLookupWorker?.close()]);
         await connection?.quit();
         log.info('worker shut down gracefully');
         process.exit(0);

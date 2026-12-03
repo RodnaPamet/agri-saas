@@ -6013,6 +6013,205 @@ exports[`API contract — per-schema snapshots schema: CadastreImportSettings 1`
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: CadastreLookupFeature 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "type": {
+      "type": "string",
+      "enum": [
+        "Feature"
+      ]
+    },
+    "geometry": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "Polygon"
+              ]
+            },
+            "coordinates": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number",
+                      "minimum": -180,
+                      "maximum": 180
+                    },
+                    {
+                      "type": "number",
+                      "minimum": -90,
+                      "maximum": 90
+                    }
+                  ]
+                },
+                "minItems": 4
+              },
+              "minItems": 1
+            }
+          },
+          "required": [
+            "type",
+            "coordinates"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "MultiPolygon"
+              ]
+            },
+            "coordinates": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number",
+                        "minimum": -180,
+                        "maximum": 180
+                      },
+                      {
+                        "type": "number",
+                        "minimum": -90,
+                        "maximum": 90
+                      }
+                    ]
+                  },
+                  "minItems": 4
+                },
+                "minItems": 1
+              },
+              "minItems": 1
+            }
+          },
+          "required": [
+            "type",
+            "coordinates"
+          ]
+        }
+      ],
+      "description": "The parcel outline as GeoJSON **Polygon or MultiPolygon** in WGS84 (lon, lat). The КАИС source is reprojected from КС2005 by the same pipeline as a parcel import, which yields a MultiPolygon today; decode both anyway. Rings have at least four positions and every coordinate is in range — an outline that fails that check is never sent, and its id is never reported in \`notFound\` (it is unavailable instead)."
+    },
+    "properties": {
+      "type": "object",
+      "properties": {
+        "upi": {
+          "type": "string",
+          "description": "The cadastral identifier (ЕКАТТЕ.масив.имот), exactly as the request’s normalised valid id — match it against what you sent after trimming, removing spaces and turning a full-width dot into \`.\`. A string: the leading zeros of an ЕКАТТЕ are significant.",
+          "example": "68134.8360.729"
+        },
+        "ekatte": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The settlement code (ЕКАТТЕ) — the five digits the identifier starts with, as a string with its leading zeros. Nullable for compatibility; the КАИС source always fills it.",
+          "example": "68134"
+        },
+        "nusetype": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The land-use code (НТП) — the КАИС archive’s \`usecode\` column, verbatim — or null when the archive has none. A code, not a label: map it yourself or do not show it.",
+          "example": "2500"
+        }
+      },
+      "required": [
+        "upi",
+        "ekatte",
+        "nusetype"
+      ]
+    }
+  },
+  "required": [
+    "type",
+    "geometry",
+    "properties"
+  ],
+  "description": "One parcel from the КАИС OpenData «поземлени имоти» archive of its settlement, trimmed to three properties."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: CadastreParcelLookup 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "configured": {
+      "type": "boolean",
+      "description": "False when this deployment has no cadastre source (КАИС OpenData is not configured). \`features\`, \`notFound\` and \`pending\` are then empty and \`unavailable\` is false — hide the search rather than report every id as missing."
+    },
+    "unavailable": {
+      "type": "boolean",
+      "description": "True when at least one valid id could not be answered: its settlement’s archive could not be fetched or read (a failure is remembered for about ten minutes, so asking again at once does not help), or the archive has the parcel with an outline that is not a usable polygon. Those ids are in NONE of \`features\`, \`notFound\` and \`pending\` — nothing is known about them, so none is reported as not found. Every other id is answered as usual: one settlement failing says nothing about another."
+    },
+    "features": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/CadastreLookupFeature"
+      },
+      "description": "The parcels found, in the order their ids were sent. One id can in principle match more than one feature; each is sent."
+    },
+    "notFound": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Normalised valid ids the source does not have — a definite answer, unlike \`unavailable\` and \`pending\`: the settlement’s archive was read and holds no such parcel, or a complete walk of the КАИС directory found no such settlement. (A settlement that is listed but whose archive is missing is \`unavailable\`, not this.) In the order they were sent."
+    },
+    "invalid": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "The inputs that are not a cadastral identifier, as they were received (before trimming), each once. They never reach the cadastre source. Filled whatever \`configured\` and \`unavailable\` say."
+    },
+    "pending": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Normalised valid ids whose settlement archive is being fetched from КАИС or indexed right now, or is waiting its turn — at most three new settlements start per request and per deployment at once, and the rest are started by later requests. Nothing is known about these ids yet: ask again for them after \`retryAfterSeconds\`. A settlement already in storage is usually ready on the first retry; one that has to be fetched takes longer. In the order they were sent."
+    },
+    "retryAfterSeconds": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "exclusiveMinimum": 0,
+      "description": "Whole seconds to wait before asking again about \`pending\`. Set — together with a \`Retry-After\` header carrying the same number — exactly when \`pending\` is non-empty; null otherwise.",
+      "example": 5
+    }
+  },
+  "required": [
+    "configured",
+    "unavailable",
+    "features",
+    "notFound",
+    "invalid",
+    "pending",
+    "retryAfterSeconds"
+  ],
+  "description": "Answer to a lookup by identifier. Every valid id ends up in exactly one of \`features\`, \`notFound\` and \`pending\` — or, when \`configured\` is false or \`unavailable\` is true, possibly in none, because nothing is known about it."
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: CalculatorBreakEvenFigures 1`] = `
 "{
   "type": "object",
