@@ -73,6 +73,49 @@ describe('parseLimitParam', () => {
         expect(parseLimitParam('100000')).toBe(100000);
     });
 
+    describe("aboveMax: 'refuse' — for a route whose contract states a RANGE (#3308)", () => {
+        const refuse = (raw: string | null) => parseLimitParam(raw, { max: 30, aboveMax: 'refuse' });
+        const thrown = (raw: string) => {
+            try {
+                refuse(raw);
+            } catch (e) {
+                return e as { status?: number; code?: string; params?: Record<string, unknown> };
+            }
+            throw new Error(`expected ${JSON.stringify(raw)} to be refused`);
+        };
+
+        it('accepts the whole range, both ends included', () => {
+            expect(refuse('1')).toBe(1);
+            expect(refuse('30')).toBe(30);
+            expect(refuse(null)).toBeUndefined();
+        });
+
+        it.each(['31', '1000', '99999999999999999999'])(
+            'REFUSES %s as out_of_range, naming the ceiling',
+            (raw) => {
+                const e = thrown(raw);
+                expect(e.status).toBe(400);
+                expect(e.code).toBe('INVALID_LIMIT');
+                // The received value is NOT a param — see the docblock.
+                expect(e.params).toEqual({ reason: 'out_of_range', label: 'limit', max: 30 });
+            },
+        );
+
+        it.each([
+            ['0', 'not_an_integer'],
+            ['abc', 'not_an_integer'],
+            ['', 'empty'],
+        ])('keeps the existing reason for %j', (raw, reason) => {
+            expect(thrown(raw).params).toMatchObject({ reason });
+        });
+
+        it('is OPT-IN: the default still clamps, and `refuse` without a `max` bounds nothing', () => {
+            expect(parseLimitParam('1000', { max: 30 })).toBe(30);
+            expect(parseLimitParam('1000', { max: 30, aboveMax: 'clamp' })).toBe(30);
+            expect(parseLimitParam('1000', { aboveMax: 'refuse' })).toBe(1000);
+        });
+    });
+
     it('control: the OLD expression really does produce NaN', () => {
         // Pins the mechanism this exists for, so the reason survives even if
         // the defective shape is long gone from the routes.

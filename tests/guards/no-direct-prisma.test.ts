@@ -686,6 +686,14 @@ describe('CI Guard: No direct prisma in tenant-scoped code', () => {
         // newest snapshot with the global client; the route gates it on a
         // signed-in caller, like /api/agro-benchmarks.
         'campaign-progress.ts',
+        // #3308 — `SourceDocumentDiscovery` is GLOBAL (no tenantId / no RLS,
+        // like CampaignProgressSnapshot above): a document МЗХ published is
+        // one fact for every farm. The one read lists the newest non-baseline
+        // rows with the global client because there is no tenant to bind; the
+        // route resolves the caller's membership with getTenantCtx first. The
+        // defect this exemption could hide is a read of a TENANT table from
+        // here — the file reads nothing else.
+        'mzh-documents.ts',
         // #3095 — `AgroCalendarOverride` is GLOBAL (no tenantId / no RLS):
         // a correction to the published calendar is the same agronomy for
         // every farm. Its reads and writes use the global client because there

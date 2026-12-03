@@ -320,6 +320,14 @@ model CampaignProgressSnapshot {
 ///
 /// Global like its sibling: a published МЗХ document is one fact for every
 /// farm, so there is no tenant axis, and nothing about any person is held.
+///
+/// Since #3308 the non-baseline rows are also a FEED: every farm's «Начало»
+/// reads the newest of them through `GET /api/t/{slug}/mzh/documents`, with
+/// the one-line `summary` the discovery job's analysis wrote. Only that
+/// summary is kept. The analysis also produces "what is new" and integration
+/// suggestions, which are advice to the Agrent owner about the PRODUCT — they
+/// go to the owner's email and are never stored here, because everything on
+/// this table is something a farmer may be shown.
 model SourceDocumentDiscovery {
   id          String    @id @default(cuid())
   /// Absolute URL of the document (a PDF, or a news item for the series that
@@ -337,6 +345,14 @@ model SourceDocumentDiscovery {
   firstSeenAt DateTime  @default(now())
   /// When the owner's email naming it was sent. Null until a send succeeded.
   notifiedAt  DateTime?
+  /// One or two Bulgarian sentences saying what the document IS, written by
+  /// the discovery job's analysis (#3308) and shown to farmers as written.
+  /// Null until an analysis of this document succeeded — the job analyses at
+  /// most `MZH_ANALYSE_PER_RUN` documents a run, and only when the owner's
+  /// email goes out, so a document can stay without one.
+  summary     String?
+  /// When `summary` was written. A CHECK refuses a summary without it.
+  analysedAt  DateTime?
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
