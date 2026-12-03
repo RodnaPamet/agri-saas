@@ -14,7 +14,6 @@ import {
     detectSridFromPrj,
     normalizeToParcels,
     parseSpatialFile,
-    SpatialParseError,
     DOC_AREA_DCA_KEY,
 } from '@/lib/spatial/parse';
 import { areaDivergesFromDocument, documentaryAreaDca } from '@/lib/agriculture/cadastre';
@@ -175,9 +174,9 @@ describe('parseSpatialFile — projected-metre GeoJSON without a .prj', () => {
             [7_000_000, 8_000_100],
             [7_000_000, 8_000_000],
         ];
-        await expect(parseSpatialFile({ filename: 'weird.geojson', buffer: geo(ring) })).rejects.toThrow(
-            SpatialParseError,
-        );
+        await expect(parseSpatialFile({ filename: 'weird.geojson', buffer: geo(ring) })).rejects.toMatchObject({
+            code: 'SPATIAL_COORDINATES_OUT_OF_RANGE',
+        });
     });
 
     it('leaves srid undefined for a normal WGS84 GeoJSON', async () => {
