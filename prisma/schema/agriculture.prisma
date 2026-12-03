@@ -1024,6 +1024,41 @@ model CadastreLookupSettlement {
   updatedAt        DateTime  @updatedAt
 }
 
+/// Where each settlement's folder is on the КАИС OpenData portal (#3333).
+///
+/// The portal rate-limits: an unpaced walk is refused at about its 56th read,
+/// then the address is blocked for a while. So the tree is walked ONCE, paced,
+/// by the `cadastre-folder-map` job, and a lookup or import reads the one folder
+/// this map names instead of walking. GLOBAL open data like `CadastreArchive`:
+/// no tenantId, no RLS. Written only by that job.
+model CadastreSettlementFolder {
+  id          String   @id @default(cuid())
+  /// 5-digit ЕКАТТЕ, leading zeros kept.
+  ekatte      String   @unique
+  /// The folder's name without the ЕКАТТЕ, e.g. «с. Бояново».
+  name        String
+  /// The folder's КАИС `Path` — what a Read takes as its target.
+  path        String
+  /// The commune folder it was listed under: a resumed walk skips communes
+  /// listed recently.
+  communePath String
+  listedAt    DateTime @default(now())
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([communePath, listedAt])
+}
+
+/// The folder map's state: one row, id `kais` (#3333). `completedAt` is the
+/// last walk that listed every commune with no empty listing — only then is a
+/// missing ЕКАТТЕ "not published" rather than "not reached yet".
+model CadastreFolderMap {
+  id          String    @id
+  completedAt DateTime?
+  startedAt   DateTime?
+  updatedAt   DateTime  @updatedAt
+}
+
 /// The per-parcel prescription line — the heart of the feature. The
 /// spray "job" is a FIELD_OPERATION Task (assignment, status,
 /// comments, notifications all reused); each parcel in the job gets

@@ -1164,6 +1164,16 @@ export interface CadastreLookupIndexJobPayload {
     ekatte: string;
 }
 
+/**
+ * КАИС OpenData folder map (#3333) — walk the portal's directory tree, paced,
+ * and record where each settlement's folder is (`CadastreSettlementFolder`),
+ * so a lookup or import reads one folder instead of walking. Queued on demand
+ * with a fixed deduplication id (`FOLDER_MAP_JOB_KEY`); no tenant, no input.
+ */
+export interface CadastreFolderMapPayload {
+    _?: never;
+}
+
 export interface JobPayloadMap {
     'health-check': HealthCheckPayload;
     'embed-chunks': EmbedChunksPayload;
@@ -1219,6 +1229,7 @@ export interface JobPayloadMap {
     'spatial-import': SpatialImportJobPayload;
     'cadastre-import': CadastreImportJobPayload;
     'cadastre-lookup-index': CadastreLookupIndexJobPayload;
+    'cadastre-folder-map': CadastreFolderMapPayload;
     'farm-record-pdf': FarmRecordPdfPayload;
     'channel-cards': ChannelCardsPayload;
     'channel-digest': ChannelDigestPayload;
@@ -1963,6 +1974,17 @@ export const JOB_DEFAULTS: Record<JobName, {
         removeOnComplete: 100,
         removeOnFail: 200,
     },
+    'cadastre-folder-map': {
+        // RETRIED, unlike its neighbour: the portal refuses a burst with 403
+        // and then blocks the address for a while, so a walk cut short is
+        // the expected case rather than a failure. The retry resumes — it
+        // skips communes listed recently — and the long exponential backoff
+        // (10 min, 20, 40, …) gives the block time to lift.
+        attempts: 8,
+        backoff: { type: 'exponential', delay: 10 * 60 * 1000 },
+        removeOnComplete: 20,
+        removeOnFail: 50,
+    },
     'farm-record-pdf': {
         // Regenerating the register diary is idempotent (a fresh FileRecord),
         // so retry a transient storage/render flake a couple of times. The
@@ -2081,7 +2103,12 @@ export const PUSH_QUEUE_NAME = 'agrent-push';
 export const CADASTRE_LOOKUP_QUEUE_NAME = 'agrent-cadastre-lookup';
 
 /** Job names that run on the dedicated cadastre lookup queue. */
-export const CADASTRE_LOOKUP_QUEUE_JOBS: ReadonlySet<JobName> = new Set(['cadastre-lookup-index']);
+export const CADASTRE_LOOKUP_QUEUE_JOBS: ReadonlySet<JobName> = new Set([
+    'cadastre-lookup-index',
+    // #3333: the paced walk takes ~10 minutes and holds one of this queue's
+    // slots while it does, never the main worker's.
+    'cadastre-folder-map',
+]);
 
 /** Job names that run on the dedicated push queue. */
 export const PUSH_QUEUE_JOBS: ReadonlySet<JobName> = new Set([

@@ -1597,6 +1597,32 @@ executorRegistry.register('cadastre-lookup-index', async (payload) => {
     );
 });
 
+// ── cadastre-folder-map (#3333) ───────────────────────────────────────
+//
+// Walks the КАИС OpenData tree, paced, and records where each settlement's
+// folder is, so a lookup or import reads one folder instead of walking the
+// portal (which answers a burst with 403). Queued on demand by a lookup that
+// finds the map missing or stale; retried with a long backoff, resuming past
+// communes already listed. GLOBAL — no tenant axis. See `cadastre-folder-map.ts`.
+executorRegistry.register('cadastre-folder-map', async (payload) => {
+    const startedAt = new Date().toISOString();
+    const startMs = performance.now();
+    const { runCadastreFolderMap } = await import('./cadastre-folder-map');
+    const r = await runCadastreFolderMap(payload);
+    return makeResult(
+        'cadastre-folder-map', startedAt, startMs,
+        r.communes + r.skipped, r.communes, r.skipped,
+        {
+            communes: r.communes,
+            skipped: r.skipped,
+            emptyListings: r.emptyListings,
+            settlements: r.settlements,
+            completed: r.completed,
+            jobRunId: r.jobRunId,
+        },
+    );
+});
+
 // RQ-9 — daily cross-tenant risk + portfolio snapshot.
 
 // БАБХ farm-record — regenerate a location's current-season ДНЕВНИК into its

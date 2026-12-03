@@ -40,8 +40,9 @@ import { ParcelRepository } from '@/app-layer/repositories/ParcelRepository';
 import { logEvent } from '@/app-layer/events/audit';
 import { computePermissions } from '@/lib/tenant-context';
 import { getPermissionsForRole, parsePermissionsJson } from '@/lib/permissions';
-import { CadastreOpenDataClient } from '@/lib/cadastre/opendata-client';
+import { CadastreOpenDataClient, CadastreOpenDataError } from '@/lib/cadastre/opendata-client';
 import { looksProjected, resolveCadastreArchive } from './cadastre-archive';
+import { prismaFolderSource, queueFolderMapBuild } from './cadastre-folder-map';
 import { groupByEkatte } from '@/lib/cadastre/identifier';
 import { stripOwnerAttributes } from '@/lib/cadastre/privacy';
 import type { RequestContext } from '@/app-layer/types';
@@ -139,7 +140,10 @@ export async function runCadastreImport(
             throw internalCadastreFailure();
         }
 
-        const client = new CadastreOpenDataClient({ baseUrl: env.CADASTRE_OPENDATA_INDEX_URL });
+        const client = new CadastreOpenDataClient({
+            baseUrl: env.CADASTRE_OPENDATA_INDEX_URL,
+            folders: prismaFolderSource(),
+        });
         const groups = groupByEkatte(payload.identifiers);
         const requestedSet = new Set(payload.identifiers);
         const matched = new Set<string>();
@@ -156,6 +160,11 @@ export async function runCadastreImport(
             try {
                 archive = await resolveCadastreArchive(client, ekatte);
             } catch (err) {
+                // The map that says where the settlement is is still being
+                // built (#3333): make sure it is, so a retry can succeed.
+                if (err instanceof CadastreOpenDataError && err.code === 'map_pending') {
+                    await queueFolderMapBuild('import');
+                }
                 logger.warn('cadastre-import.archive_unresolved', {
                     component: 'cadastre-import',
                     tenantId: ctx.tenantId,

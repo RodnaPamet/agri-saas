@@ -9,7 +9,10 @@
 import {
     CadastreOpenDataClient,
     CadastreOpenDataError,
+    resetPortalPacingForTests,
+    settlementFolder,
     type KaisEntry,
+    type SettlementFolderSource,
 } from '@/lib/cadastre/opendata-client';
 
 const BASE = 'https://kais.example.test';
@@ -87,7 +90,7 @@ function makeFetch(spy: { calls: string[] }): typeof fetch {
 describe('CadastreOpenDataClient', () => {
     it('fetchIndex returns the top-level oblasti', async () => {
         const spy = { calls: [] as string[] };
-        const client = new CadastreOpenDataClient({ baseUrl: BASE, fetchImpl: makeFetch(spy) });
+        const client = new CadastreOpenDataClient({ baseUrl: BASE, readIntervalMs: 0, fetchImpl: makeFetch(spy) });
         const index = await client.fetchIndex();
         expect(index).toHaveLength(1);
         expect(index[0].Name).toBe('област Тест');
@@ -95,7 +98,7 @@ describe('CadastreOpenDataClient', () => {
 
     it('fetchArchive resolves an ЕКАТТЕ to its land-parcels ZIP', async () => {
         const spy = { calls: [] as string[] };
-        const client = new CadastreOpenDataClient({ baseUrl: BASE, fetchImpl: makeFetch(spy) });
+        const client = new CadastreOpenDataClient({ baseUrl: BASE, readIntervalMs: 0, fetchImpl: makeFetch(spy) });
         const archive = await client.fetchArchive('12345');
         expect(archive.ekatte).toBe('12345');
         expect(archive.sourcePath).toContain('поземлени имоти.zip');
@@ -105,7 +108,7 @@ describe('CadastreOpenDataClient', () => {
 
     it('NEVER downloads an ownership register (собственост)', async () => {
         const spy = { calls: [] as string[] };
-        const client = new CadastreOpenDataClient({ baseUrl: BASE, fetchImpl: makeFetch(spy) });
+        const client = new CadastreOpenDataClient({ baseUrl: BASE, readIntervalMs: 0, fetchImpl: makeFetch(spy) });
         await client.fetchArchive('12345');
         const downloads = spy.calls.filter((c) => c.includes('/Download'));
         expect(downloads).toHaveLength(1);
@@ -115,7 +118,7 @@ describe('CadastreOpenDataClient', () => {
 
     it('throws not_found for an ЕКАТТЕ absent from the tree', async () => {
         const spy = { calls: [] as string[] };
-        const client = new CadastreOpenDataClient({ baseUrl: BASE, fetchImpl: makeFetch(spy) });
+        const client = new CadastreOpenDataClient({ baseUrl: BASE, readIntervalMs: 0, fetchImpl: makeFetch(spy) });
         await expect(client.fetchArchive('99999')).rejects.toBeInstanceOf(CadastreOpenDataError);
     });
 
@@ -125,7 +128,7 @@ describe('CadastreOpenDataClient', () => {
             if (u.endsWith('/bg/OpenData')) return makeResponse({ text: '<html>no token</html>' });
             return makeResponse({ json: [] });
         }) as unknown as typeof fetch;
-        const client = new CadastreOpenDataClient({ baseUrl: BASE, fetchImpl: badFetch });
+        const client = new CadastreOpenDataClient({ baseUrl: BASE, readIntervalMs: 0, fetchImpl: badFetch });
         await expect(client.fetchIndex()).rejects.toThrow(/token/i);
     });
 
@@ -142,7 +145,7 @@ describe('CadastreOpenDataClient', () => {
                 const target = new URLSearchParams(String(opts?.body ?? '')).get('target') ?? '';
                 return makeResponse({ json: target === '' ? top : [] });
             }) as unknown as typeof fetch;
-            const client = new CadastreOpenDataClient({ baseUrl: BASE, fetchImpl: emptyIndex });
+            const client = new CadastreOpenDataClient({ baseUrl: BASE, readIntervalMs: 0, fetchImpl: emptyIndex });
             for (const walk of [client.fetchArchive('12345'), client.fetchOwnershipArchive('12345')]) {
                 const err = await walk.catch((e: unknown) => e);
                 expect(err).toBeInstanceOf(CadastreOpenDataError);
@@ -151,7 +154,7 @@ describe('CadastreOpenDataClient', () => {
         }
         // Control: a real tree without the settlement is still `not_found`.
         const spy = { calls: [] as string[] };
-        const client = new CadastreOpenDataClient({ baseUrl: BASE, fetchImpl: makeFetch(spy) });
+        const client = new CadastreOpenDataClient({ baseUrl: BASE, readIntervalMs: 0, fetchImpl: makeFetch(spy) });
         const err = await client.fetchArchive('99999').catch((e: unknown) => e);
         expect((err as CadastreOpenDataError).code).toBe('not_found');
     });
@@ -199,7 +202,7 @@ describe('CadastreOpenDataClient', () => {
         // An outage that answers 200 with [] below the top level would
         // otherwise end the walk in `not_found`, which the lookup believes for
         // a day — and which could replace a settlement's good index.
-        const client = new CadastreOpenDataClient({ baseUrl: BASE, fetchImpl: treeFetch(tree) });
+        const client = new CadastreOpenDataClient({ baseUrl: BASE, readIntervalMs: 0, fetchImpl: treeFetch(tree) });
         expect(await codeOf(client.fetchArchive('99999'))).toBe('protocol');
         expect(await codeOf(client.fetchOwnershipArchive('99999'))).toBe('protocol');
     });
@@ -208,7 +211,7 @@ describe('CadastreOpenDataClient', () => {
         ['an oblast', WITH_EMPTY_OBLAST],
         ['an община', WITH_EMPTY_OBSHTINA],
     ])('an empty listing of %s does not stop the walk: a settlement further on is still found', async (_, tree) => {
-        const client = new CadastreOpenDataClient({ baseUrl: BASE, fetchImpl: treeFetch(tree) });
+        const client = new CadastreOpenDataClient({ baseUrl: BASE, readIntervalMs: 0, fetchImpl: treeFetch(tree) });
         const archive = await client.fetchArchive('12345');
         expect(archive.buffer.equals(LAND_ZIP)).toBe(true);
     });
@@ -221,7 +224,7 @@ describe('CadastreOpenDataClient', () => {
             ],
         };
         const spy = { calls: [] as string[] };
-        const client = new CadastreOpenDataClient({ baseUrl: BASE, fetchImpl: treeFetch(tree, spy) });
+        const client = new CadastreOpenDataClient({ baseUrl: BASE, readIntervalMs: 0, fetchImpl: treeFetch(tree, spy) });
         expect(await codeOf(client.fetchArchive('12345'))).toBe('no_archive');
         // And it never falls back to the ownership register.
         expect(spy.calls.some((c) => c.includes('/Download'))).toBe(false);
@@ -232,7 +235,220 @@ describe('CadastreOpenDataClient', () => {
                 file('поземлени имоти', 'област Тест/община Тест/с. Тест (12345)/поземлени имоти.zip'),
             ],
         };
-        const owners = new CadastreOpenDataClient({ baseUrl: BASE, fetchImpl: treeFetch(noOwnership) });
+        const owners = new CadastreOpenDataClient({ baseUrl: BASE, readIntervalMs: 0, fetchImpl: treeFetch(noOwnership) });
         expect(await codeOf(owners.fetchOwnershipArchive('12345'))).toBe('no_archive');
+    });
+});
+
+/**
+ * #3333 — the portal answers a burst with 403 and then blocks the address, so
+ * the client paces every request, reads a settlement through a folder map
+ * instead of walking, and builds that map with a resumable walk.
+ */
+describe('CadastreOpenDataClient — pacing and the folder map (#3333)', () => {
+    function mapFetch(
+        tree: Record<string, KaisEntry[]>,
+        spy: { calls: string[]; targets: string[] } = { calls: [], targets: [] },
+        status: (target: string) => number = () => 200,
+    ): typeof fetch {
+        return (async (url: string | URL | Request, opts?: RequestInit) => {
+            const u = String(url);
+            spy.calls.push(u);
+            if (u.endsWith('/bg/OpenData')) {
+                return makeResponse({ text: `<input name="__RequestVerificationToken" value="${TOKEN}" />` });
+            }
+            if (u.includes('/bg/OpenData/Download')) return makeResponse({ bytes: LAND_ZIP });
+            const target = new URLSearchParams(String(opts?.body ?? '')).get('target') ?? '';
+            spy.targets.push(target);
+            const code = status(target);
+            if (code !== 200) return makeResponse({ ok: false, status: code });
+            return makeResponse({ json: tree[target] ?? [] });
+        }) as unknown as typeof fetch;
+    }
+
+    async function codeOf(walk: Promise<unknown>): Promise<string> {
+        const err = await walk.catch((e: unknown) => e);
+        expect(err).toBeInstanceOf(CadastreOpenDataError);
+        return (err as CadastreOpenDataError).code;
+    }
+
+    function source(map: Record<string, string>, complete: boolean): SettlementFolderSource {
+        return { find: async (ekatte) => map[ekatte] ?? null, isComplete: async () => complete };
+    }
+
+    const FOLDER = 'област Тест/община Тест/с. Тест (12345)';
+
+    beforeEach(() => resetPortalPacingForTests());
+    afterAll(() => resetPortalPacingForTests());
+
+    it('spaces consecutive requests by the read interval', async () => {
+        const slept: number[] = [];
+        const client = new CadastreOpenDataClient({
+            baseUrl: BASE,
+            readIntervalMs: 1000,
+            sleep: async (ms) => {
+                slept.push(ms);
+            },
+            fetchImpl: mapFetch(TREE),
+        });
+        await client.fetchArchive('12345');
+        // Session + 4 reads + download = 6 requests; every one after the first waits.
+        expect(slept.length).toBe(5);
+        for (const ms of slept) expect(ms).toBeGreaterThan(0);
+        // Without the sleep the slots stack up: the last waits about 5 intervals.
+        expect(Math.max(...slept)).toBeGreaterThanOrEqual(4000);
+    });
+
+    it('a 403 or 429 is rate_limited; anything else stays http', async () => {
+        for (const [status, code] of [
+            [403, 'rate_limited'],
+            [429, 'rate_limited'],
+            [500, 'http'],
+        ] as const) {
+            const client = new CadastreOpenDataClient({
+                baseUrl: BASE,
+                readIntervalMs: 0,
+                fetchImpl: mapFetch(TREE, undefined, (t) => (t === 'област Тест' ? status : 200)),
+            });
+            expect(await codeOf(client.fetchArchive('12345'))).toBe(code);
+        }
+    });
+
+    it('with a map, a settlement is ONE read of its folder — no walk', async () => {
+        const spy = { calls: [] as string[], targets: [] as string[] };
+        const client = new CadastreOpenDataClient({
+            baseUrl: BASE,
+            readIntervalMs: 0,
+            fetchImpl: mapFetch(TREE, spy),
+            folders: source({ '12345': FOLDER }, false),
+        });
+        const archive = await client.fetchArchive('12345');
+        expect(archive.buffer.equals(LAND_ZIP)).toBe(true);
+        expect(spy.targets).toEqual([FOLDER]);
+    });
+
+    it('an ЕКАТТЕ missing from a COMPLETE map is not_found, without touching the portal', async () => {
+        const spy = { calls: [] as string[], targets: [] as string[] };
+        const client = new CadastreOpenDataClient({
+            baseUrl: BASE,
+            readIntervalMs: 0,
+            fetchImpl: mapFetch(TREE, spy),
+            folders: source({ '12345': FOLDER }, true),
+        });
+        expect(await codeOf(client.fetchArchive('99999'))).toBe('not_found');
+        expect(spy.calls).toEqual([]);
+    });
+
+    it('an ЕКАТТЕ missing from an INCOMPLETE map is map_pending, without touching the portal', async () => {
+        // Control for the test above: the same missing ЕКАТТЕ, only the map's
+        // completeness differs — so `not_found` there is earned, not a default.
+        const spy = { calls: [] as string[], targets: [] as string[] };
+        const client = new CadastreOpenDataClient({
+            baseUrl: BASE,
+            readIntervalMs: 0,
+            fetchImpl: mapFetch(TREE, spy),
+            folders: source({}, false),
+        });
+        expect(await codeOf(client.fetchArchive('12345'))).toBe('map_pending');
+        expect(await codeOf(client.fetchOwnershipArchive('12345'))).toBe('map_pending');
+        expect(spy.calls).toEqual([]);
+    });
+
+    it('the walk lists every commune and hands over its settlement folders', async () => {
+        const tree: Record<string, KaisEntry[]> = {
+            '': [dir('област Тест', 'област Тест')],
+            'област Тест': [
+                dir('община Тест', 'област Тест/община Тест'),
+                dir('община Друга', 'област Тест/община Друга'),
+            ],
+            'област Тест/община Тест': [
+                dir('с. Тест (12345)', FOLDER, false),
+                file('README', 'област Тест/община Тест/README.zip'),
+            ],
+            'област Тест/община Друга': [dir('гр. Друго (54321)', 'област Тест/община Друга/гр. Друго (54321)', false)],
+        };
+        const got: Array<[string, string[]]> = [];
+        const client = new CadastreOpenDataClient({ baseUrl: BASE, readIntervalMs: 0, fetchImpl: mapFetch(tree) });
+        const result = await client.walkSettlementFolders({
+            skipCommune: async () => false,
+            onCommune: async (commune, folders) => {
+                got.push([commune, folders.map((f) => f.ekatte)]);
+            },
+        });
+        expect(got).toEqual([
+            ['област Тест/община Тест', ['12345']],
+            ['област Тест/община Друга', ['54321']],
+        ]);
+        expect(result).toEqual({ communes: 2, skipped: 0, emptyListings: 0 });
+    });
+
+    it('a resumed walk does not read the communes it is told to skip', async () => {
+        const tree: Record<string, KaisEntry[]> = {
+            '': [dir('област Тест', 'област Тест')],
+            'област Тест': [
+                dir('община Тест', 'област Тест/община Тест'),
+                dir('община Друга', 'област Тест/община Друга'),
+            ],
+            'област Тест/община Тест': [dir('с. Тест (12345)', FOLDER, false)],
+            'област Тест/община Друга': [dir('гр. Друго (54321)', 'област Тест/община Друга/гр. Друго (54321)', false)],
+        };
+        const spy = { calls: [] as string[], targets: [] as string[] };
+        const client = new CadastreOpenDataClient({ baseUrl: BASE, readIntervalMs: 0, fetchImpl: mapFetch(tree, spy) });
+        const result = await client.walkSettlementFolders({
+            skipCommune: async (commune) => commune === 'област Тест/община Тест',
+            onCommune: async () => {},
+        });
+        expect(spy.targets).not.toContain('област Тест/община Тест');
+        expect(spy.targets).toContain('област Тест/община Друга');
+        expect(result).toEqual({ communes: 1, skipped: 1, emptyListings: 0 });
+    });
+
+    it('an empty commune listing is counted, so the map is not called complete', async () => {
+        const tree: Record<string, KaisEntry[]> = {
+            '': [dir('област Тест', 'област Тест')],
+            'област Тест': [dir('община Празна', 'област Тест/община Празна')],
+            'област Тест/община Празна': [],
+        };
+        const client = new CadastreOpenDataClient({ baseUrl: BASE, readIntervalMs: 0, fetchImpl: mapFetch(tree) });
+        const onCommune = jest.fn(async () => {});
+        const result = await client.walkSettlementFolders({ skipCommune: async () => false, onCommune });
+        expect(onCommune).not.toHaveBeenCalled();
+        expect(result.emptyListings).toBe(1);
+    });
+
+    it('a 403 mid-walk throws rate_limited after keeping what was listed', async () => {
+        const tree: Record<string, KaisEntry[]> = {
+            '': [dir('област Тест', 'област Тест')],
+            'област Тест': [
+                dir('община Тест', 'област Тест/община Тест'),
+                dir('община Друга', 'област Тест/община Друга'),
+            ],
+            'област Тест/община Тест': [dir('с. Тест (12345)', FOLDER, false)],
+        };
+        const listed: string[] = [];
+        const client = new CadastreOpenDataClient({
+            baseUrl: BASE,
+            readIntervalMs: 0,
+            fetchImpl: mapFetch(tree, undefined, (t) => (t === 'област Тест/община Друга' ? 403 : 200)),
+        });
+        const walk = client.walkSettlementFolders({
+            skipCommune: async () => false,
+            onCommune: async (commune) => {
+                listed.push(commune);
+            },
+        });
+        expect(await codeOf(walk)).toBe('rate_limited');
+        expect(listed).toEqual(['област Тест/община Тест']);
+    });
+
+    it('settlementFolder reads the ЕКАТТЕ from the folder name, and only from a directory', () => {
+        expect(settlementFolder(dir('гр. Грамада (17991)', 'a/b/гр. Грамада (17991)'))).toEqual({
+            ekatte: '17991',
+            name: 'гр. Грамада',
+            path: 'a/b/гр. Грамада (17991)',
+        });
+        expect(settlementFolder(dir('с. Без код', 'a/b/с. Без код'))).toBeNull();
+        expect(settlementFolder(dir('с. Къс (1234)', 'a/b/с. Къс (1234)'))).toBeNull();
+        expect(settlementFolder(file('с. Файл (12345)', 'a/b/x.zip'))).toBeNull();
     });
 });

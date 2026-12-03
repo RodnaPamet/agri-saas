@@ -331,7 +331,12 @@ describe('Executor Registry — structural tenant-scope guards', () => {
         // deduplicated onto the same job — so a payload tenantId would name
         // one arbitrary requester of a shared result. The payload is the
         // ЕКАТТЕ alone, validated as five digits before anything is read.
-        'cadastre-lookup-index'];
+        'cadastre-lookup-index',
+        // #3333 — maps the same public portal's folders for every settlement
+        // in the country, into the global `CadastreSettlementFolder`. Queued
+        // by whichever lookup first finds the map missing and deduplicated
+        // onto ONE walk, so no farm is its subject; the payload is empty.
+        'cadastre-folder-map'];
 
     test('no executor uses _payload (unused parameter = ignored tenantId)', () => {
         const pattern = /executorRegistry\.register\('[^']+',\s*async\s*\(_payload\)/g;
@@ -495,7 +500,9 @@ describe('Payload Type Contract — tenantId field audit', () => {
         // #3307 — see `cadastre-lookup-index` in EXEMPT_JOBS above: the index
         // it builds is global open data, deduplicated by ЕКАТТЕ across every
         // farm that asks, so the ЕКАТТЕ is the whole payload.
-        'CadastreLookupIndexJobPayload'];
+        'CadastreLookupIndexJobPayload',
+        // #3333 — see `cadastre-folder-map` in EXEMPT_JOBS above.
+        'CadastreFolderMapPayload'];
 
     test('every non-exempt payload interface has tenantId field', () => {
         // Extract all payload interfaces
