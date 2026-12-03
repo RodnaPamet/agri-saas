@@ -418,7 +418,7 @@
     {
       "path": "/api/integrations/sharepoint/callback",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/integrations/webhooks/{provider}",
@@ -918,22 +918,22 @@
     {
       "path": "/api/t/{tenantSlug}/admin/integrations/sharepoint",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/t/{tenantSlug}/admin/integrations/sharepoint/connect",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/t/{tenantSlug}/admin/integrations/sharepoint/sites",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/t/{tenantSlug}/admin/integrations/sharepoint/test",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/t/{tenantSlug}/admin/invites",
@@ -1769,32 +1769,32 @@
     {
       "path": "/api/t/{tenantSlug}/integrations/sharepoint/browse",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/t/{tenantSlug}/integrations/sharepoint/connections",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/t/{tenantSlug}/integrations/sharepoint/health",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/t/{tenantSlug}/integrations/sharepoint/import",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/t/{tenantSlug}/integrations/sharepoint/sites",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/t/{tenantSlug}/integrations/sharepoint/sync",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/t/{tenantSlug}/inventory/lots",

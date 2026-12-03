@@ -25806,6 +25806,497 @@ exports[`API contract — per-schema snapshots schema: SetUiLanguageResponse 1`]
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: SharePointAdminConnection 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "isEnabled": {
+      "type": "boolean"
+    },
+    "configJson": {
+      "type": "object",
+      "properties": {
+        "aadTenantId": {
+          "type": "string",
+          "description": "The directory's tenant id. Created EMPTY by the consent flow and not populated by it."
+        },
+        "allowedSiteIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The site allowlist — **the integration's whole access control**. Empty reaches nothing. Created empty."
+        }
+      },
+      "required": [
+        "aadTenantId",
+        "allowedSiteIds"
+      ],
+      "description": "Non-secret configuration. The OAuth tokens are NOT here — they live in a separate encrypted column that no response selects."
+    },
+    "lastTestedAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "lastTestStatus": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "id",
+    "name",
+    "isEnabled",
+    "configJson",
+    "lastTestedAt",
+    "lastTestStatus",
+    "createdAt"
+  ],
+  "description": "The admin view. Bounded at 50 connections, newest first, unpaginated."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: SharePointAllowedSitesRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "siteIds": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "maxItems": 200,
+      "description": "The COMPLETE allowlist — this replaces the stored one. Capped at 200. An EMPTY array is accepted and revokes all access, which is the state a freshly consented connection starts in."
+    }
+  },
+  "required": [
+    "siteIds"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: SharePointAllowedSitesSet 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "ok": {
+      "type": "boolean",
+      "enum": [
+        true
+      ]
+    }
+  },
+  "required": [
+    "ok"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: SharePointAuthorizeUrl 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "authorizeUrl": {
+      "type": "string",
+      "description": "Send the browser here. Carries the nonce as \`state\`."
+    }
+  },
+  "required": [
+    "authorizeUrl"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: SharePointBrowsePage 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "items": {
+      "type": "array",
+      "items": {},
+      "description": "One page of folder children, as Graph \`driveItem\` resources projected for the picker. A folder and a file are told apart by the Graph fields, not by a kind flag this API adds."
+    },
+    "nextPageToken": {
+      "type": "string",
+      "description": "Pass back as \`pageToken\`. ABSENT means the last page — not an empty string."
+    }
+  },
+  "required": [
+    "items"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: SharePointConnection 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "name"
+  ],
+  "description": "The member view — deliberately just these two fields. Everything else on the row is admin-only."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: SharePointHealth 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "connections": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "lastTestedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "ISO 8601, from \`.toISOString()\`. \`null\` until the connection has been probed at least once."
+          },
+          "lastTestStatus": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The probe's own status string, not an enum this API owns."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "lastTestedAt",
+          "lastTestStatus"
+        ]
+      }
+    },
+    "executions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "automationKey": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "triggeredBy": {
+            "type": "string"
+          },
+          "executedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "ISO 8601, from \`.toISOString()\`. Newest first."
+          },
+          "durationMs": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "automationKey",
+          "status",
+          "triggeredBy",
+          "executedAt",
+          "durationMs"
+        ]
+      },
+      "description": "Recent sync runs, for an operator to see whether it is working."
+    },
+    "evidenceCoverage": {
+      "type": "object",
+      "properties": {
+        "synced": {
+          "type": "integer"
+        },
+        "stale": {
+          "type": "integer"
+        },
+        "failed": {
+          "type": "integer"
+        },
+        "total": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "synced",
+        "stale",
+        "failed",
+        "total"
+      ],
+      "description": "How much of the imported evidence is current. \`total\` is not necessarily the sum of the other three."
+    }
+  },
+  "required": [
+    "connections",
+    "executions",
+    "evidenceCoverage"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: SharePointImportRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "connectionId": {
+      "type": "string",
+      "minLength": 1,
+      "description": "From \`GET /integrations/sharepoint/connections\`."
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "driveId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "itemId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string",
+            "description": "Optional label. The importer reads the real name from Graph, so this is a hint rather than the stored filename."
+          }
+        },
+        "required": [
+          "driveId",
+          "itemId"
+        ]
+      },
+      "minItems": 1,
+      "description": "At least one item, each a \`(driveId, itemId)\` pair from the browse read. **Unbounded** — there is no cap here, and the import is synchronous, so a large selection holds the request open for as long as every file takes to fetch and scan."
+    },
+    "category": {
+      "type": "string",
+      "description": "Evidence category applied to everything in this batch. Free-form string, not validated against a vocabulary."
+    }
+  },
+  "required": [
+    "connectionId",
+    "items"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: SharePointImportResult 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "imported": {
+      "type": "integer"
+    },
+    "failed": {
+      "type": "integer"
+    },
+    "evidenceIds": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "The evidence rows created, in import order."
+    },
+    "errors": {
+      "type": "array",
+      "items": {},
+      "description": "One entry per failed item. **A partial success is still a 201** — read \`failed\` and this array rather than branching on the status."
+    }
+  },
+  "required": [
+    "imported",
+    "failed",
+    "evidenceIds",
+    "errors"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: SharePointSite 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "displayName": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "webUrl": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "id"
+  ],
+  "description": "A Graph \`site\`. All three name fields are optional — fall back \`displayName\` → \`name\` → \`webUrl\` → \`id\`, which is what the server does when it needs a label."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: SharePointSitesAndDrives 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "sites": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "description": "Only the ALLOWED sites, resolved one Graph call each. An empty array means the allowlist is empty, not that the directory has no sites."
+    },
+    "drives": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "name"
+          ]
+        }
+      },
+      "description": "Document libraries keyed by site id. A library with no name reads as \`Documents\`, which is Graph's own default rather than a placeholder this API invents."
+    }
+  },
+  "required": [
+    "sites",
+    "drives"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: SharePointSyncQueued 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "jobId": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "jobId"
+  ],
+  "description": "\`jobId\` is whatever BullMQ assigned, and is nullable because the queue may not return one."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: SharePointSyncRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "connectionId": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "connectionId"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: SharePointTestRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "connectionId": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "connectionId"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: SharePointTestResult 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "ok": {
+      "type": "boolean"
+    },
+    "message": {
+      "type": "string",
+      "description": "Server-authored English diagnostic, not a translation key and not a code."
+    }
+  },
+  "required": [
+    "ok",
+    "message"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: SoilGuide 1`] = `
 "{
   "type": "object",
