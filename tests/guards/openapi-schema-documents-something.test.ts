@@ -82,6 +82,44 @@ const KNOWN_EMPTY: Record<string, string> = {
  * a map's values.
  */
 const KNOWN_EMPTY_NESTED: Record<string, string> = {
+    // ─── automation (#3080) ───
+    //
+    // Five positions, two causes, and both are "the value is honestly unknown"
+    // rather than "nobody wrote it down" — the `SoilProfile.uncertainty`
+    // precedent below.
+    'AutomationRuleCreateRequest.actionConfig':
+        'automation.schemas.ts — `z.record(z.string(), z.unknown())` on PURPOSE, and the ' +
+        'five real shapes ARE in the spec: `AutomationNotifyUserConfig`, ' +
+        '`AutomationCreateTaskConfig`, `AutomationUpdateStatusConfig`, ' +
+        '`AutomationWebhookConfig`, `AutomationInvokeSubflowConfig`, plus their union ' +
+        '`AutomationActionConfig`, which the RESPONSE shapes reference exactly. The ' +
+        'request field cannot: a union strips keys the five object schemas do not ' +
+        'declare, and this value is stored, so narrowing the request would silently ' +
+        'drop part of a saved config. The pairing is enforced instead by a ' +
+        '`superRefine` against the schema `actionType` selects, and the create ' +
+        'operation lists all five in prose. Delete this entry if the five ever become ' +
+        'exhaustive enough to parse the request with.',
+    'AutomationRuleUpdateRequest.actionConfig':
+        'Same field, same schema module, same reason as ' +
+        '`AutomationRuleCreateRequest.actionConfig` above.',
+    'AutomationExecutionHistoryItem.triggerPayload':
+        'automation.paths.ts — the snapshotted event payload. `AutomationRule.triggerEvent` ' +
+        'is a free-form string so that a new event needs no migration, which means the ' +
+        'payload shape is chosen by whichever producer emitted it and is not enumerable ' +
+        'from this codebase. The KEY type is documented and the value is honestly ' +
+        'unknown. The redaction rule that applies to it IS described.',
+    'AutomationDryRunResult.sampleData':
+        'automation.paths.ts — the payload the filter was evaluated against, which is ' +
+        'either the caller\'s own object or a replay of a stored trigger payload. Same ' +
+        'open shape as `AutomationExecutionHistoryItem.triggerPayload` above, for the ' +
+        'same reason.',
+    'AutomationDryRunRequest.sampleData':
+        'automation.schemas.ts — the request half of the same value. A client synthesises ' +
+        'an event payload here, and the shape it should synthesise depends on the rule\'s ' +
+        '`triggerEvent`, which is not an enum. Narrowing it would refuse payloads for ' +
+        'events this repo has not heard of, which is exactly what the free-form ' +
+        '`triggerEvent` exists to allow.',
+
     'SoilProfile.uncertainty':
         'planning.paths.ts:277 — `z.record(z.string(), z.unknown())`. The value is deliberately ' +
         'unknown: SoilGrids returns a per-property uncertainty bag whose keys and value shapes ' +
@@ -240,6 +278,67 @@ describe('every documented schema describes something', () => {
     const offenders = collectDocumentsNothing(schemas);
     const isNested = (p: string) => /[.[|{]/.test(p);
 
+    /**
+     * `isNested` HAS TEETH NOW, and it did not until #3080 touched this file.
+     *
+     * CI's mutation audit reported
+     * `openapi-schema-documents-something.test.ts:241  isNested() → return [] |
+     * '' | 0 | null | undefined | false | new Set() | new Map() | {}
+     * SURVIVED` — gutting it to any constant reddened nothing, because its only
+     * consumer was the `console.log` below and the assertion beside it was
+     * `expect(Array.isArray(offenders)).toBe(true)`, which no input can fail.
+     *
+     * That mattered more than a dead predicate usually does. This guard's own
+     * comment says the first version "swept 211 named schemas and 0 nested
+     * positions, and the difference is where the defect was", so the top-level
+     * / nested SPLIT is the reading a human acts on — and a split computed by a
+     * predicate nothing checks is the `a-gate-narrow-enough-to-always-pass`
+     * shape one level in.
+     *
+     * The two controls below cover BOTH mutation directions, which a single
+     * assertion cannot:
+     *
+     *   · gutted to a FALSY constant (`false`, `''`, `0`, `null`, `undefined`)
+     *     → every nested path reads as top-level. Caught by the positive half.
+     *   · gutted to a TRUTHY constant (`[]`, `{}`, `new Set()`, `new Map()` —
+     *     all truthy, which is the trap `isExempt` fell into elsewhere in this
+     *     repo) → every bare schema name reads as nested. Caught by the
+     *     negative half.
+     *
+     * They are asserted against SYNTHETIC paths, not against today's offender
+     * list, so paying off the nested debt cannot retire the control — the same
+     * reason the array-items walker control above uses a synthetic spec.
+     */
+    it('control: isNested separates a nested position from a bare schema name', () => {
+        // Every label shape the walker can emit, from `collectDocumentsNothing`.
+        for (const nestedPath of [
+            'Holder.field',           // a property
+            'Holder.rows[]',          // array items
+            'Holder|anyOf0',          // a union branch
+            'Holder{}',               // a map value
+            'Holder.a.b[]|allOf1{}',  // all four composed
+        ]) {
+            expect(isNested(nestedPath)).toBe(true);
+        }
+        // A top-level schema NAME is not nested. Component names are
+        // `[A-Za-z0-9_]` here, so none of the four markers can occur in one.
+        for (const topLevel of ['Holder', 'AutomationRule', 'EmptyBody', 'ParcelGeo']) {
+            expect(isNested(topLevel)).toBe(false);
+        }
+    });
+
+    it('control: every KNOWN_EMPTY_NESTED key is a nested position, and KNOWN_EMPTY keys are not', () => {
+        // Ties the predicate to the real baselines, which is what makes the
+        // split above a statement about this spec rather than about two string
+        // literals. Both maps are non-empty, so neither loop is vacuous.
+        const nestedKeys = Object.keys(KNOWN_EMPTY_NESTED);
+        const topLevelKeys = Object.keys(KNOWN_EMPTY);
+        expect(nestedKeys.length).toBeGreaterThan(0);
+        expect(topLevelKeys.length).toBeGreaterThan(0);
+        for (const k of nestedKeys) expect(isNested(k)).toBe(true);
+        for (const k of topLevelKeys) expect(isNested(k)).toBe(false);
+    });
+
     it('reports the population it covers, nested positions included', () => {
         // Printed rather than implied. The first version of this guard swept
         // 211 named schemas and 0 nested positions, and the difference is where
@@ -250,7 +349,10 @@ describe('every documented schema describes something', () => {
                 `${offenders.length} offender(s) — ${offenders.length - nested.length} top-level, ` +
                 `${nested.length} nested`,
         );
-        expect(Array.isArray(offenders)).toBe(true);
+        // The split is a partition: every offender is one or the other, and
+        // neither side may swallow the whole list silently.
+        expect(nested.length).toBeLessThanOrEqual(offenders.length);
+        expect(offenders.filter((n) => !isNested(n)).length + nested.length).toBe(offenders.length);
     });
 
     it('no NEW schema accepts anything while describing nothing', () => {

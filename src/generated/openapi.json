@@ -3995,6 +3995,205 @@
         ],
         "description": "Deliberately additive — flags are expected to be added here. Treat an unknown key as ignorable and a missing key as \"use the built-in default\", never as false."
       },
+      "AutomationActionConfig": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/AutomationNotifyUserConfig"
+          },
+          {
+            "$ref": "#/components/schemas/AutomationCreateTaskConfig"
+          },
+          {
+            "$ref": "#/components/schemas/AutomationUpdateStatusConfig"
+          },
+          {
+            "$ref": "#/components/schemas/AutomationWebhookConfig"
+          },
+          {
+            "$ref": "#/components/schemas/AutomationInvokeSubflowConfig"
+          }
+        ],
+        "description": "The stored config, as one of the five action shapes — whatever is here passed the write-time pairing check against `actionType`, so the union is exact on a read. Sent as `actionConfig`."
+      },
+      "AutomationAnalytics": {
+        "type": "object",
+        "properties": {
+          "totalRules": {
+            "type": "integer",
+            "description": "Rules not archived. Counted over the whole farm, not the window."
+          },
+          "enabledRules": {
+            "type": "integer"
+          },
+          "windowDays": {
+            "type": "integer",
+            "description": "The window actually applied, after clamping `days` to 1-365. A caller that asked for 400 gets 365 here rather than a 400 response."
+          },
+          "executions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string",
+                  "description": "The bucket's **UTC** calendar date, `YYYY-MM-DD`. Not the farm's day: Europe/Sofia is UTC+2 or +3, so a firing between local midnight and 02:00 (03:00 in summer) is charted on the previous date (#3296).",
+                  "example": "2026-11-27"
+                },
+                "succeeded": {
+                  "type": "integer"
+                },
+                "failed": {
+                  "type": "integer"
+                },
+                "skipped": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "date",
+                "succeeded",
+                "failed",
+                "skipped"
+              ]
+            },
+            "description": "Ascending by date, and **sparse** — a day with no executions has no entry rather than a zero row. `PENDING` and `RUNNING` executions are counted in no bucket, so the three numbers need not sum to that day's firings."
+          },
+          "topRules": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "ruleId": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string",
+                  "description": "Or the literal `(deleted rule)` when the rule is gone."
+                },
+                "count": {
+                  "type": "integer"
+                },
+                "successRate": {
+                  "type": "integer",
+                  "description": "An integer PERCENTAGE, 0-100 — not a fraction. Rounded, so the rates across rules do not reconcile exactly against the counts."
+                }
+              },
+              "required": [
+                "ruleId",
+                "name",
+                "count",
+                "successRate"
+              ]
+            },
+            "description": "The ten most-fired rules in the window, descending by `count`. A rule with no executions in the window is absent, so this is not a projection of the rule list."
+          },
+          "slaBreaches": {
+            "type": "integer",
+            "description": "Executions counted as SLA breaches. **Derived by substring-matching the error message** for `SLA window`, not from a column, so it also counts an unrelated error that happens to quote those words and drops to zero if the monitor's wording changes (#3295)."
+          },
+          "avgDurationMs": {
+            "type": "integer",
+            "description": "Mean over executions that recorded a duration, rounded. `0` when none did — indistinguishable from a genuine zero."
+          },
+          "errorRate": {
+            "type": "integer",
+            "description": "FAILED as an integer percentage of the executions considered, rounded. `0` over an empty window."
+          },
+          "totalExecutions": {
+            "type": "integer",
+            "description": "Executions **considered**, not executions that happened: capped at 5,000. When `truncated` is true this is exactly 5000 and every other figure here is computed over that newest slice only."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "True when the window held more than 5,000 executions. Read it before reading any other number — the payload is otherwise a confident answer about a subset."
+          }
+        },
+        "required": [
+          "totalRules",
+          "enabledRules",
+          "windowDays",
+          "executions",
+          "topRules",
+          "slaBreaches",
+          "avgDurationMs",
+          "errorRate",
+          "totalExecutions",
+          "truncated"
+        ]
+      },
+      "AutomationCreateTaskConfig": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "LOW",
+              "MEDIUM",
+              "HIGH",
+              "CRITICAL"
+            ]
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "P0",
+              "P1",
+              "P2",
+              "P3"
+            ]
+          },
+          "assigneeUserId": {
+            "type": "string"
+          },
+          "linkEntityType": {
+            "type": "string"
+          },
+          "linkEntityIdField": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ]
+      },
+      "AutomationDryRunRequest": {
+        "type": "object",
+        "properties": {
+          "sampleData": {
+            "type": "object",
+            "additionalProperties": {},
+            "description": "A synthetic event payload to evaluate the filter against. Omit to replay the rule's most recent trigger payload instead."
+          }
+        }
+      },
+      "AutomationDryRunResult": {
+        "type": "object",
+        "properties": {
+          "matches": {
+            "type": "boolean",
+            "description": "Whether the rule's filter admits the payload. Nothing is created and no action fires either way — there is no execution row to look for afterwards."
+          },
+          "sampleData": {
+            "type": "object",
+            "additionalProperties": {},
+            "description": "The payload actually evaluated: the request's `sampleData` when one was sent, else the rule's most recent real trigger payload, else `{}`. The fallback is **not** redacted (#3298), so an empty-bodied dry run echoes production data back."
+          },
+          "triggerEvent": {
+            "type": "string",
+            "description": "The rule's own trigger event, echoed so the caller can confirm it."
+          }
+        },
+        "required": [
+          "matches",
+          "sampleData",
+          "triggerEvent"
+        ]
+      },
       "AutomationEvidencePack": {
         "type": "object",
         "properties": {
@@ -4026,6 +4225,224 @@
           "executions30d"
         ]
       },
+      "AutomationExecution": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "tenantId": {
+            "type": "string"
+          },
+          "ruleId": {
+            "type": "string"
+          },
+          "triggerEvent": {
+            "type": "string"
+          },
+          "triggerPayloadJson": {
+            "description": "The matched payload, **verbatim** — this route does not apply the redaction the history feed applies to the same bytes (#3298)."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "RUNNING",
+              "SUCCEEDED",
+              "FAILED",
+              "SKIPPED"
+            ]
+          },
+          "outcomeJson": {},
+          "errorMessage": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "errorStack": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Server stack trace. Omitted from the history feed and present here (#3298)."
+          },
+          "durationMs": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "jobRunId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Correlates this execution to its observability job-run span, for tracing one firing through logs and metrics."
+          },
+          "triggeredBy": {
+            "type": "string"
+          },
+          "idempotencyKey": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Deduplication handle computed by the dispatcher from the rule, the event and a stable identifier in the payload, so a retried event never double-fires. Unique per farm when set."
+          },
+          "parentExecutionId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The execution that triggered this one through a rule chain or a sub-flow invocation. `null` for a top-level event or manual fire."
+          },
+          "startedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "completedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "tenantId",
+          "ruleId",
+          "triggerEvent",
+          "status",
+          "errorMessage",
+          "errorStack",
+          "durationMs",
+          "jobRunId",
+          "triggeredBy",
+          "idempotencyKey",
+          "parentExecutionId",
+          "startedAt",
+          "completedAt",
+          "createdAt"
+        ]
+      },
+      "AutomationExecutionCancelRequest": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "cancel"
+            ],
+            "description": "The only accepted value."
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "AutomationExecutionHistoryItem": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "ruleId": {
+            "type": "string"
+          },
+          "triggerEvent": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "RUNNING",
+              "SUCCEEDED",
+              "FAILED",
+              "SKIPPED"
+            ]
+          },
+          "triggeredBy": {
+            "type": "string",
+            "description": "What caused the fire: `event` for normal dispatch, `manual` for an admin replay, `schedule` for the time-based sweep.",
+            "example": "event"
+          },
+          "durationMs": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "errorMessage": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "outcome": {
+            "description": "Action output — created task ids, notified user ids, a webhook status. Shape mirrors the rule's `actionType`. This is the row's `outcomeJson`, renamed by the projection."
+          },
+          "triggerPayload": {
+            "type": "object",
+            "additionalProperties": {},
+            "description": "The matched event payload, **redacted**. Any key whose name contains `email`, `password`, `secret`, `token`, `ssn`, `apikey` or `api_key` (case-insensitive) is replaced with the string `[redacted]`; the key itself remains. A non-object payload answers `{}`. Two sibling operations return the same bytes unredacted — see #3298."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "completedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "ruleId",
+          "triggerEvent",
+          "status",
+          "triggeredBy",
+          "durationMs",
+          "errorMessage",
+          "triggerPayload",
+          "createdAt",
+          "completedAt"
+        ]
+      },
+      "AutomationExecutionPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AutomationExecutionHistoryItem"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The last item's id when a further page exists, else `null`. Pass it as `cursor`; the server skips it, so pages do not overlap."
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ]
+      },
       "AutomationExecutionWindow": {
         "type": "object",
         "properties": {
@@ -4045,6 +4462,568 @@
           "failed"
         ],
         "description": "A FIXED 30-day window, not a parameter. `total` may exceed `succeeded + failed`: an execution still running is counted in the total and is terminal in neither."
+      },
+      "AutomationFilterCondition": {
+        "type": "object",
+        "properties": {
+          "field": {
+            "type": "string",
+            "minLength": 1
+          },
+          "operator": {
+            "type": "string",
+            "enum": [
+              "eq",
+              "neq",
+              "in",
+              "not_in",
+              "gt",
+              "lt",
+              "contains"
+            ]
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ]
+          }
+        },
+        "required": [
+          "field",
+          "operator",
+          "value"
+        ],
+        "description": "One leaf comparison against a field of the event payload."
+      },
+      "AutomationFilterGroup": {
+        "type": "object",
+        "properties": {
+          "logic": {
+            "type": "string",
+            "enum": [
+              "AND",
+              "OR"
+            ]
+          },
+          "conditions": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/AutomationFilterCondition"
+                },
+                {
+                  "$ref": "#/components/schemas/AutomationFilterGroup"
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "logic",
+          "conditions"
+        ],
+        "description": "A boolean group over leaf conditions and nested groups. Arbitrarily deep; the evaluator narrows by structure at read time."
+      },
+      "AutomationInvokeSubflowConfig": {
+        "type": "object",
+        "properties": {
+          "targetGroupId": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "targetGroupId"
+        ]
+      },
+      "AutomationLiveExecution": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "ruleId": {
+            "type": "string"
+          },
+          "ruleName": {
+            "type": "string",
+            "description": "The rule's name, or the literal `(deleted rule)` when the join misses. Server-authored English, not a translated string."
+          },
+          "triggerEvent": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "RUNNING",
+              "SUCCEEDED",
+              "FAILED",
+              "SKIPPED"
+            ]
+          },
+          "triggeredBy": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "ruleId",
+          "ruleName",
+          "triggerEvent",
+          "status",
+          "triggeredBy",
+          "createdAt"
+        ]
+      },
+      "AutomationLiveFeed": {
+        "type": "object",
+        "properties": {
+          "running": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AutomationLiveExecution"
+            },
+            "description": "In-flight executions (`RUNNING` only), newest first, at most 100."
+          },
+          "recent": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AutomationLiveExecution"
+            },
+            "description": "The activity tail across every status, newest first, at most 50. It is NOT disjoint from `running` — a RUNNING execution recent enough appears in both arrays."
+          }
+        },
+        "required": [
+          "running",
+          "recent"
+        ]
+      },
+      "AutomationNotifyUserConfig": {
+        "type": "object",
+        "properties": {
+          "userIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "linkUrl": {
+            "type": "string",
+            "maxLength": 2000,
+            "format": "uri"
+          }
+        },
+        "required": [
+          "userIds",
+          "message"
+        ]
+      },
+      "AutomationReTriggerResult": {
+        "type": "object",
+        "properties": {
+          "enqueued": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "Always `true` — the operation answers 202 on a successful enqueue and an error otherwise, so this field carries no information and is kept for wire compatibility."
+          },
+          "ruleId": {
+            "type": "string"
+          },
+          "stableKey": {
+            "type": "string",
+            "description": "The dedup handle minted for this replay, `manual-<ms>-<random>`. It is deliberately unique per call, so a re-trigger is NOT idempotent: two calls fire the rule twice. Use it to correlate the resulting execution.",
+            "example": "manual-1764201600000-482910337"
+          }
+        },
+        "required": [
+          "enqueued",
+          "ruleId",
+          "stableKey"
+        ]
+      },
+      "AutomationRule": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "tenantId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "Unique per farm — a colliding name is a 409 from the database."
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "triggerEvent": {
+            "type": "string",
+            "description": "The event this rule subscribes to. A free-form string, not an enum, so a new event needs no migration — the canonical catalogue lives at `src/app-layer/automation/events.ts` and typos are caught at the PRODUCER, never here. `SCHEDULE` is the one reserved value: it makes the rule time-based and `scheduleConfigJson` load-bearing.",
+            "example": "TASK_STATUS_CHANGED"
+          },
+          "triggerFilterJson": {
+            "description": "The filter the dispatcher evaluates before the action fires. `null` matches every event of this type. Two shapes are accepted and both stay supported: a recursive `{ logic, conditions }` group, and the legacy flat equality map (`{ severity: \"CRITICAL\" }`). The evaluator narrows by structure at read time. Sent as `triggerFilter`."
+          },
+          "actionType": {
+            "type": "string",
+            "enum": [
+              "NOTIFY_USER",
+              "CREATE_TASK",
+              "UPDATE_STATUS",
+              "WEBHOOK",
+              "INVOKE_SUBFLOW"
+            ]
+          },
+          "actionConfigJson": {
+            "$ref": "#/components/schemas/AutomationActionConfig"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "ENABLED",
+              "DISABLED",
+              "ARCHIVED"
+            ]
+          },
+          "priority": {
+            "type": "integer",
+            "description": "Higher runs first when several rules match one event. Ties are broken by `createdAt`."
+          },
+          "executionCount": {
+            "type": "integer",
+            "description": "A cheap dashboard counter bumped by the dispatcher. **Not** the source of truth — the execution rows are. Nothing reconciles the two."
+          },
+          "lastTriggeredAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "slaWindowMinutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Maximum minutes between an execution starting and resolving before it counts as a breach. `null` means no SLA."
+          },
+          "slaReminderMinutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Reminder lead time before a breach. **Reserved** — the monitor reads the column and no reminder fan-out exists, so setting it has no observable effect today."
+          },
+          "slaBreachActionType": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "NOTIFY_USER",
+              "CREATE_TASK",
+              "UPDATE_STATUS",
+              "WEBHOOK",
+              "INVOKE_SUBFLOW",
+              null
+            ]
+          },
+          "slaBreachConfigJson": {},
+          "nextRuleId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Chained workflow: the rule to fire after this one. The schema comment says \"after this rule succeeds\" and **neither dispatcher gates on success** — the chain follows the FILTER verdict, so a rule whose action failed still advances along this edge (#3301). A depth-first cycle guard on update refuses a loop with a 400."
+          },
+          "nextRuleDelay": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Minutes to wait before firing `nextRuleId`."
+          },
+          "elseRuleId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The ELSE branch. When this rule is reached THROUGH A CHAIN and its own filter does not match the payload, the chain follows this instead of `nextRuleId` and this rule's action is skipped. Two limits: the top-level dispatcher never reads it (a non-matching rule is filtered out before an execution exists, so a condition-fail edge on a top-level rule is dead), and no write route sets it — the only producer is the process-map canvas sync (#3299)."
+          },
+          "scheduleConfigJson": {
+            "description": "Time-based trigger config, for `triggerEvent: \"SCHEDULE\"` only. Shape `{ kind: \"DATE_RELATIVE\", target: \"Evidence\", offsetDays }` — the sweep fires the rule `offsetDays` before the target's due date. `Evidence` is the only surviving target; the ControlException and ControlTestPlan ones went with the compliance teardown.\n\n**Always `null` in practice.** Nothing in the product writes this column — both write routes drop the field (#3299) and the canvas sync does not set it — so the sweep that reads it never finds a row, and a `SCHEDULE`-triggered rule cannot currently be built."
+          },
+          "subFlowGroupId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The enclosing canvas sub-flow group's `ProcessNode.nodeKey`, when this rule belongs to one. No foreign key — the group node lives in a process map, not a constrainable table."
+          },
+          "createdByUserId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updatedByUserId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deletedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Soft delete. Archiving sets this AND `status: ARCHIVED` together, so the two are redundant by construction rather than independent. An archived rule stops firing and its history survives."
+          }
+        },
+        "required": [
+          "id",
+          "tenantId",
+          "name",
+          "description",
+          "triggerEvent",
+          "actionType",
+          "actionConfigJson",
+          "status",
+          "priority",
+          "executionCount",
+          "lastTriggeredAt",
+          "slaWindowMinutes",
+          "slaReminderMinutes",
+          "slaBreachActionType",
+          "nextRuleId",
+          "nextRuleDelay",
+          "elseRuleId",
+          "subFlowGroupId",
+          "createdByUserId",
+          "updatedByUserId",
+          "createdAt",
+          "updatedAt",
+          "deletedAt"
+        ],
+        "description": "The stored row, verbatim. Note the four `*Json` keys: the matching REQUEST fields drop that suffix, and sending the read shape back to a write silently changes nothing."
+      },
+      "AutomationRuleCreateRequest": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "triggerEvent": {
+            "type": "string",
+            "minLength": 1
+          },
+          "triggerFilter": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AutomationFilterGroup"
+              },
+              {
+                "type": "object",
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "boolean"
+                    }
+                  ]
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "actionType": {
+            "type": "string",
+            "enum": [
+              "NOTIFY_USER",
+              "CREATE_TASK",
+              "UPDATE_STATUS",
+              "WEBHOOK",
+              "INVOKE_SUBFLOW"
+            ]
+          },
+          "actionConfig": {
+            "type": "object",
+            "additionalProperties": {}
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "ENABLED",
+              "DISABLED",
+              "ARCHIVED"
+            ]
+          },
+          "priority": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000
+          },
+          "slaWindowMinutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 525600
+          },
+          "slaReminderMinutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 525600
+          },
+          "slaBreachActionType": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "NOTIFY_USER",
+              "CREATE_TASK",
+              "UPDATE_STATUS",
+              "WEBHOOK",
+              "INVOKE_SUBFLOW",
+              null
+            ]
+          },
+          "slaBreachConfig": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": {}
+          },
+          "nextRuleId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "nextRuleDelay": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 525600
+          },
+          "elseRuleId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "scheduleConfig": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "DATE_RELATIVE"
+                ]
+              },
+              "target": {
+                "type": "string",
+                "enum": [
+                  "Evidence"
+                ]
+              },
+              "offsetDays": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 365
+              }
+            },
+            "required": [
+              "kind",
+              "target",
+              "offsetDays"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "triggerEvent",
+          "actionType",
+          "actionConfig"
+        ],
+        "description": "`actionConfig` is a free-form object HERE and a discriminated union in effect: `superRefine` validates it against the schema `actionType` selects, so a NOTIFY_USER rule carrying a webhook config is a 400 on `actionConfig`. The five shapes are listed on the create operation."
       },
       "AutomationRuleEvidence": {
         "type": "object",
@@ -4092,6 +5071,338 @@
           "successRate",
           "lastTriggeredAt",
           "chainedRuleId"
+        ]
+      },
+      "AutomationRulePatchRequest": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ENABLED",
+              "DISABLED"
+            ],
+            "description": "The toggle. Only these two values — a rule is moved to DRAFT or ARCHIVED by other routes, not by this one."
+          },
+          "priority": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000,
+            "description": "Higher runs first when several rules match one event.",
+            "example": 100
+          }
+        },
+        "description": "At least one of `status` or `priority`. Both may be sent together."
+      },
+      "AutomationRuleUpdateRequest": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "triggerEvent": {
+            "type": "string",
+            "minLength": 1
+          },
+          "triggerFilter": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AutomationFilterGroup"
+              },
+              {
+                "type": "object",
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "boolean"
+                    }
+                  ]
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "actionType": {
+            "type": "string",
+            "enum": [
+              "NOTIFY_USER",
+              "CREATE_TASK",
+              "UPDATE_STATUS",
+              "WEBHOOK",
+              "INVOKE_SUBFLOW"
+            ]
+          },
+          "actionConfig": {
+            "type": "object",
+            "additionalProperties": {}
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "ENABLED",
+              "DISABLED",
+              "ARCHIVED"
+            ]
+          },
+          "priority": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000
+          },
+          "slaWindowMinutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 525600
+          },
+          "slaReminderMinutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 525600
+          },
+          "slaBreachActionType": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "NOTIFY_USER",
+              "CREATE_TASK",
+              "UPDATE_STATUS",
+              "WEBHOOK",
+              "INVOKE_SUBFLOW",
+              null
+            ]
+          },
+          "slaBreachConfig": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": {}
+          },
+          "nextRuleId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "nextRuleDelay": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 525600
+          },
+          "elseRuleId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "scheduleConfig": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "DATE_RELATIVE"
+                ]
+              },
+              "target": {
+                "type": "string",
+                "enum": [
+                  "Evidence"
+                ]
+              },
+              "offsetDays": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 365
+              }
+            },
+            "required": [
+              "kind",
+              "target",
+              "offsetDays"
+            ]
+          }
+        },
+        "description": "Every field optional. The `(actionType, actionConfig)` agreement is checked only when BOTH are present, so a PUT changing one of them alone is accepted and the pair can be left inconsistent — send both together when changing either."
+      },
+      "AutomationTemplate": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "tpl_overdue_task_escalate"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "trigger": {
+            "type": "string",
+            "description": "The `triggerEvent` the imported rule will carry."
+          },
+          "filter": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": {}
+          },
+          "actionType": {
+            "type": "string",
+            "enum": [
+              "NOTIFY_USER",
+              "CREATE_TASK",
+              "UPDATE_STATUS",
+              "WEBHOOK",
+              "INVOKE_SUBFLOW"
+            ]
+          },
+          "actionConfig": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AutomationActionConfig"
+              },
+              {
+                "description": "Copied verbatim into the imported rule, `{{...}}` tokens included — those are runtime template variables and are NOT resolved at import time, so a value here may be a placeholder rather than a real id."
+              }
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "practice",
+                "task",
+                "issue",
+                "notify",
+                "webhook"
+              ]
+            },
+            "description": "Facets for the picker."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "trigger",
+          "filter",
+          "actionType",
+          "actionConfig",
+          "tags"
+        ],
+        "description": "A pre-built starter rule. Static, trusted, in-process content — no database read, and identical for every farm."
+      },
+      "AutomationTemplateUseRequest": {
+        "type": "object",
+        "properties": {
+          "templateId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "An `id` from `GET /automation/templates`.",
+            "example": "tpl_overdue_task_escalate"
+          }
+        },
+        "required": [
+          "templateId"
+        ]
+      },
+      "AutomationUpdateStatusConfig": {
+        "type": "object",
+        "properties": {
+          "entityType": {
+            "type": "string",
+            "enum": [
+              "Risk",
+              "Task",
+              "Practice",
+              "Issue"
+            ]
+          },
+          "field": {
+            "type": "string",
+            "minLength": 1
+          },
+          "toStatus": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "entityType",
+          "field",
+          "toStatus"
+        ]
+      },
+      "AutomationWebhookConfig": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "maxLength": 2000,
+            "format": "uri"
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "POST",
+              "PUT",
+              "PATCH"
+            ]
+          },
+          "headers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "secretRef": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
         ]
       },
       "AvatarRemoveResult": {
@@ -100555,6 +101866,2227 @@
           },
           "404": {
             "description": "Not found, or not visible to this tenant.\n\nTwo codes here come from the TENANT RESOLVER rather than from any handler, so they are reachable on every `/api/t/**` route and are the ones worth switching on (#1712):\n\n- `TENANT_NOT_FOUND` — no such farm, OR a farm this caller may not see, OR one removed from the organisation. The three are DELIBERATELY indistinguishable and share one code: a response that told them apart would let a caller enumerate farms by slug. So do not offer \"check the address\" as though the farm were certainly absent — the honest message is that it is not available to this account.\n- `TENANT_IDENTIFIER_REQUIRED` — the request reached the resolver with neither a slug nor an id. In practice this means a session carrying no tenant, so re-authenticating or picking a farm is the way out rather than retrying. The 404 status is historical and kept on purpose: changing it would break a client that already handles 404 here, and the #1712 migration is about the LANGUAGE a farmer reads.\n\nBoth carried an English sentence and no code until #1712. The iOS client resolves display from `error.message` and has no `NOT_FOUND` entry, so an uncoded 404 reached a Bulgarian farmer as English — which is the whole reason these are coded rather than merely translated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "Client too old — the declared `x-agrent-client-version` is below the supported floor. The request was not processed; it is NOT a payload rejection.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited.",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds to wait before retrying. `max(1, ceil(retryAfterMs / 1000))`, so it is never 0 — a client that retries immediately on 0 would spend the next window the moment it opens. The same number is in the body as `retryAfterSeconds`.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "X-RateLimit-Limit": {
+                "description": "The preset ceiling for this scope, in requests per window.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-RateLimit-Remaining": {
+                "description": "Always `0` on a 429 — present for symmetry with the other headers.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-RateLimit-Reset": {
+                "description": "Unix time in SECONDS at which the window frees up.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unhandled server error. Carries `x-request-id`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/t/{tenantSlug}/automation/rules": {
+      "get": {
+        "operationId": "listAutomationRules",
+        "summary": "List automation rules",
+        "description": "Every rule on the farm, highest `priority` first and newest first within a priority.\n\n**Unpaginated and unbounded** — there is no `take`, so a farm with many rules receives all of them in one response. The practical bound is the unique `(tenantId, name)` constraint and nothing else.\n\nArchived rules are excluded unless `includeDeleted=true`, which any role that can read the farm may pass — it is not admin-gated here, unlike the same filter on assets and evidence.",
+        "tags": [
+          "Automation"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "The farm whose automation this is."
+            },
+            "required": true,
+            "description": "The farm whose automation this is.",
+            "name": "tenantSlug",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "DRAFT",
+                "ENABLED",
+                "DISABLED",
+                "ARCHIVED"
+              ],
+              "description": "Exact match on one status."
+            },
+            "required": false,
+            "description": "Exact match on one status.",
+            "name": "status",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Exact match on the event name. No prefix or wildcard support."
+            },
+            "required": false,
+            "description": "Exact match on the event name. No prefix or wildcard support.",
+            "name": "triggerEvent",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "NOTIFY_USER",
+                "CREATE_TASK",
+                "UPDATE_STATUS",
+                "WEBHOOK",
+                "INVOKE_SUBFLOW"
+              ]
+            },
+            "required": false,
+            "name": "actionType",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ],
+              "description": "The STRING `true` includes archived rules. Any other value — `false`, `1`, absent — excludes them."
+            },
+            "required": false,
+            "description": "The STRING `true` includes archived rules. Any other value — `false`, `1`, absent — excludes them.",
+            "name": "includeDeleted",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The farm's rules.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AutomationRule"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request body or query parameters.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session was refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires a role that can read this farm.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to this tenant.\n\nTwo codes here come from the TENANT RESOLVER rather than from any handler, so they are reachable on every `/api/t/**` route and are the ones worth switching on (#1712):\n\n- `TENANT_NOT_FOUND` — no such farm, OR a farm this caller may not see, OR one removed from the organisation. The three are DELIBERATELY indistinguishable and share one code: a response that told them apart would let a caller enumerate farms by slug. So do not offer \"check the address\" as though the farm were certainly absent — the honest message is that it is not available to this account.\n- `TENANT_IDENTIFIER_REQUIRED` — the request reached the resolver with neither a slug nor an id. In practice this means a session carrying no tenant, so re-authenticating or picking a farm is the way out rather than retrying. The 404 status is historical and kept on purpose: changing it would break a client that already handles 404 here, and the #1712 migration is about the LANGUAGE a farmer reads.\n\nBoth carried an English sentence and no code until #1712. The iOS client resolves display from `error.message` and has no `NOT_FOUND` entry, so an uncoded 404 reached a Bulgarian farmer as English — which is the whole reason these are coded rather than merely translated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "Client too old — the declared `x-agrent-client-version` is below the supported floor. The request was not processed; it is NOT a payload rejection.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited.",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds to wait before retrying. `max(1, ceil(retryAfterMs / 1000))`, so it is never 0 — a client that retries immediately on 0 would spend the next window the moment it opens. The same number is in the body as `retryAfterSeconds`.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "X-RateLimit-Limit": {
+                "description": "The preset ceiling for this scope, in requests per window.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-RateLimit-Remaining": {
+                "description": "Always `0` on a 429 — present for symmetry with the other headers.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-RateLimit-Reset": {
+                "description": "Unix time in SECONDS at which the window frees up.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unhandled server error. Carries `x-request-id`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "createAutomationRule",
+        "summary": "Create an automation rule",
+        "description": "Creates the rule and writes an `AUTOMATION_RULE_CREATED` audit entry.\n\n`status` defaults to `DRAFT`, so a created rule does not fire until it is enabled — send `ENABLED` explicitly to arm it on creation.\n\n**`actionConfig` is validated against `actionType`.** The pair must agree or the response is a 400 on `actionConfig`:\n\n· `NOTIFY_USER` — `{ userIds: string[] (≥1), message, linkUrl? }`. `linkUrl` must be `https:` and is the only producer on this platform that can put an absolute URL in a notification row.\n· `CREATE_TASK` — `{ title, severity?, priority?, assigneeUserId?, linkEntityType?, linkEntityIdField? }`.\n· `UPDATE_STATUS` — `{ entityType, field, toStatus }`.\n· `WEBHOOK` — `{ url (https), method?, headers?, secretRef? }`. The scheme is pinned here; the SSRF policy (private addresses, cloud metadata, per-hop redirect checks) runs at fire time and can still refuse a rule this accepts.\n· `INVOKE_SUBFLOW` — `{ targetGroupId }`.\n\n`name` and `description` are sanitised as plain text, which trims them — a whitespace-only name is a 400.\n\n**`elseRuleId` and `scheduleConfig` are accepted and discarded.** The handler forwards fields by name and omits those two, so sending them is a success that did less than it was asked (#3299). Today the ELSE branch is settable only by drawing a condition-fail edge on a process map, and nothing anywhere writes a schedule config.",
+        "tags": [
+          "Automation"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "The farm whose automation this is."
+            },
+            "required": true,
+            "description": "The farm whose automation this is.",
+            "name": "tenantSlug",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutomationRuleCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The created rule.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationRule"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed body, or an `actionConfig` that does not match `actionType`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session was refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires ADMIN. Changing a rule is gated above reading one and above firing one, because a rule can create tasks, mutate statuses and POST to a webhook on the farm's behalf.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to this tenant.\n\nTwo codes here come from the TENANT RESOLVER rather than from any handler, so they are reachable on every `/api/t/**` route and are the ones worth switching on (#1712):\n\n- `TENANT_NOT_FOUND` — no such farm, OR a farm this caller may not see, OR one removed from the organisation. The three are DELIBERATELY indistinguishable and share one code: a response that told them apart would let a caller enumerate farms by slug. So do not offer \"check the address\" as though the farm were certainly absent — the honest message is that it is not available to this account.\n- `TENANT_IDENTIFIER_REQUIRED` — the request reached the resolver with neither a slug nor an id. In practice this means a session carrying no tenant, so re-authenticating or picking a farm is the way out rather than retrying. The 404 status is historical and kept on purpose: changing it would break a client that already handles 404 here, and the #1712 migration is about the LANGUAGE a farmer reads.\n\nBoth carried an English sentence and no code until #1712. The iOS client resolves display from `error.message` and has no `NOT_FOUND` entry, so an uncoded 404 reached a Bulgarian farmer as English — which is the whole reason these are coded rather than merely translated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`CONFLICT` — another rule on this farm already carries that `name`. Retrying the same body never succeeds; change the name. Distinct from `STALE_DATA`, which means re-read and retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "Client too old — the declared `x-agrent-client-version` is below the supported floor. The request was not processed; it is NOT a payload rejection.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited.",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds to wait before retrying. `max(1, ceil(retryAfterMs / 1000))`, so it is never 0 — a client that retries immediately on 0 would spend the next window the moment it opens. The same number is in the body as `retryAfterSeconds`.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "X-RateLimit-Limit": {
+                "description": "The preset ceiling for this scope, in requests per window.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-RateLimit-Remaining": {
+                "description": "Always `0` on a 429 — present for symmetry with the other headers.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-RateLimit-Reset": {
+                "description": "Unix time in SECONDS at which the window frees up.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unhandled server error. Carries `x-request-id`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/t/{tenantSlug}/automation/rules/{id}": {
+      "get": {
+        "operationId": "getAutomationRule",
+        "summary": "Read one automation rule",
+        "description": "Returns the rule whether or not it is archived — this read carries no `deletedAt` filter, so a client holding the id of an archived rule can still open it. The collection read hides it by default.",
+        "tags": [
+          "Automation"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "The farm whose automation this is."
+            },
+            "required": true,
+            "description": "The farm whose automation this is.",
+            "name": "tenantSlug",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "The automation-rule id."
+            },
+            "required": true,
+            "description": "The automation-rule id.",
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The rule.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationRule"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request body or query parameters.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session was refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires a role that can read this farm.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such automation rule on this farm.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "Client too old — the declared `x-agrent-client-version` is below the supported floor. The request was not processed; it is NOT a payload rejection.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited.",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds to wait before retrying. `max(1, ceil(retryAfterMs / 1000))`, so it is never 0 — a client that retries immediately on 0 would spend the next window the moment it opens. The same number is in the body as `retryAfterSeconds`.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "X-RateLimit-Limit": {
+                "description": "The preset ceiling for this scope, in requests per window.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-RateLimit-Remaining": {
+                "description": "Always `0` on a 429 — present for symmetry with the other headers.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-RateLimit-Reset": {
+                "description": "Unix time in SECONDS at which the window frees up.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unhandled server error. Carries `x-request-id`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "updateAutomationRule",
+        "summary": "Reconfigure an automation rule",
+        "description": "A partial update: every field is optional and an omitted field is left alone. Sending `null` for a nullable field clears it.\n\n**The `(actionType, actionConfig)` agreement is checked only when both are present.** Changing `actionType` alone leaves the stored config describing the old action, and the rule then fails when it fires. Send both together.\n\n**A `nextRuleId` is cycle-checked** by walking the chain forward up to 100 hops; a loop back to this rule is a 400.\n\n**`elseRuleId` and `scheduleConfig` are accepted and discarded here too** (#3299) — which is also why no cycle check exists for the ELSE edge: this route cannot set one.\n\nWrites an `AUTOMATION_RULE_UPDATED` audit entry.",
+        "tags": [
+          "Automation"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "The farm whose automation this is."
+            },
+            "required": true,
+            "description": "The farm whose automation this is.",
+            "name": "tenantSlug",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "The automation-rule id."
+            },
+            "required": true,
+            "description": "The automation-rule id.",
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutomationRuleUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The updated rule.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationRule"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed body, an `actionConfig` mismatching a co-sent `actionType`, or a `nextRuleId` that would create a chain cycle.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session was refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires ADMIN. Changing a rule is gated above reading one and above firing one, because a rule can create tasks, mutate statuses and POST to a webhook on the farm's behalf.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such automation rule on this farm.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`CONFLICT` — another rule on this farm already carries that `name`. Retrying the same body never succeeds; change the name. Distinct from `STALE_DATA`, which means re-read and retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "Client too old — the declared `x-agrent-client-version` is below the supported floor. The request was not processed; it is NOT a payload rejection.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited.",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds to wait before retrying. `max(1, ceil(retryAfterMs / 1000))`, so it is never 0 — a client that retries immediately on 0 would spend the next window the moment it opens. The same number is in the body as `retryAfterSeconds`.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "X-RateLimit-Limit": {
+                "description": "The preset ceiling for this scope, in requests per window.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-RateLimit-Remaining": {
+                "description": "Always `0` on a 429 — present for symmetry with the other headers.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-RateLimit-Reset": {
+                "description": "Unix time in SECONDS at which the window frees up.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unhandled server error. Carries `x-request-id`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "operationId": "patchAutomationRule",
+        "summary": "Toggle a rule, or restack it",
+        "description": "The detail sheet's two quick controls. Deliberately narrower than PUT: only `status` and `priority`, and `status` only between `ENABLED` and `DISABLED` — moving a rule to `DRAFT` is a PUT and archiving it is a DELETE.\n\nAt least one of the two is required; an empty body is a 400 rather than a 200 that changed nothing.\n\n**Both fields together are two writes, not one.** `priority` is applied first, then the toggle, and the toggle's row is what comes back — so the response reflects both. They are not atomic: a failure between them leaves the priority changed and the status not. Each write audits separately (`AUTOMATION_RULE_UPDATED`, then `AUTOMATION_RULE_ENABLED` or `_DISABLED`).\n\n**An archived rule cannot be toggled** — the 404 covers that case as well as a missing id, so the two are indistinguishable.",
+        "tags": [
+          "Automation"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "The farm whose automation this is."
+            },
+            "required": true,
+            "description": "The farm whose automation this is.",
+            "name": "tenantSlug",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "The automation-rule id."
+            },
+            "required": true,
+            "description": "The automation-rule id.",
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutomationRulePatchRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The rule after both writes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationRule"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Neither `status` nor `priority` was sent, or a value is out of range.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session was refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires ADMIN. Changing a rule is gated above reading one and above firing one, because a rule can create tasks, mutate statuses and POST to a webhook on the farm's behalf.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such rule on this farm, or it has been archived.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "Client too old — the declared `x-agrent-client-version` is below the supported floor. The request was not processed; it is NOT a payload rejection.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited.",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds to wait before retrying. `max(1, ceil(retryAfterMs / 1000))`, so it is never 0 — a client that retries immediately on 0 would spend the next window the moment it opens. The same number is in the body as `retryAfterSeconds`.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "X-RateLimit-Limit": {
+                "description": "The preset ceiling for this scope, in requests per window.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-RateLimit-Remaining": {
+                "description": "Always `0` on a 429 — present for symmetry with the other headers.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-RateLimit-Reset": {
+                "description": "Unix time in SECONDS at which the window frees up.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unhandled server error. Carries `x-request-id`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "archiveAutomationRule",
+        "summary": "Archive an automation rule",
+        "description": "**A soft delete, not a delete.** The rule stops firing — `status` becomes `ARCHIVED` and `deletedAt` is stamped, together — and every execution row it produced survives for audit. There is no un-archive: `PATCH` refuses an archived rule and `PUT` cannot clear `deletedAt`.\n\nWrites an `AUTOMATION_RULE_ARCHIVED` audit entry.\n\n**A repeat DELETE answers 200 with a body of `null`** and writes a second audit entry claiming an archive that did not happen. That is a defect, tracked on #3297; the nullable schema below describes what the route does today rather than what it should.",
+        "tags": [
+          "Automation"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "The farm whose automation this is."
+            },
+            "required": true,
+            "description": "The farm whose automation this is.",
+            "name": "tenantSlug",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "The automation-rule id."
+            },
+            "required": true,
+            "description": "The automation-rule id.",
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The archived rule — or `null` when it was already archived (#3297).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/AutomationRule"
+                    },
+                    {
+                      "type": [
+                        "object",
+                        "null"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request body or query parameters.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session was refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires ADMIN. Changing a rule is gated above reading one and above firing one, because a rule can create tasks, mutate statuses and POST to a webhook on the farm's behalf.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such automation rule on this farm.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "Client too old — the declared `x-agrent-client-version` is below the supported floor. The request was not processed; it is NOT a payload rejection.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited.",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds to wait before retrying. `max(1, ceil(retryAfterMs / 1000))`, so it is never 0 — a client that retries immediately on 0 would spend the next window the moment it opens. The same number is in the body as `retryAfterSeconds`.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "X-RateLimit-Limit": {
+                "description": "The preset ceiling for this scope, in requests per window.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-RateLimit-Remaining": {
+                "description": "Always `0` on a 429 — present for symmetry with the other headers.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-RateLimit-Reset": {
+                "description": "Unix time in SECONDS at which the window frees up.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unhandled server error. Carries `x-request-id`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/t/{tenantSlug}/automation/rules/{id}/dry-run": {
+      "post": {
+        "operationId": "dryRunAutomationRule",
+        "summary": "Evaluate a rule's filter without firing it",
+        "description": "Answers whether the rule WOULD match a payload. Nothing is created: no execution row, no action, no audit entry, no counter bump. Safe on an ENABLED rule.\n\nWorks on a rule in any status, archived included — unlike re-trigger, which requires `ENABLED`.\n\n**An omitted `sampleData` is not an empty payload.** The server falls back to the rule's most recent real trigger payload, and only then to `{}`, so a dry run with no body reports on production traffic — and echoes it back unredacted (#3298). Send `{ \"sampleData\": {} }` to evaluate against an explicitly empty payload instead.",
+        "tags": [
+          "Automation"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "The farm whose automation this is."
+            },
+            "required": true,
+            "description": "The farm whose automation this is.",
+            "name": "tenantSlug",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "The automation-rule id."
+            },
+            "required": true,
+            "description": "The automation-rule id.",
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutomationDryRunRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The verdict and the payload it was reached on.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationDryRunResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request body or query parameters.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session was refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires ADMIN or EDITOR. Firing a rule by hand replays an existing configuration, so it sits one tier below authoring one.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such automation rule on this farm.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "Client too old — the declared `x-agrent-client-version` is below the supported floor. The request was not processed; it is NOT a payload rejection.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited.",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds to wait before retrying. `max(1, ceil(retryAfterMs / 1000))`, so it is never 0 — a client that retries immediately on 0 would spend the next window the moment it opens. The same number is in the body as `retryAfterSeconds`.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "X-RateLimit-Limit": {
+                "description": "The preset ceiling for this scope, in requests per window.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-RateLimit-Remaining": {
+                "description": "Always `0` on a 429 — present for symmetry with the other headers.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-RateLimit-Reset": {
+                "description": "Unix time in SECONDS at which the window frees up.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unhandled server error. Carries `x-request-id`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/t/{tenantSlug}/automation/rules/{id}/re-trigger": {
+      "post": {
+        "operationId": "reTriggerAutomationRule",
+        "summary": "Replay a rule by hand",
+        "description": "Enqueues a dispatch targeting this rule alone, replaying its most recent execution's payload so a configured filter behaves as it did originally. With no prior execution the payload is `{}`, which an existing filter will usually reject — the fire is still enqueued and the resulting execution is `SKIPPED`.\n\n**The action really runs.** This is not a dry run: tasks are created, notifications sent, webhooks POSTed. `POST .../dry-run` is the side-effect-free question.\n\n**Not idempotent, and deliberately not.** The dedup key is minted per call from the clock and a random number, so two calls fire the rule twice — the dispatcher's own deduplication does not protect a retried request. There is no `Idempotency-Key` on this route.\n\nOnly an `ENABLED` rule may be replayed; `DRAFT`, `DISABLED` and `ARCHIVED` are a 400.",
+        "tags": [
+          "Automation"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "The farm whose automation this is."
+            },
+            "required": true,
+            "description": "The farm whose automation this is.",
+            "name": "tenantSlug",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "The automation-rule id."
+            },
+            "required": true,
+            "description": "The automation-rule id.",
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "The dispatch is enqueued. **202, not 200** — the rule has not fired yet, and whether it succeeded is only visible in the execution feed afterwards.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationReTriggerResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The rule is not `ENABLED`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session was refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires ADMIN or EDITOR. Firing a rule by hand replays an existing configuration, so it sits one tier below authoring one.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such automation rule on this farm.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "Client too old — the declared `x-agrent-client-version` is below the supported floor. The request was not processed; it is NOT a payload rejection.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited.",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds to wait before retrying. `max(1, ceil(retryAfterMs / 1000))`, so it is never 0 — a client that retries immediately on 0 would spend the next window the moment it opens. The same number is in the body as `retryAfterSeconds`.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "X-RateLimit-Limit": {
+                "description": "The preset ceiling for this scope, in requests per window.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-RateLimit-Remaining": {
+                "description": "Always `0` on a 429 — present for symmetry with the other headers.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-RateLimit-Reset": {
+                "description": "Unix time in SECONDS at which the window frees up.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unhandled server error. Carries `x-request-id`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/t/{tenantSlug}/automation/rules/{id}/executions": {
+      "get": {
+        "operationId": "listAutomationRuleExecutions",
+        "summary": "One rule's firing history",
+        "description": "Cursor-paginated, newest first. The trigger payload is redacted on this route and on no other (#3298).\n\n**The rule id scopes the query; it does not validate it.** The filter is `{ tenantId, ruleId }` and the rule is never read, so an id that does not exist or belongs to another farm answers an empty page with `nextCursor: null` — never a 404, and indistinguishable from a rule that has not fired.\n\nExecutions are append-then-complete: a row is written on fire and updated once on completion, never afterwards and never deleted. An archived rule keeps its history.",
+        "tags": [
+          "Automation"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "The farm whose automation this is."
+            },
+            "required": true,
+            "description": "The farm whose automation this is.",
+            "name": "tenantSlug",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "The automation-rule id."
+            },
+            "required": true,
+            "description": "The automation-rule id.",
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "description": "Page size. Defaults to 25, clamped to 1-100."
+            },
+            "required": false,
+            "description": "Page size. Defaults to 25, clamped to 1-100.",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "A `nextCursor` from a previous page. An id that is not on this rule yields an empty page rather than an error."
+            },
+            "required": false,
+            "description": "A `nextCursor` from a previous page. An id that is not on this rule yields an empty page rather than an error.",
+            "name": "cursor",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "PENDING",
+                "RUNNING",
+                "SUCCEEDED",
+                "FAILED",
+                "SKIPPED"
+              ]
+            },
+            "required": false,
+            "name": "status",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of history.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationExecutionPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request body or query parameters.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session was refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires a role that can read this farm. The policy also accepts an audit capability, which on this platform no role holds without `canRead`, so the bar is the same as for reading the rules themselves.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to this tenant.\n\nTwo codes here come from the TENANT RESOLVER rather than from any handler, so they are reachable on every `/api/t/**` route and are the ones worth switching on (#1712):\n\n- `TENANT_NOT_FOUND` — no such farm, OR a farm this caller may not see, OR one removed from the organisation. The three are DELIBERATELY indistinguishable and share one code: a response that told them apart would let a caller enumerate farms by slug. So do not offer \"check the address\" as though the farm were certainly absent — the honest message is that it is not available to this account.\n- `TENANT_IDENTIFIER_REQUIRED` — the request reached the resolver with neither a slug nor an id. In practice this means a session carrying no tenant, so re-authenticating or picking a farm is the way out rather than retrying. The 404 status is historical and kept on purpose: changing it would break a client that already handles 404 here, and the #1712 migration is about the LANGUAGE a farmer reads.\n\nBoth carried an English sentence and no code until #1712. The iOS client resolves display from `error.message` and has no `NOT_FOUND` entry, so an uncoded 404 reached a Bulgarian farmer as English — which is the whole reason these are coded rather than merely translated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "Client too old — the declared `x-agrent-client-version` is below the supported floor. The request was not processed; it is NOT a payload rejection.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited.",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds to wait before retrying. `max(1, ceil(retryAfterMs / 1000))`, so it is never 0 — a client that retries immediately on 0 would spend the next window the moment it opens. The same number is in the body as `retryAfterSeconds`.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "X-RateLimit-Limit": {
+                "description": "The preset ceiling for this scope, in requests per window.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-RateLimit-Remaining": {
+                "description": "Always `0` on a 429 — present for symmetry with the other headers.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-RateLimit-Reset": {
+                "description": "Unix time in SECONDS at which the window frees up.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unhandled server error. Carries `x-request-id`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/t/{tenantSlug}/automation/executions/live": {
+      "get": {
+        "operationId": "listLiveAutomationExecutions",
+        "summary": "The operator monitor feed",
+        "description": "Two bounded, newest-first lists across every rule: what is in flight, and a recent tail. Each entry carries the rule's NAME, which the per-rule history does not.\n\n**Poll it; there is no stream.** This is a plain GET with no SSE channel, no ETag and no `Cache-Control`, so a monitor refreshes by asking again.\n\nTakes no parameters — no window, no status filter, no pagination. The caps (100 running, 50 recent) are the whole bound.\n\nA cancelled execution that the dispatcher went on to finish appears here as an ordinary success, because the cancellation is overwritten (#3300).",
+        "tags": [
+          "Automation"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "The farm whose automation this is."
+            },
+            "required": true,
+            "description": "The farm whose automation this is.",
+            "name": "tenantSlug",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The live feed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationLiveFeed"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request body or query parameters.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session was refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires a role that can read this farm. The policy also accepts an audit capability, which on this platform no role holds without `canRead`, so the bar is the same as for reading the rules themselves.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to this tenant.\n\nTwo codes here come from the TENANT RESOLVER rather than from any handler, so they are reachable on every `/api/t/**` route and are the ones worth switching on (#1712):\n\n- `TENANT_NOT_FOUND` — no such farm, OR a farm this caller may not see, OR one removed from the organisation. The three are DELIBERATELY indistinguishable and share one code: a response that told them apart would let a caller enumerate farms by slug. So do not offer \"check the address\" as though the farm were certainly absent — the honest message is that it is not available to this account.\n- `TENANT_IDENTIFIER_REQUIRED` — the request reached the resolver with neither a slug nor an id. In practice this means a session carrying no tenant, so re-authenticating or picking a farm is the way out rather than retrying. The 404 status is historical and kept on purpose: changing it would break a client that already handles 404 here, and the #1712 migration is about the LANGUAGE a farmer reads.\n\nBoth carried an English sentence and no code until #1712. The iOS client resolves display from `error.message` and has no `NOT_FOUND` entry, so an uncoded 404 reached a Bulgarian farmer as English — which is the whole reason these are coded rather than merely translated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "Client too old — the declared `x-agrent-client-version` is below the supported floor. The request was not processed; it is NOT a payload rejection.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited.",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds to wait before retrying. `max(1, ceil(retryAfterMs / 1000))`, so it is never 0 — a client that retries immediately on 0 would spend the next window the moment it opens. The same number is in the body as `retryAfterSeconds`.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "X-RateLimit-Limit": {
+                "description": "The preset ceiling for this scope, in requests per window.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-RateLimit-Remaining": {
+                "description": "Always `0` on a 429 — present for symmetry with the other headers.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-RateLimit-Reset": {
+                "description": "Unix time in SECONDS at which the window frees up.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unhandled server error. Carries `x-request-id`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/t/{tenantSlug}/automation/executions/{id}": {
+      "patch": {
+        "operationId": "cancelAutomationExecution",
+        "summary": "Cancel an in-flight execution",
+        "description": "The operator interrupt. Marks the execution `SKIPPED` with `errorMessage: \"Cancelled by operator\"` and an `outcomeJson` of `{ cancelled: true, cancelledBy: <userId> }`, and stamps `completedAt`.\n\n**It records a decision; it does not stop work, and on a `RUNNING` execution the record does not survive** (#3300). Nothing is signalled to the worker — no cancellation token, no job removal, no status check between the dispatcher's steps — so a handler already running runs to completion and its side effects land. Both dispatchers then close the execution with an unconditional update, overwriting `SKIPPED` with `SUCCEEDED` or `FAILED` and replacing `cancelledBy`. A cancellation is therefore observable only on an execution that was `PENDING` and never picked up, or while the job is still in flight.\n\nOnly `PENDING` and `RUNNING` executions may be cancelled; anything already resolved is a 400. So cancelling is not idempotent, and the 400 is ambiguous: it means both \"you already cancelled this\" and \"your cancellation was overwritten and the execution finished\".\n\n**This response is the raw row**, including the unredacted trigger payload and the server stack trace (#3298).",
+        "tags": [
+          "Automation"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "The farm whose automation this is."
+            },
+            "required": true,
+            "description": "The farm whose automation this is.",
+            "name": "tenantSlug",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "The automation-execution id."
+            },
+            "required": true,
+            "description": "The automation-execution id.",
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutomationExecutionCancelRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The execution row after cancellation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationExecution"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The execution is not `PENDING` or `RUNNING`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session was refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires ADMIN or EDITOR. Firing a rule by hand replays an existing configuration, so it sits one tier below authoring one.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such execution on this farm.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "Client too old — the declared `x-agrent-client-version` is below the supported floor. The request was not processed; it is NOT a payload rejection.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited.",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds to wait before retrying. `max(1, ceil(retryAfterMs / 1000))`, so it is never 0 — a client that retries immediately on 0 would spend the next window the moment it opens. The same number is in the body as `retryAfterSeconds`.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "X-RateLimit-Limit": {
+                "description": "The preset ceiling for this scope, in requests per window.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-RateLimit-Remaining": {
+                "description": "Always `0` on a 429 — present for symmetry with the other headers.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-RateLimit-Reset": {
+                "description": "Unix time in SECONDS at which the window frees up.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unhandled server error. Carries `x-request-id`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/t/{tenantSlug}/automation/analytics": {
+      "get": {
+        "operationId": "getAutomationAnalytics",
+        "summary": "Automation analytics for a window",
+        "description": "The Analytics tab's whole payload in one read: rule counts, a daily series, the top-fired rules, SLA breaches, mean duration and error rate.\n\n**Read `truncated` first.** Executions are fetched bounded at 5,000 and bucketed in process, so a busy window answers confidently about its newest 5,000 firings and says so in that one field.\n\nThree figures are not what their names suggest, and each is described on the field: `executions[].date` buckets on UTC rather than the farm's day (#3296), `slaBreaches` is a substring match on error prose (#3295), and `totalExecutions` is the number considered rather than the number that happened.\n\nGated at `canRead`, the same bar as every other read on this surface.",
+        "tags": [
+          "Automation"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "The farm whose automation this is."
+            },
+            "required": true,
+            "description": "The farm whose automation this is.",
+            "name": "tenantSlug",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 365,
+              "description": "Window length in days back from now. Defaults to 30. A value outside 1-365 is a 400 from the query parser; a value inside it is clamped again in the usecase, so `windowDays` in the response is the authority. The window is a rolling interval of hours, not calendar days.",
+              "example": 30
+            },
+            "required": false,
+            "description": "Window length in days back from now. Defaults to 30. A value outside 1-365 is a 400 from the query parser; a value inside it is clamped again in the usecase, so `windowDays` in the response is the authority. The window is a rolling interval of hours, not calendar days.",
+            "name": "days",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The aggregate.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationAnalytics"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`days` is not an integer in 1-365.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session was refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires a role that can read this farm.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to this tenant.\n\nTwo codes here come from the TENANT RESOLVER rather than from any handler, so they are reachable on every `/api/t/**` route and are the ones worth switching on (#1712):\n\n- `TENANT_NOT_FOUND` — no such farm, OR a farm this caller may not see, OR one removed from the organisation. The three are DELIBERATELY indistinguishable and share one code: a response that told them apart would let a caller enumerate farms by slug. So do not offer \"check the address\" as though the farm were certainly absent — the honest message is that it is not available to this account.\n- `TENANT_IDENTIFIER_REQUIRED` — the request reached the resolver with neither a slug nor an id. In practice this means a session carrying no tenant, so re-authenticating or picking a farm is the way out rather than retrying. The 404 status is historical and kept on purpose: changing it would break a client that already handles 404 here, and the #1712 migration is about the LANGUAGE a farmer reads.\n\nBoth carried an English sentence and no code until #1712. The iOS client resolves display from `error.message` and has no `NOT_FOUND` entry, so an uncoded 404 reached a Bulgarian farmer as English — which is the whole reason these are coded rather than merely translated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "Client too old — the declared `x-agrent-client-version` is below the supported floor. The request was not processed; it is NOT a payload rejection.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited.",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds to wait before retrying. `max(1, ceil(retryAfterMs / 1000))`, so it is never 0 — a client that retries immediately on 0 would spend the next window the moment it opens. The same number is in the body as `retryAfterSeconds`.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "X-RateLimit-Limit": {
+                "description": "The preset ceiling for this scope, in requests per window.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-RateLimit-Remaining": {
+                "description": "Always `0` on a 429 — present for symmetry with the other headers.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-RateLimit-Reset": {
+                "description": "Unix time in SECONDS at which the window frees up.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unhandled server error. Carries `x-request-id`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/t/{tenantSlug}/automation/templates": {
+      "get": {
+        "operationId": "listAutomationTemplates",
+        "summary": "List the starter rule templates",
+        "description": "Static in-process content — no database read, no tenant scoping, and the same list for every farm. The `{tenantSlug}` in the path is there for authorization only.\n\nA template is not a rule: nothing here has an `AutomationRule` behind it until it is imported.",
+        "tags": [
+          "Automation"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "The farm whose automation this is."
+            },
+            "required": true,
+            "description": "The farm whose automation this is.",
+            "name": "tenantSlug",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Every template.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AutomationTemplate"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request body or query parameters.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session was refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires a role that can read this farm.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to this tenant.\n\nTwo codes here come from the TENANT RESOLVER rather than from any handler, so they are reachable on every `/api/t/**` route and are the ones worth switching on (#1712):\n\n- `TENANT_NOT_FOUND` — no such farm, OR a farm this caller may not see, OR one removed from the organisation. The three are DELIBERATELY indistinguishable and share one code: a response that told them apart would let a caller enumerate farms by slug. So do not offer \"check the address\" as though the farm were certainly absent — the honest message is that it is not available to this account.\n- `TENANT_IDENTIFIER_REQUIRED` — the request reached the resolver with neither a slug nor an id. In practice this means a session carrying no tenant, so re-authenticating or picking a farm is the way out rather than retrying. The 404 status is historical and kept on purpose: changing it would break a client that already handles 404 here, and the #1712 migration is about the LANGUAGE a farmer reads.\n\nBoth carried an English sentence and no code until #1712. The iOS client resolves display from `error.message` and has no `NOT_FOUND` entry, so an uncoded 404 reached a Bulgarian farmer as English — which is the whole reason these are coded rather than merely translated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "Client too old — the declared `x-agrent-client-version` is below the supported floor. The request was not processed; it is NOT a payload rejection.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited.",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds to wait before retrying. `max(1, ceil(retryAfterMs / 1000))`, so it is never 0 — a client that retries immediately on 0 would spend the next window the moment it opens. The same number is in the body as `retryAfterSeconds`.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "X-RateLimit-Limit": {
+                "description": "The preset ceiling for this scope, in requests per window.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-RateLimit-Remaining": {
+                "description": "Always `0` on a 429 — present for symmetry with the other headers.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-RateLimit-Reset": {
+                "description": "Unix time in SECONDS at which the window frees up.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unhandled server error. Carries `x-request-id`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "createAutomationRuleFromTemplate",
+        "summary": "Import a template as a draft rule",
+        "description": "Creates a real rule from the template through the ordinary create path, so the same policy, the same `actionConfig` validation and the same `AUTOMATION_RULE_CREATED` audit entry apply.\n\n**Always `DRAFT`** — the template's own status is not honoured, by design: the farm reviews and enables explicitly. Arming it is a subsequent PATCH.\n\nThe rule takes the template's `name` verbatim, so **importing the same template twice is a 409** on the unique `(tenantId, name)` constraint. Rename the first import before repeating one.\n\n`actionConfig` is copied verbatim, `{{...}}` tokens included — they are runtime variables and are not resolved here. A template whose config does not satisfy its own `actionType` is a 400 at import rather than at fire time.",
+        "tags": [
+          "Automation"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "The farm whose automation this is."
+            },
+            "required": true,
+            "description": "The farm whose automation this is.",
+            "name": "tenantSlug",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutomationTemplateUseRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The created DRAFT rule.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationRule"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed body, or the template's config fails validation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session was refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires ADMIN. Changing a rule is gated above reading one and above firing one, because a rule can create tasks, mutate statuses and POST to a webhook on the farm's behalf.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No template carries that `templateId`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`CONFLICT` — a rule on this farm already carries the template's name, which is what importing the same template twice does. Rename the first import rather than retrying.",
             "content": {
               "application/json": {
                 "schema": {

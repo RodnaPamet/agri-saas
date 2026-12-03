@@ -1,5 +1,4 @@
 import { NextRequest } from 'next/server';
-import { z } from 'zod';
 import { getTenantCtx } from '@/app-layer/context';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { withValidatedBody } from '@/lib/validation/route';
@@ -10,21 +9,10 @@ import {
     archiveAutomationRule,
     toggleAutomationRule,
 } from '@/app-layer/usecases/automation-rules';
-import { UpdateAutomationRuleSchema } from '@/app-layer/schemas/automation.schemas';
-
-/**
- * Lightweight PATCH for the detail-sheet quick practices (Epic 2): an
- * enable/disable toggle and the priority stepper. Heavier reconfiguration
- * (trigger/action/filter) goes through PUT.
- */
-const PatchAutomationRuleSchema = z
-    .object({
-        status: z.enum(['ENABLED', 'DISABLED']).optional(),
-        priority: z.number().int().min(0).max(1000).optional(),
-    })
-    .refine((v) => v.status !== undefined || v.priority !== undefined, {
-        message: 'Provide status or priority',
-    });
+import {
+    UpdateAutomationRuleSchema,
+    PatchAutomationRuleSchema,
+} from '@/app-layer/schemas/automation.schemas';
 
 type Ctx = { params: Promise<{ tenantSlug: string; id: string }> };
 
