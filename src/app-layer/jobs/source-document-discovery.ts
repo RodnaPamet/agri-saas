@@ -28,6 +28,22 @@
  * by name: every listing carried 10–12 documents when located, so a zero is a
  * changed page, not a quiet day. "Nothing new" is said only beside the count
  * of listings that were actually read.
+ *
+ * ## The summary is kept; the rest of the analysis is not (#3308)
+ *
+ * Every analysis that succeeds writes its `summary` — what the document IS —
+ * onto the row, because farmers read these rows on «Начало»
+ * (`GET /api/t/{slug}/mzh/documents`). `whatsNew` and `suggestions` stay in
+ * the owner's email and nowhere else: they are advice about the PRODUCT, and
+ * the table is a farmer-facing feed. The write happens as soon as the analysis
+ * returns, before the email — the summary describes the document, not the
+ * email — and it is best-effort, for the email's own reason: a failed write
+ * is logged and the email still goes out. A summary that names the app is
+ * owner advice in the wrong field, and is refused (`storeSummary`).
+ *
+ * Every document one run finds carries that run's instant as `firstSeenAt`,
+ * and the rows go in listing by listing, each in МЗХ's page order — which is
+ * the order the feed shows a run's finds in (see `listMzhDocuments`).
  */
 import {
     analyseMzhDocument,
@@ -42,6 +58,7 @@ import { sendEmail } from '@/lib/mailer';
 import { logger } from '@/lib/observability/logger';
 import { prisma } from '@/lib/prisma';
 import { fetchPublicUrl } from '@/lib/security/safe-fetch';
+import { sanitizePlainText } from '@/lib/security/sanitize';
 import {
     MZH_BASE,
     MZH_LISTINGS,
@@ -51,6 +68,7 @@ import {
     type ListedDocument,
     type MzhListing,
 } from '@/lib/sources/mzh-listings';
+import { mzhSeriesLabel } from '@/lib/sources/mzh-series-label';
 
 /** News pages read per run: МЗХ posts several items a day, ten to a page. */
 export const NEWS_PAGES = 3;
@@ -89,6 +107,8 @@ export interface DiscoveryResult {
     readonly found: number;
     readonly notified: number;
     readonly mail: 'sent' | 'nothing-new' | 'no-address' | 'failed';
+    /** Analyses that succeeded AND whose summary was stored for the feed. */
+    readonly summarised: number;
 }
 
 async function fetchHtml(url: string, opts: DiscoveryOptions): Promise<string | { failure: string }> {
@@ -141,6 +161,12 @@ async function readListing(
 export async function runSourceDocumentDiscovery(opts: DiscoveryOptions = {}): Promise<DiscoveryResult> {
     const listings: ListingOutcome[] = [];
     const listingUrls = MZH_LISTINGS.map((l) => `${MZH_BASE}${l.path}`);
+    // ONE instant for every document this run finds, whichever listing it is
+    // on: the feed's contract says documents found in one run share
+    // `firstSeenAt` (#3308). The column default cannot give that — Prisma
+    // stamps `@default(now())` itself, once per QUERY, and each listing is its
+    // own `createMany`, an HTTP fetch or three after the last.
+    const foundAt = opts.now ?? new Date();
 
     // Both reads hoisted out of the per-listing loop (D1): which listings have
     // been read before, and every URL already recorded for them.
@@ -183,12 +209,16 @@ export async function runSourceDocumentDiscovery(opts: DiscoveryOptions = {}): P
         const fresh = read.docs.filter((d) => !seen.has(d.url));
         if (fresh.length > 0) {
             await prisma.sourceDocumentDiscovery.createMany({
+                // In page order: the feed breaks `firstSeenAt` ties by `id`
+                // ascending, and Prisma's cuids grow with insertion order, so
+                // this order is the one a farmer sees.
                 data: fresh.map((d) => ({
                     url: d.url,
                     series: d.series,
                     listingUrl,
                     title: d.title,
                     baseline: firstRead,
+                    firstSeenAt: foundAt,
                 })),
                 // The same PDF can sit on two listings; the first one keeps it.
                 skipDuplicates: true,
@@ -211,7 +241,10 @@ export async function runSourceDocumentDiscovery(opts: DiscoveryOptions = {}): P
     const found = listings.reduce((n, l) => n + l.found, 0);
     const pending = await prisma.sourceDocumentDiscovery.findMany({
         where: { baseline: false, notifiedAt: null },
-        orderBy: { firstSeenAt: 'asc' },
+        // Oldest run first, and inside a run in the order it read them — a
+        // run's finds all tie on `firstSeenAt`, so without `id` the five that
+        // get analysed would be whichever the sort happened to hand back.
+        orderBy: [{ firstSeenAt: 'asc' }, { id: 'asc' }],
         take: KNOWN_URLS_TAKE,
         select: { id: true, url: true, series: true, title: true },
     });
@@ -219,6 +252,7 @@ export async function runSourceDocumentDiscovery(opts: DiscoveryOptions = {}): P
     let mail: DiscoveryResult['mail'] = 'nothing-new';
     let notified = 0;
     let analysedCount = 0;
+    let summarised = 0;
     const to = env.MZH_WATCH_NOTIFY_EMAIL;
     if (pending.length > 0 && !to) {
         mail = 'no-address';
@@ -234,12 +268,13 @@ export async function runSourceDocumentDiscovery(opts: DiscoveryOptions = {}): P
         const lines: string[] = [];
         let analysed = 0;
         for (const [i, row] of pending.slice(0, NAMED_LIMIT).entries()) {
-            const series = await translateFor(locale, `mzhDiscovery.series.${row.series}`);
+            const series = await mzhSeriesLabel(row.series, locale);
             lines.push(`• ${series}: ${row.title ?? row.url}`, `  ${row.url}`);
             if (i < MZH_ANALYSE_PER_RUN) {
                 const analysis = await analyseDocument(row, opts);
                 if (analysis) {
                     analysed += 1;
+                    if (await storeSummary(row.id, analysis.summary, opts.now ?? new Date())) summarised += 1;
                     lines.push(...(await analysisLines(locale, analysis)));
                 }
                 lines.push('');
@@ -285,10 +320,67 @@ export async function runSourceDocumentDiscovery(opts: DiscoveryOptions = {}): P
         found,
         notified,
         analysed: analysedCount,
+        // Beside `analysed`, so a summary that failed to STORE reads as the
+        // gap between the two rather than as a quiet feed.
+        summarised,
         mail,
     });
 
-    return { listings, found, notified, mail };
+    return { listings, found, notified, mail, summarised };
+}
+
+/**
+ * The app's name, in either script: the model writes Bulgarian and may
+ * transliterate it. Deliberately NOT «приложение» — in an МЗХ document that
+ * word is usually an annex («Приложение № 1»), so matching it would refuse
+ * honest summaries of orders that have one.
+ */
+const NAMES_THE_APP = /agrent|агрент/i;
+
+/**
+ * Keep a document's summary for the farmers' feed (#3308). Returns whether it
+ * was stored.
+ *
+ * The summary ONLY — the caller holds the whole analysis, and this signature
+ * is what keeps `whatsNew` and `suggestions` out: they are advice to the
+ * Agrent owner and must never reach a farmer's screen.
+ *
+ * Stored as plain text. The model wrote it after reading a document we do not
+ * control, so markup in it is either noise or somebody's attempt; the feed is
+ * rendered as text and stays text. An answer that is nothing BUT markup
+ * stores nothing rather than an empty string, which a client would render as a
+ * blank line.
+ *
+ * A summary that names the app is REFUSED (`NAMES_THE_APP`). The model is
+ * asked to describe the document for farmers, but the rest of its brief is
+ * advice to the owner about Agrent, and nothing else checks which of the two
+ * it wrote here. A summary that says what Agrent already uses or should add
+ * is that advice, and it would reach every farm's «Начало». Refused, it is
+ * logged and still goes to the owner in the email.
+ *
+ * Best-effort: a failed write is logged and the email still goes out.
+ */
+async function storeSummary(id: string, summary: string, at: Date): Promise<boolean> {
+    const text = sanitizePlainText(summary);
+    if (!text) return false;
+    if (NAMES_THE_APP.test(text)) {
+        logger.warn('mzh-discovery.summary_refused', { component: 'mzh-discovery', id, reason: 'names-the-app' });
+        return false;
+    }
+    try {
+        await prisma.sourceDocumentDiscovery.update({
+            where: { id },
+            data: { summary: text, analysedAt: at },
+        });
+        return true;
+    } catch (err) {
+        logger.warn('mzh-discovery.summary_not_stored', {
+            component: 'mzh-discovery',
+            id,
+            error: err instanceof Error ? err.message : String(err),
+        });
+        return false;
+    }
 }
 
 /**

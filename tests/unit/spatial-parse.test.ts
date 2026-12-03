@@ -3,7 +3,8 @@
  * Pure module — no DB, no network. Covers GeoJSON + KML parsing,
  * Polygon→MultiPolygon normalization, format detection, bounds, the
  * cadastral-composite + Cyrillic naming, the coordinate-range guard, the
- * skipped-feature count, and the error paths.
+ * skipped-feature count, and the error paths. The CODES on those error paths,
+ * and KMZ, are in `tests/unit/spatial/parse-coded-refusals.test.ts` (#3309).
  */
 import {
     detectFormat,
@@ -11,8 +12,8 @@ import {
     parseGeoJson,
     parseKml,
     parseSpatialFile,
-    SpatialParseError,
 } from '@/lib/spatial/parse';
+import { SpatialLimitError } from '@/lib/spatial/limits';
 
 const polygonFC = {
     type: 'FeatureCollection',
@@ -147,7 +148,7 @@ describe('parseGeoJson', () => {
         expect(parseGeoJson(JSON.stringify(polygonFC)).parcels).toHaveLength(1);
     });
     it('throws on invalid JSON', () => {
-        expect(() => parseGeoJson('{not json')).toThrow(SpatialParseError);
+        expect(() => parseGeoJson('{not json')).toThrow(SpatialLimitError);
     });
 });
 
@@ -275,7 +276,7 @@ describe('parseSpatialFile', () => {
     it('throws on unsupported file type', async () => {
         await expect(
             parseSpatialFile({ filename: 'x.txt', buffer: Buffer.from('hi'), mimeType: 'text/plain' }),
-        ).rejects.toThrow(SpatialParseError);
+        ).rejects.toThrow(SpatialLimitError);
     });
 
     it('throws when no polygons are present', async () => {

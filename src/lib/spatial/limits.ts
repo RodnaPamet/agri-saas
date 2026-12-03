@@ -31,6 +31,41 @@ export const SPATIAL_UPLOAD_LIMITS: Readonly<Record<SpatialUploadFormat, number>
     kml: 10 * 1024 * 1024, // 10 MB
 };
 
+/** The largest per-format cap: no spatial file over this is accepted in any format. */
+export const SPATIAL_UPLOAD_LARGEST_CAP = Math.max(...Object.values(SPATIAL_UPLOAD_LIMITS));
+
+/**
+ * Headroom for multipart FRAMING on top of the file's own bytes (#3309).
+ *
+ * The upload arrives as `multipart/form-data`, so the request body is the file
+ * plus boundaries (at most 70 characters each, RFC 2046), each part's headers,
+ * the optional `cropType` part, and a filename that may be 255 UTF-8 bytes and
+ * is sometimes percent-encoded to three times that. For this form that is
+ * under 4 KB. 64 KB is that, rounded up so an unusual client's framing can
+ * never cost a farmer an upload that is inside its cap, and it is still 0.6%
+ * of the 10 MB cap it sits on top of.
+ */
+export const MULTIPART_FRAMING_ALLOWANCE_BYTES = 64 * 1024;
+
+/**
+ * The largest request body `POST …/spatial-import` can legitimately need: the
+ * largest cap plus the framing allowance (#3309).
+ *
+ * `next.config.js` sets `experimental.proxyClientMaxBodySize` to this number,
+ * and it must never be less. Next truncates any request body over that limit
+ * whenever the middleware runs — which `src/middleware.ts` does for every `/api`
+ * path — and its default was 10 MB exactly: the GeoJSON/KML cap. A file just
+ * under the cap plus its framing was cut off before the route could read it, so
+ * `req.formData()` threw and the farmer got a 500 for a file the route would
+ * have accepted. JavaScript cannot import this TypeScript module from
+ * `next.config.js`, so the number is written there too, and
+ * `tests/unit/spatial/upload-body-limit.test.ts` fails if the configured limit
+ * falls below this one. It may be raised above it — other upload routes take
+ * bigger files (#3316) — and nothing fails then, because this route refuses
+ * anything over its own ceiling on `Content-Length` either way.
+ */
+export const SPATIAL_UPLOAD_MAX_BODY_BYTES = SPATIAL_UPLOAD_LARGEST_CAP + MULTIPART_FRAMING_ALLOWANCE_BYTES;
+
 /** Max vertices in a SINGLE parcel (summed across every ring). */
 export const MAX_PARCEL_VERTICES = 50_000;
 /** Max vertices across the WHOLE import. */
@@ -57,6 +92,15 @@ export const SPATIAL_PARSE_TIMEOUT_MS = 30_000;
  * two leading arguments are now `string, string`, so a call site that kept
  * the old order passes `413 | 422` where a `string` is wanted and fails to
  * compile. There is no argument order that silently type-checks wrongly.
+ *
+ * `parse.ts` throws this class too, for a file it cannot read (#3309). That
+ * file used to throw its own `SpatialParseError`, which carried no code, so
+ * every parse refusal reached the poll as `failedCode: null` and the phone
+ * could only say "server error". A NEW class would have been invisible to the
+ * three guards that read codes off construction sites —
+ * `import-job-failures-are-coded`, `error-codes-are-documented` and
+ * `error-params-carry-no-pii` each match `new SpatialLimitError(` by name —
+ * so the parser uses the class they already scan.
  */
 export class SpatialLimitError extends CodedFailureError {
     constructor(
@@ -97,30 +141,75 @@ function mb(bytes: number): string {
 }
 
 /**
+ * The refusal for a spatial file over its format's cap. 413 Payload Too Large.
+ *
+ * A factory and not only an assertion, because there are two places that
+ * measure: the route measures the upload, and the KMZ reader in `parse.ts`
+ * measures the KML it unpacks — counting as it inflates, so it needs the
+ * error in hand rather than a check to call (#3309).
+ */
+export function uploadTooLargeError(format: SpatialUploadFormat, byteLength: number): SpatialLimitError {
+    const cap = SPATIAL_UPLOAD_LIMITS[format];
+    return new SpatialLimitError(
+        `Spatial file is too large (${mb(byteLength)}; ${format} limit is ${mb(cap)}). ` +
+            `Simplify or split the upload.`,
+        // NOT `SPATIAL_FILE_TOO_LARGE`. `FILE_TOO_LARGE` is a real code
+        // emitted by upload/ingest, evidence and journal, and it is
+        // genuinely undocumented — but #1391's guard decides "documented"
+        // with `specText.includes(code)`, so a longer code CONTAINING it
+        // would have made that live gap read as closed. Filed separately;
+        // avoided here by not nesting one code inside another.
+        'SPATIAL_UPLOAD_TOO_LARGE',
+        413,
+        // Raw integer BYTES, not the human strings the message uses: the
+        // client formats them in its own locale. The format comes too, so
+        // a client can name the right cap — they differ per format
+        // (shapefile 5 MB, KML/GeoJSON 10 MB).
+        { sizeBytes: byteLength, limitBytes: cap, format },
+    );
+}
+
+/**
  * Reject an upload whose byte length exceeds its format cap. Checked BEFORE
  * parsing so a hostile file never reaches the parser. 413 Payload Too Large.
+ *
+ * Before PARSING — not before buffering. The route can only call this once
+ * `req.formData()` has read the whole body into memory (#3309).
  */
 export function assertUploadWithinSize(format: SpatialUploadFormat, byteLength: number): void {
-    const cap = SPATIAL_UPLOAD_LIMITS[format];
-    if (byteLength > cap) {
-        throw new SpatialLimitError(
-            `Spatial file is too large (${mb(byteLength)}; ${format} limit is ${mb(cap)}). ` +
-                `Simplify or split the upload.`,
-            // NOT `SPATIAL_FILE_TOO_LARGE`. `FILE_TOO_LARGE` is a real code
-            // emitted by upload/ingest, evidence and journal, and it is
-            // genuinely undocumented — but #1391's guard decides "documented"
-            // with `specText.includes(code)`, so a longer code CONTAINING it
-            // would have made that live gap read as closed. Filed separately;
-            // avoided here by not nesting one code inside another.
-            'SPATIAL_UPLOAD_TOO_LARGE',
-            413,
-            // Raw integer BYTES, not the human strings the message uses: the
-            // client formats them in its own locale. The format comes too, so
-            // a client can name the right cap — they differ per format
-            // (shapefile 5 MB, KML/GeoJSON 10 MB).
-            { sizeBytes: byteLength, limitBytes: cap, format },
-        );
+    if (byteLength > SPATIAL_UPLOAD_LIMITS[format]) {
+        throw uploadTooLargeError(format, byteLength);
     }
+}
+
+/**
+ * Reject a request whose DECLARED body is larger than any spatial upload can
+ * be — before the multipart form is parsed (#3309).
+ *
+ * This is what keeps the 413 for a file far over its cap. Such a body is over
+ * `SPATIAL_UPLOAD_MAX_BODY_BYTES`, so the proxy truncates it before the route
+ * runs, `req.formData()` cannot parse what is left, and without this check the
+ * farmer gets a 500. It is over EVERY format's cap, so it can be refused
+ * without knowing which format it is.
+ *
+ * The params say so honestly: `limitBytes` is the LARGEST cap, `sizeBytes` is
+ * the whole request (the file plus a few hundred bytes of framing), and there
+ * is no `format`, because the file was never read. Node's HTTP parser holds a
+ * request to its `Content-Length`, so the header is the body's real size when
+ * it is present. A request without one (chunked) passes through to the parse
+ * as it always did, and over the limit it still gets a 500 (#3319).
+ */
+export function assertUploadBodyWithinLimit(contentLength: string | null): void {
+    if (contentLength === null) return;
+    const declared = Number(contentLength);
+    if (!Number.isFinite(declared) || declared <= SPATIAL_UPLOAD_MAX_BODY_BYTES) return;
+    throw new SpatialLimitError(
+        `Upload is too large (${mb(declared)}; no spatial file over ` +
+            `${mb(SPATIAL_UPLOAD_LARGEST_CAP)} is accepted). Simplify or split the upload.`,
+        'SPATIAL_UPLOAD_TOO_LARGE',
+        413,
+        { sizeBytes: declared, limitBytes: SPATIAL_UPLOAD_LARGEST_CAP },
+    );
 }
 
 /** Count the vertices in one position ring. */
