@@ -67,6 +67,23 @@ export function newsSeries(title: string): string | null {
     return NEWS_SERIES.find((s) => s.test(title))?.series ?? null;
 }
 
+/**
+ * Every series a discovered document can be filed under, derived from the two
+ * tables above rather than restated: a PDF listing files under its own key,
+ * and a news item under the series its title matched. `news` itself is a
+ * LISTING, never a series — a news item matching nothing is not recorded.
+ *
+ * Each one needs a Bulgarian name under `mzhDiscovery.series.*`, which the
+ * owner's email and the farmers' feed (#3308) both show; a unit test holds
+ * that, so a series added here without a name fails before it ships a slug.
+ */
+export const MZH_SERIES: readonly string[] = [
+    ...new Set([
+        ...MZH_LISTINGS.filter((l) => l.kind === 'pdf').map((l) => l.key),
+        ...NEWS_SERIES.map((s) => s.series),
+    ]),
+];
+
 export interface ListedDocument {
     readonly url: string;
     readonly title: string | null;
@@ -84,11 +101,20 @@ const decode = (s: string): string =>
         .replace(/\s+/g, ' ')
         .trim();
 
+/**
+ * МЗХ's own hostnames — the only ones a discovered document may live on. One
+ * spelling for the parser below, which records nothing else, and for the
+ * farmers' feed (#3308), which serves nothing else.
+ */
+export function isMzhHost(hostname: string): boolean {
+    return hostname === new URL(MZH_BASE).hostname || hostname === 'mzh.government.bg';
+}
+
 function absolute(href: string, pageUrl: string): string | null {
     try {
         const u = new URL(href, pageUrl);
         // МЗХ's own documents only: a link to another site is not its series.
-        if (u.hostname !== new URL(MZH_BASE).hostname && u.hostname !== 'mzh.government.bg') return null;
+        if (!isMzhHost(u.hostname)) return null;
         u.hash = '';
         return u.toString();
     } catch {

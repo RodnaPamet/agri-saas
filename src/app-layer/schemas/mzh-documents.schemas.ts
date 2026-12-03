@@ -1,0 +1,119 @@
+/**
+ * The МЗХ documents feed — `GET /api/t/{tenantSlug}/mzh/documents` (#3308).
+ *
+ * The RESPONSE schema lives here, not only in the OpenAPI sidecar, because the
+ * usecase's return type is INFERRED from it: a field added to the payload and
+ * not to the documented schema is a type error, rather than a difference the
+ * phone discovers by decoding. The contract was fixed before this was written —
+ * agrent-ios builds «Начало» against it in parallel — so the shape below is
+ * that contract, field for field.
+ *
+ * What the shape deliberately does NOT carry: the analysis's `whatsNew` and
+ * `suggestions`. They are advice to the Agrent owner about the product and go
+ * to the owner's email only; nothing stores them, so nothing here could serve
+ * them.
+ *
+ * @module app-layer/schemas/mzh-documents.schemas
+ */
+// `@/lib/openapi/zod`, not bare `zod`: these carry `.openapi()` annotations,
+// which exist only after `extendZodWithOpenApi` has run (see trends.schemas).
+import { z } from '@/lib/openapi/zod';
+
+import { httpsUrl } from '@/lib/schemas/url';
+import { MZH_SERIES } from '@/lib/sources/mzh-listings';
+
+/** Documents returned when `?limit=` is absent. */
+export const MZH_DOCUMENTS_DEFAULT_LIMIT = 10;
+/** The largest `?limit=` accepted. Above it is a 400, by contract — not a clamp. */
+export const MZH_DOCUMENTS_MAX_LIMIT = 30;
+
+/**
+ * The query, for the DOCUMENT. The route parses `limit` with
+ * `parseLimitParam(…, { max, aboveMax: 'refuse' })` rather than with this
+ * schema, because the contract's refusal is the coded `INVALID_LIMIT` with a
+ * Bulgarian sentence, which a zod failure would not produce. Both read the two
+ * constants above, so the documented range and the enforced one are one pair
+ * of numbers.
+ */
+export const MzhDocumentsQuerySchema = z.object({
+    limit: z.coerce
+        .number()
+        .int()
+        .min(1)
+        .max(MZH_DOCUMENTS_MAX_LIMIT)
+        .optional()
+        .openapi({
+            param: { name: 'limit', in: 'query' },
+            description:
+                `How many documents, 1 to ${MZH_DOCUMENTS_MAX_LIMIT}; ${MZH_DOCUMENTS_DEFAULT_LIMIT} when absent. ` +
+                'Anything else — empty, not a whole number, 0, or above ' +
+                `${MZH_DOCUMENTS_MAX_LIMIT} — is a 400 \`INVALID_LIMIT\`, never a clamp or a default.`,
+            example: MZH_DOCUMENTS_DEFAULT_LIMIT,
+        }),
+});
+
+export const MzhDocumentSchema = z
+    .object({
+        id: z.string().openapi({
+            description: 'Stable for the life of the document; use it as the list identity.',
+        }),
+        series: z.string().openapi({
+            description:
+                `Which watched МЗХ series it belongs to — today one of ${MZH_SERIES.map((s) => `\`${s}\``).join(', ')}. ` +
+                'A KEY, not copy: show `seriesLabel`, and treat a value you do not recognise as a series you cannot ' +
+                'style rather than as an error, because the server watches more series over time.',
+            example: 'technology-card',
+        }),
+        seriesLabel: z.string().openapi({
+            description:
+                'The series’ name in Bulgarian, the same name the owner’s discovery email uses. Render this. ' +
+                'Falls back to the `series` key only if the server has no name for it, which a server test forbids for ' +
+                'every series it watches.',
+            example: 'Технологична карта',
+        }),
+        title: z.string().nullable().openapi({
+            description:
+                'The link text exactly as МЗХ wrote it on its listing page. NULL when the link had none — show ' +
+                '`seriesLabel` alone then, not the URL.',
+            example: 'Технологични карти — зеленчуци 2026',
+        }),
+        url: httpsUrl().openapi({
+            description:
+                'Absolute `https://` link to the document on www.mzh.government.bg — a PDF, or a news page for the ' +
+                'series МЗХ announces only as news. Open it outside the app; it is МЗХ’s page, not ours.',
+            example: 'https://www.mzh.government.bg/media/filer_public/2026/11/17/tk_zelenchuci_2026.pdf',
+        }),
+        firstSeenAt: z.string().datetime().openapi({
+            description:
+                'When the daily discovery run first found it on МЗХ’s listing — an INSTANT, and the nearest thing ' +
+                'to a publication date МЗХ’s pages offer. Documents found in one run share it.',
+            example: '2026-11-18T05:10:03.000Z',
+        }),
+        summary: z.string().nullable().openapi({
+            description:
+                'One or two Bulgarian sentences saying what the document is, written by a model that read it. NULL ' +
+                'until that analysis succeeded — the daily run reads only a few documents — and a document may keep ' +
+                'it NULL for good; show the title alone then. It is a machine summary of an official text, not ' +
+                'МЗХ’s own words: say so where it is shown, and send the reader to the document for any figure.',
+            example: 'Технологична карта за отглеждане на домати, пипер и краставици за 2026 г.',
+        }),
+    })
+    .openapi('MzhDocument', {
+        description: 'One document МЗХ published in a watched series, newest first in its list.',
+    });
+
+export const MzhDocumentsResponseSchema = z
+    .object({
+        documents: z.array(MzhDocumentSchema).openapi({
+            description:
+                'Newest first by `firstSeenAt` (ties, which one run produces, in a fixed order). EMPTY is a normal ' +
+                'answer, not a failure — before discovery has found anything new, every row is the BASELINE (what was ' +
+                'already on МЗХ’s pages when watching began), and baseline rows are never listed.',
+        }),
+    })
+    .openapi('MzhDocumentsResponse', {
+        description: 'Newly published МЗХ documents for «Начало».',
+    });
+
+export type MzhDocument = z.infer<typeof MzhDocumentSchema>;
+export type MzhDocumentsResponse = z.infer<typeof MzhDocumentsResponseSchema>;

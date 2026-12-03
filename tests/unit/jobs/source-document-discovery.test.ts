@@ -6,10 +6,15 @@
 type Row = {
     id: string; url: string; series: string; listingUrl: string; title: string | null;
     baseline: boolean; firstSeenAt: Date; notifiedAt: Date | null;
+    summary?: string | null; analysedAt?: Date | null;
 };
 const store = new Map<string, Row>();
 const listingsRead = new Set<string>();
 let nextId = 0;
+/** Every `update` the job made, as it made it — the summary write is asserted from these. */
+const updates: Array<{ where: { id: string }; data: Record<string, unknown> }> = [];
+/** Set to make the next summary write fail, as a database error would. */
+let failUpdate = false;
 
 jest.mock('@/lib/prisma', () => ({
     prisma: {
@@ -49,6 +54,14 @@ jest.mock('@/lib/prisma', () => ({
                 for (const r of store.values()) if (where.id.in.includes(r.id)) { r.notifiedAt = data.notifiedAt; count += 1; }
                 return { count };
             },
+            update: async (args: { where: { id: string }; data: Record<string, unknown> }) => {
+                if (failUpdate) throw new Error('connection terminated');
+                updates.push(args);
+                const r = [...store.values()].find((x) => x.id === args.where.id);
+                if (!r) throw new Error(`no row ${args.where.id}`);
+                Object.assign(r, args.data);
+                return r;
+            },
         },
     },
 }));
@@ -85,6 +98,7 @@ jest.mock('@/lib/observability/logger', () => ({
 
 import { runSourceDocumentDiscovery } from '@/app-layer/jobs/source-document-discovery';
 import { MZH_BASE } from '@/lib/sources/mzh-listings';
+import { parseSchemaModels } from '../../helpers/prisma-schema-models';
 
 const pdf = (path: string, text: string) => `<a href="/media/filer_public/${path}.pdf">${text}</a>`;
 const news = (slug: string, title: string) => `<a href="/bg/press-center/novini/${slug}/">${title}</a>`;
@@ -119,6 +133,8 @@ beforeEach(() => {
     store.clear();
     listingsRead.clear();
     nextId = 0;
+    updates.length = 0;
+    failUpdate = false;
     notifyEmail = 'owner@example.test';
     [sendEmail, warn, info, error].forEach((m) => m.mockReset());
     sendEmail.mockResolvedValue(undefined);
@@ -244,5 +260,85 @@ describe('the analysis of each new document (owner, 2026-11-26)', () => {
         expect(text).toContain('Технологична карта: Технологични карти — зеленчуци 2026');
         expect(text).not.toContain('Предложения за Agrent');
         expect(warn).toHaveBeenCalledWith('mzh-discovery.document_unreadable', expect.anything());
+    });
+});
+
+describe('the summary is kept for the farmers’ feed, and nothing else of the analysis (#3308)', () => {
+    const NOW = new Date('2026-11-18T05:10:00Z');
+    const analysis = {
+        summary: 'Технологична карта за домати, пипер и краставици, 2026.',
+        whatsNew: 'Нови срокове за засаждане на пипер в Южна България.',
+        suggestions: [{ area: 'calendar' as const, title: 'Пипер, засаждане', detail: 'Срок 1–20 май за юг, стр. 12.' }],
+        model: 'test',
+    };
+
+    async function laterRun(opts: Parameters<typeof runSourceDocumentDiscovery>[0]) {
+        await runSourceDocumentDiscovery({ fetchImpl });
+        site[TK] += pdf('2026/11/17/tk_zelenchuci_2026', 'Технологични карти — зеленчуци 2026');
+        site['/media/filer_public/2026/11/17/tk_zelenchuci_2026.pdf'] = '%PDF-1.5 fake';
+        return runSourceDocumentDiscovery({ fetchImpl, now: NOW, extractText: async () => 'текст', ...opts });
+    }
+    const theNewRow = () => [...store.values()].find((r) => r.url.endsWith('tk_zelenchuci_2026.pdf'));
+
+    it('writes the summary and when it was written — those two columns and no others', async () => {
+        const r = await laterRun({ analyse: async () => analysis });
+        expect(r.summarised).toBe(1);
+        expect(updates).toHaveLength(1);
+        // EXACTLY these keys: the owner's advice has no way onto the row.
+        expect(updates[0]).toEqual({ where: { id: theNewRow()?.id }, data: { summary: analysis.summary, analysedAt: NOW } });
+        const stored = JSON.stringify(theNewRow());
+        expect(stored).toContain(analysis.summary);
+        expect(stored).not.toContain(analysis.whatsNew);
+        expect(stored).not.toContain(analysis.suggestions[0].detail);
+        // …while the owner still gets all three.
+        const text = (sendEmail.mock.calls[0][0] as { text: string }).text;
+        expect(text).toContain(analysis.whatsNew);
+        expect(text).toContain(analysis.suggestions[0].detail);
+    });
+
+    it('stores nothing when there is no analysis', async () => {
+        const r = await laterRun({ analyse: async () => null });
+        expect(r.summarised).toBe(0);
+        expect(updates).toEqual([]);
+        expect(theNewRow()?.summary).toBeUndefined();
+    });
+
+    it('stores it BEFORE the email, so a failed send loses no summary', async () => {
+        sendEmail.mockRejectedValue(new Error('smtp refused'));
+        const r = await laterRun({ analyse: async () => analysis });
+        expect(r.mail).toBe('failed');
+        expect(r.summarised).toBe(1);
+        expect(theNewRow()).toMatchObject({ summary: analysis.summary, analysedAt: NOW, notifiedAt: null });
+    });
+
+    it('a summary that cannot be stored is reported, and the email still goes out with it', async () => {
+        failUpdate = true;
+        const r = await laterRun({ analyse: async () => analysis });
+        expect(r).toMatchObject({ mail: 'sent', notified: 1, summarised: 0 });
+        expect(warn).toHaveBeenCalledWith('mzh-discovery.summary_not_stored', expect.objectContaining({ id: theNewRow()?.id }));
+        expect((sendEmail.mock.calls[0][0] as { text: string }).text).toContain(analysis.summary);
+        // The run line carries both counts, so the gap is visible there too.
+        expect(info).toHaveBeenCalledWith('mzh-discovery.run', expect.objectContaining({ analysed: 1, summarised: 0 }));
+    });
+
+    it('keeps the TEXT of a summary that carries markup, and nothing of one that is only markup', async () => {
+        await laterRun({ analyse: async () => ({ ...analysis, summary: '<b>Технологична карта</b> за домати.<script>alert(1)</script>' }) });
+        expect(theNewRow()?.summary).toBe('Технологична карта за домати.');
+
+        store.clear(); listingsRead.clear(); updates.length = 0; baseSite();
+        const r = await laterRun({ analyse: async () => ({ ...analysis, summary: '<img src=x onerror=alert(1)>' }) });
+        expect(r.summarised).toBe(0);
+        expect(updates).toEqual([]);
+    });
+
+    it('the table has no column for the owner’s advice — every column is something a farmer may be shown', () => {
+        // The usecase SELECTs explicitly, so a column like this would not leak
+        // by itself; it would be the first step, on the one table whose rows a
+        // farmer's home screen reads. Adding one should be a decision.
+        const model = parseSchemaModels().find((m) => m.name === 'SourceDocumentDiscovery');
+        expect(model).toBeDefined();
+        const names = model?.fields.map((f) => f.name) ?? [];
+        expect(names).toEqual(expect.arrayContaining(['summary', 'analysedAt']));
+        expect(names.filter((n) => /whats.?new|suggest|integration|advice/i.test(n))).toEqual([]);
     });
 });

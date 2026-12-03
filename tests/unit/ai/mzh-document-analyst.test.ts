@@ -38,6 +38,18 @@ it('returns the summary and suggestions, charges the budget, and sends at most t
     expect(sent.length).toBeLessThan(MAX_DOCUMENT_CHARS + 500);
 });
 
+it('asks for a summary a FARMER can read — the stored field is shown on «Начало» (#3308)', async () => {
+    // The other two fields are advice to the owner; this one is not, and the
+    // model is told so in the one place it reads per-field instructions.
+    create.mockResolvedValue(toolAnswer({ summary: 'Карта.', whatsNew: '', suggestions: [] }));
+    await analyseMzhDocument(DOC);
+    const schema = create.mock.calls[0][0].tools[0].input_schema as {
+        properties: { summary: { description: string } };
+    };
+    expect(schema.properties.summary.description).toMatch(/Farmers read this/);
+    expect(schema.properties.summary.description).toMatch(/never mention Agrent/);
+});
+
 it('is skipped, without a call, when the platform budget is spent', async () => {
     allowed.mockResolvedValue(false);
     expect(await analyseMzhDocument(DOC)).toBeNull();

@@ -584,7 +584,19 @@ describe('a Bulgarian reader gets Bulgarian (#1918 batch 3)', () => {
         await localizeErrorPayload(unknown);
         expect(unknown.error.message).toBe('Невалидна стойност за параметъра „limit“.');
 
-        for (const p of [empty, bad, unknown]) {
+        // #3308 — the opt-in RANGE refusal, which names its ceiling: a NUMBER,
+        // which `localize.ts`'s rule admits into a sentence.
+        const range: ApiErrorResponse = {
+            error: {
+                code: 'INVALID_LIMIT',
+                message: 'Invalid limit: must be an integer from 1 to 30; received "x".',
+                params: { reason: 'out_of_range', label: 'limit', max: 30 },
+            },
+        };
+        await localizeErrorPayload(range);
+        expect(range.error.message).toBe('Невалидна стойност за параметъра „limit“: трябва да е цяло число от 1 до 30.');
+
+        for (const p of [empty, bad, unknown, range]) {
             expect(p.error.message).not.toMatch(/\{\w+\}/);
             // The RECEIVED VALUE is deliberately absent: `params` must never
             // carry arbitrary client input, and `?limit=` is set by client

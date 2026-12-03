@@ -163,8 +163,15 @@ const PLATFORM_GATED: Readonly<Record<string, string>> = {
     // Owner, 2026-11-26 — reading each newly published МЗХ document for the
     // daily discovery email. The sixth of the family: scheduled, bounded per
     // run, and for no tenant.
+    //
+    // #3308 gave its SUMMARY a second reader — the job stores it and every
+    // farm's «Начало» shows it — and that changes nothing here, which is worth
+    // stating: the feed READS a stored row and calls no model, so serving it
+    // spends nothing, and the one call per document is still the job's,
+    // still bounded per run, still charged to the platform. A summary every
+    // farm reads has no single tenant to charge, which is this map's premise.
     'src/app-layer/ai/mzh-document-analyst.ts':
-        'GLOBAL read of a public МЗХ document for the platform owner\'s discovery email. No farm and no tenant RequestContext exists — the job runs for the platform. Gated by the platform AI budget and records to the platform ledger, both in this file; records on an unusable answer (the tokens were spent) and not on a refused call.',
+        'GLOBAL read of a public МЗХ document for the platform owner\'s discovery email; since #3308 its one-line summary is also stored and shown to every farm, which reads the stored row and spends nothing. No farm and no tenant RequestContext exists — the job runs for the platform. Gated by the platform AI budget and records to the platform ledger, both in this file; records on an unusable answer (the tokens were spent) and not on a refused call.',
 };
 
 /** The platform gate being CALLED, and the ledger write beside it. */

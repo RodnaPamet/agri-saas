@@ -16759,6 +16759,86 @@ exports[`API contract — per-schema snapshots schema: MyFarms 1`] = `
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: MzhDocument 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "description": "Stable for the life of the document; use it as the list identity."
+    },
+    "series": {
+      "type": "string",
+      "description": "Which watched МЗХ series it belongs to — today one of \`operativen-analiz\`, \`technology-card\`, \`agraren-doklad\`, \`coupled-support\`, \`integrated-production\`. A KEY, not copy: show \`seriesLabel\`, and treat a value you do not recognise as a series you cannot style rather than as an error, because the server watches more series over time.",
+      "example": "technology-card"
+    },
+    "seriesLabel": {
+      "type": "string",
+      "description": "The series’ name in Bulgarian, the same name the owner’s discovery email uses. Render this. Falls back to the \`series\` key only if the server has no name for it, which a server test forbids for every series it watches.",
+      "example": "Технологична карта"
+    },
+    "title": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The link text exactly as МЗХ wrote it on its listing page. NULL when the link had none — show \`seriesLabel\` alone then, not the URL.",
+      "example": "Технологични карти — зеленчуци 2026"
+    },
+    "url": {
+      "type": "string",
+      "maxLength": 2000,
+      "format": "uri",
+      "description": "Absolute \`https://\` link to the document on www.mzh.government.bg — a PDF, or a news page for the series МЗХ announces only as news. Open it outside the app; it is МЗХ’s page, not ours.",
+      "example": "https://www.mzh.government.bg/media/filer_public/2026/11/17/tk_zelenchuci_2026.pdf"
+    },
+    "firstSeenAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the daily discovery run first found it on МЗХ’s listing — an INSTANT, and the nearest thing to a publication date МЗХ’s pages offer. Documents found in one run share it.",
+      "example": "2026-11-18T05:10:03.000Z"
+    },
+    "summary": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "One or two Bulgarian sentences saying what the document is, written by a model that read it. NULL until that analysis succeeded — the daily run reads only a few documents — and a document may keep it NULL for good; show the title alone then. It is a machine summary of an official text, not МЗХ’s own words: say so where it is shown, and send the reader to the document for any figure.",
+      "example": "Технологична карта за отглеждане на домати, пипер и краставици за 2026 г."
+    }
+  },
+  "required": [
+    "id",
+    "series",
+    "seriesLabel",
+    "title",
+    "url",
+    "firstSeenAt",
+    "summary"
+  ],
+  "description": "One document МЗХ published in a watched series, newest first in its list."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: MzhDocumentsResponse 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "documents": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/MzhDocument"
+      },
+      "description": "Newest first by \`firstSeenAt\` (ties, which one run produces, in a fixed order). EMPTY is a normal answer, not a failure — before discovery has found anything new, every row is the BASELINE (what was already on МЗХ’s pages when watching began), and baseline rows are never listed."
+    }
+  },
+  "required": [
+    "documents"
+  ],
+  "description": "Newly published МЗХ documents for «Начало»."
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: NativeExchangeRequest 1`] = `
 "{
   "type": "object",
