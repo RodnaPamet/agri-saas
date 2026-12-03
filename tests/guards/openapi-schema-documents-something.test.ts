@@ -355,6 +355,18 @@ describe('every documented schema describes something', () => {
         expect(offenders.filter((n) => !isNested(n)).length + nested.length).toBe(offenders.length);
     });
 
+    it('control: isNested tells a nested position from a named schema', () => {
+        // Selector teeth, weekly audit of 2026-11-29: isNested only split the
+        // printed count, so any mutation of it survived. Literal positions in
+        // both directions, then both baselines: the nested one may hold only
+        // nested positions and the top-level one only names.
+        expect(isNested('UpdateFarmProfileRequest')).toBe(false);
+        expect(isNested('FieldOperationDetail.parcels[]')).toBe(true);
+        expect(isNested('Thing.child')).toBe(true);
+        for (const n of Object.keys(KNOWN_EMPTY_NESTED)) expect(isNested(n)).toBe(true);
+        for (const n of Object.keys(KNOWN_EMPTY)) expect(isNested(n)).toBe(false);
+    });
+
     it('no NEW schema accepts anything while describing nothing', () => {
         const unexpected = offenders.filter(
             (n) => !(n in KNOWN_EMPTY) && !(n in KNOWN_EMPTY_NESTED),

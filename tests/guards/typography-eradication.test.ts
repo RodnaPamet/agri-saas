@@ -27,6 +27,7 @@
  *   - `tests/guards/legacy-badge-eradication.test.ts` (PR-2)
  */
 import * as fs from "fs";
+import * as os from "os";
 import * as path from "path";
 
 const ROOT = path.resolve(__dirname, "../..");
@@ -91,10 +92,12 @@ interface Hit {
   match: string;
 }
 
-function findOffenders(): Hit[] {
+function findOffenders(
+  roots: string[] = SCAN_DIRS.map((d) => path.join(ROOT, d)),
+): Hit[] {
   const hits: Hit[] = [];
-  for (const dir of SCAN_DIRS) {
-    for (const file of walk(path.join(ROOT, dir))) {
+  for (const root of roots) {
+    for (const file of walk(root)) {
       const content = fs.readFileSync(file, "utf8");
       const lines = content.split("\n");
       lines.forEach((line, i) => {
@@ -118,6 +121,26 @@ function findOffenders(): Hit[] {
 
 describe("Typography eradication ratchet", () => {
   const offenders = findOffenders();
+
+  // Selector teeth (PR-time rotation, 2026-12-03, run 47105575882): with
+  // findOffenders() returning [] or isExempt() returning false the ratchet
+  // still passed. These two controls make both selectors observable.
+  it("reports an inline heading when one is present (positive control)", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "typography-control-"));
+    try {
+      fs.writeFileSync(path.join(dir, "Page.tsx"), 'export const P = () => <h2 className="text-xl font-bold">T</h2>;\n');
+      expect(findOffenders([dir]).map((h) => h.match)).toEqual(['<h2 className="text-xl font-bold"']);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("exempts the shells, the listed files and test sources, and nothing else (control)", () => {
+    for (const rel of [...SHELL_FILES, ...EXEMPT_FILES]) expect(isExempt(rel)).toBe(true);
+    expect(isExempt(path.join("src", "components", "__tests__", "x.tsx"))).toBe(true);
+    expect(isExempt(path.join("src", "app", "page.test.tsx"))).toBe(true);
+    expect(isExempt(path.join("src", "app", "page.tsx"))).toBe(false);
+  });
 
   it("zero inline `<hN className=...>` headings outside shells / exemptions", () => {
     if (offenders.length > 0) {
