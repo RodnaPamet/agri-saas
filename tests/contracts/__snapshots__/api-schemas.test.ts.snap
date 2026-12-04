@@ -4285,6 +4285,30 @@ exports[`API contract — per-schema snapshots schema: AssetUpdateResult 1`] = `
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: AssistantAskRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "question": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000
+    },
+    "pageContext": {
+      "description": "What the operator is looking at, sanitised on arrival. Context, not instruction."
+    },
+    "conversationId": {
+      "type": "string",
+      "maxLength": 64,
+      "description": "Continue a conversation. Omit to start one — which is what a first question and «Нов разговор» both send. Another user's id silently starts a new conversation rather than being refused."
+    }
+  },
+  "required": [
+    "question"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: AttachTaskAssetBody 1`] = `
 "{
   "type": "object",
@@ -5843,6 +5867,65 @@ exports[`API contract — per-schema snapshots schema: AutomationRuleUpdateReque
     }
   },
   "description": "Every field optional. The \`(actionType, actionConfig)\` agreement is checked only when BOTH are present, so a PUT changing one of them alone is accepted and the pair can be left inconsistent — send both together when changing either."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: AutomationSuggestions 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "suggestions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Stable, so a client can dismiss and de-duplicate."
+          },
+          "rank": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "rationale": {
+            "type": "string",
+            "description": "Why this was suggested — the part a person judges."
+          },
+          "triggerEvent": {
+            "type": "string",
+            "description": "The event the suggested rule would fire on. Verify it still exists before offering it: this surface once recommended triggers for deleted models at high confidence."
+          },
+          "actionType": {
+            "type": "string"
+          },
+          "confidenceScore": {
+            "type": "number",
+            "description": "0–1, and it drives the ORDER as well as the bar. An input to a human decision, never a threshold to act on."
+          }
+        },
+        "required": [
+          "id",
+          "rank",
+          "title",
+          "rationale",
+          "triggerEvent",
+          "actionType",
+          "confidenceScore"
+        ]
+      }
+    },
+    "generatedAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When this set was computed — an ISO instant, and it is not live: the suggestions reflect the farm as of this time."
+    }
+  },
+  "required": [
+    "suggestions",
+    "generatedAt"
+  ]
 }"
 `;
 
@@ -14950,6 +15033,41 @@ exports[`API contract — per-schema snapshots schema: FieldOperationReviewResul
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: FileIntegrityResult 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "fileId": {
+      "type": "string"
+    },
+    "fileName": {
+      "type": "string"
+    },
+    "computedHash": {
+      "type": "string",
+      "description": "Computed from the bytes in storage right now."
+    },
+    "matches": {
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "description": "**THREE states, not two.** \`true\` matched, \`false\` did NOT — and \`null\` means there was nothing to compare against, because no hash was supplied and none is recorded. A client that treats \`null\` as falsy reports an intact file as corrupt."
+    },
+    "fileSize": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "fileId",
+    "fileName",
+    "computedHash",
+    "matches",
+    "fileSize"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: FileReport 1`] = `
 "{
   "type": "object",
@@ -19765,6 +19883,34 @@ exports[`API contract — per-schema snapshots schema: MachineryDepreciation 1`]
     "unallocated",
     "unallocatedCost",
     "truncated"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: ManualPriceWriteResult 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "seriesId": {
+      "type": "string"
+    },
+    "commodity": {
+      "type": "string"
+    },
+    "pointsUpserted": {
+      "type": "integer",
+      "description": "Price points written on this call."
+    },
+    "created": {
+      "type": "boolean",
+      "description": "True when this call CREATED the series rather than adding to one. The status is 201 either way, so this field is the only way to tell — worth reading before telling an operator they made something new."
+    }
+  },
+  "required": [
+    "seriesId",
+    "commodity",
+    "pointsUpserted",
+    "created"
   ]
 }"
 `;
@@ -31894,6 +32040,52 @@ exports[`API contract — per-schema snapshots schema: TrendSeries 1`] = `
     "points"
   ],
   "description": "One price line, grouped by (source, region, **stage**) so a chart can split lines that differ in unit, currency or delivery point — BG wheat has nine delivery points whose prices differ by tens of euros per tonne, so two series sharing a source and region are routinely different lines — series are NOT comparable across those without conversion. lastObservedAt is the newest observation anywhere, which is what distinguishes a series reporting this week from one that stopped months ago; both otherwise present a points array whose last entry looks equally current."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: UnifiedSearchResponse 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "hits": {
+      "type": "array",
+      "items": {}
+    },
+    "meta": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "description": "The TRIMMED query actually used — echoed, so a client can tell what it searched for rather than what it typed."
+        },
+        "perTypeCounts": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "description": "Count per hit type AFTER capping, not before."
+        },
+        "truncated": {
+          "type": "boolean",
+          "description": "True when ANY type hit its per-type cap — the flag behind a \\"+more\\" affordance. A client that ignores it presents a capped result as complete."
+        },
+        "perTypeLimit": {
+          "type": "integer",
+          "description": "The cap that was applied, so the figures are readable."
+        }
+      },
+      "required": [
+        "query",
+        "perTypeCounts",
+        "truncated",
+        "perTypeLimit"
+      ]
+    }
+  },
+  "required": [
+    "hits",
+    "meta"
+  ]
 }"
 `;
 

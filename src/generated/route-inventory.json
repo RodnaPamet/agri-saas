@@ -588,7 +588,7 @@
     {
       "path": "/api/promotions/{id}/image",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/public/eik-check",
@@ -963,7 +963,7 @@
     {
       "path": "/api/t/{tenantSlug}/admin/market-prices",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/t/{tenantSlug}/admin/market-prices/overrides",
@@ -1213,7 +1213,7 @@
     {
       "path": "/api/t/{tenantSlug}/ai/automation-suggestions",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/t/{tenantSlug}/ai/copilot",
@@ -1279,7 +1279,7 @@
     {
       "path": "/api/t/{tenantSlug}/assistant/stream",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/t/{tenantSlug}/audit-log",
@@ -1439,7 +1439,7 @@
     {
       "path": "/api/t/{tenantSlug}/equipment",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/t/{tenantSlug}/evidence",
@@ -1669,7 +1669,7 @@
     {
       "path": "/api/t/{tenantSlug}/files/{fileName}/verify",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/t/{tenantSlug}/grain/bins",
@@ -2443,12 +2443,12 @@
     {
       "path": "/api/t/{tenantSlug}/schemes",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/t/{tenantSlug}/search",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/t/{tenantSlug}/security/mfa/challenge/verify",
@@ -2493,12 +2493,12 @@
     {
       "path": "/api/t/{tenantSlug}/soil/legend",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/t/{tenantSlug}/soil/wms/{z}/{x}/{y}",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/t/{tenantSlug}/sso",
@@ -2633,7 +2633,7 @@
     {
       "path": "/api/t/{tenantSlug}/users/assignable",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/webhooks/resend",

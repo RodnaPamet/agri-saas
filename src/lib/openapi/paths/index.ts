@@ -86,6 +86,7 @@ import { registerPlatformReviewPaths } from './platform-review.paths';
 import { registerPublicReceiverPaths } from './public-receivers.paths';
 import { registerBillingAuditPaths } from './billing-audit.paths';
 import { registerTenantSettingsPaths } from './tenant-settings.paths';
+import { registerTenantReadPaths } from './tenant-reads.paths';
 
 export function registerAllPaths(registry: OpenAPIRegistry): void {
     registerSecuritySchemes(registry);
@@ -187,4 +188,5 @@ export function registerAllPaths(registry: OpenAPIRegistry): void {
     registerPublicReceiverPaths(registry);
     registerBillingAuditPaths(registry);
     registerTenantSettingsPaths(registry);
+    registerTenantReadPaths(registry);
 }

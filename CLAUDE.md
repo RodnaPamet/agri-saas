@@ -2165,6 +2165,14 @@ only checks its own callers.
   it has been wrong once already. `npm run routes:inventory` prints the live
   figures, and note its undocumented count legitimately EXCEEDS the baseline's
   length by the size of `NOT_AN_API_OPERATION`.
+  **THE BASELINE IS NOW CLOSED (#3080).** Its whole addressable tail is
+  described, so the first set above holds EXACTLY the twelve dormant SSO/SCIM
+  paths the owner ruled stay undescribed while their flags are off — and
+  `openapi-paths-complete` asserts set equality against a `DORMANT_SURFACES`
+  enumeration in both directions. So a NEW undocumented route can no longer be
+  parked on the baseline: it is documented, exempted with its reason, or a
+  dormant surface added to that enumeration with its flag named. If you are
+  adding a route and looking for somewhere to put it, the answer is the spec.
 - **The route derivation is held ONCE**, in `scripts/lib/api-routes.ts`, shared
   by the generator and by `openapi-paths-complete.test.ts` — which carried it
   inline until this landed. Two copies of a selection rule is how two answers
