@@ -875,6 +875,13 @@ export async function expectRouteTransition(
          */
         rowsBefore?: number;
         /**
+         * The gesture navigates with `router.push` (a row's `onRowClick`), so
+         * an installed router probe must have recorded it — the probe's
+         * positive control (#1076, #1700). NOT for a `<Link>` click: a Link
+         * dispatches inside Next without calling the router's `push`.
+         */
+        viaRouterPush?: boolean;
+        /**
          * The navigation counters BEFORE the gesture, from `readNavCounters`.
          *
          * Without it the capture can only print cumulative totals, which do
@@ -983,10 +990,15 @@ export async function expectRouteTransition(
                 (await describeColumnState(page)),
         );
     }
-    // The router probe's positive control (#1076, #1700): the URL arrived, so
-    // the navigation was a router call, and an installed probe must have seen
-    // it. If it did not, its `NONE` on a failing attempt means nothing.
-    await assertRouterProbeSaw(page, opts.url);
+    // Every attempt, passing ones included, says which router calls the
+    // gesture made, with their callers: the first passing capture recorded a
+    // `replace` of the LIST right after the gesture, the same-URL
+    // `replaceState` of every failing capture, and the frames name who.
+    console.log(`[router-probe] ${String(opts.url)}\n${await describeRouterCalls(page)}`);
+    // The router probe's positive control (#1076, #1700): a row's push
+    // arrived, so an installed probe must have seen it. If it did not, its
+    // `NONE` on a failing attempt means nothing.
+    if (opts.viaRouterPush) await assertRouterProbeSaw(page, opts.url);
     // The paint wait, and the half that actually fails now (#1076).
     //
     // Measured 2026-10-14 on two independent PRs: three attempts each, all at
@@ -1618,7 +1630,8 @@ export async function assertRouterProbeSaw(page: Page, url: RegExp): Promise<voi
             `router probe is BLIND: the navigation to ${url} succeeded, but the probe ` +
                 `(${probe.armed ?? 'unarmed'}) recorded ${after.length} call(s) after the gesture and no push/replace to it — ` +
                 'so its reading on a failing attempt is no evidence (#1076, #1700). ' +
-                `Recorded: ${JSON.stringify(after.map((r) => `${r.method} ${r.href}`))}`,
+                `Recorded: ${JSON.stringify(after.map((r) => `${r.method} ${r.href}`))}\n` +
+                (await describeRouterCalls(page)),
         );
     }
 }

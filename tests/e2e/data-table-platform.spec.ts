@@ -219,6 +219,7 @@ test.describe('DataTable Platform — Row click navigation', () => {
         // allowance. This spec flaked on the same CI run that exhausted
         // entity-detail's retries.
         await expectRouteTransition(page, {
+            viaRouterPush: true,
             content: page.getByRole('main').locator('#asset-title-heading'),
             url: /\/assets\/[a-zA-Z0-9-]+$/,
             rowsBefore,
@@ -260,6 +261,7 @@ test.describe('DataTable Platform — Row click navigation', () => {
         await rows.first().locator('td').last().dblclick();
         // Same shape, same fix as the Assets case above.
         await expectRouteTransition(page, {
+            viaRouterPush: true,
             content: page.getByRole('main').locator('#task-title'),
             url: /\/farm-tasks\/[a-zA-Z0-9-]+$/,
             rowsBefore,

@@ -92,6 +92,7 @@ test.describe('EntityDetailLayout', () => {
         //     of its own. It read as a 30s allowance and behaved as 15s
         //     (#1076). The paint now gets 30s of its own.
         await expectRouteTransition(page, {
+            viaRouterPush: true,
             content: page.locator('[data-testid="entity-detail-header"]'),
             url: /\/assets\/[a-zA-Z0-9-]+$/,
             rowsBefore,
