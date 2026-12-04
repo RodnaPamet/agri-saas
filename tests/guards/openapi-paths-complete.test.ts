@@ -321,7 +321,7 @@ const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const;
 // documentation land together.
 //
 // COUNTED from the file.
-const UNDOCUMENTED_CEILING = 31;
+const UNDOCUMENTED_CEILING = 23;
 // Lowered 200 -> 197 by #3080: the three `tasks/bulk/{assign,due,status}` routes
 // are described now, beside the `bulk/delete` sibling that was documented first.
 // 197 -> 196 by #3264: `tasks/{taskId}/activity`, which was held back from that
