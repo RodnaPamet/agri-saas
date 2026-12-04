@@ -7,6 +7,7 @@ import {
     loginAndGetTenant,
     waitForHydration,
     readNavCounters,
+    installRouterProbe,
 } from './e2e-utils';
 
 /**
@@ -169,6 +170,9 @@ test.describe('DataTable Platform — Row click navigation', () => {
     // puts navigation on the double-click.
 
     test('Assets row double-click navigates to detail', async ({ page }) => {
+        // Before the first navigation: the probe must wrap Next's router as
+        // Next creates it, or `useRouter()`'s copies never reach it (#1076).
+        await installRouterProbe(page);
         tenantSlug = await loginAndGetTenant(page);
         await page.goto(`/t/${tenantSlug}/assets`);
         await page.waitForSelector('h1', { timeout: 15000 });
@@ -215,6 +219,7 @@ test.describe('DataTable Platform — Row click navigation', () => {
         // allowance. This spec flaked on the same CI run that exhausted
         // entity-detail's retries.
         await expectRouteTransition(page, {
+            viaRouterPush: true,
             content: page.getByRole('main').locator('#asset-title-heading'),
             url: /\/assets\/[a-zA-Z0-9-]+$/,
             rowsBefore,
@@ -223,6 +228,9 @@ test.describe('DataTable Platform — Row click navigation', () => {
     });
 
     test('Tasks row double-click navigates to detail', async ({ page }) => {
+        // Before the first navigation: the probe must wrap Next's router as
+        // Next creates it, or `useRouter()`'s copies never reach it (#1076).
+        await installRouterProbe(page);
         tenantSlug = await loginAndGetTenant(page);
         await page.goto(`/t/${tenantSlug}/farm-tasks`);
         await page.waitForSelector('h1', { timeout: 15000 });
@@ -253,6 +261,7 @@ test.describe('DataTable Platform — Row click navigation', () => {
         await rows.first().locator('td').last().dblclick();
         // Same shape, same fix as the Assets case above.
         await expectRouteTransition(page, {
+            viaRouterPush: true,
             content: page.getByRole('main').locator('#task-title'),
             url: /\/farm-tasks\/[a-zA-Z0-9-]+$/,
             rowsBefore,

@@ -26,12 +26,16 @@ import {
     instrumentRowGestures,
     instrumentUrlChanges,
     readNavCounters,
+    installRouterProbe,
 } from './e2e-utils';
 
 test.describe('EntityDetailLayout', () => {
     test('asset detail page renders the shell — breadcrumbs, header, body', async ({
         page,
     }) => {
+        // Before the first navigation: the probe must wrap Next's router as
+        // Next creates it, or `useRouter()`'s copies never reach it (#1076).
+        await installRouterProbe(page);
         const tenantSlug = await loginAndGetTenant(page);
 
         await safeGoto(page, `/t/${tenantSlug}/assets`, {
@@ -88,6 +92,7 @@ test.describe('EntityDetailLayout', () => {
         //     of its own. It read as a 30s allowance and behaved as 15s
         //     (#1076). The paint now gets 30s of its own.
         await expectRouteTransition(page, {
+            viaRouterPush: true,
             content: page.locator('[data-testid="entity-detail-header"]'),
             url: /\/assets\/[a-zA-Z0-9-]+$/,
             rowsBefore,
