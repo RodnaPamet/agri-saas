@@ -92,12 +92,12 @@
     {
       "path": "/api/admin/agri-events",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/admin/agri-events/{id}",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/admin/agro-calendar/overrides",
@@ -117,17 +117,17 @@
     {
       "path": "/api/admin/farm-claims",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/admin/farm-claims/{claimId}/dispute",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/admin/farm-claims/{claimId}/verify",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/admin/feature-flags",
@@ -157,7 +157,7 @@
     {
       "path": "/api/admin/moderation/metrics",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/admin/moderation/notices",
@@ -187,27 +187,27 @@
     {
       "path": "/api/admin/news-derived-events",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/admin/news-derived-events/{id}/approve",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/admin/news-derived-events/{id}/reject",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/admin/support-schemes",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/admin/support-schemes/{id}/review",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/admin/tenants",

@@ -10921,6 +10921,28 @@ exports[`API contract — per-schema snapshots schema: DetachTaskAssetResult 1`]
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: DisputeFarmClaimRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "reason": {
+      "type": "string",
+      "maxLength": 500,
+      "description": "Required — it is what separates a reviewer's refusal from an automatic collision."
+    },
+    "reviewedBy": {
+      "type": "string",
+      "maxLength": 200,
+      "description": "**Caller-supplied, and not verified (#3358).** This route has no session, so whatever string you send is what the review record carries. Treat it as an assertion, never as identity; #2735 owns the credential model that would make it a person."
+    }
+  },
+  "required": [
+    "reason",
+    "reviewedBy"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: EditDirectMessage 1`] = `
 "{
   "type": "object",
@@ -19881,6 +19903,131 @@ exports[`API contract — per-schema snapshots schema: MfaVerifyRequest 1`] = `
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: ModerationHandlingClock 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "n": {
+      "type": "integer",
+      "description": "Notices in the window that reached this stage. **Read this first: \`0\` means the figures below say nothing.**"
+    },
+    "medianSeconds": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "description": "NULL when \`n\` is 0, and NEVER 0 — guarded on the denominator rather than the value, because a percentile returning 0 for an empty set would publish a flattering lie."
+    },
+    "p90Seconds": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "withinTarget": {
+      "type": "integer",
+      "description": "How many of the \`n\` landed inside the 24-hour target."
+    }
+  },
+  "required": [
+    "n",
+    "medianSeconds",
+    "p90Seconds",
+    "withinTarget"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: ModerationHandlingStats 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "windowDays": {
+      "type": "integer",
+      "description": "The window that APPLIED — compare with what you asked for."
+    },
+    "windowDefaulted": {
+      "type": "boolean",
+      "description": "\`true\` means your \`windowDays\` was REJECTED and the default was used. \`false\` on an absent parameter, which is not a refusal."
+    },
+    "noticesByStatus": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "integer"
+      },
+      "description": "Notices received in the window — the denominator's context."
+    },
+    "decision": {
+      "$ref": "#/components/schemas/ModerationHandlingClock"
+    },
+    "answer": {
+      "$ref": "#/components/schemas/ModerationHandlingClock"
+    },
+    "targetSeconds": {
+      "type": "integer",
+      "description": "The 24-hour handling target the \`withinTarget\` counts use."
+    },
+    "undelivered": {
+      "type": "object",
+      "properties": {
+        "count": {
+          "type": "integer"
+        },
+        "oldestQueuedAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "oldestAgeSeconds": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "count",
+        "oldestQueuedAt",
+        "oldestAgeSeconds"
+      ],
+      "description": "Statements queued and never sent. A compliance BREACH rather than a backlog, and this is the only place it is visible."
+    },
+    "unalerted": {
+      "type": "object",
+      "properties": {
+        "count": {
+          "type": "integer"
+        },
+        "oldestCreatedAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "count",
+        "oldestCreatedAt"
+      ],
+      "description": "Notices no human has been told about yet."
+    }
+  },
+  "required": [
+    "windowDays",
+    "windowDefaulted",
+    "noticesByStatus",
+    "decision",
+    "answer",
+    "targetSeconds",
+    "undelivered",
+    "unalerted"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: MyFarms 1`] = `
 "{
   "type": "object",
@@ -20190,6 +20337,90 @@ exports[`API contract — per-schema snapshots schema: NativeTokenPair 1`] = `
     "refreshExpiresAt"
   ],
   "description": "expiresIn is a DURATION in seconds for the access token; refreshExpiresAt is an ISO INSTANT for the refresh token. The two are deliberately different kinds — do not treat expiresIn as a timestamp."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: NewsDerivedEvent 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "title": {
+      "type": "string"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "subsidy-deadline",
+        "regulation-effective"
+      ]
+    },
+    "eventDate": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the event falls. A full ISO INSTANT, not a day — the extractor's precision is the day, so the time component carries no information and must not be read as one. The guard that requires a declared format did not flag this field (its pattern looks for \`*At\`), so it is declared here on the same reasoning rather than because it was demanded."
+    },
+    "confidence": {
+      "type": "number",
+      "description": "The extractor's confidence. An input to a human's judgement — nothing promotes a row on it, and a client must not either."
+    },
+    "sourceExcerpt": {
+      "type": "string",
+      "description": "The verbatim passage the date was read from. This is what makes the review possible: a reviewer checks the excerpt against the claim rather than trusting the extraction."
+    },
+    "sourceNewsItemId": {
+      "type": "string"
+    },
+    "sourceUrl": {
+      "type": "string"
+    },
+    "sourceTitle": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "PROPOSED",
+        "APPROVED",
+        "REJECTED"
+      ]
+    },
+    "reviewedAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "reviewedBy": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Caller-asserted on this surface — see #3358."
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "id",
+    "title",
+    "kind",
+    "eventDate",
+    "confidence",
+    "sourceExcerpt",
+    "sourceNewsItemId",
+    "sourceUrl",
+    "sourceTitle",
+    "status",
+    "reviewedAt",
+    "reviewedBy",
+    "createdAt"
+  ]
 }"
 `;
 
@@ -28596,6 +28827,131 @@ exports[`API contract — per-schema snapshots schema: SuccessResponse 1`] = `
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: SupportSchemeProposal 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "title": {
+      "type": "string"
+    },
+    "summary": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "authority": {
+      "type": "string"
+    },
+    "measureCode": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "announced",
+        "open",
+        "closing-soon",
+        "closed"
+      ],
+      "description": "The APPLICATION WINDOW against now — not the review status, which is \`PROPOSED\` for every row here."
+    },
+    "applicationOpensAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "applicationClosesAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "eligibilitySummary": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "budgetAmount": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "A STRING, not a number — these are extracted figures and are not arithmetic."
+    },
+    "budgetCurrency": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "sourceUrl": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "source": {
+      "type": "string",
+      "enum": [
+        "curated",
+        "official-feed",
+        "ai-news"
+      ],
+      "description": "Provenance. Weigh \`confidence\` against this — a curated row and an AI-extracted one deserve different scrutiny."
+    },
+    "sourceTitle": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "confidence": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "description": "Null for a curated row. Never a threshold anything acts on."
+    },
+    "extractedAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "id",
+    "title",
+    "summary",
+    "authority",
+    "measureCode",
+    "status",
+    "applicationOpensAt",
+    "applicationClosesAt",
+    "eligibilitySummary",
+    "budgetAmount",
+    "budgetCurrency",
+    "sourceUrl",
+    "source",
+    "sourceTitle",
+    "confidence",
+    "extractedAt"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: SuspendAccount 1`] = `
 "{
   "type": "object",
@@ -31703,6 +32059,28 @@ exports[`API contract — per-schema snapshots schema: UserRefShort 1`] = `
     "name"
   ],
   "description": "User identity reference without email — used in audit-log entries and other places where leaking the email would be inappropriate."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: VerifyFarmClaimRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "eik": {
+      "type": "string",
+      "maxLength": 32,
+      "description": "From the register, not from the row. Trimmed. Malformed is a 400; well-formed-but-different is a 422."
+    },
+    "reviewedBy": {
+      "type": "string",
+      "maxLength": 200,
+      "description": "**Caller-supplied, and not verified (#3358).** This route has no session, so whatever string you send is what the review record carries. Treat it as an assertion, never as identity; #2735 owns the credential model that would make it a person."
+    }
+  },
+  "required": [
+    "eik",
+    "reviewedBy"
+  ]
 }"
 `;
 

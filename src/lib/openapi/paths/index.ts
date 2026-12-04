@@ -82,6 +82,7 @@ import { registerIntegrationPaths } from './integrations.paths';
 import { registerOrgPaths } from './org.paths';
 import { registerOpsPaths } from './ops.paths';
 import { registerPlatformOpsPaths } from './platform-ops.paths';
+import { registerPlatformReviewPaths } from './platform-review.paths';
 
 export function registerAllPaths(registry: OpenAPIRegistry): void {
     registerSecuritySchemes(registry);
@@ -179,4 +180,5 @@ export function registerAllPaths(registry: OpenAPIRegistry): void {
     registerOrgPaths(registry);
     registerOpsPaths(registry);
     registerPlatformOpsPaths(registry);
+    registerPlatformReviewPaths(registry);
 }

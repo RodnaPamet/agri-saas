@@ -73,17 +73,6 @@
     "  so it is not describable by this mapping rather than merely undescribed."
   ],
   "undocumented": [
-    "/api/admin/agri-events",
-    "/api/admin/agri-events/{id}",
-    "/api/admin/farm-claims",
-    "/api/admin/farm-claims/{claimId}/dispute",
-    "/api/admin/farm-claims/{claimId}/verify",
-    "/api/admin/moderation/metrics",
-    "/api/admin/news-derived-events",
-    "/api/admin/news-derived-events/{id}/approve",
-    "/api/admin/news-derived-events/{id}/reject",
-    "/api/admin/support-schemes",
-    "/api/admin/support-schemes/{id}/review",
     "/api/audit-log",
     "/api/auth/sso/oidc/callback",
     "/api/auth/sso/oidc/start",

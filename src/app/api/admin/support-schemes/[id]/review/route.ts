@@ -1,11 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { z } from 'zod';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { jsonResponse } from '@/lib/api-response';
 import { verifyPlatformApiKey, PlatformAdminError } from '@/lib/auth/platform-admin';
 import { reviewSupportScheme } from '@/app-layer/usecases/support-schemes';
-
-const ReviewSchema = z.object({ decision: z.enum(['APPROVED', 'REJECTED']) }).strip();
+import { ReviewSupportSchemeSchema } from '@/app-layer/schemas/support-scheme.schemas';
 
 /**
  * Approve or reject a PROPOSED support scheme — the ONLY path that makes one
@@ -31,7 +29,7 @@ export const POST = withApiErrorHandling(
         }
 
         const { id } = await params;
-        const body = ReviewSchema.parse(await req.json());
+        const body = ReviewSupportSchemeSchema.parse(await req.json());
         const reviewedBy = req.headers.get('x-request-id') ?? 'platform-admin';
 
         return jsonResponse({ scheme: await reviewSupportScheme(id, body.decision, reviewedBy) });
