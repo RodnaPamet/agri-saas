@@ -3,8 +3,14 @@
  *
  *   GET /api/org/[orgSlug]/portfolio?view=<name>
  *
- *   view = summary  | health   | trends      ← snapshot aggregation
- *        = practices | evidence    ← cross-tenant drill-down
+ *   view = summary | health | trends   ← snapshot aggregation
+ *        = evidence                    ← cross-tenant drill-down
+ *
+ * FOUR views, and this list said five until #3080: `practices` went with
+ * the Practice model in the GRC teardown, so the header advertised a view
+ * `SUPPORTED_VIEWS` refuses with a 400. A documented parameter value the
+ * code rejects is worse than an undocumented one — a client builds against
+ * it and the failure looks like a server fault.
  *
  * Permission model:
  *   - All views require `canViewPortfolio` (any org member with that
@@ -103,8 +109,9 @@ export const GET = withApiErrorHandling(
 );
 
 /**
- * Parse the cursor + limit query parameters used by the three
- * paginated drill-down views. Both are optional — omitting them
+ * Parse the cursor + limit query parameters used by the ONE paginated
+ * drill-down view that remains (`evidence` — practices and risks took
+ * their own cursors with them). Both are optional — omitting them
  * yields the first page at the default limit. Invalid values fall
  * back to defaults rather than throwing, matching the existing
  * "lenient on read" posture (the cursor is opaque from the client's

@@ -20830,6 +20830,363 @@ exports[`API contract — per-schema snapshots schema: OperationParcelUpdateRequ
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: OrgAuditRow 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "action": {
+      "type": "string",
+      "enum": [
+        "ORG_MEMBER_ADDED",
+        "ORG_MEMBER_REMOVED",
+        "ORG_MEMBER_ROLE_CHANGED",
+        "ORG_ADMIN_PROVISIONED_TO_TENANTS",
+        "ORG_ADMIN_DEPROVISIONED_FROM_TENANTS"
+      ]
+    },
+    "actorType": {
+      "type": "string"
+    },
+    "actor": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "email": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "email",
+        "name"
+      ]
+    },
+    "target": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "email": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "email",
+        "name"
+      ]
+    },
+    "detailsJson": {},
+    "requestId": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "entryHash": {
+      "type": "string",
+      "description": "This entry's hash in the chain. The ledger is append-only and hash-chained, so a client can verify continuity itself."
+    },
+    "previousHash": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Null on the first entry of the chain only."
+    },
+    "version": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "id",
+    "occurredAt",
+    "action",
+    "actorType",
+    "actor",
+    "target",
+    "requestId",
+    "entryHash",
+    "previousHash",
+    "version"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: OrgDashboardWidget 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "organizationId": {
+      "type": "string"
+    },
+    "type": {
+      "type": "string"
+    },
+    "chartType": {
+      "type": "string"
+    },
+    "title": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "config": {
+      "description": "Validated on write against the per-(type, chartType) schema, and handed back as stored. Not an arbitrary blob, but its shape depends on the pair above."
+    },
+    "position": {},
+    "size": {},
+    "enabled": {
+      "type": "boolean"
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "updatedAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "id",
+    "organizationId",
+    "type",
+    "chartType",
+    "title",
+    "enabled",
+    "createdAt",
+    "updatedAt"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: OrgDeprovisionResult 1`] = `
+"{
+  "type": [
+    "object",
+    "null"
+  ],
+  "properties": {
+    "deleted": {
+      "type": "integer",
+      "description": "Auto-provisioned memberships removed. Counts ONLY rows this organization created — a membership granted by hand inside a farm survives, so the person may still reach farms this number omits."
+    },
+    "tenantIds": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "deleted",
+    "tenantIds"
+  ],
+  "description": "The farm access this operation REVOKED. Null when the operation did not remove an ORG_ADMIN."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: OrgInvite 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "email": {
+      "type": "string"
+    },
+    "role": {
+      "$ref": "#/components/schemas/OrgRole"
+    },
+    "expiresAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "id",
+    "email",
+    "role",
+    "expiresAt",
+    "createdAt"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: OrgMembership 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "organizationId": {
+      "type": "string"
+    },
+    "userId": {
+      "type": "string"
+    },
+    "role": {
+      "$ref": "#/components/schemas/OrgRole"
+    }
+  },
+  "required": [
+    "id",
+    "organizationId",
+    "userId",
+    "role"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: OrgPermissions 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "canViewPortfolio": {
+      "type": "boolean"
+    },
+    "canDrillDown": {
+      "type": "boolean",
+      "description": "False for ORG_READER. Gates \`view=evidence\` with a 403, and silently omits the evidence SECTION from the CSV export rather than failing it."
+    },
+    "canExportReports": {
+      "type": "boolean"
+    },
+    "canManageTenants": {
+      "type": "boolean"
+    },
+    "canManageMembers": {
+      "type": "boolean",
+      "description": "Also what gates \`/audit-log\` — the ledger is privilege history, so a reader may not see it."
+    },
+    "canConfigureDashboard": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "canViewPortfolio",
+    "canDrillDown",
+    "canExportReports",
+    "canManageTenants",
+    "canManageMembers",
+    "canConfigureDashboard"
+  ],
+  "description": "Resolved from the role alone, so it is derivable — returned anyway so a client renders navigation without reimplementing the mapping."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: OrgProvisionResult 1`] = `
+"{
+  "type": [
+    "object",
+    "null"
+  ],
+  "properties": {
+    "created": {
+      "type": "integer",
+      "description": "Farms where a new AUDITOR membership was written."
+    },
+    "skipped": {
+      "type": "integer",
+      "description": "Farms where the person already had a membership. Not a failure — this is what makes the fan-out safe to re-run."
+    },
+    "totalConsidered": {
+      "type": "integer",
+      "description": "Always \`created + skipped\`."
+    }
+  },
+  "required": [
+    "created",
+    "skipped",
+    "totalConsidered"
+  ],
+  "description": "The farm access this operation GRANTED. Null when the operation did not change anybody to ORG_ADMIN."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: OrgRole 1`] = `
+"{
+  "type": "string",
+  "enum": [
+    "ORG_ADMIN",
+    "ORG_READER"
+  ],
+  "description": "The organization role. NOT one of the six farm roles — an org role is a statement about this organization only, and farm access arrives as a fanned-out AUDITOR membership rather than from this value."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: OrgSummary 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "slug": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "id",
+    "slug",
+    "name",
+    "createdAt"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: OrthoBlocks 1`] = `
 "{
   "type": "object",
@@ -20939,6 +21296,59 @@ exports[`API contract — per-schema snapshots schema: OrthoCoverage 1`] = `
     "year",
     "flightDate",
     "attribution"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: OverdueEvidenceRow 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "evidenceId": {
+      "type": "string"
+    },
+    "tenantId": {
+      "type": "string"
+    },
+    "tenantSlug": {
+      "type": "string"
+    },
+    "tenantName": {
+      "type": "string"
+    },
+    "title": {
+      "type": "string"
+    },
+    "nextReviewDate": {
+      "type": "string"
+    },
+    "daysOverdue": {
+      "type": "integer",
+      "exclusiveMinimum": 0
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "DRAFT",
+        "SUBMITTED",
+        "REJECTED"
+      ],
+      "description": "\`APPROVED\` is deliberately absent — approved evidence is current whatever its review date, so it is never overdue."
+    },
+    "drillDownUrl": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "evidenceId",
+    "tenantId",
+    "tenantSlug",
+    "tenantName",
+    "title",
+    "nextReviewDate",
+    "daysOverdue",
+    "status",
+    "drillDownUrl"
   ]
 }"
 `;
@@ -24025,6 +24435,195 @@ exports[`API contract — per-schema snapshots schema: PortfolioGrainSummary 1`]
   ],
   "additionalProperties": {},
   "description": "Org-level grain portfolio rollup: contracted volume (sale/purchase), harvested yield, activity cost and bin storage aggregated across every child farm tenant, with org totals plus a per-tenant breakdown. Each per-tenant figure is computed inside an RLS-bound query against that tenant."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: PortfolioSummary 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "organizationId": {
+      "type": "string"
+    },
+    "organizationSlug": {
+      "type": "string"
+    },
+    "generatedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "tenants": {
+      "type": "object",
+      "properties": {
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "snapshotted": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Farms with at least one compliance snapshot in window."
+        },
+        "pending": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Farms with NO snapshot yet — new, or never run."
+        }
+      },
+      "required": [
+        "total",
+        "snapshotted",
+        "pending"
+      ]
+    },
+    "evidence": {
+      "type": "object",
+      "properties": {
+        "overdue": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "dueSoon7d": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "overdue",
+        "dueSoon7d"
+      ]
+    },
+    "tasks": {
+      "type": "object",
+      "properties": {
+        "overdue": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "overdue"
+      ]
+    },
+    "rag": {
+      "type": "object",
+      "properties": {
+        "green": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "amber": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "red": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "pending": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Farms with no snapshot, so no RAG could be computed. Counted separately rather than as green."
+        }
+      },
+      "required": [
+        "green",
+        "amber",
+        "red",
+        "pending"
+      ]
+    }
+  },
+  "required": [
+    "organizationId",
+    "organizationSlug",
+    "generatedAt",
+    "tenants",
+    "evidence",
+    "tasks",
+    "rag"
+  ],
+  "description": "Returned BARE by \`view=summary\` — not wrapped in \`rows\`."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: PortfolioTrend 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "organizationId": {
+      "type": "string"
+    },
+    "daysRequested": {
+      "type": "integer",
+      "exclusiveMinimum": 0
+    },
+    "daysAvailable": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "May be lower than \`daysRequested\` — the window is clamped to the snapshots that exist, so ask for 365 and get what there is."
+    },
+    "rangeStart": {
+      "type": "string"
+    },
+    "rangeEnd": {
+      "type": "string"
+    },
+    "tenantsAggregated": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "How many farms contributed. Read it as an \\"as of N farms\\" caveat when one joined mid-window."
+    },
+    "dataPoints": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string"
+          },
+          "evidenceOverdue": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "evidenceDueSoon7d": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "evidenceCurrent": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "tasksOpen": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "tasksOverdue": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "date",
+          "evidenceOverdue",
+          "evidenceDueSoon7d",
+          "evidenceCurrent",
+          "tasksOpen",
+          "tasksOverdue"
+        ]
+      }
+    }
+  },
+  "required": [
+    "organizationId",
+    "daysRequested",
+    "daysAvailable",
+    "rangeStart",
+    "rangeEnd",
+    "tenantsAggregated",
+    "dataPoints"
+  ],
+  "description": "Returned BARE by \`view=trends\` — not wrapped in \`rows\`."
 }"
 `;
 
@@ -29151,6 +29750,66 @@ exports[`API contract — per-schema snapshots schema: TenantDekRotationStatusAl
     "jobId",
     "state",
     "failedReason"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: TenantHealthRow 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "tenantId": {
+      "type": "string"
+    },
+    "slug": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "drillDownUrl": {
+      "type": "string",
+      "description": "Where the UI navigates on click. A URL string only — no authorization happens here, and reaching it depends on the fanned-out AUDITOR row."
+    },
+    "hasSnapshot": {
+      "type": "boolean"
+    },
+    "snapshotDate": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "overdueEvidence": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0,
+      "description": "Null when the farm has no snapshot — absent, not zero."
+    },
+    "rag": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "GREEN",
+        "AMBER",
+        "RED",
+        null
+      ]
+    }
+  },
+  "required": [
+    "tenantId",
+    "slug",
+    "name",
+    "drillDownUrl",
+    "hasSnapshot",
+    "snapshotDate",
+    "overdueEvidence",
+    "rag"
   ]
 }"
 `;

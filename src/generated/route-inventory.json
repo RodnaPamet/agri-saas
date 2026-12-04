@@ -513,77 +513,77 @@
     {
       "path": "/api/org",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/org/invite/{token}",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/org/invite/{token}/accept-redirect",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/org/invite/{token}/start-signin",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/org/{orgSlug}",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/org/{orgSlug}/audit-log",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/org/{orgSlug}/dashboard/widgets",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/org/{orgSlug}/dashboard/widgets/{widgetId}",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/org/{orgSlug}/invites",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/org/{orgSlug}/invites/{inviteId}",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/org/{orgSlug}/members",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/org/{orgSlug}/portfolio",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/org/{orgSlug}/portfolio/export",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/org/{orgSlug}/tenants",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/org/{orgSlug}/tenants/{tenantId}",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/promotions/{id}/image",

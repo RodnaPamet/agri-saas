@@ -79,3 +79,24 @@ export const ChangeOrgMemberRoleInput = z
     .strict();
 
 export type ChangeOrgMemberRoleInputType = z.infer<typeof ChangeOrgMemberRoleInput>;
+
+// ── POST /api/org/[orgSlug]/invites ───────────────────────────────────
+//
+// Moved here from the route (#3080) because documenting the path needs the
+// body schema, and `request-body-declared-once` caps dual declarations at
+// ZERO: a copy in `src/lib/openapi/paths/` is a second place the shape can
+// change. The route and the spec now read the same object.
+//
+// The role enum is deliberately the same two values as `AddOrgMemberInput`
+// above rather than Prisma's `OrgRole`: an invite may only offer a role a
+// member can hold, and widening it here would offer one the member routes
+// refuse.
+
+export const CreateOrgInviteInput = z
+    .object({
+        email: EmailField,
+        role: z.enum(['ORG_ADMIN', 'ORG_READER']),
+    })
+    .strict();
+
+export type CreateOrgInviteInputType = z.infer<typeof CreateOrgInviteInput>;

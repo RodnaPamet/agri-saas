@@ -55,7 +55,8 @@ export const POST = withApiErrorHandling(
                 // a re-run on an org that already has widgets is a
                 // no-op, never duplicate. The freshly-created org
                 // has zero widgets so this unconditionally inserts
-                // the eight defaults.
+                // the five defaults (counted from the preset, which said
+                // "eight" in two places until #3080).
                 await seedDefaultOrgDashboard(tx, org.id);
                 return org;
             });
