@@ -321,7 +321,7 @@ const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const;
 // documentation land together.
 //
 // COUNTED from the file.
-const UNDOCUMENTED_CEILING = 23;
+const UNDOCUMENTED_CEILING = 12;
 // Lowered 200 -> 197 by #3080: the three `tasks/bulk/{assign,due,status}` routes
 // are described now, beside the `bulk/delete` sibling that was documented first.
 // 197 -> 196 by #3264: `tasks/{taskId}/activity`, which was held back from that
@@ -370,6 +370,59 @@ function methodsExported(routeFile: string): string[] {
 const FILES = routeFiles();
 const REGISTERED = new Set(Object.keys(spec.paths ?? {}));
 const BASELINED = new Set(baseline.undocumented);
+
+/**
+ * The DORMANT surfaces, enumerated — and since #3080 finished the tail, the
+ * only thing left on the baseline.
+ *
+ * ## Why this exists now and could not before
+ *
+ * The baseline's own `_README` records that its dormant count was written as
+ * prose and was wrong TWICE for the same reason — "the number is prose and
+ * nothing derives it from the array. If it needs changing a third time, derive
+ * it instead." It could not be derived while the baseline also held an
+ * ordinary undocumented tail: there was no property separating "dormant by
+ * ruling" from "not got to yet".
+ *
+ * The tail is gone. Every addressable path is described, so the baseline now
+ * contains EXACTLY the surfaces the owner ruled stay undescribed while their
+ * runtime flags are off (2026-11-27): tenant SSO, SCIM, and the entry points
+ * that answer 404 for the same reason.
+ *
+ * ## What the assertion below buys
+ *
+ * It closes the baseline. A newly added route can no longer be parked here
+ * quietly — it must be DOCUMENTED, or it must be a dormant surface added to
+ * this list with its reason, which is a visible line in a diff. That is the
+ * state `_README` describes as the goal: "New undocumented routes are blocked;
+ * the tail is not" — with the tail now at zero.
+ *
+ * It is an ENUMERATION rather than a pattern on purpose. A regex over `sso`
+ * and `scim` would admit any future path containing those letters, and this
+ * repo has paid for pattern-matched populations repeatedly. Adding a genuinely
+ * new dormant surface costs one line here plus the entry; that cost is the
+ * point.
+ */
+const DORMANT_SURFACES: ReadonlySet<string> = new Set([
+    // Tenant SAML/OIDC SSO — `auth.tenant-sso` is off and no flag row exists,
+    // so every entry point answers 404.
+    '/api/auth/sso/oidc/callback',
+    '/api/auth/sso/oidc/start',
+    '/api/auth/sso/saml/callback',
+    '/api/auth/sso/saml/start',
+    '/api/sso',
+    '/api/t/{tenantSlug}/sso',
+    // SCIM — `auth.scim` is off. `authenticateScimRequest` refuses BEFORE it
+    // looks at the token, so a dormant surface does not confirm a token is live.
+    '/api/scim/v2/Groups',
+    '/api/scim/v2/Groups/{id}',
+    '/api/scim/v2/ServiceProviderConfig',
+    '/api/scim/v2/Users',
+    '/api/scim/v2/Users/{id}',
+    // The SCIM TOKEN configuration — a different route family from
+    // `/api/scim/v2/**`, gating on `assertScimEnabled`, so the same 404.
+    '/api/t/{tenantSlug}/admin/scim',
+]);
 
 describe('every API route is described, exempt, or on a shrinking baseline', () => {
     describe('the guard is reading a real tree and a real spec', () => {
@@ -489,6 +542,47 @@ describe('every API route is described, exempt, or on a shrinking baseline', () 
 
         it('every baselined path is unique', () => {
             expect(new Set(baseline.undocumented).size).toBe(baseline.undocumented.length);
+        });
+    });
+
+    describe('the baseline is CLOSED to anything but a dormant surface (#3080)', () => {
+        it('[openapi-complete] every baselined path is a declared dormant surface', () => {
+            console.log(
+                `[openapi-complete] baseline holds ${baseline.undocumented.length} path(s); `
+                    + `${DORMANT_SURFACES.size} dormant surface(s) declared`,
+            );
+            // The count the `_README` got wrong twice as prose, DERIVED.
+            const notDormant = baseline.undocumented.filter((p) => !DORMANT_SURFACES.has(p)).sort();
+            if (notDormant.length > 0) {
+                throw new Error(
+                    `${notDormant.length} baselined path(s) are not declared dormant surfaces:\n\n`
+                        + notDormant.map((p) => `  ${p}`).join('\n')
+                        + '\n\n#3080 documented the whole addressable tail, so the baseline is '
+                        + 'now CLOSED: a route is described in the spec, exempted in '
+                        + '`scripts/lib/api-routes.ts` with its reason, or a dormant surface '
+                        + 'listed in `DORMANT_SURFACES` above. Parking a new route here '
+                        + 'quietly is the thing this closes — if it genuinely answers 404 '
+                        + 'behind a runtime flag, add it to that list WITH the flag named.',
+                );
+            }
+            expect(notDormant).toEqual([]);
+        });
+
+        it('every declared dormant surface is actually ON the baseline', () => {
+            // The other direction: a dormant entry that has since been
+            // DOCUMENTED must leave this list, or the list becomes a place
+            // where a described surface is still described as dark. Same
+            // no-stale-entries rule the baseline itself carries.
+            const stale = [...DORMANT_SURFACES].filter((p) => !BASELINED.has(p)).sort();
+            expect({ declaredButNotBaselined: stale }).toEqual({ declaredButNotBaselined: [] });
+        });
+
+        it('the two sets are the SAME SIZE, so neither can drift unnoticed', () => {
+            // Belt and braces over the two directions above: equal sizes plus
+            // mutual inclusion is set equality, and it is the equality that
+            // makes `UNDOCUMENTED_CEILING` a derived number rather than a
+            // second place to maintain the same fact.
+            expect(DORMANT_SURFACES.size).toBe(baseline.undocumented.length);
         });
     });
 

@@ -37,11 +37,28 @@
  * `getTenantCtx` enforces tenant membership here, and `api-permission-coverage`
  * carries the carve-out with that reason.
  *
- * ## One event for the answer, not a token stream
+ * ## It DOES stream incrementally now, and this section said otherwise
  *
- * Forced twice: `scanEgress` cannot un-send bytes, and `completeWithRouting`
- * returns once the stream drains with no token callback. See
- * `stream-events.ts`.
+ * This read "One event for the answer, not a token stream — forced twice:
+ * `scanEgress` cannot un-send bytes, and `completeWithRouting` returns once
+ * the stream drains with no token callback." Both halves were true when
+ * written and the first was ANSWERED rather than worked around: #2670 item 4
+ * added `answer_delta`, and the reason it is safe is that a delta carries only
+ * text the CUMULATIVE egress scan has already cleared. The releaser is the
+ * single gate — `observe` returns an empty release whenever the cumulative
+ * scan is dirty — so nothing unscanned reaches the socket and `scanEgress`
+ * never has to un-send anything.
+ *
+ * So the client contract is three parts, not one:
+ *
+ *   · `answer_delta` may be rendered immediately, and carries only what is NEW;
+ *   · a delta with `restarted: true` means the server ABANDONED what it sent
+ *     before — discard the accumulation and start from this one;
+ *   · `answer` is final, and a client MUST replace the accumulated deltas with
+ *     its `text` rather than appending to them.
+ *
+ * Corrected while documenting this path (#3080). Do not re-derive "one event"
+ * from this comment's history — the spec now carries the event list.
  */
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
