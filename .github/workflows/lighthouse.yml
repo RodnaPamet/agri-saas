@@ -357,6 +357,14 @@ jobs:
         #
         # At 300s it would not: 290 + 900 + 20 = 1210s, over by ten seconds,
         # which is how a cap that satisfies the guard still kills the job.
+        env:
+          # The matrix value reaches the shell as an ENV VAR, not as a `${{ }}`
+          # expression inside the script. `lighthouse-breach-must-reproduce`
+          # extracts this `run:` block and EXECUTES it under bash, and `${{` is
+          # a bash syntax error — so a `${{ }}` anywhere but the single line
+          # that harness stubs out makes the whole gate unparseable there,
+          # which is how it broke when #3328 first wrote one in.
+          LH_PAGE: ${{ matrix.page }}
         run: |
           log=/tmp/lhci.log
           started=$SECONDS
@@ -364,6 +372,24 @@ jobs:
           # job (#2207) — see the branch below for why that is not the same as
           # retrying until it passes.
           breaches=0
+          # Toolchain faults (#3328). 137 is SIGKILL — the runner OOM-killed
+          # the collection — and 127 is "command not found". Neither is a
+          # statement about the page, and 127 means the CLI is not invocable at
+          # all, so a retry has to reset its own precondition before spending
+          # an attempt. `purged` is the once-only flag that makes that
+          # terminate instead of looping on a broken toolchain.
+          purged=0
+          # The check is named "Lighthouse (mobile budget, <page>)", so a red
+          # run reads as "that page blew its budget" — which is exactly what
+          # #3328 records a reader assuming about a run that never navigated.
+          # The annotations carry the distinction and the check name cannot, so
+          # every terminal verdict also writes one step-summary line naming
+          # WHICH failure this is. A reporter must never decide the job, hence
+          # the `|| true`.
+          summary() {
+            [ -n "${GITHUB_STEP_SUMMARY:-}" ] || return 0
+            printf '%s\n' "- **${LH_PAGE:-lighthouse}** — $1" >> "$GITHUB_STEP_SUMMARY" || true
+          }
           for attempt in 1 2 3; do
             rm -rf .lighthouseci
             status=0
@@ -383,6 +409,7 @@ jobs:
                 echo "::warning::Lighthouse budget breached on an earlier attempt and PASSED on re-collection (${breaches} breach(es), $((SECONDS - started))s). Treated as a mode draw rather than a regression — see the measurement above. The page is sitting close enough to its bound that the 5-run median can land either side (#2207)."
               fi
               echo "::notice::Lighthouse passed in $((SECONDS - started))s (attempt ${attempt}/3)"
+              summary "passed on attempt ${attempt}/3$([ "$breaches" -gt 0 ] && printf ' after %s unreproduced breach(es)' "$breaches")."
               exit 0
             fi
             # Reaching the assertion stage means every run collected and a
@@ -432,11 +459,50 @@ jobs:
               breaches=$((breaches + 1))
               if [ "$breaches" -ge 2 ]; then
                 echo "::error::Lighthouse BUDGET failed TWICE (attempt ${attempt}/3, exit ${status}, $((SECONDS - started))s). A breach that reproduces on a fresh collection is a verdict about the page, not a lost measurement or a mode draw. Both measurements are in the annotations above."
+                summary "**BUDGET exceeded** — measured, and the breach reproduced on a fresh collection. A verdict about the page."
                 exit "$status"
               fi
               echo "::warning::Lighthouse budget breached on attempt ${attempt}/3 — re-collecting ONCE to require the verdict to reproduce (#2207). A second breach fails the job; this is not retrying until it passes."
               sleep 10
               continue
+            fi
+            # A retry that cannot change its own preconditions is not a
+            # retry — #2270's argument, applied to the TOOLCHAIN rather than
+            # to the measurement. There is no install step here: the CLI
+            # arrives through `npx --yes @lhci/cli@…`, which caches under
+            # `$(npm config get cache)/_npx`. An OOM kill DURING that fetch
+            # leaves a partial cache entry and npx then answers 127 without
+            # re-fetching, which is precisely the 137 -> 127 -> 127 sequence
+            # #3328 recorded: 294s spent re-running a toolchain that could not
+            # run, then a red budget gate on a page never navigated.
+            #
+            # So the precondition to reset is that cache — NOT `npm ci`: the
+            # Lighthouse toolchain is not in the lockfile at all.
+            if [ "$status" -eq 127 ] || [ "$status" -eq 137 ]; then
+              if [ "$purged" -eq 0 ]; then
+                purged=1
+                # Overridable so the executing harness can point this at a
+                # temp directory. Without that, a test running this loop would
+                # `rm -rf` the real npx cache of whoever ran it.
+                npx_cache="${NPX_CACHE_DIR:-$(npm config get cache 2>/dev/null)/_npx}"
+                case "$npx_cache" in
+                  # Absolute and ending in `_npx`, or we do not touch it. An
+                  # empty `npm config get cache` would otherwise make this
+                  # `rm -rf /_npx`.
+                  /*/_npx)
+                    rm -rf "$npx_cache" 2>/dev/null || true
+                    echo "::warning::Lighthouse TOOLCHAIN fault (exit ${status}, attempt ${attempt}/3): 137 is an OOM kill, 127 is a CLI that is no longer invocable, and neither is a verdict about the page. Purged the npx cache so the next attempt re-fetches the CLI."
+                    ;;
+                  *)
+                    echo "::warning::Lighthouse TOOLCHAIN fault (exit ${status}, attempt ${attempt}/3) — could not locate an npx cache to purge ('${npx_cache}'), so the next attempt runs against the same toolchain."
+                    ;;
+                esac
+                sleep 10
+                continue
+              fi
+              echo "::error::Lighthouse TOOLCHAIN is broken — this is NOT a budget result. Exit ${status} on attempt ${attempt}/3 with the npx cache already purged ($((SECONDS - started))s). The page was never navigated, so this run measured nothing; do not read it as '${LH_PAGE:-the page} blew its budget'."
+              summary "**COLLECTION never ran** — toolchain fault (exit \`${status}\`), cache purge did not recover it. Nothing was measured; this is not a budget result."
+              exit "$status"
             fi
             if [ "$status" -eq 124 ]; then
               # No bound in this message, deliberately. It said "after 600s"
@@ -463,9 +529,11 @@ jobs:
           # absence-reads-as-success shape.
           if [ "$breaches" -gt 0 ]; then
             echo "::error::Lighthouse budget breached ${breaches} time(s) and the attempts ran out before it could be re-collected ($((SECONDS - started))s). Failing: an unreproduced breach is unmeasured, not cleared."
+            summary "**UNMEASURED** — ${breaches} breach(es) seen, but collection failures ate the attempts before any could be re-collected. Not cleared, and not confirmed."
             exit 1
           fi
           echo "::error::Lighthouse collection failed 3/3 after $((SECONDS - started))s"
+          summary "**COLLECTION never ran** — three attempts failed before any assertion. Nothing was measured, so this is not a statement about the budget."
           exit 1
 
       # The number behind the verdict (#796).
