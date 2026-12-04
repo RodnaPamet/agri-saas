@@ -52,12 +52,18 @@
  * because both are served and a client may hold either URL — but they are one
  * operation, and the canonical path is `tenant-dek-rotation`.
  *
- * ── A refusal this surface cannot express ──
+ * ── The refusals this surface can express, since #3337 ──
  *
- * `rotateTenantDek` throws a plain `Error` for all three of its refusals, and
- * a plain `Error` is a `500 INTERNAL` with a generic message. So "a rotation
- * is already running" — the one an operator actually hits, by double-clicking
- * or retrying — reads as a server fault. #3337.
+ * `rotateTenantDek` threw a plain `Error` for every refusal, and a plain
+ * `Error` is a `500 INTERNAL` with a generic message — so "a rotation is
+ * already running", the one an operator actually hits by double-clicking or
+ * retrying, read as a server fault, and the natural next action on a 500 is
+ * the retry that cannot succeed.
+ *
+ * It is `409 TENANT_DEK_ROTATION_IN_FLIGHT` now, raised from BOTH arms that
+ * detect the condition: the read-time check and the swap predicate's race.
+ * #3337's own table lists only the first, and the second is the one two
+ * simultaneous clicks land on.
  *
  * ── Two rotations that sound alike and are not ──
  *
@@ -452,17 +458,20 @@ export function registerCredentialAdminPaths(registry: OpenAPIRegistry): void {
                 + 'previous slot. Audits `TENANT_DEK_ROTATED`.\n\n'
                 + 'Answers **202** with the sweep\'s job id — the rotation is queued, '
                 + 'not done.\n\n'
-                + '**Do not start a second rotation while one is in flight — and note '
-                + 'that the refusal is a 500, not a 4xx (#3337).** `rotateTenantDek` '
-                + 'throws a plain `Error` for all three of its refusals (tenant '
-                + 'absent, rotation already in flight, no current DEK), and a plain '
-                + '`Error` maps to `500 INTERNAL` with the generic message "An '
-                + 'unexpected internal server error occurred". So an operator who '
-                + 'double-clicks, or retries after a timeout, is told the server '
-                + 'broke rather than that a rotation is already running. The '
-                + 'underlying guard is real — a CHECK constraint refuses a previous '
-                + 'slot equal to the current one, which is the silent key-mixing '
-                + 'guard — so nothing is corrupted; only the diagnosis is lost.\n\n'
+                + '**A second rotation while one is in flight is a '
+                + '`409 TENANT_DEK_ROTATION_IN_FLIGHT`** — poll the GET rather than '
+                + 'retrying, because retrying identically never works until the '
+                + 'sweep finishes.\n\n'
+                + 'It was a `500 INTERNAL` with the generic message until #3337: '
+                + 'every refusal threw a plain `Error`, which maps to the default '
+                + 'arm, so the sentence each one carried reached the log and never '
+                + 'the operator who caused it. The window is wide — this answers '
+                + '202 and the sweep runs for as long as re-encryption takes — so '
+                + 'a double-click or a retry after a front-end timeout was told the '
+                + 'server had broken. Nothing was ever corrupted: the CHECK '
+                + 'constraint refusing a previous slot equal to the current one is '
+                + 'the silent key-mixing guard and it held throughout. Only the '
+                + 'diagnosis was lost.\n\n'
                 + 'Distinct from `/admin/key-rotation`, which rotates the MASTER KEK.',
             tags: TAGS,
             params: TenantParams,
@@ -473,11 +482,24 @@ export function registerCredentialAdminPaths(registry: OpenAPIRegistry): void {
             },
             extraResponses: codedErrorResponses({
                 403: MANAGE_403,
+                404:
+                    '`TENANT_NOT_FOUND` — no such farm. Unreachable through this '
+                    + 'route, which resolved the tenant in its permission check '
+                    + 'before the rotation ran; coded as defence in depth, because '
+                    + '"unreachable" is a claim about today\'s callers.',
+                409:
+                    '`TENANT_DEK_ROTATION_IN_FLIGHT` — a rotation for this farm is '
+                    + 'already running. Poll the GET on this path; retrying the POST '
+                    + 'identically cannot succeed until the sweep clears '
+                    + '`previousEncryptedDek`. Raised both when the condition is '
+                    + 'already visible and when two attempts race, so the remedy '
+                    + 'does not depend on which side of the race you were on '
+                    + '(#3337).',
                 500:
-                    '`INTERNAL` — among other causes, this is what a rotation already '
-                    + 'in flight answers, as does a farm with no current DEK. Three '
-                    + 'foreseeable and operator-triggerable conditions are '
-                    + 'indistinguishable from a genuine fault here (#3337).',
+                    '`INTERNAL` — a genuine fault, and one named condition: a farm '
+                    + 'with no current DEK to rotate, which is a misconfiguration '
+                    + 'rather than a race and needs `ensureTenantDek` first. The '
+                    + 'operator-triggerable refusals left this status in #3337.',
             }),
         });
 

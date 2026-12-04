@@ -163,13 +163,37 @@ describeFn('rotateTenantDek (integration — real DB)', () => {
             initiatedByUserId: 'user-int-2',
         });
 
-        // Second attempt is refused — operator must wait for the sweep.
-        await expect(
-            rotateTenantDek({
+        /*
+         * Second attempt is refused — and asserted on the CONTRACT rather
+         * than the prose, since #3337.
+         *
+         * This read `.rejects.toThrow(/already mid-rotation/)`, which pinned
+         * the sentence the throw happened to carry. Coding the refusal
+         * reworded it, and a prose assertion then fails in a way that looks
+         * like the behaviour broke when only the copy moved. The status and
+         * the code are what a client switches on and what the spec declares,
+         * so they are what this pins.
+         */
+        let refusal: unknown;
+        try {
+            await rotateTenantDek({
                 tenantId: tenant.id,
-                    initiatedByUserId: 'user-int-2',
-            }),
-        ).rejects.toThrow(/already mid-rotation/);
+                initiatedByUserId: 'user-int-2',
+            });
+        } catch (e) {
+            refusal = e;
+        }
+
+        // It threw at all — an `expect(...).rejects` that never rejects is
+        // the failure this ordering makes visible.
+        expect(refusal).toBeDefined();
+        expect(refusal).toMatchObject({
+            status: 409,
+            code: 'TENANT_DEK_ROTATION_IN_FLIGHT',
+        });
+        // NOT a 500: the whole point is that an operator who double-clicks is
+        // told a rotation is running rather than that the server broke.
+        expect((refusal as { status?: number }).status).not.toBe(500);
     });
 
     test('CHECK constraint rejects identical DEK values — silent-key-mixing guard', async () => {

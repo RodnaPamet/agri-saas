@@ -176,66 +176,103 @@ describe('tenant-key-manager — per-tenant DEK rotation', () => {
     });
 
     describe('rotateTenantDek — rejection paths', () => {
-        test('throws on unknown tenant', async () => {
-            mockTenant.findUnique.mockResolvedValueOnce(null);
-            await expect(
-                rotateTenantDek({
+        /*
+         * Asserted on the CODE and the STATUS since #3337, not on the
+         * sentence.
+         *
+         * All four of these pinned a regex over the message
+         * (`/already mid-rotation/`, `/concurrent rotation detected/`, …).
+         * Every refusal threw a plain `Error` then, which
+         * `toApiErrorResponse` maps to its default arm — `500 INTERNAL` with
+         * "An unexpected internal server error occurred" — so the sentence
+         * these tests were checking was the one thing that never reached a
+         * caller. The tests passed on a string the operator could not see.
+         *
+         * Coding the refusals reworded them, and a prose pin then fails in a
+         * way that reads as broken behaviour rather than moved copy. The code
+         * and the status are the contract: they are what a client switches
+         * on, what the spec declares, and what distinguishes "you already
+         * started this" from "the subsystem is broken".
+         */
+        async function refusalFrom(): Promise<Record<string, unknown>> {
+            try {
+                await rotateTenantDek({
                     tenantId: TENANT_ID,
                     initiatedByUserId: INITIATED_BY,
-                }),
-            ).rejects.toThrow(/tenant .* not found/);
+                });
+            } catch (e) {
+                return e as Record<string, unknown>;
+            }
+            // Ordered this way on purpose: `expect(...).rejects` on a call
+            // that RESOLVES is the failure a helper like this makes visible.
+            throw new Error('rotateTenantDek resolved where a refusal was expected');
+        }
+
+        test('unknown tenant is a coded 404, not a 500', async () => {
+            mockTenant.findUnique.mockResolvedValueOnce(null);
+
+            expect(await refusalFrom()).toMatchObject({
+                status: 404, code: 'TENANT_NOT_FOUND',
+            });
             expect(mockTenant.updateMany).not.toHaveBeenCalled();
             expect(enqueueMock).not.toHaveBeenCalled();
         });
 
-        test('throws on tenant with no encryptedDek (call ensureTenantDek first)', async () => {
+        test('a farm with no encryptedDek stays a 500 — but a NAMED one', async () => {
+            // Deliberately not a 4xx: nothing the caller can change makes
+            // this request succeed, and `ensureTenantDek` is the operator's
+            // next step rather than a retry. What changes is that the
+            // sentence now reaches them.
             mockTenant.findUnique.mockResolvedValueOnce({
                 id: TENANT_ID,
                 encryptedDek: null,
                 previousEncryptedDek: null,
             });
-            await expect(
-                rotateTenantDek({
-                    tenantId: TENANT_ID,
-                    initiatedByUserId: INITIATED_BY,
-                }),
-            ).rejects.toThrow(/no encryptedDek to rotate/);
+
+            const refusal = await refusalFrom();
+            expect(refusal).toMatchObject({ status: 500 });
+            expect(String(refusal.message)).toMatch(/no encryptedDek to rotate/);
             expect(mockTenant.updateMany).not.toHaveBeenCalled();
             expect(enqueueMock).not.toHaveBeenCalled();
         });
 
-        test('throws when rotation already in flight (previousEncryptedDek non-null)', async () => {
+        test('a rotation already in flight is a 409 the operator can act on', async () => {
             mockTenant.findUnique.mockResolvedValueOnce({
                 id: TENANT_ID,
                 encryptedDek: wrapDek(generateDek()),
                 previousEncryptedDek: wrapDek(generateDek()),
             });
-            await expect(
-                rotateTenantDek({
-                    tenantId: TENANT_ID,
-                    initiatedByUserId: INITIATED_BY,
-                }),
-            ).rejects.toThrow(/already mid-rotation/);
+
+            expect(await refusalFrom()).toMatchObject({
+                status: 409, code: 'TENANT_DEK_ROTATION_IN_FLIGHT',
+            });
             expect(mockTenant.updateMany).not.toHaveBeenCalled();
             expect(enqueueMock).not.toHaveBeenCalled();
         });
 
-        test('throws on concurrent rotation (updateMany count = 0)', async () => {
+        test('and the RACE answers the SAME code — #3337 lists only the first', async () => {
+            /*
+             * The arm the issue's table misses, and the one two simultaneous
+             * clicks actually land on: the read saw a null previous slot and
+             * the swap predicate found it non-null, so `updateMany` matched
+             * no rows.
+             *
+             * Identical code to the case above, deliberately. Two codes for
+             * one condition would make the remedy depend on which side of a
+             * race the caller was on, which is not a distinction an operator
+             * can act on — the #1664 shape, where two spellings of one rule
+             * were free to diverge.
+             */
             mockTenant.findUnique.mockResolvedValueOnce({
                 id: TENANT_ID,
                 encryptedDek: wrapDek(generateDek()),
                 previousEncryptedDek: null,
             });
-            // Sibling caller beat us to the swap; our updateMany sees
-            // count = 0 because previousEncryptedDek is no longer null.
             mockTenant.updateMany.mockResolvedValueOnce({ count: 0 });
 
-            await expect(
-                rotateTenantDek({
-                    tenantId: TENANT_ID,
-                    initiatedByUserId: INITIATED_BY,
-                }),
-            ).rejects.toThrow(/concurrent rotation detected/);
+            expect(await refusalFrom()).toMatchObject({
+                status: 409, code: 'TENANT_DEK_ROTATION_IN_FLIGHT',
+            });
             expect(enqueueMock).not.toHaveBeenCalled();
         });
 
