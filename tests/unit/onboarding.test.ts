@@ -1,8 +1,28 @@
 /**
  * Onboarding Wizard Unit Tests
  *
- * Tests the step model, state machine transitions, policy enforcement,
- * idempotency, restart behavior, completion rules, and skip logic.
+ * Tests the step model, the request schemas, policy enforcement, and the
+ * route-shape guardrails.
+ *
+ * ## What left this file with #3332, and why
+ *
+ * `REQUIRED_STEPS` / `SKIPPABLE_STEPS` and `checkCompletionCriteria` are gone
+ * from the product, so their tests are gone from here. All three were read by
+ * nothing but tests: `REQUIRED_STEPS`'s own comment claimed its members "MUST
+ * be completed to finish onboarding" while `finishOnboarding` checked only
+ * that the status was `IN_PROGRESS`, and one of its members
+ * (`REVIEW_AND_FINISH`) was not in the wizard at all — so had the rule ever
+ * been enforced, onboarding could not have been finished from the UI. Testing
+ * a declaration that governs nothing is how it reads as a control.
+ *
+ * Two further blocks left for a different reason: they asserted JavaScript.
+ * "Onboarding Idempotency" re-implemented `completedSteps.includes(step) ?
+ * … : [...]` inside the test and asserted the result, and "Restart Contract"
+ * declared a literal object and asserted its own fields. Neither executed a
+ * line of `src/`, so neither could fail when the product changed. The real
+ * versions live in `tests/unit/repositories/onboarding-repository.test.ts`,
+ * which calls `completeStep` and `restart` against a mocked client and
+ * asserts what they write.
  */
 import {
     ONBOARDING_STEPS,
@@ -10,34 +30,45 @@ import {
     SaveStepSchema,
     CompleteStepSchema,
     SkipStepSchema,
-    REQUIRED_STEPS,
-    SKIPPABLE_STEPS,
 } from '@/lib/schemas/onboarding';
-import { checkCompletionCriteria } from '@/app-layer/usecases/onboarding';
 
 // ─── Step Model ───
 
 describe('Onboarding Step Model', () => {
-    test('ONBOARDING_STEPS has 6 canonical steps in order', () => {
-        // Was 7: INITIAL_RISK_REGISTER was removed with the risk
-        // register. Its automation handler had already been reduced to
-        // a no-op that reported every candidate as skipped, so the
-        // wizard was showing a farmer a step that generated nothing.
-        expect(ONBOARDING_STEPS).toEqual([
-            'COMPANY_PROFILE',
+    test('ONBOARDING_STEPS is the TWO farm steps, in order', () => {
+        // Was six here, two in the client and seven in the usecase, and the
+        // usecase's was the list whose answer got persisted (#3332). The four
+        // that went are compliance-era: frameworks, assets and the control
+        // baseline point at models the GRC teardown removed (#547), and
+        // `REVIEW_AND_FINISH` was a summary of them.
+        expect(ONBOARDING_STEPS).toEqual(['COMPANY_PROFILE', 'TEAM_SETUP']);
+    });
+
+    test('first is COMPANY_PROFILE, last is TEAM_SETUP', () => {
+        // The order is load-bearing: `getNextStep` walks this array, and the
+        // client resumes by finding `currentStep` in it.
+        expect(ONBOARDING_STEPS[0]).toBe('COMPANY_PROFILE');
+        expect(ONBOARDING_STEPS[ONBOARDING_STEPS.length - 1]).toBe('TEAM_SETUP');
+    });
+
+    test('OnboardingStepEnum validates the two steps', () => {
+        expect(OnboardingStepEnum.safeParse('COMPANY_PROFILE').success).toBe(true);
+        expect(OnboardingStepEnum.safeParse('TEAM_SETUP').success).toBe(true);
+    });
+
+    test('and REFUSES the four retired compliance steps — the behaviour change', () => {
+        // This is the acknowledged breaking change, pinned so it is a decision
+        // rather than a side effect. A client sending one of these used to get
+        // a 200 whose only effect was to write a `currentStep` nothing could
+        // resume from; it now gets a 400 naming the valid steps.
+        for (const retired of [
             'FRAMEWORK_SELECTION',
             'ASSET_SETUP',
             'CONTROL_BASELINE_INSTALL',
-            'TEAM_SETUP',
             'REVIEW_AND_FINISH',
-        ]);
-        expect(ONBOARDING_STEPS.length).toBe(6);
-    });
-
-    test('OnboardingStepEnum validates known steps', () => {
-        expect(OnboardingStepEnum.safeParse('COMPANY_PROFILE').success).toBe(true);
-        expect(OnboardingStepEnum.safeParse('FRAMEWORK_SELECTION').success).toBe(true);
-        expect(OnboardingStepEnum.safeParse('REVIEW_AND_FINISH').success).toBe(true);
+        ]) {
+            expect(OnboardingStepEnum.safeParse(retired).success).toBe(false);
+        }
     });
 
     test('OnboardingStepEnum rejects unknown steps', () => {
@@ -64,7 +95,7 @@ describe('Onboarding Zod Schemas', () => {
         });
 
         test('defaults data to empty object', () => {
-            const result = SaveStepSchema.safeParse({ step: 'ASSET_SETUP' });
+            const result = SaveStepSchema.safeParse({ step: 'TEAM_SETUP' });
             expect(result.success).toBe(true);
             if (result.success) {
                 expect(result.data.data).toEqual({});
@@ -91,7 +122,7 @@ describe('Onboarding Zod Schemas', () => {
 
     describe('CompleteStepSchema', () => {
         test('accepts valid complete payload', () => {
-            const result = CompleteStepSchema.safeParse({ step: 'FRAMEWORK_SELECTION' });
+            const result = CompleteStepSchema.safeParse({ step: 'COMPANY_PROFILE' });
             expect(result.success).toBe(true);
         });
 
@@ -102,7 +133,7 @@ describe('Onboarding Zod Schemas', () => {
 
         test('strips unknown fields', () => {
             const result = CompleteStepSchema.safeParse({
-                step: 'ASSET_SETUP',
+                step: 'TEAM_SETUP',
                 extra: true,
             });
             expect(result.success).toBe(true);
@@ -114,7 +145,7 @@ describe('Onboarding Zod Schemas', () => {
 
     describe('SkipStepSchema', () => {
         test('accepts valid skip payload', () => {
-            const result = SkipStepSchema.safeParse({ step: 'FRAMEWORK_SELECTION' });
+            const result = SkipStepSchema.safeParse({ step: 'COMPANY_PROFILE' });
             expect(result.success).toBe(true);
         });
 
@@ -124,117 +155,12 @@ describe('Onboarding Zod Schemas', () => {
         });
 
         test('strips unknown fields', () => {
-            const result = SkipStepSchema.safeParse({ step: 'ASSET_SETUP', extra: 'nope' });
+            const result = SkipStepSchema.safeParse({ step: 'TEAM_SETUP', extra: 'nope' });
             expect(result.success).toBe(true);
             if (result.success) {
                 expect('extra' in result.data).toBe(false);
             }
         });
-    });
-});
-
-// ─── Required / Skippable Classification ───
-
-describe('Step Classification', () => {
-    test('REQUIRED_STEPS includes COMPANY_PROFILE and REVIEW_AND_FINISH', () => {
-        expect(REQUIRED_STEPS).toContain('COMPANY_PROFILE');
-        expect(REQUIRED_STEPS).toContain('REVIEW_AND_FINISH');
-    });
-
-    test('SKIPPABLE_STEPS includes 4 optional steps', () => {
-        expect(SKIPPABLE_STEPS.length).toBe(4);
-        expect(SKIPPABLE_STEPS).toContain('FRAMEWORK_SELECTION');
-        expect(SKIPPABLE_STEPS).toContain('ASSET_SETUP');
-        expect(SKIPPABLE_STEPS).toContain('CONTROL_BASELINE_INSTALL');
-        expect(SKIPPABLE_STEPS).toContain('TEAM_SETUP');
-    });
-
-    test('REQUIRED and SKIPPABLE are disjoint', () => {
-        for (const step of REQUIRED_STEPS) {
-            expect(SKIPPABLE_STEPS).not.toContain(step);
-        }
-    });
-
-    test('every step is either required or skippable', () => {
-        for (const step of ONBOARDING_STEPS) {
-            const isRequired = REQUIRED_STEPS.includes(step);
-            const isSkippable = SKIPPABLE_STEPS.includes(step);
-            expect(isRequired || isSkippable).toBe(true);
-        }
-    });
-});
-
-// ─── Completion Rules ───
-
-describe('Completion Criteria', () => {
-    test('fully completed steps pass all criteria', () => {
-        const completed = ['COMPANY_PROFILE', 'FRAMEWORK_SELECTION', 'ASSET_SETUP', 'CONTROL_BASELINE_INSTALL', 'INITIAL_RISK_REGISTER', 'TEAM_SETUP', 'REVIEW_AND_FINISH'];
-        const issues = checkCompletionCriteria(completed, [], { FRAMEWORK_SELECTION: { selectedFrameworks: ['iso27001'] } });
-        expect(issues).toEqual([]);
-    });
-
-    test('missing company profile fails', () => {
-        const completed = ['FRAMEWORK_SELECTION', 'ASSET_SETUP', 'REVIEW_AND_FINISH'];
-        const issues = checkCompletionCriteria(completed, [], {});
-        expect(issues.some(i => i.includes('Company profile'))).toBe(true);
-    });
-
-    test('missing review step fails', () => {
-        const completed = ['COMPANY_PROFILE', 'FRAMEWORK_SELECTION', 'ASSET_SETUP'];
-        const issues = checkCompletionCriteria(completed, [], {});
-        expect(issues.some(i => i.includes('Review step'))).toBe(true);
-    });
-
-    test('skipped framework selection passes', () => {
-        const completed = ['COMPANY_PROFILE', 'ASSET_SETUP', 'REVIEW_AND_FINISH'];
-        const skipped = ['FRAMEWORK_SELECTION', 'CONTROL_BASELINE_INSTALL', 'INITIAL_RISK_REGISTER', 'TEAM_SETUP'];
-        const issues = checkCompletionCriteria(completed, skipped, {});
-        expect(issues).toEqual([]);
-    });
-
-    test('framework selected but practice install not done fails', () => {
-        const completed = ['COMPANY_PROFILE', 'FRAMEWORK_SELECTION', 'ASSET_SETUP', 'REVIEW_AND_FINISH'];
-        const skipped = ['INITIAL_RISK_REGISTER', 'TEAM_SETUP'];
-        const stepData = { FRAMEWORK_SELECTION: { selectedFrameworks: ['iso27001'] } };
-        const issues = checkCompletionCriteria(completed, skipped, stepData);
-        expect(issues.some(i => i.includes('Practice baseline'))).toBe(true);
-    });
-
-    test('framework selected and practice install skipped passes', () => {
-        const completed = ['COMPANY_PROFILE', 'FRAMEWORK_SELECTION', 'ASSET_SETUP', 'REVIEW_AND_FINISH'];
-        const skipped = ['CONTROL_BASELINE_INSTALL', 'INITIAL_RISK_REGISTER', 'TEAM_SETUP'];
-        const stepData = { FRAMEWORK_SELECTION: { selectedFrameworks: ['iso27001'] } };
-        const issues = checkCompletionCriteria(completed, skipped, stepData);
-        expect(issues).toEqual([]);
-    });
-
-    test('no frameworks selected means no practice install needed', () => {
-        const completed = ['COMPANY_PROFILE', 'ASSET_SETUP', 'REVIEW_AND_FINISH'];
-        const skipped = ['FRAMEWORK_SELECTION', 'INITIAL_RISK_REGISTER', 'TEAM_SETUP'];
-        const issues = checkCompletionCriteria(completed, skipped, {});
-        expect(issues).toEqual([]);
-    });
-});
-
-// ─── State Machine Logic ───
-
-describe('Onboarding State Machine', () => {
-    test('steps are ordered — each step has a clear successor', () => {
-        for (let i = 0; i < ONBOARDING_STEPS.length - 1; i++) {
-            const current = ONBOARDING_STEPS[i];
-            const next = ONBOARDING_STEPS[i + 1];
-            expect(current).toBeDefined();
-            expect(next).toBeDefined();
-            expect(current).not.toBe(next);
-        }
-    });
-
-    test('first step is COMPANY_PROFILE', () => {
-        expect(ONBOARDING_STEPS[0]).toBe('COMPANY_PROFILE');
-    });
-
-    test('last step is REVIEW_AND_FINISH', () => {
-        expect(ONBOARDING_STEPS[ONBOARDING_STEPS.length - 1]).toBe('REVIEW_AND_FINISH');
     });
 });
 
@@ -272,55 +198,6 @@ describe('Onboarding Policy', () => {
         } catch (e: unknown) {
             expect((e as Error).message).toContain('administrator');
         }
-    });
-});
-
-// ─── Idempotency Contract ───
-
-describe('Onboarding Idempotency', () => {
-    test('completing an already-completed step should not duplicate it in completedSteps', () => {
-        const completedSteps = ['COMPANY_PROFILE', 'FRAMEWORK_SELECTION'];
-        const step = 'COMPANY_PROFILE';
-
-        const alreadyDone = completedSteps.includes(step);
-        expect(alreadyDone).toBe(true);
-
-        const updated = alreadyDone ? completedSteps : [...completedSteps, step];
-        expect(updated).toEqual(['COMPANY_PROFILE', 'FRAMEWORK_SELECTION']);
-        expect(updated.filter(s => s === step).length).toBe(1);
-    });
-
-    test('completing a new step appends it', () => {
-        const completedSteps = ['COMPANY_PROFILE'];
-        const step = 'FRAMEWORK_SELECTION';
-
-        const alreadyDone = completedSteps.includes(step);
-        expect(alreadyDone).toBe(false);
-
-        const updated = [...completedSteps, step];
-        expect(updated).toEqual(['COMPANY_PROFILE', 'FRAMEWORK_SELECTION']);
-    });
-});
-
-// ─── Restart Contract ───
-
-describe('Onboarding Restart', () => {
-    test('restart resets all fields to initial state', () => {
-        const resetState = {
-            status: 'NOT_STARTED',
-            currentStep: 'COMPANY_PROFILE',
-            completedSteps: [],
-            stepData: {},
-            startedAt: null,
-            completedAt: null,
-        };
-
-        expect(resetState.status).toBe('NOT_STARTED');
-        expect(resetState.currentStep).toBe(ONBOARDING_STEPS[0]);
-        expect(resetState.completedSteps).toEqual([]);
-        expect(resetState.stepData).toEqual({});
-        expect(resetState.startedAt).toBeNull();
-        expect(resetState.completedAt).toBeNull();
     });
 });
 

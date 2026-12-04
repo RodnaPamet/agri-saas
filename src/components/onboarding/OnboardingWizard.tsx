@@ -29,22 +29,34 @@ import { Heading } from '@/components/ui/typography';
 import { Card, cardVariants } from '@/components/ui/card';
 import { InlineNotice } from '@/components/ui/inline-notice';
 import { cn } from '@/lib/cn';
+import { ONBOARDING_STEPS, type OnboardingStep } from '@/lib/schemas/onboarding';
 
 // ─── Step Definitions ───
 //
 // Elevation PR-6 — per-step gradient strings retired. Step icons
 // render in the canonical state colours (muted at rest, brand when
 // active, success when completed).
-// The farm onboarding is intentionally minimal: just the company profile
-// and the team. (The compliance-era steps — frameworks, assets, practices,
-// risks, review — were dropped from the flow; their step-content
-// components remain below but are no longer reachable.)
-const STEPS = [
-    { key: 'COMPANY_PROFILE', labelKey: 'stepCompanyProfile', icon: Building2 },
-    { key: 'TEAM_SETUP', labelKey: 'stepTeam', icon: Users },
-] as const;
+//
+// The farm onboarding is intentionally minimal: the company profile and the
+// team. The compliance-era steps — frameworks, assets, practices, risks,
+// review — went with the GRC teardown, and their step-content components went
+// with #3332, which is also where this list stopped being its own.
+//
+// DERIVED from `ONBOARDING_STEPS`, which is the server's list too. It used to
+// be a third vocabulary: two names here, six in the schema the route
+// validates, seven in the usecase that PERSISTS `currentStep`. The resume
+// below reads that column and silently ignores a value it cannot find, so a
+// farm that completed the company profile reopened on the company profile —
+// measured on production, one farm, for weeks. Deriving the list is what
+// makes a disagreement impossible rather than unnoticed.
+const STEP_CHROME: Record<OnboardingStep, { labelKey: string; icon: typeof Building2 }> = {
+    COMPANY_PROFILE: { labelKey: 'stepCompanyProfile', icon: Building2 },
+    TEAM_SETUP: { labelKey: 'stepTeam', icon: Users },
+};
 
-type StepKey = (typeof STEPS)[number]['key'];
+const STEPS = ONBOARDING_STEPS.map((key) => ({ key, ...STEP_CHROME[key] }));
+
+type StepKey = OnboardingStep;
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type StepData = Record<string, any>;
@@ -174,8 +186,14 @@ export default function OnboardingWizard() {
         try {
             setSaving(true);
             setError(null);
-            // Complete the last step first
-            await apiFetch(apiUrl(tenantSlug, 'step'), 'POST', { step: 'REVIEW_AND_FINISH', action: 'complete' });
+            // The LAST step of the wizard, derived — this sent
+            // `REVIEW_AND_FINISH` until #3332, a step this wizard does not
+            // contain. It was accepted then only because the route's enum
+            // still held six names; once the enum is the wizard's two, a
+            // literal here would 400 and Finish would be unreachable, with
+            // the failure surfacing as the generic `errFinish`.
+            const last = STEPS[STEPS.length - 1].key;
+            await apiFetch(apiUrl(tenantSlug, 'step'), 'POST', { step: last, action: 'complete' });
             await apiFetch(apiUrl(tenantSlug, 'finish'), 'POST');
             setSuccessBanner(true);
             setTimeout(() => {
@@ -372,8 +390,6 @@ export default function OnboardingWizard() {
                                 step={currentStep.key}
                                 data={localData[currentStep.key] || {}}
                                 onUpdate={(data) => updateStepData(currentStep.key, data)}
-                                completedSteps={state.completedSteps}
-                                allData={localData}
                             />
                         </div>
                         {/* Navigation footer */}
@@ -419,23 +435,24 @@ export default function OnboardingWizard() {
 
 // ─── Step Content Components ───
 
-function StepContent({ step, data, onUpdate, completedSteps, allData }: {
-    // Loose string (not the narrowed StepKey) so the switch can keep cases
-    // for the retired steps whose content components still live below.
-    step: string;
+/**
+ * `step` is the NARROWED `StepKey` since #3332, which is the point.
+ *
+ * It was a loose `string` so the switch could keep arms for the retired
+ * compliance steps whose components still lived below — unreachable, because
+ * `activeStepIdx` indexes `STEPS` and `STEPS` has had two entries since the
+ * teardown. Those arms and components are gone, and the type is now the
+ * canonical union, so a step name this wizard cannot render is a compile
+ * error rather than an `unknownStep` paragraph nobody will ever see.
+ */
+function StepContent({ step, data, onUpdate }: {
+    step: StepKey;
     data: StepData;
     onUpdate: (d: StepData) => void;
-    completedSteps: string[];
-    allData: StepData;
 }) {
-    const t = useTranslations('onboarding');
     switch (step) {
         case 'COMPANY_PROFILE': return <CompanyProfileStep data={data} onUpdate={onUpdate} />;
-        case 'FRAMEWORK_SELECTION': return <FrameworkSelectionStep data={data} onUpdate={onUpdate} />;
-        case 'CONTROL_BASELINE_INSTALL': return <PracticeInstallStep data={data} onUpdate={onUpdate} allData={allData} />;
         case 'TEAM_SETUP': return <TeamSetupStep data={data} onUpdate={onUpdate} />;
-        case 'REVIEW_AND_FINISH': return <ReviewStep completedSteps={completedSteps} allData={allData} />;
-        default: return <p className="text-content-muted">{t('unknownStep')}</p>;
     }
 }
 
@@ -500,85 +517,6 @@ function CompanyProfileStep({ data, onUpdate }: { data: StepData; onUpdate: (d: 
     );
 }
 
-// ─── FRAMEWORK_SELECTION ───
-
-function FrameworkSelectionStep({ data, onUpdate }: { data: StepData; onUpdate: (d: StepData) => void }) {
-    const t = useTranslations('onboarding');
-    const frameworks = [
-        { key: 'iso27001', name: t('fwIso'), desc: t('fwIsoDesc'), badge: t('fwIsoBadge') },
-        { key: 'nis2', name: t('fwNis2'), desc: t('fwNis2Desc'), badge: t('fwNis2Badge') },
-    ];
-    const selected: string[] = data.selectedFrameworks || [];
-
-    const toggle = (key: string) => {
-        const next = selected.includes(key) ? selected.filter(s => s !== key) : [...selected, key];
-        onUpdate({ selectedFrameworks: next });
-    };
-
-    return (
-        <div className="space-y-default animate-fadeIn">
-            <p className="text-sm text-content-muted mb-4">{t('frameworkIntro')}</p>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-default">
-                {frameworks.map(fw => {
-                    const active = selected.includes(fw.key);
-                    return (
-                        <button key={fw.key} onClick={() => toggle(fw.key)} data-testid={`fw-${fw.key}`}
-                            className={`text-left p-4 rounded-lg border-2 transition-colors duration-150 ease-out ${
-                                active ? 'border-[var(--brand-default)] bg-brand-subtle' : 'border-border-subtle bg-bg-default/30 hover:border-border-default'
-                            }`}
-                        >
-                            <div className="flex items-center justify-between mb-2">
-                                <span className="font-semibold text-content-emphasis text-sm">{fw.name}</span>
-                                {fw.badge && <StatusBadge variant="info" size="sm">{fw.badge}</StatusBadge>}
-                            </div>
-                            <p className="text-xs text-content-muted leading-relaxed">{fw.desc}</p>
-                            {active && <div className="mt-2 flex items-center gap-1 text-brand-400 text-xs font-medium"><CheckCircle2 className="w-3.5 h-3.5" /> {t('selected')}</div>}
-                        </button>
-                    );
-                })}
-            </div>
-            {selected.length === 0 && <p className="text-xs text-content-warning">{t('selectAtLeastOne')}</p>}
-        </div>
-    );
-}
-
-// ─── CONTROL_BASELINE_INSTALL ───
-
-function PracticeInstallStep({ data, onUpdate, allData }: { data: StepData; onUpdate: (d: StepData) => void; allData: StepData }) {
-    const t = useTranslations('onboarding');
-    const selectedFrameworks: string[] = allData['FRAMEWORK_SELECTION']?.selectedFrameworks || [];
-    const fwLabels: Record<string, string> = { iso27001: t('fwIso'), nis2: t('fwNis2') };
-
-    return (
-        <div className="space-y-default max-w-lg animate-fadeIn">
-            <p className="text-sm text-content-muted mb-4">{t('practiceIntro')}</p>
-            {selectedFrameworks.length === 0 ? (
-                <InlineNotice variant="warning" icon={null}>
-                    {t('noFrameworksSelected')}
-                </InlineNotice>
-            ) : (
-                <div className="space-y-compact">
-                    {selectedFrameworks.map(fw => (
-                        <div key={fw} className="flex items-center gap-compact p-3 bg-bg-default/50 rounded-lg">
-                            <ShieldCheck className="w-5 h-5 text-brand-400" />
-                            <div>
-                                <span className="text-sm font-medium text-content-emphasis">{fwLabels[fw] || fw}</span>
-                                <p className="text-xs text-content-subtle">{t('baselineInstalled')}</p>
-                            </div>
-                            <CheckCircle2 className="w-4 h-4 text-content-success ml-auto" />
-                        </div>
-                    ))}
-                </div>
-            )}
-            <label className="flex items-center gap-tight text-sm text-content-default cursor-pointer">
-                <input type="checkbox" checked={data.confirmed || false} onChange={(e) => onUpdate({ confirmed: e.target.checked })}
-                    className="w-4 h-4 rounded border-border-default bg-bg-default text-brand-500 focus:ring-brand-500" />
-                {t('confirmBaseline')}
-            </label>
-        </div>
-    );
-}
-
 // ─── TEAM_SETUP ───
 
 function TeamSetupStep({ data, onUpdate }: { data: StepData; onUpdate: (d: StepData) => void }) {
@@ -627,42 +565,3 @@ function TeamSetupStep({ data, onUpdate }: { data: StepData; onUpdate: (d: StepD
     );
 }
 
-// ─── REVIEW_AND_FINISH ───
-
-function ReviewStep({ completedSteps, allData }: { completedSteps: string[]; allData: StepData }) {
-    const t = useTranslations('onboarding');
-    const summaryItems = [
-        { key: 'COMPANY_PROFILE', label: t('summaryCompanyProfile'), detail: allData['COMPANY_PROFILE']?.name || t('detailNotConfigured') },
-        { key: 'FRAMEWORK_SELECTION', label: t('summaryFrameworks'), detail: (allData['FRAMEWORK_SELECTION']?.selectedFrameworks || []).join(', ') || t('detailNoneSelected') },
-        { key: 'ASSET_SETUP', label: t('summaryAssets'), detail: t('detailAssetsAdded', { count: (allData['ASSET_SETUP']?.assets || []).length }) },
-        { key: 'CONTROL_BASELINE_INSTALL', label: t('summaryPractices'), detail: allData['CONTROL_BASELINE_INSTALL']?.confirmed ? t('detailBaselineConfirmed') : t('detailPendingConfirmation') },
-        { key: 'TEAM_SETUP', label: t('summaryTeam'), detail: t('detailInvitationsPending', { count: (allData['TEAM_SETUP']?.inviteEmails || []).length }) },
-    ];
-
-    return (
-        <div className="space-y-default animate-fadeIn">
-            <p className="text-sm text-content-muted mb-4">{t('reviewIntro')}</p>
-            <div className="space-y-tight">
-                {summaryItems.map(item => {
-                    const done = completedSteps.includes(item.key);
-                    return (
-                        <div key={item.key} className="flex items-center gap-compact p-3 bg-bg-default/30 rounded-lg" data-testid={`review-${item.key}`}>
-                            {done ? (
-                                <CheckCircle2 className="w-5 h-5 text-content-success flex-shrink-0" />
-                            ) : (
-                                <div className="w-5 h-5 rounded-full border-2 border-border-default flex-shrink-0" />
-                            )}
-                            <div className="flex-1 min-w-0">
-                                <span className="text-sm font-medium text-content-emphasis">{item.label}</span>
-                                <p className="text-xs text-content-subtle truncate">{item.detail}</p>
-                            </div>
-                        </div>
-                    );
-                })}
-            </div>
-            <InlineNotice variant="success" icon={null}>
-                {t('reviewNotice')}
-            </InlineNotice>
-        </div>
-    );
-}

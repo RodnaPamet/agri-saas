@@ -1,66 +1,43 @@
 /**
  * Onboarding Automation Service
  *
- * Wires wizard step completions to real product actions.
- * All actions are idempotent — re-running a step never duplicates data.
+ * Wires wizard step completions to real product actions. All actions are
+ * idempotent — re-running a step never duplicates data.
  *
- * Strategy:
- * - Framework install → retired with the practice-template library
- * - Asset creation → upserts by name (idempotent by tenant+name uniqueness)
- * - Task/team setup → creates starter tasks only if none exist for onboarding
+ * ONE action remains: `TEAM_SETUP` → starter tasks, created only if none
+ * exist for onboarding.
+ *
+ * Three left with #3332, because the steps that triggered them left the
+ * wizard's vocabulary:
+ *
+ *   · `FRAMEWORK_SELECTION` → `executeFrameworkInstall`, whose body had
+ *     already been reduced to reporting every selection as `skipped`: the
+ *     practice-template library it materialised went with the GRC teardown
+ *     (#547), so it was an apology for doing nothing.
+ *   · `CONTROL_BASELINE_INSTALL` → `executePracticeInstall`, which re-ran
+ *     that one.
+ *   · `ASSET_SETUP` → `executeAssetCreation`, which did real work (it created
+ *     `Asset` rows by name, with an `ONBOARDING_ASSETS_CREATED` audit entry)
+ *     and was unreachable: `StepContent` never had an arm for that step, so
+ *     no wizard ever offered it, and the only way to trigger it was a
+ *     hand-made API call. Its asset-name→type inference went with it; the
+ *     keyword table is in git if an importer ever wants it.
+ *
+ * Nothing covered any of the three. `tests/unit/onboarding-automation.test.ts`
+ * looked like their suite — 209 lines, 43 assertions — and imported nothing
+ * from `src/`: it declared its own `inferAssetType` and its own 15-entry
+ * ISO-27001/NIS2 risk catalogue and asserted those. It was deleted in the
+ * same change, since what it tested was itself.
  */
 import { RequestContext } from '../types';
 import { runInTenantContext } from '@/lib/db-context';
 import { logEvent } from '../events/audit';
 import { OnboardingRepository } from '../repositories/OnboardingRepository';
-import type { AssetType, WorkItemType } from '@prisma/client';
+import type { OnboardingStep } from '@/lib/schemas/onboarding';
+import type { WorkItemType } from '@prisma/client';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type StepData = Record<string, any>;
-
-// ─── Pack key mapping ───
-
-// ─── Asset type inference ───
-
-/**
- * Keyed by `AssetType`, so a mistyped key is a COMPILE error rather than a
- * value that reaches Prisma — #2950. `Partial` because `OTHER` is the fallback
- * and deliberately has no keywords; a full `Record` would demand a list for it.
- */
-const ASSET_TYPE_KEYWORDS: Partial<Record<AssetType, string[]>> = {
-    TRACTOR: ['tractor'],
-    HARVESTER: ['harvester', 'combine', 'forager'],
-    IMPLEMENT: ['plough', 'plow', 'seeder', 'planter', 'sprayer', 'mower', 'baler', 'tiller', 'cultivator', 'harrow', 'implement', 'spreader'],
-    VEHICLE: ['truck', 'pickup', 'trailer', 'van', 'vehicle', 'loader', 'telehandler', 'utv', 'atv', 'quad'],
-    IRRIGATION: ['irrigation', 'pump', 'pivot', 'drip', 'sprinkler'],
-    BUILDING: ['barn', 'shed', 'silo', 'warehouse', 'greenhouse', 'building', 'stable', 'workshop'],
-    STORAGE: ['tank', 'bin', 'storage', 'granary', 'store'],
-    LIVESTOCK_EQUIPMENT: ['feeder', 'milking', 'livestock', 'trough', 'parlour', 'parlor'],
-    TOOL: ['tool', 'chainsaw', 'drill', 'generator', 'welder'],
-};
-
-/**
- * Returns an `AssetType`, not a string — #2950.
- *
- * This returned `string` and the one call site wrote
- * `inferAssetType(name) as AssetType`. The values happen to be valid today
- * because every key of `ASSET_TYPE_KEYWORDS` is an enum member — but nothing
- * enforced that, and the cast is what removed the target a mistake would have
- * failed against. A mistyped key would have reached Prisma as a 500 from a
- * background onboarding action, where nobody is watching.
- *
- * The map is typed `Partial<Record<AssetType, string[]>>` rather than
- * `Record<...>`: it deliberately does NOT key every member — `OTHER` is the
- * fallback and has no keywords, and a full `Record` would demand a keyword list
- * for it.
- */
-function inferAssetType(name: string): AssetType {
-    const lower = name.toLowerCase();
-    for (const [type, keywords] of Object.entries(ASSET_TYPE_KEYWORDS)) {
-        if (keywords.some(kw => lower.includes(kw))) return type as AssetType;
-    }
-    return 'OTHER';
-}
 
 // ─── Run Step Action ───
 
@@ -77,102 +54,30 @@ export interface StepActionResult {
  */
 export async function runStepAction(
     ctx: RequestContext,
-    step: string,
+    // The UNION, not `string` — #3332. As `string` the arms below were not
+    // type-checked at all, so an arm naming a step that had ceased to exist
+    // was indistinguishable from one that fires, which is how three of them
+    // outlived their steps.
+    step: OnboardingStep,
     stepData: StepData,
     allData: StepData,
 ): Promise<StepActionResult | null> {
     switch (step) {
-        case 'FRAMEWORK_SELECTION':
-            return executeFrameworkInstall(ctx, allData);
-        case 'ASSET_SETUP':
-            return executeAssetCreation(ctx, allData);
-        case 'CONTROL_BASELINE_INSTALL':
-            return executePracticeInstall(ctx, allData);
         case 'TEAM_SETUP':
             return executeTeamSetup(ctx, allData);
         default:
-            return null; // COMPANY_PROFILE and REVIEW_AND_FINISH have no automation
+            // `COMPANY_PROFILE` has no automation; it only stores its own data.
+            //
+            // Three arms went with #3332 — `FRAMEWORK_SELECTION`,
+            // `ASSET_SETUP` and `CONTROL_BASELINE_INSTALL`, steps a client can
+            // no longer send. `executeFrameworkInstall` and
+            // `executePracticeInstall` had already been reduced to reporting
+            // every selection as `skipped`, because the template library they
+            // materialised went with the GRC teardown (#547), so for two of
+            // them the deletion removes a function whose whole body was an
+            // apology for doing nothing.
+            return null;
     }
-}
-
-// ─── Framework Install ───
-
-async function executeFrameworkInstall(ctx: RequestContext, allData: StepData): Promise<StepActionResult> {
-    // `installPack` materialised a framework's practice templates into tenant
-    // Practice rows. The template library was removed with the compliance
-    // uproot, so there is nothing to install — the step reports every
-    // selection as skipped rather than pretending to have done work.
-    const selectedFrameworks: string[] = allData['FRAMEWORK_SELECTION']?.selectedFrameworks || [];
-    return {
-        action: 'FRAMEWORK_INSTALL',
-        created: 0,
-        skipped: selectedFrameworks.length,
-        details: selectedFrameworks.length
-            ? `Framework install retired: ${selectedFrameworks.join(', ')}`
-            : '',
-    };
-}
-
-// ─── Asset Creation (idempotent by name) ───
-
-async function executeAssetCreation(ctx: RequestContext, allData: StepData): Promise<StepActionResult> {
-    const assetNames: string[] = allData['ASSET_SETUP']?.assets || [];
-    let created = 0;
-    let skipped = 0;
-
-    await runInTenantContext(ctx, async (db) => {
-        for (const name of assetNames) {
-            // Idempotent: check if asset already exists by name
-            const existing = await db.asset.findFirst({
-                where: { tenantId: ctx.tenantId, name },
-            });
-            if (existing) {
-                skipped++;
-                continue;
-            }
-
-            const type = inferAssetType(name);
-            await db.asset.create({
-                data: {
-                    tenantId: ctx.tenantId,
-                    name,
-                    type,
-                },
-            });
-            created++;
-        }
-
-        if (created > 0) {
-            await logEvent(db, ctx, {
-                action: 'ONBOARDING_ASSETS_CREATED',
-                entityType: 'Asset',
-                entityId: ctx.tenantId,
-                details: `Onboarding created ${created} assets (${skipped} already existed)`,
-                detailsJson: {
-                    category: 'custom',
-                    event: 'onboarding_assets_created',
-                    created,
-                    skipped,
-                    assetNames,
-                },
-                metadata: { created, skipped, assetNames },
-            });
-        }
-    });
-
-    return { action: 'ASSET_CREATION', created, skipped, details: `${created} assets created, ${skipped} already existed` };
-}
-
-// ─── Practice Baseline Install ───
-
-async function executePracticeInstall(ctx: RequestContext, allData: StepData): Promise<StepActionResult> {
-    const confirmed = allData['CONTROL_BASELINE_INSTALL']?.confirmed;
-    if (!confirmed) {
-        return { action: 'CONTROL_INSTALL', created: 0, skipped: 0, details: 'User did not confirm practice installation' };
-    }
-
-    // Re-run framework install to ensure practices exist (idempotent)
-    return executeFrameworkInstall(ctx, allData);
 }
 
 // ─── Team Setup / Starter Tasks ───

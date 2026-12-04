@@ -19994,12 +19994,12 @@
           },
           "totalSteps": {
             "type": "integer",
-            "description": "**Always 7, and that is wrong (#3332)** — it is the length of the usecase layer's seven-name list, not of the six this API accepts or the two the wizard offers.",
-            "example": 7
+            "description": "The number of steps the wizard has — 2. It was 7 until #3332: the length of a list belonging to the usecase layer alone, so the figure described neither the steps this API accepted nor the ones the client rendered.",
+            "example": 2
           },
           "progress": {
             "type": "integer",
-            "description": "Integer percentage, `round(completedSteps / 7 * 100)`. So a farm that completes both steps the wizard offers is shown **29**, and all six the API accepts tops out at 86. There is no input that produces 100."
+            "description": "Integer percentage, `round(completedSteps / totalSteps * 100)`, so a farm that completes both steps is shown 100. It divided by 7 until #3332 and showed **29** for exactly that farm; no input produced 100 at all."
           },
           "startedAt": {
             "type": [
@@ -20044,7 +20044,7 @@
           },
           "currentStep": {
             "type": "string",
-            "description": "The step the server believes the farm is on. **Do not trust it to advance (#3332).** `getNextStep` walks a seven-name list that shares only two names with the six this API validates, and falls back to the CURRENT step on a miss — so completing `ASSET_SETUP`, `CONTROL_BASELINE_INSTALL`, `TEAM_SETUP` or `REVIEW_AND_FINISH` stores that same step back, and completing `FRAMEWORK_SELECTION` stores `ASSETS`, which this API would refuse if you sent it. A client resuming from this value should tolerate a name it does not know rather than treating it as authoritative.",
+            "description": "The step the farm is on, and a value this enum accepts — which it was not until #3332. The server advanced through a seven-name list sharing two names with the six this API then validated, falling back to the CURRENT step on a miss, so four of the six steps stored themselves back and `FRAMEWORK_SELECTION` stored `ASSETS`, a name this API would have refused. One list now, derived from the same constant the client builds its wizard from.\n\nResuming from it is the intended use. A row written before the fix may still hold a retired name — the migration moved the ones in flight, and a client that cannot place the value should start at the first step rather than refuse.",
             "example": "COMPANY_PROFILE"
           },
           "completedSteps": {
@@ -20103,13 +20103,9 @@
             "type": "string",
             "enum": [
               "COMPANY_PROFILE",
-              "FRAMEWORK_SELECTION",
-              "ASSET_SETUP",
-              "CONTROL_BASELINE_INSTALL",
-              "TEAM_SETUP",
-              "REVIEW_AND_FINISH"
+              "TEAM_SETUP"
             ],
-            "description": "Which step this acts on. Validated against the CANONICAL six — note that the client wizard offers two of them and the usecase layer walks a different seven-name list, so the step you send is not necessarily one the server can advance past (#3332)."
+            "description": "Which step this acts on. There is now exactly ONE list of steps (#3332): this enum, the order the server advances through, and the wizard the client renders are the same two names. Until 2026-12-04 they were three disagreeing lists, and `currentStep` was persisted wrong for five of the six steps this enum then accepted."
           },
           "action": {
             "type": "string",
@@ -111294,7 +111290,7 @@
       "post": {
         "operationId": "actOnOnboardingStep",
         "summary": "Save, complete or skip one step",
-        "description": "One route, three verbs, chosen by `action` in the body rather than by method or path.\n\n· **`save`** stores `data` under this step's key in `stepData` and leaves `completedSteps` and `currentStep` alone. A draft.\n· **`complete`** adds the step to `completedSteps` and advances `currentStep`. Re-completing an already-completed step is a no-op that returns the row unchanged — not an error, and not a re-advance.\n· **`skip`** does everything `complete` does AND records the step in `stepData._skippedSteps`. So a skip is not a no-op: it marks the step done, moves the wizard on, and is distinguishable from a real completion only by that pseudo-key.\n\n**`currentStep` is advanced from the wrong list (#3332)** — see the field description. For four of the six steps the advance is a no-op, and for `FRAMEWORK_SELECTION` it stores a name this API rejects.\n\nAll three refuse with a 400 unless the status is `IN_PROGRESS`. `data` is ignored by `complete` and `skip`.",
+        "description": "One route, three verbs, chosen by `action` in the body rather than by method or path.\n\n· **`save`** stores `data` under this step's key in `stepData` and leaves `completedSteps` and `currentStep` alone. A draft.\n· **`complete`** adds the step to `completedSteps` and advances `currentStep`. Re-completing an already-completed step is a no-op that returns the row unchanged — not an error, and not a re-advance.\n· **`skip`** does everything `complete` does AND records the step in `stepData._skippedSteps`. So a skip is not a no-op: it marks the step done, moves the wizard on, and is distinguishable from a real completion only by that pseudo-key.\n\nCompleting the LAST step leaves `currentStep` on it rather than moving anywhere: there is no step after it, and `finish` is what ends the wizard. Until #3332 that was also what happened in the MIDDLE of the wizard, for four of the six steps then accepted, which made \"finished\" and \"stuck\" the same stored state.\n\nAll three refuse with a 400 unless the status is `IN_PROGRESS`. `data` is ignored by `complete` and `skip`.",
         "tags": [
           "Onboarding"
         ],
@@ -111442,7 +111438,7 @@
       "post": {
         "operationId": "finishOnboarding",
         "summary": "Mark onboarding complete",
-        "description": "Moves the row to `COMPLETED` and stamps `completedAt`.\n\n**Nothing is required to have been done.** `REQUIRED_STEPS` is declared in `src/lib/schemas/onboarding.ts` and read by nothing, and `checkCompletionCriteria` has no production caller — both are exercised only by tests (#3332). The single precondition is that the status is `IN_PROGRESS`, so a farm may finish with zero completed steps.\n\nThat is also what makes finishing reachable at all: `REQUIRED_STEPS` names `REVIEW_AND_FINISH`, which the client wizard does not offer, so had it been enforced nobody could have finished through the UI.\n\nNot idempotent — a second call is a 400, because the status is no longer `IN_PROGRESS`.",
+        "description": "Moves the row to `COMPLETED` and stamps `completedAt`.\n\n**Nothing is required to have been done.** The single precondition is that the status is `IN_PROGRESS`, so a farm may finish with zero completed steps.\n\nThat is a deliberate posture rather than a gap, and #3332 settled it by deleting the alternative: `REQUIRED_STEPS` and `checkCompletionCriteria` declared a completion rule, were read by nothing, and named `REVIEW_AND_FINISH` — a step the wizard does not offer, so had either been enforced nobody could have finished through the UI. A declaration that reads as a control while enforcing nothing is worse than its absence.\n\nNot idempotent — a second call is a 400, because the status is no longer `IN_PROGRESS`.",
         "tags": [
           "Onboarding"
         ],
@@ -111720,7 +111716,7 @@
       "get": {
         "operationId": "getOnboardingMetrics",
         "summary": "Onboarding progress summary",
-        "description": "A small aggregate for an admin dashboard: status, how many steps are done, and a percentage.\n\n**Two shapes, not one.** With no row it answers four fields — `status: \"NOT_STARTED\"`, `completedSteps: 0`, `totalSteps`, `progress: 0` — and OMITS `currentStep`, `startedAt` and `completedAt` rather than nulling them. With a row it answers all seven. A client reading `metrics.currentStep` must handle the key being absent.\n\n**`totalSteps` is 7 and `progress` is computed from it (#3332)**, so the numbers do not describe the wizard an operator sees: finishing both steps the client offers reads `2 of 7` and **29%**. Nothing here can produce 100.\n\nADMIN-gated, unlike the state read next door — so this miscount is what a farm's administrator is shown.",
+        "description": "A small aggregate for an admin dashboard: status, how many steps are done, and a percentage.\n\n**Two shapes, not one.** With no row it answers four fields — `status: \"NOT_STARTED\"`, `completedSteps: 0`, `totalSteps`, `progress: 0` — and OMITS `currentStep`, `startedAt` and `completedAt` rather than nulling them. With a row it answers all seven. A client reading `metrics.currentStep` must handle the key being absent.\n\n`progress` is `round(completedSteps / totalSteps * 100)` and 100 is reachable — it was not until #3332, when `totalSteps` was 7 against a two-step wizard and finishing everything the product offers read `2 of 7`, or 29%.\n\n`completedSteps` counts only steps the wizard HAS. A row written under the earlier vocabulary can hold names it does not — the array is not pruned, since it records what was completed — and counting those would report over 100%.\n\nADMIN-gated, unlike the state read next door.",
         "tags": [
           "Onboarding"
         ],

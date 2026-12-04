@@ -1,5 +1,6 @@
 import { PrismaTx } from '@/lib/db-context';
 import { RequestContext } from '../types';
+import { ONBOARDING_STEPS, type OnboardingStep } from '@/lib/schemas/onboarding';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type JsonValue = Record<string, any>;
@@ -47,7 +48,19 @@ export const OnboardingRepository = {
         });
     },
 
-    async completeStep(db: PrismaTx, ctx: RequestContext, step: string, nextStep: string) {
+    /**
+     * `nextStep: null` means the wizard has no step after this one, and then
+     * `currentStep` is LEFT ALONE rather than written — the column is NOT
+     * NULL, and the honest value for "completed the last step" is the last
+     * step: finishing is `finishOnboarding`, which moves `status`, so "on the
+     * final step" and "done" stay distinguishable (#3332).
+     */
+    async completeStep(
+        db: PrismaTx,
+        ctx: RequestContext,
+        step: OnboardingStep,
+        nextStep: OnboardingStep | null,
+    ) {
         const existing = await db.tenantOnboarding.findUnique({
             where: { tenantId: ctx.tenantId },
         });
@@ -58,7 +71,7 @@ export const OnboardingRepository = {
             where: { tenantId: ctx.tenantId },
             data: {
                 completedSteps: { set: updated },
-                currentStep: nextStep,
+                ...(nextStep === null ? {} : { currentStep: nextStep }),
             },
         });
     },
@@ -79,7 +92,10 @@ export const OnboardingRepository = {
             create: { tenantId: ctx.tenantId },
             update: {
                 status: 'NOT_STARTED',
-                currentStep: 'COMPANY_PROFILE',
+                // The FIRST canonical step, derived — a restart that hardcoded a
+                // name would survive a reordering of the wizard and send the
+                // farm to a step that is no longer first (#3332).
+                currentStep: ONBOARDING_STEPS[0],
                 completedSteps: { set: [] },
                 stepData: {},
                 startedAt: null,

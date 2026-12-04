@@ -3,7 +3,7 @@ import { RequestContext } from '../types';
 import { OnboardingRepository } from '../repositories/OnboardingRepository';
 import { assertCanManageOnboarding } from '../policies/onboarding.policies';
 import { runInTenantContext } from '@/lib/db-context';
-import { badRequest } from '@/lib/errors/types';
+import { badRequest, internal } from '@/lib/errors/types';
 import {
     emitOnboardingStarted,
     emitOnboardingStepCompleted,
@@ -15,22 +15,47 @@ import { logger } from '@/lib/observability/logger';
 
 // ─── Step keys & ordering ───
 
-const STEP_ORDER = [
-    'COMPANY_PROFILE',
-    'FRAMEWORK_SELECTION',
-    'ASSETS',
-    'CONTROLS',
-    'RISKS',
-    'TEAM',
-    'REVIEW',
-] as const;
+/**
+ * ONE list, imported — #3332.
+ *
+ * This module declared its own seven names (`COMPANY_PROFILE`,
+ * `FRAMEWORK_SELECTION`, `ASSETS`, `CONTROLS`, `RISKS`, `TEAM`, `REVIEW`),
+ * sharing exactly two with the enum the route validates against. Since
+ * `getNextStep`'s answer is what `completeStep` PERSISTS, this list was the
+ * authority on a column the client reads and the schema governs, while
+ * agreeing with neither.
+ *
+ * Importing it is what lets `tsc` hold the agreement: the step route passed
+ * `body.step as any` three times, and those casts existed only because the
+ * two vocabularies could not be assigned to one another.
+ */
+import { ONBOARDING_STEPS, type OnboardingStep } from '@/lib/schemas/onboarding';
 
-type OnboardingStep = (typeof STEP_ORDER)[number];
-
-function getNextStep(currentStep: OnboardingStep): string {
-    const idx = STEP_ORDER.indexOf(currentStep);
-    if (idx < 0 || idx >= STEP_ORDER.length - 1) return currentStep;
-    return STEP_ORDER[idx + 1];
+/**
+ * The next step after `currentStep`, or `null` at the end of the wizard.
+ *
+ * It used to `return currentStep` on a lookup miss, and that line is what
+ * turned a vocabulary mismatch into a SILENT STALL: five of the six steps a
+ * client could send advanced to themselves, which reads from the outside
+ * exactly like a wizard that will not progress. It THROWS now — the step is
+ * validated by `OnboardingStepEnum` before any caller reaches here, so a miss
+ * is a programming error inside this module rather than anything a request can
+ * cause.
+ *
+ * `null` for the LAST step is deliberately not the same answer. Finishing is
+ * `finishOnboarding`, not a step that follows the last one, and returning the
+ * last step to itself is how "done" and "stuck" became indistinguishable.
+ */
+function getNextStep(currentStep: OnboardingStep): OnboardingStep | null {
+    const idx = ONBOARDING_STEPS.indexOf(currentStep);
+    if (idx < 0) {
+        throw internal(
+            `getNextStep: ${currentStep} is not an onboarding step. The route validates `
+                + 'the step against ONBOARDING_STEPS, so this cannot be reached from a '
+                + 'request (#3332).',
+        );
+    }
+    return idx >= ONBOARDING_STEPS.length - 1 ? null : ONBOARDING_STEPS[idx + 1];
 }
 
 // ─── Get State ───
@@ -237,65 +262,31 @@ export async function getOnboardingMetrics(ctx: RequestContext) {
             return {
                 status: 'NOT_STARTED',
                 completedSteps: 0,
-                totalSteps: STEP_ORDER.length,
+                totalSteps: ONBOARDING_STEPS.length,
                 progress: 0,
             };
         }
 
+        // Counted against the CANONICAL list, not against the stored array's
+        // length — #3332. A row written under the old vocabulary can hold step
+        // names this wizard does not have (a farm that completed
+        // `REVIEW_AND_FINISH`), and dividing by two would then report 150%.
+        // The intersection is correct for an old row and a new one, and it is
+        // why the migration does not prune `completedSteps`: that array is the
+        // record of what was completed, including under names since retired.
+        const done = existing.completedSteps.filter(
+            (s): s is OnboardingStep => (ONBOARDING_STEPS as readonly string[]).includes(s),
+        );
+
         return {
             status: existing.status,
             currentStep: existing.currentStep,
-            completedSteps: existing.completedSteps.length,
-            totalSteps: STEP_ORDER.length,
-            progress: Math.round((existing.completedSteps.length / STEP_ORDER.length) * 100),
+            completedSteps: done.length,
+            totalSteps: ONBOARDING_STEPS.length,
+            progress: Math.round((done.length / ONBOARDING_STEPS.length) * 100),
             startedAt: existing.startedAt,
             completedAt: existing.completedAt,
         };
     });
 }
 
-// ─── Completion Criteria (pure function, tested directly) ───
-
-/**
- * Pure function that checks whether the onboarding wizard is ready to be finished.
- * Returns an array of human-readable issue strings (empty = ready to finish).
- *
- * Rules:
- *  1. COMPANY_PROFILE and REVIEW_AND_FINISH are required — must be completed.
- *  2. Other steps can be skipped.
- *  3. If FRAMEWORK_SELECTION was completed (not skipped) AND frameworks were selected,
- *     then CONTROL_BASELINE_INSTALL must be completed or skipped.
- *  4. If no frameworks were selected (or FRAMEWORK_SELECTION was skipped),
- *     CONTROL_BASELINE_INSTALL is not required.
- */
-
-export function checkCompletionCriteria(
-    completedSteps: string[],
-    skippedSteps: string[],
-    stepData: Record<string, any>,
-): string[] {
-    const issues: string[] = [];
-
-    // Rule 1: Required steps must be completed
-    if (!completedSteps.includes('COMPANY_PROFILE')) {
-        issues.push('Company profile step must be completed.');
-    }
-    if (!completedSteps.includes('REVIEW_AND_FINISH')) {
-        issues.push('Review step must be completed.');
-    }
-
-    // Rule 3/4: Framework → Practice dependency
-    const fwCompleted = completedSteps.includes('FRAMEWORK_SELECTION');
-    const selectedFrameworks: string[] = stepData?.FRAMEWORK_SELECTION?.selectedFrameworks || [];
-    const hasFrameworks = fwCompleted && selectedFrameworks.length > 0;
-
-    if (hasFrameworks) {
-        const practiceCompleted = completedSteps.includes('CONTROL_BASELINE_INSTALL');
-        const practiceSkipped = skippedSteps.includes('CONTROL_BASELINE_INSTALL');
-        if (!practiceCompleted && !practiceSkipped) {
-            issues.push('Practice baseline install must be completed or skipped when frameworks are selected.');
-        }
-    }
-
-    return issues;
-}

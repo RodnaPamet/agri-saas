@@ -21198,12 +21198,12 @@ exports[`API contract — per-schema snapshots schema: OnboardingMetrics 1`] = `
     },
     "totalSteps": {
       "type": "integer",
-      "description": "**Always 7, and that is wrong (#3332)** — it is the length of the usecase layer's seven-name list, not of the six this API accepts or the two the wizard offers.",
-      "example": 7
+      "description": "The number of steps the wizard has — 2. It was 7 until #3332: the length of a list belonging to the usecase layer alone, so the figure described neither the steps this API accepted nor the ones the client rendered.",
+      "example": 2
     },
     "progress": {
       "type": "integer",
-      "description": "Integer percentage, \`round(completedSteps / 7 * 100)\`. So a farm that completes both steps the wizard offers is shown **29**, and all six the API accepts tops out at 86. There is no input that produces 100."
+      "description": "Integer percentage, \`round(completedSteps / totalSteps * 100)\`, so a farm that completes both steps is shown 100. It divided by 7 until #3332 and showed **29** for exactly that farm; no input produced 100 at all."
     },
     "startedAt": {
       "type": [
@@ -21251,7 +21251,7 @@ exports[`API contract — per-schema snapshots schema: OnboardingState 1`] = `
     },
     "currentStep": {
       "type": "string",
-      "description": "The step the server believes the farm is on. **Do not trust it to advance (#3332).** \`getNextStep\` walks a seven-name list that shares only two names with the six this API validates, and falls back to the CURRENT step on a miss — so completing \`ASSET_SETUP\`, \`CONTROL_BASELINE_INSTALL\`, \`TEAM_SETUP\` or \`REVIEW_AND_FINISH\` stores that same step back, and completing \`FRAMEWORK_SELECTION\` stores \`ASSETS\`, which this API would refuse if you sent it. A client resuming from this value should tolerate a name it does not know rather than treating it as authoritative.",
+      "description": "The step the farm is on, and a value this enum accepts — which it was not until #3332. The server advanced through a seven-name list sharing two names with the six this API then validated, falling back to the CURRENT step on a miss, so four of the six steps stored themselves back and \`FRAMEWORK_SELECTION\` stored \`ASSETS\`, a name this API would have refused. One list now, derived from the same constant the client builds its wizard from.\\n\\nResuming from it is the intended use. A row written before the fix may still hold a retired name — the migration moved the ones in flight, and a client that cannot place the value should start at the first step rather than refuse.",
       "example": "COMPANY_PROFILE"
     },
     "completedSteps": {
@@ -21313,13 +21313,9 @@ exports[`API contract — per-schema snapshots schema: OnboardingStepAction 1`] 
       "type": "string",
       "enum": [
         "COMPANY_PROFILE",
-        "FRAMEWORK_SELECTION",
-        "ASSET_SETUP",
-        "CONTROL_BASELINE_INSTALL",
-        "TEAM_SETUP",
-        "REVIEW_AND_FINISH"
+        "TEAM_SETUP"
       ],
-      "description": "Which step this acts on. Validated against the CANONICAL six — note that the client wizard offers two of them and the usecase layer walks a different seven-name list, so the step you send is not necessarily one the server can advance past (#3332)."
+      "description": "Which step this acts on. There is now exactly ONE list of steps (#3332): this enum, the order the server advances through, and the wizard the client renders are the same two names. Until 2026-12-04 they were three disagreeing lists, and \`currentStep\` was persisted wrong for five of the six steps this enum then accepted."
     },
     "action": {
       "type": "string",
