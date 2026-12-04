@@ -152,7 +152,7 @@ on:
       # So the monitoring gap #2230 identified is real and this is not its fix.
       # The shape that would work is a SCHEDULED job running under a normal
       # token that queries the Dependabot Updates run history — not a reaction
-      # to the run itself. Tracked on #2230.
+      # to the run itself. Tracked on #2230 (closed).
       # Hourly cron (#1998). Watched for the same reason as the flake ledger
       # above, and the distinction is worth stating: the probe files its OWN
       # issue when it RUNS and reports BROKEN, which carries the verdict
@@ -199,6 +199,10 @@ on:
       # what aggregates score as green. A daily probe that could silently stop
       # running would reproduce the defect it was built to close.
       - "Backup exists"
+      # #2926 — a scheduled STATE audit, so it is self-closing-safe here:
+      # its green answer is a true statement about the tree rather than
+      # about one run having got lucky.
+      - "Tracker claim audit"
     types: [completed]
 
 permissions:

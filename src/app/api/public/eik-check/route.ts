@@ -101,7 +101,7 @@ async function answerEikCheck(eik: string) {
  * the iOS client are told to call. The GET above is kept because removing a
  * published method is a breaking change the contract gate has no waiver for —
  * but it is the lesser option, and removing it once nothing calls it is
- * tracked in #1356.
+ * tracked in #1356 (closed).
  *
  * #1356 — THE GET IS GONE, and the quoted reasoning above turned out to be
  * wrong about the obstacle. Removing a method is not a class

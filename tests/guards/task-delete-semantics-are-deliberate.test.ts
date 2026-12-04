@@ -89,7 +89,7 @@ describe('the task path calls delete — which the extension makes SOFT', () => 
      * behaviour. It is blind by construction: no scan of a call site can see
      * something rewriting the call. The assertion is gone rather than fixed,
      * because there is no regex that closes that gap — the replacement is a
-     * DB-backed case, tracked in #2242.
+     * DB-backed case, tracked in #2242 (closed).
      */
     it('records that the call shape is not the semantics', () => {
         // A deliberate non-assertion would be worse than none. What IS

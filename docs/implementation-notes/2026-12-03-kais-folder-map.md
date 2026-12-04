@@ -76,5 +76,5 @@ read and one download.
   walked the tree inside the edit request. A shared (Redis) slot is the next
   step if a second worker replica appears.
 - **The import's unresolved settlement still reads as `notFound`.** That was
-  already true for any portal error; it is tracked on #3334 rather than
+  already true for any portal error; it is tracked on #3334 (closed) rather than
   widened here.

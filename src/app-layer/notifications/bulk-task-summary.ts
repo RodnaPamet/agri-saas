@@ -52,7 +52,7 @@
  * `assignment.ts` and `task-due.ts` held English literals when this was
  * written and no longer do — they were brought through `translateFor` by the
  * fix for the owner's "notifications are in English" report. `agro.ts` is
- * still English and is tracked on #2490, where the blocker is that its body
+ * still English and is tracked on #2490 (closed), where the blocker is that its body
  * interpolates a pre-rendered English sentence (`spray.reasons[0]`) rather
  * than a descriptor, so translating it at this layer alone would ship a
  * Bulgarian sentence with an English clause inside it.

@@ -288,7 +288,7 @@ export const ACKNOWLEDGED_BREAKING_CHANGES: readonly AcknowledgedBreakingChange[
             'two divergent copies of one shape. Owner authorised on 2026-10-11, having been ' +
             'shown the codegen measurement and the alternative of splitting the route into two ' +
             'paths \u2014 which would have needed an agrent-ios change and a deprecation window. ' +
-            'Tracked as #1612; found by agrent-ios reviewing #1611 against its head rather than ' +
+            'Tracked as #1612 (closed); found by agrent-ios reviewing #1611 against its head rather than ' +
             'against my description of it.',
     },
     {
