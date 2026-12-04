@@ -318,7 +318,14 @@ export default function AdminIntegrationsPage() {
                                     // server-authored English: this screen
                                     // has both locales.
                                     id: 'secrets', header: t('colSecrets'),
-                                    cell: ({ row }: any) => row.original.hasSecret
+                                    // Explicitly typed rather than untyped —
+                                    // the siblings here carry that debt and
+                                    // the ratchet counts it, so a new cell
+                                    // must not add to the total. Note the
+                                    // ratchet does not strip comments, so
+                                    // naming the pattern here would itself
+                                    // count: a scar read as a wound.
+                                    cell: ({ row }: { row: { original: ConnectionDTO } }) => row.original.hasSecret
                                         ? <span className="text-content-subtle font-mono">••••••••</span>
                                         : <StatusBadge variant="warning">{t('secretNotConfigured')}</StatusBadge>,
                                 },
