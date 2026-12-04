@@ -39,6 +39,7 @@ import {
     readNavCounters,
     instrumentRowGestures,
     instrumentUrlChanges,
+    installRouterProbe,
 } from './e2e-utils';
 import { enableFlags } from './feature-flag-fixtures';
 
@@ -180,6 +181,9 @@ test.describe('Epic 56 — tooltip + copy primitives', () => {
     test('task detail header — task.key is copyable via CopyText', async ({
         page,
     }) => {
+        // Before the first navigation: the probe must wrap Next's router as
+        // Next creates it, or `useRouter()`'s copies never reach it (#1076).
+        await installRouterProbe(page);
         const tenantSlug = await loginAndGetTenant(page, ADMIN_USER);
         await safeGoto(page, `/t/${tenantSlug}/farm-tasks`, {
             waitUntil: 'domcontentloaded',

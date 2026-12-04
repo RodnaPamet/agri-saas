@@ -25,10 +25,12 @@
 import { expect, test } from '@playwright/test';
 import {
     createIsolatedTenant,
+    assertRouterProbeSaw,
     describeRouterCalls,
     describeUrlChanges,
-    instrumentRouterCalls,
+    installRouterProbe,
     instrumentUrlChanges,
+    markRouterCalls,
     signInAs,
     type IsolatedTenantCredentials,
 } from './e2e-utils';
@@ -205,55 +207,65 @@ test.describe('#1076 — instrumentUrlChanges', () => {
 });
 
 /**
- * `instrumentRouterCalls` self-test (#1076, #1700). `/api/health` has no App
- * Router, which is the "NO APP ROUTER" state; a stub `window.next.router`
- * stands in for the real one to prove the wrapper records AND delegates.
+ * `installRouterProbe` self-test (#1076, #1700).
+ *
+ * The first version of this probe was BLIND in exactly the way these tests
+ * exist to catch: it wrapped the router after the page rendered, while Next's
+ * `useRouter()` hands out a memoised COPY of the router's methods taken at
+ * first render. So the load-bearing case is the copy: a method read from the
+ * router AFTER Next assigned it must reach the wrapper.
  */
-test.describe('#1076 — instrumentRouterCalls', () => {
-    test('says when there is no App Router, rather than implying nothing was called', async ({ page }) => {
+test.describe('#1076 — installRouterProbe', () => {
+    test('says NOT INSTALLED rather than implying nothing was called', async ({ page }) => {
         await page.goto('/api/health');
-        expect(await describeRouterCalls(page)).toContain('NOT INSTRUMENTED');
-        await instrumentRouterCalls(page);
-        expect(await describeRouterCalls(page)).toContain('NO APP ROUTER');
+        expect(await describeRouterCalls(page)).toContain('NOT INSTALLED');
     });
 
-    test('records each call in order AND still makes it', async ({ page }) => {
+    test('wraps the router as Next assigns it, so a COPY of push is recorded AND still navigates', async ({ page }) => {
+        await installRouterProbe(page);
         await page.goto('/api/health');
-        await page.evaluate(() => {
-            const calls: string[] = [];
-            (window as unknown as { __stubCalls: string[] }).__stubCalls = calls;
-            (window as unknown as { next: { router: Record<string, unknown> } }).next = {
-                router: {
-                    push: (href: string) => calls.push(`push ${href}`),
-                    replace: (href: string) => calls.push(`replace ${href}`),
-                    refresh: () => calls.push('refresh'),
-                },
+        expect(await describeRouterCalls(page)).toContain('NOT ARMED'); // no Next on this response
+        const calls = await page.evaluate(() => {
+            const made: string[] = [];
+            // Next's own order: `window.next = {…}`, then `.router = instance`.
+            (window as unknown as { next: Record<string, unknown> }).next = { version: 'stub' };
+            (window as unknown as { next: { router: Record<string, unknown> } }).next.router = {
+                push: (href: string) => made.push(`push ${href}`),
+                replace: (href: string) => made.push(`replace ${href}`),
+                refresh: () => made.push('refresh'),
             };
-        });
-        await instrumentRouterCalls(page);
-        await instrumentRouterCalls(page); // idempotent: the specs may call it twice
-        expect(await describeRouterCalls(page)).toContain('NONE after instrumenting');
-
-        await page.evaluate(() => {
+            // What `useRouter()` does: copy the methods off the instance.
             const r = (window as unknown as { next: { router: Record<string, (h?: string) => void> } }).next.router;
-            r.push('/t/x/tasks/1');
-            r.replace('/t/x/tasks');
-            r.refresh();
+            const copy = { push: r.push, replace: r.replace, refresh: r.refresh };
+            (window as unknown as { __routerCallsMark?: number }).__routerCallsMark = 0;
+            copy.push('/t/x/farm-tasks/1');
+            copy.replace('/t/x/farm-tasks');
+            copy.refresh();
+            return made;
         });
-
-        // THE load-bearing assertion: the wrapper delegates. One that
-        // recorded and swallowed would pass every line below while stopping
-        // every navigation in the specs that arm it.
-        expect(await page.evaluate(() => (window as unknown as { __stubCalls: string[] }).__stubCalls)).toEqual([
-            'push /t/x/tasks/1',
-            'replace /t/x/tasks',
-            'refresh',
-        ]);
+        // THE delegation assertion: a wrapper that recorded and swallowed would
+        // stop every navigation in the specs that install it.
+        expect(calls).toEqual(['push /t/x/farm-tasks/1', 'replace /t/x/farm-tasks', 'refresh']);
         const dump = await describeRouterCalls(page);
-        expect(dump).toContain('router calls       : 3');
-        expect(dump).toMatch(/1\. \+\d+ms push\s+\/t\/x\/tasks\/1/);
-        expect(dump).toContain('replace  /t/x/tasks');
-        expect(dump).toContain('refresh  (no href)');
+        expect(dump).toContain('router calls       : 3 after the gesture');
+        expect(dump).toMatch(/1\. \+\d+ms push\s+\/t\/x\/farm-tasks\/1/);
         expect(dump).toContain('via ');
+        await expect(assertRouterProbeSaw(page, /\/farm-tasks\/[a-z0-9]+$/)).resolves.toBeUndefined();
+        // The control's own teeth: a URL nothing pushed is reported as blindness.
+        await expect(assertRouterProbeSaw(page, /\/assets\/[a-z0-9]+$/)).rejects.toThrow('router probe is BLIND');
+    });
+
+    test('arms on a real App Router page', async ({ page }) => {
+        // The stub above proves the mechanism; this proves Next still assigns
+        // `window.next.router` where the trap expects it. If a Next upgrade
+        // moves it, this fails before a flake capture reads a blind NONE.
+        await installRouterProbe(page);
+        await page.goto('/login');
+        await page.waitForLoadState('domcontentloaded');
+        await expect
+            .poll(() => page.evaluate(() => (window as unknown as { __routerCallsArmed?: string }).__routerCallsArmed))
+            .toBe('armed');
+        await markRouterCalls(page);
+        expect(await describeRouterCalls(page)).toContain('NONE after the gesture');
     });
 });
