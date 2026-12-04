@@ -92,3 +92,22 @@ export const CreateSupportSchemeSchema = z
     .strip();
 
 export type CreateSupportSchemeInput = z.infer<typeof CreateSupportSchemeSchema>;
+
+/**
+ * The review decision — `POST /api/admin/support-schemes/{id}/review`.
+ *
+ * Moved here from the route (#3080) because `request-body-declared-once` caps
+ * dual declarations at ZERO: documenting that path meant the spec would hold a
+ * second hand-written copy of this shape, and nothing compares the two.
+ *
+ * `.strip()` rather than `.strict()` is deliberate and was the route's choice:
+ * an unknown key is DROPPED rather than refused, so a newer client sending an
+ * extra field still succeeds. Note the consequence — a caller who believes
+ * they are supplying an actor (`reviewedBy`, say) has it silently discarded,
+ * and the stored value comes from the `x-request-id` header instead (#3358).
+ */
+export const ReviewSupportSchemeSchema = z
+    .object({ decision: z.enum(['APPROVED', 'REJECTED']) })
+    .strip();
+
+export type ReviewSupportSchemeBody = z.infer<typeof ReviewSupportSchemeSchema>;
