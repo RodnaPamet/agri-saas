@@ -247,7 +247,7 @@
     {
       "path": "/api/audit-log",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/auth/accept-terms",
@@ -958,7 +958,7 @@
     {
       "path": "/api/t/{tenantSlug}/admin/ledger-reconciliation",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/t/{tenantSlug}/admin/market-prices",
@@ -1284,12 +1284,12 @@
     {
       "path": "/api/t/{tenantSlug}/audit-log",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/t/{tenantSlug}/audit-log/verify",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/t/{tenantSlug}/automation/analytics",
@@ -1339,17 +1339,17 @@
     {
       "path": "/api/t/{tenantSlug}/billing/checkout",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/t/{tenantSlug}/billing/events",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/t/{tenantSlug}/billing/portal",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/t/{tenantSlug}/cadastre/config",
