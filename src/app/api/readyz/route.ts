@@ -87,7 +87,30 @@
  *                       // state that was previously unobservable. Carries no
  *                       // recipient and no provider error text: this endpoint
  *                       // is probed unauthenticated from six regions.
+ *       "documentStorage": { "band": "under_1gb" | "1_5gb" | "5_20gb"
+ *                                    | "over_20gb" | "unknown",
+ *                            "perTenantLimitBytes": N }
+ *                       // BUCKETED, never an exact total, because this
+ *                       // endpoint is anonymous. `unknown` is a failed read.
+ *       "cardHealth": { "state": "ok" | "cards_missing" | "stale"
+ *                                | "never_recorded" | "unknown",
+ *                       "at"?: ISO, "day"?: "YYYY-MM-DD",
+ *                       "ageMinutes"?: N, "kindsConsidered"?: N,
+ *                       "kindsDormant"?: N, "shortfall"?: N,
+ *                       "shortKinds"?: string[],
+ *                       "periodMinutes": N, "staleAfterMinutes": N }
+ *                       // `kindsDormant` is the half that stops a false
+ *                       // alarm: a kind that CANNOT fire is not a shortfall.
  *     },
+ *
+ * THIS BLOCK LISTED EIGHT CAPABILITIES WHILE THE ROUTE EMITTED TEN, until
+ * #3080 — `documentStorage` and `cardHealth` were added below without being
+ * added here, and this block is what an operator automating against the probe
+ * reads. Do not re-derive the list from this comment: it is now held by
+ * `tests/guards/readyz-capabilities-are-documented.test.ts`, which derives the
+ * emitted keys from the code below and requires each to appear in the
+ * generated OpenAPI document, so a new capability must be described in the
+ * same diff that adds it.
  *     "latencyMs": N           // total probe time
  *   }
  *

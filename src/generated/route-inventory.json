@@ -408,7 +408,7 @@
     {
       "path": "/api/health",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/integrations/google/callback",
@@ -453,7 +453,7 @@
     {
       "path": "/api/livez",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/lunar",
@@ -483,7 +483,7 @@
     {
       "path": "/api/metrics",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/notifications",
@@ -503,12 +503,12 @@
     {
       "path": "/api/offline/whoami",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/openapi",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/org",
@@ -618,7 +618,7 @@
     {
       "path": "/api/readyz",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/scim/v2/Groups",
@@ -648,7 +648,7 @@
     {
       "path": "/api/security/csp-report",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/social/activity",

@@ -57,12 +57,28 @@ import * as path from 'node:path';
 
 import {
     API_REL,
-    NON_SURFACE_ROUTE_FILES as EXEMPT_ROUTE_FILES,
+    NON_SURFACE_ROUTE_FILES,
+    NOT_AN_API_OPERATION,
     ROOT,
     routeFiles,
     toOpenApiPath,
     toRouteFile,
 } from '../../scripts/lib/api-routes';
+
+/**
+ * TWO exemptions, unioned HERE and nowhere else.
+ *
+ * `NON_SURFACE_ROUTE_FILES` is shared with the inventory generator, which
+ * needs the same exclusion. `NOT_AN_API_OPERATION` is this guard's alone: the
+ * routes in it DO exist and must stay in the append-only ledger, so adding
+ * them to the shared set would make the inventory report them as `vanished`
+ * and demand a `retired` status that would be false. Each set carries its own
+ * written reason at the declaration; see `scripts/lib/api-routes.ts`.
+ */
+const EXEMPT_ROUTE_FILES: ReadonlySet<string> = new Set([
+    ...NON_SURFACE_ROUTE_FILES,
+    ...NOT_AN_API_OPERATION,
+]);
 
 const SPEC_PATH = path.join(ROOT, 'src/generated/openapi.json');
 const BASELINE_PATH = path.join(__dirname, 'openapi-undocumented-baseline.json');
@@ -305,7 +321,7 @@ const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const;
 // documentation land together.
 //
 // COUNTED from the file.
-const UNDOCUMENTED_CEILING = 88;
+const UNDOCUMENTED_CEILING = 79;
 // Lowered 200 -> 197 by #3080: the three `tasks/bulk/{assign,due,status}` routes
 // are described now, beside the `bulk/delete` sibling that was documented first.
 // 197 -> 196 by #3264: `tasks/{taskId}/activity`, which was held back from that
@@ -477,12 +493,43 @@ describe('every API route is described, exempt, or on a shrinking baseline', () 
     });
 
     describe('the exemption is real', () => {
-        it('every exempt route file exists', () => {
+        it('[openapi-complete] every exempt route file exists', () => {
             // An exemption for a file that is gone is an exemption nobody can
             // evaluate, and it would sit here forever.
+            console.log(
+                `[openapi-complete] ${EXEMPT_ROUTE_FILES.size} exempt route file(s): `
+                    + `${NON_SURFACE_ROUTE_FILES.size} not-our-surface, `
+                    + `${NOT_AN_API_OPERATION.size} not-an-API-operation`,
+            );
+            // A floor, so a set that stopped resolving cannot pass this over
+            // nothing — the #865 shape one level down.
+            expect(EXEMPT_ROUTE_FILES.size).toBeGreaterThanOrEqual(3);
             for (const f of EXEMPT_ROUTE_FILES) {
-                expect(fs.existsSync(path.join(ROOT, f))).toBe(true);
+                expect({ file: f, exists: fs.existsSync(path.join(ROOT, f)) })
+                    .toEqual({ file: f, exists: true });
             }
+        });
+
+        it('the two exemption sets are DISJOINT', () => {
+            // A file in both would be excluded from the inventory as well,
+            // which is the thing `NOT_AN_API_OPERATION` exists to avoid. The
+            // overlap would be invisible otherwise: the union behaves
+            // identically either way, and only the LEDGER would go wrong.
+            const both = [...NOT_AN_API_OPERATION].filter((f) =>
+                NON_SURFACE_ROUTE_FILES.has(f),
+            );
+            expect({ inBothSets: both }).toEqual({ inBothSets: [] });
+        });
+
+        it('a NOT_AN_API_OPERATION route is still a route on disk, so the ledger keeps it', () => {
+            // The property that makes the split correct rather than merely
+            // tidy: these files must remain in the inventory's population.
+            // `routeFiles()` filters only `NON_SURFACE_ROUTE_FILES`, so every
+            // entry here must still come back from it.
+            const onDisk = new Set(routeFiles());
+            const missing = [...NOT_AN_API_OPERATION].filter((f) => !onDisk.has(f));
+            expect({ absentFromTheLedgerPopulation: missing })
+                .toEqual({ absentFromTheLedgerPopulation: [] });
         });
     });
 });
