@@ -80,6 +80,7 @@ import { registerTenantConfigPaths } from './tenant-config.paths';
 import { registerSharePointPaths } from './sharepoint.paths';
 import { registerIntegrationPaths } from './integrations.paths';
 import { registerOrgPaths } from './org.paths';
+import { registerOpsPaths } from './ops.paths';
 
 export function registerAllPaths(registry: OpenAPIRegistry): void {
     registerSecuritySchemes(registry);
@@ -175,4 +176,5 @@ export function registerAllPaths(registry: OpenAPIRegistry): void {
     registerSharePointPaths(registry);
     registerIntegrationPaths(registry);
     registerOrgPaths(registry);
+    registerOpsPaths(registry);
 }

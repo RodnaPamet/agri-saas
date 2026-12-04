@@ -2141,11 +2141,30 @@ only checks its own callers.
   addition costs — the `fonts:vendor` lesson, where writing files and hashes in
   one step makes a changed font program a green diff.
 - **`documented: false` means the route EXISTS and no schema describes it.**
-  214 of the 430 LIVE paths are in `openapi.json`; the other 216 sit on
-  `tests/guards/openapi-undocumented-baseline.json`. A client checking against
-  the spec ALONE would report `/api/auth/token`, `/api/account/profile` and
-  most of the admin surface as nonexistent, so the inventory carries the
-  distinction rather than hiding it.
+  A client checking against the spec ALONE would report `/api/auth/token`,
+  `/api/account/profile` and much of the admin surface as nonexistent, so the
+  inventory carries the distinction rather than hiding it.
+  **The undocumented set is NOT simply the baseline.** This line read "214 of
+  the 430 LIVE paths are in `openapi.json`; the other 216 sit on
+  `tests/guards/openapi-undocumented-baseline.json`" — a partition that stopped
+  holding on 2026-12-04 (#3080), and whose figures were four chunks stale
+  besides. An undocumented live path is in exactly one of THREE states:
+    · on `openapi-undocumented-baseline.json` — undescribed, and the ceiling
+      there only ever ratchets down;
+    · in `NON_SURFACE_ROUTE_FILES` — not our surface at all (NextAuth's
+      catch-all), so it is absent from the inventory too;
+    · in `NOT_AN_API_OPERATION` — ours, serving no API resource, and still IN
+      the inventory because it still exists. `/api/docs` and
+      `/api/docs/assets/{asset}` are the two (owner ruling 2026-12-04): they
+      render a Swagger UI page and stream its static files, so no schema can
+      describe them.
+  The third set is deliberately NOT the shared one: the inventory is
+  append-only, so excluding a live route there reports it as `vanished` and the
+  only way to satisfy that guard would be a `retired` status that is false.
+  **Do not re-derive any count from this paragraph** — it is a timestamp, and
+  it has been wrong once already. `npm run routes:inventory` prints the live
+  figures, and note its undocumented count legitimately EXCEEDS the baseline's
+  length by the size of `NOT_AN_API_OPERATION`.
 - **The route derivation is held ONCE**, in `scripts/lib/api-routes.ts`, shared
   by the generator and by `openapi-paths-complete.test.ts` — which carried it
   inline until this landed. Two copies of a selection rule is how two answers

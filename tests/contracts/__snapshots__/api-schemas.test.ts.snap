@@ -10250,6 +10250,66 @@ exports[`API contract — per-schema snapshots schema: CropVariety 1`] = `
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: CspViolationSummary 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "totalReceived": {
+      "type": "integer",
+      "description": "Since this PROCESS started, not since deployment."
+    },
+    "totalDropped": {
+      "type": "integer",
+      "description": "Reports refused by the rate limit or the size cap."
+    },
+    "bufferSize": {
+      "type": "integer",
+      "description": "How many are retained right now. The buffer is bounded, so this is not \`totalReceived\`."
+    },
+    "oldestEntry": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "newestEntry": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "byDirective": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "integer"
+      }
+    },
+    "byBlockedUri": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "integer"
+      },
+      "description": "Keyed by scheme + host only, never the full URL."
+    },
+    "recentViolations": {
+      "type": "array",
+      "items": {},
+      "description": "Newest first, capped at 50."
+    }
+  },
+  "required": [
+    "totalReceived",
+    "totalDropped",
+    "bufferSize",
+    "oldestEntry",
+    "newestEntry",
+    "byDirective",
+    "byBlockedUri",
+    "recentViolations"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: CurrentUser 1`] = `
 "{
   "type": "object",
@@ -20361,6 +20421,82 @@ exports[`API contract — per-schema snapshots schema: OnboardingStepAction 1`] 
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: OpenApiDocument 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "openapi": {
+      "type": "string",
+      "description": "The spec version. \`3.1.0\`.",
+      "example": "3.1.0"
+    },
+    "info": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "license": {}
+      },
+      "required": [
+        "title",
+        "version"
+      ]
+    },
+    "servers": {
+      "type": "array",
+      "items": {}
+    },
+    "paths": {
+      "type": "object",
+      "additionalProperties": {},
+      "description": "Keyed by path template."
+    },
+    "webhooks": {
+      "type": "object",
+      "additionalProperties": {}
+    },
+    "components": {
+      "type": "object",
+      "properties": {
+        "schemas": {
+          "type": "object",
+          "additionalProperties": {}
+        },
+        "securitySchemes": {
+          "type": "object",
+          "additionalProperties": {}
+        }
+      }
+    },
+    "x-api-version": {
+      "type": "string"
+    },
+    "x-minimum-client-version": {
+      "type": "string"
+    },
+    "x-client-version-header": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "openapi",
+    "info",
+    "servers",
+    "paths",
+    "webhooks",
+    "components"
+  ],
+  "description": "The TOP LEVEL only. The members are deliberately \`unknown\` rather than reproduced: the full shape is OpenAPI 3.1's own meta-schema, and hand-writing a copy of it here would be a mirror with no source of truth — exactly what this repo refuses elsewhere. What a client needs from the document is which top-level keys exist, and the three \`x-\` extensions are what the native client reads to decide whether it is too old to call this API."
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: OpenConversation 1`] = `
 "{
   "type": "object",
@@ -24903,6 +25039,33 @@ exports[`API contract — per-schema snapshots schema: PriceOverrideWriteResult 
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: ProbeCheckResult 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "status": {
+      "type": "string",
+      "enum": [
+        "ok",
+        "error",
+        "skipped"
+      ],
+      "description": "\`skipped\` means the dependency is not configured and that is acceptable HERE — outside production only. In production the same absence is \`error\`, so the environment decides what an identical body means."
+    },
+    "latencyMs": {
+      "type": "number"
+    },
+    "error": {
+      "type": "string",
+      "description": "Drawn from a small closed set — \`Connection failed\`, \`Ping failed\`, \`head_bucket_failed\`, \`timeout\`, \`Not configured\`, \`bucket_not_configured\`, \`Client unavailable\`, \`Unexpected ping response\`. Never the driver's own message, which routinely carries the host, port and role."
+    }
+  },
+  "required": [
+    "status"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: ProcessMap 1`] = `
 "{
   "type": "object",
@@ -25823,6 +25986,399 @@ exports[`API contract — per-schema snapshots schema: RawErrorResponse 1`] = `
     "error"
   ],
   "description": "A bare error body: \`{\\"error\\": \\"<code-or-message>\\"}\` — NOT the \`ErrorResponse\` envelope, so there is no \`code\`, \`requestId\`, \`details\` or \`params\`. Used by the native auth family, where it is the shape RFC 6749 §5.2 specifies for an OAuth token endpoint, and by the cadastre-import job poll. The spatial-import routes used it until #1447 moved them to the envelope. A rate-limit (429) or an unexpected failure (5xx) on the same route still answers with \`ErrorResponse\`, because the error wrapper builds those rather than the route.\\n\\nMOSTLY \`error\` alone, but not a guarantee: \`POST /api/auth/accept-terms\` adds \`currentVersion\` on its stale-version branch and declares that with its own \`AcceptTermsErrorResponse\`. This said \\"and nothing else\\" until #1478, which was overstated the day it was written."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: ReadinessReport 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "service": {
+      "type": "string",
+      "description": "Always \`agri-saas\`, from \`SERVICE_ID\`. A LITERAL rather than derived from \`package.json\`, which still reads \`inflect-compliance\` and would match the sibling product exactly. The production uptime alert matches on this field — do not remove it."
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "uptime": {
+      "type": "number",
+      "description": "Process uptime in seconds."
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "ready",
+        "not_ready"
+      ]
+    },
+    "version": {
+      "type": "string",
+      "description": "\`BUILD_SHA\` when the image carries one, else \`dev\`."
+    },
+    "checks": {
+      "type": "object",
+      "properties": {
+        "database": {
+          "$ref": "#/components/schemas/ProbeCheckResult"
+        },
+        "redis": {
+          "$ref": "#/components/schemas/ProbeCheckResult"
+        },
+        "storage": {
+          "$ref": "#/components/schemas/ProbeCheckResult"
+        }
+      },
+      "required": [
+        "database",
+        "redis",
+        "storage"
+      ],
+      "description": "The CRITICAL dependencies. A failure here enters \`failed\` and makes the response a 503."
+    },
+    "failed": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Names of the failed components. Empty on a 200. This and \`status\` are the only readiness signals."
+    },
+    "capabilities": {
+      "type": "object",
+      "properties": {
+        "satellite": {
+          "type": "object",
+          "properties": {
+            "configured": {
+              "type": "boolean"
+            },
+            "missing": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "configured",
+            "missing"
+          ]
+        },
+        "basemap": {
+          "type": "object",
+          "properties": {
+            "branch": {
+              "type": "string",
+              "enum": [
+                "maptiler",
+                "demotiles",
+                "blind"
+              ]
+            }
+          },
+          "required": [
+            "branch"
+          ],
+          "description": "**\`blind\` is to be read as RED by a human**: the scanner could not classify the build, so it does not know which basemap shipped. Reporting unknown as fine is the defect its positive controls exist to prevent."
+        },
+        "email": {
+          "type": "object",
+          "properties": {
+            "provider": {
+              "type": "string",
+              "enum": [
+                "resend",
+                "smtp",
+                "console"
+              ]
+            },
+            "sends": {
+              "type": "boolean",
+              "description": "\`console\` means composed and never delivered."
+            }
+          },
+          "required": [
+            "provider",
+            "sends"
+          ]
+        },
+        "lookupKey": {
+          "type": "object",
+          "properties": {
+            "pinned": {
+              "type": "boolean",
+              "description": "\`false\` means the master KEK is NOT safely rotatable."
+            }
+          },
+          "required": [
+            "pinned"
+          ]
+        },
+        "platformConsole": {
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "enum": [
+                "unconfigured",
+                "misconfigured",
+                "reachable",
+                "unknown"
+              ]
+            }
+          },
+          "required": [
+            "state"
+          ],
+          "description": "\`unconfigured\` is the legitimate self-hosted state; \`misconfigured\` is a slug naming no live tenant, which the fail-closed gate itself cannot tell from absent; \`unknown\` is a lookup that could not RUN, which exists so a database incident does not report a configuration fault that does not exist."
+        },
+        "featureFlags": {
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "enum": [
+                "complete",
+                "incomplete",
+                "unknown"
+              ]
+            },
+            "missingRows": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "dormantRows": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "staleDormantEntries": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "referenced": {
+              "type": "integer"
+            },
+            "orphanRows": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "state",
+            "missingRows",
+            "dormantRows",
+            "staleDormantEntries",
+            "referenced",
+            "orphanRows"
+          ],
+          "description": "A referenced flag key with no row is a surface that is off for everybody. \`state\` follows \`missingRows\` ONLY, so a DECIDED absence (\`dormantRows\`) is reported without being an alarm; \`staleDormantEntries\` are decisions that have been reversed — the key now has a row."
+        },
+        "mailCanary": {
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "enum": [
+                "ok",
+                "not_sending",
+                "stale",
+                "never_recorded",
+                "unknown"
+              ]
+            },
+            "outcome": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "enum": [
+                "SENT",
+                "SKIPPED_NO_RECIPIENT",
+                "NOT_CONFIGURED",
+                "FAILED",
+                null
+              ]
+            },
+            "lastRunAt": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date-time"
+            },
+            "ageMinutes": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "expectedEveryMinutes": {
+              "type": "number"
+            },
+            "staleAfterMinutes": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "state",
+            "outcome",
+            "lastRunAt",
+            "ageMinutes",
+            "expectedEveryMinutes",
+            "staleAfterMinutes"
+          ],
+          "description": "The canary's only record used to be a container log erased ~15x a day, so \`stale\` is the state that was previously unobservable. Carries no recipient and no provider error text — this endpoint is probed anonymously."
+        },
+        "worker": {
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "enum": [
+                "beating",
+                "stale",
+                "unknown"
+              ]
+            },
+            "lastBeatAt": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date-time"
+            },
+            "ageSeconds": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "ttlSeconds": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "state",
+            "lastBeatAt",
+            "ageSeconds",
+            "ttlSeconds"
+          ],
+          "description": "**\`beating\` means a job was pulled, run and RETURNED** — not that a process is alive, which is the distinction that matters because a wedged worker keeps its container \`running\` with the web tier green. \`stale\` is the heartbeat key expiring; \`unknown\` is Redis being unreadable, NOT the worker being dead."
+        },
+        "documentStorage": {
+          "type": "object",
+          "properties": {
+            "band": {
+              "type": "string",
+              "enum": [
+                "under_1gb",
+                "1_5gb",
+                "5_20gb",
+                "over_20gb",
+                "unknown"
+              ]
+            },
+            "perTenantLimitBytes": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "band",
+            "perTenantLimitBytes"
+          ],
+          "description": "A BUCKETED total across every tenant, never an exact figure, and \`unknown\` when the read failed. Bucketed because this endpoint is anonymous."
+        },
+        "cardHealth": {
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "enum": [
+                "ok",
+                "cards_missing",
+                "stale",
+                "never_recorded",
+                "unknown"
+              ]
+            },
+            "at": {
+              "type": "string",
+              "format": "date-time",
+              "description": "ISO instant of the newest record."
+            },
+            "day": {
+              "type": "string",
+              "format": "date",
+              "description": "The SOFIA day the record was generating for — day-resolution, not an instant."
+            },
+            "ageMinutes": {
+              "type": "number"
+            },
+            "kindsConsidered": {
+              "type": "number"
+            },
+            "kindsDormant": {
+              "type": "number"
+            },
+            "shortfall": {
+              "type": "number"
+            },
+            "shortKinds": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "periodMinutes": {
+              "type": "number"
+            },
+            "staleAfterMinutes": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "state",
+            "periodMinutes",
+            "staleAfterMinutes"
+          ],
+          "description": "\`kindsDormant\` is the half that stops a false alarm: a card kind that CANNOT fire (nothing eligible) is not a shortfall. \`shortKinds\` names the finding so it does not have to be derived from counts."
+        }
+      },
+      "required": [
+        "satellite",
+        "basemap",
+        "email",
+        "lookupKey",
+        "platformConsole",
+        "featureFlags",
+        "mailCanary",
+        "worker",
+        "documentStorage",
+        "cardHealth"
+      ],
+      "description": "Ten DEGRADABLE features, reported for observability and outside \`checks\`/\`failed\` so none of them can ever 503 this probe."
+    },
+    "latencyMs": {
+      "type": "number",
+      "description": "Total probe time."
+    }
+  },
+  "required": [
+    "service",
+    "timestamp",
+    "uptime",
+    "status",
+    "version",
+    "checks",
+    "failed",
+    "capabilities",
+    "latencyMs"
+  ]
 }"
 `;
 
@@ -30807,6 +31363,66 @@ exports[`API contract — per-schema snapshots schema: UserRefShort 1`] = `
     "name"
   ],
   "description": "User identity reference without email — used in audit-log entries and other places where leaking the email would be inappropriate."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: WebVitalBeacon 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "enum": [
+        "CLS",
+        "FCP",
+        "INP",
+        "LCP",
+        "TTFB"
+      ],
+      "description": "The metric. Derived from \`web-vitals\`' own \`Metric\` type, so a library upgrade that adds a metric fails the build rather than silently dropping the new value. An unknown value discards the whole beacon."
+    },
+    "value": {
+      "type": "number",
+      "description": "Required alongside \`name\` for anything to be recorded. Rounded to three decimals. A non-finite value records nothing."
+    },
+    "rating": {
+      "type": "string",
+      "enum": [
+        "good",
+        "needs-improvement",
+        "poor"
+      ]
+    },
+    "navigationType": {
+      "type": "string",
+      "enum": [
+        "navigate",
+        "reload",
+        "back-forward",
+        "back-forward-cache",
+        "prerender",
+        "restore",
+        "soft-navigation"
+      ],
+      "description": "SEVEN values, derived from the installed library rather than transcribed — \`soft-navigation\` is the one a hand-kept list misses."
+    },
+    "surface": {
+      "type": "string",
+      "enum": [
+        "public-farm",
+        "app"
+      ],
+      "description": "Ours, not the library's — a coarse label, never a URL."
+    },
+    "channelError": {
+      "type": "string",
+      "enum": [
+        "import-failed",
+        "beacon-refused"
+      ],
+      "description": "The channel reporting its OWN failure. Logged at warn under a separate message, never folded into a metric, so \\"the channel is broken\\" is a query rather than an inference from an absence — this pipeline once produced zero measurements for 30 days and looked exactly like a healthy one with nothing interesting to say. Checked independently of \`name\`, not in an \`else\`."
+    }
+  }
 }"
 `;
 
