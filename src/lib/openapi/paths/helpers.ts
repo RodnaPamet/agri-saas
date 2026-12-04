@@ -195,6 +195,29 @@ export function codedErrorResponses(
     return out;
 }
 
+/**
+ * The refusal codes whose `message` stays ENGLISH, on purpose.
+ *
+ * #1677's coded-message migration is complete — every code raised in `src/`
+ * has an `errors.<CODE>` entry in both catalogues except these, and the
+ * backlog that once held 124 names is empty and asserted empty.
+ *
+ * EXPORTED so the shared 403 description below interpolates it rather than
+ * restating it, and so `a-new-code-ships-with-its-entry` can compare this
+ * list with its own `DELIBERATELY_UNENTRIED` and fail when they disagree.
+ * #3326 is why: a hand-written count beside a hand-written list drifted from
+ * nine to fourteen with every suite green, because nothing derived one from
+ * the other. A published contract claiming "these two codes" is exactly that
+ * shape, and this is the cheap derivation that removes it.
+ *
+ * The reasons live with the guard, since they are about the CATALOGUE rather
+ * than about the API: both codes belong to P5.7 vocabulary in another
+ * session's lane, and `THREAD_BLOCKED`'s sentence already exists under
+ * `exchange.messaging.blockedForYou`, so a second entry would be a second
+ * Bulgarian wording for one refusal.
+ */
+export const UNTRANSLATED_REFUSAL_CODES = ['BLOCK_SELLER_ONLY', 'THREAD_BLOCKED'] as const;
+
 export function commonErrorResponses(): RouteConfig['responses'] {
     const json = { 'application/json': { schema: ApiErrorResponseSchema } };
     return {
@@ -216,15 +239,18 @@ export function commonErrorResponses(): RouteConfig['responses'] {
                 'Each carries a `message`. Since #1677 the SERVER translates it, into the ' +
                 'language on the signed-in person\'s profile (`User.uiLanguage`, default ' +
                 'Bulgarian) — NOT negotiated from `Accept-Language`, which this API ' +
-                'deliberately ignores. So `message` is safe to render to a user for any code ' +
-                'that has a catalogue entry.\n\n' +
-                '  The migration is INCOMPLETE and visibly so: a code with no entry yet keeps ' +
-                'its English developer-facing sentence, unchanged. There is no flag telling ' +
-                'the two apart, which is why switching on `code` and holding your own copy ' +
-                'remains the robust choice — the server\'s `message` is then a better ' +
-                'fallback than it used to be rather than something you depend on. Route-level ' +
-                '403s carry their own codes and are described on the operation that returns ' +
-                'them.\n\n' +
+                'deliberately ignores.\n\n' +
+                '  That migration is COMPLETE: every refusal code this server raises has ' +
+                'a Bulgarian entry, with documented exceptions that keep their English ' +
+                'developer-facing sentence on purpose — ' +
+                UNTRANSLATED_REFUSAL_CODES.map((c) => `\`${c}\``).join(' and ') +
+                '. So `message` is safe to render to a user.\n\n' +
+                '  Switch on `code` and hold your own copy anyway — not because `message` is ' +
+                'unreliable, which it no longer is, but because the wording, the tone and the ' +
+                'offline case are yours. A client that renders only the server\'s sentence ' +
+                'cannot phrase a refusal in its own voice, and can say nothing at all when ' +
+                'the request never reached a server. Route-level 403s carry their own codes ' +
+                'and are described on the operation that returns them.\n\n' +
                 'One route-level code is described HERE rather than per-operation. MOST ' +
                 'operations cannot return it — it is confined to the five capability ' +
                 'families named below — but it means the same thing on each of them, and ' +

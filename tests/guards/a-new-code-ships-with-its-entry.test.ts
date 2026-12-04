@@ -45,6 +45,7 @@ import { join } from 'node:path';
 
 import { relative } from 'node:path';
 
+import { UNTRANSLATED_REFUSAL_CODES } from '@/lib/openapi/paths/helpers';
 import { blankNonCode } from '../helpers/blank-non-code';
 import { collectSourceFiles, REPO_ROOT } from '../helpers/collect-files';
 
@@ -74,8 +75,13 @@ const DELIBERATELY_UNENTRIED: ReadonlyArray<[code: string, why: string]> = [
  * Codes with no entry yet.
  *
  * **EMPTY as of batch 13, and it stays empty.** Every code thrown in `src/`
- * now has a Bulgarian entry except the three in `DELIBERATELY_UNENTRIED`,
- * each of which carries the reason an entry would make things worse.
+ * now has a Bulgarian entry except those in `DELIBERATELY_UNENTRIED`, each of
+ * which carries the reason an entry would make things worse.
+ *
+ * That sentence said "the three" while the list held two (corrected
+ * 2026-12-04, #3351). No count is written here now, for #3326's reason: a
+ * hand-written number beside a hand-written list is free to drift, and the
+ * list is one line below.
  *
  * This held 124 names when #1918 opened and is now an assertion rather than a
  * list. The difference matters: while it had names, a new code shipped without
@@ -441,5 +447,29 @@ describe('a new refusal code ships with its Bulgarian entry (#1677)', () => {
             // A one-word "why" is how a decision becomes folklore.
             expect(`${code}: ${why.length > 80}`).toBe(`${code}: true`);
         }
+    });
+
+    it('the PUBLISHED exception list says the same thing as this one — #3351', () => {
+        // The shared 403 description tells every API consumer that `message`
+        // is safe to render, naming the codes for which it is not. That is a
+        // claim in the contract about this list, and until #3351 the spec
+        // asserted the migration was INCOMPLETE while this backlog had been
+        // empty for batches — a sentence embedded in ~405 responses, advising
+        // every client to distrust `message` on grounds that had stopped
+        // holding.
+        //
+        // Compared as SETS in both directions, which is what makes it a
+        // derivation rather than a second copy: a code entering
+        // DELIBERATELY_UNENTRIED without reaching the spec reddens here, and
+        // so does one leaving. #3326 is the shape this prevents — a
+        // hand-written count beside a hand-written list drifted from nine to
+        // fourteen with every suite green, because nothing compared them.
+        const published = [...UNTRANSLATED_REFUSAL_CODES].sort();
+        const local = DELIBERATELY_UNENTRIED.map(([code]) => code).sort();
+
+        // A control: an empty list on either side would satisfy a one-way
+        // containment check and means the opposite of what it looks like.
+        expect(published.length).toBeGreaterThan(0);
+        expect(published).toEqual(local);
     });
 });
