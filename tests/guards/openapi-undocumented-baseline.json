@@ -78,9 +78,6 @@
     "/api/auth/sso/oidc/start",
     "/api/auth/sso/saml/callback",
     "/api/auth/sso/saml/start",
-    "/api/invites/{token}",
-    "/api/invites/{token}/accept-redirect",
-    "/api/invites/{token}/start-signin",
     "/api/promotions/{id}/image",
     "/api/scim/v2/Groups",
     "/api/scim/v2/Groups/{id}",
@@ -88,9 +85,6 @@
     "/api/scim/v2/Users",
     "/api/scim/v2/Users/{id}",
     "/api/sso",
-    "/api/staging/seed",
-    "/api/storage/av-webhook",
-    "/api/stripe/webhook",
     "/api/t/{tenantSlug}/admin/ledger-reconciliation",
     "/api/t/{tenantSlug}/admin/market-prices",
     "/api/t/{tenantSlug}/admin/scim",
@@ -116,7 +110,6 @@
     "/api/t/{tenantSlug}/soil/legend",
     "/api/t/{tenantSlug}/soil/wms/{z}/{x}/{y}",
     "/api/t/{tenantSlug}/sso",
-    "/api/t/{tenantSlug}/users/assignable",
-    "/api/webhooks/resend"
+    "/api/t/{tenantSlug}/users/assignable"
   ]
 }

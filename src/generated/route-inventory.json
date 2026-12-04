@@ -428,17 +428,17 @@
     {
       "path": "/api/invites/{token}",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/invites/{token}/accept-redirect",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/invites/{token}/start-signin",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/library/books",
@@ -788,17 +788,17 @@
     {
       "path": "/api/staging/seed",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/storage/av-webhook",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/stripe/webhook",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/t/{tenantSlug}/access-reviews",
@@ -2638,7 +2638,7 @@
     {
       "path": "/api/webhooks/resend",
       "status": "live",
-      "documented": false
+      "documented": true
     }
   ]
 }
