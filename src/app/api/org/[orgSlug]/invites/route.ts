@@ -11,11 +11,11 @@
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { inviterLocale } from '@/lib/email/inviter-locale';
-import { z } from 'zod';
 
 import { getOrgCtx } from '@/app-layer/context';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { withValidatedBody } from '@/lib/validation/route';
+import { CreateOrgInviteInput } from '@/app-layer/schemas/organization.schemas';
 import {
     createOrgInviteToken,
     listPendingOrgInvites,
@@ -33,10 +33,6 @@ const ORG_ROLE_LABEL: Record<string, string> = {
     ORG_READER: 'Org reader',
 };
 
-const CreateOrgInviteInput = z.object({
-    email: z.string().email('Valid email required'),
-    role: z.enum(['ORG_ADMIN', 'ORG_READER'] as const),
-});
 
 export const POST = withApiErrorHandling(
     withValidatedBody(

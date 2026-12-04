@@ -706,34 +706,39 @@ const UNDOCUMENTED_BASELINE: readonly string[] = [
     // the spec and only wanted the 404 they can already answer, which is the
     // `LISTING_INTEREST_ALREADY_SENT` precedent above.
     //
-    // These TWO are here for the `COMPANY_NAME_TAKEN` reason, measured
-    // against `src/generated/openapi.json` rather than assumed:
+    // ONE is left here, for the `COMPANY_NAME_TAKEN` reason, measured against
+    // `src/generated/openapi.json` rather than assumed:
     //
-    //     ORG_NOT_FOUND_OR_FORBIDDEN   no /org/ path in the spec at all
     //     SUPPORT_SCHEME_NOT_FOUND     no support-scheme path
     //
-    // It was THREE until #3080. `TARGET_USER_NOT_IN_TENANT` was baselined as
-    // "no admin/sessions path", which was true of the route the entry had in
-    // mind and not of the code: `assertActiveMembers` raises it from any
-    // operation that names a person, and `POST /tasks/bulk/assign` is one.
-    // Documenting that operation named the code, so the entry went. The
-    // lesson for the two below is that a baseline reason naming ONE route is
-    // only as durable as that route being the only raiser — grep the policy,
-    // not the surface.
+    // It was THREE, and both departures are the same lesson from opposite
+    // directions: a baseline reason naming ONE route is only as durable as
+    // that route being the only raiser.
     //
-    // ORG_NOT_FOUND_OR_FORBIDDEN is the awkward one and worth naming: it comes
-    // from `context.ts`'s org resolver, so it is raised by EVERY organisation
-    // route rather than one operation. Documenting it means documenting the
-    // org surface, which is a larger change than the one that introduced the
-    // code — and it would want the shared-envelope treatment, not a
-    // per-operation line.
+    // `TARGET_USER_NOT_IN_TENANT` went first, baselined as "no admin/sessions
+    // path" — true of the route the entry had in mind and not of the code,
+    // since `assertActiveMembers` raises it from any operation that names a
+    // person, and `POST /tasks/bulk/assign` is one. Grep the policy, not the
+    // surface.
     //
-    // Note what the code does NOT distinguish, so nobody "improves" it later:
-    // `context.ts` deliberately answers the same way for "no such org" and
-    // "not a member", with the real reason going only to the internal log.
-    // Splitting it into ORG_NOT_FOUND and ORG_ACCESS_DENIED would re-open that
-    // leak, so this entry must not be resolved by adding two codes.
-    'ORG_NOT_FOUND_OR_FORBIDDEN',
+    // `ORG_NOT_FOUND_OR_FORBIDDEN` went with #3080's org chunk, and its entry
+    // had PREDICTED the shape of its own removal: it said documenting the code
+    // "means documenting the org surface, which is a larger change than the
+    // one that introduced the code — and it would want the shared-envelope
+    // treatment, not a per-operation line." Both halves held. The org surface
+    // is now 15 paths / 24 operations, and the code is named through a shared
+    // `ORG_CTX_REFUSALS` spread into all 17 `{orgSlug}` operations rather than
+    // written out at each one, because `getOrgCtx` raises it before any
+    // handler-specific check runs. A baseline reason that describes the work
+    // its own resolution would take is worth more than one that only says no.
+    //
+    // What the code does NOT distinguish survived into the spec, which is
+    // where it now has to stay true: `context.ts` deliberately answers the
+    // same way for "no such org" and "not a member", with the real reason
+    // going only to the internal log, and the documented 404 says so in those
+    // terms. Splitting it into ORG_NOT_FOUND and ORG_ACCESS_DENIED would
+    // re-open that leak — so that is still forbidden, and now a reader of the
+    // spec is told why rather than a reader of this comment.
     'SUPPORT_SCHEME_NOT_FOUND',
 
     // The five Google-integration codes (#2005), here for the

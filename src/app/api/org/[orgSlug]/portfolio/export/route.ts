@@ -4,9 +4,15 @@
  *   GET /api/org/[orgSlug]/portfolio/export
  *
  * Returns a single multi-section CSV containing the org's portfolio
- * summary plus the three drill-down lists (non-performing practices,
- * critical risks, overdue evidence). Sections are separated by blank
- * rows + section-header rows so spreadsheet apps render them cleanly.
+ * summary, the tenant-health table, and ONE drill-down list (overdue
+ * evidence). Sections are separated by blank rows + section-header rows
+ * so spreadsheet apps render them cleanly.
+ *
+ * This said "the three drill-down lists (non-performing practices,
+ * critical risks, overdue evidence)" until #3080, while the body below
+ * already carried the correction inline — the risk register was uprooted
+ * and Practice went in the GRC teardown. A header naming sections the CSV
+ * does not contain is read by whoever automates against the export.
  *
  * Permission model:
  *   - `canExportReports` — required (ORG_ADMIN + ORG_READER both
@@ -53,7 +59,9 @@ function sectionHeader(title: string, columnCount: number): string {
 
 const SUMMARY_COLUMNS = 2;
 const HEALTH_COLUMNS = 6;
-const CONTROLS_COLUMNS = 6;
+// `CONTROLS_COLUMNS` sat here until #3080, sizing the banner of a section
+// the GRC teardown deleted — a constant with no reader, which reads as a
+// section somebody forgot to emit.
 const EVIDENCE_COLUMNS = 6;
 
 // ── Route ──────────────────────────────────────────────────────────────

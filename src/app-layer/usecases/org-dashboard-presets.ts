@@ -46,7 +46,11 @@ import type { Prisma } from '@prisma/client';
 import type { CreateOrgDashboardWidgetInput } from '@/app-layer/schemas/org-dashboard-widget.schemas';
 
 /**
- * The eight widgets that compose the default org dashboard.
+ * The FIVE widgets that compose the default org dashboard.
+ *
+ * This said "eight" until #3080 and the array has held five throughout —
+ * measured, not recounted from the sentence. Nothing derives the number, so
+ * do not re-derive it from here either: count `DEFAULT_ORG_DASHBOARD_PRESET`.
  *
  * Field shape matches `CreateOrgDashboardWidgetInput` exactly so the
  * preset is Zod-valid by construction — verified by
