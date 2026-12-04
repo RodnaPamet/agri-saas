@@ -24,37 +24,69 @@
 # path that existed for that case is deliberately NOT carried over. It is
 # unreachable now, and a branch for an impossible state is a lie in waiting.
 #
-# ═══ BOTH STACKS ARE DRILLED AGAIN, AND WHY THE LEG CAME BACK ═══
+# ═══ ONE STACK IS DRILLED, AND THE SIBLING LEG WAS REMOVED TWICE ═══
 #
-# This file argued at length that there could be only one target, because
-# `inflect-compliance` had no backup: its snapshot schedule went in the same
-# 2026-10-12 sweep and nothing replaced it. That was true when written and
-# stopped being true on 2026-10-25, when the same `pg_dump` mechanism was
-# stood up for it — `gs://inflect-db-backups-hazel`, nightly at 02:15 UTC.
+# This file has argued both sides of this question and the history is the
+# point, so neither argument is deleted.
 #
-# `tests/guards/restore-drill-targets-what-exists.test.ts` is what forced this
-# edit rather than letting the file sit stale: it asserts every stack in the
-# runbook's table is either drilled here or declared unbacked there, never
-# neither and never both. Recording the backup in the runbook without adding
-# this leg fails that guard, which is exactly the notification it was built to
-# give.
+# It first argued there could be only ONE target, because `inflect-compliance`
+# had no backup: its snapshot schedule went in the same 2026-10-12 sweep and
+# nothing replaced it. That stopped being true on 2026-10-25, when the same
+# `pg_dump` mechanism was stood up for it — `gs://inflect-db-backups-hazel`,
+# nightly at 02:15 UTC — and the leg came back.
 #
-# The battery was measured portable before the leg was added, not assumed:
+# It is gone again since 2026-12-04 (owner ruling), and this time the reason is
+# not the backup. **The inflect leg's RESTORE succeeds and then fails this
+# repo's extension assertion**: there is ONE shared "Build the Postgres image
+# production runs" step and ONE `deploy/postgres/required-extensions`, both
+# describing agri-saas's catalogue, so the leg restored a different product's
+# dump into this product's image and graded it against this product's
+# declaration. Measured on the last two scheduled runs — 2026-11-01 (41300435525)
+# and 2026-12-01 (46758760484), identical:
+#
+#   Restore Test (agrent)              success
+#   Restore Test (inflect-compliance)  failure
+#     restored cluster is MISSING declared extension(s):
+#       fuzzystrmatch postgis postgis_topology
+#
+# inflect runs `postgres:16-alpine` and needs none of those. The drill was
+# asking it to be agri-saas.
+#
+# ═══ WHY REMOVING IT IS NOT A WEAKENING ═══
+#
+# A permanently-red leg costs the OTHER leg its signal. #2652 is the
+# auto-filed CI-failure issue for this workflow, and it can never self-close
+# while a leg fails every month — so a future **agrent** restore failure
+# arrives as another comment on an already-red issue instead of as a new one.
+# That is degraded monitoring on exactly the backup this repo owns, paid to
+# keep a nominal leg that has never once graded inflect's dump on inflect's
+# terms.
+#
+# What it DOES cost is real and is recorded rather than argued away: this
+# repository now has NO signal about inflect's backups at all — not this
+# drill, and not the daily `Backup exists` probe, which reads a single
+# `BACKUP_BUCKET` and has only ever covered agrent. The drill inflect needs is
+# owed on its OWN repository, which is where its image, its extension set and
+# its validation battery live. `docs/backup-restore.md` carries that
+# declaration and the issue, and
+# `tests/guards/restore-drill-targets-what-exists.test.ts` is what forces the
+# declaration to exist rather than letting the stack fall out of both states.
+#
+# The battery itself was measured portable before the leg was first added, and
+# that measurement still stands — it is the IMAGE and the declared extension
+# set that do not travel:
 #
 #   roles the globals need   app_user, postgres   (identical to agrent's)
 #   extensions the dump needs pg_trgm              (contrib; the image has it)
 #   tables the battery reads Tenant, User, _prisma_migrations, AuditLog
 #   tenant_isolation policies 220
 #
-# So the SAME script and the SAME image serve both legs; only the bucket and
-# the object prefix differ. That is also the limit of what is shared — the two
-# products have separate repositories and separate databases, and this drill
-# covers inflect because the backup TOOLING lives here, not because the code
-# does.
-#
-# `fail-fast: false` is not decoration. With it unset, one product's restore
-# failing would cancel the other's leg mid-run and report nothing about it —
-# turning a single-stack failure into no information about either.
+# `fail-fast: false` is not decoration, and it stays with a one-entry matrix on
+# purpose. Its property — one product's restore failing must not cancel the
+# other's leg and report nothing about it — returns the moment there is a
+# second target, and a future reader re-adding one must not inherit the
+# fail-fast DEFAULT by omission. `tests/guards/oi-3-backup-restore.test.ts`
+# asserts that pairing for as long as a matrix exists.
 name: Restore Test
 
 on:
@@ -90,12 +122,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # ONE entry, and the matrix shape is kept deliberately — see the
+          # header. `inflect-compliance` was removed 2026-12-04: its restore
+          # succeeded and then failed THIS product's extension declaration,
+          # every month, which cost agrent's leg its signal. The drill it
+          # needs belongs on its own repository.
           - target: agrent
             bucket_var: BACKUP_BUCKET
             prefix: agrent/
-          - target: inflect-compliance
-            bucket_var: INFLECT_BACKUP_BUCKET
-            prefix: inflect/
     # Image build + container start + a 54 MB restore. Normal runtime is a
     # few minutes; this is a runaway backstop, not a budget.
     timeout-minutes: 30

@@ -19,16 +19,43 @@
  *
  * ## So the property is kept in a form that admits the truth
  *
- * Every production stack must be in exactly one of two states, and must not
- * fall out of both:
+ * Every production stack must be in exactly one of THREE states, and must not
+ * fall out of all of them:
  *
  *   - **drilled** — the workflow restores its backup and validates it, or
  *   - **declared unbacked** — `docs/backup-restore.md` says so, in prose, so
- *     the absence is a recorded fact rather than a gap in a matrix.
+ *     the absence is a recorded fact rather than a gap in a matrix, or
+ *   - **declared not drilled here** — it HAS a backup, and this repository
+ *     does not verify it, said in that same runbook with the reason and the
+ *     issue that owes the drill.
  *
- * A stack in neither is the case the old assertion existed to prevent: a live
- * database silently dropped from the drill. A stack in BOTH is a stale
- * document claiming something is unbacked when it is being drilled.
+ * A stack in NONE of them is the case the old assertion existed to prevent: a
+ * live database silently dropped from the drill. A stack in more than one is a
+ * stale document contradicting itself.
+ *
+ * ## The third state arrived on 2026-12-04, and it is NOT a widening
+ *
+ * `inflect-compliance` was dropped from the matrix (owner ruling) because its
+ * leg's restore SUCCEEDED and then failed agri-saas's extension declaration —
+ * one shared image, one `deploy/postgres/required-extensions` — every month,
+ * which cost agrent's leg its signal on an auto-filed CI-failure issue that
+ * could never self-close.
+ *
+ * Under the two-state property the only way to satisfy this guard was to write
+ * "`inflect-compliance` is unbacked" into the runbook, which is FALSE: it has
+ * had a nightly `pg_dump` to `gs://inflect-db-backups-hazel` since 2026-10-25.
+ * The test at the bottom of this file predicted exactly that — *"satisfying it
+ * would mean declaring a backed-up stack unbacked, which is a lie in the
+ * runbook to feed a check"* — so the property grew a state rather than the
+ * runbook growing a lie.
+ *
+ * **The third state is refused to any stack THIS REPO BUILDS**, and that is
+ * what stops it being an escape hatch. `agrent` is built here, so it has only
+ * the original two states available and "drop the leg and write a sentence" is
+ * not a route out of drilling this product's own backup. Ownership is DERIVED
+ * from the runbook's `Built by` row rather than hardcoded, for the same reason
+ * the population is derived from its header row: a hand-listed owner is what
+ * goes stale when a third product arrives.
  *
  * ## The population is DERIVED from the runbook
  *
@@ -113,8 +140,88 @@ const STACKS = productionStacks();
 export const declaresUnbacked = (runbook: string, stack: string): boolean =>
     new RegExp(`^>?\\s*#{0,4}\\s*\`?${stack}\`?\\s+is\\s+(STILL\\s+)?unbacked`, 'im').test(runbook);
 
+/**
+ * COMMENT-STRIPPED, for the reason `code()` exists above — and this one was a
+ * near-miss rather than a precaution.
+ *
+ * #2652 removed the `inflect-compliance` leg and recorded WHY in the
+ * workflow's header, quoting the evidence verbatim:
+ *
+ *     Restore Test (agrent)              success
+ *     Restore Test (inflect-compliance)  failure
+ *
+ * Against the raw text that quotation matches `Restore Test \(<stack>\)`, so
+ * the stack read as DRILLED by the very comment explaining that it is not —
+ * and it held two states at once. The guard failed, correctly, on the first
+ * run after the removal, which is the only reason this is a docblock and not a
+ * shipped defect. Writing the history down must not look like declaring a leg.
+ */
 export const namesAsTarget = (workflow: string, stack: string): boolean =>
-    new RegExp(`Restore Test \\(${stack}\\)|target:\\s*${stack}\\b`).test(workflow);
+    new RegExp(`Restore Test \\(${stack}\\)|target:\\s*${stack}\\b`).test(code(workflow));
+
+/**
+ * The third state (#2652). Same HEADING shape as `declaresUnbacked` and for
+ * the same reason: a history section recording that a stack USED to be
+ * undrilled must not read as a live declaration, and prose mentioning the
+ * sibling in passing must not either.
+ *
+ * It takes its text as a parameter like its two siblings — the controls below
+ * feed it inputs the repo does not contain, which is the only way to grade a
+ * predicate on its own behaviour rather than on today's state.
+ */
+export const declaresNotDrilledHere = (runbook: string, stack: string): boolean =>
+    new RegExp(
+        `^>?\\s*#{0,4}\\s*\`?${stack}\`?\\s+is\\s+(deliberately\\s+)?not\\s+drilled\\s+here`,
+        'im',
+    ).test(runbook);
+
+/**
+ * Which stacks THIS repository builds, read out of the runbook's own table:
+ *
+ *     | | `agrent` | `inflect-compliance` |
+ *     | Built by | **this repo** | a different repo |
+ *
+ * Derived rather than hardcoded. A hardcoded `'agrent'` is the hand-listed set
+ * this file's header argues against, and it is also the thing that would go
+ * stale if this repo ever built a second stack — at which point the new one
+ * would silently gain access to the third state.
+ */
+export function builtHere(runbook: string): Record<string, boolean> {
+    const cells = (line: string): string[] =>
+        line.split('|').slice(1, -1).map((c) => c.trim());
+    const lines = runbook.split('\n');
+    const header = lines.find((l) => /^\|\s*\|\s*`/.test(l));
+    const builtBy = lines.find((l) => /^\|\s*Built by\s*\|/i.test(l));
+    if (!header || !builtBy) {
+        throw new Error(
+            'could not find both the stacks header row and its `Built by` row in '
+                + 'docs/backup-restore.md. Without the second, every stack would be '
+                + 'treated as a sibling product and could drop out of the drill behind '
+                + 'a one-line declaration — which is the escape hatch this derivation '
+                + 'exists to close.',
+        );
+    }
+    const names = cells(header);
+    const owners = cells(builtBy);
+    if (names.length !== owners.length) {
+        throw new Error(
+            `the stacks table's header row has ${names.length} cells and its \`Built by\` `
+                + `row has ${owners.length}. They must align column-for-column or ownership `
+                + 'is attributed to the wrong stack.',
+        );
+    }
+    const out: Record<string, boolean> = {};
+    for (let i = 1; i < names.length; i += 1) {
+        const stack = names[i].replace(/`/g, '').trim();
+        if (!stack) continue;
+        // `this repo` and NOT `a different repo`. Both phrases contain "repo",
+        // so a substring test on that word alone would call every stack ours.
+        out[stack] = /\bthis repo\b/i.test(owners[i]) && !/different/i.test(owners[i]);
+    }
+    return out;
+}
+
+const BUILT_HERE = builtHere(RUNBOOK);
 
 /**
  * There are deliberately NO `isDrilled` / `isDeclaredUnbacked` adapters here.
@@ -171,6 +278,98 @@ describe('both predicates can actually select — the controls (#2365-adjacent)'
         // A workflow that mentions the stack in prose but targets nothing.
         expect(namesAsTarget('# agrent is drilled elsewhere', 'agrent')).toBe(false);
         expect(namesAsTarget('', 'agrent')).toBe(false);
+    });
+
+    it('namesAsTarget reads YAML, not the prose explaining a REMOVED leg', () => {
+        // The #2652 near-miss, as a control. Both of these are a removal
+        // RECORDED, and both match the live patterns against the raw text —
+        // which is what the comment strip is for. Without it, documenting why
+        // a leg went away is indistinguishable from declaring it.
+        expect(namesAsTarget('#   Restore Test (gone-stack)  failure', 'gone-stack')).toBe(false);
+        expect(namesAsTarget('#   - target: gone-stack  (removed 2026-12-04)', 'gone-stack')).toBe(false);
+        // And a commented-out leg beside a live one still reads the live one,
+        // so the strip removes noise rather than teeth.
+        expect(
+            namesAsTarget('# - target: gone-stack\n  - target: agrent', 'agrent'),
+        ).toBe(true);
+        expect(
+            namesAsTarget('# - target: gone-stack\n  - target: agrent', 'gone-stack'),
+        ).toBe(false);
+    });
+
+    it('declaresNotDrilledHere FIRES on the heading it is written for', () => {
+        expect(declaresNotDrilledHere('### `foo` is not drilled here', 'foo')).toBe(true);
+        expect(
+            declaresNotDrilledHere('> #### `inflect-compliance` is deliberately not drilled here', 'inflect-compliance'),
+        ).toBe(true);
+        expect(declaresNotDrilledHere('foo is not drilled here', 'foo')).toBe(true);
+    });
+
+    it('declaresNotDrilledHere does NOT fire on a passing mention', () => {
+        // The same protection `declaresUnbacked` has, and it is not
+        // hypothetical here either: the runbook records that this stack WAS
+        // drilled, twice, in prose a loose matcher would read as the live
+        // declaration.
+        expect(declaresNotDrilledHere('it was once true that `foo` is not drilled here', 'foo')).toBe(false);
+        expect(declaresNotDrilledHere('### `bar` is not drilled here', 'foo')).toBe(false);
+        expect(declaresNotDrilledHere('### `foo` is drilled here', 'foo')).toBe(false);
+        expect(declaresNotDrilledHere('', 'foo')).toBe(false);
+    });
+
+    it('the three states are DISTINCT predicates, not three spellings of one', () => {
+        // A copy-paste that left two of them reading the same heading would
+        // make a stack hold two states and fail the live assertion for the
+        // wrong reason — or, worse, make one of them unreachable.
+        const unbacked = '### `foo` is unbacked';
+        const elsewhere = '### `foo` is not drilled here';
+        expect({
+            unbackedReadsUnbacked: declaresUnbacked(unbacked, 'foo'),
+            unbackedReadsElsewhere: declaresNotDrilledHere(unbacked, 'foo'),
+            elsewhereReadsElsewhere: declaresNotDrilledHere(elsewhere, 'foo'),
+            elsewhereReadsUnbacked: declaresUnbacked(elsewhere, 'foo'),
+        }).toEqual({
+            unbackedReadsUnbacked: true,
+            unbackedReadsElsewhere: false,
+            elsewhereReadsElsewhere: true,
+            elsewhereReadsUnbacked: false,
+        });
+    });
+
+    it('builtHere DERIVES ownership, and can tell the two columns apart', () => {
+        // Synthetic table, so this grades the parse rather than today's
+        // runbook. Both phrases contain the word "repo", which is the trap.
+        const table = [
+            '| | `mine` | `theirs` |',
+            '|---|---|---|',
+            '| Built by | **this repo** | a different repo |',
+        ].join('\n');
+        expect(builtHere(table)).toEqual({ mine: true, theirs: false });
+    });
+
+    it('builtHere REFUSES a table it cannot read, rather than calling nothing ours', () => {
+        // The failure direction matters: an unparsed `Built by` row returning
+        // an empty map would make every stack a sibling product, and every
+        // stack could then leave the drill behind a one-line declaration.
+        expect(() => builtHere('| | `mine` |\n|---|---|\n| Image | x |')).toThrow(/Built by/);
+        expect(() => builtHere('nothing resembling a table')).toThrow();
+        // Misaligned columns are attributed to the WRONG stack, so they throw
+        // rather than silently shifting ownership by one.
+        expect(() =>
+            builtHere('| | `a` | `b` |\n|---|---|---|\n| Built by | **this repo** |'),
+        ).toThrow(/align/);
+    });
+
+    it('the real runbook names at least one stack as OURS and at least one as not', () => {
+        // The discriminator's own positive control. If every stack came back
+        // false the third state would be open to all of them; if every stack
+        // came back true the state would be unreachable and this guard would
+        // be back to two.
+        const ours = Object.entries(BUILT_HERE).filter(([, v]) => v).map(([k]) => k);
+        const theirs = Object.entries(BUILT_HERE).filter(([, v]) => !v).map(([k]) => k);
+        console.log(`[drill-targets] built by this repo: ${ours.join(', ') || 'NONE'}`);
+        console.log(`[drill-targets] built elsewhere: ${theirs.join(', ') || 'NONE'}`);
+        expect({ ours: ours.length > 0, theirs: theirs.length > 0 })
+            .toEqual({ ours: true, theirs: true });
     });
 
     it('a stack in NEITHER state is detectable — the case the pair exists for', () => {
@@ -270,16 +469,56 @@ describe('the restore drill targets what exists (#2332)', () => {
     });
 
     it.each(STACKS.map((s) => [s] as const))(
-        '%s is either drilled or declared unbacked, never neither',
+        '%s is drilled, declared unbacked, or declared not drilled here — exactly one',
         (stack) => {
-            const drilled = asState(namesAsTarget(WORKFLOW, stack), `namesAsTarget(${stack})`);
-            const unbacked = asState(declaresUnbacked(RUNBOOK, stack), `declaresUnbacked(${stack})`);
-            // Literals on the expected side. Both are booleans by now, so
-            // `!==` is a value comparison rather than an identity one.
-            expect({ stack, inExactlyOneState: drilled !== unbacked })
-                .toEqual({ stack, inExactlyOneState: true });
+            const states = {
+                drilled: asState(namesAsTarget(WORKFLOW, stack), `namesAsTarget(${stack})`),
+                declaredUnbacked: asState(declaresUnbacked(RUNBOOK, stack), `declaresUnbacked(${stack})`),
+                declaredNotDrilledHere: asState(
+                    declaresNotDrilledHere(RUNBOOK, stack),
+                    `declaresNotDrilledHere(${stack})`,
+                ),
+            };
+            const held = Object.entries(states).filter(([, v]) => v).map(([k]) => k);
+            // The literal `1` carries the teeth; `which` is there so a failure
+            // names the contradiction instead of printing a count. Every value
+            // is a strict boolean by now (see `asState`), so a gutted
+            // predicate cannot satisfy this by returning something truthy.
+            expect({ stack, statesHeld: held.length, which: held.join('+') || 'NONE' })
+                .toEqual({ stack, statesHeld: 1, which: expect.any(String) });
         },
     );
+
+    it('[drill-targets] the third state is REFUSED to every stack this repo builds', () => {
+        // What stops "declared not drilled here" being an escape hatch: a
+        // stack built here keeps only the original two states, so dropping its
+        // leg and writing a sentence fails this guard. The sibling leg's
+        // removal is therefore not a precedent for agrent's.
+        //
+        // Every stack must have a KNOWN owner first. A name present in the
+        // header row but absent from the `Built by` parse reads as `undefined`,
+        // which a `=== true` filter drops silently — so the stack would leave
+        // the population rather than failing, which is this guard's own defect
+        // one level up.
+        const unknown = STACKS.filter((s) => typeof BUILT_HERE[s] !== 'boolean');
+        expect({ stacksWithNoKnownOwner: unknown }).toEqual({ stacksWithNoKnownOwner: [] });
+
+        const ours = STACKS.filter((s) => BUILT_HERE[s] === true);
+        console.log(
+            `[drill-targets] ${ours.length} stack(s) built by this repo, which may NOT use the `
+                + `third state: ${ours.join(', ') || 'NONE'}`,
+        );
+        // The floor. With no stack of our own this assertion would range over
+        // an empty set and pass however the predicate behaves — an empty
+        // window passing a negated assertion.
+        expect(ours.length).toBeGreaterThanOrEqual(1);
+
+        const offenders = ours.filter(
+            (s) => asState(declaresNotDrilledHere(RUNBOOK, s), `declaresNotDrilledHere(${s})`) === true,
+        );
+        expect({ ownStacksClaimingNotDrilledHere: offenders })
+            .toEqual({ ownStacksClaimingNotDrilledHere: [] });
+    });
 
     it('at least one stack IS drilled — a drill that drills nothing is not a drill', () => {
         // Without this, declaring every stack unbacked would satisfy the rule

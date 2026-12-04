@@ -340,32 +340,80 @@ So the drill needs no GCE resources at all, which retires the
 `ZONE_RESOURCE_POOL_EXHAUSTED` for a `pd-balanced` disk and the drill could not
 report on the backups at all. A drill that cannot get hardware cannot answer.
 
-### Both stacks are drilled
+### One stack is drilled
 
-One matrix, one script, one image; only the bucket and the object prefix differ
-per leg:
+One matrix, one script, one image, one leg:
 
 | leg | bucket variable | prefix |
 | --- | --- | --- |
 | `agrent` | `BACKUP_BUCKET` | `agrent/` |
-| `inflect-compliance` | `INFLECT_BACKUP_BUCKET` | `inflect/` |
 
-`fail-fast: false` is load-bearing and `oi-3-backup-restore` asserts it: with
-it unset, one product's restore failing cancels the other's leg mid-run, and a
-cancelled leg reports *nothing* about that stack. A drill that turns one
-failure into no information about either is worse than one that fails twice.
+`fail-fast: false` is load-bearing and `oi-3-backup-restore` asserts it, and it
+stays with a ONE-entry matrix on purpose: its property — one product's restore
+failing must not cancel the other's leg and report *nothing* about that stack —
+returns the moment a second target is added, and a reader re-adding one must
+not inherit the fail-fast default by omission.
 
-`inflect-compliance` was removed from this drill on 2026-10-25 because it had
-no backup to restore, and added back the same day once it did —
-`tests/guards/restore-drill-targets-what-exists.test.ts` is what forced the
-second edit. It asserts every stack in the table at the top is either drilled
-**or** declared unbacked here, never neither and never both, so recording the
-new mechanism above without adding the matrix leg fails the guard. That is the
-notification it exists to give, and it worked: this section is the result.
+### `inflect-compliance` is not drilled here
 
-The CI identity `github-restore-test@` was granted `objectViewer` on the
-inflect bucket for this, and holds nothing else there — it can read backups to
-verify them and cannot write or delete.
+Removed from this drill on 2026-12-04 (owner ruling, #2652). **This is a
+statement about THIS repository, not about that stack's backups**, which exist:
+a nightly `pg_dump` to `gs://inflect-db-backups-hazel` at 02:15 UTC since
+2026-10-25, with the mechanism tracked at `deploy/backup/inflect-db-backup*`
+and graded by `tests/guards/backup-mechanism-is-tracked.test.ts`. Nothing about
+that changed.
+
+What changed is the honesty of the leg. **The inflect restore SUCCEEDED and
+then failed agri-saas's extension declaration, every month.** There is one
+shared "Build the Postgres image production runs" step and one
+`deploy/postgres/required-extensions`, both describing this product's
+catalogue, so the leg restored a different product's dump into this product's
+image and graded it against this product's declaration. Measured on the last
+two scheduled runs, identical both times:
+
+```
+Restore Test (agrent)              success
+Restore Test (inflect-compliance)  failure
+  restored cluster is MISSING declared extension(s):
+    fuzzystrmatch postgis postgis_topology
+```
+
+inflect runs `postgres:16-alpine` and needs none of those. The drill was asking
+it to be agri-saas.
+
+A permanently-red leg costs the OTHER leg its signal: #2652 is the auto-filed
+CI-failure issue for this workflow and could never self-close while one leg
+failed monthly, so a future **agrent** restore failure would have arrived as
+another comment on an already-red issue instead of as a new one. That is
+degraded monitoring on the one backup this repository owns.
+
+**What this costs, stated rather than argued away: this repository now has no
+signal about inflect's backups at all.** Not this drill, and not the daily
+`Backup exists` probe either — that workflow reads a single `BACKUP_BUCKET`
+with no matrix and has only ever covered agrent. The drill inflect needs is
+owed on its own repository, where its image, its extension set and its
+validation battery live: **RodnaPamet/inflect-compliance#6096** (porting is cheap
+— the backup tooling is shared and the battery was measured portable; it is the
+image and the declared extension set that do not travel).
+
+`tests/guards/restore-drill-targets-what-exists.test.ts` is what forces this
+section to exist. It asserts every stack in the table at the top is in exactly
+one of three states — drilled, declared unbacked, or declared not drilled here
+— never none and never two, and it **refuses the third state to any stack this
+repo builds**, deriving that from the `Built by` row above. So `agrent` cannot
+leave the drill behind a sentence like this one; a sibling product can, with the
+reason written down.
+
+That guard has now forced three separate edits here, which is the notification
+it exists to give: the leg was removed on 2026-10-25 when inflect had no
+backup, added back the same day once it did, and removed again on 2026-12-04 —
+and each time the runbook had to say so before CI would pass.
+
+The CI identity `github-restore-test@` still holds `objectViewer` on the
+inflect bucket, granted when the leg existed, and holds nothing else there — it
+can read backups and cannot write or delete. Left in place deliberately: it is
+read-only, and revoking it would have to be undone by whoever stands the
+sibling drill up.
 
 ## Drill history
 
@@ -382,6 +430,9 @@ last-run record, so it lives here rather than only in the Actions tab.
 | 2026-10-01 | schedule | **failed — a defect in the drill, not in the backup** (run 36851363940, issue #1179). Both targets died at step 4 with `PGDATA_HOST: unbound variable` after a pile of `command not found`. Cause: the remote script was built with an UNQUOTED heredoc, so backticks in its own COMMENTS were command substitutions evaluated on the runner. #990 added a comment with an odd number of them; the unterminated substitution swallowed the rest of the heredoc and ran it locally — `apt-get`, a real `docker build`, then `docker run -v "$PGDATA_HOST"` with the variable unset. No SSH connection was ever opened, so the restore was never attempted and the whole validation battery was unreachable. Fixed by #1212 (escape every backtick in the body) with `tests/guards/shell-heredoc-no-live-backticks.test.ts` to keep it that way, plus `tests/guards/restore-drill-remote-script.test.ts`, which EXECUTES the drill against a stubbed `gcloud` and asserts the payload that reaches the VM is complete and `bash -n`-clean. |
 
 | 2026-10-02 | manual | **PASSED on both targets** (run 36979511033, `12f52f0d` — i.e. main WITH #1212 and #1226). The first green drill since #1179 broke it, and the evidence that the backup itself was never the problem: snapshot restored to a WAL-recovered Postgres with migrations, RLS policies and `app_user` intact. 4m07s (agrent) and 3m40s (inflect-compliance) against `timeout-minutes: 45`. Dispatched rather than scheduled, because `gh run rerun` replays the original commit and could never clear a drill broken by a code defect. **#1225's change to the heredoc landed after this run and has NOT been exercised against real GCP** — the next scheduled run is 2026-11-01. |
+
+| 2026-11-01 | schedule | **agrent PASSED, inflect-compliance failed** (run 41300435525) — and the failure was the DRILL's declaration, not the dump: inflect's restore completed and then missed `fuzzystrmatch postgis postgis_topology`, which `postgres:16-alpine` does not ship and inflect does not use. Re-dispatched the same day for agrent (41308018411, PASSED). This is the run that opened #2652. |
+| 2026-12-01 | schedule | **agrent PASSED, inflect-compliance failed identically** (run 46758760484). Two consecutive months of the same wrong question, so the leg was removed on 2026-12-04 — see "`inflect-compliance` is not drilled here" above. **agrent's leg has been green on every run since 2026-10-03**; #2652 was held open entirely by the sibling. |
 
 Three things that table is here to stop being misread:
 
