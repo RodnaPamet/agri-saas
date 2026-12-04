@@ -269,6 +269,15 @@ export function useFilterContext(
 
   const setSearch = useCallback(
     (q: string) => {
+      // AN UNCHANGED SEARCH WRITES NOTHING (#1076, #1700). The filter
+      // dropdown forwards its search on MOUNT, and the toolbar debounces that
+      // by 250ms — so every list page called `router.replace` on its own URL
+      // a quarter-second after load. A row's double-click inside that window
+      // started `router.push(detail)` and the late replace superseded it: the
+      // navigation was lost with no error, which is the row double-click flake
+      // the E2E router probe finally caught in the act (+82ms replace before
+      // the push on a pass; the push first on every failure).
+      if (q === searchRef.current) return;
       setSearchRaw(q);
       searchRef.current = q;
       pushToUrl(stateRef.current, q);
