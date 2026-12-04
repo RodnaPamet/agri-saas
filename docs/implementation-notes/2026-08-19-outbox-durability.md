@@ -71,7 +71,7 @@ the app is closed, neither detector fires:
   `if (manifest.length === 0) return []` — no manifest, nothing to reconcile.
 
 So the operator is told nothing, which is the precise failure this whole
-mechanism exists to prevent. Tracked as #744; not fixed here.
+mechanism exists to prevent. Tracked as #744 (closed); not fixed here.
 
 The Home Screen grant is the practical answer: a persisted origin is not one the
 UA clears on its own schedule. That moves "install the app" from a nicety to the

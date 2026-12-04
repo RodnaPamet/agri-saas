@@ -405,7 +405,7 @@ describe("R20-PR-A — Liquid Elegance foundation", () => {
             // `<Input size="md">` is still 36px, and they do share rows
             // (`NewTaskFields`, `LeasePaymentsPanel`,
             // `PrescriptionPanel`). Collapsing `input.tsx`'s own map is
-            // a separate decision about typing surfaces, tracked on #776.
+            // a separate decision about typing surfaces, tracked on #776 (closed).
             //
             // Wiring `<Input>` to this scaffold is the DESIRED outcome,
             // so a failure here is good news: delete this test and the

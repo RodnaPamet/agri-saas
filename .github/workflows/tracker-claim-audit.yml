@@ -1,0 +1,72 @@
+#
+# Does any tracker claim point at a CLOSED issue without saying so? — #2926
+#
+# ── Why a scheduled audit and not a guard ──
+#
+# `deferral-comments-name-an-issue` can ask whether a comment defers to
+# nothing, and whether what it names is tracker-shaped. It cannot ask whether
+# the named issue is still OPEN, because issue state is not in the tree. The
+# two alternatives are a checked-in state snapshot, which rots silently, and
+# reading comments by hand, which is how five stale pointers arrived in one
+# week (#2729, #2735, #2755 and two fixed in #2925).
+#
+# ── Why this is self-closing-SAFE, like the SBOM audit ──
+#
+# `ci-failure-issue.yml` closes its issue on the next green run of the same
+# workflow. That is wrong for a run-outcome failure and RIGHT here, because
+# "does any tracker claim name a closed issue" is a question about the durable
+# artefact: its green answer is a true statement about the tree, not about one
+# run having got lucky. Same family as `Image tip check`, `Basemap Provenance`
+# and `SBOM presence audit` — assert the state of the world, not the outcome of
+# a run.
+#
+# ── Why the schedule is the only trigger that matters ──
+#
+# An issue can close at any moment, with no commit here. So unlike the SBOM
+# audit there is no `workflow_run` leg that could narrow the window: nothing in
+# this repository emits an event when somebody closes an issue in the UI. The
+# daily cron IS the mechanism, and `workflow_dispatch` is for checking a fix
+# without waiting for it.
+#
+name: Tracker claim audit
+
+on:
+    schedule:
+        # Daily, offset from `SBOM presence audit`'s 08:25 and `Image tip
+        # check`'s 08:00 so three probes do not contend for one runner minute.
+        - cron: "50 8 * * *"
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+concurrency:
+    group: tracker-claim-audit
+    # Never cancel: a cancelled state check is one that did not run, which is
+    # the failure mode this file exists to avoid.
+    cancel-in-progress: false
+
+jobs:
+    audit:
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+
+        steps:
+            - name: Checkout
+              uses: actions/checkout@v7
+              with:
+                  # Ask the question against main's own tree and main's own
+                  # checker, never against whatever ref triggered the run.
+                  ref: main
+
+            - name: Audit tracker claims
+              env:
+                  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+                  GITHUB_REPOSITORY: ${{ github.repository }}
+              # Exits non-zero on `stale` AND on `unaudited`. The second is
+              # deliberate: zero stale sites is what a broken extraction
+              # produces and it is byte-identical to a clean audit, so an empty
+              # population, an unreadable one, or any number whose state could
+              # not be resolved fails. `tests/unit/ci/tracker-claims.test.ts`
+              # executes the checker and asserts every verdict.
+              run: node scripts/ci/check-tracker-claims.mjs

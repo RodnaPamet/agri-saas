@@ -298,7 +298,7 @@ export function commonErrorResponses(): RouteConfig['responses'] {
                 'which the server-side renderer does not yet do, and shipping copy that ' +
                 'interpolated a wire identifier (`exchange_listing`, `deep`, `FREE`) into ' +
                 'a farmer\'s screen would have been worse than the English. They are ' +
-                'tracked on #1677.\n\n' +
+                'tracked on #1677 (closed).\n\n' +
                 '  All five carried a legacy `lower_snake:` prefix at the start of ' +
                 '`message` until #1677; that prefix is GONE for all of them. If you are ' +
                 'reading a cached copy of this spec and your client matches on ' +

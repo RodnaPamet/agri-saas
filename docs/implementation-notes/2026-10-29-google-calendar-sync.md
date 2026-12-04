@@ -172,7 +172,7 @@ separate decision. Both clients have a control case pinning that.
   that button yet. It is shipped, not exercised — so the failure-surfacing this
   feature was meant to inherit has not actually been established by anything.
   Flagged to the owner rather than quietly treated as satisfied.
-- **No schedule — owner decision, 2026-10-29, tracked as #2450.** The issue
+- **No schedule — owner decision, 2026-10-29, tracked as #2450 (closed).** The issue
   describes a feature that "writes on a schedule"; this is a button, for
   #2019's reason — a person in front of every attempt finds an expired token or
   a partial grant. A scheduled sweep inherits the question of how a 03:00
