@@ -34,6 +34,7 @@
  * `any` for ergonomic mocking under a separate ESLint override.
  */
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 
 import { blankNonCode } from '../helpers/blank-non-code';
@@ -127,9 +128,13 @@ function countAsAnyIn(src: string): number {
     return n;
 }
 
-function findAsAnyHits(): Hit[] {
+/**
+ * @param root the tree to scan. Defaults to `src/`, and the parameter exists
+ *             for the control below — see `A RATCHET AT ZERO HAS NO TEETH`.
+ */
+function findAsAnyHits(root: string = SRC_DIR): Hit[] {
     const hits: Hit[] = [];
-    for (const abs of listTsFiles(SRC_DIR)) {
+    for (const abs of listTsFiles(root)) {
         // Through the shared stripper, not a line heuristic (#1774 batch 3).
         //
         // The heuristic it replaces skipped lines whose TRIMMED form starts
@@ -250,6 +255,53 @@ describe('Epic C — `as any` count ratchet', () => {
         // day the debt is paid, which teaches whoever sees it to raise the
         // ceiling instead.
         expect(findAsAnyHits()).toEqual([]);
+    });
+
+    it('control: the scan finds a cast in a tree that HAS one — #3332', () => {
+        /*
+         * A RATCHET AT ZERO HAS NO TEETH, and this is where they go instead.
+         *
+         * Every assertion in this file about the real tree now expects an
+         * EMPTY result, so a `findAsAnyHits` gutted to `return []` satisfies
+         * all of them — `selector-teeth` reported exactly that the moment the
+         * ceiling reached 0 (`findAsAnyHits() → return [] SURVIVED`), which is
+         * the tool working: an empty expectation cannot distinguish a clean
+         * tree from a scan that looked at nothing.
+         *
+         * So the population moves to one this test CONTROLS. A temporary
+         * directory rather than a committed fixture, because a tracked `.ts`
+         * holding `as any` would be linted and `npm run lint` is a ceiling
+         * over warnings AND suppressions — the fixture would cost a ceiling
+         * raise, which is the wrong direction for the sake of a test.
+         *
+         * This exercises the whole chain — the walk, the blanking, the
+         * pattern, the per-occurrence count — so mutating any part of it
+         * reddens here rather than passing on an empty src/.
+         */
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'as-any-teeth-'));
+        try {
+            fs.writeFileSync(
+                path.join(dir, 'probe.ts'),
+                [
+                    '// a comment mentioning as any, which must NOT count',
+                    "const s = 'as any in a string';",
+                    'export const a = x as any;',
+                    'export const b = (y as any).z || (w as any).v;',
+                ].join('\n'),
+            );
+
+            const hits = findAsAnyHits(dir);
+
+            // Three casts: one plain, two on the same line.
+            expect(hits).toHaveLength(3);
+            expect(hits.every((h) => /\bas\s+any\b/.test(h.text))).toBe(true);
+            // And the comment and the string contributed nothing, which is
+            // the half that makes the count a measure of casts rather than of
+            // the phrase.
+            expect(hits.map((h) => h.line).sort()).toEqual([3, 4, 4]);
+        } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
     });
 
     it(`total \`as any\` count in src/ stays at or below ${CURRENT_BASELINE}`, () => {

@@ -152,10 +152,10 @@ const KNOWN_N_PLUS_ONE: Record<string, KnownNPlusOne> = {
         reason:
             'maintenance scan over file-backed evidence verifying each row\'s FileRecord still exists; an admin/background integrity check, not a hot request path. Loop is over the tenant\'s file evidence — acceptable for a maintenance task.',
     },
-    'src/app-layer/usecases/onboarding-automation.ts:findFirst:asset': {
-        reason:
-            'onboarding-automation seed loop — per-asset idempotency check so re-running onboarding does not duplicate starter assets. Over a fixed starter-asset template list.',
-    },
+    // The `:findFirst:asset` entry went with #3332: `executeAssetCreation` was
+    // the loop, and the step that triggered it (`ASSET_SETUP`) left the
+    // wizard's vocabulary. Nothing could reach that step — `StepContent` never
+    // had an arm for it — so the N+1 was unreachable as well as baselined.
     'src/app-layer/usecases/onboarding-automation.ts:findFirst:task': {
         reason:
             'onboarding-automation seed loop — per-task idempotency check so re-running onboarding does not duplicate starter tasks. Over a fixed starter-task template list.',
