@@ -31055,10 +31055,12 @@ exports[`API contract — per-schema snapshots schema: TenantModulesUpdateReques
           "CERTIFICATION",
           "AUTOMATION",
           "PROCESSES",
-          "AI"
+          "AI",
+          "GRAIN",
+          "EXCHANGE"
         ]
       },
-      "description": "The COMPLETE enabled set — this replaces the stored list rather than merging into it, so anything omitted is switched off.\\n\\n**This enum is SEVEN values and \`ALL_MODULES\` is NINE: \`GRAIN\` and \`EXCHANGE\` cannot be expressed here (#3339).** Because the write replaces, and because a farm with no settings row has ALL modules on by default, the admin page's own default payload is refused with a 400 — and the only payload this accepts is one that switches both of those modules off, with no way to switch them back on. Do not call this route until #3339 is fixed."
+      "description": "The COMPLETE enabled set — this replaces the stored list rather than merging into it, so **anything omitted is switched off**. Send the full list you want enabled, not a delta.\\n\\nEvery module key the database defines is accepted, derived from the enum itself. It was a hand-listed SEVEN of nine until #3339, which meant the admin screen's own default payload was a 400 and the only saveable payload silently disabled the grain and marketplace surfaces.\\n\\nA farm with no settings row has ALL modules enabled — the documented backward-compatible default — so a first save must send everything it wants to keep."
     }
   },
   "required": [
@@ -32412,24 +32414,28 @@ exports[`API contract — per-schema snapshots schema: UpdateNotificationSetting
   "type": "object",
   "properties": {
     "enabled": {
-      "type": "boolean",
-      "description": "Send a BOOLEAN. A string is truthy whatever it says."
+      "type": "boolean"
     },
     "defaultFromName": {
-      "type": "string"
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
     },
     "defaultFromEmail": {
       "type": "string",
-      "description": "Not checked for being an address. Stored and used as the From header."
+      "maxLength": 320,
+      "format": "email"
     },
     "complianceMailbox": {
       "type": [
         "string",
         "null"
       ],
-      "description": "Null clears it. Also unvalidated."
+      "maxLength": 320,
+      "format": "email"
     }
-  }
+  },
+  "additionalProperties": false
 }"
 `;
 

@@ -9,6 +9,8 @@
  * The EXTENDED zod per `schema-openapi-zod-import`, since everything here
  * calls `.openapi()`.
  */
+import { ModuleKey } from '@prisma/client';
+
 import { z } from '@/lib/openapi/zod';
 
 /**
@@ -35,29 +37,44 @@ const PermissionsJson = z.record(z.string(), z.record(z.string(), z.boolean()));
 export const UpdateModulesSchema = z
     .object({
         enabledModules: z
-            .array(
-                z.enum([
-                    'JOURNAL',
-                    'INVENTORY',
-                    'PLANNING',
-                    'CERTIFICATION',
-                    'AUTOMATION',
-                    'PROCESSES',
-                    'AI',
-                ]),
-            )
+            /**
+             * DERIVED from the Prisma enum, never hand-listed — #3339.
+             *
+             * This was a literal tuple of SEVEN keys while `ALL_MODULES` held
+             * NINE, so `GRAIN` and `EXCHANGE` could not be expressed. Because
+             * the write REPLACES the stored list, and because a farm with no
+             * settings row has every module on by default, the admin page's
+             * own default payload (nine values) was refused with a 400 — and
+             * the only payload this accepted was one that switched those two
+             * modules off, with no way to switch them back on. 38 gate sites
+             * read `GRAIN` and 15 read `EXCHANGE`, so saving once took both
+             * surfaces down irreversibly.
+             *
+             * Nobody had hit it because nobody had a customised row: measured
+             * on production, 3 live tenants and 0 with customised
+             * `TenantModuleSettings`. The feature had never been used
+             * successfully, which is exactly what kept it invisible.
+             *
+             * `z.nativeEnum(ModuleKey)` cannot drift: the database enum IS the
+             * vocabulary, so adding a module to the schema adds it here. A
+             * second literal list is what created the gap, and
+             * `tests/guards/module-write-accepts-every-module.test.ts` now
+             * asserts this set equals `ALL_MODULES` in both directions.
+             */
+            .array(z.nativeEnum(ModuleKey))
             .openapi({
                 description:
                     'The COMPLETE enabled set — this replaces the stored list rather '
-                    + 'than merging into it, so anything omitted is switched off.\n\n'
-                    + '**This enum is SEVEN values and `ALL_MODULES` is NINE: `GRAIN` '
-                    + 'and `EXCHANGE` cannot be expressed here (#3339).** Because the '
-                    + 'write replaces, and because a farm with no settings row has '
-                    + 'ALL modules on by default, the admin page\'s own default '
-                    + 'payload is refused with a 400 — and the only payload this '
-                    + 'accepts is one that switches both of those modules off, with '
-                    + 'no way to switch them back on. Do not call this route until '
-                    + '#3339 is fixed.',
+                    + 'than merging into it, so **anything omitted is switched off**. '
+                    + 'Send the full list you want enabled, not a delta.\n\n'
+                    + 'Every module key the database defines is accepted, derived from '
+                    + 'the enum itself. It was a hand-listed SEVEN of nine until '
+                    + '#3339, which meant the admin screen\'s own default payload was '
+                    + 'a 400 and the only saveable payload silently disabled the grain '
+                    + 'and marketplace surfaces.\n\n'
+                    + 'A farm with no settings row has ALL modules enabled — the '
+                    + 'documented backward-compatible default — so a first save must '
+                    + 'send everything it wants to keep.',
             }),
     })
     .strip()

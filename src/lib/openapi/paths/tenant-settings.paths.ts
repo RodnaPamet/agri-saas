@@ -23,24 +23,30 @@
  *
  * **What remains is tenant-scoped.** `dailySweep` passes `ctx.tenantId`.
  *
- * ── `PUT /notification-settings` VALIDATES NOTHING (#3364) ──
+ * ── `PUT /notification-settings` IS VALIDATED NOW (#3364 fixed) ──
  *
- * No schema is parsed on that path. Four fields are read off the raw body and
- * spread into a Prisma upsert, so:
+ * It parsed nothing until this change: four fields read off the raw body and
+ * spread into a Prisma upsert. `defaultFromEmail` accepted any string and
+ * became the From address on every notification the farm sends — a typo
+ * stored with a 200, surfacing later as mail that did not arrive, which is the
+ * #1760 shape where three Art 16 alerts were stamped as alerted and bounced.
+ * A wrong TYPE reached the database and raised there, so it was a 500 rather
+ * than a 400. And `enabled: "false"` is truthy, so a farm switching
+ * notifications OFF switched them on and got a 200.
  *
- *   · `defaultFromEmail` accepts ANY string and becomes the From address on
- *     every notification this farm sends. A typo is stored with a 200 and
- *     surfaces later as mail that does not arrive — the #1760 shape, where
- *     three Art 16 alerts were stamped as alerted and bounced.
- *   · a wrong TYPE reaches Prisma and raises, so it is a **500 rather than a
- *     400**: a caller who sent the wrong shape is told the server broke.
- *   · `enabled: "false"` is truthy, so a farm trying to switch notifications
- *     OFF switches them on and gets a 200.
- *   · an unknown key is ignored silently — `complianceMailBox` with a capital
- *     B is a 200 and no change.
+ * Three behaviour changes a client should know about, all in the louder
+ * direction:
  *
- * Documented as it behaves. A client should validate before sending, because
- * nothing here will.
+ *   · a malformed `defaultFromEmail` or `complianceMailbox` is now a **400**
+ *     rather than a stored value;
+ *   · a wrong field TYPE is a **400** rather than a 500;
+ *   · an UNKNOWN key is a **400** rather than a silent no-op — the schema is
+ *     `.strict()`, because `complianceMailBox` with a capital B used to answer
+ *     200 and change nothing.
+ *
+ * What did NOT change: every field stays optional, so an absent one still
+ * means "leave it alone", and an empty-string `complianceMailbox` still
+ * clears.
  *
  * ── THE PUSH 503 IS PER TRANSPORT, AND THAT IS THE TRAP ──
  *
@@ -75,6 +81,7 @@ import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 
 import { CalendarQuerySchema } from '@/app-layer/schemas/calendar.schemas';
 import { MeteobotSchema } from '@/app-layer/schemas/climate.schemas';
+import { UpdateNotificationSettingsSchema } from '@/app-layer/schemas/notification-settings.schemas';
 import {
     PushRegistrationSchema,
     RemovePushRegistrationSchema,
@@ -130,37 +137,22 @@ export function registerTenantSettingsPaths(registry: OpenAPIRegistry): void {
         operationId: 'updateNotificationSettings',
         summary: "Update the farm's notification settings",
         description:
-            '**Nothing on this path is validated (#3364).** No schema is parsed: the four '
-            + 'fields below are read off the raw body and spread into the database.\n\n'
-            + 'The consequences are worth knowing before you call it:\n\n'
-            + '  · `defaultFromEmail` accepts ANY string and becomes the From address on '
-            + "every notification this farm sends. A typo is stored with a 200 and shows "
-            + 'up later as mail that does not arrive.\n'
-            + '  · A wrong TYPE is a **500, not a 400** — it reaches the database and '
-            + 'raises there.\n'
-            + '  · `enabled: "false"` is TRUTHY, so sending the string switches '
-            + 'notifications ON.\n'
-            + '  · An unknown key is ignored silently; a misspelled field is a 200 and no '
-            + 'change.\n\n'
-            + 'Validate before sending. Admin-only.',
+            'A PARTIAL update in PUT\'s clothing: every field is optional and an absent '
+            + 'one is left alone, so this does not replace the row.\n\n'
+            + '**Validated since #3364** — it parsed nothing before, which meant an '
+            + 'unvalidated string became the From address on every notification this farm '
+            + 'sends, a typo was stored with a 200 and surfaced later as mail that did '
+            + 'not arrive, and `enabled: "false"` switched notifications ON because the '
+            + 'string is truthy.\n\n'
+            + 'Three refusals are therefore new, all in the louder direction: a malformed '
+            + 'address is a 400 rather than a stored value, a wrong field TYPE is a 400 '
+            + 'rather than a 500, and an **UNKNOWN KEY is a 400** rather than a silent '
+            + 'no-op — `complianceMailBox` with a capital B used to answer 200 and change '
+            + 'nothing.\n\n'
+            + 'An empty-string `complianceMailbox` still CLEARS it. Admin-only.',
         tags: TAGS,
         params: TenantParams,
-        body: z
-            .object({
-                enabled: z.boolean().optional().openapi({
-                    description: 'Send a BOOLEAN. A string is truthy whatever it says.',
-                }),
-                defaultFromName: z.string().optional(),
-                defaultFromEmail: z.string().optional().openapi({
-                    description:
-                        'Not checked for being an address. Stored and used as the From '
-                        + 'header.',
-                }),
-                complianceMailbox: z.string().nullable().optional().openapi({
-                    description: 'Null clears it. Also unvalidated.',
-                }),
-            })
-            .openapi('UpdateNotificationSettingsRequest'),
+        body: UpdateNotificationSettingsSchema,
         success: {
             status: 200,
             description: 'The stored settings — the same four fields the GET returns.',
@@ -172,10 +164,10 @@ export function registerTenantSettingsPaths(registry: OpenAPIRegistry): void {
             }),
         },
         extraResponses: {
-            500: {
+            400: {
                 description:
-                    'Includes a wrong FIELD TYPE, which reaches the database and raises '
-                    + 'there rather than being refused as a 400 (#3364).',
+                    'A malformed address, a wrong field type, or an unknown key — all of '
+                    + 'which were a 200 or a 500 before #3364.',
             },
         },
     });
