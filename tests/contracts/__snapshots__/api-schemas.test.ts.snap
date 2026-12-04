@@ -14849,6 +14849,13 @@ exports[`API contract — per-schema snapshots schema: GoogleConnectStart 1`] = 
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: GoogleConnectionList 1`] = `
+"{
+  "type": "array",
+  "items": {}
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: GovernanceGraph 1`] = `
 "{
   "type": "object",
@@ -15715,6 +15722,357 @@ exports[`API contract — per-schema snapshots schema: InsuranceCatalogue 1`] = 
     "engineVersion",
     "currencySymbol",
     "products"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: IntegrationConnection 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "provider": {
+      "type": "string",
+      "description": "A provider id from the registry — free-form here, but an unknown one is refused on write with the available list in the error body."
+    },
+    "name": {
+      "type": "string"
+    },
+    "isEnabled": {
+      "type": "boolean",
+      "description": "\`false\` is what DELETE produces. A disabled connection keeps its row and its encrypted secret."
+    },
+    "configJson": {},
+    "lastTestedAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "lastTestStatus": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "\`ok\` or \`error\`, written by PUT's validation."
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "updatedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "hasSecret": {
+      "type": "boolean",
+      "enum": [
+        true
+      ],
+      "description": "**ALWAYS \`true\`, hardcoded (#3344).** The read never selects the secret column, so it cannot tell — and a connection created without \`secrets\` is accepted. Not usable as a readiness signal."
+    },
+    "secretStatus": {
+      "type": "string",
+      "enum": [
+        "••••••••"
+      ],
+      "description": "A constant mask, for the same reason (#3344). It does not mean a secret exists."
+    },
+    "webhookUrl": {
+      "type": "string",
+      "description": "Where this provider should POST. Composed from the request origin, so it reflects the host you asked through. **Offered even when no secret is stored**, in which case every delivery to it is 401ed (#3344)."
+    }
+  },
+  "required": [
+    "id",
+    "provider",
+    "name",
+    "isEnabled",
+    "lastTestedAt",
+    "lastTestStatus",
+    "createdAt",
+    "updatedAt",
+    "hasSecret",
+    "secretStatus",
+    "webhookUrl"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: IntegrationConnectionList 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "connections": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/IntegrationConnection"
+      }
+    },
+    "availableProviders": {
+      "type": "array",
+      "items": {},
+      "description": "The provider registry as the server sees it — what a write will accept in \`provider\`."
+    },
+    "webhookBaseUrl": {
+      "type": "string",
+      "description": "Composed from the request origin. Each connection also carries its own full \`webhookUrl\`."
+    }
+  },
+  "required": [
+    "connections",
+    "availableProviders",
+    "webhookBaseUrl"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: IntegrationConnectionUpsertRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "description": "Present = update. Absent = create. Decides the status."
+    },
+    "provider": {
+      "type": "string",
+      "description": "Required. Must be in the registry."
+    },
+    "name": {
+      "type": "string",
+      "description": "Required, non-empty."
+    },
+    "configJson": {
+      "type": "object",
+      "additionalProperties": {},
+      "description": "Provider-specific, not validated here."
+    },
+    "secrets": {
+      "type": "object",
+      "additionalProperties": {},
+      "description": "Write-only. Encrypted on arrival when non-empty; absent leaves any stored secret ALONE rather than clearing it."
+    },
+    "isEnabled": {
+      "type": "boolean",
+      "description": "Defaults to true."
+    }
+  },
+  "required": [
+    "provider",
+    "name"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: IntegrationConnectionUpserted 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "provider": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "isEnabled": {
+      "type": "boolean"
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "updatedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "secretStatus": {
+      "type": "string",
+      "enum": [
+        "configured",
+        "unchanged"
+      ],
+      "description": "Honest here, unlike the list read: \`configured\` means this call stored a secret, \`unchanged\` means it did not touch one."
+    },
+    "warning": {
+      "type": "string",
+      "description": "Present only when a secret was stored, saying it cannot be retrieved. Server-authored English."
+    }
+  },
+  "required": [
+    "id",
+    "provider",
+    "name",
+    "isEnabled",
+    "createdAt",
+    "updatedAt",
+    "secretStatus"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: IntegrationDiagnostics 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "recentExecutions": {
+      "type": "array",
+      "items": {},
+      "description": "At most 10, newest first by \`executedAt\`."
+    },
+    "recentWebhooks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "eventType": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "description": "\`received\`, \`processed\`, \`ignored\` or \`error\` — the receiver sets it, and a 200 to the provider does not imply \`processed\`."
+          },
+          "errorMessage": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "processedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "provider",
+          "eventType",
+          "status",
+          "errorMessage",
+          "createdAt",
+          "processedAt"
+        ]
+      },
+      "description": "At most 10, newest first by \`createdAt\`."
+    },
+    "errorCount24h": {
+      "type": "integer"
+    },
+    "generatedAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "recentExecutions",
+    "recentWebhooks",
+    "errorCount24h",
+    "generatedAt"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: IntegrationDisableRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "connectionId": {
+      "type": "string",
+      "description": "Required."
+    }
+  },
+  "required": [
+    "connectionId"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: IntegrationDisabled 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "ok": {
+      "type": "boolean",
+      "enum": [
+        true
+      ]
+    }
+  },
+  "required": [
+    "ok"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: IntegrationValidateRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "connectionId": {
+      "type": "string",
+      "description": "Optional. When present, the verdict is recorded on that connection's \`lastTestStatus\`. When absent, nothing is written anywhere."
+    },
+    "provider": {
+      "type": "string",
+      "description": "Required. Must be in the registry."
+    },
+    "configJson": {
+      "type": "object",
+      "additionalProperties": {}
+    },
+    "secrets": {
+      "type": "object",
+      "additionalProperties": {},
+      "description": "Used for the check and NOT stored — this is how a credential can be tested before it is saved."
+    }
+  },
+  "required": [
+    "provider"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: IntegrationValidateResult 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "valid": {
+      "type": "boolean"
+    },
+    "error": {
+      "type": "string",
+      "description": "The provider's own message when invalid. Server-authored, not a code."
+    },
+    "testedAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "valid",
+    "testedAt"
   ]
 }"
 `;
@@ -29790,6 +30148,32 @@ exports[`API contract — per-schema snapshots schema: UserRefShort 1`] = `
     "name"
   ],
   "description": "User identity reference without email — used in audit-log entries and other places where leaking the email would be inappropriate."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: WebhookReceived 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "received": {
+      "type": "boolean",
+      "enum": [
+        true
+      ]
+    },
+    "eventId": {
+      "type": "string",
+      "description": "The persisted \`IntegrationWebhookEvent\` id, for correlating with diagnostics."
+    },
+    "status": {
+      "type": "string",
+      "description": "**THE field to read.** \`processed\`, \`ignored\` or \`error\` — so a failure is visible here rather than only in diagnostics, even though the status code is 200 either way. \`received: true\` says the signature passed, not that the handler succeeded."
+    }
+  },
+  "required": [
+    "received",
+    "status"
+  ]
 }"
 `;
 

@@ -413,7 +413,7 @@
     {
       "path": "/api/integrations/google/callback",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/integrations/sharepoint/callback",
@@ -423,7 +423,7 @@
     {
       "path": "/api/integrations/webhooks/{provider}",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/invites/{token}",
@@ -893,17 +893,17 @@
     {
       "path": "/api/t/{tenantSlug}/admin/integrations",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/t/{tenantSlug}/admin/integrations/diagnostics",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/t/{tenantSlug}/admin/integrations/google",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/t/{tenantSlug}/admin/integrations/google/calendar/sync",

@@ -128,7 +128,11 @@ export default function AdminIntegrationsPage() {
 
             if (!res.ok) {
                 const err = await res.json();
-                setMessage({ type: 'error', text: err.error || t('saveFailed') });
+                // `err.error` is the CODED envelope `{ code, message }` since
+                // #3080 coded this route's refusals — reading it as a string
+                // rendered an object. `?? ` rather than `||` so an empty
+                // message still falls back to the catalogue string.
+                setMessage({ type: 'error', text: err?.error?.message ?? t('saveFailed') });
             } else {
                 const data = await res.json();
                 setMessage({

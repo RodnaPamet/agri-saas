@@ -21,6 +21,7 @@ import {
 } from '@/app-layer/usecases/integrations';
 import { registry } from '@/app-layer/integrations/registry';
 import { jsonResponse } from '@/lib/api-response';
+import { codedBadRequest } from '@/lib/errors/types';
 
 /**
  * GET — list all integration connections for this tenant.
@@ -63,20 +64,29 @@ export const POST = withApiErrorHandling(
         isEnabled?: boolean;
     };
 
-    // Validate required fields
+    // CODED, not bare `{ error: string }` (#3080). This path's 400 also carries
+    // the tenant resolver's own coded refusals — every `/api/t/**` route's does —
+    // so a bare string here CONTRADICTED the envelope the spec declares for the
+    // status, and a client switching on `error.code` read `undefined`.
+    // `error-bodies-match-their-declared-schema` is what refuses the mismatch,
+    // and documenting the path is what surfaced it.
+    //
+    // `availableProviders` moves into `details`, which is the envelope's slot for
+    // exactly this and is already how Zod issues travel.
     if (!body.provider || typeof body.provider !== 'string') {
-        return jsonResponse({ error: 'provider is required' }, { status: 400 });
+        throw codedBadRequest('PROVIDER_REQUIRED', 'A provider is required.');
     }
     if (!body.name || typeof body.name !== 'string') {
-        return jsonResponse({ error: 'name is required' }, { status: 400 });
+        throw codedBadRequest('CONNECTION_NAME_REQUIRED', 'A connection name is required.');
     }
 
-    // Validate provider exists in registry
     if (!registry.getProvider(body.provider)) {
-        return jsonResponse({
-            error: `Unknown provider: ${body.provider}`,
-            availableProviders: registry.listProviderIds(),
-        }, { status: 400 });
+        throw codedBadRequest(
+            'UNKNOWN_PROVIDER',
+            `Unknown provider: ${body.provider}`,
+            undefined,
+            { availableProviders: registry.listProviderIds() },
+        );
     }
 
     const connection = await upsertIntegrationConnection(ctx, {
@@ -117,12 +127,17 @@ export const PUT = withApiErrorHandling(
     };
 
     if (!body.provider) {
-        return jsonResponse({ error: 'provider is required' }, { status: 400 });
+        throw codedBadRequest('PROVIDER_REQUIRED', 'A provider is required.');
     }
 
     const providerImpl = registry.getProvider(body.provider);
     if (!providerImpl) {
-        return jsonResponse({ error: `Unknown provider: ${body.provider}` }, { status: 400 });
+        throw codedBadRequest(
+            'UNKNOWN_PROVIDER',
+            `Unknown provider: ${body.provider}`,
+            undefined,
+            { availableProviders: registry.listProviderIds() },
+        );
     }
 
     // Validate connection
@@ -152,7 +167,7 @@ export const DELETE = withApiErrorHandling(
 
     const { connectionId } = await req.json() as { connectionId: string };
     if (!connectionId) {
-        return jsonResponse({ error: 'connectionId required' }, { status: 400 });
+        throw codedBadRequest('CONNECTION_ID_REQUIRED', 'A connection id is required.');
     }
 
     await removeIntegrationConnection(ctx, connectionId);
