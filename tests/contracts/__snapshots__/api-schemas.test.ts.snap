@@ -2843,6 +2843,44 @@ exports[`API contract — per-schema snapshots schema: AgroThresholds 1`] = `
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: AntivirusScanResult 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "fileId": {
+      "type": "string",
+      "description": "The \`FileRecord\` id. Supply this or \`pathKey\`."
+    },
+    "pathKey": {
+      "type": "string",
+      "description": "The object key, as an alternative to \`fileId\`."
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "clean",
+        "infected",
+        "skipped"
+      ],
+      "description": "Anything else is a 400 naming the three."
+    },
+    "details": {
+      "type": "string",
+      "description": "Engine output or threat names. Recorded, never rendered raw."
+    },
+    "engine": {
+      "type": "string"
+    },
+    "scannedAt": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "status"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: ApiKeyBulkRevokeRequest 1`] = `
 "{
   "type": "object",
@@ -28755,6 +28793,68 @@ exports[`API contract — per-schema snapshots schema: SpatialImportUpload 1`] =
     "file"
   ],
   "description": "multipart/form-data body for a parcel-boundary import."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: StagingSeedResult 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "success": {
+      "type": "boolean",
+      "enum": [
+        true
+      ]
+    },
+    "message": {
+      "type": "string"
+    },
+    "counts": {
+      "type": "object",
+      "properties": {
+        "tenants": {
+          "type": "integer",
+          "description": "Total farms in the deployment, not just seeded ones."
+        },
+        "users": {
+          "type": "integer",
+          "description": "Total users in the deployment."
+        },
+        "memberships": {
+          "type": "integer",
+          "description": "Memberships in the SEEDED farm only — unlike the two counts above, which are deployment-wide. Easy to misread as three figures about one thing."
+        }
+      },
+      "required": [
+        "tenants",
+        "users",
+        "memberships"
+      ],
+      "description": "Counted AFTER the seed. Two are deployment-wide totals and one is scoped to the seeded farm."
+    },
+    "login": {
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string"
+        },
+        "password": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "email",
+        "password"
+      ],
+      "description": "**A usable password, returned in plaintext.** It is the seeded administrator's, fixed in the source rather than generated, so it is the same on every deployment that runs this. No example is given here deliberately — the value would then be in a committed, published document.\\n\\nThis is the strongest reason the endpoint refuses in production with a 403 rather than merely doing nothing, and a reason not to proxy, log or screenshot the response: the credential is as live as the deployment is."
+    }
+  },
+  "required": [
+    "success",
+    "message",
+    "counts",
+    "login"
+  ]
 }"
 `;
 
