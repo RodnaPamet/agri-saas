@@ -304,6 +304,25 @@ Restores are drilled monthly by `infra/scripts/restore-test-dump.sh`
 via `.github/workflows/restore-test.yml`, which runs it once per
 target from a job matrix — it boots a real Postgres over the restored
 data directory rather than just checking a snapshot exists.
+**That matrix holds `agrent` ALONE since 2026-12-04, so this repo
+verifies no restore of `inflect-compliance` and no longer probes its
+backup's existence either** (owner ruling, #2652;
+RodnaPamet/inflect-compliance#6096 owes the sibling drill). The leg was
+not dropped for want of a backup — inflect's `pg_dump` is nightly and
+tracked here — but because the drill graded another product's dump
+against THIS product's `deploy/postgres/required-extensions`: the
+restore succeeded and then missed `fuzzystrmatch postgis
+postgis_topology`, which `postgres:16-alpine` does not ship and inflect
+does not use. Two scheduled runs, identical, and a permanently-red leg
+costs the other leg its signal, because the auto-filed CI-failure issue
+can never self-close. The declaration and the reasoning are in
+`docs/backup-restore.md`, which
+`tests/guards/restore-drill-targets-what-exists.test.ts` requires:
+every stack in that runbook's table is in exactly one of three states —
+drilled, declared unbacked, or declared not drilled here — and the
+third is REFUSED to any stack this repo builds, derived from the
+runbook's `Built by` row, so `agrent` cannot leave the drill behind a
+sentence.
 **The drill's validation battery runs on the VM, from a string the
 script builds — and that heredoc's delimiter is QUOTED (`cat
 <<'REMOTE'`) on purpose.** A quoted heredoc expands nothing, so the
