@@ -64,7 +64,12 @@ const LHCI_CALL = /^\s*timeout\s+-k\s+\d+\s+\d+\s+npx[\s\S]*?\|\|\s*status=\$\?\
  * the breach branch. `collect` writes a log WITHOUT it, which is how a crashed
  * Chrome looks — the case the retry loop was built for.
  */
-type Outcome = { kind: 'pass' } | { kind: 'budget'; lcp: number } | { kind: 'collect' };
+type Outcome =
+    | { kind: 'pass' }
+    | { kind: 'budget'; lcp: number }
+    | { kind: 'collect' }
+    /** #3328: the tool itself did not run. 137 is SIGKILL (OOM), 127 is not-invocable. */
+    | { kind: 'toolchain'; code: 127 | 137 };
 
 const ASSERTION_TABLE = (lcp: number) =>
     [
@@ -75,7 +80,18 @@ const ASSERTION_TABLE = (lcp: number) =>
         '      all values: 2066.278, 4105.168, 4121.923, 4124.123, 4281.702',
     ].join('\\n');
 
-function runGate(outcomes: Outcome[]) {
+/**
+ * `npxCache` names the directory the loop is told to purge (#3328), always
+ * created INSIDE the temp directory:
+ *   - omitted  → `npm-cache/_npx`, which matches the workflow's path guard, so
+ *                the loop should delete it; `cacheGone` then makes the purge
+ *                OBSERVABLE rather than merely announced.
+ *   - a name   → used instead, to exercise the guard (e.g. one not ending in
+ *                `_npx`, which must survive).
+ * It is ALWAYS set, so the loop never runs `npm config get cache` and can
+ * never aim `rm -rf` at the real npx cache of whoever runs these tests.
+ */
+function runGate(outcomes: Outcome[], opts: { npxCache?: string } = {}) {
     const script = gateScript();
     expect(script).toMatch(LHCI_CALL); // extraction is not vacuous
     const stubbed = script.replace(LHCI_CALL, '            lhci_stub || status=$?');
@@ -87,7 +103,11 @@ function runGate(outcomes: Outcome[]) {
                     ? `printf '%b\\n' "${ASSERTION_TABLE(o.lcp)}" > "$log"; return 1`
                     : o.kind === 'collect'
                       ? `echo "Run #1...failed! NO_NAVSTART" > "$log"; return 7`
-                      : `echo "Done running Lighthouse!" > "$log"; return 0`;
+                      : o.kind === 'toolchain'
+                        // No assertion table, as a dead toolchain writes no
+                        // report — 127 writes npm's own error, 137 nothing.
+                        ? `echo "lhci: command not found" > "$log"; return ${o.code}`
+                        : `echo "Done running Lighthouse!" > "$log"; return 0`;
             return `      ${i + 1}) ${body} ;;`;
         })
         .join('\n');
@@ -120,9 +140,27 @@ function runGate(outcomes: Outcome[]) {
     // loop opens with `rm -rf .lighthouseci`, which must never be aimed at a
     // real checkout.
     fs.symlinkSync(path.resolve(__dirname, '../../scripts'), path.join(dir, 'scripts'), 'dir');
-    const r = spawnSync('bash', [file], { cwd: dir, encoding: 'utf8' });
+    // ALWAYS inside the temp directory, and always created. An earlier draft
+    // let a test pass an absolute path and used `/tmp` as the
+    // does-not-match-the-guard case — which meant that weakening the guard in
+    // the workflow would have made this suite `rm -rf /tmp`. A test must not
+    // be one mutation away from deleting the machine.
+    const cache = path.join(dir, opts.npxCache ?? path.join('npm-cache', '_npx'));
+    fs.mkdirSync(cache, { recursive: true });
+    fs.writeFileSync(path.join(cache, 'sentinel'), 'a half-fetched @lhci/cli lives here');
+    const summaryFile = path.join(dir, 'step-summary.md');
+    fs.writeFileSync(summaryFile, '');
+
+    const r = spawnSync('bash', [file], {
+        cwd: dir,
+        encoding: 'utf8',
+        env: { ...process.env, NPX_CACHE_DIR: cache, GITHUB_STEP_SUMMARY: summaryFile },
+    });
+    // Read both BEFORE the cleanup below, or the assertions grade the rm.
+    const cacheGone = !fs.existsSync(cache);
+    const summary = fs.readFileSync(summaryFile, 'utf8');
     fs.rmSync(dir, { recursive: true, force: true });
-    return { code: r.status, out: `${r.stdout ?? ''}${r.stderr ?? ''}` };
+    return { code: r.status, out: `${r.stdout ?? ''}${r.stderr ?? ''}`, summary, cacheGone };
 }
 
 describe('the Lighthouse gate requires a breach to reproduce (#2207)', () => {
@@ -229,5 +267,103 @@ describe('the Lighthouse gate requires a breach to reproduce (#2207)', () => {
         expect(code).not.toBe(0);
         expect(out).toContain('collection failed 3/3');
         expect(out).not.toContain('unreproduced breach');
+    });
+});
+
+describe('a toolchain fault is not a budget result (#3328)', () => {
+    // #3328: `Lighthouse (mobile budget, login)` went red with
+    //   137 (attempt 1/3) -> 127 (2/3) -> 127 (3/3), 294s, nothing measured.
+    // 137 is SIGKILL — the runner OOM-killed the collection — and 127 is
+    // "command not found", so attempts 2 and 3 could not have succeeded
+    // whatever the page did. The CLI arrives via `npx --yes @lhci/cli@…` with
+    // no install step, so an OOM during that fetch leaves a partial cache
+    // entry which npx will not re-fetch. The loop must reset that precondition
+    // before spending an attempt, and must say WHICH failure it is reporting.
+
+    it('purges the npx cache after an OOM kill, and the purge is observable', () => {
+        const { code, out, cacheGone } = runGate([{ kind: 'toolchain', code: 137 }, { kind: 'pass' }]);
+        expect(out).toContain('TOOLCHAIN fault');
+        expect(out).toContain('Purged the npx cache');
+        // The assertion that matters. A message saying it purged is not a
+        // purge, and an `rm -rf` that silently matched nothing would print the
+        // same line.
+        expect(cacheGone).toBe(true);
+        expect(code).toBe(0);
+        expect(out).toContain('::notice::Lighthouse passed');
+    });
+
+    it('recovers on the retry, so one OOM does not fail the gate', () => {
+        const { code, out } = runGate([{ kind: 'toolchain', code: 137 }, { kind: 'pass' }]);
+        expect(code).toBe(0);
+        expect(out).not.toContain('TOOLCHAIN is broken');
+    });
+
+    it('FAILS FAST on a second fault instead of burning the third attempt', () => {
+        // The 294s #3328 recorded was two attempts against a toolchain that
+        // could not run. A third scripted attempt here would be consumed if
+        // the loop kept going.
+        const { code, out } = runGate([
+            { kind: 'toolchain', code: 137 },
+            { kind: 'toolchain', code: 127 },
+            { kind: 'pass' },
+        ]);
+        expect(out).toContain('TOOLCHAIN is broken');
+        expect(code).toBe(127);
+        expect(out).not.toContain('::notice::Lighthouse passed');
+        // And it must not have been dressed up as a page verdict.
+        expect(out).not.toContain('BUDGET');
+        expect(out).not.toContain('blew its budget”');
+    });
+
+    it('purges ONCE — the flag is what makes the loop terminate', () => {
+        const { out } = runGate([
+            { kind: 'toolchain', code: 137 },
+            { kind: 'toolchain', code: 137 },
+            { kind: 'pass' },
+        ]);
+        expect((out.match(/Purged the npx cache/g) ?? []).length).toBe(1);
+    });
+
+    it('refuses to rm a path that is not an npx cache', () => {
+        // `npm config get cache` returning empty would otherwise make this
+        // `rm -rf /_npx`. The guard requires absolute-and-ending-in-`_npx`.
+        const { out, cacheGone } = runGate([{ kind: 'toolchain', code: 137 }, { kind: 'pass' }], {
+            npxCache: 'not-an-npx-cache',
+        });
+        expect(out).toContain('could not locate an npx cache to purge');
+        expect(out).not.toContain('Purged the npx cache');
+        // Survives — and because it is a real directory, widening the guard in
+        // the workflow flips this to `true` and fails here.
+        expect(cacheGone).toBe(false);
+    });
+
+    it('tells the step summary that nothing was measured, not that a budget failed', () => {
+        // The check is named "Lighthouse (mobile budget, <page>)", which is
+        // what #3328 records a reader believing. The summary must contradict
+        // that reading rather than echo it.
+        const { summary } = runGate([
+            { kind: 'toolchain', code: 137 },
+            { kind: 'toolchain', code: 127 },
+        ]);
+        expect(summary).toContain('COLLECTION never ran');
+        expect(summary).toContain('this is not a budget result');
+        expect(summary).not.toContain('BUDGET exceeded');
+    });
+
+    it('still calls a reproduced breach a BUDGET result in the summary', () => {
+        // The other side of the biconditional: the distinction is only worth
+        // anything if the budget case still says budget.
+        const { summary } = runGate([
+            { kind: 'budget', lcp: 4121.923 },
+            { kind: 'budget', lcp: 4172.015 },
+        ]);
+        expect(summary).toContain('BUDGET exceeded');
+        expect(summary).not.toContain('COLLECTION never ran');
+    });
+
+    it('says COLLECTION never ran when three collections fail for other reasons', () => {
+        const { summary, out } = runGate([{ kind: 'collect' }, { kind: 'collect' }, { kind: 'collect' }]);
+        expect(out).toContain('collection failed 3/3');
+        expect(summary).toContain('COLLECTION never ran');
     });
 });
