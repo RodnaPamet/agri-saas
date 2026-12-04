@@ -16255,17 +16255,15 @@ exports[`API contract — per-schema snapshots schema: IntegrationConnection 1`]
     },
     "hasSecret": {
       "type": "boolean",
-      "enum": [
-        true
-      ],
-      "description": "**ALWAYS \`true\`, hardcoded (#3344).** The read never selects the secret column, so it cannot tell — and a connection created without \`secrets\` is accepted. Not usable as a readiness signal."
+      "description": "Whether a secret is stored for this connection — DERIVED since #3344, and the field to read before telling anybody an integration is ready.\\n\\nIt was \`true\` for every connection, hardcoded, and the read could not have computed it: \`listIntegrationConnections\` never selected the secret column. A connection created without \`secrets\` is accepted — \`POST\` requires only \`provider\` and \`name\` — so a secret-less connection read as configured while every webhook delivery to the URL below was 401ed for want of a signature. The database answers it now, with the ciphertext never leaving it."
     },
     "secretStatus": {
       "type": "string",
       "enum": [
-        "••••••••"
+        "••••••••",
+        "not configured"
       ],
-      "description": "A constant mask, for the same reason (#3344). It does not mean a secret exists."
+      "description": "The mask when a secret is stored, \`not configured\` when none is — so the mask now means something (#3344). Display sugar over \`hasSecret\`, and server-authored English: a localised client should switch on the boolean and supply its own wording, which is what the admin screen does."
     },
     "webhookUrl": {
       "type": "string",

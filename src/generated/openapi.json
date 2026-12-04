@@ -15378,17 +15378,15 @@
           },
           "hasSecret": {
             "type": "boolean",
-            "enum": [
-              true
-            ],
-            "description": "**ALWAYS `true`, hardcoded (#3344).** The read never selects the secret column, so it cannot tell — and a connection created without `secrets` is accepted. Not usable as a readiness signal."
+            "description": "Whether a secret is stored for this connection — DERIVED since #3344, and the field to read before telling anybody an integration is ready.\n\nIt was `true` for every connection, hardcoded, and the read could not have computed it: `listIntegrationConnections` never selected the secret column. A connection created without `secrets` is accepted — `POST` requires only `provider` and `name` — so a secret-less connection read as configured while every webhook delivery to the URL below was 401ed for want of a signature. The database answers it now, with the ciphertext never leaving it."
           },
           "secretStatus": {
             "type": "string",
             "enum": [
-              "••••••••"
+              "••••••••",
+              "not configured"
             ],
-            "description": "A constant mask, for the same reason (#3344). It does not mean a secret exists."
+            "description": "The mask when a secret is stored, `not configured` when none is — so the mask now means something (#3344). Display sugar over `hasSecret`, and server-authored English: a localised client should switch on the boolean and supply its own wording, which is what the admin screen does."
           },
           "webhookUrl": {
             "type": "string",
@@ -116663,7 +116661,7 @@
       "get": {
         "operationId": "listIntegrationConnections",
         "summary": "The farm's integration connections",
-        "description": "Every connection, newest first, unpaginated, plus the provider registry and the webhook base URL — one read backing the whole admin screen.\n\n**`hasSecret` and `secretStatus` are constants (#3344)** and say nothing about whether a secret is stored. `lastTestStatus` is the field that carries real information, and only once PUT has been called.\n\nDisabled connections are included; filter on `isEnabled` yourself.",
+        "description": "Every connection, newest first, unpaginated, plus the provider registry and the webhook base URL — one read backing the whole admin screen.\n\n`hasSecret` is derived and says whether a secret is stored (#3344); it was a hardcoded `true` for every connection until 2026-12-04, and `secretStatus` a constant mask beside it. `lastTestStatus` is the other real signal, and only once PUT has been called.\n\nDisabled connections are included; filter on `isEnabled` yourself.",
         "tags": [
           "Integrations"
         ],
