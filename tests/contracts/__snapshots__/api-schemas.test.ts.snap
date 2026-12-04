@@ -20092,10 +20092,12 @@ exports[`API contract — per-schema snapshots schema: MfaEnrollmentRemoveReques
   "properties": {
     "targetUserId": {
       "type": "string",
-      "description": "The member to reset. Omit for yourself. ADMIN required for anyone else — and note the hazard above: an unrecognised or empty value is treated as \\"omitted\\", not as an error (#3330)."
+      "minLength": 1,
+      "maxLength": 64
     }
   },
-  "description": "The whole body is optional; no body at all means \\"remove mine\\"."
+  "additionalProperties": false,
+  "description": "The whole body is optional and NO BODY AT ALL means \\"remove mine\\". A body that is present must match exactly: an unknown or misspelled key is a 400, not a silent self-removal (#3330)."
 }"
 `;
 

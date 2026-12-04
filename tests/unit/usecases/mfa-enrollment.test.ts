@@ -244,4 +244,15 @@ describe('removeMfaEnrollment', () => {
         const r = await removeMfaEnrollment(userCtx);
         expect(r.removed).toBe(false);
     });
+
+    it('does NOT treat an empty target as "no target given" — #3330', async () => {
+        // The line was `targetUserId || ctx.userId`, so every falsy value
+        // resolved a credential removal onto the CALLER. The route's schema
+        // refuses an empty string now, which makes this unreachable THROUGH
+        // the route and is exactly why it is asserted at the usecase: the
+        // `??` is for a second caller arriving without that validation, and
+        // an unobservable defence is one somebody later "simplifies" away.
+        await expect(removeMfaEnrollment(userCtx, '')).rejects.toThrow(/Only admins/);
+        expect(mockEnrollDelete).not.toHaveBeenCalled();
+    });
 });

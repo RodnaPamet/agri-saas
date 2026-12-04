@@ -66,3 +66,29 @@ export const RevokeSessionsInput = z.object({
     targetUserId: z.string().cuid().optional(), // If absent, revoke current user's sessions
 });
 export type RevokeSessionsInputType = z.infer<typeof RevokeSessionsInput>;
+
+/**
+ * `DELETE /t/{slug}/security/mfa/enroll` — #3330.
+ *
+ * `.strict()` is the whole point rather than a default. The route used to read
+ * the field by hand inside an empty `catch`, with the usecase resolving
+ * `targetUserId || ctx.userId`, so a case typo (`targetUserid`), the wrong
+ * field name (`userId`), an empty string, or unparseable JSON ALL silently
+ * retargeted a credential removal to the CALLER and answered
+ * `200 { removed: true }`.
+ *
+ * Strict makes every one of those a 400. `.min(1)` is what refuses the empty
+ * string specifically — without it, `''` would parse and then mean "me" again
+ * at the `??`.
+ *
+ * Optional, because an ABSENT body is the legitimate self-removal case. The
+ * route distinguishes absent from unreadable before it gets here, which is the
+ * distinction the old empty catch erased.
+ */
+export const RemoveMfaEnrollmentSchema = z
+    .object({
+        targetUserId: z.string().min(1).max(64).optional(),
+    })
+    .strict();
+
+export type RemoveMfaEnrollmentInput = z.infer<typeof RemoveMfaEnrollmentSchema>;

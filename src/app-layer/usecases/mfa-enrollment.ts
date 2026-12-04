@@ -153,7 +153,14 @@ export async function removeMfaEnrollment(
     ctx: RequestContext,
     targetUserId?: string,
 ): Promise<{ removed: boolean }> {
-    const effectiveUserId = targetUserId || ctx.userId;
+    /*
+     * `??`, never `||` — #3330. The route's schema already refuses an empty
+     * string, so this is belt-and-braces, but `||` is the line that ENCODED
+     * the defect: it treated every falsy value as "no target given" and
+     * resolved a credential removal onto the caller. A second caller reaching
+     * this usecase without the route's validation must not inherit that.
+     */
+    const effectiveUserId = targetUserId ?? ctx.userId;
 
     // Non-admins can only remove their own enrollment
     if (effectiveUserId !== ctx.userId && !ctx.permissions.canAdmin) {
