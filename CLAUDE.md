@@ -3162,7 +3162,7 @@ management view as deliberately UNfiltered.
 **Still open: inbound messages on EXISTING threads.** Hiding the listings stops
 new conversations, which is what the notice claims; a counterparty mid-
 negotiation silently losing their correspondent is the #1325-shaped harm and a
-separate product question. Tracked on **#2755** — #1655 built the freeze and
+separate product question. Tracked on **#2755** (closed) — #1655 built the freeze and
 closed COMPLETED, so it is not where this is held.
 
 ### P5.8 — the triage alert, and why it is one mail per RUN
