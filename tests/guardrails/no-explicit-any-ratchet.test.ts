@@ -61,8 +61,25 @@ const SRC_DIR = path.join(REPO_ROOT, 'src');
  *     STEP_ORDER vs ONBOARDING_STEPS divergence (×3, a latent bug
  *     out of P1 scope) and retention-notifications' system-user gap
  *     (×1) — each carries an inline eslint-disable + reason.
+ *
+ *   • 4 → 0: #3332 (2026-12-04). Both of those debts are paid, and the
+ *     entry above describes what each cast was hiding rather than merely
+ *     where it was — which is worth keeping, because in both cases the cast
+ *     turned out to be load-bearing for a real defect. The onboarding three
+ *     were the only thing letting a step from `OnboardingStepEnum` be passed
+ *     to usecases typed against a seventh-name list, and that divergence
+ *     persisted `currentStep` wrong for five of six steps. The
+ *     retention-notifications one went with #2787, which the paragraph above
+ *     calls "a latent bug out of P1 scope" and whose own title records that
+ *     the cast hid TWO defects.
+ *
+ *     Note the baseline was ALREADY stale by one: #2787 removed the fourth
+ *     cast and left the ceiling at 4. The drift sentinel below only asserts
+ *     baseline >= actual, so a stale-high ceiling is slack that accumulates
+ *     silently — which is the shape this guard exists to prevent, one level
+ *     up. Zero is the one ceiling with no slack available.
  */
-const CURRENT_BASELINE = 4;
+const CURRENT_BASELINE = 0;
 
 const AS_ANY_RE = /\bas\s+any\b/;
 
@@ -219,9 +236,20 @@ describe('Epic C — `as any` count ratchet', () => {
         // decides whether blanking is positional rather than whole-line.
         expect(countAsAnyIn('const c = d as any; // not as any other thing')).toBe(1);
 
-        // And the scan over the real tree still finds the casts the ratchet
-        // is counting, so this file is not green by scanning nothing.
-        expect(findAsAnyHits().length).toBeGreaterThan(0);
+        // The real tree holds ZERO casts since #3332, so the hit count can no
+        // longer be this control's floor — it asserted
+        // `findAsAnyHits().length > 0` for exactly the right reason ("not
+        // green by scanning nothing") and that assertion has now been made
+        // false by success. The floor it was standing in for is the
+        // POPULATION, and `control: the ratchet walks a real source tree`
+        // above holds it independently at >200 files. What remains to prove
+        // here is the DETECTOR, which the fixtures above do, on the real code
+        // path rather than a copy.
+        //
+        // Keep it this way round: re-floor on hits and the guard goes red the
+        // day the debt is paid, which teaches whoever sees it to raise the
+        // ceiling instead.
+        expect(findAsAnyHits()).toEqual([]);
     });
 
     it(`total \`as any\` count in src/ stays at or below ${CURRENT_BASELINE}`, () => {

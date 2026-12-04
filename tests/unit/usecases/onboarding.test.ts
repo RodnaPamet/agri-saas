@@ -18,9 +18,14 @@
  *   4. completeOnboardingStep is idempotent for already-completed steps.
  *   5. The automation pass runs OUTSIDE the transaction (errors are
  *      logged, never thrown).
- *   6. checkCompletionCriteria is a pure function with framework-conditional
- *      logic — REVIEW_AND_FINISH always required; CONTROL_BASELINE_INSTALL
- *      only required when frameworks were selected.
+ *   6. `getNextStep` advances through the ONE canonical list, and answers
+ *      `null` at the end rather than the current step (#3332).
+ *
+ * `checkCompletionCriteria`'s tests left with the function in #3332: it had no
+ * production caller, and the list it checked against (`REVIEW_AND_FINISH`,
+ * `CONTROL_BASELINE_INSTALL`) was the compliance-era vocabulary the teardown
+ * removed. It was also, notably, the CONSISTENT one — it used the schema's
+ * names while the live `getNextStep` used a seventh set of its own.
  */
 
 jest.mock('@/lib/db-context', () => ({
@@ -56,7 +61,6 @@ import {
     saveOnboardingStep,
     completeOnboardingStep,
     finishOnboarding,
-    checkCompletionCriteria,
 } from '@/app-layer/usecases/onboarding';
 import { runInTenantContext } from '@/lib/db-context';
 import { OnboardingRepository } from '@/app-layer/repositories/OnboardingRepository';
@@ -155,6 +159,44 @@ describe('completeOnboardingStep', () => {
         expect(mockCompleteStep).not.toHaveBeenCalled();
     });
 
+    it('advances to the NEXT canonical step — the persisted value (#3332)', async () => {
+        // `getNextStep`'s answer is what `completeStep` WRITES to
+        // `currentStep`, and the client resumes from that column. It used to
+        // walk a seven-name list of the usecase's own, so completing
+        // `COMPANY_PROFILE` stored `FRAMEWORK_SELECTION` — a step the wizard
+        // does not contain, which it silently ignored on load, reopening on
+        // the company profile for ever.
+        mockRunInTx.mockImplementationOnce(async (_ctx, fn) => fn({} as never));
+        mockGetByTenantId.mockResolvedValueOnce({
+            status: 'IN_PROGRESS', completedSteps: [], stepData: {},
+        } as never);
+        mockCompleteStep.mockResolvedValueOnce({ id: 'ob-1', stepData: {} } as never);
+
+        await completeOnboardingStep(makeRequestContext('ADMIN'), 'COMPANY_PROFILE');
+
+        expect(mockCompleteStep).toHaveBeenCalledWith(
+            expect.anything(), expect.anything(), 'COMPANY_PROFILE', 'TEAM_SETUP',
+        );
+    });
+
+    it('and answers NULL on the last step rather than itself (#3332)', async () => {
+        // `null` means "no step after this one", and `completeStep` then
+        // leaves `currentStep` alone. Returning the current step was the line
+        // that made "finished the wizard" and "cannot get past this step"
+        // the same stored state.
+        mockRunInTx.mockImplementationOnce(async (_ctx, fn) => fn({} as never));
+        mockGetByTenantId.mockResolvedValueOnce({
+            status: 'IN_PROGRESS', completedSteps: ['COMPANY_PROFILE'], stepData: {},
+        } as never);
+        mockCompleteStep.mockResolvedValueOnce({ id: 'ob-1', stepData: {} } as never);
+
+        await completeOnboardingStep(makeRequestContext('ADMIN'), 'TEAM_SETUP');
+
+        expect(mockCompleteStep).toHaveBeenCalledWith(
+            expect.anything(), expect.anything(), 'TEAM_SETUP', null,
+        );
+    });
+
     it('runs the automation OUTSIDE the transaction (failures do not throw)', async () => {
         mockRunInTx.mockImplementationOnce(async (_ctx, fn) => fn({} as never));
         mockGetByTenantId.mockResolvedValueOnce({
@@ -187,53 +229,3 @@ describe('finishOnboarding', () => {
     });
 });
 
-describe('checkCompletionCriteria — pure function', () => {
-    it('requires COMPANY_PROFILE and REVIEW_AND_FINISH', () => {
-        const issues = checkCompletionCriteria([], [], {});
-        expect(issues).toEqual(expect.arrayContaining([
-            expect.stringMatching(/Company profile/),
-            expect.stringMatching(/Review step/),
-        ]));
-    });
-
-    it('returns no issues when only required steps are completed and no frameworks are selected', () => {
-        const issues = checkCompletionCriteria(
-            ['COMPANY_PROFILE', 'REVIEW_AND_FINISH'],
-            ['FRAMEWORK_SELECTION'],
-            {},
-        );
-        expect(issues).toEqual([]);
-    });
-
-    it('flags missing CONTROL_BASELINE_INSTALL when frameworks WERE selected', () => {
-        const issues = checkCompletionCriteria(
-            ['COMPANY_PROFILE', 'REVIEW_AND_FINISH', 'FRAMEWORK_SELECTION'],
-            [],
-            { FRAMEWORK_SELECTION: { selectedFrameworks: ['ISO27001'] } },
-        );
-        expect(issues).toEqual(expect.arrayContaining([
-            expect.stringMatching(/Practice baseline install/),
-        ]));
-    });
-
-    it('does NOT flag CONTROL_BASELINE_INSTALL when FRAMEWORK_SELECTION was completed but EMPTY', () => {
-        const issues = checkCompletionCriteria(
-            ['COMPANY_PROFILE', 'REVIEW_AND_FINISH', 'FRAMEWORK_SELECTION'],
-            [],
-            { FRAMEWORK_SELECTION: { selectedFrameworks: [] } },
-        );
-        // Regression: a refactor that flagged this case would force
-        // the user to install practices for frameworks they explicitly
-        // chose NOT to select — a UX regression.
-        expect(issues).toEqual([]);
-    });
-
-    it('passes when CONTROL_BASELINE_INSTALL was skipped (skipping satisfies the gate)', () => {
-        const issues = checkCompletionCriteria(
-            ['COMPANY_PROFILE', 'REVIEW_AND_FINISH', 'FRAMEWORK_SELECTION'],
-            ['CONTROL_BASELINE_INSTALL'],
-            { FRAMEWORK_SELECTION: { selectedFrameworks: ['ISO27001'] } },
-        );
-        expect(issues).toEqual([]);
-    });
-});

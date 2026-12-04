@@ -135,37 +135,63 @@ describe('OnboardingRepository.saveStepData', () => {
 });
 
 describe('OnboardingRepository.completeStep', () => {
+    /*
+     * These cases used to pass `'FRAMEWORKS'` and `'INVITE_TEAM'` — a FIFTH
+     * and SIXTH step vocabulary, belonging to none of the three lists #3332
+     * found, and invented here. That is why this suite could never have caught
+     * the disagreement it sits closest to: the names were typed as `string`,
+     * so any two of them satisfied it. They are the canonical union now, and
+     * `tsc` is what refuses an invented one.
+     */
     it('appends the finished step and advances the pointer', async () => {
-        db.tenantOnboarding.findUnique.mockResolvedValue({ completedSteps: ['COMPANY_PROFILE'] });
+        db.tenantOnboarding.findUnique.mockResolvedValue({ completedSteps: [] });
 
-        await OnboardingRepository.completeStep(asTx(db), ctx, 'FRAMEWORKS', 'INVITE_TEAM');
+        await OnboardingRepository.completeStep(asTx(db), ctx, 'COMPANY_PROFILE', 'TEAM_SETUP');
 
         expect(dataOf(db.tenantOnboarding.update)).toEqual({
-            completedSteps: { set: ['COMPANY_PROFILE', 'FRAMEWORKS'] },
-            currentStep: 'INVITE_TEAM',
+            completedSteps: { set: ['COMPANY_PROFILE'] },
+            currentStep: 'TEAM_SETUP',
         });
+    });
+
+    it('LEAVES currentStep alone when there is no next step (#3332)', async () => {
+        // `null` is the last step's answer. The column is NOT NULL, and the
+        // honest value for "completed the final step" is the final step —
+        // `finishOnboarding` is what moves `status`, so "on the last step"
+        // and "done" stay distinguishable. Break: writing `null` here is a
+        // Prisma validation error on every finish.
+        db.tenantOnboarding.findUnique.mockResolvedValue({
+            completedSteps: ['COMPANY_PROFILE'],
+        });
+
+        await OnboardingRepository.completeStep(asTx(db), ctx, 'TEAM_SETUP', null);
+
+        expect(dataOf(db.tenantOnboarding.update)).toEqual({
+            completedSteps: { set: ['COMPANY_PROFILE', 'TEAM_SETUP'] },
+        });
+        expect('currentStep' in dataOf(db.tenantOnboarding.update)).toBe(false);
     });
 
     it('does not double-record a step completed twice', async () => {
         // Break: pushing unconditionally. Going Back and Next in the
         // wizard would grow the array without bound, and the progress
-        // meter — which divides by the array length — would climb past
-        // 100%.
+        // meter — which divides by the canonical step count — would climb
+        // past 100%.
         db.tenantOnboarding.findUnique.mockResolvedValue({
-            completedSteps: ['COMPANY_PROFILE', 'FRAMEWORKS'],
+            completedSteps: ['COMPANY_PROFILE', 'TEAM_SETUP'],
         });
 
-        await OnboardingRepository.completeStep(asTx(db), ctx, 'FRAMEWORKS', 'INVITE_TEAM');
+        await OnboardingRepository.completeStep(asTx(db), ctx, 'TEAM_SETUP', null);
 
         expect(dataOf(db.tenantOnboarding.update).completedSteps).toEqual({
-            set: ['COMPANY_PROFILE', 'FRAMEWORKS'],
+            set: ['COMPANY_PROFILE', 'TEAM_SETUP'],
         });
     });
 
     it('starts the list from empty when the row has none yet', async () => {
         db.tenantOnboarding.findUnique.mockResolvedValue(null);
 
-        await OnboardingRepository.completeStep(asTx(db), ctx, 'COMPANY_PROFILE', 'FRAMEWORKS');
+        await OnboardingRepository.completeStep(asTx(db), ctx, 'COMPANY_PROFILE', 'TEAM_SETUP');
 
         expect(dataOf(db.tenantOnboarding.update).completedSteps).toEqual({
             set: ['COMPANY_PROFILE'],

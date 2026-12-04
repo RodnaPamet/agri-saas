@@ -1,25 +1,37 @@
 /**
  * The first-run onboarding wizard (#3080).
  *
- * Six paths, six operations. The surface is small and the contract is almost
- * entirely about one column, `TenantOnboarding.currentStep`, which **does not
- * mean what its name suggests** — so most of what follows is about reading the
- * responses correctly rather than about calling the routes.
+ * Six paths, six operations. The surface is small, and most of what follows is
+ * about reading the responses correctly rather than about calling the routes.
  *
- * ── THREE step vocabularies, and the server persists from the wrong one ──
+ * ── ONE step vocabulary, since #3332 ──
  *
- * #3332, filed rather than patched. There are three lists and no two agree:
- * the client wizard offers TWO steps, the schema this API validates against
- * has SIX and calls itself canonical, and the usecase layer walks a SEVEN-name
- * list whose names are near-misses of the schema's (`ASSETS` for
+ * There were THREE and no two agreed: the client wizard offered two steps,
+ * this API validated against a six-name list calling itself canonical, and the
+ * usecase layer walked a SEVEN-name list of near-misses (`ASSETS` for
  * `ASSET_SETUP`, `CONTROLS` for `CONTROL_BASELINE_INSTALL`, `TEAM` for
- * `TEAM_SETUP`, `REVIEW` for `REVIEW_AND_FINISH`) plus a `RISKS` that exists
- * nowhere else.
+ * `TEAM_SETUP`, `REVIEW` for `REVIEW_AND_FINISH`) plus a `RISKS` that existed
+ * nowhere else — and the usecase's was the list whose answer got PERSISTED.
  *
- * `getNextStep` returns the CURRENT step when its lookup misses, and its
- * answer is persisted, so `currentStep` is wrong for five of the six steps a
- * client may send — and for one of them the server stores a value its own
- * enum would reject. Every operation that returns the state says so.
+ * `getNextStep` returned the CURRENT step when its lookup missed, so
+ * `currentStep` was wrong for five of the six steps a client could send, and
+ * completing `FRAMEWORK_SELECTION` stored `ASSETS`, a value this API's own
+ * enum rejects. The client resumes from that column and ignores a name it
+ * cannot find, so a farm that completed the company profile reopened on the
+ * company profile — measured on production, one farm, for weeks.
+ *
+ * There is now one list: `COMPANY_PROFILE`, then `TEAM_SETUP`. The usecase and
+ * the client derive from it, so `currentStep` holds a step the wizard has.
+ *
+ * ── The four retired steps are REFUSED now, and that is a breaking change ──
+ *
+ * `FRAMEWORK_SELECTION`, `ASSET_SETUP`, `CONTROL_BASELINE_INSTALL` and
+ * `REVIEW_AND_FINISH` are GRC concepts whose models the teardown removed
+ * (#547); the fourth was a summary of the other three. Sending one is a 400
+ * where it used to be a 200 whose only lasting effect was an unusable
+ * `currentStep`. No in-repo or iOS caller sends them, and the client's own
+ * Finish button did until this change — it posted `REVIEW_AND_FINISH`, a step
+ * its own wizard does not contain.
  *
  * ── `completedSteps` conflates completed with SKIPPED ──
  *
@@ -28,12 +40,14 @@
  * `completedSteps` too. Reading that array as "what the farm actually did"
  * overcounts; `stepData._skippedSteps` is the only discriminator.
  *
- * ── `totalSteps` is 7, so a finished wizard reads 29% ──
+ * ── `totalSteps` is 2, and 100% is reachable ──
  *
- * `metrics` divides by the seven-name usecase list. The client offers two
- * steps, so completing everything the product offers shows `2 of 7`. There is
- * no route to 100% through the UI; even all six the API accepts tops out at
- * 86%.
+ * It divided by the seven-name usecase list, so completing everything the
+ * product offers read `2 of 7` and no route to 100% existed. The numerator is
+ * now the INTERSECTION of `completedSteps` with the canonical list, which is
+ * what keeps a row written under the old vocabulary from reporting over 100%:
+ * `completedSteps` is not pruned, because it is the record of what was
+ * completed, including under names since retired.
  *
  * ── Seven of eight usecases are ADMIN; the state read is the exception ──
  *
@@ -41,14 +55,6 @@
  * /onboarding/state` is a member-reachable write, which is recorded on that
  * operation rather than filed — the row is tenant-scoped, holds nothing
  * sensitive, and is the same `NOT_STARTED` row `start` would make.
- *
- * ── The GRC inheritance is visible in the step names ──
- *
- * `FRAMEWORK_SELECTION`, `CONTROL_BASELINE_INSTALL` and the usecase's
- * `CONTROLS` / `RISKS` are compliance concepts whose models the GRC teardown
- * removed. The wizard still accepts them. That is the shape the automation
- * catalogue had — a step list is a claim about the schema, and this one has
- * outlived its subject.
  */
 import { z } from '@/lib/openapi/zod';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
@@ -69,14 +75,17 @@ const TenantParams = z.object({
 const OnboardingStatus = z.enum(['NOT_STARTED', 'IN_PROGRESS', 'COMPLETED', 'SKIPPED']);
 
 const CURRENT_STEP_NOTE =
-    'The step the server believes the farm is on. **Do not trust it to advance '
-    + '(#3332).** `getNextStep` walks a seven-name list that shares only two '
-    + 'names with the six this API validates, and falls back to the CURRENT '
-    + 'step on a miss — so completing `ASSET_SETUP`, `CONTROL_BASELINE_INSTALL`, '
-    + '`TEAM_SETUP` or `REVIEW_AND_FINISH` stores that same step back, and '
-    + 'completing `FRAMEWORK_SELECTION` stores `ASSETS`, which this API would '
-    + 'refuse if you sent it. A client resuming from this value should tolerate '
-    + 'a name it does not know rather than treating it as authoritative.';
+    'The step the farm is on, and a value this enum accepts — which it was not '
+    + 'until #3332. The server advanced through a seven-name list sharing two '
+    + 'names with the six this API then validated, falling back to the CURRENT '
+    + 'step on a miss, so four of the six steps stored themselves back and '
+    + '`FRAMEWORK_SELECTION` stored `ASSETS`, a name this API would have '
+    + 'refused. One list now, derived from the same constant the client builds '
+    + 'its wizard from.\n\n'
+    + 'Resuming from it is the intended use. A row written before the fix may '
+    + 'still hold a retired name — the migration moved the ones in flight, and '
+    + 'a client that cannot place the value should start at the first step '
+    + 'rather than refuse.';
 
 const OnboardingStateSchema = z
     .object({
@@ -133,16 +142,18 @@ const OnboardingMetricsSchema = z
         }),
         totalSteps: z.number().int().openapi({
             description:
-                '**Always 7, and that is wrong (#3332)** — it is the length of the '
-                + 'usecase layer\'s seven-name list, not of the six this API accepts '
-                + 'or the two the wizard offers.',
-            example: 7,
+                'The number of steps the wizard has — 2. It was 7 until #3332: the '
+                + 'length of a list belonging to the usecase layer alone, so the '
+                + 'figure described neither the steps this API accepted nor the ones '
+                + 'the client rendered.',
+            example: 2,
         }),
         progress: z.number().int().openapi({
             description:
-                'Integer percentage, `round(completedSteps / 7 * 100)`. So a farm that '
-                + 'completes both steps the wizard offers is shown **29**, and all six '
-                + 'the API accepts tops out at 86. There is no input that produces 100.',
+                'Integer percentage, `round(completedSteps / totalSteps * 100)`, so a '
+                + 'farm that completes both steps is shown 100. It divided by 7 until '
+                + '#3332 and showed **29** for exactly that farm; no input produced '
+                + '100 at all.',
         }),
         startedAt: z.string().datetime().nullable().optional(),
         completedAt: z.string().datetime().nullable().optional(),
@@ -221,9 +232,11 @@ export function registerOnboardingPaths(registry: OpenAPIRegistry): void {
             + '`stepData._skippedSteps`. So a skip is not a no-op: it marks the step '
             + 'done, moves the wizard on, and is distinguishable from a real '
             + 'completion only by that pseudo-key.\n\n'
-            + '**`currentStep` is advanced from the wrong list (#3332)** — see the '
-            + 'field description. For four of the six steps the advance is a no-op, '
-            + 'and for `FRAMEWORK_SELECTION` it stores a name this API rejects.\n\n'
+            + 'Completing the LAST step leaves `currentStep` on it rather than '
+            + 'moving anywhere: there is no step after it, and `finish` is what ends '
+            + 'the wizard. Until #3332 that was also what happened in the MIDDLE of '
+            + 'the wizard, for four of the six steps then accepted, which made '
+            + '"finished" and "stuck" the same stored state.\n\n'
             + 'All three refuse with a 400 unless the status is `IN_PROGRESS`. '
             + '`data` is ignored by `complete` and `skip`.',
         tags: TAGS,
@@ -251,14 +264,16 @@ export function registerOnboardingPaths(registry: OpenAPIRegistry): void {
         summary: 'Mark onboarding complete',
         description:
             'Moves the row to `COMPLETED` and stamps `completedAt`.\n\n'
-            + '**Nothing is required to have been done.** `REQUIRED_STEPS` is declared '
-            + 'in `src/lib/schemas/onboarding.ts` and read by nothing, and '
-            + '`checkCompletionCriteria` has no production caller — both are exercised '
-            + 'only by tests (#3332). The single precondition is that the status is '
-            + '`IN_PROGRESS`, so a farm may finish with zero completed steps.\n\n'
-            + 'That is also what makes finishing reachable at all: `REQUIRED_STEPS` '
-            + 'names `REVIEW_AND_FINISH`, which the client wizard does not offer, so '
-            + 'had it been enforced nobody could have finished through the UI.\n\n'
+            + '**Nothing is required to have been done.** The single precondition is '
+            + 'that the status is `IN_PROGRESS`, so a farm may finish with zero '
+            + 'completed steps.\n\n'
+            + 'That is a deliberate posture rather than a gap, and #3332 settled it '
+            + 'by deleting the alternative: `REQUIRED_STEPS` and '
+            + '`checkCompletionCriteria` declared a completion rule, were read by '
+            + 'nothing, and named `REVIEW_AND_FINISH` — a step the wizard does not '
+            + 'offer, so had either been enforced nobody could have finished through '
+            + 'the UI. A declaration that reads as a control while enforcing nothing '
+            + 'is worse than its absence.\n\n'
             + 'Not idempotent — a second call is a 400, because the status is no '
             + 'longer `IN_PROGRESS`.',
         tags: TAGS,
@@ -315,12 +330,15 @@ export function registerOnboardingPaths(registry: OpenAPIRegistry): void {
             + 'OMITS `currentStep`, `startedAt` and `completedAt` rather than nulling '
             + 'them. With a row it answers all seven. A client reading '
             + '`metrics.currentStep` must handle the key being absent.\n\n'
-            + '**`totalSteps` is 7 and `progress` is computed from it (#3332)**, so '
-            + 'the numbers do not describe the wizard an operator sees: finishing both '
-            + 'steps the client offers reads `2 of 7` and **29%**. Nothing here can '
-            + 'produce 100.\n\n'
-            + 'ADMIN-gated, unlike the state read next door — so this miscount is what '
-            + 'a farm\'s administrator is shown.',
+            + '`progress` is `round(completedSteps / totalSteps * 100)` and 100 is '
+            + 'reachable — it was not until #3332, when `totalSteps` was 7 against a '
+            + 'two-step wizard and finishing everything the product offers read '
+            + '`2 of 7`, or 29%.\n\n'
+            + '`completedSteps` counts only steps the wizard HAS. A row written under '
+            + 'the earlier vocabulary can hold names it does not — the array is not '
+            + 'pruned, since it records what was completed — and counting those would '
+            + 'report over 100%.\n\n'
+            + 'ADMIN-gated, unlike the state read next door.',
         tags: TAGS,
         params: TenantParams,
         success: {
