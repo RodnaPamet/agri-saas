@@ -82,6 +82,32 @@ const KNOWN_EMPTY: Record<string, string> = {
  * a map's values.
  */
 const KNOWN_EMPTY_NESTED: Record<string, string> = {
+    // ─── integrations (#3080) ───
+    //
+    // One value shape, four positions, open BY CONSTRUCTION: the integration
+    // framework dispatches to a provider registry, and each provider decides what
+    // its own config and secrets look like. Declaring a shape here would be a guess
+    // about every provider that exists and every one that is added.
+    'IntegrationConnectionUpsertRequest.configJson':
+        'integrations.paths.ts — provider-specific configuration, handed to ' +
+        '`upsertIntegrationConnection` and stored as JSON without this API inspecting ' +
+        'it. The provider registry is the only thing that knows the shape, and it is ' +
+        'extensible at runtime, so an exhaustive union here would be wrong the moment ' +
+        'a provider is added. The accepted provider IDS are discoverable — the list ' +
+        'read returns `availableProviders` and an `UNKNOWN_PROVIDER` refusal carries ' +
+        'them in `details` — so a client is not left guessing WHICH provider, only ' +
+        'what that provider wants. Revisit if the registry ever exposes a per-provider ' +
+        'config schema; that is the thing that would make this declarable.',
+    'IntegrationConnectionUpsertRequest.secrets':
+        'Same route, same reason — and additionally write-only: it is encrypted on ' +
+        'arrival and there is no read path, so no response shape depends on it either.',
+    'IntegrationValidateRequest.configJson':
+        'The PUT (validate) half of the same pair. Delete together with the POST ' +
+        'entries above.',
+    'IntegrationValidateRequest.secrets':
+        'Same, and these particular secrets are not even stored — the validate route ' +
+        'uses them for one provider call and discards them.',
+
     // ─── onboarding (#3080) ───
     //
     // One value, two positions, and it is heterogeneous by construction rather

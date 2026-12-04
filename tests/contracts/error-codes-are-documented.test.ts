@@ -752,7 +752,6 @@ const UNDOCUMENTED_BASELINE: readonly string[] = [
     // both query on `tenantId`, so another tenant's connection returns null
     // and takes the same path as one that does not exist — the
     // `ORG_NOT_FOUND_OR_FORBIDDEN` note directly above is the same rule.
-    'CONNECTION_ID_REQUIRED',
     'GOOGLE_CONNECTION_NAME_TAKEN',
     'GOOGLE_CONNECTION_NOT_FOUND',
     'GOOGLE_CONNECTION_NO_CREDENTIALS',
