@@ -3,14 +3,10 @@ import { requirePermission } from '@/lib/security/permission-middleware';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { findOrCreateCustomer, createCheckoutSession } from '@/lib/stripe';
 import { env } from '@/env';
-import { z } from 'zod';
 import { jsonResponse } from '@/lib/api-response';
 import { codedForbidden, forbidden } from '@/lib/errors/types';
 import { getBillingMode } from '@/lib/billing/entitlements';
-
-const CheckoutBody = z.object({
-    plan: z.enum(['PRO', 'ENTERPRISE']),
-});
+import { CheckoutBody } from '@/app-layer/schemas/billing.schemas';
 
 /**
  * POST /api/t/[tenantSlug]/billing/checkout

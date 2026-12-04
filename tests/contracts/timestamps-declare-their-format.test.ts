@@ -93,6 +93,21 @@ function requestSchemas(spec: Spec): Set<string> {
 
 
 /** Every property whose name ends in `At`, at any depth, with its format. */
+/**
+ * Could this property's declared type hold a string?
+ *
+ * Exported so the controls below can drive it with shapes the spec does not
+ * currently contain — the same reason the restore-drill predicates take their
+ * text as a parameter rather than closing over the repo's state.
+ */
+export function typeCanBeString(node: Record<string, unknown>): boolean {
+    const t = node.type;
+    if (t === undefined) return true;                 // unknown — keep
+    if (typeof t === 'string') return t === 'string';
+    if (Array.isArray(t)) return t.includes('string'); // ["string","null"]
+    return true;                                       // anything else — keep
+}
+
 function timestampProps(spec: Spec): Found[] {
     const out: Found[] = [];
     const walk = (node: unknown, trail: string[], root: string): void => {
@@ -107,6 +122,28 @@ function timestampProps(spec: Spec): Found[] {
             for (const [name, value] of Object.entries(props as Record<string, unknown>)) {
                 if (!name.endsWith('At')) continue;
                 if (typeof value !== 'object' || value === null) continue;
+                // A property that is definitively NOT a string cannot carry a
+                // string `format`, so demanding one of it is unsatisfiable
+                // except by lying about the type.
+                //
+                // `LedgerReconciliationReport.firstBreakAt` is the first
+                // instance and it is a chain INDEX — `firstBreakAt: number |
+                // null` in `usecases/inventory.ts`, logged as "drift at entry
+                // <n>". The `At` suffix is misleading, and this guard's
+                // name-only selection turned that into a demand for
+                // `format: date-time` on an integer. Chasing the false finding
+                // is what caught the field being typed `string` in the first
+                // draft of its documentation, so the selection stays
+                // NAME-based and only the unsatisfiable cases are dropped.
+                //
+                // FAIL-SAFE on anything uncertain: a missing or unrecognised
+                // `type` is KEPT, and a nullable timestamp is `["string",
+                // "null"]`, so the test is "does the declared type include
+                // string" rather than "is it exactly string". Reversing that
+                // would silently drop every nullable timestamp from the
+                // population — most of them — which is the way this narrowing
+                // could lose its teeth.
+                if (!typeCanBeString(value as Record<string, unknown>)) continue;
                 const f = (value as { format?: unknown }).format;
                 out.push({
                     where: [...trail, name].join('/'),
@@ -129,6 +166,23 @@ describe('a timestamp a client reads declares its format (#1391)', () => {
     const req = requestSchemas(spec);
     const all = timestampProps(spec);
     const responseSide = all.filter((p) => !req.has(p.root) && !p.root.endsWith('Request'));
+
+    it('typeCanBeString keeps every shape a timestamp can take, and drops only numbers', () => {
+        // Driven with synthetic nodes, because the narrowing must keep its
+        // meaning when the spec happens not to contain the dropped shape.
+        expect(typeCanBeString({ type: 'string' })).toBe(true);
+        // The nullable form, which is MOST response timestamps. Excluding it
+        // would gut this guard while leaving it green.
+        expect(typeCanBeString({ type: ['string', 'null'] })).toBe(true);
+        // Fail-safe: no type, or a shape this helper does not model, is KEPT.
+        expect(typeCanBeString({})).toBe(true);
+        expect(typeCanBeString({ type: { weird: true } })).toBe(true);
+        // The only things dropped.
+        expect(typeCanBeString({ type: 'number' })).toBe(false);
+        expect(typeCanBeString({ type: 'integer' })).toBe(false);
+        expect(typeCanBeString({ type: ['number', 'null'] })).toBe(false);
+        expect(typeCanBeString({ type: 'boolean' })).toBe(false);
+    });
 
     it('ranges over a real population — the denominator', () => {
         // An empty or tiny selection satisfies the rule below, and a renamed

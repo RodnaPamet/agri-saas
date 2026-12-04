@@ -4322,6 +4322,79 @@ exports[`API contract — per-schema snapshots schema: AttachTaskAssetResult 1`]
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: AuditChainBreak 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "entryId": {
+      "type": "string"
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "The entry's own timestamp, formatted UTC to milliseconds."
+    },
+    "reason": {
+      "type": "string"
+    }
+  },
+  "additionalProperties": {}
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: AuditChainVerification 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "tenantId": {
+      "type": "string"
+    },
+    "tenantName": {
+      "type": "string"
+    },
+    "totalEntries": {
+      "type": "integer",
+      "description": "Entries in the window. May exceed what was walked, because verification stops at the tenth break."
+    },
+    "hashedEntries": {
+      "type": "integer"
+    },
+    "unhashedEntries": {
+      "type": "integer",
+      "description": "**Entries with NO hash — not verifiable at all.** They cannot break the chain and are not protected by it, so a non-zero value qualifies \`valid\`."
+    },
+    "valid": {
+      "type": "boolean",
+      "description": "\`breaks.length === 0\` over the HASHED entries. Not a statement about \`unhashedEntries\`."
+    },
+    "breaks": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/AuditChainBreak"
+      },
+      "description": "CAPPED AT TEN, and verification stops there — a sample, not an inventory."
+    },
+    "verifiedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "durationMs": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "tenantId",
+    "totalEntries",
+    "hashedEntries",
+    "unhashedEntries",
+    "valid",
+    "breaks",
+    "verifiedAt",
+    "durationMs"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: AuditLogEntry 1`] = `
 "{
   "type": "object",
@@ -17732,6 +17805,63 @@ exports[`API contract — per-schema snapshots schema: LeasePayment 1`] = `
     "createdAt"
   ],
   "description": "Rent PAID against a lease for one season. \`unit\` defaults to the lease’s canonical rent unit, which is what stops grain rent being booked against a money obligation. seasonYear is the season settled, which is not necessarily the year in paidAt."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: LedgerReconciliationReport 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "tenantId": {
+      "type": "string"
+    },
+    "valid": {
+      "type": "boolean",
+      "description": "The hash chain only. Says nothing about the balances."
+    },
+    "totalEntries": {
+      "type": "integer"
+    },
+    "firstBreakAt": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "description": "**A chain INDEX, not a timestamp** — despite the \`At\` suffix, which conventionally means a time everywhere else on this API. It is the position of the first mismatching entry in the walk, and the message the run logs reads \\"drift at entry <n>\\". Null when \`valid\`, and only the FIRST break is reported — there is no field carrying the rest.\\n\\nI typed this as a string in the first draft of this document, which is what a reader would assume from the name. The timestamp-format guard flagged it as a missing \`format\` — a FALSE finding, since it is not a timestamp — and chasing that false finding is what surfaced the wrong type."
+    },
+    "firstBreakId": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "balanceHealthy": {
+      "type": "boolean",
+      "description": "The other half. False means cached on-hand figures disagree with the ledger, or a lot went negative — with an intact chain."
+    },
+    "lotsChecked": {
+      "type": "integer"
+    },
+    "driftCount": {
+      "type": "integer",
+      "description": "Lots whose cached on-hand disagrees with the ledger."
+    },
+    "negativeCount": {
+      "type": "integer",
+      "description": "Lots whose on-hand went negative — never legitimate."
+    }
+  },
+  "required": [
+    "tenantId",
+    "valid",
+    "totalEntries",
+    "firstBreakAt",
+    "firstBreakId",
+    "balanceHealthy",
+    "lotsChecked",
+    "driftCount",
+    "negativeCount"
+  ]
 }"
 `;
 
