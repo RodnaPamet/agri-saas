@@ -62,6 +62,39 @@ const CANONICAL = 'src/lib/schemas/onboarding.ts';
 const MAY_SPELL_THEM: ReadonlyArray<[file: string, why: string]> = [];
 
 /**
+ * The step names #3332 retired, as a CLOSED set.
+ *
+ * `FRAMEWORK_SELECTION`, `ASSET_SETUP`, `CONTROL_BASELINE_INSTALL` and
+ * `REVIEW_AND_FINISH` were in the published enum; `ASSETS`, `CONTROLS`,
+ * `RISKS`, `TEAM` and `REVIEW` were the usecase's near-misses; `FRAMEWORKS`
+ * and `INVITE_TEAM` were invented by a test. None may come back as a literal
+ * in `src/`.
+ *
+ * This is the half the list check cannot see, and it is the half that bit:
+ * the client's Finish button posted `step: 'REVIEW_AND_FINISH'` — ONE name,
+ * not a list, in a JSON body, so neither `tsc` nor a list detector could
+ * reach it. With the enum narrowed it would have 400'd and Finish would have
+ * been unreachable, surfacing as the generic `errFinish`.
+ */
+const RETIRED_STEPS = [
+    'FRAMEWORK_SELECTION',
+    'ASSET_SETUP',
+    'CONTROL_BASELINE_INSTALL',
+    'REVIEW_AND_FINISH',
+    'ASSETS',
+    'CONTROLS',
+    'RISKS',
+    'FRAMEWORKS',
+    'INVITE_TEAM',
+] as const;
+
+/** A retired step name as a quoted literal, comments blanked. */
+function retiredLiteralsIn(code: string): string[] {
+    const blanked = blankNonCode(code);
+    return RETIRED_STEPS.filter((step) => new RegExp(`['"]${step}['"]`).test(blanked));
+}
+
+/**
  * A SECOND LIST of steps, which is the defect — not a mention of one.
  *
  * Three honest single mentions exist and must not be reported: a `switch`
@@ -110,6 +143,35 @@ describe('onboarding has one step vocabulary (#3332)', () => {
 
         console.log(`[onboarding-vocabulary] ${offenders.length} second list(s) found`);
         expect(offenders.sort().join('\n')).toBe('');
+    });
+
+    it('no retired step name survives as a literal anywhere in src/', () => {
+        // `TEAM` and `REVIEW` are deliberately NOT in the closed set above:
+        // both are ordinary English words this codebase uses for other things
+        // ('TEAM' as a cohort, 'REVIEW' as a moderation state), so including
+        // them would report a file that has nothing to do with onboarding.
+        // That is the cost of a name chosen badly, and the honest place to pay
+        // it is here rather than in a false finding.
+        const offenders: string[] = [];
+        for (const abs of files) {
+            const rel = path.relative(REPO_ROOT, abs);
+            const found = retiredLiteralsIn(fs.readFileSync(abs, 'utf8'));
+            if (found.length) offenders.push(`  ${rel} names ${found.join(', ')}`);
+        }
+
+        console.log(`[onboarding-vocabulary] ${offenders.length} file(s) name a retired step`);
+        expect(offenders.sort().join('\n')).toBe('');
+    });
+
+    it('the retired-name detector sees one — and not a comment about it', () => {
+        // The exact shape the client's Finish button had.
+        expect(retiredLiteralsIn(
+            "await apiFetch(url, 'POST', { step: 'REVIEW_AND_FINISH' });",
+        )).toEqual(['REVIEW_AND_FINISH']);
+
+        // And #3332's own explanations name every retired step, repeatedly.
+        expect(retiredLiteralsIn("// it used to send 'REVIEW_AND_FINISH' here")).toEqual([]);
+        expect(retiredLiteralsIn("/**\n * 'ASSETS' was the usecase's name\n */")).toEqual([]);
     });
 
     it('the usecase derives its ORDER from the canonical list, not its own', () => {

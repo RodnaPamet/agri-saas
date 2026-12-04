@@ -89,6 +89,35 @@ export interface AcknowledgedBreakingChange {
  */
 export const ACKNOWLEDGED_BREAKING_CHANGES: readonly AcknowledgedBreakingChange[] = [
     {
+        kind: 'enum-narrowed',
+        schema: 'OnboardingStepAction',
+        property: 'step',
+        contractVersion: 3,
+        pr: 3373,
+        date: '2026-12-04',
+        why:
+            'Removing `FRAMEWORK_SELECTION`, `ASSET_SETUP`, '
+            + '`CONTROL_BASELINE_INSTALL` and `REVIEW_AND_FINISH` \u2014 four steps this '
+            + 'wizard does not have and whose models the GRC teardown removed (#547). '
+            + 'Owner-approved 2026-12-04 as part of #3332; the ruling was "shrink to '
+            + 'two and acknowledge the break".\n\n'
+            + 'A caller sending one did NOT succeed before this change in any sense '
+            + 'that reached a user: the route answered 200 and the only lasting effect '
+            + 'was a `currentStep` the client cannot resume from, because '
+            + '`getNextStep` walked a seven-name list of the usecase layer\'s own and '
+            + 'returned the CURRENT step on a miss. Completing `FRAMEWORK_SELECTION` '
+            + 'stored `ASSETS`, which this same enum already rejected \u2014 so the '
+            + 'contract was internally inconsistent, and narrowing it is what makes '
+            + 'the accepted set and the storable set the same set.\n\n'
+            + 'Measured on production before the change: four `TenantOnboarding` rows, '
+            + 'three NOT_STARTED with nothing completed and ONE at '
+            + '`FRAMEWORK_SELECTION`, which the migration moves. No farm has ever '
+            + 'reached COMPLETED, so no caller has ever driven this surface to its '
+            + 'end. The only senders are the web wizard \u2014 which offers two steps '
+            + 'and, until this change, posted `REVIEW_AND_FINISH` from its Finish '
+            + 'button \u2014 and no iOS build, which does not implement onboarding.',
+    },
+    {
         kind: 'ref-retargeted',
         schema: 'AssetPage',
         property: 'items[]',
