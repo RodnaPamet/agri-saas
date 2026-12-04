@@ -853,6 +853,98 @@ exports[`API contract — per-schema snapshots schema: AdminCompany 1`] = `
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: AdminDiagnostics 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "service": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "**Not trustworthy — reports \`inflect-compliance\` in production (#3354).** Read \`service\` on a probe endpoint instead."
+        },
+        "version": {
+          "type": "string",
+          "description": "\`0.0.0\` in production (#3354); \`BUILD_SHA\` is the real one."
+        },
+        "environment": {
+          "type": "string"
+        },
+        "startedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "uptimeSeconds": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "version",
+        "environment",
+        "startedAt",
+        "uptimeSeconds"
+      ]
+    },
+    "observability": {
+      "type": "object",
+      "properties": {
+        "otelEnabled": {
+          "type": "boolean",
+          "description": "The env var. Can disagree with \`otelInitialized\`."
+        },
+        "otelInitialized": {
+          "type": "boolean",
+          "description": "The runtime. This is the one that says whether it RAN."
+        },
+        "sentryConfigured": {
+          "type": "boolean",
+          "description": "Whether a DSN is present. The DSN itself is never returned."
+        },
+        "sentryInitialized": {
+          "type": "boolean"
+        },
+        "logLevel": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "otelEnabled",
+        "otelInitialized",
+        "sentryConfigured",
+        "sentryInitialized",
+        "logLevel"
+      ]
+    },
+    "runtime": {
+      "type": "object",
+      "properties": {
+        "nodeVersion": {
+          "type": "string"
+        },
+        "platform": {
+          "type": "string"
+        },
+        "memoryUsageMB": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "nodeVersion",
+        "platform",
+        "memoryUsageMB"
+      ]
+    }
+  },
+  "required": [
+    "service",
+    "observability",
+    "runtime"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: AdminMember 1`] = `
 "{
   "type": "object",
@@ -14737,6 +14829,26 @@ exports[`API contract — per-schema snapshots schema: FiledReport 1`] = `
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: FlagCohortMemberRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "cohort": {
+      "type": "string",
+      "maxLength": 64
+    },
+    "userId": {
+      "type": "string",
+      "maxLength": 64
+    }
+  },
+  "required": [
+    "cohort",
+    "userId"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: ForgetAllResult 1`] = `
 "{
   "type": "object",
@@ -16768,6 +16880,44 @@ exports[`API contract — per-schema snapshots schema: JournalFoldedRow 1`] = `
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: KeyRotationColumnResult 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "model": {
+      "type": "string"
+    },
+    "column": {
+      "type": "string"
+    },
+    "scanned": {
+      "type": "integer",
+      "description": "Rows matching \`v1:\` examined."
+    },
+    "rewritten": {
+      "type": "integer",
+      "description": "Rows re-encrypted under the current primary KEK."
+    },
+    "alreadyPrimary": {
+      "type": "integer",
+      "description": "Already readable under the primary key — nothing to do."
+    },
+    "errors": {
+      "type": "integer",
+      "description": "Failed to decrypt under EITHER key. Needs a human, not a retry."
+    }
+  },
+  "required": [
+    "model",
+    "column",
+    "scanned",
+    "rewritten",
+    "alreadyPrimary",
+    "errors"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: KeyRotationQueued 1`] = `
 "{
   "type": "object",
@@ -16829,6 +16979,133 @@ exports[`API contract — per-schema snapshots schema: KeyRotationStatus 1`] = `
     "jobId",
     "state",
     "failedReason"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: KeyRotationSweepRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "batchSize": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2000,
+      "description": "Rows per SELECT. Out of range is a 400 rather than a silent clamp."
+    },
+    "only": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "model": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "column": {
+            "type": "string",
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "model",
+          "column"
+        ]
+      },
+      "maxItems": 64,
+      "description": "Matched against the manifest union — it narrows work, it does not discover it. A filter matching nothing is refused."
+    }
+  }
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: KeyRotationSweepResult 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "rotationInFlight": {
+      "type": "boolean"
+    },
+    "filtered": {
+      "type": "boolean"
+    },
+    "columns": {
+      "type": "integer"
+    },
+    "perColumn": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/KeyRotationColumnResult"
+      }
+    },
+    "totalScanned": {
+      "type": "integer"
+    },
+    "totalRewritten": {
+      "type": "integer"
+    },
+    "totalAlreadyPrimary": {
+      "type": "integer"
+    },
+    "totalErrors": {
+      "type": "integer"
+    },
+    "deks": {
+      "type": "object",
+      "properties": {
+        "scanned": {
+          "type": "integer"
+        },
+        "rewrapped": {
+          "type": "integer"
+        },
+        "alreadyPrimary": {
+          "type": "integer"
+        },
+        "errors": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "scanned",
+        "rewrapped",
+        "alreadyPrimary",
+        "errors"
+      ],
+      "description": "The tenant-DEK re-wrap, which is not a manifest column. Zero on a filtered pass, which does not touch it."
+    },
+    "remaining": {
+      "type": "integer"
+    },
+    "durationMs": {
+      "type": "integer"
+    },
+    "previousKeyRetirable": {
+      "type": "boolean",
+      "description": "**The field an operator deletes an environment variable on, so read the rules first.** \`true\` means every master-KEK ciphertext in the deployment is readable under the CURRENT key, so \`DATA_ENCRYPTION_KEY_PREVIOUS\` can be removed — which is irreversible for anything still under it. NEVER true for a filtered run, whose zero means only \\"these columns are done\\"."
+    },
+    "manifests": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Which encryption manifests the column union covers — surfaced because the original defect was a sweep that silently knew only one of the two."
+    }
+  },
+  "required": [
+    "rotationInFlight",
+    "filtered",
+    "columns",
+    "perColumn",
+    "totalScanned",
+    "totalRewritten",
+    "totalAlreadyPrimary",
+    "totalErrors",
+    "deks",
+    "remaining",
+    "durationMs",
+    "previousKeyRetirable",
+    "manifests"
   ]
 }"
 `;
@@ -18554,6 +18831,20 @@ exports[`API contract — per-schema snapshots schema: LogoutResponse 1`] = `
   "required": [
     "success"
   ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: LookupRehashRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "batchSize": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 5000,
+      "description": "Rows per pass. Note the cap is 5000 here and 2000 on the KEK sweep."
+    }
+  }
 }"
 `;
 
@@ -24296,6 +24587,35 @@ exports[`API contract — per-schema snapshots schema: PlantingSoilSuitability 1
     "suitability"
   ],
   "description": "Soil-aware suitability for one planting, comparing the parcel’s modelled soil to the variety’s curated preferences. Advisory only."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: PlatformCreateTenantRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "slug": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 80,
+      "description": "Lowercase alphanumeric and hyphens. The namespace is GLOBAL, so a collision is a collision with another organisation's farm."
+    },
+    "ownerEmail": {
+      "type": "string",
+      "format": "email",
+      "description": "Becomes the OWNER. A placeholder user is created if no account matches, so the membership is waiting when they first sign in."
+    }
+  },
+  "required": [
+    "name",
+    "slug",
+    "ownerEmail"
+  ]
 }"
 `;
 
@@ -30118,6 +30438,26 @@ exports[`API contract — per-schema snapshots schema: TrackedMachines 1`] = `
   "required": [
     "machines",
     "visibleTo"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: TransferTenantOwnershipRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "currentOwnerUserId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "newOwnerEmail": {
+      "type": "string",
+      "format": "email"
+    }
+  },
+  "required": [
+    "currentOwnerUserId",
+    "newOwnerEmail"
   ]
 }"
 `;

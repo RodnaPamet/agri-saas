@@ -81,6 +81,7 @@ import { registerSharePointPaths } from './sharepoint.paths';
 import { registerIntegrationPaths } from './integrations.paths';
 import { registerOrgPaths } from './org.paths';
 import { registerOpsPaths } from './ops.paths';
+import { registerPlatformOpsPaths } from './platform-ops.paths';
 
 export function registerAllPaths(registry: OpenAPIRegistry): void {
     registerSecuritySchemes(registry);
@@ -177,4 +178,5 @@ export function registerAllPaths(registry: OpenAPIRegistry): void {
     registerIntegrationPaths(registry);
     registerOrgPaths(registry);
     registerOpsPaths(registry);
+    registerPlatformOpsPaths(registry);
 }

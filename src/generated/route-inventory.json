@@ -112,7 +112,7 @@
     {
       "path": "/api/admin/diagnostics",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/admin/farm-claims",
@@ -132,27 +132,27 @@
     {
       "path": "/api/admin/feature-flags",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/admin/feature-flags/cohorts",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/admin/key-rotation",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/admin/key-rotation/repair-v2",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/admin/lookup-rehash",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/admin/moderation/metrics",
@@ -212,12 +212,12 @@
     {
       "path": "/api/admin/tenants",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/admin/tenants/{slug}/transfer-ownership",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/agro-benchmarks",
