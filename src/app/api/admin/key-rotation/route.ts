@@ -153,7 +153,28 @@ export const POST = withApiErrorHandling(
         const result = await sweepGlobalKeyRotation({ batchSize: body.batchSize, only: body.only });
         return jsonResponse({
             ...result,
-            previousKeyRetirable: result.remaining === 0,
+            /**
+             * `!filtered` is load-bearing and was MISSING until #3355.
+             *
+             * `sweepGlobalKeyRotation` scopes `remaining` to what the run
+             * actually swept: a filtered pass reports only its own columns and
+             * excludes the wrapped DEKs entirely. So `remaining === 0` after a
+             * filtered sweep means "the columns I asked for are done", and
+             * reporting that as `previousKeyRetirable` green-lights removing
+             * `DATA_ENCRYPTION_KEY_PREVIOUS` while other columns and every DEK
+             * still need it — which is unrecoverable, not merely wrong.
+             *
+             * The GET above has always applied this guard, and
+             * `GlobalSweepResult.filtered` exists for exactly this reading
+             * ("a filtered run's zero says these columns are done, not the
+             * previous key is retirable"). The route spread that flag into the
+             * response and then computed the verdict without it.
+             *
+             * The filtering path is not exotic — the request schema recommends
+             * it, to move one column and watch it finish before committing to
+             * the rest.
+             */
+            previousKeyRetirable: !result.filtered && result.remaining === 0,
             /** Surfaced so an operator can see the union is both manifests. */
             manifests: [...new Set(sweepableColumns().map((c) => c.manifest))].sort(),
         });

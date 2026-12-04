@@ -109,6 +109,12 @@ beforeEach(() => {
     inFlightMock.mockReturnValue(true);
     sweepMock.mockResolvedValue({
         rotationInFlight: true,
+        // Present because the REAL `GlobalSweepResult` carries it. It was
+        // absent from this double until #3355, so `result.filtered` was
+        // `undefined` in every POST assertion — which is why the missing
+        // `!filtered` guard could not be caught here: a double that cannot
+        // express the distinguishing input cannot grade a rule about it.
+        filtered: false,
         columns: 2,
         perColumn: [],
         totalScanned: 4,
@@ -352,6 +358,60 @@ describe('POST runs a pass and reports the manifest union', () => {
         // The DEK re-wrap rides along on an unfiltered pass, so one call
         // finishes a master rotation without needing a tenant admin session.
         expect(body.deks.rewrapped).toBe(3);
+    });
+
+    it('a FILTERED pass reaching zero is NOT retirable — #3355', async () => {
+        // The defect this test exists for. A filtered sweep's `remaining`
+        // counts only the columns it swept and excludes the wrapped DEKs, so
+        // its zero says "these columns are done". Reporting that as
+        // `previousKeyRetirable` tells an operator to delete a key that other
+        // columns still need, and the data is then unreadable for good.
+        //
+        // Deliberately asserted on the FILTERED case: an unfiltered pass
+        // reports the same value whether or not the guard is present, so the
+        // existing test above passes with the bug intact.
+        sweepMock.mockResolvedValue({
+            rotationInFlight: true,
+            filtered: true,
+            columns: 1,
+            perColumn: [],
+            totalScanned: 2,
+            totalRewritten: 2,
+            totalAlreadyPrimary: 0,
+            totalErrors: 0,
+            // Zero FOR THE FILTERED COLUMNS. Other columns and the DEKs are
+            // outside this number by construction.
+            remaining: 0,
+            deks: { scanned: 0, rewrapped: 0, alreadyPrimary: 0, errors: 0 },
+            durationMs: 5,
+        });
+        const { POST } = loadRoute(REAL_KEY);
+        const res = await POST(
+            makeReq({
+                method: 'POST',
+                key: REAL_KEY,
+                body: '{"only":[{"model":"Account","column":"accessTokenEncrypted"}]}',
+            }),
+        );
+        expect(res.status).toBe(200);
+        const body = await res.json();
+        // Both reported, so the operator can see WHY the verdict is no.
+        expect({
+            filtered: body.filtered,
+            remaining: body.remaining,
+            previousKeyRetirable: body.previousKeyRetirable,
+        }).toEqual({ filtered: true, remaining: 0, previousKeyRetirable: false });
+    });
+
+    it('and the UNFILTERED pass still says yes, so the guard narrowed nothing else', async () => {
+        // The positive control. Without it, `previousKeyRetirable: false`
+        // always would satisfy the test above and break the endpoint's only
+        // useful answer.
+        const { POST } = loadRoute(REAL_KEY);
+        const res = await POST(makeReq({ method: 'POST', key: REAL_KEY }));
+        const body = await res.json();
+        expect({ filtered: body.filtered, previousKeyRetirable: body.previousKeyRetirable })
+            .toEqual({ filtered: false, previousKeyRetirable: true });
     });
 
     it('an empty body is fine; a malformed one is 400 without sweeping', async () => {
