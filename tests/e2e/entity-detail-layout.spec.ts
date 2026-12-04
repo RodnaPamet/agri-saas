@@ -26,12 +26,16 @@ import {
     instrumentRowGestures,
     instrumentUrlChanges,
     readNavCounters,
+    installRouterProbe,
 } from './e2e-utils';
 
 test.describe('EntityDetailLayout', () => {
     test('asset detail page renders the shell — breadcrumbs, header, body', async ({
         page,
     }) => {
+        // Before the first navigation: the probe must wrap Next's router as
+        // Next creates it, or `useRouter()`'s copies never reach it (#1076).
+        await installRouterProbe(page);
         const tenantSlug = await loginAndGetTenant(page);
 
         await safeGoto(page, `/t/${tenantSlug}/assets`, {
