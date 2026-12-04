@@ -1379,17 +1379,17 @@
     {
       "path": "/api/t/{tenantSlug}/calendar",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/t/{tenantSlug}/calendar/upcoming-count",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/t/{tenantSlug}/climate/meteobot",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/t/{tenantSlug}/costs/machinery",
@@ -2218,7 +2218,7 @@
     {
       "path": "/api/t/{tenantSlug}/me/interests",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/t/{tenantSlug}/mzh/documents",
@@ -2228,12 +2228,12 @@
     {
       "path": "/api/t/{tenantSlug}/notification-settings",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/t/{tenantSlug}/notification-settings/run-job",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/t/{tenantSlug}/notifications",
@@ -2403,7 +2403,7 @@
     {
       "path": "/api/t/{tenantSlug}/push-subscriptions",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/t/{tenantSlug}/reports/campaign-diary",
@@ -2438,7 +2438,7 @@
     {
       "path": "/api/t/{tenantSlug}/sample-data",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/t/{tenantSlug}/schemes",

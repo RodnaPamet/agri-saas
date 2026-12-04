@@ -7449,6 +7449,69 @@ exports[`API contract — per-schema snapshots schema: CalculatorRow 1`] = `
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: CalendarResponse 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "events": {
+      "type": "array",
+      "items": {}
+    },
+    "counts": {
+      "type": "object",
+      "properties": {
+        "total": {
+          "type": "integer"
+        },
+        "byCategory": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer"
+          }
+        },
+        "byStatus": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer"
+          }
+        }
+      },
+      "required": [
+        "total",
+        "byCategory",
+        "byStatus"
+      ]
+    },
+    "range": {
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "from",
+        "to"
+      ],
+      "description": "The window that applied — echoed, so it is checkable."
+    },
+    "truncated": {
+      "type": "boolean",
+      "description": "**True when AT LEAST ONE source hit its per-source cap.** A truncated response still contains every source's first page in a stable date-ordered set — never an arbitrary slice — so a client should say \\"this schedule is partial\\" rather than render it as complete. Detected with a \`limit + 1\` read rather than a second COUNT."
+    }
+  },
+  "required": [
+    "events",
+    "counts",
+    "range",
+    "truncated"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: CatalogItemDetail 1`] = `
 "{
   "type": "object",
@@ -19832,6 +19895,28 @@ exports[`API contract — per-schema snapshots schema: MessageReaction 1`] = `
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: MeteobotStationSettings 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "meteobotStationUrl": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "id",
+    "meteobotStationUrl"
+  ],
+  "additionalProperties": {}
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: MfaChallengeResult 1`] = `
 "{
   "type": "object",
@@ -27588,6 +27673,24 @@ exports[`API contract — per-schema snapshots schema: RiskLevel 1`] = `
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: RunNotificationJobRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "jobType": {
+      "type": "string",
+      "enum": [
+        "dailySweep"
+      ],
+      "description": "The only accepted value. \`processOutbox\` is gone (#3363) and now answers 400."
+    }
+  },
+  "required": [
+    "jobType"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: SatelliteGuideArticle 1`] = `
 "{
   "type": "object",
@@ -27986,6 +28089,24 @@ exports[`API contract — per-schema snapshots schema: SetDisplayName 1`] = `
   },
   "required": [
     "displayName"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: SetInterestsRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "keywords": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "The COMPLETE list. Empty clears."
+    }
+  },
+  "required": [
+    "keywords"
   ]
 }"
 `;
@@ -30828,6 +30949,41 @@ exports[`API contract — per-schema snapshots schema: TenantModulesUpdated 1`] 
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: TenantNotificationSettings 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "enabled": {
+      "type": "boolean"
+    },
+    "defaultFromName": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "defaultFromEmail": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "complianceMailbox": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "enabled",
+    "defaultFromName",
+    "defaultFromEmail",
+    "complianceMailbox"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: TermsInfo 1`] = `
 "{
   "type": "object",
@@ -32054,6 +32210,32 @@ exports[`API contract — per-schema snapshots schema: UpdateMemberCertificatesR
         "null"
       ],
       "maxLength": 200
+    }
+  }
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: UpdateNotificationSettingsRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "enabled": {
+      "type": "boolean",
+      "description": "Send a BOOLEAN. A string is truthy whatever it says."
+    },
+    "defaultFromName": {
+      "type": "string"
+    },
+    "defaultFromEmail": {
+      "type": "string",
+      "description": "Not checked for being an address. Stored and used as the From header."
+    },
+    "complianceMailbox": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Null clears it. Also unvalidated."
     }
   }
 }"

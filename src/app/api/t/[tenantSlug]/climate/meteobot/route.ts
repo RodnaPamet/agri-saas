@@ -5,6 +5,7 @@ import { getMeteobotStationUrl, setMeteobotStationUrl } from '@/app-layer/usecas
 import { isAllowedMeteobotUrl } from '@/lib/security/meteobot';
 import { withValidatedBody } from '@/lib/validation/route';
 import { withApiErrorHandling } from '@/lib/errors/api';
+import { MeteobotSchema } from '@/app-layer/schemas/climate.schemas';
 import { jsonResponse } from '@/lib/api-response';
 
 /**
@@ -26,17 +27,6 @@ export const GET = withApiErrorHandling(
     },
 );
 
-const MeteobotSchema = z.object({
-    meteobotStationUrl: z
-        .string()
-        .url()
-        .max(2048)
-        .refine(isAllowedMeteobotUrl, {
-            message: 'The station URL must be an https link on a meteobot.com domain.',
-        })
-        .nullable()
-        .or(z.literal('')),
-});
 
 export const PUT = withApiErrorHandling(
     withValidatedBody(
