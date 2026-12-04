@@ -82,6 +82,41 @@ const KNOWN_EMPTY: Record<string, string> = {
  * a map's values.
  */
 const KNOWN_EMPTY_NESTED: Record<string, string> = {
+    // ─── GET /api/openapi (#3080) ───
+    //
+    // The ONE case where the guard's own advice — "import the real Zod schema and
+    // reference THAT" — has nothing to point at. These four positions are
+    // OpenAPI 3.1's own meta-schema structures (Path Item, Schema, Security
+    // Scheme), and this repository has no Zod model of the OpenAPI meta-schema;
+    // writing one would be a hand-maintained mirror of a published specification
+    // with no source of truth in the tree, which is the defect this guard exists
+    // to prevent rather than a fix for it.
+    //
+    // What makes the exemption safe is that the EMPTINESS IS NOT THE GAP HERE.
+    // For `UpdateFarmProfileRequest` an empty object hid thirteen bounded fields a
+    // client had to discover from the wire. Here the payload IS this document: a
+    // client that wants the shape of a Path Item Object reads the OpenAPI
+    // specification, which is versioned, public, and named in the response's own
+    // `openapi: "3.1.0"` field. The top level is fully declared, which is the part
+    // a client actually needs — it says these four keys exist and what the three
+    // `x-` version extensions are called.
+    //
+    // Delete these if OpenAPI ever gains a maintained Zod model this repo can
+    // depend on; that is the thing that would make them declarable.
+    'OpenApiDocument.paths':
+        'ops.paths.ts — a map of path template to OpenAPI Path Item Object. The '
+        + 'value shape is the OpenAPI 3.1 meta-schema, which this repo does not '
+        + 'model in Zod and must not re-type by hand.',
+    'OpenApiDocument.webhooks':
+        'Same value shape as `paths` (Path Item Object), keyed by webhook name.',
+    'OpenApiDocument.components.schemas':
+        'A map of component name to OpenAPI Schema Object — the meta-schema again, '
+        + 'and the one position where a hand-written copy would be most wrong, since '
+        + 'Schema Object is recursive.',
+    'OpenApiDocument.components.securitySchemes':
+        'A map of scheme name to OpenAPI Security Scheme Object. The four this API '
+        + 'actually declares are visible in the document itself under these keys.',
+
     // ─── integrations (#3080) ───
     //
     // One value shape, four positions, open BY CONSTRUCTION: the integration
