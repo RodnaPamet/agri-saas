@@ -636,7 +636,11 @@ const UNDOCUMENTED_BASELINE: readonly string[] = [
     'ASSISTANT_QUESTION_INVALID',
     'API_KEY_FAMILY_NOT_ENABLED',
     'API_KEY_WRONG_SURFACE',
-    'BLOCK_SELLER_ONLY',
+    // 'BLOCK_SELLER_ONLY' removed in #3351 — the shared 403 description now
+    // names it (and `THREAD_BLOCKED`) as the codes whose `message` stays
+    // English, interpolated from `UNTRANSLATED_REFUSAL_CODES` rather than
+    // written out, so the spec and `a-new-code-ships-with-its-entry` cannot
+    // disagree about which they are.
     'CROP_SEASON_YEAR_INVALID',
     'DOSE_UNIT_NOT_FOUND',
     'FARM_NAME_NOT_SLUGGABLE',

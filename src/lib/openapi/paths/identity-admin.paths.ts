@@ -54,15 +54,22 @@
  * English prose. Declared with `rawErrorResponses` so a generated client is
  * not told to expect a `code` that is not there.
  *
- * One defect is filed rather than patched: #3330 — `DELETE /mfa/enroll` reads
- * `targetUserId` out of an optional body inside an empty `catch`, so every way
- * of mistyping it removes the CALLER's own second factor and answers
- * `200 { removed: true }`.
+ * #3330 IS FIXED, and the note here said it was filed rather than patched.
+ * `DELETE /mfa/enroll` read `targetUserId` out of an optional body inside an
+ * empty `catch`, with the usecase resolving `targetUserId || ctx.userId`, so
+ * every way of mistyping it removed the CALLER's own second factor and
+ * answered `200 { removed: true }`. The body is parsed strictly now: an ABSENT
+ * body is still the self-removal case, and a body that is present and wrong is
+ * a 400.
  */
 import { z } from '@/lib/openapi/zod';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 
-import { UpdateMfaPolicyInput, VerifyMfaInput } from '@/app-layer/schemas/mfa.schemas';
+import {
+    RemoveMfaEnrollmentSchema,
+    UpdateMfaPolicyInput,
+    VerifyMfaInput,
+} from '@/app-layer/schemas/mfa.schemas';
 import { EntraProviderConfigSchema } from '@/app-layer/schemas/entra-provider.schemas';
 import {
     EntraGroupMappingCreateSchema,
@@ -319,13 +326,17 @@ export function registerIdentityAdminPaths(registry: OpenAPIRegistry): void {
             + '**Unlike the three operations above, this one requires a COMPLETED '
             + 'second factor**: it does not pass `allowOwedSecondFactor`, so somebody '
             + 'mid-challenge cannot delete the enrolment they are being challenged on.\n\n'
-            + '**`targetUserId` is read from an optional body inside an empty `catch`, '
-            + 'and every way of getting it wrong silently removes the CALLER\'s own '
-            + 'enrolment with `200 { removed: true }`** — a mistyped key, a wrong key, '
-            + 'an empty string, malformed JSON, or a missing `Content-Type`. An admin '
-            + 'resetting a member can therefore remove their own second factor and read '
-            + 'the response as success. Tracked as #3330; send the body carefully until '
-            + 'it is fixed.\n\n'
+            + '**An ABSENT body means "remove mine"; a body that is present and wrong '
+            + 'is a 400** — the schema is strict, so a mistyped key, an unknown key, an '
+            + 'empty `targetUserId`, or unparseable JSON are each refused rather than '
+            + 'retargeted.\n\n'
+            + 'That distinction is the #3330 fix and it is worth knowing what it '
+            + 'replaced: the field was read inside an empty `catch` with the subject '
+            + 'resolved as `targetUserId || ctx.userId`, so EVERY one of those cases '
+            + 'silently removed the CALLER\'s own second factor and answered '
+            + '`200 { removed: true }`. An admin resetting a locked-out member could '
+            + 'remove their own factor, read the response as success, and find out at '
+            + 'their next sign-in.\n\n'
             + '**There is no `removed: false` response.** The usecase answers a boolean '
             + 'and the route translates it: a row removed is `200 { success: true, '
             + 'message }`, and nothing matched is a **404** carrying '
@@ -333,19 +344,14 @@ export function registerIdentityAdminPaths(registry: OpenAPIRegistry): void {
             + 'member" are the same answer.',
         tags: MFA_TAGS,
         params: TenantParams,
-        body: z
-            .object({
-                targetUserId: z.string().optional().openapi({
-                    description:
-                        'The member to reset. Omit for yourself. ADMIN required for '
-                        + 'anyone else — and note the hazard above: an unrecognised or '
-                        + 'empty value is treated as "omitted", not as an error (#3330).',
-                }),
-            })
-            .openapi('MfaEnrollmentRemoveRequest', {
-                description:
-                    'The whole body is optional; no body at all means "remove mine".',
-            }),
+        // IMPORTED, so the route and the document cannot disagree about which
+        // keys are accepted — which is the whole subject of #3330.
+        body: RemoveMfaEnrollmentSchema.openapi('MfaEnrollmentRemoveRequest', {
+            description:
+                'The whole body is optional and NO BODY AT ALL means "remove mine". A '
+                + 'body that is present must match exactly: an unknown or misspelled key '
+                + 'is a 400, not a silent self-removal (#3330).',
+        }),
         success: {
             status: 200,
             description: 'An enrolment was removed.',
@@ -359,6 +365,13 @@ export function registerIdentityAdminPaths(registry: OpenAPIRegistry): void {
                 .openapi('MfaEnrollmentRemoved'),
         },
         extraResponses: codedErrorResponses({
+            400:
+                '`INVALID_JSON` — a body was sent and the bytes are not JSON. '
+                + '`INVALID_BODY` — the JSON parsed and is not this request: a '
+                + 'misspelled or unknown key, or an empty `targetUserId`. Two codes '
+                + 'rather than one because a transport mistake and a field mistake are '
+                + 'fixed by different people, and NEITHER is reachable by sending no '
+                + 'body at all, which is the self-removal case (#3330).',
             403:
                 'A `targetUserId` other than the caller was sent without ADMIN, or '
                 + 'the caller owes a second factor.',
