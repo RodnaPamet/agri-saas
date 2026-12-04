@@ -7439,6 +7439,7 @@
         "TASK_NOT_AWAITING_REVIEW": "This task is not awaiting review, so it cannot be approved or sent back.",
         "TASK_NOT_FOUND": "That task was not found.",
         "TASK_STATUS_UNCHANGED": "The task is already in that status.",
+        "TENANT_DEK_ROTATION_IN_FLIGHT": "A key rotation for this farm is already running. Wait for it to finish — starting another will not help.",
         "TENANT_IDENTIFIER_REQUIRED": "The address is missing a farm identifier. Open the farm from your list of farms.",
         "TENANT_NOT_FOUND": "This farm was not found. It may have been removed, or your access to it may have ended.",
         "THREAD_COUNTERPARTY_UNAVAILABLE": "The other party cannot reply at the moment.",

@@ -91,6 +91,7 @@ import {
 } from './tenant-keys';
 import { enqueue } from '@/app-layer/jobs/queue';
 import { logger } from '@/lib/observability/logger';
+import { codedConflict, codedNotFound, internal } from '@/lib/errors/types';
 
 // ─── Cache ──────────────────────────────────────────────────────────
 
@@ -537,10 +538,44 @@ export interface RotateTenantDekResult {
  *     operator follows the runbook to re-enqueue manually (the
  *     rotation is half-finished, not broken).
  *
- * @throws if the tenant doesn't exist, is already mid-rotation
- *         (`previousEncryptedDek` is non-null), or has no current
- *         `encryptedDek` to rotate.
+ * @throws CODED errors, since #3337 — all four refusals used to be a plain
+ *         `Error`, which `toApiErrorResponse` falls through to its default
+ *         arm: `500 INTERNAL`, "An unexpected internal server error
+ *         occurred", with the specific sentence each throw carries reaching
+ *         the LOG and never the operator who caused it.
+ *
+ *         That mattered most for the common one. This function's own comment
+ *         above says it reads `previousEncryptedDek` to "refuse
+ *         double-rotation cleanly with a useful error vs. a generic '0 rows
+ *         updated' failure" — the useful error existed and went nowhere. The
+ *         POST answers 202 and the sweep runs for as long as re-encryption
+ *         takes, so the window is wide, and an operator who double-clicks or
+ *         retries after a front-end timeout was told the server had broken.
+ *         The natural next action on a 500 is to retry, which cannot succeed.
+ *
+ *         `409 TENANT_DEK_ROTATION_IN_FLIGHT` — already rotating. Poll the
+ *         GET; retrying identically never works.
+ *         `404 TENANT_NOT_FOUND` — no such farm.
+ *         `500` with a named sentence — the farm has no DEK to rotate, which
+ *         is a misconfiguration rather than a race.
  */
+
+/**
+ * ONE factory for the in-flight refusal, raised from BOTH arms that detect it.
+ *
+ * The read-time check and the swap-predicate race are the same condition
+ * reached two ways, and #3337's table names only the first. Two codes for one
+ * condition would make the remedy depend on which side of a race the caller
+ * landed on, which is not a distinction an operator can act on — and it is
+ * the `#1664` shape, where two spellings of one rule diverged.
+ */
+const rotationInFlight = () =>
+    codedConflict(
+        'TENANT_DEK_ROTATION_IN_FLIGHT',
+        'A key rotation for this farm is already running. Wait for it to finish '
+            + 'rather than starting another — retrying will not help.',
+    );
+
 export async function rotateTenantDek(
     options: RotateTenantDekOptions,
 ): Promise<RotateTenantDekResult> {
@@ -559,24 +594,27 @@ export async function rotateTenantDek(
         },
     });
     if (!tenant) {
-        throw new Error(`rotateTenantDek: tenant ${tenantId} not found`);
+        // Defence in depth: unreachable through the route, which resolved the
+        // tenant in `requirePermission` before this ran. Coded anyway, because
+        // "unreachable" is a claim about today's callers (#3337).
+        throw codedNotFound('TENANT_NOT_FOUND', `No farm with id ${tenantId}.`);
     }
     if (!tenant.encryptedDek) {
         // No DEK to rotate — surface as an explicit error rather than
         // generating one out of nowhere (which would obscure a
         // misconfigured tenant). Operator should call
         // `ensureTenantDek` first.
-        throw new Error(
-            `rotateTenantDek: tenant ${tenantId} has no encryptedDek to ` +
-                'rotate. Call ensureTenantDek first.',
+        // A real fault, and now a NAMED one: a tenant with no DEK is
+        // misconfigured rather than mid-rotation, and the two want different
+        // actions from the operator. Still a 500, because nothing the caller
+        // can change makes this request succeed.
+        throw internal(
+            `rotateTenantDek: tenant ${tenantId} has no encryptedDek to `
+                + 'rotate. Call ensureTenantDek first.',
         );
     }
     if (tenant.previousEncryptedDek !== null) {
-        throw new Error(
-            `rotateTenantDek: tenant ${tenantId} is already mid-rotation ` +
-                '(previousEncryptedDek is set). Wait for the re-encrypt ' +
-                'job to complete before initiating another rotation.',
-        );
+        throw rotationInFlight();
     }
 
     // Generate the new DEK + wrap under the master KEK.
@@ -599,13 +637,19 @@ export async function rotateTenantDek(
         },
     });
     if (swap.count !== 1) {
-        // Another caller swapped between our read and our update.
-        // Refuse — the in-flight rotation needs to finish first.
-        throw new Error(
-            `rotateTenantDek: tenant ${tenantId} concurrent rotation ` +
-                'detected; previousEncryptedDek became non-null between ' +
-                'read and swap. Retry once the in-flight sweep completes.',
-        );
+        /*
+         * Another caller swapped between our read and our update — the SAME
+         * condition as the check above, reached concurrently, and #3337's own
+         * table misses it. It is the arm a genuine double-click lands on: the
+         * read-time check catches a second attempt made after the first one
+         * committed, this one catches two attempts in flight together.
+         *
+         * So it raises the identical coded conflict. Two different codes for
+         * one condition would make the remedy depend on which side of a race
+         * the caller was on, which is not a distinction an operator can act
+         * on.
+         */
+        throw rotationInFlight();
     }
 
     // Cache discipline:
