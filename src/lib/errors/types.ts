@@ -168,8 +168,18 @@ export class RateLimitedError extends AppError {
 }
 
 export class GoneError extends AppError {
-    constructor(message: string = 'Gone') {
-        super(message, 'GONE', 410, true);
+    /**
+     * `code` is overridable, as `ConflictError`'s is — #3348.
+     *
+     * 410 is the right status for an invite that expired, was revoked or was
+     * already redeemed, and all three answered the single code `GONE`. The
+     * accept-redirect routes put the refusal into a query parameter their
+     * invite page displays, so without a code there was nothing to put there
+     * but `err.message`: English developer prose, rendered to a farmer whose
+     * profile says Bulgarian.
+     */
+    constructor(message: string = 'Gone', code = 'GONE', params?: ErrorParams) {
+        super(message, code, 410, true, undefined, params);
         this.name = 'GoneError';
     }
 }
@@ -298,6 +308,9 @@ export const rateLimited = (message: string = 'Too many requests') =>
 
 export const gone = (message: string = 'Gone') =>
     new GoneError(message);
+
+export const codedGone = (code: string, message: string, params?: ErrorParams) =>
+    new GoneError(message, code, params);
 
 export const internal = (message: string = 'Internal Server Error') =>
     new InternalError(message);

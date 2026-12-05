@@ -52,7 +52,10 @@ jest.mock('@/app-layer/usecases/tenant-invites', () => ({
 import { NextRequest } from 'next/server';
 
 import { GET as previewGET, POST as acceptPOST } from '@/app/api/invites/[token]/route';
-import { GET as redirectGET } from '@/app/api/invites/[token]/accept-redirect/route';
+import {
+    GET as redirectGET,
+    POST as redirectPOST,
+} from '@/app/api/invites/[token]/accept-redirect/route';
 
 const TOKEN = 'inv-token-1';
 const SESSION = { user: { id: 'u-1', email: 'farmer@example.com' } };
@@ -126,16 +129,30 @@ describe('GET /api/invites/[token] — preview', () => {
     });
 });
 
-describe('GET /api/invites/[token]/accept-redirect', () => {
+describe('POST /api/invites/[token]/accept-redirect', () => {
+    /*
+     * POST, not GET, since #3347 — and the move is why these drive the
+     * redeemer rather than the method the page used to link to.
+     *
+     * The GET redeemed, so accepting an invite happened on a safe method: a
+     * browser prefetching that link on a signed-in machine burnt the token
+     * with nobody clicking. It 303s to the invite page now and `handle()`
+     * sits behind POST, which is where the suspension gate this file is about
+     * now lives. The gate itself is unchanged; only the door is.
+     *
+     * The GET's own behaviour is pinned in
+     * `invite-accept-get-does-not-redeem.test.ts`, which asserts it calls the
+     * usecase ZERO times.
+     */
     it('redirects a suspended account to the invite page with a CODE', async () => {
-        // A redirect rather than a thrown 403: this is a bare `GET` a browser
-        // navigates to, where a JSON body is rendered as JSON. And a stable
-        // code rather than a sentence — the route's own `catch` puts
-        // `err.message` in this parameter, which is server-authored English on
-        // a downward ratchet.
+        // A redirect rather than a thrown 403: this is a surface a BROWSER
+        // lands on, where a JSON body is rendered as JSON. And a stable code
+        // rather than a sentence — the route's `catch` put `err.message` in
+        // this parameter until #3348, which was server-authored English on a
+        // downward ratchet. Every branch sends a code now.
         isAccountSuspended.mockResolvedValue(true);
-        const res = await redirectGET(
-            getReq(`/api/invites/${TOKEN}/accept-redirect`),
+        const res = await redirectPOST(
+            req(`/api/invites/${TOKEN}/accept-redirect`),
             { params },
         );
         expect(res.status).toBe(307);
@@ -146,13 +163,13 @@ describe('GET /api/invites/[token]/accept-redirect', () => {
 
     it('LEAVES THE INVITE PENDING on the redirect path too', async () => {
         isAccountSuspended.mockResolvedValue(true);
-        await redirectGET(getReq(`/api/invites/${TOKEN}/accept-redirect`), { params });
+        await redirectPOST(req(`/api/invites/${TOKEN}/accept-redirect`), { params });
         expect(redeemInvite).not.toHaveBeenCalled();
     });
 
     it('still redeems and sends an unsuspended account to its new farm', async () => {
-        const res = await redirectGET(
-            getReq(`/api/invites/${TOKEN}/accept-redirect`),
+        const res = await redirectPOST(
+            req(`/api/invites/${TOKEN}/accept-redirect`),
             { params },
         );
         expect(redeemInvite).toHaveBeenCalled();
@@ -161,14 +178,28 @@ describe('GET /api/invites/[token]/accept-redirect', () => {
         );
     });
 
+    it('and the GET redeems NOTHING — #3347', async () => {
+        // Here as well as in its own suite, because this file is the one that
+        // ranges over the invite routes' session handling: a future change
+        // that gave the GET a session branch again would want to fail here
+        // too.
+        const res = await redirectGET(
+            getReq(`/api/invites/${TOKEN}/accept-redirect`),
+            { params },
+        );
+        expect(redeemInvite).not.toHaveBeenCalled();
+        expect(res.status).toBe(303);
+        expect(new URL(res.headers.get('location')!).pathname).toBe(`/invite/${TOKEN}`);
+    });
+
     it('sends an account with NO session to sign-in, unchanged', async () => {
         // The 401/302 contracts are deliberately untouched by #1652 — the gate
         // returns the session unchanged, `null` included, so each route keeps
         // its own unauthenticated branch. Pinned so a later "unify the
         // refusals" change has to break a test rather than a client.
         auth.mockResolvedValue(null);
-        const res = await redirectGET(
-            getReq(`/api/invites/${TOKEN}/accept-redirect`),
+        const res = await redirectPOST(
+            req(`/api/invites/${TOKEN}/accept-redirect`),
             { params },
         );
         const location = new URL(res.headers.get('location')!);

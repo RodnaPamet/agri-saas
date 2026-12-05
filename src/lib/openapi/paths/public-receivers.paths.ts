@@ -90,9 +90,14 @@
  *     an ORG_ADMIN, which fans AUDITOR memberships into every farm, so that
  *     response carries a `provisioned` object. A tenant invite grants one
  *     membership in one farm, so there is nothing to report.
- *  2. **`accept-redirect` here is GET-ONLY.** The org sibling exports both GET
- *     and POST. Both redeem on a GET, which is tracked on #3347 — and because
- *     there is no POST here, the remedy for this one is larger.
+ *  2. **`accept-redirect` here now mirrors the org sibling** — POST redeems,
+ *     GET 303s to the invite page (#3347). It was GET-ONLY, and the GET was
+ *     the LIVE accept path: the invite page linked to it and the post-sign-in
+ *     `callbackUrl` returned to it, which is why this route's fix needed the
+ *     page's accept control to become a form in the same change. Measured
+ *     first — 12 tenant invites, 7 accepted, against zero of either for the
+ *     organization sibling, so the redemptions that actually happen go
+ *     through here.
  *  3. The preview names a FARM (`tenantName`/`tenantSlug`) rather than an
  *     organization.
  *
@@ -266,42 +271,64 @@ export function registerPublicReceiverPaths(registry: OpenAPIRegistry): void {
         },
     });
 
-    op(registry, {
-        method: 'get',
-        path: '/api/invites/{token}/accept-redirect',
-        operationId: 'acceptTenantInviteRedirect',
-        summary: 'Redeem a farm invite and redirect into it',
-        description:
-            'The form-submit and callback-URL target for the invite page. **GET-only** — '
-            + 'unlike the organization sibling, which also exports POST.\n\n'
-            + '**So redemption happens on a safe method here and there is no POST to move '
-            + 'it to**, which is why #3347 is a larger change for this route than for the '
-            + 'organization one: a non-redeeming GET needs a new endpoint plus a page '
-            + 'change, rather than one handler edit.\n\n'
-            + 'Every outcome is a redirect, including failure, because a browser is what '
-            + 'lands here and a JSON refusal would be rendered as JSON. Read the '
-            + '`Location`, never the status: success goes to the farm, a suspended account '
-            + 'and any other failure go back to the invite page with an `error` parameter, '
-            + 'and no session goes to `/login` with a `callbackUrl`.\n\n'
-            + 'That `error` parameter carries a raw server-authored English message on the '
-            + 'generic branch (#3348), where the suspended branch correctly sends a code.',
-        tags: TAGS,
-        security: NO_AUTH,
-        params: TokenParams,
-        success: {
-            status: 303,
-            description:
-                'Redirect. The `Location` says whether it worked — the farm on success, '
-                + '`/invite/{token}?error=…` on failure. No body.',
-        },
-        extraResponses: {
-            307: {
-                description:
-                    'No session: redirect to `/login` with a `callbackUrl` back here.',
+    for (const method of ['get', 'post'] as const) {
+        op(registry, {
+            method,
+            path: '/api/invites/{token}/accept-redirect',
+            operationId: method === 'get'
+                ? 'acceptTenantInviteRedirect'
+                : 'acceptTenantInvitePost',
+            summary: method === 'get'
+                ? 'Send an invite link to the page that can accept it'
+                : 'Redeem a farm invite and redirect into it',
+            description: method === 'get'
+                ? 'A `303` to `/invite/{token}`, and NOTHING else — it does not redeem, '
+                    + 'since #3347.\n\n'
+                    + 'This route was GET-ONLY and the GET was the live accept path: the '
+                    + 'invite page linked to it, and `/login?callbackUrl=` returned here '
+                    + 'after sign-in. A browser prefetching that link on a signed-in '
+                    + 'machine burned the token with nobody clicking, and the person then '
+                    + 'met the error page for an invite they had just accepted. '
+                    + 'Redemption needs the invitee\'s own session cookie, so no unfurl '
+                    + 'bot or third party could trigger it — that is what kept this '
+                    + 'hygiene rather than a vulnerability.\n\n'
+                    + 'A 303 rather than a 307 deliberately: a 307 preserves the method, '
+                    + 'which for a prefetched GET is the navigation being redirected away '
+                    + 'from.'
+                : 'The form-submit target for the invite page, and the only redeemer '
+                    + '(#3347).\n\n'
+                    + 'Every outcome is a redirect, including failure, because a browser '
+                    + 'is what lands here and a JSON refusal would be rendered as JSON. '
+                    + 'Read the `Location`, never the status: success goes to the farm, a '
+                    + 'suspended account and any other failure go back to the invite page '
+                    + 'with an `error` parameter, and no session goes to `/login` with a '
+                    + '`callbackUrl`.\n\n'
+                    + 'That parameter is a CLOSED SET of codes since #3348 — '
+                    + '`INVITE_NOT_FOUND`, `INVITE_REVOKED`, `INVITE_EXPIRED`, '
+                    + '`INVITE_ALREADY_ACCEPTED`, `INVITE_EMAIL_MISMATCH`, '
+                    + '`ACCOUNT_SUSPENDED`, and `INVITE_REDEMPTION_FAILED` for anything '
+                    + 'else. It carried `err.message` on the generic branch, English '
+                    + 'developer prose the page printed verbatim, while the suspended '
+                    + 'branch beside it had always sent a code.',
+            tags: TAGS,
+            security: NO_AUTH,
+            params: TokenParams,
+            success: {
+                status: 303,
+                description: method === 'get'
+                    ? 'Redirect to `/invite/{token}`. No body, and no state change.'
+                    : 'Redirect. The `Location` says whether it worked — the farm on '
+                        + 'success, `/invite/{token}?error=<CODE>` on failure. No body.',
             },
-            429: { description: 'Rate limited per IP.' },
-        },
-    });
+            extraResponses: {
+                307: {
+                    description:
+                        'No session: redirect to `/login` with a `callbackUrl` back here.',
+                },
+                429: { description: 'Rate limited per IP.' },
+            },
+        });
+    }
 
     // ── Signed receivers ─────────────────────────────────────────────
 

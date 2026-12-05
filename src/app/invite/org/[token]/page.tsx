@@ -21,6 +21,29 @@ import { formatDateLong } from '@/lib/format-date';
 import { Heading } from '@/components/ui/typography';
 import { InlineNotice } from '@/components/ui/inline-notice';
 
+/**
+ * A refusal CODE becomes copy in the reader's language — #3348.
+ *
+ * `accept-redirect` put `err.message` into `?error=` and this page printed it
+ * raw, so an English sentence written for a log reached a farmer whose
+ * profile says Bulgarian in four cases out of five. It was already printing
+ * `ACCOUNT_SUSPENDED` as that literal token, under a comment in the route
+ * promising the page "can key its own Bulgarian copy on it" — which nothing
+ * did.
+ *
+ * An unknown code falls back to the generic sentence rather than being
+ * displayed: the route bounds what it sends to a closed set, and a code this
+ * page has not heard of is a deployment skew, not something to show somebody.
+ */
+const ERROR_COPY: Record<string, string> = {
+    INVITE_NOT_FOUND: 'errorNotFound',
+    INVITE_REVOKED: 'errorRevoked',
+    INVITE_EXPIRED: 'errorExpired',
+    INVITE_ALREADY_ACCEPTED: 'errorAlreadyAccepted',
+    INVITE_EMAIL_MISMATCH: 'errorEmailMismatch',
+    ACCOUNT_SUSPENDED: 'errorAccountSuspended',
+};
+
 interface InvitePageProps {
     params: Promise<{ token: string }>;
     searchParams: Promise<{ error?: string }>;
@@ -89,7 +112,7 @@ export default async function OrgInvitePage({ params, searchParams }: InvitePage
                         className="mb-4 text-center"
                         data-testid="org-invite-error"
                     >
-                        {errorParam}
+                        {t(ERROR_COPY[errorParam] ?? 'errorGeneric')}
                     </InlineNotice>
                 )}
 
