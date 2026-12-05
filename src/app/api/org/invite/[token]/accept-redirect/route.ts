@@ -1,22 +1,20 @@
 /**
  * Epic D — /api/org/invite/[token]/accept-redirect
  *
- * GET — redeem the org invite and redirect to /org/<slug>.
+ * POST — redeem the org invite and 303 to /org/<slug>. This is the
+ *        form-submit target on /invite/org/[token], which already renders a
+ *        `<form … method="POST">`, so the live path is unchanged.
+ * GET  — 303 to /invite/org/<token>. It does NOT redeem, since #3347; see the
+ *        GET's own docblock below.
  *
- * Used as the form-submit target on /invite/org/[token]: the page
- * renders a `<form action="/api/org/invite/<token>/accept-redirect" method="POST">`
- * which the browser then follows the 303-style redirect on, landing
- * the user on the org portfolio.
+ * Measured before changing it: ZERO `OrgInvite` rows and zero
+ * `OrgMembership` rows in production, so nothing has ever redeemed through
+ * here. The tenant sibling is where the 7 real redemptions are, and it is
+ * changed in the same diff — #3347 describes the two as the same shape, and
+ * they were not: that one was GET-only with its page LINKING to it.
  *
- * GET-style fallback so the same URL works as a callbackUrl after
- * OAuth sign-in (the `start-signin` cookie path is preferred for
- * unauthenticated users; this route is for the already-signed-in
- * happy path).
- *
- * On success the user is redirected to /org/<slug>.
- * On failure (expired, wrong email, etc.) they are redirected to
- * /invite/org/<token>?error=<reason> so the invite page can surface
- * the message.
+ * On failure the caller is redirected to /invite/org/<token>?error=<CODE>, a
+ * closed set the page translates. It carried `err.message` until #3348.
  *
  * Sign-in required. Rate limited per IP, mirroring the tenant flow.
  */
@@ -31,6 +29,38 @@ import {
     getClientIp,
     isRateLimitBypassed,
 } from '@/lib/security/rate-limit-middleware';
+
+/**
+ * The codes an invite failure may carry, as a CLOSED set — #3348.
+ *
+ * The `catch` below put `err.message` into a query parameter the invite page
+ * displays: English developer prose, rendered to a farmer whose profile says
+ * Bulgarian in four cases out of five, and unbounded text in a URL that lands
+ * in browser history and an access log. The suspended branch above already
+ * did the right thing with `ACCOUNT_SUSPENDED` — "Code, not prose", as its
+ * own comment says — and the catch did not follow.
+ *
+ * Anything outside this set collapses to `INVITE_REDEMPTION_FAILED`, so the
+ * parameter is bounded by construction rather than by what happened to be
+ * thrown. The page renders from its own catalogues and falls back to a
+ * generic sentence for a code it does not know.
+ */
+const INVITE_ERROR_CODES = new Set([
+    'INVITE_NOT_FOUND',
+    'INVITE_REVOKED',
+    'INVITE_EXPIRED',
+    'INVITE_ALREADY_ACCEPTED',
+    'INVITE_EMAIL_MISMATCH',
+    'ACCOUNT_SUSPENDED',
+]);
+
+/** The thrown refusal's code if it is one we publish, else the catch-all. */
+function inviteErrorCode(err: unknown): string {
+    const code = (err as { code?: unknown })?.code;
+    return typeof code === 'string' && INVITE_ERROR_CODES.has(code)
+        ? code
+        : 'INVITE_REDEMPTION_FAILED';
+}
 
 async function handle(
     req: NextRequest,
@@ -84,28 +114,46 @@ async function handle(
         return NextResponse.redirect(dashUrl, 303);
     } catch (err) {
         const inviteUrl = new URL(`/invite/org/${token}`, origin);
-        const isAppError =
-            typeof err === 'object' &&
-            err !== null &&
-            'status' in err &&
-            'message' in err;
-        if (isAppError) {
-            inviteUrl.searchParams.set(
-                'error',
-                String((err as { message: unknown }).message ?? 'Invite redemption failed'),
-            );
-        } else {
-            inviteUrl.searchParams.set('error', 'Invite redemption failed');
-        }
+        inviteUrl.searchParams.set('error', inviteErrorCode(err));
         return NextResponse.redirect(inviteUrl, 303);
     }
 }
 
+/**
+ * GET DOES NOT REDEEM — #3347, owner ruling 2026-12-05.
+ *
+ * It did, and both methods called the same handler, so a GET performed a
+ * state change: an `OrgMembership` written and the token burnt. The route's
+ * docblock explained why the GET existed and the reason was legitimate, which
+ * is what kept it: a deliberate trade whose cost was never written down.
+ *
+ * Redemption needs the invitee's OWN session cookie, so no unfurl bot, link
+ * scanner or third party could ever trigger it — that is what kept this
+ * hygiene rather than a vulnerability. What remained was the signed-in
+ * machine: a browser prefetching or prerendering this URL sends cookies, so
+ * the invite burned with nobody clicking, and the person then landed on the
+ * error page for an invite they had just successfully accepted. In history
+ * and in access logs it reads as an ordinary navigation, so "did they accept,
+ * or did their browser?" was unanswerable afterwards.
+ *
+ * So GET now 303s to the invite page, which already carries an accept
+ * control, and POST is the only redeemer. The post-OAuth case still works:
+ * the caller lands on the invite page signed in and presses accept — one
+ * extra click, and no safe method with a side effect.
+ *
+ * It is a 303 rather than a 307 on purpose: a 307 would preserve the method,
+ * which for a prefetched GET is exactly the navigation being redirected away
+ * from.
+ */
 export async function GET(
     req: NextRequest,
     routeArgs: { params: Promise<{ token: string }> },
 ) {
-    return handle(req, routeArgs);
+    const { token } = await routeArgs.params;
+    return NextResponse.redirect(
+        new URL(`/invite/org/${token}`, resolvePublicOrigin(req)),
+        303,
+    );
 }
 
 export async function POST(

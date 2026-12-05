@@ -18,6 +18,29 @@ import { formatDateLong } from '@/lib/format-date';
 import { Heading } from '@/components/ui/typography';
 import { InlineNotice } from '@/components/ui/inline-notice';
 
+/**
+ * A refusal CODE becomes copy in the reader's language — #3348.
+ *
+ * `accept-redirect` put `err.message` into `?error=` and this page printed it
+ * raw, so an English sentence written for a log reached a farmer whose
+ * profile says Bulgarian in four cases out of five. It was already printing
+ * `ACCOUNT_SUSPENDED` as that literal token, under a comment in the route
+ * promising the page "can key its own Bulgarian copy on it" — which nothing
+ * did.
+ *
+ * An unknown code falls back to the generic sentence rather than being
+ * displayed: the route bounds what it sends to a closed set, and a code this
+ * page has not heard of is a deployment skew, not something to show somebody.
+ */
+const ERROR_COPY: Record<string, string> = {
+    INVITE_NOT_FOUND: 'errorNotFound',
+    INVITE_REVOKED: 'errorRevoked',
+    INVITE_EXPIRED: 'errorExpired',
+    INVITE_ALREADY_ACCEPTED: 'errorAlreadyAccepted',
+    INVITE_EMAIL_MISMATCH: 'errorEmailMismatch',
+    ACCOUNT_SUSPENDED: 'errorAccountSuspended',
+};
+
 interface InvitePageProps {
     params: Promise<{ token: string }>;
     searchParams: Promise<{ error?: string }>;
@@ -90,16 +113,42 @@ export default async function InvitePage({ params, searchParams }: InvitePagePro
                         icon={null}
                         className="mb-4 text-center"
                     >
-                        {errorParam}
+                        {t(ERROR_COPY[errorParam] ?? 'errorGeneric')}
                     </InlineNotice>
                 )}
 
-                <a
-                    href={isReady ? acceptUrl : loginUrl}
-                    className="block w-full text-center rounded-md bg-primary px-4 py-2 text-sm font-semibold text-white hover:opacity-90 transition-opacity"
-                >
-                    {isReady ? t('acceptInvitation') : t('signInToAccept')}
-                </a>
+                {/*
+                  * A FORM when ready, a link when not — #3347.
+                  *
+                  * This was one `<a href>` for both cases, and the ready case
+                  * pointed at `accept-redirect`, so accepting an invite was a
+                  * GET: a browser prefetching or prerendering that href burned
+                  * the token with nobody clicking, and the person then landed
+                  * on this page's error state for an invite they had just
+                  * accepted. The route refuses to redeem on GET now, so the
+                  * accept control has to POST or it would simply bounce back
+                  * here.
+                  *
+                  * The sign-in case stays a link: `start-signin` only sets a
+                  * cookie and redirects, which is what a safe method is for.
+                  */}
+                {isReady ? (
+                    <form action={acceptUrl} method="POST">
+                        <button
+                            type="submit"
+                            className="block w-full text-center rounded-md bg-primary px-4 py-2 text-sm font-semibold text-white hover:opacity-90 transition-opacity"
+                        >
+                            {t('acceptInvitation')}
+                        </button>
+                    </form>
+                ) : (
+                    <a
+                        href={loginUrl}
+                        className="block w-full text-center rounded-md bg-primary px-4 py-2 text-sm font-semibold text-white hover:opacity-90 transition-opacity"
+                    >
+                        {t('signInToAccept')}
+                    </a>
+                )}
 
                 {session && !preview.matchesSession && (
                     <p className="mt-4 text-xs text-content-muted text-center">
