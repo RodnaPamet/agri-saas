@@ -202,11 +202,22 @@ export async function runAutomationEventDispatch(
                     continue;
                 }
 
-                // 4. Advance RUNNING → SUCCEEDED (stub action layer).
-                //    `updateMany` with status='PENDING' in the predicate
-                //    prevents double-advance if two workers somehow
-                //    held the same row.
-                await prisma.automationExecution.updateMany({
+                /*
+                 * 4. Claim the row: PENDING → RUNNING.
+                 *
+                 * The predicate was already here and its ANSWER WAS
+                 * DISCARDED — #3300. Its comment said it "prevents
+                 * double-advance if two workers somehow held the same row",
+                 * and it did not: nothing read the count, so both workers
+                 * carried on into the action.
+                 *
+                 * Reading it makes the claim real, and it is also a genuine
+                 * interrupt for the case an operator actually hits. A cancel
+                 * sets the row SKIPPED, so this matches no row, so the action
+                 * never runs — no cancellation token needed, because the row
+                 * IS the token for a row that has not started.
+                 */
+                const claimed = await prisma.automationExecution.updateMany({
                     where: {
                         id: executionId,
                         tenantId: event.tenantId,
@@ -214,6 +225,13 @@ export async function runAutomationEventDispatch(
                     },
                     data: { status: 'RUNNING' },
                 });
+                if (claimed.count === 0) {
+                    // Cancelled before it started, or claimed by another
+                    // worker. Either way this one does not act, and it leaves
+                    // the row exactly as it found it — the operator's
+                    // `SKIPPED` and `cancelledBy` stand.
+                    continue;
+                }
 
                 const startedAt = Date.now();
                 try {
@@ -229,8 +247,30 @@ export async function runAutomationEventDispatch(
                         actorUserId: event.actorUserId,
                         data: event.data as Record<string, unknown> | undefined,
                     });
-                    await prisma.automationExecution.update({
-                        where: { id: executionId },
+                    /*
+                     * CONDITIONAL on the row still being RUNNING — #3300.
+                     *
+                     * This was an unconditional `update`, so the common case
+                     * — an operator watches a slow execution in the live
+                     * monitor and cancels it — ended with the row reading
+                     * `SUCCEEDED`, `errorMessage: null`, and the operator's
+                     * `cancelled: true` outcome replaced. `cancelledBy` is
+                     * the only record of who intervened and it was the field
+                     * overwritten, so the audit story was wrong in the
+                     * comfortable direction.
+                     *
+                     * `updateMany` rather than `update`, so zero matched rows
+                     * is a no-op instead of a throw: a cancelled row keeps
+                     * its `SKIPPED` and its `cancelledBy`.
+                     *
+                     * The action still RAN and its side effects landed — that
+                     * is honest rather than fixed. Aborting work already in
+                     * flight needs a token threaded through the handlers; what
+                     * changes here is that the row stops claiming the work
+                     * succeeded uninterrupted.
+                     */
+                    await prisma.automationExecution.updateMany({
+                        where: { id: executionId, status: 'RUNNING' },
                         data: {
                             status: outcome.ok ? 'SUCCEEDED' : 'FAILED',
                             outcomeJson: {
@@ -281,8 +321,14 @@ export async function runAutomationEventDispatch(
                     const msg = err instanceof Error ? err.message : String(err);
                     const stack = err instanceof Error ? err.stack ?? null : null;
 
-                    await prisma.automationExecution.update({
-                        where: { id: executionId },
+                    // Conditional for the same reason as the success close
+                    // above — #3300. A thrown action on a row the operator
+                    // cancelled must not relabel it `FAILED`: that would
+                    // replace "somebody stopped this" with "this broke", and
+                    // the second reads as the system's fault rather than a
+                    // deliberate act.
+                    await prisma.automationExecution.updateMany({
+                        where: { id: executionId, status: 'RUNNING' },
                         data: {
                             status: 'FAILED',
                             errorMessage: msg,

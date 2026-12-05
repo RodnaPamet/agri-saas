@@ -9,8 +9,8 @@
  * and a spec that described the intended behaviour of seven broken things
  * would be the more expensive mistake. Each is named on the operation or the
  * field it affects. The headline ones: a cancellation the dispatcher
- * overwrites (#3300), and a
- * chain that advances past a failed action (#3301).
+ * overwrites — fixed in #3300 — and a chain that advances past a failed
+ * action (#3301).
  *
  * Five things are contract rather than formatting.
  *
@@ -862,9 +862,9 @@ export function registerAutomationPaths(registry: OpenAPIRegistry): void {
             + 'asking again.\n\n'
             + 'Takes no parameters — no window, no status filter, no pagination. The '
             + 'caps (100 running, 50 recent) are the whole bound.\n\n'
-            + 'A cancelled execution that the dispatcher went on to finish appears here '
-            + 'as an ordinary success, because the cancellation is overwritten '
-            + '(#3300).',
+            + 'A cancelled execution stays `SKIPPED` here since #3300 — it used to '
+            + 'appear as an ordinary success, because the dispatcher overwrote the '
+            + 'cancellation when it finished.',
         tags: TAGS,
         params: TenantParams,
         success: { status: 200, description: 'The live feed.', schema: LiveFeedSchema },
@@ -880,19 +880,30 @@ export function registerAutomationPaths(registry: OpenAPIRegistry): void {
             'The operator interrupt. Marks the execution `SKIPPED` with '
             + '`errorMessage: "Cancelled by operator"` and an `outcomeJson` of '
             + '`{ cancelled: true, cancelledBy: <userId> }`, and stamps `completedAt`.\n\n'
-            + '**It records a decision; it does not stop work, and on a `RUNNING` '
-            + 'execution the record does not survive** (#3300). Nothing is signalled '
-            + 'to the worker — no cancellation token, no job removal, no status check '
-            + 'between the dispatcher\'s steps — so a handler already running runs to '
-            + 'completion and its side effects land. Both dispatchers then close the '
-            + 'execution with an unconditional update, overwriting `SKIPPED` with '
-            + '`SUCCEEDED` or `FAILED` and replacing `cancelledBy`. A cancellation is '
-            + 'therefore observable only on an execution that was `PENDING` and never '
-            + 'picked up, or while the job is still in flight.\n\n'
+            + '**What it does depends on whether the work has started, and the '
+            + 'difference is worth knowing before you rely on it** (#3300, owner '
+            + 'ruling 2026-12-05):\n\n'
+            + '  · a `PENDING` execution is genuinely STOPPED. The dispatcher claims '
+            + 'each row with a `PENDING`-predicated write before acting, so a '
+            + 'cancelled row is never claimed and its action never runs.\n'
+            + '  · a `RUNNING` execution is RECORDED, not interrupted. No signal '
+            + 'reaches the worker — no cancellation token, no job removal — so a '
+            + 'handler already running runs to completion and its side effects land: '
+            + 'the task is created, the notification sent, the webhook POSTed. What '
+            + 'changes is that the row keeps `SKIPPED` and `cancelledBy` instead of '
+            + 'being relabelled.\n\n'
+            + 'Until #3300 neither held. The claim\'s predicate existed and its result '
+            + 'was discarded, so a cancelled-while-pending action ran anyway; and the '
+            + 'dispatcher closed every execution with an unconditional update, so the '
+            + 'common case — an operator watches a slow execution in the live monitor '
+            + 'and cancels it — ended reading `SUCCEEDED` with `errorMessage: null` '
+            + 'and the operator\'s outcome replaced. `cancelledBy` is the only record '
+            + 'of who intervened and it was the field overwritten.\n\n'
             + 'Only `PENDING` and `RUNNING` executions may be cancelled; anything '
-            + 'already resolved is a 400. So cancelling is not idempotent, and the 400 '
-            + 'is ambiguous: it means both "you already cancelled this" and "your '
-            + 'cancellation was overwritten and the execution finished".\n\n'
+            + 'already resolved is a 400 `EXECUTION_NOT_IN_FLIGHT`. So cancelling is '
+            + 'not idempotent — a second call refuses — and that refusal now means '
+            + 'one thing rather than two, since a cancellation is no longer silently '
+            + 'discarded.\n\n'
             + '**The response is a shape, not the row** — `id`, `status` and '
             + '`completedAt`, which is what a monitor needs to show the cancellation '
             + 'took. It was the raw row until #3298, including the unredacted trigger '

@@ -158,9 +158,11 @@ describe('runAutomationEventDispatch', () => {
         });
         expect(runningArgs.data.status).toBe('RUNNING');
 
-        // RUNNING → SUCCEEDED
-        const completeArgs = automationExecution.update.mock.calls[0][0];
-        expect(completeArgs.where).toEqual({ id: 'exec-1' });
+        // RUNNING → SUCCEEDED, through `updateMany` and PREDICATED on the
+        // row still being RUNNING since #3300. It was an unconditional
+        // `update`, which is what overwrote an operator's cancellation.
+        const completeArgs = automationExecution.updateMany.mock.calls[1][0];
+        expect(completeArgs.where).toEqual({ id: 'exec-1', status: 'RUNNING' });
         expect(completeArgs.data.status).toBe('SUCCEEDED');
         expect(completeArgs.data.outcomeJson).toMatchObject({
             actionType: 'NOTIFY_USER',
@@ -175,6 +177,64 @@ describe('runAutomationEventDispatch', () => {
         });
         expect(bumpArgs.data.executionCount).toEqual({ increment: 1 });
         expect(bumpArgs.data.lastTriggeredAt).toBeInstanceOf(Date);
+    });
+
+    it('a CANCELLED row is not claimed, and the action never runs — #3300', async () => {
+        /*
+         * The cheap half of a real interrupt, and it needed no new mechanism.
+         *
+         * The `PENDING → RUNNING` claim was already an `updateMany` with
+         * `status: 'PENDING'` in its predicate, and its comment said that
+         * "prevents double-advance if two workers somehow held the same row".
+         * It did not: nothing read the count, so both workers carried on into
+         * the action. Reading it makes the claim real AND makes a cancellation
+         * of a not-yet-started execution genuinely stop the work — the row IS
+         * the token for a row that has not begun.
+         */
+        automationRule.findMany.mockResolvedValue([rule()]);
+        // The operator cancelled between the insert and the claim, so the row
+        // is SKIPPED and the predicate matches nothing.
+        automationExecution.updateMany.mockResolvedValueOnce({ count: 0 });
+
+        const result = await runAutomationEventDispatch(makePayload());
+
+        // Claimed once (and failed), then NOTHING — no close, no rule-counter
+        // bump. Asserting the call count is the assertion: a version that
+        // proceeded would close the row and overwrite the cancellation.
+        expect(automationExecution.updateMany).toHaveBeenCalledTimes(1);
+        expect(automationRuleUpdate.updateMany).not.toHaveBeenCalled();
+        // Not counted as a failure either: nobody failed, somebody stopped it.
+        expect(result.executionsFailed).toBe(0);
+    });
+
+    it('the close is CONDITIONAL on still being RUNNING — #3300', async () => {
+        /*
+         * The other half. An operator who cancels a row that is ALREADY
+         * running cannot stop the action — that needs a token threaded
+         * through the handlers — but the row must stop claiming the work
+         * succeeded uninterrupted.
+         *
+         * It was an unconditional `update`, so the common case (watching a
+         * slow execution in the live monitor and cancelling it) ended with
+         * `SUCCEEDED`, `errorMessage: null`, and the operator's
+         * `cancelled: true` replaced. `cancelledBy` is the only record of who
+         * intervened and it was the field overwritten.
+         */
+        automationRule.findMany.mockResolvedValue([rule()]);
+
+        await runAutomationEventDispatch(makePayload());
+
+        // Every write to the execution row carries a status predicate. The
+        // assertion is on the PREDICATE rather than on a status value,
+        // because what was wrong was the absence of one.
+        const closes = automationExecution.updateMany.mock.calls.slice(1);
+        expect(closes.length).toBeGreaterThan(0);
+        for (const [args] of closes) {
+            expect(args.where).toMatchObject({ status: 'RUNNING' });
+        }
+        // And nothing reaches the single-row `update`, which is what threw on
+        // a vanished row and overwrote a cancelled one.
+        expect(automationExecution.update).not.toHaveBeenCalled();
     });
 
     it('skips rules whose filter does not match', async () => {
@@ -222,22 +282,25 @@ describe('runAutomationEventDispatch', () => {
 
     it('marks the execution FAILED when the action step throws', async () => {
         automationRule.findMany.mockResolvedValue([rule()]);
-        // The action step is `automationExecution.update` → SUCCEEDED.
-        // Simulate failure mid-flight.
-        automationExecution.update.mockImplementationOnce(async () => {
-            throw new Error('boom');
-        });
-        // Second update() call (the FAILED write) must succeed.
-        automationExecution.update.mockResolvedValueOnce({ id: 'exec-1' });
+        // Both closes are `updateMany` since #3300, so the mid-flight
+        // failure is simulated on the SECOND call: the first is the
+        // PENDING → RUNNING claim, which must succeed or nothing runs.
+        automationExecution.updateMany
+            .mockResolvedValueOnce({ count: 1 })          // the claim
+            .mockImplementationOnce(async () => { throw new Error('boom'); })
+            .mockResolvedValueOnce({ count: 1 });         // the FAILED write
 
         const result = await runAutomationEventDispatch(makePayload());
 
         expect(result.executionsFailed).toBe(1);
-        // Second update() call should write FAILED + errorMessage.
-        const failedArgs = automationExecution.update.mock.calls[1][0];
+        const failedArgs = automationExecution.updateMany.mock.calls[2][0];
         expect(failedArgs.data.status).toBe('FAILED');
         expect(failedArgs.data.errorMessage).toBe('boom');
         expect(failedArgs.data.completedAt).toBeInstanceOf(Date);
+        // Predicated too, so a thrown action cannot relabel a cancelled row
+        // `FAILED` — which would replace "somebody stopped this" with "this
+        // broke".
+        expect(failedArgs.where).toMatchObject({ status: 'RUNNING' });
     });
 
     it('throws on tenantId mismatch between payload and event', async () => {
