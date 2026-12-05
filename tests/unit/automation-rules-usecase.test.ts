@@ -171,8 +171,7 @@ describe('automation-rules usecase — delegation + audit', () => {
     });
 
     it('archiveAutomationRule audits and returns the archived rule', async () => {
-        repo.getById.mockResolvedValue({ id: 'r3', name: 'Old' } as any);
-        repo.archive.mockResolvedValue({ id: 'r3', deletedAt: new Date() } as any);
+        repo.archive.mockResolvedValue({ id: 'r3', name: 'Old', deletedAt: new Date() } as never);
         const ctx = makeRequestContext('ADMIN');
         await archiveAutomationRule(ctx, 'r3');
         expect(repo.archive).toHaveBeenCalledWith(mockDb, ctx, 'r3');
@@ -181,5 +180,37 @@ describe('automation-rules usecase — delegation + audit', () => {
             ctx,
             expect.objectContaining({ action: 'AUTOMATION_RULE_ARCHIVED', entityId: 'r3' }),
         );
+    });
+
+    it('a REPEAT archive refuses, and audits nothing — #3297', async () => {
+        /*
+         * The second DELETE of the same rule. `archive` filters
+         * `deletedAt: null` and answers null; the usecase guarded on
+         * `getById`, which has no such clause, so the 404 never fired and
+         * `jsonResponse(null)` made this a 200 with a body of `null`.
+         *
+         * Both halves are asserted, and the second is the serious one: the
+         * audit row was written unconditionally after the no-op, carrying
+         * `operation: 'archived'` and the rule's name, so the hash chain was
+         * intact around a claim that was false. A status-only test would pass
+         * on a version that refused AFTER writing it.
+         */
+        repo.archive.mockResolvedValue(null as never);
+        const ctx = makeRequestContext('ADMIN');
+
+        await expect(archiveAutomationRule(ctx, 'r3'))
+            .rejects.toThrow(/not found, or it has already been archived/i);
+
+        expect(logEvent).not.toHaveBeenCalled();
+    });
+
+    it('and it no longer consults getById at all — the wrong read', async () => {
+        // `getById` finding an archived row is exactly what made the 404 miss.
+        // Asserting it is not called pins the FIX rather than its symptom: a
+        // version that called both and then guarded correctly would pass the
+        // case above while leaving the disagreement in place to be re-broken.
+        repo.archive.mockResolvedValue({ id: 'r3', name: 'Old' } as never);
+        await archiveAutomationRule(makeRequestContext('ADMIN'), 'r3');
+        expect(repo.getById).not.toHaveBeenCalled();
     });
 });
