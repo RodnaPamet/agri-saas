@@ -4732,7 +4732,7 @@ exports[`API contract — per-schema snapshots schema: AutomationDryRunResult 1`
     "sampleData": {
       "type": "object",
       "additionalProperties": {},
-      "description": "The payload actually evaluated: the request's \`sampleData\` when one was sent, else the rule's most recent real trigger payload, else \`{}\`. The fallback is **not** redacted (#3298), so an empty-bodied dry run echoes production data back."
+      "description": "The request's \`sampleData\` when one was sent, echoed as sent — your own bytes. With no body it is the rule's most recent real trigger payload, **redacted** with the same blocklist as the history feed (else \`{}\`).\\n\\nThe fallback was verbatim until #3298, so an empty-bodied dry run echoed production data back. EVALUATION still uses the unscrubbed payload, so \`matches\` describes what the rule would really do — a filter keyed on an \`email\` field reports its true result even though the echo shows \`[redacted]\`."
     },
     "triggerEvent": {
       "type": "string",
@@ -4781,118 +4781,6 @@ exports[`API contract — per-schema snapshots schema: AutomationEvidencePack 1`
 }"
 `;
 
-exports[`API contract — per-schema snapshots schema: AutomationExecution 1`] = `
-"{
-  "type": "object",
-  "properties": {
-    "id": {
-      "type": "string"
-    },
-    "tenantId": {
-      "type": "string"
-    },
-    "ruleId": {
-      "type": "string"
-    },
-    "triggerEvent": {
-      "type": "string"
-    },
-    "triggerPayloadJson": {
-      "description": "The matched payload, **verbatim** — this route does not apply the redaction the history feed applies to the same bytes (#3298)."
-    },
-    "status": {
-      "type": "string",
-      "enum": [
-        "PENDING",
-        "RUNNING",
-        "SUCCEEDED",
-        "FAILED",
-        "SKIPPED"
-      ]
-    },
-    "outcomeJson": {},
-    "errorMessage": {
-      "type": [
-        "string",
-        "null"
-      ]
-    },
-    "errorStack": {
-      "type": [
-        "string",
-        "null"
-      ],
-      "description": "Server stack trace. Omitted from the history feed and present here (#3298)."
-    },
-    "durationMs": {
-      "type": [
-        "integer",
-        "null"
-      ]
-    },
-    "jobRunId": {
-      "type": [
-        "string",
-        "null"
-      ],
-      "description": "Correlates this execution to its observability job-run span, for tracing one firing through logs and metrics."
-    },
-    "triggeredBy": {
-      "type": "string"
-    },
-    "idempotencyKey": {
-      "type": [
-        "string",
-        "null"
-      ],
-      "description": "Deduplication handle computed by the dispatcher from the rule, the event and a stable identifier in the payload, so a retried event never double-fires. Unique per farm when set."
-    },
-    "parentExecutionId": {
-      "type": [
-        "string",
-        "null"
-      ],
-      "description": "The execution that triggered this one through a rule chain or a sub-flow invocation. \`null\` for a top-level event or manual fire."
-    },
-    "startedAt": {
-      "type": [
-        "string",
-        "null"
-      ],
-      "format": "date-time"
-    },
-    "completedAt": {
-      "type": [
-        "string",
-        "null"
-      ],
-      "format": "date-time"
-    },
-    "createdAt": {
-      "type": "string",
-      "format": "date-time"
-    }
-  },
-  "required": [
-    "id",
-    "tenantId",
-    "ruleId",
-    "triggerEvent",
-    "status",
-    "errorMessage",
-    "errorStack",
-    "durationMs",
-    "jobRunId",
-    "triggeredBy",
-    "idempotencyKey",
-    "parentExecutionId",
-    "startedAt",
-    "completedAt",
-    "createdAt"
-  ]
-}"
-`;
-
 exports[`API contract — per-schema snapshots schema: AutomationExecutionCancelRequest 1`] = `
 "{
   "type": "object",
@@ -4907,6 +4795,39 @@ exports[`API contract — per-schema snapshots schema: AutomationExecutionCancel
   },
   "required": [
     "action"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: AutomationExecutionCancelled 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "PENDING",
+        "RUNNING",
+        "SUCCEEDED",
+        "FAILED",
+        "SKIPPED"
+      ]
+    },
+    "completedAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "id",
+    "status",
+    "completedAt"
   ]
 }"
 `;
@@ -4957,7 +4878,7 @@ exports[`API contract — per-schema snapshots schema: AutomationExecutionHistor
     "triggerPayload": {
       "type": "object",
       "additionalProperties": {},
-      "description": "The matched event payload, **redacted**. Any key whose name contains \`email\`, \`password\`, \`secret\`, \`token\`, \`ssn\`, \`apikey\` or \`api_key\` (case-insensitive) is replaced with the string \`[redacted]\`; the key itself remains. A non-object payload answers \`{}\`. Two sibling operations return the same bytes unredacted — see #3298."
+      "description": "The matched event payload, **redacted**. Any key whose name contains \`email\`, \`password\`, \`secret\`, \`token\`, \`ssn\`, \`apikey\` or \`api_key\` (case-insensitive) is replaced with the string \`[redacted]\`; the key itself remains. A non-object payload answers \`{}\`.\\n\\nEvery route that returns this payload applies the same blocklist since #3298 — two siblings used to return the bytes unredacted, which made the redaction here a false reading of the surface."
     },
     "createdAt": {
       "type": "string",

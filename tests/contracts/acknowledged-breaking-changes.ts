@@ -89,6 +89,47 @@ export interface AcknowledgedBreakingChange {
  */
 export const ACKNOWLEDGED_BREAKING_CHANGES: readonly AcknowledgedBreakingChange[] = [
     {
+        kind: 'schema-removed',
+        schema: 'AutomationExecution',
+        contractVersion: 3,
+        pr: 3381,
+        date: '2026-12-05',
+        why:
+            'The component described exactly ONE response \u2014 `PATCH '
+            + '/automation/executions/{id}`, which returned `recordCompletion`\'s '
+            + '`db.automationExecution.update()` verbatim \u2014 and #3298 is about that '
+            + 'row not being on the wire: it carried `triggerPayloadJson` unscrubbed '
+            + 'and `errorStack`, the one field on this model with file paths in it, '
+            + 'while the history feed next door redacts the first and omits the '
+            + 'second.\n\n'
+            + 'So the schema now describes a response nothing returns. Keeping it '
+            + 'referenced from somewhere to avoid the finding would be worse: a '
+            + 'component in the document that no operation answers is a promise to '
+            + 'whoever reads it.\n\n'
+            + 'Measured before narrowing: the only in-repo caller is `MonitorTab`\'s '
+            + '`cancel()`, which DISCARDS the response and refetches the live feed, so '
+            + 'no known client decodes it. The replacement component '
+            + '(`AutomationExecutionCancelled`) carries the three fields a monitor '
+            + 'needs.',
+    },
+    {
+        kind: 'property-removed',
+        schema: 'PATCH /api/t/{tenantSlug}/automation/executions/{id} -> 200',
+        contractVersion: 3,
+        pr: 3381,
+        date: '2026-12-05',
+        why:
+            'The same decision as the entry above, reported per property because the '
+            + 'response went from the whole row to `{ id, status, completedAt }`. '
+            + 'Keyed coarsely (no `property`) for the reason this list documents: one '
+            + 'decision should not need a line per finding.\n\n'
+            + 'Two of the dropped fields are the point of #3298 \u2014 '
+            + '`triggerPayloadJson` and `errorStack`. The rest went with them because '
+            + 'a monitor does not need them: the caller supplied the id, and the '
+            + 'only in-repo consumer discards the body entirely and refetches the '
+            + 'live feed.',
+    },
+    {
         kind: 'enum-narrowed',
         schema: 'OnboardingStepAction',
         property: 'step',
