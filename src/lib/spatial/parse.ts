@@ -54,7 +54,13 @@ import type {
     Polygon,
 } from 'geojson';
 
-import { SPATIAL_UPLOAD_LIMITS, SpatialLimitError, uploadTooLargeError } from './limits';
+import {
+    archiveUnpacksTooLargeError,
+    SPATIAL_SHAPEFILE_UNPACKED_LIMIT,
+    SPATIAL_UPLOAD_LIMITS,
+    SpatialLimitError,
+    uploadTooLargeError,
+} from './limits';
 
 export type SpatialFormat = 'geojson' | 'kml' | 'shapefile';
 
@@ -570,15 +576,37 @@ function kmlEntryOf(zip: JSZip): JSZip.JSZipObject | null {
  * bytes are also COUNTED as they inflate, and the stream is abandoned the
  * moment the count passes the cap.
  */
-function unpackWithinCap(entry: JSZip.JSZipObject, cap: number): Promise<Buffer> {
+function declaredUncompressedSize(entry: JSZip.JSZipObject): number | null {
     // jszip keeps the central directory's sizes on an internal field and does
     // not type it; `evidence-import.ts` reads the same one.
     const declared = (entry as unknown as { _data?: { uncompressedSize?: unknown } })._data
         ?.uncompressedSize;
-    if (typeof declared === 'number' && declared > cap) {
-        return Promise.reject(uploadTooLargeError('kml', declared));
+    return typeof declared === 'number' ? declared : null;
+}
+
+/**
+ * Inflate one archive entry, abandoning the stream the moment it passes `cap`.
+ *
+ * `keep: false` discards every chunk and returns only the count. That is what
+ * the shapefile pre-pass needs (#3317): it has to know the real unpacked size
+ * before shpjs is handed the archive, and retaining the bytes as well would
+ * double the peak — 512 MB twice, for the cadastre cap.
+ *
+ * `onOver` builds the refusal, because the two callers refuse differently: a
+ * KMZ's unpacked KML is over the KML UPLOAD cap, while a shapefile archive is
+ * over its own unpacked cap, and those are different sentences for a farmer.
+ */
+function inflateWithinCap(
+    entry: JSZip.JSZipObject,
+    cap: number,
+    onOver: (bytes: number) => Error,
+    keep: boolean,
+): Promise<{ bytes: Buffer | null; total: number }> {
+    const declared = declaredUncompressedSize(entry);
+    if (declared !== null && declared > cap) {
+        return Promise.reject(onOver(declared));
     }
-    return new Promise<Buffer>((resolve, reject) => {
+    return new Promise<{ bytes: Buffer | null; total: number }>((resolve, reject) => {
         const chunks: Buffer[] = [];
         let total = 0;
         let settled = false;
@@ -591,10 +619,10 @@ function unpackWithinCap(entry: JSZip.JSZipObject, cap: number): Promise<Buffer>
                 // jszip's worker pauses once its buffer is full.
                 settled = true;
                 stream.pause();
-                reject(uploadTooLargeError('kml', total));
+                reject(onOver(total));
                 return;
             }
-            chunks.push(chunk);
+            if (keep) chunks.push(chunk);
         });
         stream.on('error', (err: unknown) => {
             if (settled) return;
@@ -604,9 +632,22 @@ function unpackWithinCap(entry: JSZip.JSZipObject, cap: number): Promise<Buffer>
         stream.on('end', () => {
             if (settled) return;
             settled = true;
-            resolve(Buffer.concat(chunks, total));
+            resolve({ bytes: keep ? Buffer.concat(chunks, total) : null, total });
         });
     });
+}
+
+/** The KMZ caller's shape: the bytes, held to the KML upload cap. */
+async function unpackWithinCap(entry: JSZip.JSZipObject, cap: number): Promise<Buffer> {
+    const { bytes } = await inflateWithinCap(
+        entry,
+        cap,
+        (n) => uploadTooLargeError('kml', n),
+        true,
+    );
+    // `keep: true`, so this is a Buffer; the null arm belongs to the counting
+    // caller and is unreachable here.
+    return bytes ?? Buffer.alloc(0);
 }
 
 /**
@@ -667,16 +708,73 @@ export function detectSridFromPrj(wkt: string): SupportedSourceSrid | null {
     return null;
 }
 
-/** Read the `.prj` WKT text from a shapefile zip (JSZip); null when absent. */
-async function readPrjFromZip(buffer: Buffer): Promise<string | null> {
-    const JSZip = (await import('jszip')).default;
-    const zip = await JSZip.loadAsync(buffer);
-    for (const name of Object.keys(zip.files)) {
-        if (name.toLowerCase().endsWith('.prj') && !name.includes('__MACOSX')) {
-            return (await zip.files[name].async('string')).trim();
-        }
+/**
+ * The entries shpjs reads, and therefore the ones whose inflate has to be
+ * bounded. Mirrors the regex in `shpjs/lib/unzip.js`; an entry outside it is
+ * never inflated by shpjs, so it costs nothing and is not counted.
+ */
+const SHAPEFILE_ENTRY_RE = /\.(shp|dbf|json|prj|cpg)$/i;
+
+/**
+ * Walk a shapefile archive's entries under a TOTAL unpacked cap, and return
+ * the `.prj` text seen on the way (#3317).
+ *
+ * This is the pre-pass that makes the rest of `parseShapefileZip` safe. shpjs
+ * inflates every matching entry fully into memory through `but-unzip` and
+ * offers no hook to bound it, so the bound has to be established BEFORE the
+ * archive is handed over. Once this returns, the real unpacked total is known
+ * to be within the cap, so shpjs's own inflate is bounded by the same fact.
+ *
+ * The bound is the RUNNING TOTAL, not a per-entry cap: an archive of many
+ * medium-sized entries reaches the same place as one huge entry, so each entry
+ * is inflated against what the cap has LEFT. `inflateWithinCap` checks that
+ * entry's declared size against the remaining budget first, because that is
+ * free, and then counts the bytes — the declared size is the archive's own
+ * claim, and a lying one is the zip-bomb shape.
+ *
+ * There is deliberately no separate pass summing the DECLARED sizes. It was
+ * written and then removed, because two mutation proofs showed what it would
+ * be: the per-entry declared check already refuses one over-cap entry without
+ * inflating it, and the running count already refuses many. The only archive
+ * a declared SUM would refuse on its own is one that CLAIMS more than it
+ * delivers — which is a lie in the harmless direction, costs nothing to parse,
+ * and refusing it would be a 413 on a file the server can read fine.
+ *
+ * The cost is inflating the matched entries twice — once here, once in shpjs.
+ * That is deliberate: reimplementing shpjs's zip assembly to inflate once
+ * would mean re-deriving which entry becomes a layer, how a `.prj` becomes a
+ * proj4 transform, and which of `.shp` / `.dbf` arrive as a `DataView`. The
+ * second inflate is bounded by this one, so the saving is CPU on a capped
+ * amount against a real risk of parsing an archive differently from the
+ * library that has always parsed it.
+ */
+async function assertShapefileUnpacksWithinCap(
+    zip: JSZip,
+    cap: number,
+): Promise<{ prjWkt: string | null }> {
+    const entries = Object.keys(zip.files)
+        .filter((name) => !name.includes('__MACOSX') && SHAPEFILE_ENTRY_RE.test(name))
+        .map((name) => zip.files[name])
+        .filter((entry) => !entry.dir);
+
+    let total = 0;
+    let prjWkt: string | null = null;
+    for (const entry of entries) {
+        const isPrj = entry.name.toLowerCase().endsWith('.prj');
+        // The `.prj` is the one entry whose bytes are wanted — it is the WKT
+        // `detectSridFromPrj` reads, and keeping it here is what retires the
+        // separate `readPrjFromZip` load. Everything else is counted and
+        // discarded: holding it would double the peak for no reader.
+        const { bytes, total: entryBytes } = await inflateWithinCap(
+            entry,
+            cap - total,
+            (n) => archiveUnpacksTooLargeError(total + n, cap),
+            isPrj && prjWkt === null,
+        );
+        total += entryBytes;
+        if (bytes && prjWkt === null) prjWkt = decodeText(bytes).trim();
     }
-    return null;
+    return { prjWkt };
 }
 
 /**
@@ -686,9 +784,10 @@ async function readPrjFromZip(buffer: Buffer): Promise<string | null> {
  * authoritative reprojection is PostGIS `ST_Transform` — deterministic and
  * independent of proj4's WKT handling for the Bulgarian Lambert CRS.
  */
-async function stripPrjFromZip(buffer: Buffer): Promise<Buffer> {
-    const JSZip = (await import('jszip')).default;
-    const zip = await JSZip.loadAsync(buffer);
+async function stripPrjFromZip(zip: JSZip): Promise<Buffer> {
+    // Takes the archive the caller already loaded, rather than loading it a
+    // second time (#3317). It mutates that object, which is safe only because
+    // the caller is done with it — the regenerated buffer is what goes on.
     for (const name of Object.keys(zip.files)) {
         if (name.toLowerCase().endsWith('.prj')) zip.remove(name);
     }
@@ -716,15 +815,29 @@ async function loadShpjs(): Promise<ShpFn> {
  */
 export async function parseShapefileZip(
     buffer: Buffer,
+    opts: {
+        /**
+         * Total unpacked bytes this archive may inflate to (#3317). Defaults
+         * to the upload cap; the cadastre jobs pass their own, because they
+         * parse a whole settlement and select afterwards, so the complexity
+         * guard the upload cap is derived from does not bound them.
+         */
+        unpackedCapBytes?: number;
+    } = {},
 ): Promise<{ parcels: ParsedParcel[]; skipped: number; srid?: SupportedSourceSrid }> {
+    const unpackedCap = opts.unpackedCapBytes ?? SPATIAL_SHAPEFILE_UNPACKED_LIMIT;
     const shp = await loadShpjs();
+    const JSZipLib = (await import('jszip')).default;
+    const zip = await JSZipLib.loadAsync(buffer);
 
-    // Detect the source CRS from the `.prj` ourselves. When it is a supported
-    // projected cadastre CRS (7801 / 32635), STRIP the `.prj` so shpjs yields
-    // raw metre coordinates and PostGIS does the reprojection on write.
-    const prjWkt = await readPrjFromZip(buffer);
+    // Bound the inflate BEFORE anything inflates for real (#3317), and take
+    // the `.prj` from that same pass. Detect the source CRS from it ourselves:
+    // when it is a supported projected cadastre CRS (7801 / 32635), STRIP the
+    // `.prj` so shpjs yields raw metre coordinates and PostGIS does the
+    // reprojection on write.
+    const { prjWkt } = await assertShapefileUnpacksWithinCap(zip, unpackedCap);
     const detected = prjWkt ? detectSridFromPrj(prjWkt) : null;
-    const inputBuffer = detected ? await stripPrjFromZip(buffer) : buffer;
+    const inputBuffer = detected ? await stripPrjFromZip(zip) : buffer;
 
     const geojson = await shp(inputBuffer);
     const { parcels, skipped } = normalizeToParcels(geojson);

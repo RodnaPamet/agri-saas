@@ -726,7 +726,16 @@ const ImportJobStatus = z
                     '`params.limitBytes`, `params.format`) when a `.kmz` is within the upload ' +
                     'cap but its KML is over the KML cap once unpacked — `sizeBytes` is then ' +
                     'the unpacked size, or the bytes unpacked when the cap was crossed if the ' +
-                    'archive misstated it. Before #3309 every one of these arrived with a NULL ' +
+                    'archive misstated it; and `SPATIAL_ARCHIVE_UNPACKS_TOO_LARGE` ' +
+                    '(`params.unpackedBytes`, `params.limitBytes`) when a zipped shapefile is ' +
+                    'within the 5 MB upload cap but inflates past what the server will hold ' +
+                    '(#3317). A code of its OWN rather than the one above, because the two are ' +
+                    'different sentences: that one says the file chosen is too big, this one ' +
+                    'says a file inside the cap expands too far, and a client showing the ' +
+                    'first for the second sends somebody off to shrink a file that already ' +
+                    'looked fine. `unpackedBytes` is the declared total when the archive was ' +
+                    'honest about it, and the bytes counted when the cap was crossed when it ' +
+                    'was not. Before #3309 every one of these arrived with a NULL ' +
                     'code. Then, for a file it read: ' +
                     '`SPATIAL_PARSE_TIMEOUT` (`params.seconds`) when the parse outran its ' +
                     'budget; `SPATIAL_TOO_MANY_PARCELS`, `SPATIAL_PARCEL_TOO_COMPLEX` and ' +
@@ -1444,6 +1453,12 @@ export function registerLocationPaths(registry: OpenAPIRegistry): void {
                 'than being restated by each client. Raw integer bytes and not the «5.0 MB» ' +
                 'the message uses: that string carries an English decimal point, and a client ' +
                 'writing «7,2 MB» would have had to parse it back out (#1447).\n\n' +
+                'A zipped shapefile inside that cap which INFLATES past the server\'s ' +
+                'unpacked ceiling is a separate code, `SPATIAL_ARCHIVE_UNPACKS_TOO_LARGE` ' +
+                'with `params.unpackedBytes` and `params.limitBytes` (#3317). Deflate reaches ' +
+                'about 1000:1, so the compressed cap bounded what arrived and nothing bounded ' +
+                'what it became; the ceiling is derived from the complexity caps below, being ' +
+                'three times the largest import that can survive them.\n\n' +
                 'A request whose `Content-Length` is over the largest cap plus a 64 KB ' +
                 'allowance for multipart framing is refused with the same code BEFORE the ' +
                 'form is parsed (#3309): such a body never reaches the route whole, so it ' +

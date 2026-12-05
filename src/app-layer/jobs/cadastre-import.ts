@@ -34,7 +34,11 @@ import { logger } from '@/lib/observability/logger';
 import { runJob } from '@/lib/observability/job-runner';
 import { runInTenantContext } from '@/lib/db-context';
 import { parseShapefileZip, type ParsedParcel } from '@/lib/spatial/parse';
-import { assertParcelComplexity, SpatialLimitError } from '@/lib/spatial/limits';
+import {
+    assertParcelComplexity,
+    CADASTRE_ARCHIVE_UNPACKED_LIMIT,
+    SpatialLimitError,
+} from '@/lib/spatial/limits';
 import { CodedFailureError } from '@/lib/errors/coded-failure';
 import { ParcelRepository } from '@/app-layer/repositories/ParcelRepository';
 import { logEvent } from '@/app-layer/events/audit';
@@ -205,7 +209,13 @@ export async function runCadastreImport(
             }
             (archive.cached ? ekatteCached : ekatteFetched).push(ekatte);
 
-            const { parcels, srid } = await parseShapefileZip(archive.buffer);
+            // Its own unpacked cap (#3317): this job parses the whole
+            // settlement and selects afterwards, so the upload default —
+            // derived from what `assertParcelComplexity` admits — would
+            // refuse an ordinary large settlement.
+            const { parcels, srid } = await parseShapefileZip(archive.buffer, {
+                unpackedCapBytes: CADASTRE_ARCHIVE_UNPACKED_LIMIT,
+            });
             if (srid !== undefined) detectedSrid = srid;
             for (const p of parcels) {
                 if (p.cadastralId && idSet.has(p.cadastralId)) {
