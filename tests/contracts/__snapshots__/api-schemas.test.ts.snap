@@ -25150,7 +25150,8 @@ exports[`API contract — per-schema snapshots schema: PlatformCreateTenantReque
       "type": "string",
       "minLength": 2,
       "maxLength": 80,
-      "description": "Lowercase alphanumeric and hyphens. The namespace is GLOBAL, so a collision is a collision with another organisation's farm."
+      "pattern": "^[a-z0-9-]+$",
+      "description": "Lowercase alphanumeric and hyphens — the pattern is enforced, and was absent from this document until #3359. The namespace is GLOBAL, so a collision is a collision with another organisation's farm."
     },
     "ownerEmail": {
       "type": "string",
