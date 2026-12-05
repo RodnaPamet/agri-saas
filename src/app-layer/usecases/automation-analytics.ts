@@ -12,6 +12,7 @@
 import { RequestContext } from '../types';
 import { assertCanReadAutomation } from '../automation';
 import { runInTenantContext } from '@/lib/db-context';
+import { dayKeyInTz, FARM_TIME_ZONE } from '@/lib/calendar-day-key';
 
 const MAX_ROWS = 5000;
 
@@ -73,7 +74,25 @@ export async function getAutomationAnalytics(
         let slaBreaches = 0;
 
         for (const e of exec) {
-            const day = e.createdAt.toISOString().slice(0, 10);
+            /*
+             * The FARM's day, not UTC — #3296.
+             *
+             * This was `createdAt.toISOString().slice(0, 10)`, and
+             * `Europe/Sofia` is UTC+2 or UTC+3 by season, so every execution
+             * a farm triggered between midnight and 02:00 (03:00 in summer)
+             * was charted on the PREVIOUS day. The "executions per day" chart
+             * labelled buckets with dates that were not the farm's dates, and
+             * its last bucket was always a partial day cut at 02:00 rather
+             * than at midnight.
+             *
+             * `dayKeyInTz` with `FARM_TIME_ZONE` is the helper the chat
+             * timeline, the digest and the ДНЕВНИК day already use, and its
+             * module records why the zone is a product-wide constant rather
+             * than a per-tenant column: there is no timezone column on
+             * `Tenant` or `FarmProfile`, and when one lands that file is the
+             * single place to thread it through.
+             */
+            const day = dayKeyInTz(e.createdAt, FARM_TIME_ZONE);
             const bucket = byDay.get(day) ?? { succeeded: 0, failed: 0, skipped: 0 };
             if (e.status === 'SUCCEEDED') bucket.succeeded++;
             else if (e.status === 'FAILED') bucket.failed++;

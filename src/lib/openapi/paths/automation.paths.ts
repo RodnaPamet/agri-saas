@@ -405,10 +405,16 @@ const AnalyticsSchema = z
                 z.object({
                     date: z.string().openapi({
                         description:
-                            'The bucket\'s **UTC** calendar date, `YYYY-MM-DD`. Not the '
-                            + 'farm\'s day: Europe/Sofia is UTC+2 or +3, so a firing '
-                            + 'between local midnight and 02:00 (03:00 in summer) is '
-                            + 'charted on the previous date (#3296).',
+                            'The bucket\'s calendar date in the FARM\'s day, '
+                            + '`YYYY-MM-DD` — `Europe/Sofia`, the same day boundary the '
+                            + 'chat timeline, the digest and the ДНЕВНИК use.\n\n'
+                            + 'It was the UTC date until #3296, so a firing between '
+                            + 'local midnight and 02:00 (03:00 in summer) was charted '
+                            + 'on the previous day and the last bucket was always cut '
+                            + 'at 02:00 rather than at midnight. The zone is a '
+                            + 'product-wide constant because there is no timezone '
+                            + 'column on a farm; `calendar-day-key.ts` is the one place '
+                            + 'to thread a per-tenant zone through when one lands.',
                         example: '2026-11-27',
                     }),
                     succeeded: z.number().int(),
@@ -909,7 +915,8 @@ export function registerAutomationPaths(registry: OpenAPIRegistry): void {
             + 'newest 5,000 firings and says so in that one field.\n\n'
             + 'Three figures are not what their names suggest, and each is described '
             + 'on the field: `executions[].date` buckets on UTC rather than the farm\'s '
-            + 'day (#3296), `slaBreaches` is a substring match on error prose (#3295), '
+            + 'day until #3296 and is the farm\'s day now, `slaBreaches` is a '
+            + 'substring match on error prose (#3295), '
             + 'and `totalExecutions` is the number considered rather than the number '
             + 'that happened.\n\n'
             + 'Gated at `canRead`, the same bar as every other read on this surface.',
