@@ -13,12 +13,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { verifyPlatformApiKey, PlatformAdminError } from '@/lib/auth/platform-admin';
 import { transferTenantOwnership } from '@/app-layer/usecases/tenant-lifecycle';
-import { z } from 'zod';
-
-const Body = z.object({
-    currentOwnerUserId: z.string().min(1),
-    newOwnerEmail: z.string().email(),
-});
+// IMPORTED, not declared here — #3359. See the sibling route and the schema
+// module for what two declarations of one body had already cost.
+import { TransferTenantOwnershipSchema } from '@/app-layer/schemas/platform-tenant-admin.schemas';
 
 export const POST = withApiErrorHandling(
     async (req: NextRequest, ctx: { params: Promise<{ slug: string }> }) => {
@@ -35,7 +32,7 @@ export const POST = withApiErrorHandling(
         }
 
         const { slug } = await ctx.params;
-        const body = Body.parse(await req.json());
+        const body = TransferTenantOwnershipSchema.parse(await req.json());
 
         // Slug resolution happens inside the usecase so the route layer
         // never touches prisma directly (no-direct-prisma guardrail).
