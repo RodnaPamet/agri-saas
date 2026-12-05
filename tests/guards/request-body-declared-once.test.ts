@@ -254,6 +254,42 @@ describe('a request body is declared once (#1555)', () => {
         }
     });
 
+    it('control: specDeclaresBody DISCRIMINATES — #3359', () => {
+        /*
+         * `selector-teeth` reported this one SURVIVED the moment this PR
+         * brought the file into its audit population, and it is a
+         * PRE-EXISTING hole rather than one the widening opened.
+         *
+         * `specDeclaresBody` is the `continue` that keeps undocumented routes
+         * out of the comparison. Gutted to always-truthy, every path counts
+         * as documented, the loop stops skipping, and with the dual count at
+         * zero nothing moves — so the mutation changed no assertion. The
+         * file's existing "resolution WORKS" case is satisfied by
+         * always-truthy too, because it only needs `shared` to be non-empty.
+         *
+         * What was missing is the NEGATIVE half: a path the spec does not
+         * document with a body must answer false. Both directions here, so
+         * neither a constant-true nor a constant-false version survives.
+         */
+        const documented = Object.entries(spec.paths as Record<string, Record<string, unknown>>)
+            .find(([, ops]) => Object.values(ops).some(
+                (op) => typeof op === 'object' && op !== null && 'requestBody' in op));
+        expect(documented).toBeDefined();
+        expect(specDeclaresBody(documented![0])).toBe(true);
+
+        // A path the document has never heard of.
+        expect(specDeclaresBody('/api/this/path/does/not/exist')).toBe(false);
+
+        // And a path that EXISTS with no request body — the discrimination
+        // that matters, since the one above is answerable by a lookup miss
+        // alone.
+        const bodiless = Object.entries(spec.paths as Record<string, Record<string, unknown>>)
+            .find(([, ops]) => Object.values(ops).every(
+                (op) => typeof op === 'object' && op !== null && !('requestBody' in op)));
+        expect(bodiless).toBeDefined();
+        expect(specDeclaresBody(bodiless![0])).toBe(false);
+    });
+
     it('control: the WIDENED detector sees a local that is not named *Schema*', () => {
         /*
          * Calls `localBodySchemas` — the real detector — so narrowing it
