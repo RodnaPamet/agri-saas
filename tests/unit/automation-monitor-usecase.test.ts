@@ -70,6 +70,9 @@ describe('listLiveExecutions', () => {
 describe('cancelExecution', () => {
     it('marks an in-flight execution SKIPPED', async () => {
         execRepo.getById.mockResolvedValue({ id: 'e1', status: 'RUNNING' } as any);
+        execRepo.recordCompletion.mockResolvedValue({
+            id: 'e1', status: 'SKIPPED', completedAt: new Date('2026-12-05T09:00:00Z'),
+        } as any);
         const ctx = makeRequestContext('EDITOR');
         await cancelExecution(ctx, 'e1');
         expect(execRepo.recordCompletion).toHaveBeenCalledWith(
@@ -78,6 +81,46 @@ describe('cancelExecution', () => {
             'e1',
             expect.objectContaining({ status: 'SKIPPED' }),
         );
+    });
+
+    it('returns a SHAPE, not the row — no payload and no errorStack (#3298)', async () => {
+        /*
+         * It returned `recordCompletion`'s result, which is a
+         * `db.automationExecution.update()` — the whole record, including
+         * `triggerPayloadJson` unscrubbed and `errorStack`, which the history
+         * feed deliberately omits and which is the one field on this model
+         * carrying file paths and internals.
+         *
+         * Asserted as an EXACT key set rather than by checking the two
+         * offenders are absent: a future field added to the model would
+         * otherwise ride out on this route without anybody choosing it.
+         */
+        execRepo.getById.mockResolvedValue({ id: 'e1', status: 'RUNNING' } as any);
+        execRepo.recordCompletion.mockResolvedValue({
+            id: 'e1',
+            status: 'SKIPPED',
+            completedAt: new Date('2026-12-05T09:00:00Z'),
+            triggerPayloadJson: { email: 'farmer@example.test', severity: 'HIGH' },
+            errorStack: 'Error: at /app/src/app-layer/automation/dispatcher.ts:120',
+            outcomeJson: { cancelled: true },
+        } as any);
+
+        const out = await cancelExecution(makeRequestContext('EDITOR'), 'e1');
+
+        expect(Object.keys(out).sort()).toEqual(['completedAt', 'id', 'status']);
+        expect(JSON.stringify(out)).not.toContain('farmer@example.test');
+        expect(JSON.stringify(out)).not.toContain('dispatcher.ts');
+    });
+
+    it('a row that vanished mid-cancel refuses rather than answering null', async () => {
+        // `recordCompletion` re-reads and returns null if the row is gone, and
+        // that fell through to a `200` with a `null` body — the class #3297
+        // owns, forced here by shaping the response.
+        execRepo.getById.mockResolvedValue({ id: 'e1', status: 'RUNNING' } as any);
+        execRepo.recordCompletion.mockResolvedValue(null as any);
+
+        await expect(cancelExecution(makeRequestContext('EDITOR'), 'e1'))
+            .rejects.toThrow(/in-flight/i);
     });
 
     it('refuses to cancel a finished execution', async () => {
@@ -98,5 +141,56 @@ describe('dryRunRule', () => {
         expect(out.matches).toBe(true);
         expect(out.triggerEvent).toBe('RISK_CREATED');
         expect(matches).toHaveBeenCalled();
+    });
+
+    it('SCRUBS the fallback payload it echoes back (#3298)', async () => {
+        /*
+         * A dry run with no body echoed the rule's most recent REAL trigger
+         * payload, verbatim — bytes the caller never supplied and which the
+         * scrubbed history feed next door refuses to show. Neither route sits
+         * behind a higher bar than that feed, so this was not a privilege
+         * boundary; the control was simply absent.
+         */
+        ruleRepo.getById.mockResolvedValue({
+            id: 'r1', triggerEvent: 'RISK_CREATED', triggerFilterJson: null,
+        } as any);
+        execRepo.listForRule.mockResolvedValue([{
+            triggerPayloadJson: {
+                email: 'farmer@example.test',
+                apiKey: 'iflk_live_123',
+                severity: 'HIGH',
+            },
+        }] as any);
+        matches.mockReturnValue(true);
+
+        const out = await dryRunRule(makeRequestContext('EDITOR'), 'r1');
+
+        expect(out.sampleData).toEqual({
+            email: '[redacted]', apiKey: '[redacted]', severity: 'HIGH',
+        });
+
+        // EVALUATION saw the real bytes, so `matches` stays truthful about
+        // what the rule would really do — a filter keyed on `email` still
+        // reports the match it would produce. Only the echo is redacted.
+        expect(matches.mock.calls[0][0].data).toEqual({
+            email: 'farmer@example.test', apiKey: 'iflk_live_123', severity: 'HIGH',
+        });
+    });
+
+    it('but echoes CALLER-SUPPLIED sample data as sent', async () => {
+        // The caller's own bytes. Redacting them would make the response
+        // describe a payload different from the one they asked about, for no
+        // gain — they already hold it. Without this case, a blanket scrub
+        // would pass the one above.
+        ruleRepo.getById.mockResolvedValue({
+            id: 'r1', triggerEvent: 'RISK_CREATED', triggerFilterJson: null,
+        } as any);
+        execRepo.listForRule.mockResolvedValue([] as any);
+        matches.mockReturnValue(false);
+
+        const mine = { email: 'me@example.test', severity: 'LOW' };
+        const out = await dryRunRule(makeRequestContext('EDITOR'), 'r1', mine);
+
+        expect(out.sampleData).toEqual(mine);
     });
 });

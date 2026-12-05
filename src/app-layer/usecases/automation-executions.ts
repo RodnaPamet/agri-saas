@@ -25,7 +25,19 @@ import type { AutomationExecutionStatus } from '@prisma/client';
  */
 const PII_BLOCKLIST = ['email', 'password', 'secret', 'token', 'ssn', 'apikey', 'api_key'];
 
-function scrubPayload(payload: unknown): Record<string, unknown> {
+/**
+ * EXPORTED since #3298 — one implementation, applied at every exit.
+ *
+ * The blocklist was declared here and applied by `listRuleExecutions` alone,
+ * while two siblings in this module returned the same bytes raw: a client
+ * could ask a different route for the unscrubbed copy. Neither sits behind a
+ * higher privilege bar — `canWrite` for those two against `canRead ||
+ * canAudit` for the scrubbed feed — so this was not a privilege boundary at
+ * all. The control was simply absent on two of the three paths the payload
+ * can leave by, which gives a false reading of the surface: the spec had to
+ * say "redacted here, verbatim there".
+ */
+export function scrubPayload(payload: unknown): Record<string, unknown> {
     if (!payload || typeof payload !== 'object') return {};
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(payload as Record<string, unknown>)) {
@@ -113,11 +125,49 @@ export async function cancelExecution(ctx: RequestContext, executionId: string) 
         if (exec.status !== 'RUNNING' && exec.status !== 'PENDING') {
             throw badRequest('Only in-flight executions can be cancelled');
         }
-        return AutomationExecutionRepository.recordCompletion(db, ctx, executionId, {
-            status: 'SKIPPED',
-            outcome: { cancelled: true, cancelledBy: ctx.userId },
-            errorMessage: 'Cancelled by operator',
-        });
+        const updated = await AutomationExecutionRepository.recordCompletion(
+            db, ctx, executionId, {
+                status: 'SKIPPED',
+                outcome: { cancelled: true, cancelledBy: ctx.userId },
+                errorMessage: 'Cancelled by operator',
+            },
+        );
+
+        if (!updated) {
+            /*
+             * `recordCompletion` returns null when the row is gone — it
+             * re-reads before updating. The pre-check above found this
+             * execution RUNNING or PENDING, so a null here means it was
+             * deleted between the two reads.
+             *
+             * The same refusal as the pre-check, because the same thing is
+             * true: it is no longer in flight. Previously this fell through
+             * and the route answered `200` with a `null` body, which is the
+             * class #3297 owns across these routes — this one is forced here
+             * by shaping the response, and a 200 whose body is `null` is not
+             * a shape a client can act on.
+             */
+            throw badRequest('Only in-flight executions can be cancelled');
+        }
+
+        /*
+         * SHAPED, not the row — #3298.
+         *
+         * `recordCompletion` is a `db.automationExecution.update()`, so
+         * returning it handed back the whole record: `triggerPayloadJson`
+         * unscrubbed, and `errorStack`, which the history feed deliberately
+         * omits and which is the one field on this model carrying file paths
+         * and internals.
+         *
+         * A monitor needs to know the cancellation took and when. These three
+         * fields are that, and nothing else on the row is the client's
+         * business.
+         */
+        return {
+            id: updated.id,
+            status: updated.status,
+            completedAt: updated.completedAt,
+        };
     });
 }
 
@@ -136,6 +186,24 @@ export async function dryRunRule(
         const rule = await AutomationRuleRepository.getById(db, ctx, ruleId);
         if (!rule) throw notFound('Automation rule not found');
         const recent = await AutomationExecutionRepository.listForRule(db, ctx, ruleId, 1);
+
+        /*
+         * The FALLBACK is somebody else's bytes, so it is scrubbed on the way
+         * out — #3298. A dry run with no body echoed the rule's most recent
+         * REAL trigger payload verbatim, which is the leak: the caller never
+         * supplied it and the scrubbed feed next door refuses to show it.
+         *
+         * Caller-supplied `sampleData` is echoed as sent. Redacting a
+         * caller's own input would make the response describe a payload
+         * different from the one they asked about, for no gain — they already
+         * hold it.
+         *
+         * EVALUATION uses the unscrubbed payload either way, so `matches`
+         * stays truthful about the real bytes; only the echo is redacted. A
+         * filter keyed on an `email` field therefore still reports the match
+         * it would really produce.
+         */
+        const fellBack = sampleData === undefined;
         const data =
             sampleData ?? (recent[0]?.triggerPayloadJson as Record<string, unknown>) ?? {};
         const event = {
@@ -151,7 +219,11 @@ export async function dryRunRule(
             event as never,
             (rule.triggerFilterJson as never) ?? null,
         );
-        return { matches, sampleData: data, triggerEvent: rule.triggerEvent };
+        return {
+            matches,
+            sampleData: fellBack ? scrubPayload(data) : data,
+            triggerEvent: rule.triggerEvent,
+        };
     });
 }
 
