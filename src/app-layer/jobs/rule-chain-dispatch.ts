@@ -10,6 +10,7 @@
  * action for real via `executeAction`, consistent with automation-event-dispatch.
  */
 import { runJob } from '@/lib/observability/job-runner';
+import { logger } from '@/lib/observability/logger';
 import { prisma } from '@/lib/prisma';
 import type { JobRunResult, RuleChainDispatchPayload } from './types';
 import { executeAction } from '../automation/action-executor';
@@ -35,10 +36,11 @@ export async function runRuleChainDispatch(
 
             if (rule) {
                 const actionStart = Date.now();
-                // PR-F — the chained rule's own filter is the branch condition.
-                // Matches → run the action + follow nextRuleId (pass branch).
-                // Doesn't match → skip the action + follow elseRuleId (fail
-                // branch). This makes the canvas condition-pass/fail edges real.
+                // PR-F — the chained rule's own filter decides WHICH edge.
+                // Matches → run the action; doesn't match → skip it and take
+                // elseRuleId. This makes the canvas condition-pass/fail edges
+                // real. Whether the PASS edge is then followed depends on the
+                // action's outcome too — see the branch decision below (#3301).
                 const filterEvent = {
                     event: triggerEvent,
                     tenantId,
@@ -58,6 +60,41 @@ export async function runRuleChainDispatch(
                     : { ok: true, summary: 'Condition not met — took the else branch' };
 
                 const status = !matched ? 'SKIPPED' : outcome.ok ? 'SUCCEEDED' : 'FAILED';
+
+                /*
+                 * Branch onward. The chain is SUCCESS-GATED (#3301, owner
+                 * ruling 2026-12-05):
+                 *
+                 *   matched && ok   → nextRuleId   (the pass edge)
+                 *   matched && !ok  → STOP         (a failed step is terminal)
+                 *   !matched        → elseRuleId   (the condition-fail edge)
+                 *
+                 * The schema has promised "fire `nextRule` after this rule
+                 * succeeds" since Epic 7 and this read the FILTER verdict, so
+                 * a rule whose condition matched and whose webhook answered
+                 * 500 took the pass edge exactly as if it had worked — the
+                 * next step then assumes a notification somebody never got.
+                 *
+                 * Stopping is the safe direction: a chain that halts leaves a
+                 * FAILED execution for an operator to find, while one that
+                 * advances leaves a plausible-looking SUCCEEDED trail behind
+                 * work that did not happen.
+                 *
+                 * The ELSE edge keeps meaning what the canvas draws it to
+                 * mean — the condition did not match — rather than absorbing
+                 * failure as well. A rule cannot tell "the condition was
+                 * false" from "the action broke" if both arrive on one edge.
+                 */
+                const branchRuleId = !matched
+                    ? rule.elseRuleId
+                    : outcome.ok
+                      ? rule.nextRuleId
+                      : null;
+                const branchTaken = !matched
+                    ? 'else'
+                    : outcome.ok
+                      ? 'pass'
+                      : 'stopped-on-failure';
                 const exec = await prisma.automationExecution.create({
                     data: {
                         tenantId,
@@ -72,7 +109,7 @@ export async function runRuleChainDispatch(
                             actionType: rule.actionType,
                             summary: outcome.summary,
                             chainDepth: depth,
-                            branch: matched ? 'pass' : 'else',
+                            branch: branchTaken,
                             ...(matched ? outcome.detail ?? {} : {}),
                         },
                         durationMs: Date.now() - actionStart,
@@ -89,8 +126,28 @@ export async function runRuleChainDispatch(
                     });
                 }
 
-                // Branch onward: pass → nextRuleId, fail → elseRuleId.
-                const branchRuleId = matched ? rule.nextRuleId : rule.elseRuleId;
+                /*
+                 * The advance was fire-and-forget and unlogged (#3301), so a
+                 * chain that stopped because a step failed was reconstructable
+                 * only by walking `parentExecutionId` lineage and reading each
+                 * step's status. `stopped-on-failure` is the state that most
+                 * needs saying: nothing downstream runs and no row records the
+                 * decision not to run it.
+                 */
+                logger.info('automation-chain.branch', {
+                    component: 'rule-chain-dispatch',
+                    tenantId,
+                    ruleId: rule.id,
+                    executionId: exec.id,
+                    parentExecutionId,
+                    event: triggerEvent,
+                    depth,
+                    matched,
+                    actionOk: outcome.ok,
+                    branch: branchTaken,
+                    nextRuleId: branchRuleId,
+                });
+
                 if (branchRuleId) {
                     chained = true;
                     const { enqueue } = await import('./queue');
@@ -104,7 +161,9 @@ export async function runRuleChainDispatch(
                             data,
                             depth: depth + 1,
                         },
-                        matched && rule.nextRuleDelay ? { delay: rule.nextRuleDelay * 60_000 } : undefined,
+                        branchTaken === 'pass' && rule.nextRuleDelay
+                            ? { delay: rule.nextRuleDelay * 60_000 }
+                            : undefined,
                     );
                 }
             }

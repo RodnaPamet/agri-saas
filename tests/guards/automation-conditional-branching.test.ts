@@ -28,9 +28,26 @@ describe('conditional branching', () => {
         const src = read('src/app-layer/jobs/rule-chain-dispatch.ts');
         expect(src).toMatch(/matchesFilter\(/);
         expect(src).toMatch(/rule\.elseRuleId/);
-        expect(src).toMatch(/branch: matched \? 'pass' : 'else'/);
+        expect(src).toMatch(/branch: branchTaken/);
         // skip the action on the else branch
         expect(src).toMatch(/'SKIPPED'/);
+    });
+
+    /*
+     * #3301 — the fork became THREE-way: the filter picks the edge, and the
+     * action's outcome decides whether the PASS edge is followed at all. The
+     * ELSE edge stays the condition's, so this asserts the else arm is reached
+     * by `!matched` and never by `!outcome.ok`.
+     */
+    it('the else edge belongs to the CONDITION, not to a failed action', () => {
+        const src = read('src/app-layer/jobs/rule-chain-dispatch.ts');
+        // the three-way decision, in source order
+        expect(src).toMatch(
+            /const branchRuleId = !matched\s*\n\s*\? rule\.elseRuleId\s*\n\s*: outcome\.ok\s*\n\s*\? rule\.nextRuleId\s*\n\s*: null;/,
+        );
+        // a failed action must not reach elseRuleId by any other spelling
+        expect(src).not.toMatch(/!outcome\.ok[\s\S]{0,40}elseRuleId/);
+        expect(src).not.toMatch(/outcome\.ok \? rule\.nextRuleId : rule\.elseRuleId/);
     });
 
     it('the canvas sync materializes condition edges into next/else', () => {

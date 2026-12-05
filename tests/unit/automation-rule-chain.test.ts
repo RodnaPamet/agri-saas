@@ -124,6 +124,64 @@ describe('runRuleChainDispatch', () => {
         );
     });
 
+    // ─── #3301 success gating ───
+
+    /*
+     * A WEBHOOK rule with no `url` in its config is the cheapest real failure
+     * available: `fireWebhook` returns `{ ok: false }` before any network or
+     * database call, so the executor is exercised for real rather than mocked.
+     */
+    const failingRule = {
+        id: 'r2',
+        actionType: 'WEBHOOK' as const,
+        actionConfigJson: {},
+        triggerFilterJson: { severity: 'HIGH' }, // matches basePayload.data
+        nextRuleId: 'r-pass',
+        elseRuleId: 'r-else',
+    };
+
+    it('a FAILED action STOPS the chain — neither edge is followed (#3301)', async () => {
+        mockPrisma.automationRule.findFirst.mockResolvedValue(failingRule);
+        mockPrisma.automationExecution.create.mockResolvedValue({ id: 'exec-2' });
+
+        await runRuleChainDispatch(basePayload);
+
+        const createArg = mockPrisma.automationExecution.create.mock.calls[0][0];
+        expect(createArg.data.status).toBe('FAILED');
+        expect(createArg.data.outcomeJson.branch).toBe('stopped-on-failure');
+        // the point of the issue: it used to take the PASS edge here
+        expect(enqueueMock).not.toHaveBeenCalled();
+    });
+
+    it('the ELSE edge is NOT a failure edge (#3301)', async () => {
+        mockPrisma.automationRule.findFirst.mockResolvedValue(failingRule);
+        mockPrisma.automationExecution.create.mockResolvedValue({ id: 'exec-2' });
+
+        await runRuleChainDispatch(basePayload);
+
+        // `r-else` is configured and must stay unreached: a failed action is
+        // not a false condition, and a rule downstream of the else edge is
+        // written to handle the latter.
+        const enqueuedIds = enqueueMock.mock.calls.map(
+            (c: unknown[]) => (c[1] as { ruleId?: string } | undefined)?.ruleId,
+        );
+        expect(enqueuedIds).not.toContain('r-else');
+        expect(enqueuedIds).not.toContain('r-pass');
+    });
+
+    it('a FAILED action still records the execution and bumps the counter', async () => {
+        mockPrisma.automationRule.findFirst.mockResolvedValue(failingRule);
+        mockPrisma.automationExecution.create.mockResolvedValue({ id: 'exec-2' });
+
+        const { executionId } = await runRuleChainDispatch(basePayload);
+
+        // Stopping the chain must not also swallow the step itself — the
+        // FAILED row IS what an operator finds, so it has to exist.
+        expect(executionId).toBe('exec-2');
+        expect(mockPrisma.automationExecution.create).toHaveBeenCalledTimes(1);
+        expect(mockPrisma.automationRule.updateMany).toHaveBeenCalledTimes(1);
+    });
+
     it('ELSE branch: non-matching filter skips the action + follows elseRuleId', async () => {
         mockPrisma.automationRule.findFirst.mockResolvedValue({
             id: 'r2', actionType: 'NOTIFY_USER',

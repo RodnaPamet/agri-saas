@@ -32,6 +32,15 @@ const automationRuleUpdate = {
     updateMany: jest.fn(),
 };
 
+// The chained-rule enqueue is a dynamic `import('./queue')`, which
+// constructs a real BullMQ queue (and reaches for Redis) unless mocked. No
+// rule fixture carried a `nextRuleId` before #3301, which is why the suite
+// had no chain case and no queue mock.
+const enqueue = jest.fn();
+jest.mock('@/app-layer/jobs/queue', () => ({
+    enqueue: (...args: unknown[]) => enqueue(...args),
+}));
+
 jest.mock('@/lib/prisma', () => ({
     prisma: {
         automationRule: {
@@ -73,6 +82,10 @@ function rule(overrides: Partial<{
     id: string;
     triggerFilterJson: Record<string, string | number | boolean> | null;
     actionType: string;
+    actionConfigJson: Record<string, unknown>;
+    nextRuleId: string | null;
+    nextRuleDelay: number | null;
+    elseRuleId: string | null;
 }> = {}) {
     return {
         id: 'rule-1',
@@ -83,6 +96,9 @@ function rule(overrides: Partial<{
         triggerFilterJson: null,
         actionType: 'NOTIFY_USER',
         actionConfigJson: {},
+        nextRuleId: null,
+        nextRuleDelay: null,
+        elseRuleId: null,
         status: 'ENABLED',
         priority: 0,
         executionCount: 0,
@@ -108,6 +124,8 @@ describe('runAutomationEventDispatch', () => {
         automationExecution.update.mockResolvedValue({ id: 'exec-1' });
         automationExecution.updateMany.mockResolvedValue({ count: 1 });
         automationRuleUpdate.updateMany.mockResolvedValue({ count: 1 });
+        enqueue.mockReset();
+        enqueue.mockResolvedValue(undefined);
     });
 
     it('scopes rule lookup to tenantId + triggerEvent + ENABLED + not-deleted', async () => {
@@ -350,5 +368,95 @@ describe('runAutomationEventDispatch', () => {
         expect(createCalls.length).toBe(2);
         expect(createCalls[0][0].data.ruleId).toBe('rule-high');
         expect(createCalls[1][0].data.ruleId).toBe('rule-low');
+    });
+
+    // ─── #3301 — the chain is success-gated ───
+
+    /*
+     * A WEBHOOK rule with no `url` in its config is the cheapest real failure
+     * available: `fireWebhook` returns `{ ok: false }` before any network or
+     * database call, so the executor runs for real rather than mocked.
+     */
+    const failingChainRule = () =>
+        rule({
+            id: 'rule-chain',
+            actionType: 'WEBHOOK',
+            actionConfigJson: {},
+            nextRuleId: 'rule-next',
+        });
+
+    it('enqueues the chain when the action SUCCEEDS', async () => {
+        automationRule.findMany.mockResolvedValue([
+            rule({ id: 'rule-chain', nextRuleId: 'rule-next', nextRuleDelay: 5 }),
+        ]);
+
+        await runAutomationEventDispatch(makePayload());
+
+        expect(enqueue).toHaveBeenCalledWith(
+            'rule-chain-dispatch',
+            expect.objectContaining({
+                ruleId: 'rule-next',
+                parentExecutionId: 'exec-1',
+                depth: 1,
+            }),
+            { delay: 5 * 60_000 }
+        );
+    });
+
+    it('does NOT enqueue the chain when the action FAILED — #3301', async () => {
+        automationRule.findMany.mockResolvedValue([failingChainRule()]);
+
+        const result = await runAutomationEventDispatch(makePayload());
+
+        // The failure is real, not a fixture artefact. Both the PENDING →
+        // RUNNING claim and the close are `updateMany` since #3300, so the
+        // close is found by its payload rather than by a call index.
+        expect(result.executionsFailed).toBe(1);
+        const closes = automationExecution.updateMany.mock.calls.filter(
+            (c) => (c[0] as { data?: { status?: string } })?.data?.status === 'FAILED'
+        );
+        expect(closes).toHaveLength(1);
+        // The issue: `outcome.ok` was read two statements earlier and not
+        // consulted here, so the next step ran assuming this one worked.
+        expect(enqueue).not.toHaveBeenCalled();
+    });
+
+    it('a FAILED step is TERMINAL, not an ELSE branch — #3301', async () => {
+        automationRule.findMany.mockResolvedValue([
+            rule({
+                id: 'rule-chain',
+                actionType: 'WEBHOOK',
+                actionConfigJson: {},
+                nextRuleId: 'rule-next',
+                elseRuleId: 'rule-else',
+            }),
+        ]);
+
+        await runAutomationEventDispatch(makePayload());
+
+        // Neither edge. `elseRuleId` means "the condition did not match", and
+        // this dispatcher never reaches it in any case — a non-matching rule
+        // is filtered out before an execution exists.
+        const enqueuedIds = enqueue.mock.calls.map((c) => (c[1] as { ruleId?: string })?.ruleId);
+        expect(enqueuedIds).not.toContain('rule-next');
+        expect(enqueuedIds).not.toContain('rule-else');
+    });
+
+    it('a thrown action was already terminal, and stays so', async () => {
+        automationRule.findMany.mockResolvedValue([
+            rule({ id: 'rule-chain', nextRuleId: 'rule-next' }),
+        ]);
+        // Fail the CLOSE so the catch arm runs with the chain edge
+        // configured. The first `updateMany` is the #3300 claim and must
+        // succeed, or the row is never claimed and the action never runs.
+        automationExecution.updateMany
+            .mockResolvedValueOnce({ count: 1 })
+            .mockRejectedValueOnce(new Error('close exploded'))
+            .mockResolvedValue({ count: 1 });
+
+        const result = await runAutomationEventDispatch(makePayload());
+
+        expect(result.executionsFailed).toBe(1);
+        expect(enqueue).not.toHaveBeenCalled();
     });
 });
