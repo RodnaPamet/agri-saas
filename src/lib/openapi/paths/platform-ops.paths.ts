@@ -127,6 +127,10 @@
  */
 import { z } from '@/lib/openapi/zod';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
+import {
+    PlatformCreateTenantSchema,
+    TransferTenantOwnershipSchema,
+} from '@/app-layer/schemas/platform-tenant-admin.schemas';
 
 import { UpsertFlagBody } from '@/app-layer/schemas/feature-flag-admin.schemas';
 
@@ -713,21 +717,11 @@ export function registerPlatformOpsPaths(registry: OpenAPIRegistry): void {
             + 'guardrail rather than silently skipped.',
         tags: TAGS,
         security: PLATFORM_KEY,
-        body: z
-            .object({
-                name: z.string().min(1).max(200),
-                slug: z.string().min(2).max(80).openapi({
-                    description:
-                        'Lowercase alphanumeric and hyphens. The namespace is GLOBAL, so a '
-                        + 'collision is a collision with another organisation\'s farm.',
-                }),
-                ownerEmail: z.string().email().openapi({
-                    description:
-                        'Becomes the OWNER. A placeholder user is created if no account '
-                        + 'matches, so the membership is waiting when they first sign in.',
-                }),
-            })
-            .openapi('PlatformCreateTenantRequest'),
+        // IMPORTED, so the document cannot drift from what the route enforces
+        // — #3359. This copy said `min(2).max(80)` while the route also
+        // applied `/^[a-z0-9-]+$/`, so the pattern was missing from the
+        // published contract and a client could not have predicted the 400.
+        body: PlatformCreateTenantSchema,
         success: {
             status: 201,
             description: 'The farm, and the id of the user who owns it.',
@@ -764,12 +758,7 @@ export function registerPlatformOpsPaths(registry: OpenAPIRegistry): void {
                     + 'the database directly.',
             }),
         }),
-        body: z
-            .object({
-                currentOwnerUserId: z.string().min(1),
-                newOwnerEmail: z.string().email(),
-            })
-            .openapi('TransferTenantOwnershipRequest'),
+        body: TransferTenantOwnershipSchema,
         success: {
             status: 200,
             description: 'Both ends of the transfer.',

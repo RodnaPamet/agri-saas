@@ -84,28 +84,69 @@ const routeFiles = collectSourceFiles({
 const dual: Finding[] = [];
 const shared: Finding[] = [];
 
+/**
+ * Local `const X = z…` declarations in a file.
+ *
+ * ANY name, not just `*Schema*` — #3359. The name was the only thing hiding
+ * the rest: `const Body = z.object(…)` with `Body.parse(await req.json())`
+ * declares a body locally, is documented with a second hand-written copy, and
+ * matched neither of the old patterns. The guard's floor of ZERO therefore
+ * reported success over a population it had mostly excluded — the shape
+ * CLAUDE.md records as "a gate narrow enough to always pass", and the same
+ * failure as the `PUBLIC_PATH_PREFIXES` regex that truncated at 25 of ~50
+ * entries until somebody called the function instead.
+ *
+ * Measured when #3359 was filed: 15 wide against 1 visible. Measured again on
+ * 2026-12-05 before widening: 2 wide against 0 visible, because #3080's
+ * documentation chunks had converted eleven of them in passing. Both
+ * survivors were named `Body`, and both are converted in the same diff — so
+ * the widening lands at zero rather than needing a raised cap.
+ */
+export function localZodNames(code: string): Set<string> {
+    return new Set([...code.matchAll(/const\s+(\w+)\s*=\s*z/g)].map((m) => m[1]));
+}
+
+/**
+ * Which schema a file parses its BODY with, derived from the CALL SITE and
+ * never from declaration order — that distinction is the whole reason the
+ * earlier property comparator was withdrawn.
+ */
+export function bodySchemasUsed(code: string): Set<string> {
+    return new Set<string>([
+        ...[...code.matchAll(/withValidatedBody\(\s*(\w+)/g)].map((m) => m[1]),
+        ...[...code.matchAll(/(\w+)\s*\.\s*(?:safeP|p)arse\(\s*(?:await\s+)?req(?:uest)?\.json\(\)/g)].map(
+            (m) => m[1],
+        ),
+        ...[...code.matchAll(/(\w+)\s*\.\s*(?:safeP|p)arse\(\s*body/g)].map((m) => m[1]),
+    ]);
+}
+
+/**
+ * The whole detector, as ONE function, so the control below runs THIS code
+ * rather than a copy of its regexes.
+ *
+ * Not theoretical. #3359's first attempt shipped a control holding its own
+ * inline copy of the widened patterns, and narrowing the detector back to
+ * `*Schema*` left every case in this file GREEN — the control was grading a
+ * duplicate. A control that re-implements what it checks cannot fail on a
+ * defect in what it checks, which is the rule the rest of this directory is
+ * built on.
+ */
+export function localBodySchemas(code: string): string[] {
+    const local = localZodNames(code);
+    return [...bodySchemasUsed(code)].filter((name) => local.has(name));
+}
+
 for (const full of routeFiles) {
     const rel = relative(REPO_ROOT, full);
     const code = blankNonCode(readFileSync(full, 'utf8'));
 
-    const local = new Set([...code.matchAll(/const\s+(\w*Schema\w*)\s*=\s*z/g)].map((m) => m[1]));
-
-    // Which schema does this route parse the BODY with? Derived from the call
-    // site, never from declaration order — that distinction is the whole
-    // reason the earlier property comparator was withdrawn.
-    const bodyUsed = new Set<string>([
-        ...[...code.matchAll(/withValidatedBody\(\s*(\w+)/g)].map((m) => m[1]),
-        ...[...code.matchAll(/(\w+Schema)\s*\.\s*(?:safeP|p)arse\(\s*(?:await\s+)?req(?:uest)?\.json\(\)/g)].map(
-            (m) => m[1],
-        ),
-        ...[...code.matchAll(/(\w+Schema)\s*\.\s*(?:safeP|p)arse\(\s*body/g)].map((m) => m[1]),
-    ]);
-
     const path = specPathFor(rel);
     if (!specDeclaresBody(path)) continue;
 
-    for (const name of bodyUsed) {
-        if (local.has(name)) dual.push({ file: rel, path, schema: name });
+    const localNames = localZodNames(code);
+    for (const name of bodySchemasUsed(code)) {
+        if (localNames.has(name)) dual.push({ file: rel, path, schema: name });
         else shared.push({ file: rel, path, schema: name });
     }
 }
@@ -196,6 +237,82 @@ describe('a request body is declared once (#1555)', () => {
             expect(dualPaths).not.toContain(p);
         }
         expect(converted).toHaveLength(14);
+    });
+
+    it('batch 5 — the two the NAME was hiding (#3359)', () => {
+        // `const Body = z.object(…)` + `Body.parse(await req.json())`. Both
+        // were invisible while the detector required `Schema` in the name,
+        // and one had ACTIVE drift: the route enforced `/^[a-z0-9-]+$/` on
+        // `slug` and the published contract said only `min(2).max(80)`, so
+        // the pattern existed nowhere a client could read it.
+        const dualPaths = dual.map((d) => d.path);
+        for (const p of [
+            '/api/admin/tenants',
+            '/api/admin/tenants/{slug}/transfer-ownership',
+        ]) {
+            expect(dualPaths).not.toContain(p);
+        }
+    });
+
+    it('control: specDeclaresBody DISCRIMINATES — #3359', () => {
+        /*
+         * `selector-teeth` reported this one SURVIVED the moment this PR
+         * brought the file into its audit population, and it is a
+         * PRE-EXISTING hole rather than one the widening opened.
+         *
+         * `specDeclaresBody` is the `continue` that keeps undocumented routes
+         * out of the comparison. Gutted to always-truthy, every path counts
+         * as documented, the loop stops skipping, and with the dual count at
+         * zero nothing moves — so the mutation changed no assertion. The
+         * file's existing "resolution WORKS" case is satisfied by
+         * always-truthy too, because it only needs `shared` to be non-empty.
+         *
+         * What was missing is the NEGATIVE half: a path the spec does not
+         * document with a body must answer false. Both directions here, so
+         * neither a constant-true nor a constant-false version survives.
+         */
+        const documented = Object.entries(spec.paths as Record<string, Record<string, unknown>>)
+            .find(([, ops]) => Object.values(ops).some(
+                (op) => typeof op === 'object' && op !== null && 'requestBody' in op));
+        expect(documented).toBeDefined();
+        expect(specDeclaresBody(documented![0])).toBe(true);
+
+        // A path the document has never heard of.
+        expect(specDeclaresBody('/api/this/path/does/not/exist')).toBe(false);
+
+        // And a path that EXISTS with no request body — the discrimination
+        // that matters, since the one above is answerable by a lookup miss
+        // alone.
+        const bodiless = Object.entries(spec.paths as Record<string, Record<string, unknown>>)
+            .find(([, ops]) => Object.values(ops).every(
+                (op) => typeof op === 'object' && op !== null && !('requestBody' in op)));
+        expect(bodiless).toBeDefined();
+        expect(specDeclaresBody(bodiless![0])).toBe(false);
+    });
+
+    it('control: the WIDENED detector sees a local that is not named *Schema*', () => {
+        /*
+         * Calls `localBodySchemas` — the real detector — so narrowing it
+         * reddens here. An earlier version of this control held its own copy
+         * of the regexes, and narrowing the detector back left the whole file
+         * green: it was grading a duplicate of the thing under test.
+         */
+        const fixture = [
+            'const Body = z.object({ slug: z.string() });',
+            'const parsed = Body.parse(await req.json());',
+        ].join('\n');
+
+        expect(localBodySchemas(fixture)).toEqual(['Body']);
+
+        // And a route that IMPORTS its schema is not reported, which is the
+        // other direction — without this, a detector returning every parsed
+        // name would also pass the case above.
+        const imported = [
+            "import { CreateThing } from '@/app-layer/schemas/thing.schemas';",
+            'const parsed = CreateThing.parse(await req.json());',
+        ].join('\n');
+
+        expect(localBodySchemas(imported)).toEqual([]);
     });
 
     it('no NEW route declares its body twice', () => {
