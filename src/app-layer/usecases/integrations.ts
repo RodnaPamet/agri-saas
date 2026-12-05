@@ -24,8 +24,8 @@ import { notFound, badRequest, forbidden } from '@/lib/errors/types';
  * Secrets are never returned — only metadata.
  */
 export async function listIntegrationConnections(ctx: RequestContext) {
-    return runInTenantContext(ctx, (db) =>
-        db.integrationConnection.findMany({
+    return runInTenantContext(ctx, async (db) => {
+        const rows = await db.integrationConnection.findMany({
             where: { tenantId: ctx.tenantId },
             select: {
                 id: true,
@@ -40,8 +40,45 @@ export async function listIntegrationConnections(ctx: RequestContext) {
                 _count: { select: { executions: true } },
             },
             orderBy: { createdAt: 'desc' },
-        })
-    );
+        });
+
+        /*
+         * `hasSecret` is DERIVED here — #3344.
+         *
+         * The route used to answer `hasSecret: true` and
+         * `secretStatus: '••••••••'` for every connection, hardcoded, under a
+         * comment reading "secrets exist but are masked". They do not
+         * necessarily: `upsertIntegrationConnection` writes the column only
+         * when there is something to write, and `POST` requires nothing but
+         * `provider` and `name`, so a secret-less connection is creatable in
+         * one call. The same response hands over a `webhookUrl`, and a webhook
+         * with no secret cannot verify a signature — every delivery to that
+         * URL is 401'd. The two signals disagreed and the reassuring one was
+         * the screen, which is the shape `api-key-availability.ts` already
+         * records: "a credential a customer can create, is instructed to use,
+         * and which returns a 401 indistinguishable from a wrong key is worse
+         * for them than no feature at all".
+         *
+         * A SECOND statement rather than selecting the column, so the
+         * envelope never enters this process. `secretEncrypted` is
+         * hand-encrypted (it is not in `ENCRYPTED_FIELDS`, so the Prisma
+         * extension would hand back ciphertext rather than plaintext) and it
+         * is a name `audit-redact.ts` strips on sight — pulling it across the
+         * pool to compute one boolean is work in the wrong direction. The
+         * DATABASE answers instead.
+         *
+         * RLS scopes this exactly as it scopes the read above, and the
+         * explicit `tenantId` is the application-layer half the repository
+         * convention asks for.
+         */
+        const withSecret = await db.$queryRaw<Array<{ id: string }>>`
+            SELECT "id" FROM "IntegrationConnection"
+            WHERE "tenantId" = ${ctx.tenantId} AND "secretEncrypted" IS NOT NULL
+        `;
+        const configured = new Set(withSecret.map((r) => r.id));
+
+        return rows.map((r) => ({ ...r, hasSecret: configured.has(r.id) }));
+    });
 }
 
 /**

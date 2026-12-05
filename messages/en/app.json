@@ -988,6 +988,7 @@
             "active": "Active",
             "disabled": "Disabled",
             "colSecrets": "Secrets",
+            "secretNotConfigured": "Not configured",
             "colLastTest": "Last Test",
             "colExecutions": "Executions",
             "colActions": "Actions",

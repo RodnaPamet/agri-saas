@@ -988,6 +988,7 @@
             "active": "Активна",
             "disabled": "Изключена",
             "colSecrets": "Тайни",
+            "secretNotConfigured": "Не е зададена",
             "colLastTest": "Последен тест",
             "colExecutions": "Изпълнения",
             "colActions": "Действия",

@@ -34,6 +34,15 @@ interface ConnectionDTO {
     lastTestStatus: string | null;
     createdAt: string;
     updatedAt: string;
+    /**
+     * Whether a secret is actually stored — DERIVED by the API since #3344.
+     *
+     * The list read answered `hasSecret: true` for every connection,
+     * hardcoded, and the column below rendered a mask without looking at the
+     * row at all. So a connection created with no secrets showed «••••••••»
+     * beside a webhook URL that 401s every delivery.
+     */
+    hasSecret: boolean;
     secretStatus: string;
     webhookUrl: string;
     _count?: { executions: number };
@@ -293,7 +302,33 @@ export default function AdminIntegrationsPage() {
                                     id: 'status', header: t('colStatus'), accessorKey: 'isEnabled',
                                     cell: ({ row }: any) => <StatusBadge variant={row.original.isEnabled ? 'success' : 'error'}>{row.original.isEnabled ? t('active') : t('disabled')}</StatusBadge>,
                                 },
-                                { id: 'secrets', header: t('colSecrets'), cell: () => <span className="text-content-subtle font-mono">••••••••</span> },
+                                {
+                                    // READS THE ROW — #3344. This was
+                                    // `cell: () => <span>••••••••</span>`: a
+                                    // renderer taking no row, so every
+                                    // connection showed a mask whatever was
+                                    // stored. The API's `hasSecret` was a
+                                    // constant too, so the two hardcodes
+                                    // agreed with each other and with
+                                    // nothing else.
+                                    //
+                                    // The mask is rendered from the BOOLEAN
+                                    // rather than from the API's
+                                    // `secretStatus` string, which is
+                                    // server-authored English: this screen
+                                    // has both locales.
+                                    id: 'secrets', header: t('colSecrets'),
+                                    // Explicitly typed rather than untyped —
+                                    // the siblings here carry that debt and
+                                    // the ratchet counts it, so a new cell
+                                    // must not add to the total. Note the
+                                    // ratchet does not strip comments, so
+                                    // naming the pattern here would itself
+                                    // count: a scar read as a wound.
+                                    cell: ({ row }: { row: { original: ConnectionDTO } }) => row.original.hasSecret
+                                        ? <span className="text-content-subtle font-mono">••••••••</span>
+                                        : <StatusBadge variant="warning">{t('secretNotConfigured')}</StatusBadge>,
+                                },
                                 {
                                     id: 'lastTest', header: t('colLastTest'), accessorKey: 'lastTestedAt',
                                     cell: ({ row }: any) => row.original.lastTestedAt ? (

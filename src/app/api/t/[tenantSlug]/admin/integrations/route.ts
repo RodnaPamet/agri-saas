@@ -30,16 +30,24 @@ import { codedBadRequest } from '@/lib/errors/types';
 export const GET = withApiErrorHandling(
     requirePermission('admin.manage', async (req: NextRequest, _routeArgs, ctx) => {
 
-    const connections = await listIntegrationConnections(ctx) as Array<Record<string, unknown>>;
+    // NOT cast to `Record<string, unknown>` any more — #3344. The cast is
+    // what let `hasSecret: true` be written over a list that had never
+    // selected the column: with the real shape, the usecase's derived boolean
+    // is a property `tsc` knows about and overwriting it would be visible.
+    const connections = await listIntegrationConnections(ctx);
 
     // Build webhook endpoint URL for display
     const baseUrl = `${req.nextUrl.protocol}//${req.nextUrl.host}`;
 
     return jsonResponse({
-        connections: connections.map((c: Record<string, unknown>) => ({
+        connections: connections.map((c) => ({
             ...c,
-            hasSecret: true, // secrets exist but are masked
-            secretStatus: '••••••••',
+            // DERIVED, from `c.hasSecret`. Both of these were constants —
+            // `true` and the mask — so a connection created without secrets
+            // (which `POST` accepts: only `provider` and `name` are required)
+            // read as configured while every webhook delivery to the URL
+            // below was 401'd for want of a signature.
+            secretStatus: c.hasSecret ? '••••••••' : 'not configured',
             webhookUrl: `${baseUrl}/api/integrations/webhooks/${c.provider}`,
         })),
         availableProviders: listAvailableProviders(),
