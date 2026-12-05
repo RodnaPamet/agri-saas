@@ -4631,7 +4631,7 @@ exports[`API contract — per-schema snapshots schema: AutomationAnalytics 1`] =
     },
     "slaBreaches": {
       "type": "integer",
-      "description": "Executions counted as SLA breaches. **Derived by substring-matching the error message** for \`SLA window\`, not from a column, so it also counts an unrelated error that happens to quote those words and drops to zero if the monitor's wording changes (#3295)."
+      "description": "Executions the SLA monitor found past their rule's window, counted from \`AutomationExecution.slaBreachedAt\` — a COLUMN, since #3295.\\n\\nIt was derived by substring-matching the error message for \`SLA window\`, which is the English sentence the monitor writes. Nothing coupled the two, so rewording it — or translating it, which this product does to displayed copy as a matter of course — would have taken this figure to 0 for every farm with nothing failing, and a breach counter reading zero is indistinguishable from a farm with no breaches. It also counted an unrelated error that happened to quote those words, and stopped counting a breach as soon as a later completion overwrote the message.\\n\\nExecutions that predate the column read as unbreached: a backfill from the substring would have carried that matching's own false positives into the column."
     },
     "avgDurationMs": {
       "type": "integer",

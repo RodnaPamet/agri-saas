@@ -121,6 +121,12 @@ export class AutomationExecutionRepository {
                 errorMessage: input.errorMessage ?? null,
                 errorStack: input.errorStack ?? null,
                 durationMs: input.durationMs ?? null,
+                // SPREAD, not `?? null` like its neighbours — #3295. A
+                // completion that says nothing about SLAs must not clear a
+                // breach the monitor stamped, and the fields above
+                // deliberately DO null out, which is why this one cannot
+                // follow their shape.
+                ...(input.slaBreachedAt ? { slaBreachedAt: input.slaBreachedAt } : {}),
                 completedAt: new Date(),
             },
         });

@@ -192,6 +192,22 @@ export interface RecordAutomationExecutionCompletionInput {
     errorMessage?: string | null;
     errorStack?: string | null;
     durationMs?: number | null;
+    /**
+     * Stamped by the SLA monitor, and by nothing else — #3295.
+     *
+     * `slaBreaches` in the analytics payload used to count
+     * `errorMessage.includes('SLA window')`, so the monitor's English
+     * sentence was a wire format for another module's counter with nothing
+     * coupling them. A rewording or a translation would have zeroed the
+     * figure silently.
+     *
+     * OPTIONAL and never cleared by omission: `recordCompletion` only writes
+     * it when present, so a later completion that knows nothing about SLAs
+     * cannot erase a breach — which is the second half of what made the
+     * substring unstable, since an overwrite of `errorMessage` removed the
+     * row from the count retroactively.
+     */
+    slaBreachedAt?: Date;
 }
 
 export interface AutomationExecutionListFilters {

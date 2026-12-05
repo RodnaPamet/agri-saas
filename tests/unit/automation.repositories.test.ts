@@ -254,6 +254,54 @@ describe('AutomationExecutionRepository — tenant scoping + append-only', () =>
         });
     });
 
+    it('recordCompletion() does NOT clear an SLA breach it was not told about — #3295', async () => {
+        /*
+         * The protection that makes `slaBreaches` stable over time, and the
+         * one a mutation found unguarded.
+         *
+         * `errorMessage`, `errorStack`, `outcome` and `durationMs` are all
+         * written as `input.x ?? null`, so a completion that omits them NULLS
+         * them — deliberately, since a later completion supersedes an earlier
+         * one. `slaBreachedAt` cannot follow that shape: the monitor stamps it
+         * on a breach, and any subsequent `recordCompletion` (a retry, a
+         * dispatcher closing the row) knows nothing about SLAs and would
+         * erase it.
+         *
+         * That retroactive erasure is half of what made the old substring
+         * unstable: overwriting `errorMessage` removed the row from the count
+         * after the fact. A column that nulls on every later write would have
+         * reproduced the same bug in a new place.
+         */
+        const { db, automationExecution } = makeDb();
+        automationExecution.findFirst.mockResolvedValueOnce({ id: 'exec-1' });
+        await AutomationExecutionRepository.recordCompletion(db, makeCtx(), 'exec-1', {
+            status: 'SUCCEEDED',
+        });
+
+        const data = automationExecution.update.mock.calls[0][0].data;
+        // ABSENT, not null. Prisma treats an omitted key as "leave it alone"
+        // and an explicit null as "set it to null", so the distinction is the
+        // whole behaviour.
+        expect('slaBreachedAt' in data).toBe(false);
+
+        // And the neighbours DO null out, which is what makes the line above
+        // a deliberate exception rather than an oversight.
+        expect(data.errorMessage).toBeNull();
+        expect(data.durationMs).toBeNull();
+    });
+
+    it('recordCompletion() WRITES the breach stamp when given one — #3295', async () => {
+        const { db, automationExecution } = makeDb();
+        automationExecution.findFirst.mockResolvedValueOnce({ id: 'exec-1' });
+        const at = new Date('2026-12-05T09:00:00Z');
+        await AutomationExecutionRepository.recordCompletion(db, makeCtx(), 'exec-1', {
+            status: 'FAILED',
+            slaBreachedAt: at,
+        });
+
+        expect(automationExecution.update.mock.calls[0][0].data.slaBreachedAt).toBe(at);
+    });
+
     it('recordStart() creates PENDING row with tenantId + startedAt + default triggeredBy=event', async () => {
         const { db, automationExecution } = makeDb();
         await AutomationExecutionRepository.recordStart(db, makeCtx(), {

@@ -537,6 +537,21 @@ model AutomationExecution {
   /// Chained-workflow lineage (Epic 7): the execution that triggered this
   /// one via a rule chain. `null` for top-level (event/manual) executions.
   parentExecutionId  String?
+  /// When the SLA monitor found this execution past its rule's window.
+  ///
+  /// A COLUMN, not a substring — #3295. `slaBreaches` in the analytics
+  /// payload counted `errorMessage.includes('SLA window')`, matching the
+  /// English prose of the one job that writes it, with nothing coupling the
+  /// two. Rewording that sentence — or translating it, which this product
+  /// does to displayed copy as a matter of course — would have taken the
+  /// counter to 0 for every farm with nothing failing, and a breach counter
+  /// reading zero is indistinguishable from a farm with no breaches, which
+  /// is the answer an operator hopes for.
+  ///
+  /// `sla-monitor` is the only writer, where it already sets the message.
+  /// The figure now survives a rewording, a translation, and a later
+  /// `recordCompletion` overwriting `errorMessage`.
+  slaBreachedAt      DateTime?
   startedAt          DateTime?
   completedAt        DateTime?
   createdAt          DateTime                  @default(now())
