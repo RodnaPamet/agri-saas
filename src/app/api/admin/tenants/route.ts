@@ -19,13 +19,10 @@ import { withApiErrorHandling } from '@/lib/errors/api';
 import { verifyPlatformApiKey, PlatformAdminError } from '@/lib/auth/platform-admin';
 import { createTenantWithOwner } from '@/app-layer/usecases/tenant-lifecycle';
 import { TENANT_CREATE_LIMIT } from '@/lib/security/rate-limit';
-import { z } from 'zod';
-
-const Body = z.object({
-    name: z.string().min(1).max(200),
-    slug: z.string().regex(/^[a-z0-9-]+$/).min(2).max(80),
-    ownerEmail: z.string().email(),
-});
+// IMPORTED, not declared here — #3359. `platform-ops.paths.ts` documents
+// this body, and a second declaration is what let the published contract
+// lose the slug PATTERN while this route kept enforcing it.
+import { PlatformCreateTenantSchema } from '@/app-layer/schemas/platform-tenant-admin.schemas';
 
 export const POST = withApiErrorHandling(
     async (req: NextRequest) => {
@@ -41,7 +38,7 @@ export const POST = withApiErrorHandling(
             throw err;
         }
 
-        const body = Body.parse(await req.json());
+        const body = PlatformCreateTenantSchema.parse(await req.json());
         const result = await createTenantWithOwner({
             ...body,
             requestId: req.headers.get('x-request-id') ?? 'platform-admin',
