@@ -699,18 +699,23 @@ export function registerAutomationPaths(registry: OpenAPIRegistry): void {
             + '`ARCHIVED` and `deletedAt` is stamped, together — and every execution '
             + 'row it produced survives for audit. There is no un-archive: `PATCH` '
             + 'refuses an archived rule and `PUT` cannot clear `deletedAt`.\n\n'
-            + 'Writes an `AUTOMATION_RULE_ARCHIVED` audit entry.\n\n'
-            + '**A repeat DELETE answers 200 with a body of `null`** and writes a '
-            + 'second audit entry claiming an archive that did not happen. That is a '
-            + 'defect, tracked on #3297; the nullable schema below describes what the '
-            + 'route does today rather than what it should.',
+            + 'Writes an `AUTOMATION_RULE_ARCHIVED` audit entry — and only when an '
+            + 'archive actually happened.\n\n'
+            + '**A repeat DELETE is a 404**, since #3297. It answered `200` with a '
+            + 'body of `null` and wrote a second audit entry claiming an archive that '
+            + 'did not happen: the usecase guarded on a read with no `deletedAt` '
+            + 'clause, so an already-archived rule was found and the 404 never fired, '
+            + 'while the archive itself answered null and nothing checked it. The '
+            + 'audit row was the serious half — the hash chain was intact around a '
+            + 'false claim.\n\n'
+            + 'So this is not idempotent, deliberately: the second call tells you '
+            + 'nothing changed rather than implying it did.',
         tags: TAGS,
         params: RuleParams,
         success: {
             status: 200,
-            description:
-                'The archived rule — or `null` when it was already archived (#3297).',
-            schema: AutomationRuleSchema.nullable(),
+            description: 'The archived rule. Never `null` — see #3297.',
+            schema: AutomationRuleSchema,
         },
         extraResponses: codedErrorResponses({ 403: ADMIN_403, 404: RULE_404 }),
     });

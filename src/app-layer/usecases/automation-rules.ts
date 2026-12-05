@@ -184,18 +184,44 @@ export async function toggleAutomationRule(
 export async function archiveAutomationRule(ctx: RequestContext, id: string) {
     assertCanManageAutomation(ctx);
     return runInTenantContext(ctx, async (db) => {
-        const existing = await AutomationRuleRepository.getById(db, ctx, id);
-        if (!existing) throw notFound('Automation rule not found');
+        /*
+         * Guarded on the ARCHIVE's own answer — #3297.
+         *
+         * It read `getById` and guarded on that instead, and the two
+         * repository methods disagree about soft-deleted rows: `getById`
+         * filters `{ id, tenantId }` with no `deletedAt` clause, so an
+         * already-archived rule is found and the 404 never fires, while
+         * `archive` filters `{ id, tenantId, deletedAt: null }` and answers
+         * null. Nothing checked the null, so `jsonResponse(null)` made a
+         * repeat DELETE a **200 with a body of `null`** — the one status a
+         * client will not have written an error path for, and every other
+         * write on this surface answers the row.
+         *
+         * The audit row was worse. It was written unconditionally AFTER the
+         * no-op, carrying `operation: 'archived'` and the rule's name, so the
+         * hash chain was intact around a claim that was false. This repo
+         * treats that as the serious half: P9.3 keeps three separate removal
+         * columns precisely so a statement of reasons cannot say a moderator
+         * looked when none did.
+         *
+         * `toggleAutomationRule` and `updateAutomationRule` directly above
+         * both guard on the repository's answer. This one checked the wrong
+         * read, and the message mirrors the toggle's, because the two states
+         * it cannot tell apart are the same two.
+         */
         const rule = await AutomationRuleRepository.archive(db, ctx, id);
+        if (!rule) {
+            throw notFound('Automation rule not found, or it has already been archived');
+        }
         await logEvent(db, ctx, {
             action: 'AUTOMATION_RULE_ARCHIVED',
             entityType: 'AutomationRule',
-            entityId: id,
+            entityId: rule.id,
             detailsJson: {
                 category: 'entity_lifecycle',
                 entityName: 'AutomationRule',
                 operation: 'archived',
-                name: existing.name,
+                name: rule.name,
             },
         });
         return rule;
