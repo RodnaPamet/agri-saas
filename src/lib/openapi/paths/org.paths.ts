@@ -100,13 +100,21 @@
  * It is a browser surface, so every outcome is a 3xx and the failure rides in
  * a query parameter rather than a status: success → `303 /org/{slug}`,
  * suspended → `303 /invite/org/{token}?error=ACCOUNT_SUSPENDED`, any other
- * failure → `303 /invite/org/{token}?error=<message>`, no session → `307
+ * failure → `303 /invite/org/{token}?error=<CODE>`, no session → `307
  * /login?callbackUrl=…`. A client MUST NOT read a 303 here as success.
  *
- * Two things about it are filed rather than documented away: it accepts **GET
- * as well as POST** for the same redeeming effect (#3347), and the `error`
- * parameter of the last branch carries a raw server-authored English message
- * (#3348).
+ * **POST redeems; GET does not, since #3347.** A GET 303s to the invite page,
+ * where the accept control lives. Both methods were the same handler with the
+ * same redeeming effect, so a browser prefetching the URL on a signed-in
+ * machine burned the token with nobody clicking — redemption needs the
+ * invitee's own session cookie, so no third party could ever trigger it, which
+ * is what kept this hygiene rather than a vulnerability.
+ *
+ * **The `error` parameter is a closed set of CODES, since #3348** — it carried
+ * `err.message`, English developer prose the invite page printed verbatim to a
+ * reader whose profile is Bulgarian four times in five. Anything outside the
+ * set collapses to `INVITE_REDEMPTION_FAILED`, so what can reach a URL,
+ * browser history and an access log is bounded by construction.
  *
  * ── `start-signin` IS A COOKIE, NOT AN ANSWER ──
  *
@@ -929,28 +937,56 @@ export function registerOrgPaths(registry: OpenAPIRegistry): void {
             path: '/api/org/invite/{token}/accept-redirect',
             operationId:
                 method === 'get' ? 'acceptOrgInviteRedirect' : 'acceptOrgInvitePost',
-            summary: 'Redeem an invite and redirect into the organization',
-            description:
-                'The form-submit and callback-URL target for the invite page. GET and POST '
-                + 'are the SAME handler with the same redeeming effect — a state change on '
-                + 'a GET, tracked on #3347.\n\n'
-                + '**Every outcome is a redirect, including failure**, because a browser is '
-                + 'what lands here and a JSON 403 would be rendered as JSON:\n\n'
-                + '  · success → `303` to `/org/{slug}`\n'
-                + '  · suspended → `303` to `/invite/org/{token}?error=ACCOUNT_SUSPENDED`, '
-                + 'and the invite is left pending\n'
-                + '  · any other failure → `303` to `/invite/org/{token}?error=<message>`\n'
-                + '  · no session → `307` to `/login?callbackUrl=…`\n\n'
-                + 'A client MUST NOT read a 3xx here as success — read the `Location`. The '
-                + '`error` parameter of the third branch carries a raw server-authored '
-                + 'English message rather than a code (#3348).',
+            summary: method === 'get'
+                ? 'Send an invite link to the page that can accept it'
+                : 'Redeem an invite and redirect into the organization',
+            description: method === 'get'
+                ? 'A `303` to `/invite/org/{token}`, and NOTHING else — it does not '
+                    + 'redeem, since #3347. Both methods were the same handler with the '
+                    + 'same redeeming effect, so a browser prefetching or prerendering '
+                    + 'this URL on a signed-in machine burned the token with nobody '
+                    + 'clicking, and the person then met the error page for an invite '
+                    + 'they had just accepted. POST is the redeemer; the page it '
+                    + 'redirects to carries the control that sends it.\n\n'
+                    + 'It is a 303 rather than a 307 deliberately: a 307 preserves the '
+                    + 'method, which for a prefetched GET is the navigation being '
+                    + 'redirected away from.'
+                : 'The form-submit target for the invite page, and the only redeemer '
+                    + '(#3347).\n\n'
+                    + '**Every outcome is a redirect, including failure**, because a '
+                    + 'browser is what lands here and a JSON 403 would be rendered as '
+                    + 'JSON:\n\n'
+                    + '  · success → `303` to `/org/{slug}`\n'
+                    + '  · suspended → `303` to '
+                    + '`/invite/org/{token}?error=ACCOUNT_SUSPENDED`, and the invite is '
+                    + 'left pending\n'
+                    + '  · any other failure → `303` to '
+                    + '`/invite/org/{token}?error=<CODE>`\n'
+                    + '  · no session → `307` to `/login?callbackUrl=…`\n\n'
+                    + 'A client MUST NOT read a 3xx here as success — read the '
+                    + '`Location`.\n\n'
+                    + 'The `error` parameter is a CLOSED SET since #3348: '
+                    + '`INVITE_NOT_FOUND`, `INVITE_REVOKED`, `INVITE_EXPIRED`, '
+                    + '`INVITE_ALREADY_ACCEPTED`, `INVITE_EMAIL_MISMATCH`, '
+                    + '`ACCOUNT_SUSPENDED`, and `INVITE_REDEMPTION_FAILED` for anything '
+                    + 'else. It carried `err.message` — English developer prose the '
+                    + 'page printed verbatim — and a code is what lets the page hold the '
+                    + 'copy in both catalogues.\n\n'
+                    + 'These codes do NOT widen disclosure. The preview endpoint '
+                    + 'collapses every unusable state into one 410 so the token is not '
+                    + 'an oracle, and that still holds: reaching this refusal needs a '
+                    + 'valid session AND the token, so telling that caller their invite '
+                    + 'expired rather than "this link does not work" discloses nothing '
+                    + 'they could not already infer.',
             tags: TAGS,
             params: TokenParams,
             success: {
                 status: 303,
-                description:
-                    'Redirect. The `Location` says whether it worked — `/org/{slug}` on '
-                    + 'success, `/invite/org/{token}?error=…` on failure. No body.',
+                description: method === 'get'
+                    ? 'Redirect to `/invite/org/{token}`. No body, and no state change.'
+                    : 'Redirect. The `Location` says whether it worked — `/org/{slug}` '
+                        + 'on success, `/invite/org/{token}?error=<CODE>` on failure. No '
+                        + 'body.',
             },
             extraResponses: {
                 307: {

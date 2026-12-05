@@ -34,13 +34,7 @@ import { prisma } from '@/lib/prisma';
 import { hashForLookup, hashForLookupCandidates } from '@/lib/security/encryption';
 import { appendOrgAuditEntry } from '@/lib/audit/org-audit-writer';
 import { provisionOrgAdminToTenants, type ProvisionResult } from './org-provisioning';
-import {
-    badRequest,
-    forbidden,
-    gone,
-    internal,
-    notFound,
-} from '@/lib/errors/types';
+import { badRequest, codedForbidden, codedGone, forbidden, gone, internal, notFound } from '@/lib/errors/types';
 
 // ─── Constants ──────────────────────────────────────────────────────
 
@@ -366,10 +360,24 @@ export async function redeemOrgInvite(input: {
             where: { token: input.token },
             select: { acceptedAt: true, revokedAt: true, expiresAt: true },
         });
-        if (!inv) throw gone('This invite link is no longer valid.');
-        if (inv.revokedAt) throw gone('Invite has been revoked');
-        if (inv.expiresAt < new Date()) throw gone('Invite has expired');
-        if (inv.acceptedAt) throw gone('Invite has already been redeemed');
+        /*
+         * CODED, since #3348. The accept-redirect route puts the refusal into
+         * a query parameter the invite page displays, and it put `err.message`
+         * there — English developer prose, rendered to a farmer whose profile
+         * says Bulgarian in four cases out of five. A closed code set lets the
+         * page hold the copy in both catalogues, and bounds by construction
+         * what can reach a URL, browser history and an access log.
+         *
+         * These do NOT widen disclosure. The block above already explains why
+         * the redeem path distinguishes these states where `preview` collapses
+         * them into one 410: reaching here needs a valid session AND the
+         * token, so telling that caller their invite expired rather than "this
+         * link does not work" discloses nothing they could not already infer.
+         */
+        if (!inv) throw codedGone('INVITE_NOT_FOUND', 'This invite link is no longer valid.');
+        if (inv.revokedAt) throw codedGone('INVITE_REVOKED', 'Invite has been revoked');
+        if (inv.expiresAt < new Date()) throw codedGone('INVITE_EXPIRED', 'Invite has expired');
+        if (inv.acceptedAt) throw codedGone('INVITE_ALREADY_ACCEPTED', 'Invite has already been redeemed');
         throw internal('Invite redemption race condition');
     }
 
@@ -391,9 +399,14 @@ export async function redeemOrgInvite(input: {
         invite.email.toLowerCase().trim() !==
         input.userEmail.toLowerCase().trim()
     ) {
-        throw forbidden(
-            'Invite email does not match signed-in user. ' +
-                'Ask your admin to send a new invite to your email address.',
+        // Coded for the same reason as the 410s above (#3348). The token is
+        // already burnt at this point, which the comment above records — so
+        // this refusal is terminal and the page must be able to say so in the
+        // reader's own language.
+        throw codedForbidden(
+            'INVITE_EMAIL_MISMATCH',
+            'Invite email does not match signed-in user. '
+                + 'Ask your admin to send a new invite to your email address.',
         );
     }
 
