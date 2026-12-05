@@ -67,6 +67,7 @@ import { env } from '@/env';
 import { logger } from '@/lib/observability/logger';
 import { runJob } from '@/lib/observability/job-runner';
 import { CadastreOpenDataClient, CadastreOpenDataError } from '@/lib/cadastre/opendata-client';
+import { CADASTRE_ARCHIVE_UNPACKED_LIMIT } from '@/lib/spatial/limits';
 import { parseShapefileZip, type ParsedParcel } from '@/lib/spatial/parse';
 import { wgs84GeoJsonBatchSql } from '@/lib/db/geo';
 import { ParcelRepository } from '@/app-layer/repositories/ParcelRepository';
@@ -392,7 +393,12 @@ export async function runCadastreLookupIndex(
 
             let parsed: Awaited<ReturnType<typeof parseShapefileZip>>;
             try {
-                parsed = await parseShapefileZip(archive.buffer);
+                // Its own unpacked cap (#3317) — same reason as
+                // `cadastre-import`: a whole settlement's archive is
+                // ordinary input here and is past the upload default.
+                parsed = await parseShapefileZip(archive.buffer, {
+                    unpackedCapBytes: CADASTRE_ARCHIVE_UNPACKED_LIMIT,
+                });
             } catch (err) {
                 throw new IndexBuildError(
                     'archive-unreadable',

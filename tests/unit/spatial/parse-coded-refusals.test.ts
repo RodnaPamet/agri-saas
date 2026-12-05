@@ -22,6 +22,7 @@ import { isCodedFailure } from '@/lib/errors/coded-failure';
 import { SPATIAL_UPLOAD_LIMITS } from '@/lib/spatial/limits';
 import { parseKmz, parseSpatialFile } from '@/lib/spatial/parse';
 import { buildPolygonShapefileZip } from '../../helpers/shapefile-fixture';
+import { withDeclaredSize } from '../../helpers/zip-declared-size';
 
 const KML_CAP = SPATIAL_UPLOAD_LIMITS.kml;
 
@@ -174,26 +175,6 @@ describe('KMZ — unzipped and read as KML (#3309)', () => {
         expect(params.sizeBytes).toBeGreaterThan(KML_CAP);
     });
 });
-
-/**
- * Rewrite the uncompressed size the central directory records for `name`.
- *
- * Only the central directory: that is where jszip reads it, so this is the
- * smallest forgery that reproduces a lying archive. The local header is left
- * alone, which jszip does not consult for the size.
- */
-function withDeclaredSize(zipBytes: Buffer, name: string, size: number): Buffer {
-    const out = Buffer.from(zipBytes);
-    const CENTRAL_FILE_HEADER = 0x02014b50;
-    for (let i = 0; i + 46 <= out.length; i++) {
-        if (out.readUInt32LE(i) !== CENTRAL_FILE_HEADER) continue;
-        const nameLength = out.readUInt16LE(i + 28);
-        if (out.subarray(i + 46, i + 46 + nameLength).toString('utf8') !== name) continue;
-        out.writeUInt32LE(size, i + 24);
-        return out;
-    }
-    throw new Error(`no central directory entry named ${name}`);
-}
 
 describe('every parse refusal carries a code (#3309)', () => {
     it('GeoJSON that is not JSON → SPATIAL_FILE_UNREADABLE, and the message does not quote the file', async () => {

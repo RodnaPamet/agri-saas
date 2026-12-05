@@ -66,6 +66,52 @@ export const MULTIPART_FRAMING_ALLOWANCE_BYTES = 64 * 1024;
  */
 export const SPATIAL_UPLOAD_MAX_BODY_BYTES = SPATIAL_UPLOAD_LARGEST_CAP + MULTIPART_FRAMING_ALLOWANCE_BYTES;
 
+/**
+ * How far a zipped shapefile may INFLATE, per archive (#3317).
+ *
+ * The compressed cap above bounds what arrives; nothing bounded what it
+ * became. `parseShapefileZip` inflated the archive three times — jszip for
+ * the `.prj`, jszip again to re-deflate it without the `.prj`, then shpjs
+ * through `but-unzip` for every `.shp` / `.dbf` / `.prj` / `.cpg` / `.json`
+ * entry — with no size check on any of them. Deflate reaches about 1000:1,
+ * so a 5 MB upload could become gigabytes inside the worker, and
+ * `SPATIAL_PARSE_TIMEOUT_MS` cannot interrupt a synchronous inflate.
+ *
+ * 64 MB is DERIVED from what the complexity guard below already admits, not
+ * picked: at most `MAX_PARCEL_COUNT` parcels and `MAX_TOTAL_VERTICES`
+ * vertices is about 8.6 MB of `.shp` (16 bytes per vertex plus ~60 per
+ * record) and, at a wide 1 KB per row, 10 MB of `.dbf` — call it 20 MB. So
+ * this is three times the largest import that can survive `assertParcelComplexity`,
+ * and roughly eighty times smaller than what 1000:1 on a 5 MB upload permits.
+ *
+ * A file over it is refused with a coded 413 rather than being allowed to
+ * reach the complexity guard, which runs AFTER the parse and so cannot help
+ * an archive that exhausts memory on the way there.
+ */
+export const SPATIAL_SHAPEFILE_UNPACKED_LIMIT = 64 * 1024 * 1024;
+
+/**
+ * The same bound for an archive this server DOWNLOADED rather than accepted
+ * (#3317) — `cadastre-import` and `cadastre-lookup-index`.
+ *
+ * It needs its own number because the derivation above does not hold there:
+ * both jobs parse a whole settlement's archive and only THEN select the
+ * parcels they were asked for, so the archive legitimately contains far more
+ * than `MAX_PARCEL_COUNT`. A settlement with 100,000 parcels is ordinary
+ * input and is already past the 64 MB above.
+ *
+ * 512 MB is the download ceiling (`DEFAULT_MAX_ARCHIVE_BYTES`, 64 MB
+ * compressed) times an 8:1 inflate allowance. Measured 2026-12-05: the one
+ * `CadastreArchive` row in production is 377 KB compressed, so this is three
+ * orders of magnitude of headroom over the only archive that exists — and
+ * still a hard bound, which is the property that was missing.
+ *
+ * "It comes from АГКК, so it is trusted" is deliberately NOT the reasoning.
+ * That is a safety argument that expires the moment the source, the transport
+ * or the cache changes, and a bound costs nothing to keep.
+ */
+export const CADASTRE_ARCHIVE_UNPACKED_LIMIT = 512 * 1024 * 1024;
+
 /** Max vertices in a SINGLE parcel (summed across every ring). */
 export const MAX_PARCEL_VERTICES = 50_000;
 /** Max vertices across the WHOLE import. */
@@ -166,6 +212,31 @@ export function uploadTooLargeError(format: SpatialUploadFormat, byteLength: num
         // a client can name the right cap — they differ per format
         // (shapefile 5 MB, KML/GeoJSON 10 MB).
         { sizeBytes: byteLength, limitBytes: cap, format },
+    );
+}
+
+/**
+ * The refusal for an archive that inflates past its cap (#3317). 413.
+ *
+ * A code of its own rather than `SPATIAL_UPLOAD_TOO_LARGE`, because the two
+ * are different sentences for a farmer: one says the file they chose is too
+ * big, the other says a file inside the cap expands to more than the server
+ * will hold. A client that shows the first for the second sends somebody off
+ * to shrink a file that already looked fine.
+ *
+ * It contains no other live code as a substring, which matters here: #1391's
+ * guard decides "documented" with `specText.includes(code)`, so a code
+ * nesting another would make that other one read as documented.
+ */
+export function archiveUnpacksTooLargeError(unpackedBytes: number, cap: number): SpatialLimitError {
+    return new SpatialLimitError(
+        `The archive unpacks to more than the server will hold (${mb(unpackedBytes)}; ` +
+            `limit is ${mb(cap)}). Split the layer, or export fewer parcels.`,
+        'SPATIAL_ARCHIVE_UNPACKS_TOO_LARGE',
+        413,
+        // Raw integer bytes, never the human strings above — the client
+        // formats them in its own locale (#1447).
+        { unpackedBytes, limitBytes: cap },
     );
 }
 
