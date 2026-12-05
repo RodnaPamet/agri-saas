@@ -20,15 +20,22 @@
  * duplicates with POST, fail to update with PUT, and believe DELETE removed a
  * credential that is still stored.
  *
- * ── `hasSecret` IS A CONSTANT (#3344) ──
+ * ── `hasSecret` IS DERIVED (#3344, fixed 2026-12-04) ──
  *
- * `GET /admin/integrations` returns `hasSecret: true` and
- * `secretStatus: '••••••••'` for EVERY connection, hardcoded. The read cannot
- * compute them — `listIntegrationConnections` never selects
- * `secretEncrypted` — and a connection created with no `secrets` is accepted,
- * so a secret-less connection reads as configured. The same response hands
- * over a `webhookUrl`, and a webhook with no secret 401s every delivery. Do
- * not use either field to decide whether an integration is ready.
+ * `GET /admin/integrations` returned `hasSecret: true` and
+ * `secretStatus: '••••••••'` for EVERY connection, hardcoded, and the read
+ * could not have computed either — `listIntegrationConnections` never selected
+ * `secretEncrypted`. A connection created with no `secrets` is accepted, so a
+ * secret-less connection read as configured, while the same response handed
+ * over a `webhookUrl` whose every delivery is 401ed without a signature.
+ *
+ * The admin screen carried a SECOND hardcode in the layer a human looks at: a
+ * column renderer taking no row, so it printed the mask whatever was stored.
+ * Two constants agreeing with each other and with nothing else.
+ *
+ * Both are honest now. `hasSecret` comes from the database — `IS NOT NULL` in
+ * a statement of its own, so the envelope never enters the application — and
+ * `secretStatus` reads `not configured` when there is none.
  *
  * ── THREE SPELLINGS OF "DISCONNECT" IN ONE CLUSTER ──
  *
@@ -92,16 +99,26 @@ const ConnectionSchema = z
         }),
         createdAt: z.string().datetime(),
         updatedAt: z.string().datetime(),
-        hasSecret: z.literal(true).openapi({
+        hasSecret: z.boolean().openapi({
             description:
-                '**ALWAYS `true`, hardcoded (#3344).** The read never selects the '
-                + 'secret column, so it cannot tell — and a connection created '
-                + 'without `secrets` is accepted. Not usable as a readiness signal.',
+                'Whether a secret is stored for this connection — DERIVED since '
+                + '#3344, and the field to read before telling anybody an '
+                + 'integration is ready.\n\n'
+                + 'It was `true` for every connection, hardcoded, and the read could '
+                + 'not have computed it: `listIntegrationConnections` never selected '
+                + 'the secret column. A connection created without `secrets` is '
+                + 'accepted — `POST` requires only `provider` and `name` — so a '
+                + 'secret-less connection read as configured while every webhook '
+                + 'delivery to the URL below was 401ed for want of a signature. The '
+                + 'database answers it now, with the ciphertext never leaving it.',
         }),
-        secretStatus: z.literal('••••••••').openapi({
+        secretStatus: z.enum(['••••••••', 'not configured']).openapi({
             description:
-                'A constant mask, for the same reason (#3344). It does not mean a '
-                + 'secret exists.',
+                'The mask when a secret is stored, `not configured` when none is — '
+                + 'so the mask now means something (#3344). Display sugar over '
+                + '`hasSecret`, and server-authored English: a localised client '
+                + 'should switch on the boolean and supply its own wording, which is '
+                + 'what the admin screen does.',
         }),
         webhookUrl: z.string().openapi({
             description:
@@ -122,9 +139,10 @@ export function registerIntegrationPaths(registry: OpenAPIRegistry): void {
         description:
             'Every connection, newest first, unpaginated, plus the provider registry '
             + 'and the webhook base URL — one read backing the whole admin screen.\n\n'
-            + '**`hasSecret` and `secretStatus` are constants (#3344)** and say nothing '
-            + 'about whether a secret is stored. `lastTestStatus` is the field that '
-            + 'carries real information, and only once PUT has been called.\n\n'
+            + '`hasSecret` is derived and says whether a secret is stored (#3344); it '
+            + 'was a hardcoded `true` for every connection until 2026-12-04, and '
+            + '`secretStatus` a constant mask beside it. `lastTestStatus` is the '
+            + 'other real signal, and only once PUT has been called.\n\n'
             + 'Disabled connections are included; filter on `isEnabled` yourself.',
         tags: TAGS,
         params: TenantParams,
