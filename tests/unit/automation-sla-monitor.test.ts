@@ -70,6 +70,20 @@ describe('sla-monitor sweepTenant', () => {
             expect.objectContaining({
                 status: 'FAILED',
                 outcome: expect.objectContaining({ slaBreached: true }),
+                // THE COLUMN the analytics counter reads — #3295.
+                //
+                // `slaBreaches` derived itself from
+                // `errorMessage.includes('SLA window')`, matching this job's
+                // English sentence with nothing coupling the two: rewording
+                // it, or translating it the way this product translates
+                // displayed copy, would have zeroed the counter for every
+                // farm with nothing failing. And a breach counter reading
+                // zero is indistinguishable from a farm with no breaches.
+                //
+                // This assertion is the coupling. It is on the WRITE rather
+                // than on the message, so a rewording is free and a dropped
+                // stamp is not.
+                slaBreachedAt: NOW,
             }),
         );
         expect(logEvent).toHaveBeenCalledWith(

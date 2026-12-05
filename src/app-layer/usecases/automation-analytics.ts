@@ -52,7 +52,13 @@ export async function getAutomationAnalytics(
                     ruleId: true,
                     status: true,
                     durationMs: true,
-                    errorMessage: true,
+                    // `errorMessage` is no longer selected — #3295. It was
+                    // here ONLY so `slaBreaches` could substring-match it,
+                    // and nothing else in this read uses it. Dropping it is
+                    // what makes the counter's independence from that prose
+                    // structural rather than a convention: there is no
+                    // message in hand to match against any more.
+                    slaBreachedAt: true,
                     createdAt: true,
                 },
                 orderBy: { createdAt: 'desc' },
@@ -90,7 +96,12 @@ export async function getAutomationAnalytics(
                 durCount++;
             }
             if (e.status === 'FAILED') failed++;
-            if (e.errorMessage?.includes('SLA window')) slaBreaches++;
+            // The COLUMN, not a substring of another job's English prose
+            // (#3295). It counted `errorMessage.includes('SLA window')`,
+            // which also counted any execution whose ACTION threw a message
+            // quoting the rule's configuration, and stopped counting a
+            // breach as soon as a later completion overwrote the message.
+            if (e.slaBreachedAt != null) slaBreaches++;
         }
 
         const executions = Array.from(byDay.entries())

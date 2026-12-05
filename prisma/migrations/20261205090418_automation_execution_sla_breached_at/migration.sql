@@ -1,0 +1,24 @@
+-- #3295 — `slaBreaches` counts a COLUMN, not a substring of English prose.
+--
+-- The analytics payload derived it from
+-- `errorMessage.includes('SLA window')`, matching the sentence
+-- `sla-monitor.ts` writes. Nothing coupled the two: rewording that message,
+-- or translating it the way this product translates displayed copy, would
+-- have taken the counter to 0 for every farm, for every window, with nothing
+-- failing. A breach counter reading zero is indistinguishable from a farm
+-- with no breaches — the answer an operator is hoping for, which is the worst
+-- direction for a silent failure.
+--
+-- Additive and nullable. Rows that predate it read as unbreached rather than
+-- being backfilled from the substring: a backfill would carry the matching
+-- bug's own false positives into a column whose whole point is not having
+-- them. Measured on production before writing this — ZERO
+-- `AutomationExecution` rows and zero `AutomationRule` rows — so there is no
+-- history to lose.
+--
+-- No index: the analytics read already scans the window's executions and
+-- counts in memory, so this is a field on rows it has in hand.
+--
+-- No `.down.sql`: nothing is dropped or renamed, and the previous image
+-- simply never writes or reads the column.
+ALTER TABLE "AutomationExecution" ADD COLUMN "slaBreachedAt" TIMESTAMP(3);

@@ -65,11 +65,13 @@
  * sent, and evaluation uses the unscrubbed bytes either way, so `matches`
  * stays truthful about what the rule would really do.
  *
- * ── Two figures in the analytics payload are not what their names suggest ──
+ * ── One figure in the analytics payload is not what its name suggests ──
  *
- * `slaBreaches` is counted by substring-matching another job's English error
- * prose (#3295) and `executions[].date` buckets on UTC dates rather than the
- * farm's day (#3296). Both are described where they are returned.
+ * `executions[].date` buckets on UTC dates rather than the farm's day
+ * (#3296), described where it is returned.
+ *
+ * `slaBreaches` was counted by substring-matching another job's English error
+ * prose and is a column since #3295.
  */
 import { z } from '@/lib/openapi/zod';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
@@ -447,10 +449,20 @@ const AnalyticsSchema = z
             }),
         slaBreaches: z.number().int().openapi({
             description:
-                'Executions counted as SLA breaches. **Derived by substring-matching the '
-                + 'error message** for `SLA window`, not from a column, so it also '
-                + 'counts an unrelated error that happens to quote those words and drops '
-                + 'to zero if the monitor\'s wording changes (#3295).',
+                'Executions the SLA monitor found past their rule\'s window, counted '
+                + 'from `AutomationExecution.slaBreachedAt` — a COLUMN, since #3295.\n\n'
+                + 'It was derived by substring-matching the error message for `SLA '
+                + 'window`, which is the English sentence the monitor writes. Nothing '
+                + 'coupled the two, so rewording it — or translating it, which this '
+                + 'product does to displayed copy as a matter of course — would have '
+                + 'taken this figure to 0 for every farm with nothing failing, and a '
+                + 'breach counter reading zero is indistinguishable from a farm with no '
+                + 'breaches. It also counted an unrelated error that happened to quote '
+                + 'those words, and stopped counting a breach as soon as a later '
+                + 'completion overwrote the message.\n\n'
+                + 'Executions that predate the column read as unbreached: a backfill '
+                + 'from the substring would have carried that matching\'s own false '
+                + 'positives into the column.',
         }),
         avgDurationMs: z.number().int().openapi({
             description:
@@ -909,7 +921,8 @@ export function registerAutomationPaths(registry: OpenAPIRegistry): void {
             + 'newest 5,000 firings and says so in that one field.\n\n'
             + 'Three figures are not what their names suggest, and each is described '
             + 'on the field: `executions[].date` buckets on UTC rather than the farm\'s '
-            + 'day (#3296), `slaBreaches` is a substring match on error prose (#3295), '
+            + 'day (#3296), `slaBreaches` counts the `slaBreachedAt` column since '
+            + '#3295 (it was a substring match on another job\'s error prose), '
             + 'and `totalExecutions` is the number considered rather than the number '
             + 'that happened.\n\n'
             + 'Gated at `canRead`, the same bar as every other read on this surface.',

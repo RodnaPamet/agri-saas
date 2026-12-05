@@ -33,10 +33,20 @@ describe('getAutomationAnalytics', () => {
             { id: 'r1', name: 'Rule One' },
             { id: 'r2', name: 'Rule Two' },
         ]);
+        /*
+         * `slaBreachedAt`, not a message — #3295.
+         *
+         * This fixture carried `errorMessage: 'SLA window of 60m breached'`,
+         * its own copy of the sentence `sla-monitor` writes. That is what
+         * made the suite worthless about the thing it appeared to cover:
+         * rewording the monitor's message would have taken `slaBreaches` to 0
+         * for every farm while this stayed green, because the fixture held
+         * the old wording rather than reading the producer's.
+         */
         mockDb.automationExecution.findMany.mockResolvedValue([
-            { ruleId: 'r1', status: 'SUCCEEDED', durationMs: 100, errorMessage: null, createdAt: new Date('2026-06-01T10:00:00Z') },
-            { ruleId: 'r1', status: 'FAILED', durationMs: 200, errorMessage: 'SLA window of 60m breached', createdAt: new Date('2026-06-01T11:00:00Z') },
-            { ruleId: 'r2', status: 'SUCCEEDED', durationMs: 300, errorMessage: null, createdAt: new Date('2026-06-02T09:00:00Z') },
+            { ruleId: 'r1', status: 'SUCCEEDED', durationMs: 100, slaBreachedAt: null, createdAt: new Date('2026-06-01T10:00:00Z') },
+            { ruleId: 'r1', status: 'FAILED', durationMs: 200, slaBreachedAt: new Date('2026-06-01T11:05:00Z'), createdAt: new Date('2026-06-01T11:00:00Z') },
+            { ruleId: 'r2', status: 'SUCCEEDED', durationMs: 300, slaBreachedAt: null, createdAt: new Date('2026-06-02T09:00:00Z') },
         ]);
 
         const ctx = makeRequestContext('ADMIN');

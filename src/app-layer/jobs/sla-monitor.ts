@@ -138,6 +138,10 @@ export async function sweepTenant(tenantId: string, now: Date): Promise<number> 
                     breachAction: exec.rule.slaBreachActionType ?? null,
                 },
                 errorMessage: `SLA window of ${windowMin}m breached`,
+                // The COLUMN the counter reads — #3295. The message stays for
+                // an operator reading one execution; it is no longer what
+                // `slaBreaches` is derived from.
+                slaBreachedAt: now,
             });
 
             await logEvent(db, ctx, {
