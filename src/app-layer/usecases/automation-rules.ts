@@ -28,24 +28,49 @@ import { runInTenantContext } from '@/lib/db-context';
 import { sanitizePlainText } from '@/lib/security/sanitize';
 
 /**
- * Pure cycle check (Epic 7): walking the chain from `nextRuleId` via
- * `nextOf`, would we ever reach `ruleId` (loop back) or revisit a node
- * (pre-existing cycle)? Exported for unit testing the algorithm.
+ * Pure cycle check (Epic 7): exploring the chain from `from`, would we ever
+ * reach `ruleId` (loop back) or revisit a node (pre-existing cycle)?
+ *
+ * ## It follows BOTH edges since #3299
+ *
+ * A rule chain is a GRAPH, not a line: `nextRuleId` is the success edge and
+ * `elseRuleId` the condition-fail one, and `rule-chain-dispatch` honours
+ * both. This walked `nextRuleId` only, which was adequate while `elseRuleId`
+ * was settable through nothing but the canvas — and #3299 makes it settable
+ * through the API, so a loop can now be closed through the ELSE edge.
+ *
+ * `MAX_CHAIN_DEPTH` in the dispatcher is the backstop and it is a CAP, not a
+ * refusal: the caller gets no 400, and the loop runs to the cap on every
+ * single fire. A cap that bounds the damage is not the same as a rule that
+ * cannot be saved.
+ *
+ * `edgesOf` returns every outgoing edge of a node. A DFS rather than the
+ * previous linear walk, because with two edges the reachable set is a tree
+ * and "the next one" is no longer a single answer.
+ *
+ * Exported for unit testing the algorithm.
  */
 export function followChainHasCycle(
     ruleId: string,
-    nextRuleId: string,
-    nextOf: (id: string) => string | null,
+    from: string,
+    edgesOf: (id: string) => Array<string | null> | string | null,
     maxHops = 100,
 ): boolean {
-    let cur: string | null = nextRuleId;
+    const out = (id: string): string[] => {
+        const e = edgesOf(id);
+        const list = Array.isArray(e) ? e : [e];
+        return list.filter((x): x is string => typeof x === 'string' && x.length > 0);
+    };
+
+    const stack: string[] = [from];
     const seen = new Set<string>();
     let hops = 0;
-    while (cur && hops < maxHops) {
+    while (stack.length > 0 && hops < maxHops) {
+        const cur = stack.pop() as string;
         if (cur === ruleId) return true;
         if (seen.has(cur)) return true;
         seen.add(cur);
-        cur = nextOf(cur);
+        stack.push(...out(cur));
         hops++;
     }
     return false;
@@ -113,22 +138,48 @@ export async function updateAutomationRule(
 ) {
     assertCanManageAutomation(ctx);
     return runInTenantContext(ctx, async (db) => {
-        // Chain cycle guard (Epic 7): a new nextRuleId must not loop back.
-        if (input.nextRuleId) {
-            const nextCache = new Map<string, string | null>();
-            let cur: string | null = input.nextRuleId;
-            const seen = new Set<string>();
-            let hops = 0;
-            while (cur && hops < 100) {
-                if (cur === id) throw badRequest('Rule chain would create a cycle');
-                if (seen.has(cur)) break;
-                seen.add(cur);
-                if (!nextCache.has(cur)) {
-                    const r = await AutomationRuleRepository.getById(db, ctx, cur);
-                    nextCache.set(cur, r?.nextRuleId ?? null);
+        /*
+         * Chain cycle guard (Epic 7), over BOTH edges since #3299.
+         *
+         * It walked `nextRuleId` alone, inline, with its own copy of the
+         * traversal — adequate while `elseRuleId` was settable through
+         * nothing but the process-map canvas. Forwarding that field from this
+         * route makes a loop closable through the ELSE edge, and the
+         * dispatcher's `MAX_CHAIN_DEPTH` is a CAP rather than a refusal: the
+         * caller would get no 400 and the loop would run to the cap on every
+         * fire.
+         *
+         * Through `followChainHasCycle` rather than a second inline walk, so
+         * the algorithm has one implementation and the unit tests grade the
+         * one the route uses — the #3359 lesson, a day old.
+         *
+         * The edges are READ ASYNCHRONOUSLY, which the pure helper cannot do,
+         * so the reachable set is materialised first with one read per node
+         * and the helper then runs over the cache. Bounded by the same 100
+         * hops it always was.
+         */
+        const newEdges = [input.nextRuleId, input.elseRuleId].filter(
+            (e): e is string => typeof e === 'string' && e.length > 0,
+        );
+        if (newEdges.length > 0) {
+            const edgeCache = new Map<string, string[]>();
+            const queue = [...newEdges];
+            let reads = 0;
+            while (queue.length > 0 && reads < 100) {
+                const cur = queue.pop() as string;
+                if (edgeCache.has(cur)) continue;
+                const r = await AutomationRuleRepository.getById(db, ctx, cur);
+                reads++;
+                const edges = [r?.nextRuleId, r?.elseRuleId].filter(
+                    (e): e is string => typeof e === 'string' && e.length > 0,
+                );
+                edgeCache.set(cur, edges);
+                queue.push(...edges);
+            }
+            for (const start of newEdges) {
+                if (followChainHasCycle(id, start, (n) => edgeCache.get(n) ?? [])) {
+                    throw badRequest('Rule chain would create a cycle');
                 }
-                cur = nextCache.get(cur) ?? null;
-                hops++;
             }
         }
         const rule = await AutomationRuleRepository.update(db, ctx, id, {
