@@ -255,11 +255,33 @@ export async function runAutomationEventDispatch(
                         },
                     });
 
-                    // 6. Chained workflow (Epic 7) — if this rule chains to
-                    //    a next rule, enqueue it (optionally delayed),
-                    //    carrying the payload + lineage. The chain job has
-                    //    its own depth-cap cycle backstop.
-                    if (rule.nextRuleId) {
+                    /*
+                     * 6. Chained workflow (Epic 7) — if this rule chains to a
+                     *    next rule AND its own action succeeded, enqueue it
+                     *    (optionally delayed), carrying the payload + lineage.
+                     *    The chain job has its own depth-cap cycle backstop.
+                     *
+                     * The `outcome.ok` gate is #3301 (owner ruling
+                     * 2026-12-05). `outcome.ok` was read two statements
+                     * earlier — to pick the status and to bump
+                     * `executionsFailed` — and not consulted here, so a rule
+                     * whose action failed advanced the chain anyway. The
+                     * schema has said "fire `nextRule` after this rule
+                     * succeeds" since Epic 7; now it is true.
+                     *
+                     * A FAILED step is terminal rather than taking the ELSE
+                     * edge: that edge means "the condition did not match",
+                     * and this dispatcher never reaches it in any case — a
+                     * non-matching rule is filtered out before an execution
+                     * exists, so a top-level condition-fail edge is dead and
+                     * only CHAINED rules branch. That is a separate gap,
+                     * recorded rather than widened here.
+                     *
+                     * The thrown-action path needs no gate: the `catch` arm
+                     * below closes the execution FAILED and never reaches
+                     * this statement, so a throw was already terminal.
+                     */
+                    if (outcome.ok && rule.nextRuleId) {
                         const { enqueue } = await import('./queue');
                         await enqueue(
                             'rule-chain-dispatch',
@@ -275,6 +297,30 @@ export async function runAutomationEventDispatch(
                                 ? { delay: rule.nextRuleDelay * 60_000 }
                                 : undefined,
                         );
+                    }
+
+                    /*
+                     * The advance was fire-and-forget and unlogged (#3301), so
+                     * a chain that stopped because a step failed was
+                     * reconstructable only by walking `parentExecutionId`
+                     * lineage and reading each step's status. Logged only when
+                     * this rule HAS a chain edge — a terminal rule taking no
+                     * edge is not a branch decision, and logging every firing
+                     * here would duplicate `automation-dispatch.complete`.
+                     */
+                    if (rule.nextRuleId) {
+                        logger.info('automation-chain.branch', {
+                            component: 'automation-event-dispatch',
+                            tenantId: event.tenantId,
+                            ruleId: rule.id,
+                            executionId,
+                            event: event.event,
+                            depth: 0,
+                            matched: true,
+                            actionOk: outcome.ok,
+                            branch: outcome.ok ? 'pass' : 'stopped-on-failure',
+                            nextRuleId: outcome.ok ? rule.nextRuleId : null,
+                        });
                     }
                 } catch (err) {
                     result.executionsFailed++;

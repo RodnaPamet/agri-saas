@@ -4,13 +4,16 @@
  *
  * Nine paths, fourteen operations.
  *
- * Writing this surface up turned up seven defects, all filed rather than
- * patched — #3295 through #3301 — because #3080 documents what the API does,
- * and a spec that described the intended behaviour of seven broken things
- * would be the more expensive mistake. Each is named on the operation or the
- * field it affects. The headline ones: a cancellation the dispatcher
- * overwrites (#3300), and a
- * chain that advances past a failed action (#3301).
+ * Writing this surface up turned up seven defects — #3295 through #3301 — all
+ * filed rather than patched at the time, because #3080 documents what the API
+ * does, and a spec that described the intended behaviour of seven broken
+ * things would be the more expensive mistake.
+ *
+ * All seven are FIXED now, #3301 last, and each is still named on the
+ * operation or the field it affects — as corrected history rather than as a
+ * warning, because the shape of each one is the reason the description reads
+ * the way it does. Do not read a `#32xx` reference here as a live defect; read
+ * the sentence.
  *
  * Five things are contract rather than formatting.
  *
@@ -194,14 +197,23 @@ const AutomationRuleSchema = z
         slaBreachConfigJson: z.unknown().nullable(),
         nextRuleId: z.string().nullable().openapi({
             description:
-                'Chained workflow: the rule to fire after this one. The schema comment '
-                + 'says "after this rule succeeds" and **neither dispatcher gates on '
-                + 'success** — the chain follows the FILTER verdict, so a rule whose '
-                + 'action failed still advances along this edge (#3301). A depth-first '
-                + 'cycle guard on update refuses a loop with a 400.',
+                'Chained workflow: the rule to fire after this one **succeeds**. A '
+                + 'depth-first cycle guard on write refuses a loop with a 400.\n\n'
+                + 'Success-gated since #3301 (owner ruling 2026-12-05). Until then the '
+                + 'schema comment said "after this rule succeeds" and neither '
+                + 'dispatcher gated on it — the chain followed the FILTER verdict, so '
+                + 'a rule whose condition matched and whose webhook answered 500 took '
+                + 'this edge exactly as if it had worked, and the next step ran '
+                + 'assuming a notification nobody got.\n\n'
+                + 'A failed action is now TERMINAL: nothing downstream runs, and the '
+                + '`FAILED` execution is what an operator finds. It does NOT fall to '
+                + '`elseRuleId` — see that field.',
         }),
         nextRuleDelay: z.number().int().nullable().openapi({
-            description: 'Minutes to wait before firing `nextRuleId`.',
+            description:
+                'Minutes to wait before firing `nextRuleId`. It rides the PASS edge '
+                + 'only — an `elseRuleId` advance is immediate, and a failed step '
+                + 'fires nothing.',
         }),
         elseRuleId: z.string().nullable().openapi({
             description:
@@ -213,7 +225,12 @@ const AutomationRuleSchema = z
                 + 'top-level rule is dead), and it is cycle-checked on write.\n\n'
                 + 'Both write routes set it since #3299 — they accepted it and '
                 + 'dropped it, so the ELSE branch was configurable only by drawing a '
-                + 'condition-fail edge on a process map.',
+                + 'condition-fail edge on a process map.\n\n'
+                + 'It is the CONDITION\'s fail edge and never the ACTION\'s (#3301). A '
+                + 'step whose action failed stops the chain rather than coming down '
+                + 'here, because a rule downstream of this edge is written to handle a '
+                + 'false condition and cannot tell that from a broken action if both '
+                + 'arrive the same way.',
         }),
         scheduleConfigJson: z.unknown().nullable().openapi({
             description:

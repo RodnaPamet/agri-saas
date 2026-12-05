@@ -27,10 +27,19 @@ describe('Automation Epic 7 — multi-step chained rules', () => {
         );
     });
 
-    it('the dispatcher enqueues the next rule on success', () => {
+    /*
+     * This test's NAME asserted "on success" while its body only required the
+     * two identifiers to appear, so it was green for the whole period the
+     * dispatcher advanced the chain after a FAILED action (#3301). The gate is
+     * what the name was always claiming; `tests/unit/automation-event-dispatch`
+     * holds the behaviour.
+     */
+    it('the dispatcher enqueues the next rule ONLY on success', () => {
         const src = read('src/app-layer/jobs/automation-event-dispatch.ts');
-        expect(src).toMatch(/rule\.nextRuleId/);
         expect(src).toMatch(/'rule-chain-dispatch'/);
+        expect(src).toMatch(/if \(outcome\.ok && rule\.nextRuleId\)/);
+        // and never on the bare condition, which is what it used to read
+        expect(src).not.toMatch(/if \(rule\.nextRuleId\) \{\n\s+const \{ enqueue \}/);
     });
 
     it('the usecase guards against chain cycles', () => {

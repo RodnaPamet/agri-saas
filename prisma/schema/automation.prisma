@@ -460,12 +460,24 @@ model AutomationRule {
   /// Chained workflow (Epic 7): fire `nextRule` after this rule succeeds,
   /// optionally after `nextRuleDelay` minutes. A DFS cycle guard in the
   /// usecase prevents loops. `null` = terminal rule.
+  ///
+  /// "after this rule succeeds" is enforced since #3301 — both dispatchers
+  /// read the FILTER verdict and not the action's until then, so a rule whose
+  /// condition matched and whose webhook answered 500 took this edge exactly
+  /// as if it had worked. A failed action is now TERMINAL: nothing downstream
+  /// runs, and the FAILED execution is what an operator finds.
   nextRuleId          String?
   nextRuleDelay       Int?
   /// PR-F — the ELSE branch. When a chained rule's own `triggerFilter` does
   /// NOT match the payload at chain time, the chain follows `elseRuleId`
   /// instead of `nextRuleId` (and the rule's action is skipped). This makes
   /// the canvas condition-pass / condition-fail edges executable.
+  ///
+  /// It is the CONDITION's fail edge, never the action's (#3301). A rule that
+  /// absorbed both would leave the next step unable to tell "the condition was
+  /// false" from "the action broke". Only CHAINED rules branch at all: the
+  /// top-level dispatcher filters a non-matching rule out before an execution
+  /// exists, so a top-level condition-fail edge is dead.
   elseRuleId          String?
   /// PR-E — schedule config for time-based triggers (triggerEvent = 'SCHEDULE').
   /// Shape: { kind: 'DATE_RELATIVE', target: 'Evidence', offsetDays: number }.

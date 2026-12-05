@@ -5044,21 +5044,21 @@
               "string",
               "null"
             ],
-            "description": "Chained workflow: the rule to fire after this one. The schema comment says \"after this rule succeeds\" and **neither dispatcher gates on success** — the chain follows the FILTER verdict, so a rule whose action failed still advances along this edge (#3301). A depth-first cycle guard on update refuses a loop with a 400."
+            "description": "Chained workflow: the rule to fire after this one **succeeds**. A depth-first cycle guard on write refuses a loop with a 400.\n\nSuccess-gated since #3301 (owner ruling 2026-12-05). Until then the schema comment said \"after this rule succeeds\" and neither dispatcher gated on it — the chain followed the FILTER verdict, so a rule whose condition matched and whose webhook answered 500 took this edge exactly as if it had worked, and the next step ran assuming a notification nobody got.\n\nA failed action is now TERMINAL: nothing downstream runs, and the `FAILED` execution is what an operator finds. It does NOT fall to `elseRuleId` — see that field."
           },
           "nextRuleDelay": {
             "type": [
               "integer",
               "null"
             ],
-            "description": "Minutes to wait before firing `nextRuleId`."
+            "description": "Minutes to wait before firing `nextRuleId`. It rides the PASS edge only — an `elseRuleId` advance is immediate, and a failed step fires nothing."
           },
           "elseRuleId": {
             "type": [
               "string",
               "null"
             ],
-            "description": "The ELSE branch. When this rule is reached THROUGH A CHAIN and its own filter does not match the payload, the chain follows this instead of `nextRuleId` and this rule's action is skipped. Two limits: the top-level dispatcher never reads it (a non-matching rule is filtered out before an execution exists, so a condition-fail edge on a top-level rule is dead), and it is cycle-checked on write.\n\nBoth write routes set it since #3299 — they accepted it and dropped it, so the ELSE branch was configurable only by drawing a condition-fail edge on a process map."
+            "description": "The ELSE branch. When this rule is reached THROUGH A CHAIN and its own filter does not match the payload, the chain follows this instead of `nextRuleId` and this rule's action is skipped. Two limits: the top-level dispatcher never reads it (a non-matching rule is filtered out before an execution exists, so a condition-fail edge on a top-level rule is dead), and it is cycle-checked on write.\n\nBoth write routes set it since #3299 — they accepted it and dropped it, so the ELSE branch was configurable only by drawing a condition-fail edge on a process map.\n\nIt is the CONDITION's fail edge and never the ACTION's (#3301). A step whose action failed stops the chain rather than coming down here, because a rule downstream of this edge is written to handle a false condition and cannot tell that from a broken action if both arrive the same way."
           },
           "scheduleConfigJson": {
             "description": "Time-based trigger config, for `triggerEvent: \"SCHEDULE\"` only. Shape `{ kind: \"DATE_RELATIVE\", target: \"Evidence\", offsetDays }` — the sweep fires the rule `offsetDays` before the target's due date. `Evidence` is the only surviving target; the ControlException and ControlTestPlan ones went with the compliance teardown.\n\nWritable since #3299. Nothing in the product wrote this column before — both write routes accepted the field and dropped it, and the canvas sync does not set it — so the sweep that reads it never found a row and a `SCHEDULE`-triggered rule could not be built at all.\n\nWhether such a rule then FIRES is a separate matter: the sweep looks for `Evidence` rows whose `retentionUntil` falls in the due window, and a farm with no evidence carrying a retention date has nothing for it to find."
