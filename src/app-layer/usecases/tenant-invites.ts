@@ -26,7 +26,7 @@ import { logEvent } from '../events/audit';
 import { appendAuditEntry } from '@/lib/audit';
 import { runInTenantContext } from '@/lib/db-context';
 import { assertWithinLimit } from '@/lib/billing/entitlements';
-import { badRequest, codedForbidden, codedGone, forbidden, gone, internal, notFound } from '@/lib/errors/types';
+import { badRequest, codedForbidden, codedGone, codedNotFound, forbidden, gone, internal, notFound } from '@/lib/errors/types';
 import { prisma } from '@/lib/prisma';
 import { hashForLookup, hashForLookupCandidates } from '@/lib/security/encryption';
 
@@ -175,7 +175,11 @@ export async function revokeInvite(
             },
         });
 
-        if (!invite) throw notFound('Invite not found or already accepted/revoked.');
+        // The CODED twin — see the org sibling. Same meaning, same code.
+        if (!invite) {
+            throw codedNotFound(
+                'INVITE_NOT_FOUND', 'Invite not found or already accepted/revoked.');
+        }
 
         const revoked = await db.tenantInvite.update({
             where: { id: input.inviteId },

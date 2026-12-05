@@ -34,7 +34,7 @@ import { prisma } from '@/lib/prisma';
 import { hashForLookup, hashForLookupCandidates } from '@/lib/security/encryption';
 import { appendOrgAuditEntry } from '@/lib/audit/org-audit-writer';
 import { provisionOrgAdminToTenants, type ProvisionResult } from './org-provisioning';
-import { badRequest, codedForbidden, codedGone, forbidden, gone, internal, notFound } from '@/lib/errors/types';
+import { badRequest, codedForbidden, codedGone, codedNotFound, forbidden, gone, internal, notFound } from '@/lib/errors/types';
 
 // ─── Constants ──────────────────────────────────────────────────────
 
@@ -196,7 +196,16 @@ export async function revokeOrgInvite(
         },
     });
     if (!invite) {
-        throw notFound('Invite not found or already accepted/revoked.');
+        // The CODED twin, now that #3348 minted one —
+        // `a-bare-notfound-has-no-coded-twin` requires it, and rightly:
+        // minting a code creates the obligation to use it wherever the same
+        // meaning was thrown bare, or the code means less than it says.
+        //
+        // This is the ADMIN revoke path rather than the redeem path, and the
+        // code fits both: the invite was not found. The admin surface answers
+        // JSON, so the server-translated `message` reaches a reader directly
+        // here, which is what the entry in both catalogues is for.
+        throw codedNotFound('INVITE_NOT_FOUND', 'Invite not found or already accepted/revoked.');
     }
 
     await prisma.orgInvite.update({
