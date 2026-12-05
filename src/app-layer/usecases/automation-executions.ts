@@ -13,7 +13,7 @@ import {
     assertCanExecuteAutomation,
     matchesFilter,
 } from '../automation';
-import { notFound, badRequest } from '@/lib/errors/types';
+import { notFound, badRequest, codedBadRequest } from '@/lib/errors/types';
 import { runInTenantContext } from '@/lib/db-context';
 import { enqueue } from '../jobs/queue';
 import type { AutomationExecutionStatus } from '@prisma/client';
@@ -114,6 +114,27 @@ export async function listLiveExecutions(ctx: RequestContext) {
 }
 
 /**
+ * ONE refusal for "this execution is not in flight", raised from both arms
+ * that find it so — the pre-check, and the row that vanished between the
+ * check and the update.
+ *
+ * CODED, which is also what takes it off `no-server-authored-user-copy`'s
+ * count: the sentence is English developer prose, and that ratchet exists
+ * because a message thrown from `src/app-layer` reaches a Bulgarian operator
+ * verbatim — the web preserves it on `ApiClientError` and the iOS app renders
+ * the raw envelope. A code lets the server translate it (#1677).
+ *
+ * The gate caught this as a REGRESSION rather than as pre-existing debt: the
+ * second site took the count from 255 to 256, which is the ratchet working as
+ * designed. Coding both takes it to 254.
+ */
+const notInFlight = () =>
+    codedBadRequest(
+        'EXECUTION_NOT_IN_FLIGHT',
+        'Only a pending or running execution can be cancelled.',
+    );
+
+/**
  * Operator interrupt (Epic 10): cancel an in-flight execution by marking it
  * SKIPPED. Only PENDING/RUNNING executions can be cancelled.
  */
@@ -123,7 +144,7 @@ export async function cancelExecution(ctx: RequestContext, executionId: string) 
         const exec = await AutomationExecutionRepository.getById(db, ctx, executionId);
         if (!exec) throw notFound('Execution not found');
         if (exec.status !== 'RUNNING' && exec.status !== 'PENDING') {
-            throw badRequest('Only in-flight executions can be cancelled');
+            throw notInFlight();
         }
         const updated = await AutomationExecutionRepository.recordCompletion(
             db, ctx, executionId, {
@@ -147,7 +168,7 @@ export async function cancelExecution(ctx: RequestContext, executionId: string) 
              * by shaping the response, and a 200 whose body is `null` is not
              * a shape a client can act on.
              */
-            throw badRequest('Only in-flight executions can be cancelled');
+            throw notInFlight();
         }
 
         /*

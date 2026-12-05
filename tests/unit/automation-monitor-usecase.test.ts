@@ -147,14 +147,18 @@ describe('cancelExecution', () => {
         execRepo.getById.mockResolvedValue({ id: 'e1', status: 'RUNNING' } as never);
         execRepo.recordCompletion.mockResolvedValue(null as never);
 
+        // The CODE, not the sentence. These asserted `/in-flight/i` and went
+        // red the moment #3298 coded the refusal and reworded it — the same
+        // trap the DEK-rotation suite had, in a test written an hour earlier.
         await expect(cancelExecution(makeRequestContext('EDITOR'), 'e1'))
-            .rejects.toThrow(/in-flight/i);
+            .rejects.toMatchObject({ status: 400, code: 'EXECUTION_NOT_IN_FLIGHT' });
     });
 
     it('refuses to cancel a finished execution', async () => {
         execRepo.getById.mockResolvedValue({ id: 'e1', status: 'SUCCEEDED' } as never);
         const ctx = makeRequestContext('EDITOR');
-        await expect(cancelExecution(ctx, 'e1')).rejects.toThrow(/in-flight/i);
+        await expect(cancelExecution(ctx, 'e1'))
+            .rejects.toMatchObject({ status: 400, code: 'EXECUTION_NOT_IN_FLIGHT' });
         expect(execRepo.recordCompletion).not.toHaveBeenCalled();
     });
 });

@@ -876,7 +876,13 @@ export function registerAutomationPaths(registry: OpenAPIRegistry): void {
                 .openapi('AutomationExecutionCancelled'),
         },
         extraResponses: codedErrorResponses({
-            400: 'The execution is not `PENDING` or `RUNNING`.',
+            400:
+                '`EXECUTION_NOT_IN_FLIGHT` — the execution is not `PENDING` or '
+                + '`RUNNING`. Raised both when that is already true and when the row '
+                + 'resolves between the check and the update, because the remedy does '
+                + 'not depend on which: nothing was cancelled. Coded in #3298 — it '
+                + 'was English developer prose, which reaches a Bulgarian operator '
+                + 'verbatim.',
             403: WRITE_403,
             404: 'No such execution on this farm.',
         }),

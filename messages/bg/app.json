@@ -7225,6 +7225,7 @@
         "EVIDENCE_FILE_NOT_DOWNLOADABLE": "Файлът към доказателството не е достъпен за изтегляне.",
         "EVIDENCE_FILE_NOT_FOUND": "Файлът към доказателството не беше намерен.",
         "EVIDENCE_NOT_FOUND": "Доказателството не беше намерено.",
+        "EXECUTION_NOT_IN_FLIGHT": "Може да се отмени само изпълнение, което предстои или е в ход.",
         "FARM_BRAND_CONSENT_REQUIRED": "Публикуването изисква Вашето съгласие.",
         "FARM_BRAND_DISPLAY_NAME_REQUIRED": "Въведете публично име, преди да публикувате.",
         "FARM_BRAND_HANDLE_REQUIRED": "Изберете адрес на страницата, преди да публикувате.",
