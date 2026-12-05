@@ -42,6 +42,20 @@ export const PUT = withApiErrorHandling(
             slaBreachConfig: body.slaBreachConfig,
             nextRuleId: body.nextRuleId,
             nextRuleDelay: body.nextRuleDelay,
+            // FORWARDED since #3299. Both handlers enumerate the body by
+            // hand and stopped here, so these two were validated,
+            // accepted and dropped — a 200 that silently did less than it
+            // was asked. Zod strips nothing; the route did.
+            //
+            // `scheduleConfig` had NO writer anywhere, so no path in this
+            // product could create a `SCHEDULE` rule the sweep would act
+            // on: it ran, selected on a column nothing populated, and
+            // found nothing, for ever. `elseRuleId` had exactly one —
+            // `canvas-rule-sync`, from a condition-fail edge — so an ELSE
+            // branch was configurable by drawing it and not by calling the
+            // API.
+            elseRuleId: body.elseRuleId,
+            scheduleConfig: body.scheduleConfig,
         });
         return jsonResponse(rule);
     }),
