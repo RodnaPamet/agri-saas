@@ -126,6 +126,56 @@ describe('automation-rules usecase — delegation + audit', () => {
         expect(repo.update).not.toHaveBeenCalled();
     });
 
+    it('rejects a cycle closed through the ELSE edge — #3299', async () => {
+        /*
+         * The edge that became reachable. `elseRuleId` was settable through
+         * the process-map canvas alone, so the guard walking `nextRuleId`
+         * only was adequate; forwarding the field from the API is what makes
+         * a loop closable through it.
+         *
+         * `MAX_CHAIN_DEPTH` in the dispatcher is NOT this: it is a cap, so
+         * without a refusal here the caller gets a 200 and the loop runs to
+         * the cap on every fire. A mutation reverting the walk to
+         * `nextRuleId` survived the whole suite until this case existed.
+         */
+        repo.getById.mockImplementation((_db: unknown, _ctx: unknown, id: string) =>
+            Promise.resolve(id === 'r2' ? ({ id: 'r2', elseRuleId: 'r1' } as never) : null),
+        );
+
+        await expect(
+            updateAutomationRule(makeRequestContext('ADMIN'), 'r1', { elseRuleId: 'r2' }),
+        ).rejects.toThrow(/cycle/i);
+        expect(repo.update).not.toHaveBeenCalled();
+    });
+
+    it('and a cycle closed through a MIXED pair of edges — #3299', async () => {
+        // r1 --else--> r2 --next--> r1. Neither edge alone closes it, so a
+        // guard that followed one kind and not the other would miss this even
+        // after being taught about `elseRuleId`.
+        repo.getById.mockImplementation((_db: unknown, _ctx: unknown, id: string) =>
+            Promise.resolve(id === 'r2' ? ({ id: 'r2', nextRuleId: 'r1' } as never) : null),
+        );
+
+        await expect(
+            updateAutomationRule(makeRequestContext('ADMIN'), 'r1', { elseRuleId: 'r2' }),
+        ).rejects.toThrow(/cycle/i);
+        expect(repo.update).not.toHaveBeenCalled();
+    });
+
+    it('but an ACYCLIC else edge is allowed — the control', async () => {
+        // Without this, a guard that refused every `elseRuleId` would pass
+        // both cases above while making the field unusable.
+        repo.getById.mockImplementation((_db: unknown, _ctx: unknown, id: string) =>
+            Promise.resolve(id === 'r2' ? ({ id: 'r2', nextRuleId: null, elseRuleId: null } as never) : null),
+        );
+        repo.update.mockResolvedValue({ id: 'r1', name: 'Rule' } as never);
+
+        await expect(
+            updateAutomationRule(makeRequestContext('ADMIN'), 'r1', { elseRuleId: 'r2' }),
+        ).resolves.toBeDefined();
+        expect(repo.update).toHaveBeenCalled();
+    });
+
     it('updateAutomationRule throws notFound when the rule is missing', async () => {
         repo.update.mockResolvedValue(null as any);
         const ctx = makeRequestContext('ADMIN');

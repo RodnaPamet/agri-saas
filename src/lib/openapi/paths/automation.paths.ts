@@ -9,7 +9,7 @@
  * and a spec that described the intended behaviour of seven broken things
  * would be the more expensive mistake. Each is named on the operation or the
  * field it affects. The headline ones: a cancellation the dispatcher
- * overwrites (#3300), two write fields accepted and discarded (#3299), and a
+ * overwrites (#3300), and a
  * chain that advances past a failed action (#3301).
  *
  * Five things are contract rather than formatting.
@@ -210,8 +210,10 @@ const AutomationRuleSchema = z
                 + '`nextRuleId` and this rule\'s action is skipped. Two limits: the '
                 + 'top-level dispatcher never reads it (a non-matching rule is filtered '
                 + 'out before an execution exists, so a condition-fail edge on a '
-                + 'top-level rule is dead), and no write route sets it — the only '
-                + 'producer is the process-map canvas sync (#3299).',
+                + 'top-level rule is dead), and it is cycle-checked on write.\n\n'
+                + 'Both write routes set it since #3299 — they accepted it and '
+                + 'dropped it, so the ELSE branch was configurable only by drawing a '
+                + 'condition-fail edge on a process map.',
         }),
         scheduleConfigJson: z.unknown().nullable().openapi({
             description:
@@ -220,10 +222,15 @@ const AutomationRuleSchema = z
                 + 'sweep fires the rule `offsetDays` before the target\'s due date. '
                 + '`Evidence` is the only surviving target; the ControlException and '
                 + 'ControlTestPlan ones went with the compliance teardown.\n\n'
-                + '**Always `null` in practice.** Nothing in the product writes this '
-                + 'column — both write routes drop the field (#3299) and the canvas '
-                + 'sync does not set it — so the sweep that reads it never finds a '
-                + 'row, and a `SCHEDULE`-triggered rule cannot currently be built.',
+                + 'Writable since #3299. Nothing in the product wrote this column '
+                + 'before — both write routes accepted the field and dropped it, and '
+                + 'the canvas sync does not set it — so the sweep that reads it never '
+                + 'found a row and a `SCHEDULE`-triggered rule could not be built at '
+                + 'all.\n\n'
+                + 'Whether such a rule then FIRES is a separate matter: the sweep '
+                + 'looks for `Evidence` rows whose `retentionUntil` falls in the due '
+                + 'window, and a farm with no evidence carrying a retention date has '
+                + 'nothing for it to find.',
         }),
         subFlowGroupId: z.string().nullable().openapi({
             description:
@@ -590,11 +597,14 @@ export function registerAutomationPaths(registry: OpenAPIRegistry): void {
             + '· `INVOKE_SUBFLOW` — `{ targetGroupId }`.\n\n'
             + '`name` and `description` are sanitised as plain text, which trims them '
             + '— a whitespace-only name is a 400.\n\n'
-            + '**`elseRuleId` and `scheduleConfig` are accepted and discarded.** The '
-            + 'handler forwards fields by name and omits those two, so sending them '
-            + 'is a success that did less than it was asked (#3299). Today the ELSE '
-            + 'branch is settable only by drawing a condition-fail edge on a process '
-            + 'map, and nothing anywhere writes a schedule config.',
+            + '**`elseRuleId` and `scheduleConfig` are honoured since #3299.** The '
+            + 'handler forwards fields by name and omitted those two, so sending them '
+            + 'was a success that did less than it was asked — the ELSE branch was '
+            + 'settable only by drawing a condition-fail edge on a process map, and '
+            + 'nothing anywhere wrote a schedule config. '
+            + '`automation-rule-handlers-forward-every-field` now holds the property '
+            + 'the enumeration keeps breaking: every key the schema accepts is named '
+            + 'in the handler.',
         tags: TAGS,
         params: TenantParams,
         body: CreateAutomationRuleSchema,
@@ -640,11 +650,15 @@ export function registerAutomationPaths(registry: OpenAPIRegistry): void {
             + 'are present.** Changing `actionType` alone leaves the stored config '
             + 'describing the old action, and the rule then fails when it fires. Send '
             + 'both together.\n\n'
-            + '**A `nextRuleId` is cycle-checked** by walking the chain forward up to '
-            + '100 hops; a loop back to this rule is a 400.\n\n'
-            + '**`elseRuleId` and `scheduleConfig` are accepted and discarded here '
-            + 'too** (#3299) — which is also why no cycle check exists for the ELSE '
-            + 'edge: this route cannot set one.\n\n'
+            + '**Chain edges are cycle-checked** — BOTH of them since #3299, by '
+            + 'exploring forward from the new edge up to 100 hops; a loop back to this '
+            + 'rule is a 400. It followed `nextRuleId` alone, which was adequate while '
+            + 'this route could not set an ELSE edge. The dispatcher\'s chain-depth '
+            + 'limit is NOT a substitute: it caps the damage rather than refusing the '
+            + 'rule, so the caller would get a 200 and the loop would run to the cap '
+            + 'on every fire.\n\n'
+            + '`elseRuleId` and `scheduleConfig` are honoured here too (#3299); they '
+            + 'were accepted and discarded.\n\n'
             + 'Writes an `AUTOMATION_RULE_UPDATED` audit entry.',
         tags: TAGS,
         params: RuleParams,
