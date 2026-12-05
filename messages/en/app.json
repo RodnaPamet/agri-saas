@@ -7239,6 +7239,7 @@
         "EVIDENCE_FILE_NOT_DOWNLOADABLE": "That evidence file is not available for download.",
         "EVIDENCE_FILE_NOT_FOUND": "That evidence file was not found.",
         "EVIDENCE_NOT_FOUND": "That evidence was not found.",
+        "EXECUTION_NOT_IN_FLIGHT": "Only a pending or running automation run can be cancelled.",
         "FARM_BRAND_CONSENT_REQUIRED": "Publishing needs your consent first.",
         "FARM_BRAND_DISPLAY_NAME_REQUIRED": "A public name is required before publishing.",
         "FARM_BRAND_HANDLE_REQUIRED": "Choose a public address for the farm before publishing.",

@@ -562,7 +562,13 @@ export function collectServerAuthoredCopy(root: string, dirs: string[] = ROOTS):
 // conversions because the sentinel had already been tolerating slack inside
 // DRIFT_ALLOWANCE; banking it here rather than leaving room for the next
 // uncoded string is the whole point of a downward ratchet.
-const CURRENT_BASELINE = 255;
+// 255 → 254: #3298 coded `EXECUTION_NOT_IN_FLIGHT`. The gate caught it as a
+// REGRESSION first — shaping the cancel response added a SECOND site throwing
+// the same sentence and the count went to 256 — and coding both arms through
+// one factory took it below where it started. Measured by over-tightening to
+// 253 and reading the reported figure, which is what this file's own header
+// says to do rather than trusting a count derived some other way.
+const CURRENT_BASELINE = 254;
 
 /** Slack tolerated before the sentinel demands the baseline be lowered. */
 const DRIFT_ALLOWANCE = 15;

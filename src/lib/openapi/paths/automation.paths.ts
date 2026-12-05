@@ -50,11 +50,20 @@
  * empty page, never a 404. Tenant-safe, and indistinguishable from a rule that
  * has not fired.
  *
- * ── The trigger payload is redacted on one route and verbatim on two ──
+ * ── The trigger payload is redacted at EVERY exit, since #3298 ──
  *
- * `listRuleExecutions` runs a PII blocklist over the snapshotted payload.
- * `PATCH /executions/{id}` and the dry-run's `sampleData` fallback return the
- * same bytes unscrubbed. Described per operation; tracked on #3298.
+ * `listRuleExecutions` ran a PII blocklist over the snapshotted payload while
+ * `PATCH /executions/{id}` and the dry-run's `sampleData` fallback returned
+ * the same bytes unscrubbed — so the blocklist was bypassable by asking a
+ * different route for the same record. Neither of those sits behind a higher
+ * privilege bar than the scrubbed feed, so it was never a privilege boundary:
+ * the control was simply absent on two of the three paths out.
+ *
+ * The cancel response is now a SHAPE (`id`, `status`, `completedAt`) rather
+ * than the row, which also takes `errorStack` off the wire, and the dry run
+ * scrubs the fallback it echoes. A caller's OWN `sampleData` is echoed as
+ * sent, and evaluation uses the unscrubbed bytes either way, so `matches`
+ * stays truthful about what the rule would really do.
  *
  * ── Two figures in the analytics payload are not what their names suggest ──
  *
@@ -263,8 +272,10 @@ const ExecutionHistoryItemSchema = z
                 'The matched event payload, **redacted**. Any key whose name contains '
                 + '`email`, `password`, `secret`, `token`, `ssn`, `apikey` or `api_key` '
                 + '(case-insensitive) is replaced with the string `[redacted]`; the key '
-                + 'itself remains. A non-object payload answers `{}`. Two sibling '
-                + 'operations return the same bytes unredacted — see #3298.',
+                + 'itself remains. A non-object payload answers `{}`.\n\n'
+                + 'Every route that returns this payload applies the same blocklist '
+                + 'since #3298 — two siblings used to return the bytes unredacted, '
+                + 'which made the redaction here a false reading of the surface.',
         }),
         createdAt: z.string().datetime(),
         completedAt: z.string().datetime().nullable(),
@@ -282,48 +293,21 @@ const ExecutionPageSchema = z
     })
     .openapi('AutomationExecutionPage');
 
-const AutomationExecutionSchema = z
-    .object({
-        id: z.string(),
-        tenantId: z.string(),
-        ruleId: z.string(),
-        triggerEvent: z.string(),
-        triggerPayloadJson: z.unknown().openapi({
-            description:
-                'The matched payload, **verbatim** — this route does not apply the '
-                + 'redaction the history feed applies to the same bytes (#3298).',
-        }),
-        status: ExecutionStatus,
-        outcomeJson: z.unknown().nullable(),
-        errorMessage: z.string().nullable(),
-        errorStack: z.string().nullable().openapi({
-            description:
-                'Server stack trace. Omitted from the history feed and present here '
-                + '(#3298).',
-        }),
-        durationMs: z.number().int().nullable(),
-        jobRunId: z.string().nullable().openapi({
-            description:
-                'Correlates this execution to its observability job-run span, for '
-                + 'tracing one firing through logs and metrics.',
-        }),
-        triggeredBy: z.string(),
-        idempotencyKey: z.string().nullable().openapi({
-            description:
-                'Deduplication handle computed by the dispatcher from the rule, the '
-                + 'event and a stable identifier in the payload, so a retried event '
-                + 'never double-fires. Unique per farm when set.',
-        }),
-        parentExecutionId: z.string().nullable().openapi({
-            description:
-                'The execution that triggered this one through a rule chain or a '
-                + 'sub-flow invocation. `null` for a top-level event or manual fire.',
-        }),
-        startedAt: z.string().datetime().nullable(),
-        completedAt: z.string().datetime().nullable(),
-        createdAt: z.string().datetime(),
-    })
-    .openapi('AutomationExecution');
+/*
+ * `AutomationExecutionSchema` — the whole row — was DELETED in #3298, and with
+ * it the published `AutomationExecution` component.
+ *
+ * It described one response: `PATCH /executions/{id}`, which returned
+ * `recordCompletion`'s `db.automationExecution.update()` verbatim. That is
+ * exactly what the fix stops — the row carried `triggerPayloadJson`
+ * unscrubbed and `errorStack`, the one field here with file paths in it — so
+ * the component now describes a response nothing returns.
+ *
+ * Removing a published component is a breaking change and is acknowledged as
+ * one. Keeping it referenced from somewhere would be the worse option: a
+ * schema in the document that no operation answers is a promise to a client
+ * that reads it.
+ */
 
 const LiveExecutionSchema = z
     .object({
@@ -367,10 +351,15 @@ const DryRunResultSchema = z
         }),
         sampleData: z.record(z.string(), z.unknown()).openapi({
             description:
-                'The payload actually evaluated: the request\'s `sampleData` when one '
-                + 'was sent, else the rule\'s most recent real trigger payload, else '
-                + '`{}`. The fallback is **not** redacted (#3298), so an empty-bodied '
-                + 'dry run echoes production data back.',
+                'The request\'s `sampleData` when one was sent, echoed as sent — your '
+                + 'own bytes. With no body it is the rule\'s most recent real trigger '
+                + 'payload, **redacted** with the same blocklist as the history feed '
+                + '(else `{}`).\n\n'
+                + 'The fallback was verbatim until #3298, so an empty-bodied dry run '
+                + 'echoed production data back. EVALUATION still uses the unscrubbed '
+                + 'payload, so `matches` describes what the rule would really do — a '
+                + 'filter keyed on an `email` field reports its true result even '
+                + 'though the echo shows `[redacted]`.',
         }),
         triggerEvent: z.string().openapi({
             description: 'The rule\'s own trigger event, echoed so the caller can confirm it.',
@@ -870,18 +859,35 @@ export function registerAutomationPaths(registry: OpenAPIRegistry): void {
             + 'already resolved is a 400. So cancelling is not idempotent, and the 400 '
             + 'is ambiguous: it means both "you already cancelled this" and "your '
             + 'cancellation was overwritten and the execution finished".\n\n'
-            + '**This response is the raw row**, including the unredacted trigger '
-            + 'payload and the server stack trace (#3298).',
+            + '**The response is a shape, not the row** — `id`, `status` and '
+            + '`completedAt`, which is what a monitor needs to show the cancellation '
+            + 'took. It was the raw row until #3298, including the unredacted trigger '
+            + 'payload and the server stack trace.\n\n'
+            + 'A row that disappears between the eligibility check and the update now '
+            + 'answers the same 400 rather than a `200` with a `null` body — the shape '
+            + 'forced that, and the broader null-body class is #3297.',
         tags: TAGS,
         params: ExecutionParams,
         body: CancelAutomationExecutionSchema,
         success: {
             status: 200,
-            description: 'The execution row after cancellation.',
-            schema: AutomationExecutionSchema,
+            description: 'Enough to show the cancellation took.',
+            schema: z
+                .object({
+                    id: z.string(),
+                    status: ExecutionStatus,
+                    completedAt: z.string().datetime().nullable(),
+                })
+                .openapi('AutomationExecutionCancelled'),
         },
         extraResponses: codedErrorResponses({
-            400: 'The execution is not `PENDING` or `RUNNING`.',
+            400:
+                '`EXECUTION_NOT_IN_FLIGHT` — the execution is not `PENDING` or '
+                + '`RUNNING`. Raised both when that is already true and when the row '
+                + 'resolves between the check and the update, because the remedy does '
+                + 'not depend on which: nothing was cancelled. Coded in #3298 — it '
+                + 'was English developer prose, which reaches a Bulgarian operator '
+                + 'verbatim.',
             403: WRITE_403,
             404: 'No such execution on this farm.',
         }),
