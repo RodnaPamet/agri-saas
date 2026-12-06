@@ -45,6 +45,17 @@ export const MZH_DOCUMENTS_MAX_LIMIT = 100;
  * of numbers.
  */
 export const MzhDocumentsQuerySchema = z.object({
+    archive: z
+        .enum(['1'])
+        .optional()
+        .openapi({
+            param: { name: 'archive', in: 'query' },
+            description:
+                '`1` adds the BASELINE documents — what was already on МЗХ’s pages when watching began — after the ' +
+                'new ones (#3398): the «МЗХ» page’s archive. Absent, or any other value, lists new documents only, ' +
+                'which is what «Начало» asks for.',
+            example: '1',
+        }),
     limit: z.coerce
         .number()
         .int()
@@ -105,6 +116,12 @@ export const MzhDocumentSchema = z
                 'it NULL for good; show the title alone then. It is a machine summary of an official text, not ' +
                 'МЗХ’s own words: say so where it is shown, and send the reader to the document for any figure.',
             example: 'Технологична карта за отглеждане на домати, пипер и краставици за 2026 г.',
+        }),
+        baseline: z.boolean().openapi({
+            description:
+                'True for a document that was already on МЗХ’s page when watching began (#3398). Only `?archive=1` ' +
+                'returns one. Its `firstSeenAt` is the first crawl’s instant, NOT a publication date: show no date ' +
+                'for it.',
         }),
         topics: z.array(z.enum(MZH_TOPIC_KEYS)).openapi({
             description:

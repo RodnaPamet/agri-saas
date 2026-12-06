@@ -11,7 +11,7 @@ import { jsonWithETag } from '@/lib/http/etag';
 import { parseLimitParam } from '@/lib/validation/query-params';
 
 /**
- * GET /api/t/[tenantSlug]/mzh/documents?limit=1..30
+ * GET /api/t/[tenantSlug]/mzh/documents?limit=1..100[&archive=1]
  *
  * Newly published МЗХ documents for the phone's «Начало» (#3308): newest
  * first, baseline rows excluded, each with its series' Bulgarian name and the
@@ -23,7 +23,10 @@ import { parseLimitParam } from '@/lib/validation/query-params';
  * flag, and no past-due gate — that gate withholds the market surfaces and new
  * records (#1325), and a ministry's publications are neither.
  *
- * `limit` outside 1..30 is a coded 400 `INVALID_LIMIT`, deliberately NOT the
+ * `archive=1` adds the baseline rows after the new ones (#3398): the «МЗХ»
+ * page's back catalogue. Anything else, or nothing, is new documents only.
+ *
+ * `limit` outside 1..100 is a coded 400 `INVALID_LIMIT`, deliberately NOT the
  * shared parser's default clamp: the contract states a range. Resolved AFTER
  * the caller, so an anonymous request is a 401 whatever its query says.
  *
@@ -44,6 +47,7 @@ export const GET = withApiErrorHandling(
                 aboveMax: 'refuse',
             }) ?? MZH_DOCUMENTS_DEFAULT_LIMIT;
 
-        return jsonWithETag(req, await listMzhDocuments(ctx, limit));
+        const archive = req.nextUrl.searchParams.get('archive') === '1';
+        return jsonWithETag(req, await listMzhDocuments(ctx, limit, { archive }));
     },
 );

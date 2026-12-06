@@ -192,7 +192,7 @@ describeFn('МЗХ documents feed (integration — real DB)', () => {
         expect(documents.map((d) => d.series)).toEqual(['technology-card', 'coupled-support']);
         for (const d of documents) {
             expect(Object.keys(d).sort()).toEqual([
-                'firstSeenAt', 'id', 'series', 'seriesLabel', 'summary', 'title', 'topics', 'url',
+                'baseline', 'firstSeenAt', 'id', 'series', 'seriesLabel', 'summary', 'title', 'topics', 'url',
             ]);
             expect(d.summary).toMatch(/^Резюме на /);
             expect(d.url).toMatch(/^https:\/\/www\.mzh\.government\.bg\//);
@@ -250,5 +250,9 @@ describeFn('МЗХ documents feed (integration — real DB)', () => {
         const body = (await res.json()) as { documents: unknown[]; topics: Array<{ key: string }> };
         expect(body.documents).toEqual([]);
         expect(body.topics.map((t) => t.key)).toEqual(['subsidies', 'technology', 'markets', 'legislation']);
+        // The «МЗХ» page's archive (#3398) lists the baseline, each marked.
+        const archive = (await (await call('?archive=1')).json()) as { documents: Array<{ baseline: boolean }> };
+        expect(archive.documents).toHaveLength(3);
+        expect(archive.documents.every((d) => d.baseline)).toBe(true);
     });
 });

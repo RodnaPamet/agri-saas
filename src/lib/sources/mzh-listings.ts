@@ -23,6 +23,20 @@
  * read and a TITLE decides the series. A news item matching no series is not
  * recorded at all — this watches publications, not the press office.
  *
+ * ## Added 2026-12-06 (#3399, owner: the «МЗХ» page should approach the
+ * last hundred publications)
+ *
+ * | series         | page                                                   |
+ * |----------------|--------------------------------------------------------|
+ * | naredba        | /bg/normativni-aktove/naredbi/ — PDF and DOCX files    |
+ * | proekt-na-akt  | /bg/normativni-aktove/proekti-na-normativni-aktove/    |
+ * |                |   — one page per draft, linked under that path         |
+ * | support-news   | /bg/press-center/novini/ again — support and payment   |
+ * |                |   news, by TITLE, as its own listing (see `tag`)       |
+ *
+ * robots.txt disallows nothing (checked 2026-12-06); each run reads each page
+ * once, the news list once for both of its listings.
+ *
  * ## A listing that parses to NOTHING is a fault, not a quiet day
  *
  * Every listing carries documents (10–12 PDFs each when located), so zero
@@ -34,10 +48,57 @@
 export const MZH_BASE = 'https://www.mzh.government.bg';
 
 export interface MzhListing {
-    /** Stable key for the listing; also the series for a `pdf` listing. */
+    /**
+     * Stable key for the listing; also the series for a `pdf`, `documents`
+     * or `pages` listing.
+     */
     readonly key: string;
     readonly path: string;
-    readonly kind: 'pdf' | 'news';
+    /**
+     * - `pdf`: the PDFs the page links to.
+     * - `documents`: its PDF, DOCX and DOC files (the ordinances, #3399).
+     * - `pages`: the pages it links to UNDER its own path, one per document
+     *   (the draft acts, #3399).
+     * - `news`: news items, filed by TITLE (`classify`, else `newsSeries`).
+     */
+    readonly kind: 'pdf' | 'documents' | 'pages' | 'news';
+    /**
+     * A second listing over a page another listing already reads (#3399).
+     *
+     * A listing's FIRST read records its back catalogue as baseline, and
+     * "read before" is keyed by the listing's identity. A new title rule added
+     * to the news list that has been read for weeks would file every older
+     * matching item as NEW, mailing the owner a flood and putting old news
+     * on «Начало». A tag gives the rule an identity of its own
+     * (`listingId`), so its first read is a first read.
+     */
+    readonly tag?: string;
+    /** For `news`: the series a title announces, or null (not recorded). */
+    readonly classify?: (title: string) => string | null;
+}
+
+/**
+ * A listing's identity: where its reads and its documents are recorded. The
+ * page's URL, with the tag as a fragment for a second listing over the same
+ * page; never fetched as such (`readListing` fetches `path`).
+ */
+export function listingId(listing: MzhListing): string {
+    return `${MZH_BASE}${listing.path}${listing.tag ? `#${listing.tag}` : ''}`;
+}
+
+/**
+ * Support and payment news (#3399): payments, schemes, de minimis, state
+ * aid, application windows. NOT a title the main news rules already file —
+ * coupled-support orders keep their own series, and the same URL is
+ * recorded once.
+ */
+export function supportNewsSeries(title: string): string | null {
+    if (newsSeries(title) !== null) return null;
+    return /плащан|подпомаган|де\s+минимис|de\s+minimis|държавн\S*\s+помощ|прием\S*\s+на\s+заявлени|схем\S*\s+за\s+(подпомагане|плащане)|интервенци/i.test(
+        title,
+    )
+        ? 'support-news'
+        : null;
 }
 
 export const MZH_LISTINGS: readonly MzhListing[] = [
@@ -49,6 +110,15 @@ export const MZH_LISTINGS: readonly MzhListing[] = [
     { key: 'technology-card', path: '/bg/sektori/rastenievadstvo/tehnologichni-karti/', kind: 'pdf' },
     { key: 'agraren-doklad', path: '/bg/politiki-i-programi/otcheti-i-dokladi/agraren-doklad/', kind: 'pdf' },
     { key: 'news', path: '/bg/press-center/novini/', kind: 'news' },
+    { key: 'naredba', path: '/bg/normativni-aktove/naredbi/', kind: 'documents' },
+    { key: 'proekt-na-akt', path: '/bg/normativni-aktove/proekti-na-normativni-aktove/', kind: 'pages' },
+    {
+        key: 'support-news',
+        path: '/bg/press-center/novini/',
+        kind: 'news',
+        tag: 'support',
+        classify: (title) => supportNewsSeries(title),
+    },
 ];
 
 /**
@@ -80,8 +150,10 @@ export function newsSeries(title: string): string | null {
  */
 export const MZH_SERIES: readonly string[] = [
     ...new Set([
-        ...MZH_LISTINGS.filter((l) => l.kind === 'pdf').map((l) => l.key),
+        ...MZH_LISTINGS.filter((l) => l.kind !== 'news').map((l) => l.key),
         ...NEWS_SERIES.map((s) => s.series),
+        // The support listing files under its own key (#3399).
+        ...MZH_LISTINGS.filter((l) => l.kind === 'news' && l.classify).map((l) => l.key),
     ]),
 ];
 
@@ -144,6 +216,39 @@ export function listPdfLinks(html: string, pageUrl: string): ListedDocument[] {
         if (!url || out.has(url)) continue;
         const text = decode(m[2] as string);
         out.set(url, { url, title: text === '' ? null : text });
+    }
+    return [...out.values()];
+}
+
+/**
+ * Every PDF, DOCX and DOC the page links to, once each, with its link text
+ * (#3399: the ordinances are published as Word files as often as PDFs).
+ */
+export function listDocumentLinks(html: string, pageUrl: string): ListedDocument[] {
+    const out = new Map<string, ListedDocument>();
+    for (const m of html.matchAll(/<a\b[^>]*\bhref\s*=\s*"([^"]+\.(?:pdf|docx?))"[^>]*>([\s\S]*?)<\/a>/gi)) {
+        const url = absolute(m[1] as string, pageUrl);
+        if (!url || out.has(url)) continue;
+        const text = decode(m[2] as string);
+        out.set(url, { url, title: text === '' ? null : text });
+    }
+    return [...out.values()];
+}
+
+/**
+ * Every page the listing links to UNDER its own path, once each, with its
+ * title (#3399: one page per draft act). The listing itself, its query
+ * strings and anything elsewhere on the site are not documents.
+ */
+export function listPageLinks(html: string, pageUrl: string, path: string): ListedDocument[] {
+    const out = new Map<string, ListedDocument>();
+    const escaped = path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const pattern = new RegExp(`<a\\b[^>]*\\bhref\\s*=\\s*"(${escaped}[^"?#/]+/)"[^>]*>([\\s\\S]*?)<\\/a>`, 'gi');
+    for (const m of html.matchAll(pattern)) {
+        const url = absolute(m[1] as string, pageUrl);
+        const text = decode(m[2] as string);
+        if (!url || text === '') continue;
+        if (!out.has(url)) out.set(url, { url, title: text });
     }
     return [...out.values()];
 }

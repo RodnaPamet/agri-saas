@@ -108,6 +108,9 @@ import { parseSchemaModels } from '../../helpers/prisma-schema-models';
 
 const pdf = (path: string, text: string) => `<a href="/media/filer_public/${path}.pdf">${text}</a>`;
 const news = (slug: string, title: string) => `<a href="/bg/press-center/novini/${slug}/">${title}</a>`;
+const word = (path: string, text: string) => `<a href="/media/filer_public/${path}.docx">${text}</a>`;
+const draft = (slug: string, title: string) =>
+    `<a href="/bg/normativni-aktove/proekti-na-normativni-aktove/${slug}/">${title}</a>`;
 
 /** The site as a map from path to HTML; anything absent answers 404. */
 let site: Record<string, string>;
@@ -123,6 +126,8 @@ const OA = '/bg/ikonomicheski-analizi/tekushi-operativni-analizi-za-osnovni-zeme
 const TK = '/bg/sektori/rastenievadstvo/tehnologichni-karti/';
 const AD = '/bg/politiki-i-programi/otcheti-i-dokladi/agraren-doklad/';
 const NEWS = '/bg/press-center/novini/';
+const NAREDBI = '/bg/normativni-aktove/naredbi/';
+const PROEKTI = '/bg/normativni-aktove/proekti-na-normativni-aktove/';
 
 function baseSite() {
     site = {
@@ -131,7 +136,13 @@ function baseSite() {
         [AD]: pdf('2025/12/08/ad_2025', 'Аграрен доклад 2025'),
         [NEWS]: news('ministr', 'Министър: разговор за ОСП'),
         [`${NEWS}?page=2`]: news('ovce', 'Определена е ставката за преходната национална помощ за овце-майки'),
-        [`${NEWS}?page=3`]: '',
+        [`${NEWS}?page=3`]: news('plashtania', 'Започна изплащането на средства по схемите за директни плащания'),
+        // #3399: the ordinances (a Word file), the draft acts (pages).
+        [NAREDBI]: word('2026/11/20/naredba_6_ot_2026', 'Наредба № 6 от 18 ноември 2026 г.'),
+        [PROEKTI]:
+            draft('proekt-na-naredba-za-izmenenie-191126', 'Проект на Наредба за изменение на Наредба № 2')
+            // A link back to the listing itself and one with a query are not documents.
+            + `<a href="${PROEKTI}">Проекти на нормативни актове</a><a href="${PROEKTI}?page=2">2</a>`,
     };
 }
 
@@ -154,8 +165,13 @@ it('the FIRST read baselines what is already listed and announces nothing', asyn
         ['operativen-analiz', 'read', 1, 0],
         ['technology-card', 'read', 1, 0],
         ['agraren-doklad', 'read', 1, 0],
-        // Two news items read, neither a watched series: read, nothing recorded.
+        // Three news items read, none a watched series: read, nothing recorded.
         ['news', 'read', 0, 0],
+        ['naredba', 'read', 1, 0],
+        ['proekt-na-akt', 'read', 1, 0],
+        // The support listing reads the SAME news pages and baselines its
+        // own first read (#3399): the payment news is archive, not news.
+        ['support-news', 'read', 1, 0],
     ]);
     expect(r.mail).toBe('nothing-new');
     expect(sendEmail).not.toHaveBeenCalled();
@@ -217,10 +233,13 @@ it('a listing that fails or parses to nothing is named, and the others are still
         ['technology-card', 'unreachable'],
         ['agraren-doklad', 'empty'],
         ['news', 'read'],
+        ['naredba', 'read'],
+        ['proekt-na-akt', 'read'],
+        ['support-news', 'read'],
     ]);
     expect(warn).toHaveBeenCalledWith('mzh-discovery.run', expect.objectContaining({
-        listingsRead: 2,
-        listingsTotal: 4,
+        listingsRead: 5,
+        listingsTotal: 7,
         broken: expect.stringContaining('technology-card:unreachable(HTTP 404)'),
     }));
     // A listing that was never read has not been baselined: when it comes
@@ -407,5 +426,54 @@ describe('the summary is kept for the farmers’ feed, and nothing else of the a
         const names = model?.fields.map((f) => f.name) ?? [];
         expect(names).toEqual(expect.arrayContaining(['summary', 'analysedAt']));
         expect(names.filter((n) => /whats.?new|suggest|integration|advice/i.test(n))).toEqual([]);
+    });
+});
+
+// #3399 — the listings added for the «МЗХ» page.
+describe('the ordinances, the draft acts and the support news (#3399)', () => {
+    it('reads the news list ONCE for both of its listings', async () => {
+        const fetched: string[] = [];
+        const counting = (async (url: string) => {
+            fetched.push(url);
+            return (fetchImpl as unknown as (u: string) => Promise<Response>)(url);
+        }) as never;
+        await runSourceDocumentDiscovery({ fetchImpl: counting });
+        expect(fetched.filter((u) => u === `${MZH_BASE}${NEWS}`)).toHaveLength(1);
+        // Positive control: the support listing did read it — its item is recorded.
+        expect([...store.values()].map((r) => r.series)).toContain('support-news');
+    });
+
+    it('a support item that appears later is NEW, filed once, under its own series', async () => {
+        await runSourceDocumentDiscovery({ fetchImpl });
+        site[NEWS] += news('de-minimis', 'Прием на заявления по схема de minimis за земеделски производители');
+        site[NEWS] += news('stavki', 'Определени са ставките за обвързаното подпомагане за Кампания 2026');
+        const r = await runSourceDocumentDiscovery({ fetchImpl });
+        const fresh = [...store.values()].filter((row) => !row.baseline);
+        expect(fresh.map((row) => row.series).sort()).toEqual(['coupled-support', 'support-news']);
+        expect(r.found).toBe(2);
+    });
+
+    it('a new ordinance and a new draft are announced on a later read', async () => {
+        await runSourceDocumentDiscovery({ fetchImpl });
+        site[NAREDBI] += pdf('2026/12/01/naredba_7_ot_2026', 'Наредба № 7 от 2026 г.');
+        site[PROEKTI] += draft('proekt-na-postanovlenie-0112', 'Проект на Постановление на Министерския съвет');
+        const r = await runSourceDocumentDiscovery({ fetchImpl });
+        expect(r.listings.find((l) => l.listing === 'naredba')?.found).toBe(1);
+        expect(r.listings.find((l) => l.listing === 'proekt-na-akt')?.found).toBe(1);
+    });
+});
+
+describe('a Word file is not read as a page (#3399)', () => {
+    const { isWordFile } = jest.requireActual('@/app-layer/jobs/source-document-discovery') as
+        typeof import('@/app-layer/jobs/source-document-discovery');
+    it.each([
+        ['https://x/n.docx', Buffer.from('PK\x03\x04'), true],
+        ['https://x/n.doc', Buffer.from([0xd0, 0xcf, 0x11, 0xe0]), true],
+        ['https://x/download', Buffer.from('PK\x03\x04'), true],
+        ['https://x/download', Buffer.from([0xd0, 0xcf, 0x11, 0xe0]), true],
+        ['https://x/news/', Buffer.from('<html>'), false],
+        ['https://x/a.pdf', Buffer.from('%PDF'), false],
+    ])('%s', (url, bytes, word) => {
+        expect(isWordFile(url, bytes)).toBe(word);
     });
 });
