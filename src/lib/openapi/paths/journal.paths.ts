@@ -21,7 +21,12 @@ import {
     FarmRecordDriveExportResultSchema,
 } from '@/lib/schemas';
 import { ApiErrorResponseSchema } from '@/lib/dto/common';
-import { codedErrorResponses, op, DRIVE_EXPORT_REFUSALS } from './helpers';
+import {
+    DRIVE_EXPORT_REFUSALS,
+    UPLOAD_BODY_LIMIT_413,
+    codedErrorResponses,
+    op,
+} from './helpers';
 
 // ZodObjects, because that is what the generator reads to build inline
 // parameters — see the note on OperationInput.params.
@@ -1692,6 +1697,9 @@ export function registerJournalPaths(registry: OpenAPIRegistry): void {
                         'The LINK, not the file. An already-linked file returns its existing link, so this is idempotent per (entry, file).',
                 }),
         },
+        extraResponses: codedErrorResponses({
+            413: UPLOAD_BODY_LIMIT_413,
+        }),
     });
 
     op(registry, {

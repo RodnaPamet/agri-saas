@@ -32,11 +32,20 @@ import { assertTenantNotPastDueRestricted } from '@/lib/billing/entitlements';
 import { env } from '@/env';
 import { enqueue } from '@/app-layer/jobs/queue';
 import { logger } from '@/lib/observability/logger';
+import {
+    assertRequestBodyWithinProxyLimit,
+    reachableCap,
+} from '@/lib/http/upload-body-limit';
 
 // Cap on staged ZIP size — large enough for a real evidence pack,
 // small enough to refuse pathological uploads at the boundary
 // (worker's safety guards still re-check after extraction begins).
-const MAX_ARCHIVE_BYTES = 100 * 1024 * 1024; // 100 MB
+/**
+ * CLAMPED to what the proxy will pass (#3316). It declared 100 MB and the
+ * proxy hands a route at most 10 MiB, so every archive between the two was
+ * truncated before `req.formData()` ran and the uploader got a generic 500.
+ */
+const MAX_ARCHIVE_BYTES = reachableCap(100 * 1024 * 1024);
 
 const ALLOWED_ARCHIVE_MIMES = new Set([
     'application/zip',
@@ -55,6 +64,12 @@ export const POST = withApiErrorHandling(
                 { status: 403 },
             );
         }
+
+        // Refuse a body the proxy would truncate, BEFORE the form is read
+        // (#3316). Past `proxyClientMaxBodySize` Next ends the stream rather
+        // than refusing, so `formData()` throws on a partial body and the
+        // uploader got a generic 500 for a file the server never saw.
+        assertRequestBodyWithinProxyLimit(req.headers.get('content-length'));
 
         const formData = await req.formData();
         const file = formData.get('file');

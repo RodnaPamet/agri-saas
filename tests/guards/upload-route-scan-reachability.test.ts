@@ -38,10 +38,12 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { blankNonCode } from '../helpers/blank-non-code';
+import { fileAcceptingRoutes, SRC_DIR } from '../helpers/file-accepting-routes';
 
 const ROOT = path.resolve(__dirname, '../..');
-const SRC = path.join(ROOT, 'src');
-const API = path.join(SRC, 'app/api');
+// The same `src` the shared route derivation walks (#3316), so the import
+// resolver below and the population cannot be rooted differently.
+const SRC = SRC_DIR;
 
 /** How far from a route a scanner may sit and still count as reachable. */
 const MAX_HOPS = 2;
@@ -75,19 +77,6 @@ const SCAN_CALL = new RegExp(`\\b(${SCANNERS.join('|')})\\s*\\(`);
 const SCANNER_DEFINITION = new RegExp(
     `export\\s+(?:async\\s+)?(?:function|const)\\s+(?:${SCANNERS.join('|')})\\b`,
 );
-
-function walk(dir: string, out: string[] = []): string[] {
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-        const full = path.join(dir, entry.name);
-        if (entry.isDirectory()) {
-            if (entry.name === 'node_modules' || entry.name === '.next') continue;
-            walk(full, out);
-        } else if (/\.(ts|tsx)$/.test(entry.name)) {
-            out.push(full);
-        }
-    }
-    return out;
-}
 
 /** Source with block and line comments removed. */
 function stripComments(src: string): string {
@@ -145,23 +134,6 @@ function reachesScan(entry: string, read: (f: string) => string): boolean {
         frontier = next;
     }
     return false;
-}
-
-/**
- * Routes that take a file: they read `formData()` AND handle a `File`.
- *
- * The second half is load-bearing rather than belt-and-braces — the SAML
- * POST-binding callback reads `formData()` for a base64 assertion and never
- * touches a file, and an exemption list with one entry on it is a list that
- * grows.
- */
-function fileAcceptingRoutes(): string[] {
-    return walk(API)
-        .filter((f) => path.basename(f) === 'route.ts')
-        .filter((f) => {
-            const src = stripComments(fs.readFileSync(f, 'utf-8'));
-            return /\bformData\s*\(\s*\)/.test(src) && /\bFile\b/.test(src);
-        });
 }
 
 const readFile = (f: string) => fs.readFileSync(f, 'utf-8');

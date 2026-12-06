@@ -17,7 +17,11 @@
  */
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { z } from 'zod';
-import { op } from './helpers';
+import {
+    UPLOAD_BODY_LIMIT_413,
+    codedErrorResponses,
+    op,
+} from './helpers';
 
 const TenantParams = z.object({
     tenantSlug: z.string().openapi({ param: { name: 'tenantSlug', in: 'path' }, example: 'acme' }),
@@ -186,6 +190,9 @@ export function registerPppRegisterPaths(registry: OpenAPIRegistry): void {
             description: 'The register was replaced. Read both counts, not just the new one.',
             schema: PppRegisterImportResult,
         },
+        extraResponses: codedErrorResponses({
+            413: UPLOAD_BODY_LIMIT_413,
+        }),
     });
 
     op(registry, {

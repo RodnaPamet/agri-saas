@@ -6,6 +6,7 @@ import { scanInvoice } from '@/app-layer/usecases/invoice-scan';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { codedBadRequest } from '@/lib/errors/types';
 import { jsonResponse } from '@/lib/api-response';
+import { assertRequestBodyWithinProxyLimit } from '@/lib/http/upload-body-limit';
 
 type Ctx = { params: Promise<{ tenantSlug: string }> };
 
@@ -47,6 +48,12 @@ export const POST = withApiErrorHandling(async (req: NextRequest, { params: para
             'Send either the invoice file or the id of one already uploaded.',
         );
     }
+
+    // Refuse a body the proxy would truncate, BEFORE the form is read
+    // (#3316). Past `proxyClientMaxBodySize` Next ends the stream rather
+    // than refusing, so `formData()` throws on a partial body and the
+    // uploader got a generic 500 for a file the server never saw.
+    assertRequestBodyWithinProxyLimit(req.headers.get('content-length'));
 
     const formData = await req.formData();
     const file = formData.get('file');

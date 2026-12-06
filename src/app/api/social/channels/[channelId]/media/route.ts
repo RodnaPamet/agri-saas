@@ -49,6 +49,7 @@ import { jsonResponse } from '@/lib/api-response';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { codedBadRequest } from '@/lib/errors/types';
 import { assertFeatureEnabled } from '@/lib/feature-flags';
+import { assertRequestBodyWithinProxyLimit } from '@/lib/http/upload-body-limit';
 
 export const POST = withApiErrorHandling(
     async (
@@ -63,6 +64,12 @@ export const POST = withApiErrorHandling(
         await assertFeatureEnabled('social.channels', ctx.userId);
 
         const { channelId } = await params;
+
+        // Refuse a body the proxy would truncate, BEFORE the form is read
+        // (#3316). Past `proxyClientMaxBodySize` Next ends the stream rather
+        // than refusing, so `formData()` throws on a partial body and the
+        // uploader got a generic 500 for a file the server never saw.
+        assertRequestBodyWithinProxyLimit(req.headers.get('content-length'));
 
         const form = await req.formData().catch(() => null);
         if (!form) throw codedBadRequest('INVALID_BODY', 'Expected a multipart upload.');

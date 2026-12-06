@@ -13,7 +13,11 @@
 import { z } from '@/lib/openapi/zod';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 
-import { op } from './helpers';
+import {
+    UPLOAD_BODY_LIMIT_413,
+    codedErrorResponses,
+    op,
+} from './helpers';
 
 const OfferDraftSchema = z
     .object({
@@ -102,6 +106,7 @@ export function registerPromotionsAdminPaths(registry: OpenAPIRegistry): void {
             schema: LeafletScanResultSchema,
         },
         extraResponses: {
+            ...codedErrorResponses({ 413: UPLOAD_BODY_LIMIT_413 }),
             400: {
                 description:
                     '`LEAFLET_SCAN_INPUT_MISSING` — the request was not '

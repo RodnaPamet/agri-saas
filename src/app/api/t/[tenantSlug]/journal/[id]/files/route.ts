@@ -20,6 +20,7 @@ import { AttachLogEntryFileSchema } from '@/lib/schemas';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { badRequest } from '@/lib/errors/types';
 import { jsonResponse } from '@/lib/api-response';
+import { assertRequestBodyWithinProxyLimit } from '@/lib/http/upload-body-limit';
 
 export const POST = withApiErrorHandling(async (req: NextRequest, { params: paramsPromise }: { params: Promise<{ tenantSlug: string; id: string }> }) => {
     const params = await paramsPromise;
@@ -29,6 +30,12 @@ export const POST = withApiErrorHandling(async (req: NextRequest, { params: para
     const contentType = req.headers.get('content-type') || '';
 
     if (contentType.includes('multipart/form-data')) {
+        // Refuse a body the proxy would truncate, BEFORE the form is read
+        // (#3316). Past `proxyClientMaxBodySize` Next ends the stream rather
+        // than refusing, so `formData()` throws on a partial body and the
+        // uploader got a generic 500 for a file the server never saw.
+        assertRequestBodyWithinProxyLimit(req.headers.get('content-length'));
+
         const formData = await req.formData();
         const file = formData.get('file');
         if (!file || !(file instanceof File)) {

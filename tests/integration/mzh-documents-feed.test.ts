@@ -191,12 +191,18 @@ describeFn('МЗХ documents feed (integration — real DB)', () => {
         // the news list.
         expect(documents.map((d) => d.series)).toEqual(['technology-card', 'coupled-support']);
         for (const d of documents) {
-            expect(Object.keys(d).sort()).toEqual(['firstSeenAt', 'id', 'series', 'seriesLabel', 'summary', 'title', 'url']);
+            expect(Object.keys(d).sort()).toEqual([
+                'firstSeenAt', 'id', 'series', 'seriesLabel', 'summary', 'title', 'topics', 'url',
+            ]);
             expect(d.summary).toMatch(/^Резюме на /);
             expect(d.url).toMatch(/^https:\/\/www\.mzh\.government\.bg\//);
             expect(d.seriesLabel).toMatch(/[А-Яа-я]/);
         }
         expect(documents.find((d) => d.series === 'coupled-support')?.seriesLabel).toBe('Обвързано подпомагане');
+        // Our topics (#3390), from the series at least: coupled support is
+        // about subsidies, a technology card about growing.
+        expect(documents.find((d) => d.series === 'coupled-support')?.topics).toContain('subsidies');
+        expect(documents.find((d) => d.series === 'technology-card')?.topics).toContain('technology');
     });
 
     it('newest run first, a run’s finds in МЗХ’s page order on every read, and `limit` takes from the top', async () => {
@@ -240,6 +246,9 @@ describeFn('МЗХ documents feed (integration — real DB)', () => {
         expect(await prisma.sourceDocumentDiscovery.count()).toBe(3);
         const res = await call();
         expect(res.status).toBe(200);
-        expect(await res.json()).toEqual({ documents: [] });
+        // The catalogue is served whatever the page holds (#3390).
+        const body = (await res.json()) as { documents: unknown[]; topics: Array<{ key: string }> };
+        expect(body.documents).toEqual([]);
+        expect(body.topics.map((t) => t.key)).toEqual(['subsidies', 'technology', 'markets', 'legislation']);
     });
 });

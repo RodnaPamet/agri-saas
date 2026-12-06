@@ -12,6 +12,7 @@
  */
 import crypto from 'crypto';
 import { env } from '@/env';
+import { reachableCap } from '@/lib/http/upload-body-limit';
 import { logger } from '@/lib/observability/logger';
 import { badRequest, codedBadRequest, tenantIsolationViolation } from '@/lib/errors/types';
 import type { StorageProvider, StorageProviderType } from './types';
@@ -354,7 +355,21 @@ export function parseTenantKey(pathKey: string): { tenantId: string; domain: Sto
 
 // ─── Validation ───
 
-const FILE_MAX_SIZE_BYTES = env.FILE_MAX_SIZE_BYTES || (50 * 1024 * 1024);
+/**
+ * The shared upload cap, CLAMPED to what the proxy will pass (#3316).
+ *
+ * The declared number was 50 MB and the proxy hands a route at most 10 MiB, so
+ * every file between the two was truncated before `req.formData()` ran and the
+ * person uploading got a generic 500 for a file the server never saw. The
+ * clamp is why that cannot recur: the cap can be configured DOWN with
+ * `FILE_MAX_SIZE_BYTES`, and configuring it UP past the transport no longer
+ * produces a promise the server cannot keep.
+ *
+ * Measured on the VM 2026-12-05: `FILE_MAX_SIZE_BYTES` is ABSENT, so the 50 MB
+ * default was the live cap — and production holds 15 files, the largest 433 KB.
+ * Nothing that has ever been uploaded is affected.
+ */
+const FILE_MAX_SIZE_BYTES = reachableCap(env.FILE_MAX_SIZE_BYTES || (50 * 1024 * 1024));
 
 const FILE_ALLOWED_MIME = (env.FILE_ALLOWED_MIME || [
     'application/pdf',
