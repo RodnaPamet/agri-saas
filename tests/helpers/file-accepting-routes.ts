@@ -23,24 +23,10 @@ import * as fs from 'fs';
 import * as path from 'path';
 
 import { blankNonCode } from './blank-non-code';
+import { collectSourceFiles, REPO_ROOT } from './collect-files';
 
-const ROOT = path.resolve(__dirname, '../..');
-export const SRC_DIR = path.join(ROOT, 'src');
+export const SRC_DIR = path.join(REPO_ROOT, 'src');
 export const API_DIR = path.join(SRC_DIR, 'app/api');
-
-/** Every `.ts`/`.tsx` file under `dir`, skipping build output. */
-export function walkSources(dir: string, out: string[] = []): string[] {
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-        const full = path.join(dir, entry.name);
-        if (entry.isDirectory()) {
-            if (entry.name === 'node_modules' || entry.name === '.next') continue;
-            walkSources(full, out);
-        } else if (/\.(ts|tsx)$/.test(entry.name)) {
-            out.push(full);
-        }
-    }
-    return out;
-}
 
 /**
  * Routes that take a file: they read `formData()` AND handle a `File`.
@@ -50,7 +36,23 @@ export function walkSources(dir: string, out: string[] = []): string[] {
  * that matters more, a route whose only `File` is in prose does not either.
  */
 export function fileAcceptingRoutes(): string[] {
-    return walkSources(API_DIR)
+    /*
+     * `collectSourceFiles` and NOT a walk of our own (#865): a hand-rolled
+     * collector can be gutted to `return []` with every assertion built on it
+     * still green, and a mutation sweep found 37 of 47 dead guards were exactly
+     * that. This one refuses to hand back an empty list, so the guarantee is
+     * "the collector cannot return nothing" rather than "we mutated it once".
+     *
+     * The filesystem variant rather than `collectTrackedFiles`: `git ls-files`
+     * cannot see an UNSTAGED new file, and a route added but not yet committed
+     * is precisely when a developer needs these guards to fire.
+     *
+     * The floor is on every file under `src/app/api`, not on the filtered
+     * result — the filter legitimately narrows ~500 route files to the dozen
+     * that take an upload, and a floor on the narrow set would have to move
+     * every time one is added.
+     */
+    return collectSourceFiles({ roots: ['src/app/api'], floor: 200 })
         .filter((f) => path.basename(f) === 'route.ts')
         .filter((f) => {
             const src = blankNonCode(fs.readFileSync(f, 'utf-8'));

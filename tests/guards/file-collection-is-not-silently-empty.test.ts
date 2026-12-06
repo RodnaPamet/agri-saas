@@ -107,7 +107,7 @@ const COLLECTOR_SCAN_DIRS = [...GUARD_DIRS, 'tests/unit'];
  * length — see the ratchet test for why slack is the thing being refused.
  * Lower it in the same PR that migrates a file.
  */
-const REGISTER_CEILING = 212;
+const REGISTER_CEILING = 211;
 
 /** Hand-rolled collection: a filesystem walk, a git index read, or a glob. */
 const COLLECTS = /readdirSync|ls-files|glob\(/;
@@ -324,7 +324,6 @@ const HAND_ROLLED_COLLECTORS: readonly string[] = [
     'tests/guards/tooltip-touch-uniformity.test.ts',
     'tests/guards/typography-eradication.test.ts',
     'tests/guards/ui-hooks-barrel.test.ts',
-    'tests/guards/upload-route-scan-reachability.test.ts',
     'tests/guards/upload-scan-explicitness.test.ts',
     'tests/guards/ux-foundation-ratchets.test.ts',
     'tests/guards/vr1-vr2-automation-canvas.test.ts',
