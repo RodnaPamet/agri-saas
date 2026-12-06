@@ -50,7 +50,12 @@ import {
 import { ParcelLeaseSchema } from '@/app-layer/schemas/lease.schemas';
 import { LocationListItemDTOSchema } from '@/lib/dto/location.dto';
 import { UserRefSchema } from '@/lib/dto/common';
-import { codedErrorResponses, op, DRIVE_EXPORT_REFUSALS } from './helpers';
+import {
+    DRIVE_EXPORT_REFUSALS,
+    UPLOAD_LENGTH_REQUIRED_411,
+    codedErrorResponses,
+    op,
+} from './helpers';
 import { RawErrorResponseSchema } from '@/lib/dto/common';
 
 // ─── Path parameters ────────────────────────────────────────────────
@@ -1446,6 +1451,7 @@ export function registerLocationPaths(registry: OpenAPIRegistry): void {
                 'Missing, non-file, or empty upload. `error.code` is `FILE_REQUIRED` when no ' +
                 'file part was sent and `FILE_EMPTY` when one was sent with no bytes — a ' +
                 'different fix for the person uploading, which is why they are two codes.',
+            411: UPLOAD_LENGTH_REQUIRED_411,
             413:
                 'Over the per-format byte cap. `error.code` is `SPATIAL_UPLOAD_TOO_LARGE`, with ' +
                 '`params.sizeBytes`, `params.limitBytes` and `params.format`. The caps differ ' +

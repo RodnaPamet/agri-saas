@@ -63,6 +63,7 @@ import {
 } from '@/lib/schemas';
 import {
     UPLOAD_BODY_LIMIT_413,
+    UPLOAD_LENGTH_REQUIRED_411,
     codedErrorResponses,
     op,
 } from './helpers';
@@ -393,6 +394,7 @@ export function registerDirectMessagePaths(registry: OpenAPIRegistry): void {
             body: z.string().optional().openapi({ description: 'Optional caption.' }),
         }),
         extraResponses: codedErrorResponses({
+            411: UPLOAD_LENGTH_REQUIRED_411,
             413: UPLOAD_BODY_LIMIT_413,
             400: 'INVALID_BODY, FILE_TOO_LARGE, FILE_EMPTY, FILE_TYPE_NOT_ALLOWED or DM_PHOTO_NEEDS_ACCEPTED.',
             404: 'CONVERSATION_NOT_FOUND — no such conversation, not a participant, or a block in either direction.',

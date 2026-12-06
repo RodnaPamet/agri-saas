@@ -33,6 +33,7 @@ import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { EvidenceSchema } from './evidence.paths';
 import {
     UPLOAD_BODY_LIMIT_413,
+    UPLOAD_LENGTH_REQUIRED_411,
     codedErrorResponses,
     op,
     rawErrorResponses,
@@ -175,7 +176,7 @@ export function registerEvidenceBytesPaths(registry: OpenAPIRegistry): void {
             schema: EvidenceSchema,
         },
         extraResponses: {
-            ...codedErrorResponses({ 413: UPLOAD_BODY_LIMIT_413 }),
+            ...codedErrorResponses({ 411: UPLOAD_LENGTH_REQUIRED_411, 413: UPLOAD_BODY_LIMIT_413 }),
             ...rawErrorResponses({
                 400: 'The BARE `{"error": "..."}` shape, NOT the envelope: `file` was '
                     + 'missing from the form or was not a File.',
@@ -233,6 +234,10 @@ export function registerEvidenceBytesPaths(registry: OpenAPIRegistry): void {
             400: 'The BARE `{"error": "..."}` shape throughout this route: `file` missing '
                 + 'or not a File, or the archive is empty.',
             403: '`evidence.upload` capability required — bare shape, no code.',
+            411: 'No `Content-Length` was declared, so the body cannot be bounded — '
+                + '`UPLOAD_LENGTH_REQUIRED` (#3319). BARE shape like the rest of this '
+                + 'route, so the envelope is not what arrives even though the refusal '
+                + 'is the shared one.',
             413: 'The archive exceeds the cap. BARE shape throughout this route, so '
                 + 'the envelope\'s `UPLOAD_BODY_TOO_LARGE` is NOT what arrives here '
                 + 'even though the same transport bound applies — the cap was 100 MB '

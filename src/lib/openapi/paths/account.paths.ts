@@ -34,6 +34,7 @@ import {
 } from '@/lib/schemas';
 import {
     UPLOAD_BODY_LIMIT_413,
+    UPLOAD_LENGTH_REQUIRED_411,
     codedErrorResponses,
     op,
     rawErrorResponses,
@@ -1045,6 +1046,7 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
             schema: AvatarUploadResultSchema,
         },
         extraResponses: codedErrorResponses({
+            411: UPLOAD_LENGTH_REQUIRED_411,
             413: UPLOAD_BODY_LIMIT_413,
         }),
     });

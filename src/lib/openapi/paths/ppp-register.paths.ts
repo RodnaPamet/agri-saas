@@ -19,6 +19,7 @@ import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { z } from 'zod';
 import {
     UPLOAD_BODY_LIMIT_413,
+    UPLOAD_LENGTH_REQUIRED_411,
     codedErrorResponses,
     op,
 } from './helpers';
@@ -191,6 +192,7 @@ export function registerPppRegisterPaths(registry: OpenAPIRegistry): void {
             schema: PppRegisterImportResult,
         },
         extraResponses: codedErrorResponses({
+            411: UPLOAD_LENGTH_REQUIRED_411,
             413: UPLOAD_BODY_LIMIT_413,
         }),
     });

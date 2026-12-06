@@ -211,9 +211,33 @@ export const UPLOAD_BODY_LIMIT_413 =
     + '(#3316). Nine routes additionally declared file caps ABOVE that limit, and '
     + 'those caps are now clamped to it — a cap above the body limit promises '
     + 'something the server cannot do.\n\n'
-    + 'A request with NO `Content-Length` (chunked) is not refused here and still '
-    + 'answers 500 over the limit; that is #3319, since refusing a length-less '
-    + 'upload is a 411 and a contract change rather than a bug fix.';
+    + 'A request with NO `Content-Length` is a **411** instead — see that '
+    + 'response (#3319).';
+
+/**
+ * The 411 every `multipart/form-data` upload can answer (#3319).
+ *
+ * Its own response rather than a line inside the 413, because a status a
+ * client can receive and the spec does not declare is a status a generated
+ * client cannot handle.
+ */
+export const UPLOAD_LENGTH_REQUIRED_411 =
+    'The request declared no `Content-Length`. `error.code` is '
+    + '`UPLOAD_LENGTH_REQUIRED`, with no `params` — nothing was measured.\n\n'
+    + 'An unmeasurable body is one the server cannot bound: the proxy truncates '
+    + 'it exactly as it truncates an over-limit one, `formData()` then throws on '
+    + 'the remainder, and this reached the client as a generic 500 until #3319.\n\n'
+    + '**411 and not 413**, because only one of them is actionable. 413 says '
+    + '"this file is too big"; 411 says "declare the size and I will tell you". '
+    + 'A client shown the first for the second sends somebody off to shrink a '
+    + 'file that was never the problem.\n\n'
+    + 'This narrows the contract: a streamed upload — `fetch` with '
+    + '`duplex: \'half\'`, or `curl --data-binary @-` — must now declare a '
+    + 'length. HTTP/1.1 requires a body-carrying request to use exactly one of '
+    + '`Content-Length` or chunked framing, so such a request was already '
+    + 'malformed rather than merely unusual, and browsers and URLSession both '
+    + 'compute the length for a FormData or file body — so no shipped client is '
+    + 'affected.';
 
 export function codedErrorResponses(
     spec: Record<number, string>,
