@@ -61,7 +61,7 @@ interface TopicRule {
 const RULES: readonly TopicRule[] = [
     {
         key: 'subsidies',
-        series: ['coupled-support'],
+        series: ['coupled-support', 'support-news'],
         stems: [
             'субсиди', 'плащан', 'подпомаган', 'дфз', 'фонд „земеделие', 'фонд "земеделие', 'обвързан',
             'де минимис', 'държавна помощ', 'интервенци', 'сепп', 'преходна национална помощ', 'кампания за директни',
@@ -85,7 +85,7 @@ const RULES: readonly TopicRule[] = [
     },
     {
         key: 'legislation',
-        series: [],
+        series: ['naredba', 'proekt-na-akt'],
         stems: [
             'наредб', 'закон', 'регламент', 'постановлени', 'обществено обсъждане', 'обществени консултации',
             'проект на', 'изменение и допълнение', 'указани', 'заповед',

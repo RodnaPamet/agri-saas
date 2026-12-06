@@ -27,6 +27,10 @@ describe('MZH topics', () => {
         ['integrated-production', 'technology'],
         ['operativen-analiz', 'markets'],
         ['agraren-doklad', 'markets'],
+        // #3399.
+        ['naredba', 'legislation'],
+        ['proekt-na-akt', 'legislation'],
+        ['support-news', 'subsidies'],
     ])('the series %s implies %s', (series, topic) => {
         // Positive control: every series named here is one the discovery
         // watches, so a renamed series fails here rather than tagging nothing.
