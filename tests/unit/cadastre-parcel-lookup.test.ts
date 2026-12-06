@@ -8,7 +8,8 @@
  *      through a real request, by what the lookup receives.
  *   3. The route: the two 400s, `configured`, the new `pending` and
  *      `retryAfterSeconds` with their `Retry-After` header, `Cache-Control`
- *      for each kind of answer, and HEAD as a 405.
+ *      for each kind of answer, and that it no longer exports its own HEAD
+ *      (#3315 made the read tier charge one).
  *
  * The source (КАИС OpenData through the lookup index) is the usecase's — its
  * behaviour is pinned in `cadastre-lookup-usecase.test.ts` and the job's in
@@ -28,7 +29,7 @@ jest.mock('@/app-layer/usecases/cadastre-lookup', () => ({
 }));
 
 import { NextRequest } from 'next/server';
-import { GET, HEAD } from '@/app/api/t/[tenantSlug]/cadastre/parcels/lookup/route';
+import { GET } from '@/app/api/t/[tenantSlug]/cadastre/parcels/lookup/route';
 import { CADASTRE_LOOKUP_MAX_IDS, parseLookupIds, type CadastreIdentifier } from '@/lib/geo/cadastre-parcel-lookup';
 import { CADASTRE_LOOKUP_RETRY_AFTER_SECONDS } from '@/lib/cadastre/lookup-index';
 import { CadastreLookupResponseSchema } from '@/lib/dto/cadastre-lookup.dto';
@@ -340,18 +341,38 @@ describe('GET /cadastre/parcels/lookup — configured: false, and nothing to loo
 });
 
 describe('HEAD /cadastre/parcels/lookup', () => {
-    it('is a 405 that does no work — no context, no lookup, no fetch queued', async () => {
-        // Next would otherwise run GET for a HEAD, and the Edge read tier
-        // counts GET only (#3315): an unthrottled way to queue portal walks.
-        const req = new NextRequest(`http://localhost/api/t/acme/cadastre/parcels/lookup${qs(A, B)}`, {
-            method: 'HEAD',
-        });
-        const res = await HEAD(req, { params: Promise.resolve({ tenantSlug: 'acme' }) });
-        expect(res.status).toBe(405);
-        expect(res.headers.get('allow')).toBe('GET, OPTIONS');
-        expect(getTenantCtxMock).not.toHaveBeenCalled();
-        expect(lookupMock).not.toHaveBeenCalled();
-        expect(configuredMock).not.toHaveBeenCalled();
+    /*
+     * This route exported its own `HEAD` returning 405 — #3310's stopgap for a
+     * gap that covered every GET route. Its docblock said "once the read tier
+     * counts HEAD, this export can go", and #3315 is that, so it is gone.
+     *
+     * What replaced it is a BUDGET rather than a refusal, so the route now
+     * serves a HEAD by running GET (which is what Next does for any route
+     * exporting only GET) and the Edge charges it. That is a deliberate
+     * loosening of this one route in exchange for closing the class, and the
+     * assertion that matters is the one in
+     * `tests/guards/read-tiers-count-head.test.ts` plus
+     * `api-read-rate-limit.test.ts` — not a 405 here.
+     *
+     * Kept as a test rather than deleted because the PREMISE is what a future
+     * reader needs: Next runs GET for HEAD, so a HEAD on this route can still
+     * reach the portal, and it is safe only for as long as the read tier
+     * charges it.
+     */
+    it('no longer exports its own HEAD — the read tier charges it instead (#3315)', async () => {
+        const route: Record<string, unknown> = await import(
+            '@/app/api/t/[tenantSlug]/cadastre/parcels/lookup/route'
+        );
+        expect(route.HEAD).toBeUndefined();
+        // The control: GET is still exported, which is what Next auto-implements
+        // HEAD from. Without it the absence above would mean the route was
+        // deleted rather than that its stopgap was retired.
+        expect(typeof route.GET).toBe('function');
+        // And the tier that took over really does charge it.
+        const { isApiReadRateLimited } = await import('@/lib/rate-limit/apiReadRateLimit');
+        expect(
+            isApiReadRateLimited('HEAD', '/api/t/acme/cadastre/parcels/lookup'),
+        ).toBe(true);
     });
 });
 

@@ -70,12 +70,15 @@ export function asHttpsUrl(raw: string): string | null {
 export async function listMzhDocuments(
     ctx: RequestContext,
     limit: number,
+    // The back catalogue too (#3398, owner 2026-12-06): the «МЗХ» page's
+    // archive. «Начало» never asks, so a 2017 bulletin is never its news.
+    { archive = false }: { archive?: boolean } = {},
 ): Promise<MzhDocumentsResponse> {
     assertCanRead(ctx);
     const take = Math.min(Math.max(Math.trunc(limit) || 1, 1), MZH_DOCUMENTS_MAX_LIMIT);
 
     const rows = await prisma.sourceDocumentDiscovery.findMany({
-        where: { baseline: false },
+        where: archive ? {} : { baseline: false },
         // Every document one discovery run finds is stamped with that run's
         // instant (`foundAt` in the job), so ties on `firstSeenAt` are the
         // NORMAL case. `id` breaks them, which keeps the order — and with it
@@ -90,7 +93,7 @@ export async function listMzhDocuments(
         // above №34. The integration suite pins this on the real client.
         orderBy: [{ firstSeenAt: 'desc' }, { id: 'asc' }],
         take,
-        select: { id: true, series: true, title: true, url: true, firstSeenAt: true, summary: true },
+        select: { id: true, series: true, title: true, url: true, firstSeenAt: true, summary: true, baseline: true },
     });
 
     // One lookup per SERIES, not per row: a page of a hundred is a handful of
@@ -115,6 +118,7 @@ export async function listMzhDocuments(
             url,
             firstSeenAt: row.firstSeenAt.toISOString(),
             summary: row.summary,
+            baseline: row.baseline,
             topics: mzhTopicsFor(row),
         });
     }

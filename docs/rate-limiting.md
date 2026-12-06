@@ -63,8 +63,23 @@ wrapper).
 
 The read tier matches **only**:
 
-- **GET method** — mutations have their own tier. POST/PUT/PATCH/DELETE
-  on the same path go through `API_MUTATION_LIMIT` instead.
+- **GET or HEAD** — via `isThrottledReadMethod`
+  (`src/lib/rate-limit/read-methods.ts`), the one definition all three read
+  tiers share. Mutations have their own tier: POST/PUT/PATCH/DELETE on the
+  same path go through `API_MUTATION_LIMIT` instead.
+
+  HEAD is charged since #3315. Next implements HEAD on a route that exports
+  only GET by running the GET handler in full — `methods.HEAD = handlers.GET`
+  in `auto-implement-methods.js` — and drops only the response body, so a HEAD
+  does the GET's database reads and, on routes that call a third party, its
+  outbound requests. Before #3315 all three read tiers tested
+  `method !== 'GET'` and the mutation tier covered POST/PUT/PATCH/DELETE, so a
+  signed-in member could send any number of HEADs to any GET route with no
+  budget at all — and the two PUBLIC tiers were reachable without signing in.
+
+  **OPTIONS is not charged**, deliberately: Next auto-implements it as a
+  static 204 carrying an `Allow` header, so it never reaches a handler and
+  charging it would throttle CORS preflights against a read budget.
 - **Path starts with `/api/t/`** — i.e. tenant-scoped API routes. Auth
   routes (`/api/auth/*`) have their own Upstash limiter; admin / org
   routes are not currently throttled at this layer.
@@ -212,7 +227,7 @@ Upstash client.
 | State | Module | Backend | Multi-instance correct? |
 |-------|--------|---------|-------------------------|
 | Auth tier (login/session/csrf) | `authRateLimit.ts` | Upstash + memory fallback | ✅ shared |
-| Read tier (tenant GETs) | `apiReadRateLimit.ts` | Upstash + memory fallback | ✅ shared |
+| Read tier (tenant GET+HEAD) | `apiReadRateLimit.ts` | Upstash + memory fallback | ✅ shared |
 | Mutation tier (`API_MUTATION_LIMIT`, `EXCHANGE_*`, MFA verify, invites, …) | `mutationRateLimit.ts` | Upstash + memory fallback | ✅ shared (Roadmap-5 PR1) |
 | Credentials backoff | `credential-rate-limit.ts` | Upstash + memory fallback | ✅ shared |
 | **Progressive login lockout** (Epic A.3) | `rate-limit.ts` | Upstash blob + memory fallback | ✅ shared (Roadmap-5 PR1) |

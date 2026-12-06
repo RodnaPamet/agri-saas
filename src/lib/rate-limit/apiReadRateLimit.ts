@@ -30,6 +30,7 @@ import { env } from '@/env';
 import { API_READ_LIMIT } from '@/lib/security/rate-limit';
 import { isPersonPath } from '@/lib/auth/guard';
 import { edgeLogger } from '@/lib/observability/edge-logger';
+import { isThrottledReadMethod } from './read-methods';
 
 // ─── Exclusions ─────────────────────────────────────────────────────
 //
@@ -88,7 +89,9 @@ function isPersonApiPath(pathname: string): boolean {
 }
 
 export function isApiReadRateLimited(method: string, pathname: string): boolean {
-    if (method !== 'GET') return false;
+    // GET **and HEAD** (#3315): Next serves a HEAD by running the GET handler
+    // in full, so a HEAD costs what the GET costs and had no budget at all.
+    if (!isThrottledReadMethod(method)) return false;
     // P1.6 (#1192) — PERSON-scoped API reads are covered too. They were not,
     // and the omission had the same shape as the MFA one P1.6 already fixed:
     // this predicate required an `/api/t/` prefix, so `/api/me/`,

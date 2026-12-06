@@ -135,12 +135,26 @@ describe('§1 — the middleware REFUSES over-budget media requests', () => {
 });
 
 describe('§2 — the predicate claims the right population', () => {
-    it('claims a media child path, and only GET', () => {
+    it('claims a media child path on GET and on HEAD', () => {
         expect(isPublicMediaRateLimited('GET', `/api/public/media/${HASH}`)).toBe(true);
+        /*
+         * HEAD since #3315. Next serves a HEAD on a GET-only route by running
+         * the GET handler in full, so a HEAD here READ A FILE out of storage
+         * and was charged nothing — on a tier that needs no credential at all.
+         *
+         * #3315 reports the gap on the authenticated tenant tier. This tier
+         * and `publicReadRateLimit` carried the identical `method !== 'GET'`
+         * and are strictly more exposed; all three were fixed together, which
+         * is why the method rule now lives in one shared predicate.
+         */
+        expect(isPublicMediaRateLimited('HEAD', `/api/public/media/${HASH}`)).toBe(true);
         // A mutating method is somebody else's problem by design: the route
         // exports only GET, and a future mutating export must not inherit
         // this budget silently.
         expect(isPublicMediaRateLimited('POST', `/api/public/media/${HASH}`)).toBe(false);
+        // OPTIONS stays out: Next answers it as a static 204 with an `Allow`
+        // header, so it never reaches the handler and costs nothing to serve.
+        expect(isPublicMediaRateLimited('OPTIONS', `/api/public/media/${HASH}`)).toBe(false);
     });
 
     it('does NOT claim a sibling that merely shares the spelling', () => {
