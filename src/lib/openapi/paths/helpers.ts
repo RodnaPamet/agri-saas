@@ -182,6 +182,39 @@ export const DRIVE_EXPORT_REFUSALS =
     + 'fell through to a 502, and because `expose` is `status < 500` the message was replaced '
     + 'by a bare "An error occurred" with no remedy at all.';
 
+/**
+ * The 413 every `multipart/form-data` upload can answer (#3316).
+ *
+ * One sentence, shared by thirteen operations, for the reason
+ * `UNTRANSLATED_REFUSAL_CODES` is shared: a per-route copy is how twelve of
+ * them come to describe a limit the thirteenth no longer has.
+ *
+ * It is a statement about the TRANSPORT and not about any surface's appetite,
+ * which is why it names no cap of its own — a route's own `FILE_TOO_LARGE`
+ * cap may be far tighter (an avatar at 4 MB, a promotion image at 512 KB) and
+ * is described on that route.
+ */
+export const UPLOAD_BODY_LIMIT_413 =
+    'The request BODY is larger than the server will accept. `error.code` is '
+    + '`UPLOAD_BODY_TOO_LARGE`, with `params.sizeBytes` (the declared '
+    + '`Content-Length`) and `params.limitBytes`.\n\n'
+    + 'Distinct from `FILE_TOO_LARGE`, and the difference is what a client should '
+    + 'say next. `FILE_TOO_LARGE` is reported about a file the route READ and '
+    + 'measured against that surface\'s own cap. This one is about a body the '
+    + 'server declined to receive, so no file was examined and there is nothing '
+    + 'to retry unchanged.\n\n'
+    + 'It is refused on the DECLARED length before the form is parsed, because '
+    + 'such a body never reaches the route whole: whenever the middleware runs — '
+    + 'and it runs for every `/api` path — Next hands a route only the first '
+    + '`proxyClientMaxBodySize` bytes and ENDS the stream rather than refusing, '
+    + 'so `formData()` threw on a partial body and the answer was a generic 500 '
+    + '(#3316). Nine routes additionally declared file caps ABOVE that limit, and '
+    + 'those caps are now clamped to it — a cap above the body limit promises '
+    + 'something the server cannot do.\n\n'
+    + 'A request with NO `Content-Length` (chunked) is not refused here and still '
+    + 'answers 500 over the limit; that is #3319, since refusing a length-less '
+    + 'upload is a 411 and a contract change rather than a bug fix.';
+
 export function codedErrorResponses(
     spec: Record<number, string>,
 ): NonNullable<RouteConfig['responses']> {

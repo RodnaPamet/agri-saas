@@ -14,7 +14,11 @@
 import { z } from '@/lib/openapi/zod';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 
-import { codedErrorResponses, op } from './helpers';
+import {
+    UPLOAD_BODY_LIMIT_413,
+    codedErrorResponses,
+    op,
+} from './helpers';
 
 const TenantParams = z.object({
     tenantSlug: z.string().openapi({ description: 'The farm whose library this is.' }),
@@ -169,6 +173,9 @@ export function registerDocumentPaths(registry: OpenAPIRegistry): void {
         body: UploadBodySchema,
         bodyContentType: 'multipart/form-data',
         success: { status: 201, description: 'The stored document.', schema: FarmDocumentRowSchema },
+        extraResponses: codedErrorResponses({
+            413: UPLOAD_BODY_LIMIT_413,
+        }),
     });
 
     op(registry, {

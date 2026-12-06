@@ -31,7 +31,12 @@ import { z } from '@/lib/openapi/zod';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 
 import { EvidenceSchema } from './evidence.paths';
-import { codedErrorResponses, op, rawErrorResponses } from './helpers';
+import {
+    UPLOAD_BODY_LIMIT_413,
+    codedErrorResponses,
+    op,
+    rawErrorResponses,
+} from './helpers';
 
 const TAGS = ['Evidence'];
 
@@ -170,6 +175,7 @@ export function registerEvidenceBytesPaths(registry: OpenAPIRegistry): void {
             schema: EvidenceSchema,
         },
         extraResponses: {
+            ...codedErrorResponses({ 413: UPLOAD_BODY_LIMIT_413 }),
             ...rawErrorResponses({
                 400: 'The BARE `{"error": "..."}` shape, NOT the envelope: `file` was '
                     + 'missing from the form or was not a File.',
@@ -227,7 +233,12 @@ export function registerEvidenceBytesPaths(registry: OpenAPIRegistry): void {
             400: 'The BARE `{"error": "..."}` shape throughout this route: `file` missing '
                 + 'or not a File, or the archive is empty.',
             403: '`evidence.upload` capability required — bare shape, no code.',
-            413: 'The archive exceeds the 100 MB cap. Bare shape.',
+            413: 'The archive exceeds the cap. BARE shape throughout this route, so '
+                + 'the envelope\'s `UPLOAD_BODY_TOO_LARGE` is NOT what arrives here '
+                + 'even though the same transport bound applies — the cap was 100 MB '
+                + 'and is clamped to what the proxy will pass (#3316), because a body '
+                + 'over that limit never reached this route whole and answered a '
+                + 'generic 500.',
             415: 'Not a `.zip` by extension, or a MIME type outside the accepted three. '
                 + 'Bare shape.',
         }),

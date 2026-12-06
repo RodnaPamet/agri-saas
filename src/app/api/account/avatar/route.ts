@@ -20,6 +20,7 @@ import { getUserCtx } from '@/app-layer/context';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { jsonResponse } from '@/lib/api-response';
 import { codedBadRequest } from '@/lib/errors/types';
+import { assertRequestBodyWithinProxyLimit } from '@/lib/http/upload-body-limit';
 import {
     uploadOwnAvatar,
     removeOwnAvatar,
@@ -33,6 +34,12 @@ export const POST = withApiErrorHandling(async (req: NextRequest) => {
     // and — on a social surface — the operator-only persona. This is an
     // `account` surface, so a MECHANISATOR is correctly NOT refused.
     const ctx = await getUserCtx(req);
+
+    // Refuse a body the proxy would truncate, BEFORE the form is read
+    // (#3316). Past `proxyClientMaxBodySize` Next ends the stream rather
+    // than refusing, so `formData()` throws on a partial body and the
+    // uploader got a generic 500 for a file the server never saw.
+    assertRequestBodyWithinProxyLimit(req.headers.get('content-length'));
 
     const formData = await req.formData();
     const file = formData.get('file');

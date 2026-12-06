@@ -94,7 +94,11 @@ import {
 } from '@/lib/dto/grain.dto';
 import { CalculatorDataSchema } from '@/lib/dto/grain-calculator.dto';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
-import { op, codedErrorResponses } from './helpers';
+import {
+    UPLOAD_BODY_LIMIT_413,
+    codedErrorResponses,
+    op,
+} from './helpers';
 
 // ZodObject, because that is what the generator reads to build inline
 // parameters — see the note on OperationInput.params.
@@ -983,6 +987,9 @@ export function registerGrainPaths(registry: OpenAPIRegistry): void {
             description: 'The cost entry, now carrying its invoice.',
             schema: CostEntryDTOSchema,
         },
+        extraResponses: codedErrorResponses({
+            413: UPLOAD_BODY_LIMIT_413,
+        }),
     });
 
     /**
@@ -1037,7 +1044,11 @@ export function registerGrainPaths(registry: OpenAPIRegistry): void {
             schema: InvoiceScanResultSchema,
         },
         extraResponses: codedErrorResponses({
-            413: 'INVOICE_SCAN_TOO_LARGE — the document is larger than the reader will accept.',
+            413:
+                'TWO codes at this status. `INVOICE_SCAN_TOO_LARGE` — the document is '
+                + 'larger than the READER will accept, measured on bytes already stored, '
+                + 'so a retry needs no re-upload.\n\n'
+                + UPLOAD_BODY_LIMIT_413,
             415: 'INVOICE_SCAN_MEDIA_UNSUPPORTED — the RESOLVED type is neither a supported image nor a PDF. The shared upload allowlist is wider than what the model can read, so this is checked on what the bytes ARE, not what the client claimed.',
             422: 'INVOICE_NOT_RECOGNISED — the document could not be read as an invoice, which is an ORDINARY outcome (a photo of a delivery note, or into the sun) and deliberately not a 500: the remedy is "take it again in better light", which a 500 cannot say. `INVOICE_NO_USABLE_LINES` is the separate case where the invoice WAS read but no line can be recorded as a cost. Both carry `invoiceFileId` so a retry needs no re-upload.',
             503: 'INVOICE_SCAN_UNAVAILABLE — no vision model is configured on this installation. A statement about the deployment, not about the farmer\'s document.',
