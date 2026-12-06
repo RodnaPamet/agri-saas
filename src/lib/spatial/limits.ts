@@ -13,6 +13,7 @@
  * Pure + dependency-free so it is exhaustively unit-testable.
  */
 import { CodedFailureError } from '@/lib/errors/coded-failure';
+import { MULTIPART_FRAMING_ALLOWANCE_BYTES } from '@/lib/http/upload-body-limit';
 
 import type { ParsedParcel } from './parse';
 import type { Position } from 'geojson';
@@ -37,15 +38,14 @@ export const SPATIAL_UPLOAD_LARGEST_CAP = Math.max(...Object.values(SPATIAL_UPLO
 /**
  * Headroom for multipart FRAMING on top of the file's own bytes (#3309).
  *
- * The upload arrives as `multipart/form-data`, so the request body is the file
- * plus boundaries (at most 70 characters each, RFC 2046), each part's headers,
- * the optional `cropType` part, and a filename that may be 255 UTF-8 bytes and
- * is sometimes percent-encoded to three times that. For this form that is
- * under 4 KB. 64 KB is that, rounded up so an unusual client's framing can
- * never cost a farmer an upload that is inside its cap, and it is still 0.6%
- * of the 10 MB cap it sits on top of.
+ * The number itself MOVED to `@/lib/http/upload-body-limit` with #3316, which
+ * needs the same allowance for every other upload route — multipart framing is
+ * not a spatial fact, and two copies of one number is how the two come to
+ * disagree. Re-exported here because this module's readers (the route, the
+ * body-limit test) already name it, and the reasoning for the figure lives at
+ * the new home.
  */
-export const MULTIPART_FRAMING_ALLOWANCE_BYTES = 64 * 1024;
+export { MULTIPART_FRAMING_ALLOWANCE_BYTES } from '@/lib/http/upload-body-limit';
 
 /**
  * The largest request body `POST …/spatial-import` can legitimately need: the
