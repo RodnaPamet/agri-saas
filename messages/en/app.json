@@ -7685,6 +7685,12 @@
             "coupled-support": "Coupled support",
             "integrated-production": "Integrated production"
         },
+        "topics": {
+            "subsidies": "Subsidies and payments",
+            "technology": "Technology and crop growing",
+            "markets": "Markets and analyses",
+            "legislation": "Legislation"
+        },
         "analysis": {
             "new": "New",
             "suggestions": "Suggestions for Agrent",

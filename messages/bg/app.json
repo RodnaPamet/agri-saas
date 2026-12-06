@@ -7685,6 +7685,12 @@
             "coupled-support": "Обвързано подпомагане",
             "integrated-production": "Интегрирано производство"
         },
+        "topics": {
+            "subsidies": "Субсидии и плащания",
+            "technology": "Технологии и растениевъдство",
+            "markets": "Пазари и анализи",
+            "legislation": "Законодателство"
+        },
         "analysis": {
             "new": "Ново",
             "suggestions": "Предложения за Agrent",
