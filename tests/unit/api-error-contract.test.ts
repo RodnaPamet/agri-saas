@@ -186,7 +186,24 @@ describe('Epic E — withApiErrorHandling HTTP contract', () => {
             expect(res.status).toBe(403);
             const body = (await readJson(res)) as ErrorBody;
             expect(body.error.code).toBe('TENANT_ISOLATION_VIOLATION');
-            expect(body.error.message).toBe('Cross-tenant blocked');
+            /*
+             * The message is TRANSLATED now, not the caller's string (#3395).
+             *
+             * This asserted `'Cross-tenant blocked'` — the sentence passed to
+             * the factory — and that stopped holding the moment the code got a
+             * Bulgarian entry: `localizeErrorPayload` replaces `message` with
+             * `sentenceForCode` for any code that has one. Which is the whole
+             * point of #1677, and this code was reaching readers in English
+             * until #3395 gave it an entry.
+             *
+             * So the assertion moves to what the contract actually promises —
+             * the status and the code — and asserts the caller's raw English
+             * is NOT what ships, which is the property that changed. The
+             * sentence itself is pinned in the catalogue tests, not here:
+             * pinning prose in a behavioural test is what made this red.
+             */
+            expect(body.error.message).not.toBe('Cross-tenant blocked');
+            expect(body.error.message.length).toBeGreaterThan(0);
         });
 
         it('StaleData → 409 with STALE_DATA code', async () => {
