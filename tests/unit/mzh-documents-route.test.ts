@@ -80,7 +80,7 @@ beforeEach(() => {
 });
 
 describe('the 200 is the contract', () => {
-    it('serves exactly the eight contract fields, values as stored, and the topic catalogue', async () => {
+    it('serves exactly the nine contract fields, values as stored, and the topic catalogue', async () => {
         const res = await call();
         expect(res.status).toBe(200);
         const body = await res.json();
@@ -95,6 +95,7 @@ describe('the 200 is the contract', () => {
                     url: 'https://www.mzh.government.bg/media/filer_public/2026/11/17/tk_zelenchuci_2026.pdf',
                     firstSeenAt: '2026-11-18T05:10:03.000Z',
                     summary: 'Технологична карта за домати, пипер и краставици за 2026 г.',
+                    baseline: false,
                     // Derived on the read from the series and the words (#3390).
                     topics: ['technology'],
                 },
@@ -115,7 +116,27 @@ describe('the 200 is the contract', () => {
         expect(args.take).toBe(MZH_DOCUMENTS_DEFAULT_LIMIT);
         // The SELECT is the second wall after the mapper: a column it does not
         // name never leaves the database.
-        expect(Object.keys(args.select).sort()).toEqual(['firstSeenAt', 'id', 'series', 'summary', 'title', 'url']);
+        expect(Object.keys(args.select).sort()).toEqual([
+            'baseline', 'firstSeenAt', 'id', 'series', 'summary', 'title', 'url',
+        ]);
+    });
+
+    // The «МЗХ» page's archive (#3398): the back catalogue only when asked
+    // for by name, so «Начало»'s one row never shows an old document as news.
+    it.each([
+        ['archive=1 adds the baseline rows', '?archive=1', {}],
+        ['no archive: new documents only', '', { baseline: false }],
+        ['any other value is no archive', '?archive=true', { baseline: false }],
+        ['an empty value is no archive', '?archive=', { baseline: false }],
+    ])('%s', async (_name, query, where) => {
+        await call(query);
+        expect(findMany.mock.calls[0][0].where).toEqual(where);
+    });
+
+    it('marks a baseline row as one, so the phone shows it no date', async () => {
+        findMany.mockResolvedValue([row({ baseline: true })]);
+        const { documents } = await (await call('?archive=1')).json();
+        expect(documents[0].baseline).toBe(true);
     });
 
     it('keeps a null title and a null summary null — a document not yet analysed is still listed', async () => {
