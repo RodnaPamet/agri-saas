@@ -84,12 +84,34 @@ describe('assertRequestBodyWithinProxyLimit', () => {
         expect(err.message).toMatch(/MB/);
     });
 
-    it('passes an ABSENT Content-Length through — the known #3319 gap', () => {
-        // Not an oversight: Node holds a request to its `Content-Length` when
-        // present, and a chunked body has none. Refusing one is a 411 and a
-        // contract change, tracked separately. Asserted so the gap is a
-        // decision with a test on it rather than a silent omission.
-        expect(() => assertRequestBodyWithinProxyLimit(null)).not.toThrow();
+    it('refuses an ABSENT Content-Length with a 411, not a 413 (#3319)', () => {
+        /*
+         * This test asserted the OPPOSITE until #3319 — that a length-less
+         * body passed through — and said the gap was "a decision with a test
+         * on it". The decision changed (owner ruling 2026-12-06): an
+         * unmeasurable body is one the server cannot bound, the proxy
+         * truncates it exactly as it truncates an over-limit one, and the
+         * uploader got the same generic 500.
+         *
+         * The STATUS is the assertion that matters. 413 means "this file is
+         * too big" and 411 means "declare the size"; a client shown the first
+         * for the second shrinks a file that was never the problem.
+         */
+        const err = refusalOf(null);
+        expect(err.status).toBe(411);
+        expect(err.code).toBe('UPLOAD_LENGTH_REQUIRED');
+        expect(err.code).not.toBe('UPLOAD_BODY_TOO_LARGE');
+        // No params: nothing was measured, so there is no size to report — and
+        // inventing a `limitBytes` here would invite a client to render a cap
+        // the refusal is not about.
+        expect(err.params).toBeUndefined();
+    });
+
+    it('a PRESENT but unparseable Content-Length is still not a 411', () => {
+        // 411 is about the header being ABSENT. A malformed one was sent, so
+        // the client did declare a size; refusing it as length-less would be
+        // the wrong sentence, and the proxy tolerates it either way.
+        expect(() => assertRequestBodyWithinProxyLimit('abc')).not.toThrow();
     });
 
     it('passes a non-numeric Content-Length through rather than guessing', () => {

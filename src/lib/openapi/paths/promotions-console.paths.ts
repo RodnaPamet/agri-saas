@@ -28,6 +28,7 @@ import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 
 import {
     UPLOAD_BODY_LIMIT_413,
+    UPLOAD_LENGTH_REQUIRED_411,
     codedErrorResponses,
     op,
 } from './helpers';
@@ -361,7 +362,7 @@ export function registerPromotionsConsolePaths(registry: OpenAPIRegistry): void 
         },
         extraResponses: {
             ...PLATFORM_404,
-            ...codedErrorResponses({ 413: UPLOAD_BODY_LIMIT_413 }),
+            ...codedErrorResponses({ 411: UPLOAD_LENGTH_REQUIRED_411, 413: UPLOAD_BODY_LIMIT_413 }),
             400: {
                 description:
                     'No `file` field, a `file` field sent as TEXT rather than a file, or an image '

@@ -61,10 +61,26 @@ const CSV = [
     'Слънчоглед;Пулсар;999-ПРЗ;Плевели;1,2 л/дка;60;отнет',
 ].join('\n');
 
-function upload(body: BodyInit | undefined, slug = PLATFORM_SLUG) {
+function upload(
+    body: BodyInit | undefined,
+    slug = PLATFORM_SLUG,
+    /**
+     * Declared since #3319: a length-less upload is a 411, and a
+     * `NextRequest` built in-process carries no `content-length` for ANY body
+     * type (measured for FormData, string, Uint8Array, Blob and no body). Real
+     * clients always send one for a file body, so declaring it here makes the
+     * fixture more like a real request rather than less.
+     *
+     * `null` OMITS the header, which is what the 411 case needs — passing the
+     * string "undefined" would be a present-but-unparseable length, a
+     * different refusal entirely.
+     */
+    contentLength: string | null = '4096',
+) {
     const req = new NextRequest(`http://localhost:3000/api/t/${slug}/admin/ppp-register`, {
         method: 'POST',
         body,
+        headers: contentLength === null ? {} : { 'content-length': contentLength },
     });
     return route.POST(req, { params: Promise.resolve({ tenantSlug: slug }) });
 }
@@ -207,5 +223,28 @@ describe('GET', () => {
         expect(res.status).toBe(200);
         await expect(res.json()).resolves.toMatchObject({ live: null, incompleteImports: 0 });
         expect(usecase.describePppRegister).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('a length-less upload is a 411, through a real route (#3319)', () => {
+    /*
+     * The unit test on `assertRequestBodyIsMeasurable` proves the function.
+     * This proves the WIRING: that the refusal survives
+     * `withApiErrorHandling`, reaches the client as a 411 with its code, and
+     * that the route does not read the form first.
+     *
+     * Chosen here rather than on the spatial route because this one goes
+     * through the SHARED helper, which is the path the other twelve take.
+     */
+    it('answers 411 UPLOAD_LENGTH_REQUIRED and never parses the form', async () => {
+        const res = await upload(form(CSV, 'register.csv'), PLATFORM_SLUG, null);
+        expect(res.status).toBe(411);
+        const body = (await res.json()) as { error: { code: string } };
+        expect(body.error.code).toBe('UPLOAD_LENGTH_REQUIRED');
+        // Not the size refusal: nothing was measured.
+        expect(body.error.code).not.toBe('UPLOAD_BODY_TOO_LARGE');
+        // And the import never ran — a refusal that still did the work would
+        // be the 500 this replaces, wearing a better status.
+        expect(usecase.importPppRegister).not.toHaveBeenCalled();
     });
 });

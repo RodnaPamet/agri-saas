@@ -7485,6 +7485,7 @@
         "UNKNOWN_TASK_STATUS": "That task status is not recognised.",
         "UNSUPPORTED_FILE_TYPE": "Upload a shapefile (.zip), KML (.kml/.kmz), or GeoJSON (.geojson/.json).",
         "UPLOAD_BODY_TOO_LARGE": "The upload is too large to send. Choose a smaller file.",
+        "UPLOAD_LENGTH_REQUIRED": "The upload must declare its size. Send a Content-Length header.",
         "UPLOAD_INFECTED": "This image was rejected by the malware scanner.",
         "UPLOAD_SCANNER_UNAVAILABLE": "The malware scanner is unavailable, so the image was not stored. Try again shortly.",
         "UPLOAD_UNSCANNED_ON_PUBLIC_SURFACE": "This image cannot be published because the malware scanner is unavailable.",

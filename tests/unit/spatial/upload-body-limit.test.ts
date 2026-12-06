@@ -201,6 +201,39 @@ describe('a body the proxy cannot pass still gets the route’s 413 (#3309)', ()
         expect(stageLocationSpatialImport).not.toHaveBeenCalled();
     });
 
+    it('a LENGTH-LESS body is refused 411, and keeps the generic code — #3319', async () => {
+        /*
+         * Written because a mutation found this uncovered: deleting the
+         * spatial route's `assertRequestBodyIsMeasurable` call reddened
+         * nothing, so the delegation could have been removed silently and this
+         * route would answer the 500 again.
+         *
+         * The code is the GENERIC `UPLOAD_LENGTH_REQUIRED`, not a spatial one,
+         * and that is deliberate: the refusal is about the request's framing,
+         * which is identical on all fourteen upload routes. A per-route code
+         * would give a client fourteen names for one condition.
+         */
+        const { bytes, contentType } = await multipart(Buffer.alloc(32), 'fields.geojson');
+        const req = new NextRequest(URL_BASE, {
+            method: 'POST',
+            body: new Uint8Array(bytes),
+            // No `content-length` — which is also the default a NextRequest
+            // carries, so the header below is what every other case here adds.
+            headers: { 'content-type': contentType },
+        });
+        const res = await route.POST(req, {
+            params: Promise.resolve({ tenantSlug: 'acme', id: 'loc-1' }),
+        });
+
+        expect(res.status).toBe(411);
+        const body = (await res.json()) as { error: { code: string } };
+        expect(body.error.code).toBe('UPLOAD_LENGTH_REQUIRED');
+        // Not the size refusal — nothing was measured.
+        expect(body.error.code).not.toBe('SPATIAL_UPLOAD_TOO_LARGE');
+        // And the import never started.
+        expect(stageLocationSpatialImport).not.toHaveBeenCalled();
+    });
+
     it('a body exactly AT the ceiling is not refused on its length', async () => {
         // The boundary is `>`, matching the per-format check. Sent with a
         // tiny real body: only the declared length is under test here.

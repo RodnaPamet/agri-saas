@@ -29,6 +29,7 @@ import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 
 import {
     UPLOAD_BODY_LIMIT_413,
+    UPLOAD_LENGTH_REQUIRED_411,
     codedErrorResponses,
     op,
 } from './helpers';
@@ -915,6 +916,7 @@ export function registerChannelPaths(registry: OpenAPIRegistry): void {
             body: z.string().optional().openapi({ description: 'Optional caption.' }),
         }),
         extraResponses: codedErrorResponses({
+            411: UPLOAD_LENGTH_REQUIRED_411,
             413: UPLOAD_BODY_LIMIT_413,
             400: 'INVALID_BODY, FILE_TOO_LARGE, FILE_EMPTY, FILE_TYPE_NOT_ALLOWED, VOICE_NOTE_DURATION_REQUIRED, VOICE_NOTE_TOO_LONG, VOICE_NOTE_HAS_LOCATION or CHANNEL_ARCHIVED.',
             403: 'CHANNEL_NOT_A_MEMBER, CHANNEL_BANNED or CHANNEL_SLOW_MODE.',
