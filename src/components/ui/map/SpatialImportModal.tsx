@@ -13,7 +13,7 @@
  * then this modal polls the per-job status route until completion. Rejections
  * surface as the job's `failedReason`.
  */
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useState, type Dispatch, type SetStateAction } from 'react';
 import { Modal } from '@/components/ui/modal';
 import { Button } from '@/components/ui/button';
@@ -23,6 +23,7 @@ import { TabSelect } from '@/components/ui/tab-select';
 import { localizedCropOptions } from '@/lib/agriculture/crop-options';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
 import { parseIdentifierList } from '@/lib/cadastre/identifier';
+import { resolveRefusalCopy, type RefusalParams } from '@/lib/spatial/refusal-copy';
 
 export interface SpatialImportModalProps {
     locationId: string;
@@ -60,6 +61,22 @@ interface JobStatus {
         };
     } | null;
     failedReason?: string | null;
+    /**
+     * The refusal's code and its structured facts (#3318).
+     *
+     * `readFailureStamp` has returned both since #3309 and this type did not
+     * declare them, so the modal could only show `failedReason` — which is
+     * `err.message`, in ENGLISH, on a Bulgarian screen. The spatial codes are
+     * deliberately absent from the server's `errors.` catalogue (#3395), so
+     * composing the sentence is the client's job and the facts arrive as raw
+     * integers for it to format.
+     *
+     * `failedCode` is null when the job DIED rather than refused. The spec
+     * says not to show `failedReason` then — it is a server fault's message,
+     * written for a log — so the modal says its own sentence instead.
+     */
+    failedCode?: string | null;
+    failedParams?: RefusalParams | null;
 }
 
 const POLL_INTERVAL_MS = 1000;
@@ -69,6 +86,8 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 export function SpatialImportModal({ locationId, open, setOpen, cadastreEnabled, onImported }: SpatialImportModalProps) {
     const t = useTranslations('ag.map.spatialImport');
+    const tRefusal = useTranslations('ag.map.spatialImport.refusal');
+    const locale = useLocale();
     const tc = useTranslations('common');
     const tCrops = useTranslations('crops');
     const cropOptions = localizedCropOptions(tCrops);
@@ -84,6 +103,30 @@ export function SpatialImportModal({ locationId, open, setOpen, cadastreEnabled,
     // Live client-side per-line validation for the cadastre tab.
     const parsedIds = parseIdentifierList(identifiers);
 
+    /**
+     * A refusal's sentence in the reader's language, or `fallback` (#3318).
+     *
+     * Used by all three error paths — the POST refusal, the status-check
+     * refusal and the job failure — because they carry the SAME codes and a
+     * second spelling is how one of them keeps showing English.
+     *
+     * `tRefusal.has` is what stops a code in `KNOWN_REFUSAL_CODES` whose
+     * catalogue entry was never written from rendering as a dotted path:
+     * next-intl returns the key, which is #2958's defect on a farmer's screen.
+     */
+    const refusalText = (
+        code: string | null | undefined,
+        params: RefusalParams | null | undefined,
+        fallback: string,
+    ): string =>
+        resolveRefusalCopy({
+            code,
+            params,
+            locale,
+            t: (key, values) => tRefusal(key, values),
+            has: (key) => tRefusal.has(key),
+        }) ?? fallback;
+
     /** Poll the job status route until the import completes or fails. */
     const pollUntilDone = async (endpoint: string, jobId: string): Promise<JobStatus> => {
         for (let i = 0; i < MAX_POLLS; i++) {
@@ -91,12 +134,34 @@ export function SpatialImportModal({ locationId, open, setOpen, cadastreEnabled,
             const res = await fetch(buildUrl(`/locations/${locationId}/${endpoint}/${jobId}`));
             if (!res.ok) {
                 const body = await res.json().catch(() => null);
-                throw new Error(body?.error?.message || body?.error || t('statusCheckFailed', { status: res.status }));
+                throw new Error(
+                    refusalText(
+                        body?.error?.code,
+                        body?.error?.params,
+                        // The server TRANSLATES `message` for any code with an
+                        // `errors.` entry, so it is a good fallback — just not
+                        // for the spatial codes, which deliberately have none.
+                        body?.error?.message || body?.error || t('statusCheckFailed', { status: res.status }),
+                    ),
+                );
             }
             const status = (await res.json()) as JobStatus;
             if (status.state === 'completed') return status;
             if (status.state === 'failed') {
-                throw new Error(status.failedReason || t('failedProcessing'));
+                /*
+                 * `failedReason` is the LAST resort, and only when a code came
+                 * with it. With no code the job DIED rather than refused, and
+                 * that string is a server fault's `err.message` — English,
+                 * written for a log — so `failedProcessing` is the honest
+                 * thing to show instead of leaking it (#3318).
+                 */
+                throw new Error(
+                    refusalText(
+                        status.failedCode,
+                        status.failedParams,
+                        status.failedCode ? status.failedReason || t('failedProcessing') : t('failedProcessing'),
+                    ),
+                );
             }
         }
         throw new Error(t('takingLong'));
@@ -120,7 +185,13 @@ export function SpatialImportModal({ locationId, open, setOpen, cadastreEnabled,
         const res = await fetch(buildUrl(`/locations/${locationId}/spatial-import`), { method: 'POST', body: fd });
         if (!res.ok) {
             const body = await res.json().catch(() => null);
-            throw new Error(body?.error?.message || body?.error || t('importFailedStatus', { status: res.status }));
+            throw new Error(
+                refusalText(
+                    body?.error?.code,
+                    body?.error?.params,
+                    body?.error?.message || body?.error || t('importFailedStatus', { status: res.status }),
+                ),
+            );
         }
         const { jobId } = await res.json();
         const status = await pollUntilDone('spatial-import', jobId);
@@ -146,7 +217,13 @@ export function SpatialImportModal({ locationId, open, setOpen, cadastreEnabled,
         });
         if (!res.ok) {
             const body = await res.json().catch(() => null);
-            throw new Error(body?.error?.message || body?.error || t('importFailedStatus', { status: res.status }));
+            throw new Error(
+                refusalText(
+                    body?.error?.code,
+                    body?.error?.params,
+                    body?.error?.message || body?.error || t('importFailedStatus', { status: res.status }),
+                ),
+            );
         }
         const { jobId } = await res.json();
         const status = await pollUntilDone('cadastre-import', jobId);
