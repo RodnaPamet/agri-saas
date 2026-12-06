@@ -20,6 +20,8 @@
  * already used by the shapefile path — no new spreadsheet dependency.
  */
 import JSZip from 'jszip';
+import { DEFAULT_MAX_XLSX_UNPACKED_BYTES } from '@/lib/market/xlsx';
+import { inflateWithinCap } from '@/lib/zip/inflate-within-cap';
 
 /** A single legal-entity ownership record, safe to persist (no personal data). */
 export interface CompanyOwner {
@@ -76,18 +78,55 @@ function decodeXml(s: string): string {
  * numeric) and honours per-cell column references so skipped/empty cells don't
  * shift columns. Returns empty when no worksheet is present.
  */
-export async function parseOwnershipWorkbook(zipBuffer: Buffer | Uint8Array): Promise<OwnershipSheet> {
+export async function parseOwnershipWorkbook(
+    zipBuffer: Buffer | Uint8Array,
+    opts: { maxUnpackedBytes?: number } = {},
+): Promise<OwnershipSheet> {
+    /*
+     * Every entry is inflated under a RUNNING budget (#3403).
+     *
+     * This is a nested zip — a КАИС delivery containing an XLSX — so it
+     * inflates twice, and each `async(...)` allocated its entry whole. XML
+     * deflates far past 1000:1, so an archive of any size could ask the
+     * process for gigabytes. The budget is the same derived number the market
+     * reader uses, for the same reason: it is what the row cap admits plus
+     * headroom, and it is a TOTAL because four parts each just under a
+     * per-part limit reach the same memory by another route.
+     *
+     * This reader currently has no caller outside its own test — it is the
+     * КАИС ПИ ownership reader, built ahead of its wiring (#299). Bounded now
+     * rather than when somebody wires it up, because "nothing calls it" is a
+     * safety argument that expires the moment that changes, and silently.
+     */
+    const cap = opts.maxUnpackedBytes ?? DEFAULT_MAX_XLSX_UNPACKED_BYTES;
+    let unpacked = 0;
+    const inflate = async (entry: JSZip.JSZipObject, what: string): Promise<Buffer> => {
+        const { bytes } = await inflateWithinCap(
+            entry,
+            cap - unpacked,
+            (n) =>
+                new Error(
+                    `cadastre ownership: ${what} inflates past the remaining budget `
+                        + `(${unpacked + n} bytes of ${cap}). Possible ZIP-bomb — refusing to read.`,
+                ),
+            true,
+        );
+        const buf = bytes ?? Buffer.alloc(0);
+        unpacked += buf.length;
+        return buf;
+    };
+
     const outer = await JSZip.loadAsync(zipBuffer);
     const xlsxName = Object.keys(outer.files).find((n) => /\.xlsx$/i.test(n));
     if (!xlsxName) return { headers: [], rows: [] };
-    const xlsxBuf = await outer.files[xlsxName].async('uint8array');
+    const xlsxBuf = await inflate(outer.files[xlsxName], `the inner workbook ${xlsxName}`);
     const wb = await JSZip.loadAsync(xlsxBuf);
 
     // Shared strings (optional — this register uses inline `t="str"`, but be robust).
     const shared: string[] = [];
     const ssFile = wb.files['xl/sharedStrings.xml'];
     if (ssFile) {
-        const ssXml = await ssFile.async('string');
+        const ssXml = (await inflate(ssFile, 'xl/sharedStrings.xml')).toString('utf8');
         for (const si of ssXml.matchAll(/<si>([\s\S]*?)<\/si>/g)) {
             const text = [...si[1].matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map((t) => decodeXml(t[1])).join('');
             shared.push(text);
@@ -97,7 +136,7 @@ export async function parseOwnershipWorkbook(zipBuffer: Buffer | Uint8Array): Pr
     const sheetName = Object.keys(wb.files).find((n) => /xl\/worksheets\/sheet1\.xml$/i.test(n))
         ?? Object.keys(wb.files).find((n) => /xl\/worksheets\/.*\.xml$/i.test(n));
     if (!sheetName) return { headers: [], rows: [] };
-    const sheetXml = await wb.files[sheetName].async('string');
+    const sheetXml = (await inflate(wb.files[sheetName], sheetName)).toString('utf8');
 
     const cellText = (cell: string): string => {
         const t = /\bt="([^"]+)"/.exec(cell)?.[1];
