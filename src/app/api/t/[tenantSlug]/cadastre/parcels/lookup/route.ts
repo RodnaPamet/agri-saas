@@ -99,20 +99,3 @@ export const GET = withApiErrorHandling(
         );
     },
 );
-
-/**
- * HEAD is refused (405), not served.
- *
- * Next answers a HEAD on a route that exports only GET by running GET in full
- * (`auto-implement-methods.js`), and the Edge read tier counts GET alone
- * (`isApiReadRateLimited`). Without this export a HEAD with twenty new ids was
- * an unthrottled way to make the server queue cadastre fetches — each one a
- * walk of a third party's portal from the VM's address. That gap covers every
- * GET route and is tracked as #3315. This route shuts it for itself now,
- * because a request it serves can become outbound work; once the read tier
- * counts HEAD, this export can go. A 405 does no work and reveals nothing the
- * route inventory does not already publish, so it asks for no tenant context.
- */
-export const HEAD = withApiErrorHandling(
-    async () => new Response(null, { status: 405, headers: { Allow: 'GET, OPTIONS' } }),
-);
