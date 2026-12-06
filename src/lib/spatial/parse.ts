@@ -46,6 +46,10 @@ import { DOMParser } from '@xmldom/xmldom';
 import type JSZip from 'jszip';
 import { DOC_AREA_DCA_KEY } from '@/lib/agriculture/cadastre';
 import { isCodedFailure } from '@/lib/errors/coded-failure';
+import {
+    declaredUncompressedSize,
+    inflateWithinCap,
+} from '@/lib/zip/inflate-within-cap';
 import type {
     Feature,
     FeatureCollection,
@@ -560,81 +564,6 @@ function kmlEntryOf(zip: JSZip): JSZip.JSZipObject | null {
         return name.endsWith('.kml') && !name.startsWith('__macosx/') && !base.startsWith('._');
     });
     return kmls.find((entry) => entry.name.toLowerCase() === 'doc.kml') ?? kmls[0] ?? null;
-}
-
-/**
- * Unpack one archive entry, refusing the moment it passes `cap` bytes.
- *
- * A KMZ is compressed, so the 10 MB the route lets in can inflate to far more
- * — deflate reaches ~1000:1 — and the job's 30s budget cannot pre-empt a
- * synchronous parse. So the unpacked KML is held to the KML cap, which keeps
- * the job's own premise true: the byte cap bounds the parse.
- *
- * The size the archive DECLARES is checked first, because it is free. But it
- * is the archive's own claim, and JSZip only notices a false one at the END of
- * the inflate, with every byte already in memory — the zip-bomb shape. So the
- * bytes are also COUNTED as they inflate, and the stream is abandoned the
- * moment the count passes the cap.
- */
-function declaredUncompressedSize(entry: JSZip.JSZipObject): number | null {
-    // jszip keeps the central directory's sizes on an internal field and does
-    // not type it; `evidence-import.ts` reads the same one.
-    const declared = (entry as unknown as { _data?: { uncompressedSize?: unknown } })._data
-        ?.uncompressedSize;
-    return typeof declared === 'number' ? declared : null;
-}
-
-/**
- * Inflate one archive entry, abandoning the stream the moment it passes `cap`.
- *
- * `keep: false` discards every chunk and returns only the count. That is what
- * the shapefile pre-pass needs (#3317): it has to know the real unpacked size
- * before shpjs is handed the archive, and retaining the bytes as well would
- * double the peak — 512 MB twice, for the cadastre cap.
- *
- * `onOver` builds the refusal, because the two callers refuse differently: a
- * KMZ's unpacked KML is over the KML UPLOAD cap, while a shapefile archive is
- * over its own unpacked cap, and those are different sentences for a farmer.
- */
-function inflateWithinCap(
-    entry: JSZip.JSZipObject,
-    cap: number,
-    onOver: (bytes: number) => Error,
-    keep: boolean,
-): Promise<{ bytes: Buffer | null; total: number }> {
-    const declared = declaredUncompressedSize(entry);
-    if (declared !== null && declared > cap) {
-        return Promise.reject(onOver(declared));
-    }
-    return new Promise<{ bytes: Buffer | null; total: number }>((resolve, reject) => {
-        const chunks: Buffer[] = [];
-        let total = 0;
-        let settled = false;
-        const stream = entry.nodeStream('nodebuffer');
-        stream.on('data', (chunk: Buffer) => {
-            if (settled) return;
-            total += chunk.length;
-            if (total > cap) {
-                // Pausing stops the inflate: the stream stops reading, so
-                // jszip's worker pauses once its buffer is full.
-                settled = true;
-                stream.pause();
-                reject(onOver(total));
-                return;
-            }
-            if (keep) chunks.push(chunk);
-        });
-        stream.on('error', (err: unknown) => {
-            if (settled) return;
-            settled = true;
-            reject(err);
-        });
-        stream.on('end', () => {
-            if (settled) return;
-            settled = true;
-            resolve({ bytes: keep ? Buffer.concat(chunks, total) : null, total });
-        });
-    });
 }
 
 /** The KMZ caller's shape: the bytes, held to the KML upload cap. */

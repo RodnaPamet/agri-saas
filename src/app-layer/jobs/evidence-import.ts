@@ -18,10 +18,24 @@
  *
  * ## Safety bounds
  *
- * Every bound is enforced BEFORE decompressing the entry — we read
- * the central directory's declared sizes via jszip and reject the
- * whole archive on the first violation. Decompressing first and
- * counting bytes after is the classic ZIP-bomb mistake.
+ * The cheap bounds are enforced BEFORE decompressing anything — we read the
+ * central directory's declared sizes via jszip and reject the whole archive on
+ * the first violation. That refuses an HONEST bomb for free.
+ *
+ * A declared size is the archive's own claim, though, and this docblock used
+ * to stop there — claiming "every bound is enforced before decompressing" and
+ * naming decompress-first-count-after as the classic ZIP-bomb mistake, two
+ * paragraphs above the line that made it. An archive stating 1 KB per entry
+ * passed all three declared-size bounds and then reached
+ * `async('nodebuffer')`, which inflated the entry whole; the size comparison
+ * that calls itself defence-in-depth against a lying directory ran with every
+ * byte already in memory. Detection without a bound.
+ *
+ * So the per-entry inflate is COUNTED now (#3389), against what
+ * `MAX_UNCOMPRESSED_BYTES` has left after the entries already read, and the
+ * stream is abandoned the moment the running count passes it. The declared
+ * checks stay: they are free, and they are what stops a thousand-entry archive
+ * before a single byte inflates.
  *
  *   - **Compressed size** capped on upload (handled by the HTTP
  *     layer's existing `isAllowedSize`; reasserted here as a
@@ -76,6 +90,7 @@ import { getPermissionsForRole } from '@/lib/permissions';
 import { computePermissions } from '@/lib/tenant-context';
 import type { RequestContext } from '@/app-layer/types';
 import type { EvidenceImportPayload } from './types';
+import { inflateWithinCap } from '@/lib/zip/inflate-within-cap';
 
 // ─── Limits ─────────────────────────────────────────────────────────
 
@@ -355,6 +370,23 @@ export async function runEvidenceImport(
         }
 
         const skipReasons: EvidenceImportSkip[] = [];
+        /*
+         * Bytes actually inflated so far, across every entry (#3389).
+         *
+         * `MAX_UNCOMPRESSED_BYTES` was checked against the sum the archive
+         * DECLARES, and the per-entry ratio check uses declared sizes too — so
+         * an archive stating 1 KB per entry passed all three top-level bounds
+         * and then reached `async('nodebuffer')`, which inflates the whole
+         * entry into memory. The check immediately after it calls itself
+         * defence-in-depth against a lying directory and runs with every byte
+         * already there, which is the mistake this file's own docblock names
+         * two paragraphs above the line that made it.
+         *
+         * So the 500 MB total is a REAL bound now rather than a declared one:
+         * each entry is inflated against what the archive has left, and the
+         * stream is abandoned the moment the running count passes it.
+         */
+        let inflatedBytes = 0;
         let extracted = 0;
         let skipped = 0;
         let errored = 0;
@@ -396,12 +428,41 @@ export async function runEvidenceImport(
 
             // ── Decompress + create evidence ────────────────────────
             try {
-                const buf = await entry.obj.async('nodebuffer');
+                /*
+                 * COUNTED as it inflates, against what the archive's 500 MB
+                 * total has left (#3389). `async('nodebuffer')` allocated the
+                 * whole entry first and the size comparison below ran after —
+                 * detection without a bound.
+                 *
+                 * The remaining budget, not `MAX_UNCOMPRESSED_BYTES`: a
+                 * per-entry cap admits a thousand entries each just under it,
+                 * which is the same total by another route.
+                 *
+                 * This throw aborts the ARCHIVE rather than skipping the
+                 * entry, which is the existing behaviour for a lying directory
+                 * and is kept deliberately: an archive that misrepresents one
+                 * entry has told us nothing reliable about the rest.
+                 */
+                const { bytes } = await inflateWithinCap(
+                    entry.obj,
+                    MAX_UNCOMPRESSED_BYTES - inflatedBytes,
+                    (n) =>
+                        new Error(
+                            `evidence-import: entry "${entry.path}" inflates past the archive's `
+                                + `remaining budget (${inflatedBytes + n} bytes of `
+                                + `${MAX_UNCOMPRESSED_BYTES}; declared ${entry.uncompressedSize}). `
+                                + 'Possible ZIP-bomb — refusing to extract.',
+                        ),
+                    true,
+                );
+                const buf = bytes ?? Buffer.alloc(0);
+                inflatedBytes += buf.length;
                 if (buf.length > entry.uncompressedSize + 64) {
-                    // Defence in depth: if actual decompressed size
-                    // wildly exceeds the declared one, abort the
-                    // archive rather than the entry — the central
-                    // directory was lying to us.
+                    // Still checked, and now it is a statement about HONESTY
+                    // rather than the only thing standing between a lying
+                    // archive and the heap: a mismatch this large means the
+                    // central directory cannot be trusted for the remaining
+                    // entries either.
                     throw new Error(
                         `evidence-import: entry "${entry.path}" decompressed to ${buf.length} bytes vs declared ${entry.uncompressedSize}`,
                     );
