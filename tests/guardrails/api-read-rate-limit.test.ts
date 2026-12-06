@@ -26,6 +26,11 @@ import * as fs from 'fs';
 import * as path from 'path';
 
 import { blankNonCode } from '../helpers/blank-non-code';
+// Imported as well as scanned (#3315). This file is a source-text ratchet by
+// design, and a scan asserting that a predicate is CONSULTED says nothing
+// about what it answers — the mutation that reddened nothing here was
+// exactly that shape one level up.
+import { isApiReadRateLimited } from '@/lib/rate-limit/apiReadRateLimit';
 
 const REPO_ROOT = path.resolve(__dirname, '../..');
 
@@ -104,20 +109,41 @@ describe('GAP-17 ratchet — edge-runtime enforcement module', () => {
         expect(src).toMatch(/['"]\/api\/docs['"]/);
     });
 
-    it('the matcher is GET-only and requires the /api/t/ prefix (not overbroad)', () => {
+    it('the matcher is READ-only and requires the /api/t/ prefix (not overbroad)', () => {
         const src = readRepoFile(ENFORCEMENT);
-        // Regression: a refactor that drops the GET check would
-        // double-throttle mutations (which already have
-        // API_MUTATION_LIMIT). A refactor that widens the prefix
-        // (e.g. `/api/`) would throttle admin / org / auth routes
-        // unintentionally — those have their own policies.
+        /*
+         * Regression: a refactor that drops the method check would
+         * double-throttle mutations (which already have
+         * API_MUTATION_LIMIT). A refactor that widens the prefix
+         * (e.g. `/api/`) would throttle admin / org / auth routes
+         * unintentionally — those have their own policies.
+         *
+         * This pinned the literal `method !== 'GET'` until #3315, and that is
+         * why it had to change: the line it pinned was the DEFECT. Next serves
+         * a HEAD on a GET-only route by running the GET handler in full, so
+         * that check let every HEAD through unbudgeted. The property GAP-17
+         * wanted — "reads only, mutations elsewhere" — is unchanged; what moved
+         * is which methods count as a read, and the answer now lives in one
+         * shared predicate rather than in three copies of a string comparison.
+         *
+         * So this asserts the DEFERRAL, and
+         * `tests/guards/read-tiers-count-head.test.ts` asserts that no read
+         * tier spells a method check of its own. Pinning the call rather than
+         * the comparison is also what stops this ratchet from having to be
+         * rewritten the next time the method set changes.
+         */
         const block = src.match(
             /export function isApiReadRateLimited[\s\S]+?\n\}/,
         );
         if (!block) {
             throw new Error('Cannot locate isApiReadRateLimited body.');
         }
-        expect(block[0]).toMatch(/method\s*!==\s*['"]GET['"]/);
+        expect(block[0]).toMatch(/isThrottledReadMethod\s*\(\s*method\s*\)/);
+        // And it still REFUSES a mutation — asserted by running it, because the
+        // source above says only that a predicate is consulted.
+        for (const m of ['POST', 'PUT', 'PATCH', 'DELETE']) {
+            expect(isApiReadRateLimited(m, '/api/t/acme/locations')).toBe(false);
+        }
         expect(block[0]).toMatch(/['"]\/api\/t\/['"]/);
     });
 

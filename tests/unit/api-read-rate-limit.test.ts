@@ -47,10 +47,36 @@ describe('isApiReadRateLimited (match logic)', () => {
         expect(isApiReadRateLimited('GET', '/api/t/acme-corp/evidence/abc123')).toBe(true);
     });
 
-    it('does NOT match non-GET methods (mutations have their own tier)', () => {
-        for (const method of ['POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'HEAD']) {
+    it('does NOT match mutating methods or OPTIONS (they have their own tiers)', () => {
+        // OPTIONS belongs here and not with HEAD below: Next auto-implements it
+        // as a static 204 carrying an `Allow` header, so it never reaches the
+        // GET handler and charging it would throttle CORS preflights against a
+        // read budget.
+        for (const method of ['POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']) {
             expect(isApiReadRateLimited(method, '/api/t/acme-corp/practices')).toBe(false);
         }
+    });
+
+    it('DOES match HEAD, because Next serves it by running GET (#3315)', () => {
+        // `methods.HEAD = handlers.GET` in Next's `auto-implement-methods.js` —
+        // read out of the installed 16.4.6. The handler runs in full and only
+        // the body is dropped, so a HEAD costs what the GET costs. This test
+        // asserted the opposite until #3315, which is how the gap survived:
+        // the budget covered GET alone and no route exported its own HEAD.
+        expect(isApiReadRateLimited('HEAD', '/api/t/acme-corp/practices')).toBe(true);
+        // Person-scoped too — the P1.6 population, not just the tenant one.
+        expect(isApiReadRateLimited('HEAD', '/api/social/inbox')).toBe(true);
+        // And the exclusions still apply to a HEAD: an operator's probe must
+        // keep working during an attack, and a tile burst must not be torn.
+        expect(isApiReadRateLimited('HEAD', '/api/readyz')).toBe(false);
+        expect(isApiReadRateLimited('HEAD', '/api/t/acme/locations/1/tiles/1/2/3.pbf')).toBe(false);
+    });
+
+    it('a lower-case method is charged too — a method is case-SENSITIVE', () => {
+        // RFC 9110 makes the method case-sensitive, so `get` is not `GET` and a
+        // naive string equality would hand a hand-rolled client a free budget.
+        expect(isApiReadRateLimited('head', '/api/t/acme-corp/practices')).toBe(true);
+        expect(isApiReadRateLimited('get', '/api/t/acme-corp/practices')).toBe(true);
     });
 
     it('does NOT match GETs outside /api/t/', () => {

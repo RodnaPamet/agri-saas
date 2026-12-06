@@ -34,6 +34,7 @@ import { Redis } from '@upstash/redis';
 import { env } from '@/env';
 import { PUBLIC_READ_LIMIT } from '@/lib/security/rate-limit';
 import { edgeLogger } from '@/lib/observability/edge-logger';
+import { isThrottledReadMethod } from './read-methods';
 import {
     type Bucket,
     isRateLimitBypassed,
@@ -153,7 +154,9 @@ const PUBLIC_READ_PREFIXES: readonly string[] = [
  * accepting an invite fail for a reason nobody could find.
  */
 export function isPublicReadRateLimited(method: string, pathname: string): boolean {
-    if (method !== 'GET') return false;
+    // GET and HEAD (#3315) — see `isThrottledReadMethod`. This tier is
+    // UNAUTHENTICATED, so the gap needed no credential to use.
+    if (!isThrottledReadMethod(method)) return false;
     return PUBLIC_READ_PREFIXES.some((p) => pathname.startsWith(p));
 }
 

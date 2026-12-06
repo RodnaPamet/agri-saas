@@ -19324,6 +19324,10 @@
             "description": "One or two Bulgarian sentences saying what the document is, written by a model that read it. NULL until that analysis succeeded — the daily run reads only a few documents — and a document may keep it NULL for good; show the title alone then. It is a machine summary of an official text, not МЗХ’s own words: say so where it is shown, and send the reader to the document for any figure.",
             "example": "Технологична карта за отглеждане на домати, пипер и краставици за 2026 г."
           },
+          "baseline": {
+            "type": "boolean",
+            "description": "True for a document that was already on МЗХ’s page when watching began (#3398). Only `?archive=1` returns one. Its `firstSeenAt` is the first crawl’s instant, NOT a publication date: show no date for it."
+          },
           "topics": {
             "type": "array",
             "items": {
@@ -19349,6 +19353,7 @@
           "url",
           "firstSeenAt",
           "summary",
+          "baseline",
           "topics"
         ],
         "description": "One document МЗХ published in a watched series, newest first in its list."
@@ -106874,7 +106879,7 @@
       "get": {
         "operationId": "listMzhDocuments",
         "summary": "«Начало» — documents МЗХ has newly published",
-        "description": "The newest documents that appeared on МЗХ’s watched listing pages — technology cards, the weekly «Оперативен анализ», the «Аграрен доклад», coupled-support orders and integrated-production guides — newest first, each with its series’ Bulgarian name and, once the daily analysis has read it, a one-line summary (owner, 2026-12-03).\n\n**Only what is NEW since watching began.** The first read of each listing recorded everything already on it as a baseline; those rows are never listed, so an empty `documents` before the first find is correct, not a failure.\n\n**National reference data.** Identical for every farm; the tenant in the path authenticates the caller and scopes nothing. Any member of the farm may read it — except a MECHANISATOR, whom the Edge confines to their own work screen on every farm route (`operator_scope`). An API key needs `mzh:read`.\n\n**`limit` is a range, not a ceiling.** 1 to 100, 10 when absent; anything else is a 400 rather than being clamped.\n\nCarries a weak ETag; send `If-None-Match` and handle **304**. The list changes at most once a day.",
+        "description": "The newest documents that appeared on МЗХ’s watched listing pages — technology cards, the weekly «Оперативен анализ», the «Аграрен доклад», coupled-support orders and integrated-production guides — newest first, each with its series’ Bulgarian name and, once the daily analysis has read it, a one-line summary (owner, 2026-12-03).\n\n**Only what is NEW since watching began.** The first read of each listing recorded everything already on it as a baseline; those rows are never listed, so an empty `documents` before the first find is correct, not a failure. `?archive=1` lists them too, after the new ones, each marked `baseline: true` (#3398).\n\n**National reference data.** Identical for every farm; the tenant in the path authenticates the caller and scopes nothing. Any member of the farm may read it — except a MECHANISATOR, whom the Edge confines to their own work screen on every farm route (`operator_scope`). An API key needs `mzh:read`.\n\n**`limit` is a range, not a ceiling.** 1 to 100, 10 when absent; anything else is a 400 rather than being clamped.\n\nCarries a weak ETag; send `If-None-Match` and handle **304**. The list changes at most once a day.",
         "tags": [
           "Agro"
         ],
@@ -106895,6 +106900,20 @@
             "required": true,
             "name": "tenantSlug",
             "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ],
+              "description": "`1` adds the BASELINE documents — what was already on МЗХ’s pages when watching began — after the new ones (#3398): the «МЗХ» page’s archive. Absent, or any other value, lists new documents only, which is what «Начало» asks for.",
+              "example": "1"
+            },
+            "required": false,
+            "description": "`1` adds the BASELINE documents — what was already on МЗХ’s pages when watching began — after the new ones (#3398): the «МЗХ» page’s archive. Absent, or any other value, lists new documents only, which is what «Начало» asks for.",
+            "name": "archive",
+            "in": "query"
           },
           {
             "schema": {

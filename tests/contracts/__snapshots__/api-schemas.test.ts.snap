@@ -20471,6 +20471,10 @@ exports[`API contract — per-schema snapshots schema: MzhDocument 1`] = `
       "description": "One or two Bulgarian sentences saying what the document is, written by a model that read it. NULL until that analysis succeeded — the daily run reads only a few documents — and a document may keep it NULL for good; show the title alone then. It is a machine summary of an official text, not МЗХ’s own words: say so where it is shown, and send the reader to the document for any figure.",
       "example": "Технологична карта за отглеждане на домати, пипер и краставици за 2026 г."
     },
+    "baseline": {
+      "type": "boolean",
+      "description": "True for a document that was already on МЗХ’s page when watching began (#3398). Only \`?archive=1\` returns one. Its \`firstSeenAt\` is the first crawl’s instant, NOT a publication date: show no date for it."
+    },
     "topics": {
       "type": "array",
       "items": {
@@ -20496,6 +20500,7 @@ exports[`API contract — per-schema snapshots schema: MzhDocument 1`] = `
     "url",
     "firstSeenAt",
     "summary",
+    "baseline",
     "topics"
   ],
   "description": "One document МЗХ published in a watched series, newest first in its list."

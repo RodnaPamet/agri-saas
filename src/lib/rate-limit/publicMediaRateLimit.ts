@@ -46,6 +46,7 @@ import { Redis } from '@upstash/redis';
 import { env } from '@/env';
 import { PUBLIC_MEDIA_LIMIT } from '@/lib/security/rate-limit';
 import { edgeLogger } from '@/lib/observability/edge-logger';
+import { isThrottledReadMethod } from './read-methods';
 import {
     type Bucket,
     isRateLimitBypassed,
@@ -71,7 +72,9 @@ const PUBLIC_MEDIA_PREFIX = '/api/public/media/';
  * it rather than re-testing the prefix, so the two cannot drift.
  */
 export function isPublicMediaRateLimited(method: string, pathname: string): boolean {
-    if (method !== 'GET') return false;
+    // GET and HEAD (#3315) — see `isThrottledReadMethod`. Unauthenticated
+    // AND byte-serving, so an unbudgeted HEAD here read a file per request.
+    if (!isThrottledReadMethod(method)) return false;
     return pathname.startsWith(PUBLIC_MEDIA_PREFIX);
 }
 

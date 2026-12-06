@@ -668,8 +668,26 @@ Three tiers, each scoped to a different traffic class. Operator runbook:
   work an abusive caller can compel inside the check meant to stop them. It
   fails CLOSED onto the per-caller key.
 - **Read tier** — `API_READ_LIMIT` (120/min) at the Edge for tenant-scoped
-  GETs, keyed `(IP, userId, tenantSlug)`. Health probes and `/api/docs` are
-  excluded: operators must keep monitoring access during an attack.
+  **GETs AND HEADs**, keyed `(IP, userId, tenantSlug)`. Health probes and
+  `/api/docs` are excluded: operators must keep monitoring access during an
+  attack.
+  **HEAD is charged since #3315, and the method rule lives in ONE place** —
+  `isThrottledReadMethod` in `src/lib/rate-limit/read-methods.ts`. Next
+  implements HEAD on a route exporting only GET by running the GET handler in
+  full (`methods.HEAD = handlers.GET`, read out of the installed Next), so a
+  HEAD costs exactly what the GET costs — the same queries, and on the
+  cadastre routes an outbound walk of a third party's portal from the VM's
+  address. All THREE read tiers spelled `method !== 'GET'` and the mutation
+  tier covers POST/PUT/PATCH/DELETE, so a HEAD had no budget on any tier. The
+  two public ones are worse than the tenant one #3315 reports:
+  `publicReadRateLimit` and `publicMediaRateLimit` need no credential, and the
+  second SERVES BYTES. OPTIONS is deliberately NOT charged — Next answers it
+  as a static 204 with an `Allow` header, so it never reaches a handler.
+  **A new read tier calls that predicate rather than spelling its own check**;
+  `tests/guards/read-tiers-count-head.test.ts` derives the tiers from
+  `src/lib/rate-limit/` and refuses an inline method comparison, and it also
+  holds the count of routes exporting their own `HEAD` at zero — #3310's
+  cadastre 405 was a stopgap for this class and was retired by the fix.
 - **Auth tier** — tiered per-endpoint at the Edge, keyed `(IP, ua-hash)`
   because it runs pre-authentication.
 - **Storage is Upstash with an in-process Map fallback**, degrading

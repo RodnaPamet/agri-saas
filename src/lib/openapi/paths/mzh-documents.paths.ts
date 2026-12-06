@@ -37,7 +37,8 @@ export function registerMzhDocumentPaths(registry: OpenAPIRegistry): void {
             'one-line summary (owner, 2026-12-03).' +
             '\n\n**Only what is NEW since watching began.** The first read of each listing recorded everything ' +
             'already on it as a baseline; those rows are never listed, so an empty `documents` before the first ' +
-            'find is correct, not a failure.' +
+            'find is correct, not a failure. `?archive=1` lists them too, after the new ones, each marked ' +
+            '`baseline: true` (#3398).' +
             '\n\n**National reference data.** Identical for every farm; the tenant in the path authenticates the ' +
             'caller and scopes nothing. Any member of the farm may read it — except a MECHANISATOR, whom the Edge ' +
             'confines to their own work screen on every farm route (`operator_scope`). An API key needs `mzh:read`.' +
