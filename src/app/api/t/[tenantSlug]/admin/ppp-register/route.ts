@@ -54,11 +54,16 @@ import {
     MAX_REGISTER_TEXT_BYTES,
 } from '@/lib/agro/ppp-register-parse';
 import { importPppRegister, describePppRegister } from '@/app-layer/usecases/ppp-register-admin';
+import {
+    assertRequestBodyWithinProxyLimit,
+    reachableCap,
+} from '@/lib/http/upload-body-limit';
 
 export const runtime = 'nodejs';
 
 /** Upload ceiling. The published register is a few hundred KB. */
-const MAX_UPLOAD_BYTES = 32 * 1024 * 1024;
+/** CLAMPED to what the proxy will pass (#3316) — it declared 32 MB. */
+const MAX_UPLOAD_BYTES = reachableCap(32 * 1024 * 1024);
 
 /**
  * Pick the parser from the FILENAME, not the declared content type.
@@ -79,6 +84,12 @@ export const POST = withApiErrorHandling(
         // decompressed and several thousand rows parsed — work done on behalf
         // of a caller who is about to get a 404. The ordering is the point.
         assertPlatformSupport(ctx);
+
+        // Refuse a body the proxy would truncate, BEFORE the form is read
+        // (#3316). Past `proxyClientMaxBodySize` Next ends the stream rather
+        // than refusing, so `formData()` throws on a partial body and the
+        // uploader got a generic 500 for a file the server never saw.
+        assertRequestBodyWithinProxyLimit(req.headers.get('content-length'));
 
         const form = await req.formData();
         const file = form.get('file');

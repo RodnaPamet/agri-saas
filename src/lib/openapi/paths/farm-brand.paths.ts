@@ -23,7 +23,11 @@ import {
     SetFarmBrandPublicationSchema,
     UpdateFarmBrandSchema,
 } from '@/app-layer/schemas/farm-brand.schemas';
-import { op } from './helpers';
+import {
+    UPLOAD_BODY_LIMIT_413,
+    codedErrorResponses,
+    op,
+} from './helpers';
 
 const TenantParams = z.object({
     tenantSlug: z.string().openapi({ description: 'The farm whose public profile this is.' }),
@@ -277,6 +281,9 @@ export function registerFarmBrandPaths(registry: OpenAPIRegistry): void {
                 fileRecordId: z.string(),
             }),
         },
+        extraResponses: codedErrorResponses({
+            413: UPLOAD_BODY_LIMIT_413,
+        }),
     });
 
     op(registry, {

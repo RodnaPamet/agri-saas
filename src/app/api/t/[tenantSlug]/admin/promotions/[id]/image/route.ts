@@ -4,6 +4,7 @@ import { withApiErrorHandling } from '@/lib/errors/api';
 import { jsonResponse } from '@/lib/api-response';
 import { assertPlatformSupport } from '@/lib/auth/platform-support';
 import { badRequest } from '@/lib/errors/types';
+import { assertRequestBodyWithinProxyLimit } from '@/lib/http/upload-body-limit';
 import {
     uploadPromotionImage,
     removePromotionImage,
@@ -32,6 +33,12 @@ export const POST = withApiErrorHandling(
     requirePermission<IdParams>('admin.manage', async (req: NextRequest, { params }, ctx) => {
         assertPlatformSupport(ctx);
         const { id } = params;
+
+        // Refuse a body the proxy would truncate, BEFORE the form is read
+        // (#3316). Past `proxyClientMaxBodySize` Next ends the stream rather
+        // than refusing, so `formData()` throws on a partial body and the
+        // uploader got a generic 500 for a file the server never saw.
+        assertRequestBodyWithinProxyLimit(req.headers.get('content-length'));
 
         const formData = await req.formData();
         const file = formData.get('file');

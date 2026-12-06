@@ -32,7 +32,12 @@ import {
     ProfileNameSchema,
     UiLanguageSchema,
 } from '@/lib/schemas';
-import { codedErrorResponses, op, rawErrorResponses } from './helpers';
+import {
+    UPLOAD_BODY_LIMIT_413,
+    codedErrorResponses,
+    op,
+    rawErrorResponses,
+} from './helpers';
 
 /**
  * The caller's effective avatar URL, and the ONE hazard a client has to know
@@ -1039,6 +1044,9 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
             description: 'The stored avatar’s URL.',
             schema: AvatarUploadResultSchema,
         },
+        extraResponses: codedErrorResponses({
+            413: UPLOAD_BODY_LIMIT_413,
+        }),
     });
 
     op(registry, {

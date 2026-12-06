@@ -34199,6 +34199,16 @@
               }
             }
           },
+          "413": {
+            "description": "The request BODY is larger than the server will accept. `error.code` is `UPLOAD_BODY_TOO_LARGE`, with `params.sizeBytes` (the declared `Content-Length`) and `params.limitBytes`.\n\nDistinct from `FILE_TOO_LARGE`, and the difference is what a client should say next. `FILE_TOO_LARGE` is reported about a file the route READ and measured against that surface's own cap. This one is about a body the server declined to receive, so no file was examined and there is nothing to retry unchanged.\n\nIt is refused on the DECLARED length before the form is parsed, because such a body never reaches the route whole: whenever the middleware runs — and it runs for every `/api` path — Next hands a route only the first `proxyClientMaxBodySize` bytes and ENDS the stream rather than refusing, so `formData()` threw on a partial body and the answer was a generic 500 (#3316). Nine routes additionally declared file caps ABOVE that limit, and those caps are now clamped to it — a cap above the body limit promises something the server cannot do.\n\nA request with NO `Content-Length` (chunked) is not refused here and still answers 500 over the limit; that is #3319, since refusing a length-less upload is a 411 and a contract change rather than a bug fix.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "426": {
             "description": "Client too old — the declared `x-agrent-client-version` is below the supported floor. The request was not processed; it is NOT a payload rejection.",
             "content": {
@@ -46437,6 +46447,16 @@
               }
             }
           },
+          "413": {
+            "description": "The request BODY is larger than the server will accept. `error.code` is `UPLOAD_BODY_TOO_LARGE`, with `params.sizeBytes` (the declared `Content-Length`) and `params.limitBytes`.\n\nDistinct from `FILE_TOO_LARGE`, and the difference is what a client should say next. `FILE_TOO_LARGE` is reported about a file the route READ and measured against that surface's own cap. This one is about a body the server declined to receive, so no file was examined and there is nothing to retry unchanged.\n\nIt is refused on the DECLARED length before the form is parsed, because such a body never reaches the route whole: whenever the middleware runs — and it runs for every `/api` path — Next hands a route only the first `proxyClientMaxBodySize` bytes and ENDS the stream rather than refusing, so `formData()` threw on a partial body and the answer was a generic 500 (#3316). Nine routes additionally declared file caps ABOVE that limit, and those caps are now clamped to it — a cap above the body limit promises something the server cannot do.\n\nA request with NO `Content-Length` (chunked) is not refused here and still answers 500 over the limit; that is #3319, since refusing a length-less upload is a 411 and a contract change rather than a bug fix.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "426": {
             "description": "Client too old — the declared `x-agrent-client-version` is below the supported floor. The request was not processed; it is NOT a payload rejection.",
             "content": {
@@ -46729,7 +46749,7 @@
             }
           },
           "413": {
-            "description": "INVOICE_SCAN_TOO_LARGE — the document is larger than the reader will accept.",
+            "description": "TWO codes at this status. `INVOICE_SCAN_TOO_LARGE` — the document is larger than the READER will accept, measured on bytes already stored, so a retry needs no re-upload.\n\nThe request BODY is larger than the server will accept. `error.code` is `UPLOAD_BODY_TOO_LARGE`, with `params.sizeBytes` (the declared `Content-Length`) and `params.limitBytes`.\n\nDistinct from `FILE_TOO_LARGE`, and the difference is what a client should say next. `FILE_TOO_LARGE` is reported about a file the route READ and measured against that surface's own cap. This one is about a body the server declined to receive, so no file was examined and there is nothing to retry unchanged.\n\nIt is refused on the DECLARED length before the form is parsed, because such a body never reaches the route whole: whenever the middleware runs — and it runs for every `/api` path — Next hands a route only the first `proxyClientMaxBodySize` bytes and ENDS the stream rather than refusing, so `formData()` threw on a partial body and the answer was a generic 500 (#3316). Nine routes additionally declared file caps ABOVE that limit, and those caps are now clamped to it — a cap above the body limit promises something the server cannot do.\n\nA request with NO `Content-Length` (chunked) is not refused here and still answers 500 over the limit; that is #3319, since refusing a length-less upload is a 411 and a contract change rather than a bug fix.",
             "content": {
               "application/json": {
                 "schema": {
@@ -52567,6 +52587,16 @@
           },
           "404": {
             "description": "Not found, or not visible to this tenant.\n\nTwo codes here come from the TENANT RESOLVER rather than from any handler, so they are reachable on every `/api/t/**` route and are the ones worth switching on (#1712):\n\n- `TENANT_NOT_FOUND` — no such farm, OR a farm this caller may not see, OR one removed from the organisation. The three are DELIBERATELY indistinguishable and share one code: a response that told them apart would let a caller enumerate farms by slug. So do not offer \"check the address\" as though the farm were certainly absent — the honest message is that it is not available to this account.\n- `TENANT_IDENTIFIER_REQUIRED` — the request reached the resolver with neither a slug nor an id. In practice this means a session carrying no tenant, so re-authenticating or picking a farm is the way out rather than retrying. The 404 status is historical and kept on purpose: changing it would break a client that already handles 404 here, and the #1712 migration is about the LANGUAGE a farmer reads.\n\nBoth carried an English sentence and no code until #1712. The iOS client resolves display from `error.message` and has no `NOT_FOUND` entry, so an uncoded 404 reached a Bulgarian farmer as English — which is the whole reason these are coded rather than merely translated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request BODY is larger than the server will accept. `error.code` is `UPLOAD_BODY_TOO_LARGE`, with `params.sizeBytes` (the declared `Content-Length`) and `params.limitBytes`.\n\nDistinct from `FILE_TOO_LARGE`, and the difference is what a client should say next. `FILE_TOO_LARGE` is reported about a file the route READ and measured against that surface's own cap. This one is about a body the server declined to receive, so no file was examined and there is nothing to retry unchanged.\n\nIt is refused on the DECLARED length before the form is parsed, because such a body never reaches the route whole: whenever the middleware runs — and it runs for every `/api` path — Next hands a route only the first `proxyClientMaxBodySize` bytes and ENDS the stream rather than refusing, so `formData()` threw on a partial body and the answer was a generic 500 (#3316). Nine routes additionally declared file caps ABOVE that limit, and those caps are now clamped to it — a cap above the body limit promises something the server cannot do.\n\nA request with NO `Content-Length` (chunked) is not refused here and still answers 500 over the limit; that is #3319, since refusing a length-less upload is a 411 and a contract change rather than a bug fix.",
             "content": {
               "application/json": {
                 "schema": {
@@ -83802,6 +83832,16 @@
               }
             }
           },
+          "413": {
+            "description": "The request BODY is larger than the server will accept. `error.code` is `UPLOAD_BODY_TOO_LARGE`, with `params.sizeBytes` (the declared `Content-Length`) and `params.limitBytes`.\n\nDistinct from `FILE_TOO_LARGE`, and the difference is what a client should say next. `FILE_TOO_LARGE` is reported about a file the route READ and measured against that surface's own cap. This one is about a body the server declined to receive, so no file was examined and there is nothing to retry unchanged.\n\nIt is refused on the DECLARED length before the form is parsed, because such a body never reaches the route whole: whenever the middleware runs — and it runs for every `/api` path — Next hands a route only the first `proxyClientMaxBodySize` bytes and ENDS the stream rather than refusing, so `formData()` threw on a partial body and the answer was a generic 500 (#3316). Nine routes additionally declared file caps ABOVE that limit, and those caps are now clamped to it — a cap above the body limit promises something the server cannot do.\n\nA request with NO `Content-Length` (chunked) is not refused here and still answers 500 over the limit; that is #3319, since refusing a length-less upload is a 411 and a contract change rather than a bug fix.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "426": {
             "description": "Client too old — the declared `x-agrent-client-version` is below the supported floor. The request was not processed; it is NOT a payload rejection.",
             "content": {
@@ -85902,6 +85942,16 @@
           },
           "404": {
             "description": "CONVERSATION_NOT_FOUND — no such conversation, not a participant, or a block in either direction.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request BODY is larger than the server will accept. `error.code` is `UPLOAD_BODY_TOO_LARGE`, with `params.sizeBytes` (the declared `Content-Length`) and `params.limitBytes`.\n\nDistinct from `FILE_TOO_LARGE`, and the difference is what a client should say next. `FILE_TOO_LARGE` is reported about a file the route READ and measured against that surface's own cap. This one is about a body the server declined to receive, so no file was examined and there is nothing to retry unchanged.\n\nIt is refused on the DECLARED length before the form is parsed, because such a body never reaches the route whole: whenever the middleware runs — and it runs for every `/api` path — Next hands a route only the first `proxyClientMaxBodySize` bytes and ENDS the stream rather than refusing, so `formData()` threw on a partial body and the answer was a generic 500 (#3316). Nine routes additionally declared file caps ABOVE that limit, and those caps are now clamped to it — a cap above the body limit promises something the server cannot do.\n\nA request with NO `Content-Length` (chunked) is not refused here and still answers 500 over the limit; that is #3319, since refusing a length-less upload is a 411 and a contract change rather than a bug fix.",
             "content": {
               "application/json": {
                 "schema": {
@@ -88384,6 +88434,16 @@
               }
             }
           },
+          "413": {
+            "description": "The request BODY is larger than the server will accept. `error.code` is `UPLOAD_BODY_TOO_LARGE`, with `params.sizeBytes` (the declared `Content-Length`) and `params.limitBytes`.\n\nDistinct from `FILE_TOO_LARGE`, and the difference is what a client should say next. `FILE_TOO_LARGE` is reported about a file the route READ and measured against that surface's own cap. This one is about a body the server declined to receive, so no file was examined and there is nothing to retry unchanged.\n\nIt is refused on the DECLARED length before the form is parsed, because such a body never reaches the route whole: whenever the middleware runs — and it runs for every `/api` path — Next hands a route only the first `proxyClientMaxBodySize` bytes and ENDS the stream rather than refusing, so `formData()` threw on a partial body and the answer was a generic 500 (#3316). Nine routes additionally declared file caps ABOVE that limit, and those caps are now clamped to it — a cap above the body limit promises something the server cannot do.\n\nA request with NO `Content-Length` (chunked) is not refused here and still answers 500 over the limit; that is #3319, since refusing a length-less upload is a 411 and a contract change rather than a bug fix.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "415": {
             "description": "`LEAFLET_MEDIA_UNSUPPORTED` — the file is STORED and cannot be read automatically. A workbook lands here: the owner asked to accept Excel and there is no spreadsheet block in the Messages API, so the honest answer is \"stored, type the offers in\" rather than an empty read that would look exactly like a leaflet with no offers on it. Carries `leafletFileId`."
           },
@@ -89471,6 +89531,16 @@
           },
           "404": {
             "description": "`assertPlatformSupport` refused — this is not the platform-support tenant, or `PLATFORM_TENANT_SLUG` is unset. **404 and not 403 deliberately**, so the console does not announce itself; it is therefore indistinguishable from a nonexistent path. Decide whether to show this screen from `platformAdmin` on `/api/auth/me`, not by probing.\n\nOn the `{id}` routes this status ALSO carries `PROMOTION_NOT_FOUND` for an id naming nothing — a coded refusal, so the two are distinguishable by `code` even though they share the status."
+          },
+          "413": {
+            "description": "The request BODY is larger than the server will accept. `error.code` is `UPLOAD_BODY_TOO_LARGE`, with `params.sizeBytes` (the declared `Content-Length`) and `params.limitBytes`.\n\nDistinct from `FILE_TOO_LARGE`, and the difference is what a client should say next. `FILE_TOO_LARGE` is reported about a file the route READ and measured against that surface's own cap. This one is about a body the server declined to receive, so no file was examined and there is nothing to retry unchanged.\n\nIt is refused on the DECLARED length before the form is parsed, because such a body never reaches the route whole: whenever the middleware runs — and it runs for every `/api` path — Next hands a route only the first `proxyClientMaxBodySize` bytes and ENDS the stream rather than refusing, so `formData()` threw on a partial body and the answer was a generic 500 (#3316). Nine routes additionally declared file caps ABOVE that limit, and those caps are now clamped to it — a cap above the body limit promises something the server cannot do.\n\nA request with NO `Content-Length` (chunked) is not refused here and still answers 500 over the limit; that is #3319, since refusing a length-less upload is a 411 and a contract change rather than a bug fix.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "426": {
             "description": "Client too old — the declared `x-agrent-client-version` is below the supported floor. The request was not processed; it is NOT a payload rejection.",
@@ -95548,6 +95618,16 @@
               }
             }
           },
+          "413": {
+            "description": "The request BODY is larger than the server will accept. `error.code` is `UPLOAD_BODY_TOO_LARGE`, with `params.sizeBytes` (the declared `Content-Length`) and `params.limitBytes`.\n\nDistinct from `FILE_TOO_LARGE`, and the difference is what a client should say next. `FILE_TOO_LARGE` is reported about a file the route READ and measured against that surface's own cap. This one is about a body the server declined to receive, so no file was examined and there is nothing to retry unchanged.\n\nIt is refused on the DECLARED length before the form is parsed, because such a body never reaches the route whole: whenever the middleware runs — and it runs for every `/api` path — Next hands a route only the first `proxyClientMaxBodySize` bytes and ENDS the stream rather than refusing, so `formData()` threw on a partial body and the answer was a generic 500 (#3316). Nine routes additionally declared file caps ABOVE that limit, and those caps are now clamped to it — a cap above the body limit promises something the server cannot do.\n\nA request with NO `Content-Length` (chunked) is not refused here and still answers 500 over the limit; that is #3319, since refusing a length-less upload is a 411 and a contract change rather than a bug fix.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "426": {
             "description": "Client too old — the declared `x-agrent-client-version` is below the supported floor. The request was not processed; it is NOT a payload rejection.",
             "content": {
@@ -96828,6 +96908,16 @@
               }
             }
           },
+          "413": {
+            "description": "The request BODY is larger than the server will accept. `error.code` is `UPLOAD_BODY_TOO_LARGE`, with `params.sizeBytes` (the declared `Content-Length`) and `params.limitBytes`.\n\nDistinct from `FILE_TOO_LARGE`, and the difference is what a client should say next. `FILE_TOO_LARGE` is reported about a file the route READ and measured against that surface's own cap. This one is about a body the server declined to receive, so no file was examined and there is nothing to retry unchanged.\n\nIt is refused on the DECLARED length before the form is parsed, because such a body never reaches the route whole: whenever the middleware runs — and it runs for every `/api` path — Next hands a route only the first `proxyClientMaxBodySize` bytes and ENDS the stream rather than refusing, so `formData()` threw on a partial body and the answer was a generic 500 (#3316). Nine routes additionally declared file caps ABOVE that limit, and those caps are now clamped to it — a cap above the body limit promises something the server cannot do.\n\nA request with NO `Content-Length` (chunked) is not refused here and still answers 500 over the limit; that is #3319, since refusing a length-less upload is a 411 and a contract change rather than a bug fix.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "426": {
             "description": "Client too old — the declared `x-agrent-client-version` is below the supported floor. The request was not processed; it is NOT a payload rejection.",
             "content": {
@@ -97549,6 +97639,16 @@
           },
           "404": {
             "description": "Not found, or not visible to this tenant.\n\nTwo codes here come from the TENANT RESOLVER rather than from any handler, so they are reachable on every `/api/t/**` route and are the ones worth switching on (#1712):\n\n- `TENANT_NOT_FOUND` — no such farm, OR a farm this caller may not see, OR one removed from the organisation. The three are DELIBERATELY indistinguishable and share one code: a response that told them apart would let a caller enumerate farms by slug. So do not offer \"check the address\" as though the farm were certainly absent — the honest message is that it is not available to this account.\n- `TENANT_IDENTIFIER_REQUIRED` — the request reached the resolver with neither a slug nor an id. In practice this means a session carrying no tenant, so re-authenticating or picking a farm is the way out rather than retrying. The 404 status is historical and kept on purpose: changing it would break a client that already handles 404 here, and the #1712 migration is about the LANGUAGE a farmer reads.\n\nBoth carried an English sentence and no code until #1712. The iOS client resolves display from `error.message` and has no `NOT_FOUND` entry, so an uncoded 404 reached a Bulgarian farmer as English — which is the whole reason these are coded rather than merely translated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request BODY is larger than the server will accept. `error.code` is `UPLOAD_BODY_TOO_LARGE`, with `params.sizeBytes` (the declared `Content-Length`) and `params.limitBytes`.\n\nDistinct from `FILE_TOO_LARGE`, and the difference is what a client should say next. `FILE_TOO_LARGE` is reported about a file the route READ and measured against that surface's own cap. This one is about a body the server declined to receive, so no file was examined and there is nothing to retry unchanged.\n\nIt is refused on the DECLARED length before the form is parsed, because such a body never reaches the route whole: whenever the middleware runs — and it runs for every `/api` path — Next hands a route only the first `proxyClientMaxBodySize` bytes and ENDS the stream rather than refusing, so `formData()` threw on a partial body and the answer was a generic 500 (#3316). Nine routes additionally declared file caps ABOVE that limit, and those caps are now clamped to it — a cap above the body limit promises something the server cannot do.\n\nA request with NO `Content-Length` (chunked) is not refused here and still answers 500 over the limit; that is #3319, since refusing a length-less upload is a 411 and a contract change rather than a bug fix.",
             "content": {
               "application/json": {
                 "schema": {
@@ -106183,6 +106283,16 @@
               }
             }
           },
+          "413": {
+            "description": "The request BODY is larger than the server will accept. `error.code` is `UPLOAD_BODY_TOO_LARGE`, with `params.sizeBytes` (the declared `Content-Length`) and `params.limitBytes`.\n\nDistinct from `FILE_TOO_LARGE`, and the difference is what a client should say next. `FILE_TOO_LARGE` is reported about a file the route READ and measured against that surface's own cap. This one is about a body the server declined to receive, so no file was examined and there is nothing to retry unchanged.\n\nIt is refused on the DECLARED length before the form is parsed, because such a body never reaches the route whole: whenever the middleware runs — and it runs for every `/api` path — Next hands a route only the first `proxyClientMaxBodySize` bytes and ENDS the stream rather than refusing, so `formData()` threw on a partial body and the answer was a generic 500 (#3316). Nine routes additionally declared file caps ABOVE that limit, and those caps are now clamped to it — a cap above the body limit promises something the server cannot do.\n\nA request with NO `Content-Length` (chunked) is not refused here and still answers 500 over the limit; that is #3319, since refusing a length-less upload is a 411 and a contract change rather than a bug fix.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "426": {
             "description": "Client too old — the declared `x-agrent-client-version` is below the supported floor. The request was not processed; it is NOT a payload rejection.",
             "content": {
@@ -106332,7 +106442,7 @@
             }
           },
           "413": {
-            "description": "The archive exceeds the 100 MB cap. Bare shape.",
+            "description": "The archive exceeds the cap. BARE shape throughout this route, so the envelope's `UPLOAD_BODY_TOO_LARGE` is NOT what arrives here even though the same transport bound applies — the cap was 100 MB and is clamped to what the proxy will pass (#3316), because a body over that limit never reached this route whole and answered a generic 500.",
             "content": {
               "application/json": {
                 "schema": {

@@ -26,7 +26,11 @@
 import { z } from '@/lib/openapi/zod';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 
-import { op } from './helpers';
+import {
+    UPLOAD_BODY_LIMIT_413,
+    codedErrorResponses,
+    op,
+} from './helpers';
 
 const TenantParams = z.object({
     tenantSlug: z.string().openapi({ param: { name: 'tenantSlug', in: 'path' }, example: 'acme' }),
@@ -357,6 +361,7 @@ export function registerPromotionsConsolePaths(registry: OpenAPIRegistry): void 
         },
         extraResponses: {
             ...PLATFORM_404,
+            ...codedErrorResponses({ 413: UPLOAD_BODY_LIMIT_413 }),
             400: {
                 description:
                     'No `file` field, a `file` field sent as TEXT rather than a file, or an image '
