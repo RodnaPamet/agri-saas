@@ -19389,7 +19389,7 @@
                 "label"
               ]
             },
-            "description": "Every topic a document can carry (#3390), in the order to offer them, whether or not any document on this page carries it. Today: `subsidies` «Субсидии и плащания», `technology` «Технологии и растениевъдство», `markets` «Пазари и анализи», `legislation` «Законодателство»."
+            "description": "Every topic a document can carry (#3390), in the order to offer them, whether or not any document on this page carries it. Today: `subsidies`, `technology`, `markets`, `legislation`."
           }
         },
         "required": [

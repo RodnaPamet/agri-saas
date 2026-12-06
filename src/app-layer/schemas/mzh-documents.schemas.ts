@@ -21,7 +21,7 @@ import { z } from '@/lib/openapi/zod';
 
 import { httpsUrl } from '@/lib/schemas/url';
 import { MZH_SERIES, RETIRED_MZH_SERIES } from '@/lib/sources/mzh-listings';
-import { MZH_TOPICS, MZH_TOPIC_KEYS } from '@/lib/sources/mzh-topics';
+import { MZH_TOPIC_KEYS } from '@/lib/sources/mzh-topics';
 
 /** Every series a listed document can carry: watched now, or watched before. */
 const SERVABLE_SERIES = [...MZH_SERIES, ...RETIRED_MZH_SERIES];
@@ -142,7 +142,7 @@ export const MzhDocumentsResponseSchema = z
             .openapi({
                 description:
                     'Every topic a document can carry (#3390), in the order to offer them, whether or not any ' +
-                    `document on this page carries it. Today: ${MZH_TOPICS.map((t) => `\`${t.key}\` «${t.label}»`).join(', ')}.`,
+                    `document on this page carries it. Today: ${MZH_TOPIC_KEYS.map((k) => `\`${k}\``).join(', ')}.`,
             }),
     })
     .openapi('MzhDocumentsResponse', {

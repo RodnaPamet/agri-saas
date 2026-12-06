@@ -28,8 +28,17 @@
  * document no rule recognises shows under «Всички» only, never under a
  * topic it was guessed into.
  *
+ * ## Names from the catalogue
+ *
+ * A topic's NAME is `mzhDiscovery.topics.<key>` in `messages/{bg,en}/app.json`,
+ * beside the series' names, resolved as `mzhSeriesLabel` resolves those —
+ * never a literal here, so the four names are translated like every other
+ * string and the no-hard-coded-copy ratchet holds.
+ *
  * @module lib/sources/mzh-topics
  */
+import type { Locale } from '@/lib/i18n/locales';
+import { translateFor } from '@/lib/i18n/server-messages';
 
 /** A topic: the key the phone filters by, and the name it shows. */
 export interface MzhTopic {
@@ -37,7 +46,8 @@ export interface MzhTopic {
     readonly label: string;
 }
 
-interface TopicRule extends MzhTopic {
+interface TopicRule {
+    readonly key: string;
     /** Series whose every document carries this topic. */
     readonly series: readonly string[];
     /** Lower-case stems; one found in the title or summary carries it. */
@@ -45,14 +55,12 @@ interface TopicRule extends MzhTopic {
 }
 
 /**
- * The catalogue, in the order the phone offers the chips. The labels are the
- * owner's words (2026-12-06), served with the keys so the phone shows them
- * as it shows `seriesLabel`.
+ * The catalogue, in the order the phone offers the chips. The names are the
+ * owner's words (2026-12-06), in the message catalogue.
  */
 const RULES: readonly TopicRule[] = [
     {
         key: 'subsidies',
-        label: 'Субсидии и плащания',
         series: ['coupled-support'],
         stems: [
             'субсиди', 'плащан', 'подпомаган', 'дфз', 'фонд „земеделие', 'фонд "земеделие', 'обвързан',
@@ -61,7 +69,6 @@ const RULES: readonly TopicRule[] = [
     },
     {
         key: 'technology',
-        label: 'Технологии и растениевъдство',
         series: ['technology-card', 'integrated-production'],
         stems: [
             'технологичн', 'интегрирано производство', 'растителна защита', 'сеитб', 'торен', 'сорт',
@@ -70,7 +77,6 @@ const RULES: readonly TopicRule[] = [
     },
     {
         key: 'markets',
-        label: 'Пазари и анализи',
         series: ['operativen-analiz', 'agraren-doklad'],
         stems: [
             'пазар', 'цени', 'цена', 'анализ', 'доклад', 'износ', 'внос', 'реколт', 'добив', 'баланс',
@@ -79,7 +85,6 @@ const RULES: readonly TopicRule[] = [
     },
     {
         key: 'legislation',
-        label: 'Законодателство',
         series: [],
         stems: [
             'наредб', 'закон', 'регламент', 'постановлени', 'обществено обсъждане', 'обществени консултации',
@@ -88,11 +93,29 @@ const RULES: readonly TopicRule[] = [
     },
 ];
 
-/** The topics, in the order to offer them. */
-export const MZH_TOPICS: readonly MzhTopic[] = RULES.map(({ key, label }) => ({ key, label }));
-
-/** The keys, for the schema's enum. */
+/** The keys, in the order to offer them; the schema's enum. */
 export const MZH_TOPIC_KEYS = RULES.map((r) => r.key) as [string, ...string[]];
+
+export function mzhTopicKey(topic: string): string {
+    return `mzhDiscovery.topics.${topic}`;
+}
+
+/**
+ * The topics with their names, in the order to offer them. A name the
+ * catalogue lacks comes back as the key, as a series' does — a test holds
+ * every key named in both locales.
+ */
+export async function mzhTopics(
+    locale: Locale = 'bg',
+    translate: typeof translateFor = translateFor,
+): Promise<MzhTopic[]> {
+    return Promise.all(
+        MZH_TOPIC_KEYS.map(async (key) => {
+            const name = await translate(locale, mzhTopicKey(key));
+            return { key, label: name === mzhTopicKey(key) ? key : name };
+        }),
+    );
+}
 
 /**
  * A document's topics, in catalogue order: those its series implies, and

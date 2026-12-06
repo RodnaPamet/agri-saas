@@ -36,7 +36,7 @@ import { logger } from '@/lib/observability/logger';
 import { prisma } from '@/lib/prisma';
 import { isMzhHost } from '@/lib/sources/mzh-listings';
 import { mzhSeriesLabel } from '@/lib/sources/mzh-series-label';
-import { MZH_TOPICS, mzhTopicsFor } from '@/lib/sources/mzh-topics';
+import { mzhTopics, mzhTopicsFor } from '@/lib/sources/mzh-topics';
 
 /**
  * The link as the contract states it: absolute `https:`, on МЗХ's own site.
@@ -118,5 +118,5 @@ export async function listMzhDocuments(
             topics: mzhTopicsFor(row),
         });
     }
-    return { documents, topics: [...MZH_TOPICS] };
+    return { documents, topics: await mzhTopics() };
 }
