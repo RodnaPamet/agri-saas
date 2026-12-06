@@ -21,14 +21,20 @@ import { z } from '@/lib/openapi/zod';
 
 import { httpsUrl } from '@/lib/schemas/url';
 import { MZH_SERIES, RETIRED_MZH_SERIES } from '@/lib/sources/mzh-listings';
+import { MZH_TOPIC_KEYS } from '@/lib/sources/mzh-topics';
 
 /** Every series a listed document can carry: watched now, or watched before. */
 const SERVABLE_SERIES = [...MZH_SERIES, ...RETIRED_MZH_SERIES];
 
 /** Documents returned when `?limit=` is absent. */
 export const MZH_DOCUMENTS_DEFAULT_LIMIT = 10;
-/** The largest `?limit=` accepted. Above it is a 400, by contract — not a clamp. */
-export const MZH_DOCUMENTS_MAX_LIMIT = 30;
+/**
+ * The largest `?limit=` accepted. Above it is a 400, by contract — not a clamp.
+ *
+ * 100 since #3390 (30 until then): the phone's «МЗХ» page lists the last
+ * hundred and filters them itself, by search and by topic.
+ */
+export const MZH_DOCUMENTS_MAX_LIMIT = 100;
 
 /**
  * The query, for the DOCUMENT. The route parses `limit` with
@@ -100,6 +106,15 @@ export const MzhDocumentSchema = z
                 'МЗХ’s own words: say so where it is shown, and send the reader to the document for any figure.',
             example: 'Технологична карта за отглеждане на домати, пипер и краставици за 2026 г.',
         }),
+        topics: z.array(z.enum(MZH_TOPIC_KEYS)).openapi({
+            description:
+                'OUR topics for it (#3390), as keys of the response’s `topics` catalogue, in catalogue order — not ' +
+                'МЗХ’s own filing, which is `series`. Worked out on every read from the series, the title and the ' +
+                'summary, so it can change as the rules improve. EMPTY when no rule recognises the document: show it ' +
+                'under every topic’s «all», never guess it into one. Treat a key you do not recognise as a topic you ' +
+                'cannot name rather than an error.',
+            example: ['technology'],
+        }),
     })
     .openapi('MzhDocument', {
         description: 'One document МЗХ published in a watched series, newest first in its list.',
@@ -114,6 +129,21 @@ export const MzhDocumentsResponseSchema = z
                 'EMPTY is a normal answer, not a failure — before discovery has found anything new, every row is the ' +
                 'BASELINE (what was already on МЗХ’s pages when watching began), and baseline rows are never listed.',
         }),
+        topics: z
+            .array(
+                z.object({
+                    key: z.enum(MZH_TOPIC_KEYS).openapi({ description: 'What `documents[].topics` holds.' }),
+                    label: z.string().openapi({
+                        description: 'The topic’s name in Bulgarian. Render this.',
+                        example: 'Субсидии и плащания',
+                    }),
+                }),
+            )
+            .openapi({
+                description:
+                    'Every topic a document can carry (#3390), in the order to offer them, whether or not any ' +
+                    `document on this page carries it. Today: ${MZH_TOPIC_KEYS.map((k) => `\`${k}\``).join(', ')}.`,
+            }),
     })
     .openapi('MzhDocumentsResponse', {
         description: 'Newly published МЗХ documents for «Начало».',

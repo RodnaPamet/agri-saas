@@ -6,7 +6,7 @@
  * EXECUTE the route over mocked rows and hold the response to that contract:
  * exactly seven keys per document, newest first, baseline rows asked away in
  * the query, a Bulgarian series name, an absolute https link, an ISO instant —
- * and `limit` outside 1..30 refused with the coded, translated
+ * and `limit` outside 1..100 refused with the coded, translated
  * `INVALID_LIMIT` rather than clamped.
  *
  * The real database half (the job writes, the route reads, Postgres orders)
@@ -57,7 +57,20 @@ const row = (over: Record<string, unknown> = {}) => ({
 });
 
 /** The contract, with nothing extra allowed — `.strict()` on top of the documented schema. */
-const StrictFeed = z.object({ documents: z.array(MzhDocumentSchema.strict()) }).strict();
+const StrictFeed = z
+    .object({
+        documents: z.array(MzhDocumentSchema.strict()),
+        topics: z.array(z.object({ key: z.string(), label: z.string() }).strict()),
+    })
+    .strict();
+
+/** The topic catalogue every 200 carries (#3390). */
+const CATALOGUE = [
+    { key: 'subsidies', label: 'Субсидии и плащания' },
+    { key: 'technology', label: 'Технологии и растениевъдство' },
+    { key: 'markets', label: 'Пазари и анализи' },
+    { key: 'legislation', label: 'Законодателство' },
+];
 
 beforeEach(() => {
     findMany.mockReset();
@@ -67,7 +80,7 @@ beforeEach(() => {
 });
 
 describe('the 200 is the contract', () => {
-    it('serves exactly the seven contract fields, values as stored', async () => {
+    it('serves exactly the eight contract fields, values as stored, and the topic catalogue', async () => {
         const res = await call();
         expect(res.status).toBe(200);
         const body = await res.json();
@@ -82,8 +95,11 @@ describe('the 200 is the contract', () => {
                     url: 'https://www.mzh.government.bg/media/filer_public/2026/11/17/tk_zelenchuci_2026.pdf',
                     firstSeenAt: '2026-11-18T05:10:03.000Z',
                     summary: 'Технологична карта за домати, пипер и краставици за 2026 г.',
+                    // Derived on the read from the series and the words (#3390).
+                    topics: ['technology'],
                 },
             ],
+            topics: CATALOGUE,
         });
     });
 
@@ -112,7 +128,7 @@ describe('the 200 is the contract', () => {
         findMany.mockResolvedValue([]);
         const res = await call();
         expect(res.status).toBe(200);
-        expect(await res.json()).toEqual({ documents: [] });
+        expect(await res.json()).toEqual({ documents: [], topics: CATALOGUE });
     });
 
     it('keeps the order the query returned', async () => {
@@ -201,7 +217,7 @@ describe('limit — a range, refused outside it', () => {
     });
 
     it('out of range names the ceiling, in Bulgarian', async () => {
-        const body = await (await call('?limit=31')).json();
+        const body = await (await call(`?limit=${MZH_DOCUMENTS_MAX_LIMIT + 1}`)).json();
         expect(body.error.params).toEqual({ reason: 'out_of_range', label: 'limit', max: MZH_DOCUMENTS_MAX_LIMIT });
         // No session language in this request, so the server's fallback — the
         // farmer's language, Bulgarian — is what a client receives.
@@ -251,6 +267,7 @@ describe('the usecase on its own', () => {
     it.each(['READER', 'AUDITOR', 'EDITOR', 'ADMIN', 'OWNER'])('any member may read — %s', async (role) => {
         await expect(listMzhDocuments(makeRequestContext(role), 5)).resolves.toEqual({
             documents: [expect.objectContaining({ id: 'doc-2' })],
+            topics: CATALOGUE,
         });
     });
 });
