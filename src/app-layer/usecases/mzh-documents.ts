@@ -36,6 +36,7 @@ import { logger } from '@/lib/observability/logger';
 import { prisma } from '@/lib/prisma';
 import { isMzhHost } from '@/lib/sources/mzh-listings';
 import { mzhSeriesLabel } from '@/lib/sources/mzh-series-label';
+import { MZH_TOPICS, mzhTopicsFor } from '@/lib/sources/mzh-topics';
 
 /**
  * The link as the contract states it: absolute `https:`, on МЗХ's own site.
@@ -63,7 +64,7 @@ export function asHttpsUrl(raw: string): string | null {
 /**
  * The newest non-baseline documents, newest first.
  *
- * `limit` is the route's already-validated 1..30; it is clamped again here so
+ * `limit` is the route's already-validated 1..100; it is clamped again here so
  * a second caller cannot turn a bad number into an unbounded read.
  */
 export async function listMzhDocuments(
@@ -92,7 +93,7 @@ export async function listMzhDocuments(
         select: { id: true, series: true, title: true, url: true, firstSeenAt: true, summary: true },
     });
 
-    // One lookup per SERIES, not per row: a page of thirty is a handful of
+    // One lookup per SERIES, not per row: a page of a hundred is a handful of
     // series. The catalogue is cached per process, so this is map reads.
     const labels = new Map<string, string>();
     for (const series of new Set(rows.map((r) => r.series))) {
@@ -114,7 +115,8 @@ export async function listMzhDocuments(
             url,
             firstSeenAt: row.firstSeenAt.toISOString(),
             summary: row.summary,
+            topics: mzhTopicsFor(row),
         });
     }
-    return { documents };
+    return { documents, topics: [...MZH_TOPICS] };
 }

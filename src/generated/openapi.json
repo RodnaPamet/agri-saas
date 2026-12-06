@@ -19323,6 +19323,22 @@
             ],
             "description": "One or two Bulgarian sentences saying what the document is, written by a model that read it. NULL until that analysis succeeded — the daily run reads only a few documents — and a document may keep it NULL for good; show the title alone then. It is a machine summary of an official text, not МЗХ’s own words: say so where it is shown, and send the reader to the document for any figure.",
             "example": "Технологична карта за отглеждане на домати, пипер и краставици за 2026 г."
+          },
+          "topics": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "subsidies",
+                "technology",
+                "markets",
+                "legislation"
+              ]
+            },
+            "description": "OUR topics for it (#3390), as keys of the response’s `topics` catalogue, in catalogue order — not МЗХ’s own filing, which is `series`. Worked out on every read from the series, the title and the summary, so it can change as the rules improve. EMPTY when no rule recognises the document: show it under every topic’s «all», never guess it into one. Treat a key you do not recognise as a topic you cannot name rather than an error.",
+            "example": [
+              "technology"
+            ]
           }
         },
         "required": [
@@ -19332,7 +19348,8 @@
           "title",
           "url",
           "firstSeenAt",
-          "summary"
+          "summary",
+          "topics"
         ],
         "description": "One document МЗХ published in a watched series, newest first in its list."
       },
@@ -19345,10 +19362,39 @@
               "$ref": "#/components/schemas/MzhDocument"
             },
             "description": "Newest first by `firstSeenAt`. Documents one run found share it and keep the order that run read them in, which is МЗХ’s own order on each of its pages; that order is the same on every read. EMPTY is a normal answer, not a failure — before discovery has found anything new, every row is the BASELINE (what was already on МЗХ’s pages when watching began), and baseline rows are never listed."
+          },
+          "topics": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "enum": [
+                    "subsidies",
+                    "technology",
+                    "markets",
+                    "legislation"
+                  ],
+                  "description": "What `documents[].topics` holds."
+                },
+                "label": {
+                  "type": "string",
+                  "description": "The topic’s name in Bulgarian. Render this.",
+                  "example": "Субсидии и плащания"
+                }
+              },
+              "required": [
+                "key",
+                "label"
+              ]
+            },
+            "description": "Every topic a document can carry (#3390), in the order to offer them, whether or not any document on this page carries it. Today: `subsidies` «Субсидии и плащания», `technology` «Технологии и растениевъдство», `markets` «Пазари и анализи», `legislation` «Законодателство»."
           }
         },
         "required": [
-          "documents"
+          "documents",
+          "topics"
         ],
         "description": "Newly published МЗХ documents for «Начало»."
       },
@@ -106718,7 +106764,7 @@
       "get": {
         "operationId": "listMzhDocuments",
         "summary": "«Начало» — documents МЗХ has newly published",
-        "description": "The newest documents that appeared on МЗХ’s watched listing pages — technology cards, the weekly «Оперативен анализ», the «Аграрен доклад», coupled-support orders and integrated-production guides — newest first, each with its series’ Bulgarian name and, once the daily analysis has read it, a one-line summary (owner, 2026-12-03).\n\n**Only what is NEW since watching began.** The first read of each listing recorded everything already on it as a baseline; those rows are never listed, so an empty `documents` before the first find is correct, not a failure.\n\n**National reference data.** Identical for every farm; the tenant in the path authenticates the caller and scopes nothing. Any member of the farm may read it — except a MECHANISATOR, whom the Edge confines to their own work screen on every farm route (`operator_scope`). An API key needs `mzh:read`.\n\n**`limit` is a range, not a ceiling.** 1 to 30, 10 when absent; anything else is a 400 rather than being clamped.\n\nCarries a weak ETag; send `If-None-Match` and handle **304**. The list changes at most once a day.",
+        "description": "The newest documents that appeared on МЗХ’s watched listing pages — technology cards, the weekly «Оперативен анализ», the «Аграрен доклад», coupled-support orders and integrated-production guides — newest first, each with its series’ Bulgarian name and, once the daily analysis has read it, a one-line summary (owner, 2026-12-03).\n\n**Only what is NEW since watching began.** The first read of each listing recorded everything already on it as a baseline; those rows are never listed, so an empty `documents` before the first find is correct, not a failure.\n\n**National reference data.** Identical for every farm; the tenant in the path authenticates the caller and scopes nothing. Any member of the farm may read it — except a MECHANISATOR, whom the Edge confines to their own work screen on every farm route (`operator_scope`). An API key needs `mzh:read`.\n\n**`limit` is a range, not a ceiling.** 1 to 100, 10 when absent; anything else is a 400 rather than being clamped.\n\nCarries a weak ETag; send `If-None-Match` and handle **304**. The list changes at most once a day.",
         "tags": [
           "Agro"
         ],
@@ -106744,12 +106790,12 @@
             "schema": {
               "type": "integer",
               "minimum": 1,
-              "maximum": 30,
-              "description": "How many documents, 1 to 30; 10 when absent. Anything else — empty, not a whole number, 0, or above 30 — is a 400 `INVALID_LIMIT`, never a clamp or a default.",
+              "maximum": 100,
+              "description": "How many documents, 1 to 100; 10 when absent. Anything else — empty, not a whole number, 0, or above 100 — is a 400 `INVALID_LIMIT`, never a clamp or a default.",
               "example": 10
             },
             "required": false,
-            "description": "How many documents, 1 to 30; 10 when absent. Anything else — empty, not a whole number, 0, or above 30 — is a 400 `INVALID_LIMIT`, never a clamp or a default.",
+            "description": "How many documents, 1 to 100; 10 when absent. Anything else — empty, not a whole number, 0, or above 100 — is a 400 `INVALID_LIMIT`, never a clamp or a default.",
             "name": "limit",
             "in": "query"
           }
@@ -106766,7 +106812,7 @@
             }
           },
           "400": {
-            "description": "`INVALID_LIMIT` — `limit` is not a whole number from 1 to 30. `params.reason` says which: `empty`, `not_an_integer` (including 0 and negatives), or `out_of_range` with the ceiling in `params.max`. `message` is already in the reader’s language.",
+            "description": "`INVALID_LIMIT` — `limit` is not a whole number from 1 to 100. `params.reason` says which: `empty`, `not_an_integer` (including 0 and negatives), or `out_of_range` with the ceiling in `params.max`. `message` is already in the reader’s language.",
             "content": {
               "application/json": {
                 "schema": {
