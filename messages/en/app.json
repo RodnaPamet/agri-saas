@@ -7686,7 +7686,10 @@
             "technology-card": "Technology card",
             "agraren-doklad": "Agrarian report",
             "coupled-support": "Coupled support",
-            "integrated-production": "Integrated production"
+            "integrated-production": "Integrated production",
+            "naredba": "Ordinance",
+            "proekt-na-akt": "Draft legal act",
+            "support-news": "Support and payments"
         },
         "topics": {
             "subsidies": "Subsidies and payments",

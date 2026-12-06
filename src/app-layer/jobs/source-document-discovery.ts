@@ -62,8 +62,11 @@ import { sanitizePlainText } from '@/lib/security/sanitize';
 import {
     MZH_BASE,
     MZH_LISTINGS,
+    listDocumentLinks,
     listNewsItems,
+    listPageLinks,
     listPdfLinks,
+    listingId,
     newsSeries,
     type ListedDocument,
     type MzhListing,
@@ -125,22 +128,45 @@ async function fetchHtml(url: string, opts: DiscoveryOptions): Promise<string | 
     }
 }
 
+/**
+ * One run's page reads, by URL: two listings over the news list (#3399) read
+ * it once. A failure is remembered too, so the second listing reports the
+ * same unreachable page rather than asking МЗХ again.
+ */
+type PageCache = Map<string, Promise<string | { failure: string }>>;
+
+function fetchOnce(url: string, opts: DiscoveryOptions, cache: PageCache): Promise<string | { failure: string }> {
+    let pending = cache.get(url);
+    if (!pending) {
+        pending = fetchHtml(url, opts);
+        cache.set(url, pending);
+    }
+    return pending;
+}
+
 /** A listing's documents with the series each belongs to; null when unreadable. */
 async function readListing(
     listing: MzhListing,
     opts: DiscoveryOptions,
+    cache: PageCache = new Map(),
 ): Promise<{ docs: Array<ListedDocument & { series: string }>; listed: number } | { failure: string }> {
     const base = `${MZH_BASE}${listing.path}`;
-    if (listing.kind === 'pdf') {
-        const html = await fetchHtml(base, opts);
+    if (listing.kind !== 'news') {
+        const html = await fetchOnce(base, opts, cache);
         if (typeof html !== 'string') return html;
-        const docs = listPdfLinks(html, base);
+        const docs =
+            listing.kind === 'pdf'
+                ? listPdfLinks(html, base)
+                : listing.kind === 'documents'
+                  ? listDocumentLinks(html, base)
+                  : listPageLinks(html, base, listing.path);
         return { docs: docs.map((d) => ({ ...d, series: listing.key })), listed: docs.length };
     }
+    const classify = listing.classify ?? newsSeries;
     const all: ListedDocument[] = [];
     for (let page = 1; page <= NEWS_PAGES; page += 1) {
         const url = page === 1 ? base : `${base}?page=${page}`;
-        const html = await fetchHtml(url, opts);
+        const html = await fetchOnce(url, opts, cache);
         if (typeof html !== 'string') {
             // The first page is the listing; a later page failing costs only
             // the older items, which earlier runs have already seen.
@@ -150,7 +176,7 @@ async function readListing(
         all.push(...listNewsItems(html, base));
     }
     const docs = all.flatMap((d) => {
-        const series = newsSeries(d.title ?? '');
+        const series = classify(d.title ?? '');
         return series ? [{ ...d, series }] : [];
     });
     // `listed` counts every news item read, matched or not: it is the
@@ -160,7 +186,10 @@ async function readListing(
 
 export async function runSourceDocumentDiscovery(opts: DiscoveryOptions = {}): Promise<DiscoveryResult> {
     const listings: ListingOutcome[] = [];
-    const listingUrls = MZH_LISTINGS.map((l) => `${MZH_BASE}${l.path}`);
+    // A listing's IDENTITY, not only its page (#3399): two listings over the
+    // news list are read, and baselined, apart.
+    const listingUrls = MZH_LISTINGS.map(listingId);
+    const pages: PageCache = new Map();
     // ONE instant for every document this run finds, whichever listing it is
     // on: the feed's contract says documents found in one run share
     // `firstSeenAt` (#3308). The column default cannot give that — Prisma
@@ -193,8 +222,8 @@ export async function runSourceDocumentDiscovery(opts: DiscoveryOptions = {}): P
     }
 
     for (const listing of MZH_LISTINGS) {
-        const listingUrl = `${MZH_BASE}${listing.path}`;
-        const read = await readListing(listing, opts);
+        const listingUrl = listingId(listing);
+        const read = await readListing(listing, opts, pages);
         if ('failure' in read) {
             listings.push({ listing: listing.key, status: 'unreachable', listed: 0, baselined: 0, found: 0, detail: read.failure });
             continue;
@@ -401,6 +430,11 @@ async function documentText(url: string, opts: DiscoveryOptions): Promise<string
         if (url.toLowerCase().endsWith('.pdf') || bytes.subarray(0, 4).toString('latin1') === '%PDF') {
             return await (opts.extractText ?? extractPdfText)(bytes);
         }
+        // A Word file (the ordinances, #3399) is a zip or an OLE container,
+        // not a page: read as HTML it is binary noise, and a model handed
+        // noise writes a confident summary of nothing. No text, so no
+        // analysis — the document is listed with its title alone.
+        if (isWordFile(url, bytes)) return null;
         return htmlToText(bytes.toString('utf8'));
     } catch (err) {
         logger.warn('mzh-discovery.document_unreadable', {
@@ -410,6 +444,14 @@ async function documentText(url: string, opts: DiscoveryOptions): Promise<string
         });
         return null;
     }
+}
+
+/** A DOCX (zip, `PK`) or DOC (OLE, `D0 CF 11 E0`) by its name or its first bytes. */
+export function isWordFile(url: string, bytes: Buffer): boolean {
+    const name = url.toLowerCase();
+    if (name.endsWith('.docx') || name.endsWith('.doc')) return true;
+    const head = bytes.subarray(0, 4);
+    return head.toString('latin1').startsWith('PK') || head.equals(Buffer.from([0xd0, 0xcf, 0x11, 0xe0]));
 }
 
 /** A page's visible words: scripts, styles and tags dropped, entities decoded. */

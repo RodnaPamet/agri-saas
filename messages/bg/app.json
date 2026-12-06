@@ -7686,7 +7686,10 @@
             "technology-card": "Технологична карта",
             "agraren-doklad": "Аграрен доклад",
             "coupled-support": "Обвързано подпомагане",
-            "integrated-production": "Интегрирано производство"
+            "integrated-production": "Интегрирано производство",
+            "naredba": "Наредба",
+            "proekt-na-akt": "Проект на нормативен акт",
+            "support-news": "Подпомагане и плащания"
         },
         "topics": {
             "subsidies": "Субсидии и плащания",

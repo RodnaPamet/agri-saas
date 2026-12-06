@@ -20434,7 +20434,7 @@ exports[`API contract — per-schema snapshots schema: MzhDocument 1`] = `
     },
     "series": {
       "type": "string",
-      "description": "Which watched МЗХ series it belongs to — today one of \`operativen-analiz\`, \`technology-card\`, \`agraren-doklad\`, \`coupled-support\`, \`integrated-production\`. A KEY, not copy: show \`seriesLabel\`, and treat a value you do not recognise as a series you cannot style rather than as an error, because the server watches more series over time.",
+      "description": "Which watched МЗХ series it belongs to — today one of \`operativen-analiz\`, \`technology-card\`, \`agraren-doklad\`, \`naredba\`, \`proekt-na-akt\`, \`coupled-support\`, \`integrated-production\`, \`support-news\`. A KEY, not copy: show \`seriesLabel\`, and treat a value you do not recognise as a series you cannot style rather than as an error, because the server watches more series over time.",
       "example": "technology-card"
     },
     "seriesLabel": {
