@@ -97,6 +97,61 @@ function mb(bytes: number): string {
 }
 
 /**
+ * Refuse a body the server cannot measure, with a 411 (#3319).
+ *
+ * Its OWN exported primitive rather than a branch inside
+ * `assertRequestBodyWithinProxyLimit`, because the spatial route needs this
+ * refusal and emphatically does NOT want that function's 413: it answers
+ * `SPATIAL_UPLOAD_TOO_LARGE`, which carries the format and the per-format cap
+ * and which agrent-ios translates. Delegating the whole function was the first
+ * attempt and it replaced that code with the generic one — caught by
+ * `tests/unit/spatial/upload-body-limit.test.ts`, which exists for exactly
+ * this.
+ *
+ * So: two concerns, one shared primitive each. Every upload route must agree
+ * on what an unmeasurable body means; they may legitimately differ on what
+ * "too large" means, because their caps differ.
+ */
+export function assertRequestBodyIsMeasurable(contentLength: string | null): void {
+    /*
+     * No `Content-Length` at all is refused with 411, not let through (#3319,
+     * owner ruling 2026-12-06).
+     *
+     * An unmeasurable body is one the server cannot bound. The proxy truncates
+     * it exactly as it truncates an over-limit one, `formData()` then throws on
+     * the remainder, and the uploader got the same generic 500 — so this was
+     * the 413 check's blind spot rather than a separate defect.
+     *
+     * 411 and not 413, because the two say different things and only one is
+     * actionable: 413 means "this file is too big", 411 means "declare the
+     * size and I will tell you". A client shown 413 here would shrink a file
+     * that was never the problem.
+     *
+     * HTTP/1.1 requires a body-carrying request to use exactly one of
+     * `Content-Length` or chunked framing, so a multipart upload with neither
+     * is malformed rather than merely unusual. This DOES refuse what a `fetch`
+     * with `duplex: 'half'` or a `curl --data-binary @-` would send: that is
+     * the contract narrowing the ruling chose, and it costs no shipped client,
+     * because browsers and URLSession both compute the length for a FormData
+     * or file body.
+     *
+     * Worth knowing when writing a test: a `NextRequest` built in-process
+     * carries NO `Content-Length` for any body type — measured for FormData,
+     * string, Uint8Array, Blob and no body at all. So a fixture must set the
+     * header explicitly, which makes it more like a real request rather than
+     * less.
+     */
+    if (contentLength === null) {
+        throw codedClientError(
+            411,
+            'UPLOAD_LENGTH_REQUIRED',
+            'The upload must declare its size. Send a `Content-Length` header; a streamed '
+                + 'or chunked body cannot be accepted here.',
+        );
+    }
+}
+
+/**
  * Refuse a request whose DECLARED body is larger than the proxy will pass,
  * BEFORE the multipart form is read.
  *
@@ -106,17 +161,17 @@ function mb(bytes: number): string {
  * filename.
  *
  * Node's HTTP parser holds a request to its `Content-Length`, so the header is
- * the body's real size when it is present. A request WITHOUT one (chunked)
- * passes through to the form parse as it always did, and over the limit it
- * still gets a 500 — tracked separately as #3319, because refusing a
- * length-less upload is a 411 and a contract change rather than a bug fix.
+ * the body's real size when it is present. A request WITHOUT one is refused
+ * too, with a **411** rather than a 413 (#3319) — see the body of the function.
  *
- * It throws a `codedClientError(413, …)`, which is an `AppError` carrying its
- * own status, so `withApiErrorHandling` answers the 413 directly. No route
- * needs a mapper of its own — which matters when fourteen of them call this.
+ * It throws a `codedClientError(…)`, which is an `AppError` carrying its own
+ * status, so `withApiErrorHandling` answers 411 or 413 directly. No route needs
+ * a mapper of its own — which matters when fourteen of them call this, and it
+ * is why both refusals live behind ONE call: a route cannot wire the size
+ * check and forget the framing one.
  */
 export function assertRequestBodyWithinProxyLimit(contentLength: string | null): void {
-    if (contentLength === null) return;
+    assertRequestBodyIsMeasurable(contentLength);
     const declared = Number(contentLength);
     if (!Number.isFinite(declared) || declared <= PROXY_CLIENT_MAX_BODY_BYTES) return;
     throw codedClientError(

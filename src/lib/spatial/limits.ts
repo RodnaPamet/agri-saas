@@ -13,7 +13,10 @@
  * Pure + dependency-free so it is exhaustively unit-testable.
  */
 import { CodedFailureError } from '@/lib/errors/coded-failure';
-import { MULTIPART_FRAMING_ALLOWANCE_BYTES } from '@/lib/http/upload-body-limit';
+import {
+    assertRequestBodyIsMeasurable,
+    MULTIPART_FRAMING_ALLOWANCE_BYTES,
+} from '@/lib/http/upload-body-limit';
 
 import type { ParsedParcel } from './parse';
 import type { Position } from 'geojson';
@@ -271,6 +274,19 @@ export function assertUploadWithinSize(format: SpatialUploadFormat, byteLength: 
  * as it always did, and over the limit it still gets a 500 (#3319).
  */
 export function assertUploadBodyWithinLimit(contentLength: string | null): void {
+    /*
+     * A length-less body is refused by the SHARED primitive, with a 411
+     * (#3319). Delegated rather than repeated: this route and the other
+     * thirteen must agree on what an unmeasurable upload means, and two
+     * spellings of one refusal is how they come to disagree.
+     *
+     * The MEASURABLE check only — not `assertRequestBodyWithinProxyLimit`,
+     * whose 413 answers the generic `UPLOAD_BODY_TOO_LARGE`. This route's
+     * over-limit refusal is `SPATIAL_UPLOAD_TOO_LARGE` below, which carries
+     * the format and the per-format cap and which agrent-ios translates;
+     * delegating the whole function replaced it, and the suite caught that.
+     */
+    assertRequestBodyIsMeasurable(contentLength);
     if (contentLength === null) return;
     const declared = Number(contentLength);
     if (!Number.isFinite(declared) || declared <= SPATIAL_UPLOAD_MAX_BODY_BYTES) return;

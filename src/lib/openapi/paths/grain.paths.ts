@@ -96,6 +96,7 @@ import { CalculatorDataSchema } from '@/lib/dto/grain-calculator.dto';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import {
     UPLOAD_BODY_LIMIT_413,
+    UPLOAD_LENGTH_REQUIRED_411,
     codedErrorResponses,
     op,
 } from './helpers';
@@ -988,6 +989,7 @@ export function registerGrainPaths(registry: OpenAPIRegistry): void {
             schema: CostEntryDTOSchema,
         },
         extraResponses: codedErrorResponses({
+            411: UPLOAD_LENGTH_REQUIRED_411,
             413: UPLOAD_BODY_LIMIT_413,
         }),
     });
@@ -1044,6 +1046,7 @@ export function registerGrainPaths(registry: OpenAPIRegistry): void {
             schema: InvoiceScanResultSchema,
         },
         extraResponses: codedErrorResponses({
+            411: UPLOAD_LENGTH_REQUIRED_411,
             413:
                 'TWO codes at this status. `INVOICE_SCAN_TOO_LARGE` — the document is '
                 + 'larger than the READER will accept, measured on bytes already stored, '

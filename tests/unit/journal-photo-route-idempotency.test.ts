@@ -99,6 +99,15 @@ function multipart(key?: string, caption?: string): NextRequest {
     const headers: Record<string, string> = {};
     if (key) headers['Idempotency-Key'] = key;
     // No content-type — see trap 1.
+    //
+    // `content-length` IS set, since #3319 refuses a length-less upload with a
+    // 411. A `NextRequest` built in-process carries none for ANY body type —
+    // measured for FormData, string, Uint8Array, Blob and no body — so a
+    // fixture has to declare it, which makes this request more like a real one
+    // rather than less: no browser or URLSession omits it for a FormData body.
+    // The value need only be present and plausible; the route reads the header,
+    // not the stream.
+    headers['content-length'] = '2048';
     return new NextRequest(URL_, { method: 'POST', headers, body: fd });
 }
 
