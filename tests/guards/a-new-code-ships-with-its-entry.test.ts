@@ -72,6 +72,167 @@ const DELIBERATELY_UNENTRIED: ReadonlyArray<[code: string, why: string]> = [
 ];
 
 /**
+ * Codes with no server sentence because the CLIENT composes one (#3395).
+ *
+ * Distinct from `DELIBERATELY_UNENTRIED`, and the distinction is a contract
+ * one rather than taste. That list is published as `UNTRANSLATED_REFUSAL_CODES`
+ * in the shared **403** description — a claim to every API consumer that
+ * `message` is safe to render except for these. None of the codes below is a
+ * 403: they are 413, 422 and job-failure stamps, so naming them there would
+ * put a sentence about them into ~476 responses they can never appear in.
+ *
+ * What they have in common is the design `SpatialLimitError`'s own docblock
+ * states: the facts travel STRUCTURALLY — the size, the cap, the format, the
+ * vertex count — and the client composes its sentence from them. An `errors.`
+ * entry REPLACES `message` for every site of a code in every locale, so adding
+ * one here would override the sentence agrent-ios is already building
+ * correctly from `params`, and would interpolate RAW INTEGER BYTES into the web
+ * one («5242880 байта»), because #1447 deliberately keeps formatted strings out
+ * of `params` — Bulgarian writes «7,2 MB» and a client cannot un-format an
+ * English decimal point.
+ *
+ * Most of them never reach the error envelope at all. The job codes arrive as
+ * `failedCode` + `failedParams` on a status poll, which `localizeErrorPayload`
+ * never sees, so an entry would be dead for those regardless.
+ *
+ * #3318 is the web client's half: the import modal still shows the English
+ * `failedReason`, and the fix there is its own strings under
+ * `ag.map.spatialImport`, filled from `failedParams` and formatted in the
+ * reader's locale. That is a CLIENT change; this list records why the server
+ * does not pre-empt it.
+ */
+const CLIENT_COMPOSED_CODES: ReadonlyArray<[code: string, why: string]> = [
+    [
+        'SPATIAL_UPLOAD_TOO_LARGE',
+        'Carries sizeBytes / limitBytes / format as raw integers so the client formats them in '
+            + 'its own locale (#1447). A server sentence would hand every client an English '
+            + 'decimal point it cannot un-format.',
+    ],
+    [
+        'SPATIAL_ARCHIVE_UNPACKS_TOO_LARGE',
+        'Same shape as its sibling above — unpackedBytes / limitBytes as raw integers (#3317). '
+            + 'The two are separate codes precisely so a client can say different things, which '
+            + 'one shared server sentence would undo.',
+    ],
+    [
+        'SPATIAL_TOO_MANY_PARCELS',
+        'Carries count / limit. The client says «над 10 000 парцела» with its own number '
+            + 'grouping; the English message is the fallback for a client that does not know '
+            + 'the code.',
+    ],
+    [
+        'SPATIAL_PARCEL_TOO_COMPLEX',
+        'Carries vertices / limit, and deliberately NOT the parcel NAME — that is '
+            + 'operator-supplied content from inside the uploaded file, which params must stay '
+            + 'free of. So the sentence has to be composed where the name is available.',
+    ],
+    [
+        'SPATIAL_IMPORT_TOO_COMPLEX',
+        'Carries vertices / limit across the whole import. Same composition as its two '
+            + 'siblings, and one server sentence for all three would lose which bound was hit.',
+    ],
+    [
+        'SPATIAL_FILE_UNREADABLE',
+        'Carries params.format (geojson / kml / shapefile) and the remedy differs by format — '
+            + 're-export as WGS84, or supply a .prj. A single server sentence cannot give the '
+            + 'right instruction for all three.',
+    ],
+    [
+        'SPATIAL_KMZ_NO_KML',
+        'A job-failure stamp read off a status poll as failedCode, which localizeErrorPayload '
+            + 'never sees, so an entry would be dead code. #3318 owns the modal string.',
+    ],
+    [
+        'SPATIAL_NO_POLYGONS',
+        'Carries params.skipped, and the sentence turns on whether it is zero — an empty layer '
+            + 'versus a file of points and lines are different problems with different fixes.',
+    ],
+    [
+        'SPATIAL_COORDINATES_OUT_OF_RANGE',
+        'A job-failure stamp. The remedy names a projection (КС2005 / EPSG:7801, or UTM 35N) '
+            + 'and is composed client-side beside the file picker that caused it.',
+    ],
+    [
+        'SPATIAL_PARSE_TIMEOUT',
+        'A job-failure stamp carrying params.seconds, read off a poll rather than returned by a '
+            + 'route, so localizeErrorPayload is never in the path.',
+    ],
+    [
+        'SPATIAL_GEOMETRY_UNPARSEABLE',
+        'A job-failure stamp from the PostGIS write stage, read off a poll. Not an envelope '
+            + 'code, so an entry could never be reached.',
+    ],
+    [
+        'SPATIAL_GEOMETRY_INVALID',
+        'A job-failure stamp from the topology check, read off a poll. Same unreachability as '
+            + 'its sibling above.',
+    ],
+    [
+        'SPATIAL_SOURCE_CRS_UNRESOLVED',
+        'A job-failure stamp: the projected-candidate probe could not pick a CRS. Read off a '
+            + 'poll, and the remedy is a re-export the modal explains.',
+    ],
+    [
+        'SPATIAL_IMPORT_INTERNAL',
+        'A job-failure stamp for a server fault. It exists so the poll carries a code rather '
+            + 'than null, and the client says its own "something went wrong" — a translated '
+            + 'server sentence would imply the farmer can act on it.',
+    ],
+    [
+        'CADASTRE_GEOMETRY_UNPARSEABLE',
+        'The cadastre import\'s own job-failure stamp, read off getCadastreImportJob rather '
+            + 'than returned by a route. Never passes through localizeErrorPayload.',
+    ],
+    [
+        'CADASTRE_GEOMETRY_INVALID',
+        'Same path as its sibling: a stamp on a job the client polls, not an envelope code, so '
+            + 'an entry would be unreachable.',
+    ],
+    [
+        'CADASTRE_SOURCE_CRS_UNRESOLVED',
+        'A job-failure stamp. The archive came from КАИС rather than from the operator, so the '
+            + 'sentence is about OUR import and is composed where that context exists.',
+    ],
+    [
+        'CADASTRE_NOT_CONFIGURED',
+        'A statement about the DEPLOYMENT, not about the farmer\'s request — no КАИС OpenData '
+            + 'endpoint is configured. The client says so in its own words or hides the feature.',
+    ],
+    [
+        'CADASTRE_IMPORT_INTERNAL',
+        'A job-failure stamp for a server fault, same reasoning as SPATIAL_IMPORT_INTERNAL: it '
+            + 'exists so the poll is not null, and the remedy is not the farmer\'s.',
+    ],
+];
+
+/**
+ * Codes whose `message` can never reach a client, so an entry would be dead
+ * (#3395).
+ *
+ * `DomainError` sets `expose = status < 500`, and `toApiError` replaces the
+ * message of an unexposed error with a flat "An error occurred". So a
+ * catalogue entry for either of these would be written, translated, reviewed
+ * and never rendered.
+ *
+ * Their three exposed siblings — `STALE_DATA` (409), `DEPRECATED_RESOURCE`
+ * (410) and `TENANT_ISOLATION_VIOLATION` (403) — got real entries in this same
+ * change instead, because they DO reach a reader and were reaching them in
+ * English. That is the ordinary rule; this list is the exception to it.
+ */
+const NEVER_EXPOSED_CODES: ReadonlyArray<[code: string, why: string]> = [
+    [
+        'CONFIGURATION_ERROR',
+        'A 500, so `expose` is false and `toApiError` substitutes "An error occurred" for the '
+            + 'message. An entry would be unreachable by construction, not merely unused.',
+    ],
+    [
+        'EXTERNAL_SERVICE_ERROR',
+        'A 502, so the same substitution applies. The message names an upstream service and is '
+            + 'for the log, which is not translated.',
+    ],
+];
+
+/**
  * Codes with no entry yet.
  *
  * **EMPTY as of batch 13, and it stays empty.** Every code thrown in `src/`
@@ -224,6 +385,98 @@ interface ThrownScan {
     literalCalls: number;
 }
 
+/**
+ * Where each coded error class keeps its code argument — DERIVED from the
+ * constructor signature, never written down (#3395).
+ *
+ * A hand-written index is a number that can be wrong with nothing to catch it,
+ * and that is not hypothetical: the first draft of this put `ValidationError`
+ * and `ConflictError` at 2 from reading their signatures, and a mutation that
+ * changed both to 1 left all thirteen tests green — because nothing in the
+ * tree constructs either with a code LITERAL, so the real population could not
+ * exercise the number. Deriving it removes the liability instead of testing
+ * around it.
+ *
+ * Two of them genuinely do differ — `ValidationError(message, details?, code,
+ * params?)` and `ConflictError` likewise — so a detector reading the second
+ * argument everywhere would read `details` as a refusal code, which is #1965's
+ * defect in a new place. Three more take no code at all
+ * (`UnauthorizedError`, `RateLimitedError`, `InternalError`) and drop out on
+ * their own rather than needing an exclusion.
+ *
+ * `DomainError` spells the parameter `domainCode`, so both names are accepted.
+ *
+ * The CLASS list is still an enumeration, because `new SomethingError(` cannot
+ * be told from any other constructor by shape, and a pattern loose enough to
+ * catch them all would read an ALLCAPS argument of any constructor as a code.
+ * Every name is asserted to RESOLVE below: a draft of a list like this on
+ * #2644 guessed five names and four did not exist, each silently inert and
+ * indistinguishable from a covered case.
+ */
+const CODED_CLASS_SOURCES = [
+    'src/lib/errors/types.ts',
+    'src/lib/errors/coded-failure.ts',
+    'src/lib/spatial/limits.ts',
+] as const;
+
+function codeArgIndexOf(className: string): number | null {
+    for (const rel of CODED_CLASS_SOURCES) {
+        const src = readFileSync(join(REPO_ROOT, rel), 'utf8');
+        // `[^{]*` and not `extends \\w+ `: `CodedFailureError` is declared
+        // `extends Error implements CodedFailure {`, which the tighter form
+        // missed — and a class that fails to resolve drops its codes OUT of
+        // the population silently, which is the failure direction that matters.
+        const cls = new RegExp(`class ${className}\\b[^{]*\\{`).exec(src);
+        if (!cls) continue;
+        const ctor = /constructor\(/.exec(src.slice(cls.index));
+        if (!ctor) continue;
+        const args = callArgs(src.slice(cls.index), ctor.index);
+        // Comments stripped, so a docblock naming `code` inside the parameter
+        // list — `SpatialLimitError` has a long one — cannot be read as a
+        // parameter. Without this its index comes back 0, the message slot.
+        const params = topLevelArgs(blankNonCode(args), 12).map((pz) =>
+            pz
+                .trim()
+                .split(':')[0]
+                .split('=')[0]
+                // Parameter-property modifiers: `CodedFailureError` declares
+                // `readonly code: string`, so without this the name comes back
+                // as "readonly code", the class resolves to null, and its
+                // three codes silently leave the population — which is how the
+                // first run of this derivation lost SPATIAL_IMPORT_INTERNAL,
+                // CADASTRE_IMPORT_INTERNAL and CADASTRE_NOT_CONFIGURED.
+                .replace(/\b(?:readonly|public|private|protected)\b/g, '')
+                .trim(),
+        );
+        const at = params.findIndex((pz) => pz === 'code' || pz === 'domainCode');
+        if (at >= 0) return at;
+        return null;
+    }
+    return null;
+}
+
+/** Classes whose constructor takes a code, with the derived position. */
+const CODED_CLASS_CODE_INDEX: Readonly<Record<string, number>> = Object.fromEntries(
+    [
+        'SpatialLimitError',
+        'CodedFailureError',
+        'DomainError',
+        'NotFoundError',
+        'ForbiddenError',
+        'UnsupportedMediaTypeError',
+        'GoneError',
+        'ValidationError',
+        'ConflictError',
+    ]
+        .map((c) => [c, codeArgIndexOf(c)] as const)
+        .filter((e): e is readonly [string, number] => e[1] !== null),
+);
+
+const CODED_CLASS_CALL = new RegExp(
+    `\\bnew (${Object.keys(CODED_CLASS_CODE_INDEX).join('|')})\\s*\\(`,
+    'g',
+);
+
 function thrownCodes(): ThrownScan {
     const found = new Map<string, Set<string>>();
     const opaque: string[] = [];
@@ -255,6 +508,76 @@ function thrownCodes(): ThrownScan {
             }
             opaque.push(`${rel}\u0000${codeExpr}`);
         }
+        /*
+         * The coded CLASSES too (#3395). The loop above matches
+         * `\bcoded[A-Za-z]*\s*\(` — the factory family — and 18 codes are
+         * constructed by calling a class directly instead:
+         * `new SpatialLimitError(message, code, status, params)`,
+         * `new CodedFailureError(message, code, params)`, and the `AppError`
+         * subclasses in `src/lib/errors/types.ts` built by name.
+         *
+         * They were INVISIBLE, which is worse than unentried-and-listed: this
+         * file's own docblock asserts "every code thrown in `src/` now has a
+         * Bulgarian entry except those in DELIBERATELY_UNENTRIED", and the
+         * exactness test below compares that union against a set those 18
+         * were never in. So the sentence was false and the guard was green.
+         *
+         * Three sibling guards already read this construction site by name —
+         * `import-job-failures-are-coded`, `error-codes-are-documented` and
+         * `error-params-carry-no-pii` each match `new SpatialLimitError(`. The
+         * shape was known; this one guard could not see it.
+         *
+         * The code's POSITION differs per class and is measured in
+         * `CODED_CLASS_CODE_INDEX` — two of them put it third. Only that one
+         * argument is read, never the message, for the #1965 reason: an
+         * ALLCAPS token inside a sentence is not a code.
+         */
+        for (const m of code.matchAll(CODED_CLASS_CALL)) {
+            /*
+             * Inside the factory file, only `DomainError` is read.
+             *
+             * The five DOMAIN factories there construct it with a LITERAL
+             * (`new DomainError(message, 'STALE_DATA', …)`) and those codes
+             * exist nowhere else, so they have to be read here or not at all.
+             * The GENERIC factories beside them forward their own `code`
+             * parameter, whose literal appears at each factory's CALL site and
+             * is already read by the loop above — reading it here instead
+             * reports the bare identifier `code` as an unreadable site, which
+             * is a hole that does not exist.
+             *
+             * Narrowed to the one class rather than skipping the file, because
+             * skipping it is what an earlier draft did and it preserved the
+             * blind spot this whole change is about.
+             */
+            if (rel === join('src', 'lib', 'errors', 'types.ts') && m[1] !== 'DomainError') {
+                continue;
+            }
+            const at = CODED_CLASS_CODE_INDEX[m[1]];
+            const args = topLevelArgs(callArgs(code, m.index), at + 1);
+            const codeExpr = args[at] ?? '';
+            const literals = [...codeExpr.matchAll(/'([A-Z][A-Z0-9_]{3,})'/g)].map((x) => x[1]);
+            if (literals.length) {
+                literalCalls++;
+                for (const c of literals) {
+                    if (!found.has(c)) found.set(c, new Set());
+                    found.get(c)!.add(rel);
+                }
+                continue;
+            }
+            /*
+             * An ABSENT second argument is not an unreadable code — it is no
+             * code. Several of these classes are routinely constructed with a
+             * message alone (`new ValidationError('…')`), which is how the
+             * first draft of this reported seven "opaque" sites whose code
+             * expression was the empty string. Declaring those would have
+             * recorded a hole that does not exist.
+             *
+             * A COMPUTED one is the real hole the factory loop records, and it
+             * goes to the same place.
+             */
+            if (codeExpr.trim() === '') continue;
+            opaque.push(`${rel}\u0000${codeExpr}`);
+        }
     }
     // Declared sites contribute their codes to the population.
     for (const [file, , codes] of DYNAMIC_CODE_SITES) {
@@ -284,7 +607,12 @@ const ENTRIED = new Set(Object.keys(bg.errors ?? {}));
 const scan = thrownCodes();
 const thrown = scan.codes;
 const unentried = [...thrown.keys()].filter((c) => !ENTRIED.has(c)).sort();
-const excused = new Set([...DELIBERATELY_UNENTRIED.map(([c]) => c), ...BACKLOG]);
+const excused = new Set([
+    ...DELIBERATELY_UNENTRIED.map(([c]) => c),
+    ...CLIENT_COMPOSED_CODES.map(([c]) => c),
+    ...NEVER_EXPOSED_CODES.map(([c]) => c),
+    ...BACKLOG,
+]);
 
 describe('a new refusal code ships with its Bulgarian entry (#1677)', () => {
     it('ranges over every thrown code — the denominators', () => {
@@ -443,9 +771,105 @@ describe('a new refusal code ships with its Bulgarian entry (#1677)', () => {
     });
 
     it('a deliberate exclusion carries a reason long enough to be one', () => {
-        for (const [code, why] of DELIBERATELY_UNENTRIED) {
+        // Every excusing list, not just the first — #3395 added two and a
+        // reason check that covered one of three would be the same gap this
+        // guard exists to close, one level up.
+        for (const [code, why] of [
+            ...DELIBERATELY_UNENTRIED,
+            ...CLIENT_COMPOSED_CODES,
+            ...NEVER_EXPOSED_CODES,
+        ]) {
             // A one-word "why" is how a decision becomes folklore.
             expect(`${code}: ${why.length > 80}`).toBe(`${code}: true`);
+        }
+    });
+
+    it('every enumerated coded class RESOLVED to a position — #3395', () => {
+        /*
+         * The failure direction that matters. A class whose declaration this
+         * derivation cannot find returns null, is filtered out of
+         * `CODED_CLASS_CODE_INDEX`, never reaches `CODED_CLASS_CALL`, and its
+         * codes leave the population — green, and quieter than before the
+         * widening. That happened twice while writing it: once because
+         * `CodedFailureError` is declared `extends Error implements
+         * CodedFailure {` and the pattern wanted `extends X {`, and once
+         * because its `code` parameter is `readonly code: string`.
+         *
+         * Both times the only symptom was three codes vanishing from a list of
+         * twenty-four, which `both lists are exact` caught only because they
+         * happened to be excused by name. A class added here and misspelled
+         * would have no such backstop.
+         */
+        const EXPECTED_CLASSES = [
+            'SpatialLimitError',
+            'CodedFailureError',
+            'DomainError',
+            'NotFoundError',
+            'ForbiddenError',
+            'UnsupportedMediaTypeError',
+            'GoneError',
+            'ValidationError',
+            'ConflictError',
+        ];
+        for (const c of EXPECTED_CLASSES) {
+            expect(`${c}: ${typeof CODED_CLASS_CODE_INDEX[c]}`).toBe(`${c}: number`);
+        }
+        // The two that genuinely differ, derived rather than asserted by hand:
+        // reading the second argument everywhere would take `details` for a
+        // code (#1965's defect in a new place).
+        expect(CODED_CLASS_CODE_INDEX.ValidationError).toBe(2);
+        expect(CODED_CLASS_CODE_INDEX.ConflictError).toBe(2);
+        expect(CODED_CLASS_CODE_INDEX.SpatialLimitError).toBe(1);
+        // And a class that takes NO code must not resolve, or the detector
+        // would read a message or a param bag as a refusal code.
+        for (const c of ['UnauthorizedError', 'RateLimitedError', 'InternalError']) {
+            expect(`${c}: ${codeArgIndexOf(c)}`).toBe(`${c}: null`);
+        }
+        // A name that does not exist at all resolves to null too, which is
+        // what makes the loop above an assertion rather than a tautology.
+        expect(codeArgIndexOf('NoSuchErrorClass')).toBeNull();
+        // Collected by tests/reporters/denominator-summary.cjs via the `[tag]`.
+        console.log(
+            `[coded-class-index] ${Object.keys(CODED_CLASS_CODE_INDEX).length} class(es) resolved: `
+                + Object.entries(CODED_CLASS_CODE_INDEX)
+                    .map(([c, i]) => `${c}@${i}`)
+                    .join(', '),
+        );
+    });
+
+    it('the three lists are DISJOINT — one code, one reason', () => {
+        // A code in two lists has two reasons, and deleting it from one leaves
+        // it excused by the other with nothing saying so. That is how an
+        // exemption survives the removal of its own justification.
+        const all = [
+            ...DELIBERATELY_UNENTRIED.map(([c]) => c),
+            ...CLIENT_COMPOSED_CODES.map(([c]) => c),
+            ...NEVER_EXPOSED_CODES.map(([c]) => c),
+        ];
+        const dupes = all.filter((c, i) => all.indexOf(c) !== i);
+        expect(dupes).toEqual([]);
+        // And the union really is what `excused` is built from, so none of the
+        // three can be dropped from that set without this failing.
+        expect([...excused].sort()).toEqual([...new Set(all)].sort());
+    });
+
+    it('the new lists stay OUT of the published 403 claim — #3395', () => {
+        /*
+         * `UNTRANSLATED_REFUSAL_CODES` is interpolated into the shared 403
+         * description, which tells every consumer that `message` is safe to
+         * render except for the codes it names. Not one code in either new
+         * list is a 403 — they are 413, 422 and job-failure stamps — so adding
+         * them there would put a sentence about them into ~476 responses they
+         * cannot appear in.
+         *
+         * Asserted rather than left to care, because the parity test above
+         * compares `UNTRANSLATED_REFUSAL_CODES` to `DELIBERATELY_UNENTRIED`
+         * alone, and the obvious "fix" when that fails is to widen the
+         * published list.
+         */
+        const published = new Set<string>(UNTRANSLATED_REFUSAL_CODES);
+        for (const [code] of [...CLIENT_COMPOSED_CODES, ...NEVER_EXPOSED_CODES]) {
+            expect(`${code} published: ${published.has(code)}`).toBe(`${code} published: false`);
         }
     });
 
