@@ -30,6 +30,7 @@
  * @module lib/market/xlsx
  */
 import { XMLParser } from 'fast-xml-parser';
+import { inflateWithinCap } from '@/lib/zip/inflate-within-cap';
 
 /**
  * Refuse an archive larger than this before decompressing it.
@@ -40,6 +41,36 @@ import { XMLParser } from 'fast-xml-parser';
  * Mirrors `DEFAULT_MAX_ARCHIVE_BYTES` in the cadastre client.
  */
 export const DEFAULT_MAX_XLSX_BYTES = 32 * 1024 * 1024;
+
+/**
+ * How far the XML parts of a workbook may INFLATE, in total (#3403).
+ *
+ * `DEFAULT_MAX_XLSX_BYTES` bounds what ARRIVES and nothing bounded what it
+ * became. Every part was read with `async('string')`, which allocates the
+ * whole entry, and a worksheet is XML that deflates extremely well — a sheet
+ * of repeated cells passes 1000:1 — so a workbook inside the compressed cap
+ * could ask the process for gigabytes. `DEFAULT_MAX_ROWS` does not help: it
+ * bounds the rows PARSED, which is after the XML is a string in memory.
+ *
+ * 128 MB is DERIVED from the largest workbook the row cap admits, measured
+ * rather than guessed (2026-12-06):
+ *
+ *   · 50,000 rows of the ПРЗ register's shape — seven inline-string cells —
+ *     is **22.9 MB** of worksheet XML.
+ *   · a shared-string table can be of comparable size for the same data, so
+ *     call the worst legitimate case ~46 MB.
+ *   · ×2 for a workbook that is wider or more verbosely encoded than either
+ *     shape measured, rounded up.
+ *
+ * For context on how much headroom that is: the two live feeds are the World
+ * Bank Pink Sheet at ~580 KB and the Oil Bulletin history at ~4.4 MB
+ * compressed, both around a thousand rows, and a 2,000-row × 70-column
+ * numeric sheet measures 5.2 MB.
+ *
+ * It is a TOTAL across the parts read, not a per-part cap: four parts each
+ * just under a per-part limit reach the same memory by another route.
+ */
+export const DEFAULT_MAX_XLSX_UNPACKED_BYTES = 128 * 1024 * 1024;
 
 /** Refuse a sheet with more rows than this. Both feeds are ~1000 rows. */
 export const DEFAULT_MAX_ROWS = 50_000;
@@ -62,6 +93,11 @@ export interface XlsxSheet {
 export interface ReadXlsxOptions {
     maxBytes?: number;
     maxRows?: number;
+    /**
+     * Total unpacked bytes the workbook's XML parts may inflate to (#3403).
+     * Defaults to `DEFAULT_MAX_XLSX_UNPACKED_BYTES`.
+     */
+    maxUnpackedBytes?: number;
 }
 
 /**
@@ -161,8 +197,48 @@ export async function readXlsxSheet(
 ): Promise<XlsxSheet> {
     const zip = await loadZip(bytes, opts.maxBytes ?? DEFAULT_MAX_XLSX_BYTES);
     const maxRows = opts.maxRows ?? DEFAULT_MAX_ROWS;
+    const unpackedCap = opts.maxUnpackedBytes ?? DEFAULT_MAX_XLSX_UNPACKED_BYTES;
 
-    const workbookXml = await zip.file('xl/workbook.xml')?.async('string');
+    /*
+     * Every part is read through this, against what the workbook's total has
+     * LEFT (#3403). `async('string')` allocated the whole entry, so the only
+     * bound was on the COMPRESSED archive — and XML deflates far too well for
+     * that to be a bound on memory.
+     *
+     * A running total rather than a per-part cap: four parts each just under
+     * a per-part limit reach the same memory by another route.
+     *
+     * `inflateWithinCap` checks the entry's declared size against the
+     * remaining budget first, because that is free, then COUNTS the bytes as
+     * they inflate and abandons the stream the moment the count passes —
+     * because the declared size is the archive's own claim and a lying one is
+     * the zip-bomb shape.
+     *
+     * Returns undefined for an absent part, so each call site keeps its own
+     * "missing part" message rather than this deciding which parts are
+     * required.
+     */
+    let unpacked = 0;
+    const part = async (name: string): Promise<string | undefined> => {
+        const entry = zip.file(name);
+        if (!entry) return undefined;
+        const { bytes: raw } = await inflateWithinCap(
+            entry,
+            unpackedCap - unpacked,
+            (n) =>
+                new XlsxError(
+                    `Workbook part ${name} inflates past the remaining budget `
+                        + `(${unpacked + n} bytes of ${unpackedCap}). `
+                        + 'Possible ZIP-bomb — refusing to read.',
+                ),
+            true,
+        );
+        const buf = raw ?? Buffer.alloc(0);
+        unpacked += buf.length;
+        return buf.toString('utf8');
+    };
+
+    const workbookXml = await part('xl/workbook.xml');
     if (!workbookXml) throw new XlsxError('Missing xl/workbook.xml — not an XLSX');
 
     const workbook = parser.parse(workbookXml) as XmlNode;
@@ -183,7 +259,7 @@ export async function readXlsxSheet(
     }
 
     // Resolve r:id → worksheet part through the workbook rels.
-    const relsXml = await zip.file('xl/_rels/workbook.xml.rels')?.async('string');
+    const relsXml = await part('xl/_rels/workbook.xml.rels');
     let target: string | undefined;
     if (relsXml) {
         const rels = parser.parse(relsXml) as XmlNode;
@@ -200,11 +276,11 @@ export async function readXlsxSheet(
         ? `xl/${target.replace(/^\/?xl\//, '').replace(/^\//, '')}`
         : `xl/worksheets/sheet${index}.xml`;
 
-    const sheetXml = await zip.file(path)?.async('string');
+    const sheetXml = await part(path);
     if (!sheetXml) throw new XlsxError(`Worksheet part not found: ${path}`);
 
     // Shared strings are optional — a workbook with only inline strings has none.
-    const sharedXml = await zip.file('xl/sharedStrings.xml')?.async('string');
+    const sharedXml = await part('xl/sharedStrings.xml');
     const shared: string[] = sharedXml
         ? asArray<XmlNode>(node(node(parser.parse(sharedXml) as XmlNode, 'sst') as XmlNode, 'si')).map(siText)
         : [];

@@ -49,21 +49,19 @@ const CAPPED = /\binflateWithinCap\s*\(/;
  * file somebody uploads.
  */
 const WHOLE_ENTRY_ALLOWED: Readonly<Record<string, string>> = {
-    'src/lib/market/xlsx.ts':
-        'KNOWN, FILED as #3403 and not fixed here. `readXlsxSheet` caps the COMPRESSED '
-        + 'workbook (32 MB) and reads each XML part with `async(\'string\')`, so a '
-        + 'workbook inside that cap can inflate without bound — and one of its four '
-        + 'callers is the ПРЗ register OPERATOR UPLOAD. Left for #3403 because the fix '
-        + 'needs a measured unpacked budget across four callers with different caps, '
-        + 'which is not #3389\'s scope; the exemption is what keeps this visible '
-        + 'rather than letting the sweep pass over it.',
-    'src/lib/cadastre/ownership.ts':
-        'KNOWN, FILED as #3403 alongside its sibling. Same shape — a nested-zip XLSX '
-        + 'read with `async(\'uint8array\')` then `async(\'string\')` twice — and it '
-        + 'has NO caller outside its own test: the КАИС ПИ ownership reader, built '
-        + 'ahead of its wiring. Harmless while nothing calls it, and the first thing to '
-        + 'become reachable when somebody does, so it is recorded here rather than '
-        + 'rediscovered then.',
+    /*
+     * EMPTY, and it stays empty.
+     *
+     * It held `src/lib/market/xlsx.ts` and `src/lib/cadastre/ownership.ts`
+     * when this guard was written for #3389 — both found by its own sweep
+     * rather than by anybody's memory — with reasons naming #3403. #3403 is
+     * fixed, so the entries are deleted rather than left to rot into a
+     * permanent allowlist.
+     *
+     * An entry here means a file inflates a whole entry and MAY: its archive
+     * is ours, or its entries are already bounded by something this rule
+     * cannot see. It is not a place to park a known hole.
+     */
 };
 
 function zipReaders(): string[] {
