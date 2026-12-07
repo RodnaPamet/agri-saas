@@ -89,6 +89,48 @@ export interface AcknowledgedBreakingChange {
  */
 export const ACKNOWLEDGED_BREAKING_CHANGES: readonly AcknowledgedBreakingChange[] = [
     {
+        kind: 'property-removed',
+        schema: 'VerifyFarmClaimRequest',
+        property: 'reviewedBy',
+        contractVersion: 3,
+        pr: 3424,
+        date: '2026-12-07',
+        why:
+            'A REQUEST property, removed because a caller must not name the reviewer '
+            + '(#3358). This body took `reviewedBy: z.string().max(200)` into the audit '
+            + 'trail of the review that decides whether a farm\u2019s identity is '
+            + 'confirmed \u2014 so the record said whatever the caller typed.\n\n'
+            + 'The classifier reports it as "a client reading it gets undefined", which is '
+            + 'the RESPONSE framing; on a request the effect is that the server stops '
+            + 'honouring a field. Zod strips unknown keys here, so a client still sending '
+            + 'it gets a 200 and its value ignored rather than a 400 \u2014 the mildest '
+            + 'shape this narrowing could take, and the reason it is acknowledged rather '
+            + 'than deprecated over a window.\n\n'
+            + 'The value is derived from the KEY now (`platform-key:<generation>`, via the '
+            + 'same `moderatorRefFor` the moderation surface uses). Measured on '
+            + '`agrent_production` 2026-12-07 before changing it: ZERO rows carry a '
+            + '`reviewedBy` anywhere \u2014 SupportScheme 2 rows / 0 reviewed, '
+            + 'NewsDerivedEvent 23 / 0, one PENDING claim \u2014 so no stored value is '
+            + 'reinterpreted and no column ends up with two spellings in it.\n\n'
+            + 'This repo had already written the rule it broke, in the feature-flag '
+            + 'console: "accepting an actor id from the body would put a caller-supplied '
+            + 'name in an attribution field, which is worse than an absent one."',
+    },
+    {
+        kind: 'property-removed',
+        schema: 'DisputeFarmClaimRequest',
+        property: 'reviewedBy',
+        contractVersion: 3,
+        pr: 3424,
+        date: '2026-12-07',
+        why:
+            'The sibling of `VerifyFarmClaimRequest` above, same removal, same reason, '
+            + 'same measurement. Recorded as its own entry rather than folded in: these '
+            + 'are two operations a client calls separately, and a reader chasing one '
+            + 'should not have to find the other\u2019s entry to learn why its body '
+            + 'changed.',
+    },
+    {
         kind: 'schema-removed',
         schema: 'AutomationExecution',
         contractVersion: 3,

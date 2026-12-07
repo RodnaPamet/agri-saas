@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server';
 import { z } from 'zod';
 
 import { verifyFarmClaim, type VerifyOutcome } from '@/app-layer/usecases/farm-identity-review';
+import { moderatorRefFor } from '@/lib/auth/platform-admin';
 import { jsonResponse } from '@/lib/api-response';
 import { assertPlatformSupport } from '@/lib/auth/platform-support';
 import { withApiErrorHandling } from '@/lib/errors/api';
@@ -107,7 +108,14 @@ export const POST = withApiErrorHandling(
                 eik: parsed.data.eik,
                 // FROM THE SESSION. See the docblock: the keyed door takes
                 // this from the body, which lets the caller name anybody.
-                reviewedBy: ctx.userId,
+                // PREFIXED through the shared helper (#3358), so the column
+                // is self-describing to a reader who has only it: `user:<id>`
+                // here, `platform-key:<generation>` on the keyed sibling. A
+                // bare cuid would read as neither. Nothing is rewritten by
+                // this — measured 2026-12-07, no production row carries a
+                // `reviewedBy` at all, so there is no second spelling to
+                // create.
+                reviewedBy: moderatorRefFor({ kind: 'user', userId: ctx.userId }),
             });
 
             return jsonResponse({ result: outcome.result }, { status: STATUS_FOR[outcome.result] });

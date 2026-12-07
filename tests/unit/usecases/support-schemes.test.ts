@@ -140,24 +140,30 @@ describe('the platform review queue', () => {
         mockPrisma.supportScheme.findUnique.mockResolvedValue(row());
         mockPrisma.supportScheme.update.mockResolvedValue(row({ reviewStatus: 'APPROVED' }));
 
-        await reviewSupportScheme('s-1', 'APPROVED', 'req-123');
+        await reviewSupportScheme('s-1', 'APPROVED', { kind: 'platform-key', generation: 'current' });
 
         const data = mockPrisma.supportScheme.update.mock.calls[0][0].data;
         expect(data.reviewStatus).toBe('APPROVED');
-        expect(data.reviewedBy).toBe('req-123');
+        // Which KEY authorised it, not a string the caller chose (#3358). It
+        // took `x-request-id` before — a header the middleware preserves when
+        // a client sends one — so `approved-by-the-ministry` was a legal value
+        // for the record that says a human checked an AI-extracted date.
+        expect(data.reviewedBy).toBe('platform-key:current');
         expect(data.reviewedAt).toBeInstanceOf(Date);
     });
 
     it('rejects too', async () => {
         mockPrisma.supportScheme.findUnique.mockResolvedValue(row());
         mockPrisma.supportScheme.update.mockResolvedValue(row({ reviewStatus: 'REJECTED' }));
-        await reviewSupportScheme('s-1', 'REJECTED', 'req-123');
+        await reviewSupportScheme('s-1', 'REJECTED', { kind: 'platform-key', generation: 'current' });
         expect(mockPrisma.supportScheme.update.mock.calls[0][0].data.reviewStatus).toBe('REJECTED');
     });
 
     it('404s on an unknown id rather than creating one', async () => {
         mockPrisma.supportScheme.findUnique.mockResolvedValue(null);
-        await expect(reviewSupportScheme('nope', 'APPROVED', 'req')).rejects.toThrow(/not found/i);
+        await expect(
+            reviewSupportScheme('nope', 'APPROVED', { kind: 'platform-key', generation: 'current' }),
+        ).rejects.toThrow(/not found/i);
         expect(mockPrisma.supportScheme.update).not.toHaveBeenCalled();
     });
 });

@@ -28,26 +28,30 @@
  * threshold anything acts on by itself. Do not build a client that
  * auto-approves above a number.
  *
- * ── `reviewedBy` IS CALLER-CONTROLLED, THREE DIFFERENT WAYS (#3358) ──
+ * ── `reviewedBy` IS NO LONGER CALLER-CONTROLLED (#3358) ──
  *
- * A keyed route has no session, so every one of these records an actor it
- * cannot verify:
+ * It was, three different ways, and the history is worth keeping because the
+ * middle one was invisible:
  *
- *   | route | `reviewedBy` comes from |
+ *   | route | it used to come from |
  *   |---|---|
  *   | farm-claim verify / dispute | the request BODY — openly caller-supplied |
  *   | support-scheme review | the `x-request-id` HEADER, else `'platform-admin'` |
- *   | the session-gated twins under `/api/t/{slug}/admin/` | `ctx.userId` |
+ *   | news-derived-event approve / reject | the same header, via a second copy of one interface |
+ *   | the session-gated twins under `/api/t/{slug}/admin/` | `ctx.userId`, unprefixed |
  *
- * The middle one is the trap: it reads as a server-generated correlation id
- * and is not — `src/middleware.ts` PRESERVES a client-supplied
- * `x-request-id` and only generates one when absent. So the field that records
- * who approved an AI-extracted application date can be any string the caller
- * sends.
+ * The header one was the trap: it reads as a server-generated correlation id
+ * and is not — `src/middleware.ts` PRESERVES a client-supplied `x-request-id`
+ * and only generates one when absent. So the field recording who approved an
+ * AI-extracted application date could be any string the caller sent.
  *
- * Treat `reviewedBy` on this surface as "something the caller asserted", never
- * as identity. #2735 owns the credential model that would make it a person;
- * #3358 records the inconsistency itself.
+ * All five now go through `moderatorRefFor`, so the value is self-describing
+ * to a reader who has only the column: `platform-key:<generation>` where a key
+ * authorised it, `user:<id>` where a session did. **It still names no person
+ * for a keyed review** — there is one shared key, so the honest record is
+ * which generation of it was used, and #2735 owns the credential model that
+ * would change that. The difference is that it is now honest about its limit
+ * rather than wrong about its meaning.
  *
  * ── A WRITE WHOSE EVIDENCE IS SUPPLIED CANNOT HAVE A ONE-CLICK CONTROL ──
  *
@@ -164,14 +168,6 @@ const GATE_REFUSALS = {
     },
 } as const;
 
-const REVIEWED_BY_BODY = z.string().max(200).openapi({
-    description:
-        '**Caller-supplied, and not verified (#3358).** This route has no session, so '
-        + 'whatever string you send is what the review record carries. Treat it as an '
-        + 'assertion, never as identity; #2735 owns the credential model that would make '
-        + 'it a person.',
-});
-
 const HandlingClock = z
     .object({
         n: z.number().int().openapi({
@@ -222,7 +218,13 @@ const NewsDerivedEvent = z
         status: z.enum(['PROPOSED', 'APPROVED', 'REJECTED']),
         reviewedAt: z.string().datetime().nullable(),
         reviewedBy: z.string().nullable().openapi({
-            description: 'Caller-asserted on this surface — see #3358.',
+            description:
+                'WHO decided, prefixed so it is self-describing: `platform-key:<generation>` '
+                + 'where a key authorised it, `user:<id>` where a session did. It still names no '
+                + 'PERSON for a keyed review — one shared key, so the honest record is which '
+                + 'generation of it was used (#2735 owns the credential model that would change '
+                + 'that). Caller-asserted until #3358.',
+            example: 'platform-key:current',
         }),
         createdAt: z.string().datetime(),
     })
@@ -382,7 +384,6 @@ export function registerPlatformReviewPaths(registry: OpenAPIRegistry): void {
                         'From the register, not from the row. Trimmed. Malformed is a 400; '
                         + 'well-formed-but-different is a 422.',
                 }),
-                reviewedBy: REVIEWED_BY_BODY,
             })
             .openapi('VerifyFarmClaimRequest'),
         success: {
@@ -437,7 +438,6 @@ export function registerPlatformReviewPaths(registry: OpenAPIRegistry): void {
                         'Required — it is what separates a reviewer\'s refusal from an '
                         + 'automatic collision.',
                 }),
-                reviewedBy: REVIEWED_BY_BODY,
             })
             .openapi('DisputeFarmClaimRequest'),
         success: {
