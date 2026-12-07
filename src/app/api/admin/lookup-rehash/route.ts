@@ -28,7 +28,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { jsonResponse } from '@/lib/api-response';
-import { verifyPlatformApiKey, PlatformAdminError } from '@/lib/auth/platform-admin';
+import { platformKeyGate } from '@/lib/auth/platform-key-gate';
 import {
     rehashLookupHashes,
     countStaleLookupHashes,
@@ -49,22 +49,10 @@ const Body = z.object({
     batchSize: z.number().int().min(1).max(5000).optional(),
 });
 
-function platformGate(req: NextRequest): NextResponse | null {
-    try {
-        verifyPlatformApiKey(req);
-        return null;
-    } catch (err) {
-        if (err instanceof PlatformAdminError) {
-            return NextResponse.json({ error: err.message }, { status: err.status });
-        }
-        throw err;
-    }
-}
-
 /** How much is outstanding, and may the previous key go. Read-only. */
 export const GET = withApiErrorHandling(async (req: NextRequest) => {
-    const refused = platformGate(req);
-    if (refused) return refused;
+    const gate = platformKeyGate(req);
+    if (!gate.ok) return gate.response;
 
     // ONE scan, two answers. Every row in scope is decrypted to compute this,
     // so handing the counts to the verdict rather than letting it re-scan is
@@ -95,8 +83,8 @@ export const GET = withApiErrorHandling(async (req: NextRequest) => {
 /** One pass. Idempotent — a row already current is skipped. */
 export const POST = withApiErrorHandling(
     async (req: NextRequest) => {
-        const refused = platformGate(req);
-        if (refused) return refused;
+        const gate = platformKeyGate(req);
+        if (!gate.ok) return gate.response;
 
         let raw: unknown = {};
         try {

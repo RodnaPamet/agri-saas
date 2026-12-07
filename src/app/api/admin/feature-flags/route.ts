@@ -36,7 +36,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { jsonResponse } from '@/lib/api-response';
-import { verifyPlatformApiKey, PlatformAdminError } from '@/lib/auth/platform-admin';
+import { platformKeyGate } from '@/lib/auth/platform-key-gate';
 import { flagsForcedOff } from '@/lib/feature-flags';
 import { UpsertFlagBody } from '@/app-layer/schemas/feature-flag-admin.schemas';
 import { listFeatureFlags, upsertFeatureFlag } from '@/app-layer/usecases/feature-flag-admin';
@@ -51,21 +51,9 @@ export const runtime = 'nodejs';
 // create in one place and never edit in the other.
 
 /** Convert the verifier's typed failure into its HTTP answer. */
-function platformGate(req: NextRequest): NextResponse | null {
-    try {
-        verifyPlatformApiKey(req);
-        return null;
-    } catch (err) {
-        if (err instanceof PlatformAdminError) {
-            return NextResponse.json({ error: err.message }, { status: err.status });
-        }
-        throw err;
-    }
-}
-
 export const GET = withApiErrorHandling(async (req: NextRequest) => {
-    const refused = platformGate(req);
-    if (refused) return refused;
+    const gate = platformKeyGate(req);
+    if (!gate.ok) return gate.response;
 
     return jsonResponse({
         flags: await listFeatureFlags(),
@@ -81,8 +69,8 @@ export const GET = withApiErrorHandling(async (req: NextRequest) => {
 
 export const PUT = withApiErrorHandling(
     async (req: NextRequest) => {
-        const refused = platformGate(req);
-        if (refused) return refused;
+        const gate = platformKeyGate(req);
+        if (!gate.ok) return gate.response;
 
         let raw: unknown;
         try {

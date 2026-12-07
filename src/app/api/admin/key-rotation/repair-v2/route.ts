@@ -31,7 +31,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { jsonResponse } from '@/lib/api-response';
-import { verifyPlatformApiKey, PlatformAdminError } from '@/lib/auth/platform-admin';
+import { platformKeyGate } from '@/lib/auth/platform-key-gate';
 import { repairMisplacedV2, countMisplacedV2 } from '@/app-layer/usecases/global-key-rotation';
 import { appendPlatformAuditEntry } from '@/lib/audit/platform-audit-writer';
 import { LOGIN_LIMIT } from '@/lib/security/rate-limit';
@@ -40,22 +40,10 @@ export const runtime = 'nodejs';
 /** Each row is a DEK fetch plus two AES operations; the 15s default is short. */
 export const maxDuration = 300;
 
-function platformGate(req: NextRequest): NextResponse | null {
-    try {
-        verifyPlatformApiKey(req);
-        return null;
-    } catch (err) {
-        if (err instanceof PlatformAdminError) {
-            return NextResponse.json({ error: err.message }, { status: err.status });
-        }
-        throw err;
-    }
-}
-
 /** How many misplaced `v2:` values remain. Read-only. */
 export const GET = withApiErrorHandling(async (req: NextRequest) => {
-    const refused = platformGate(req);
-    if (refused) return refused;
+    const gate = platformKeyGate(req);
+    if (!gate.ok) return gate.response;
 
     const misplaced = await countMisplacedV2();
     return jsonResponse({
@@ -75,8 +63,8 @@ export const GET = withApiErrorHandling(async (req: NextRequest) => {
  */
 export const POST = withApiErrorHandling(
     async (req: NextRequest) => {
-        const refused = platformGate(req);
-        if (refused) return refused;
+        const gate = platformKeyGate(req);
+        if (!gate.ok) return gate.response;
 
         const perColumn = await repairMisplacedV2();
         const sum = (f: (r: (typeof perColumn)[number]) => number): number =>

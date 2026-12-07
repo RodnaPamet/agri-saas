@@ -3855,14 +3855,22 @@ PERSON for a keyed review — one shared key, so the honest record is which
 generation of it was used, and **#2735** owns the credential model that would
 change that. Honest about its limit rather than wrong about its meaning.
 
-**`platformKeyGate` hands back the ACTOR, not a boolean.** Every keyed route
-needs a refusal response and a value to attribute with, and five had written
-the first by hand then thrown the second away — two carried a byte-identical
-`platformGate(req): NextResponse | null`. The gate returns
-`{ ok: true, actor }` or `{ ok: false, response }`, so there is nothing left to
-forget to build and no reason to reach for a header. **Thirteen keyed routes
-still hand-roll it (#3423)**; that is duplication rather than a defect for them,
-because a feature-flag write needs a refusal and no actor.
+**`platformKeyGate` hands back the ACTOR, not a boolean, and it is now the ONLY
+gate.** Every keyed route needs a refusal response and a value to attribute
+with, and they had written the first by hand then thrown the second away. The
+gate returns `{ ok: true, actor }` or `{ ok: false, response }`, so there is
+nothing left to forget to build and no reason to reach for a header.
+
+**All fifteen keyed routes go through it (#3423), and there were THREE local
+shapes rather than one** — `NextResponse | null`,
+`{ generation } | NextResponse`, and `{ refused } | { generation }`. Only the
+last kept the generation in a usable form; the first discarded it outright,
+which is how two routes came to read a reviewer's name out of the request
+body. `attribution-is-never-caller-supplied` holds the count of hand-rolled
+gates at zero now, which is the rule that prevents the next one — the earlier
+pair-only rule was right while thirteen of them were harmless duplication, and
+is kept beside it because the two fail on different mistakes: a route can use
+the gate and still take its attribution from somewhere else.
 
 **It lives in `lib/auth/platform-key-gate.ts`, NOT in `platform-admin.ts`**, and
 `worker-bundle-imports-resolve` is why: that module is reachable from
