@@ -2718,7 +2718,7 @@
                 "cadastreUnavailable": "Some cadastral boundaries could not be loaded, so what is drawn is incomplete. Try again in a few minutes.",
                 "cadastreIndexing": "Loading the cadastral boundaries for this area — they will appear in a moment.",
                 "cadastreNoCoverage": "Cadastral boundaries are shown around your own parcels. Pan back to a field to see them.",
-                "cadastreCapped": "Too many cadastral parcels to draw at once. Zoom in to see them all.",
+                "cadastreCapped": "Too many cadastral boundaries to draw at once. Zoom in to see them all.",
                 "locateMe": "Locate me",
                 "zoomHintWindows": "Use Ctrl + scroll to zoom the map",
                 "zoomHintMac": "Use ⌘ + scroll to zoom the map",
