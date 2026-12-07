@@ -50,8 +50,8 @@ describe('summarizeRuleExecutions', () => {
         // The discrimination that makes null worth having: a rule that ran and
         // always failed is genuinely 0, and must not be reported as "no data".
         const out = summarizeRuleExecutions([rule('r1')], [
-            { ruleId: 'r1', status: 'FAILED', nextRuleId: null },
-            { ruleId: 'r1', status: 'FAILED', nextRuleId: null },
+            { ruleId: 'r1', status: 'FAILED', createdAt: new Date() },
+            { ruleId: 'r1', status: 'FAILED', createdAt: new Date() },
         ]);
         expect(out.rules[0].successRate).toBe(0);
     });
