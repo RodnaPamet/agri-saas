@@ -86,6 +86,16 @@ const KNOWN_URLS_TAKE = 5_000;
  * this binds only on a burst; the rest are still named, without analysis.
  */
 export const MZH_ANALYSE_PER_RUN = 5;
+/**
+ * Documents SUMMARISED per run that have no summary yet (#3396, owner
+ * 2026-12-06: "all at once"). The email's analysis reaches only a NEW
+ * document, so the back catalogue, and the documents analysed before
+ * summaries were stored (#3312 landed after them), never got one. A run
+ * catches up on every document still without one; after the first, that is
+ * only what the email path could not read. Bounded so a burst of new
+ * listings cannot turn one run into an unbounded spend.
+ */
+export const MZH_SUMMARISE_PER_RUN = 100;
 const MAX_DOC_BYTES = 20 * 1024 * 1024;
 
 export interface DiscoveryOptions {
@@ -112,6 +122,8 @@ export interface DiscoveryResult {
     readonly mail: 'sent' | 'nothing-new' | 'no-address' | 'failed';
     /** Analyses that succeeded AND whose summary was stored for the feed. */
     readonly summarised: number;
+    /** Back-catalogue summaries written this run (#3396). */
+    readonly caughtUp: number;
 }
 
 async function fetchHtml(url: string, opts: DiscoveryOptions): Promise<string | { failure: string }> {
@@ -336,6 +348,8 @@ export async function runSourceDocumentDiscovery(opts: DiscoveryOptions = {}): P
         }
     }
 
+    const caughtUp = await summariseTheRest(opts);
+
     // One line with every denominator: which listings were read, which were
     // not and why, what was baselined, found and announced.
     const broken = listings.filter((l) => l.status !== 'read');
@@ -352,10 +366,39 @@ export async function runSourceDocumentDiscovery(opts: DiscoveryOptions = {}): P
         // Beside `analysed`, so a summary that failed to STORE reads as the
         // gap between the two rather than as a quiet feed.
         summarised,
+        caughtUp,
         mail,
     });
 
-    return { listings, found, notified, mail, summarised };
+    return { listings, found, notified, mail, summarised, caughtUp };
+}
+
+/**
+ * Summaries for every document the model has never answered for (#3396):
+ * the back catalogue, and anything the email path did not reach. Newest
+ * first, so the page fills from the top. Summary only — nothing is emailed,
+ * and the analysis's suggestions are dropped as `storeSummary` drops them.
+ *
+ * "Never answered for" is `analysedAt` NULL, which `storeSummary` stamps
+ * whenever the model answered — a refused summary included — so a document
+ * is paid for once. One with no readable text (a Word file, a page that will
+ * not load) never reaches the model and is tried again next run, at the cost
+ * of a fetch.
+ */
+async function summariseTheRest(opts: DiscoveryOptions): Promise<number> {
+    const rows = await prisma.sourceDocumentDiscovery.findMany({
+        where: { summary: null, analysedAt: null },
+        orderBy: [{ firstSeenAt: 'desc' }, { id: 'asc' }],
+        take: MZH_SUMMARISE_PER_RUN,
+        select: { id: true, url: true, series: true, title: true },
+    });
+    let written = 0;
+    for (const row of rows) {
+        const analysis = await analyseDocument(row, opts);
+        if (!analysis) continue;
+        if (await storeSummary(row.id, analysis.summary, opts.now ?? new Date())) written += 1;
+    }
+    return written;
 }
 
 /**
@@ -391,9 +434,14 @@ const NAMES_THE_APP = /agrent|агрент/i;
  */
 async function storeSummary(id: string, summary: string, at: Date): Promise<boolean> {
     const text = sanitizePlainText(summary);
-    if (!text) return false;
-    if (NAMES_THE_APP.test(text)) {
-        logger.warn('mzh-discovery.summary_refused', { component: 'mzh-discovery', id, reason: 'names-the-app' });
+    const refused = !text ? 'empty' : NAMES_THE_APP.test(text) ? 'names-the-app' : null;
+    if (refused) {
+        logger.warn('mzh-discovery.summary_refused', { component: 'mzh-discovery', id, reason: refused });
+        // The model DID answer: stamped, so the catch-up does not pay for the
+        // same document every day (#3396). The summary stays empty.
+        await prisma.sourceDocumentDiscovery
+            .update({ where: { id }, data: { analysedAt: at } })
+            .catch(() => undefined);
         return false;
     }
     try {
