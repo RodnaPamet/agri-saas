@@ -51,6 +51,9 @@ jest.mock('react-map-gl/maplibre', () => {
             return React.createElement('div', { 'data-testid': 'map' }, children);
         },
     );
+    // `react/display-name` wants one on a forwardRef component, and a mock is
+    // not exempt: the name is what a failing render shows in the tree.
+    Map.displayName = 'MockMap';
     return {
         __esModule: true,
         default: Map,
