@@ -10,10 +10,35 @@ spray attack does not consume the read budget for legitimate users.
 | Tier | Preset | Budget | Applied at | Key shape |
 |------|--------|--------|------------|-----------|
 | **SCIM** | `SCIM_LIMIT` 300/min + `SCIM_IP_LIMIT` 600/min | 300/min per bearer, 600/min per source IP | Edge middleware (public-path branch) | `(bearer-fingerprint)` and `(IP)` |
-| **Auth** | tiered (10/30/60 per min) | 10/min for sign-in callbacks; 30/min for session probes; 60/min for `/csrf` and `/providers` | Edge middleware | `(IP, ua-hash)` |
+| **Auth** | tiered (10/30/60 per min) | 10/min for sign-in callbacks, `/api/auth/token*` and every `/api/auth/native/` leg; 30/min for session probes; 60/min for `/csrf` and `/providers` | Edge middleware | `(IP, ua-hash)` |
 | **Mutation** | `API_MUTATION_LIMIT` | 60 per minute | Node route handlers via `withApiErrorHandling` | `(IP, userId)` |
 | **Read** | `API_READ_LIMIT` | 120 per minute | Edge middleware | `(IP, userId, tenantSlug)` |
 | **Insurance lead** | `INSURANCE_LEAD_LIMIT` | 20 per **hour** | `POST /t/{slug}/insurance/leads`, scope `insurance-lead` | `(IP, userId)` |
+
+### Why the native handoff legs are Edge-only
+
+All seven legs of the native sign-in handoff — `start`, `complete`, `adopt`,
+`apple`, `exchange`, `mfa`, `revoke` — are throttled at the EDGE and carry no
+handler preset. They are unauthenticated by definition, so
+`buildRateLimitKey` resolves them to `<scope>:ip:<ip>:anon`: a handler-level
+`LOGIN_LIMIT` there keys on IP ALONE and its 15-minute lockout becomes
+IP-wide, which locks a whole carrier-NAT egress out of signing in after ten
+attempts by one client. The Edge tier keys on `(IP, ua-hash)` at 10/min with
+no lockout, so a shared egress recovers in a minute and distinct devices
+mostly get distinct keys.
+
+Each route still passes a `scope` (`native-auth-apple`, …) with no `config`,
+which leaves the mutation tier's `API_MUTATION_LIMIT` as a Node-side backstop
+for the case where the Edge limiter fails open — it has a global circuit
+breaker — while keeping each counter attributable.
+
+The classification is an ENUMERATION (`NATIVE_HANDOFF_LEGS` in
+`src/lib/rate-limit/authRateLimit.ts`), not an `/api/auth/native/` prefix
+match, so a new leg is classified by somebody rather than inheriting the
+default 'low' tier silently;
+`tests/guards/native-auth-legs-are-classified.test.ts` fails until it is
+listed, and also refuses a re-added handler preset. Owner rulings 2026-11-26
+(#3155, the three GETs) and 2026-12-07 (#3259, the four POSTs).
 
 ### Why the insurance lead tier is per-hour
 
