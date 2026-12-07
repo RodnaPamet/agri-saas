@@ -103,9 +103,10 @@ describe('Auth Rate Limit Module', () => {
     });
 
     /**
-     * The native handoff GETs sit in the 'high' tier — #3155.
+     * Every native handoff leg sits in the 'high' tier — #3155 (GETs), #3259
+     * (POSTs).
      *
-     * They used to declare `rateLimit: { config: LOGIN_LIMIT }` in
+     * The GETs used to declare `rateLimit: { config: LOGIN_LIMIT }` in
      * `withApiErrorHandling`, which `resolveRateLimitScope` discards for any
      * non-mutation method, so the control never ran and the effective limit
      * was this module's DEFAULT 'low' tier — 60/min, the tier whose own
@@ -113,15 +114,24 @@ describe('Auth Rate Limit Module', () => {
      * leak nothing". `complete` and `adopt` consume single-use server-held
      * tokens, so they are not that.
      *
+     * The four POSTs declared the SAME preset, and for a POST it executes —
+     * 10 per 15 minutes with a 15-minute lockout, keyed on IP alone for an
+     * unauthenticated caller, so one carrier NAT egress could be locked out
+     * of signing in. They are on this tier now and carry no preset.
+     *
      * Asserted through the LIMIT HEADER rather than by exhausting the bucket:
      * the header is what the tier decides, and a test that spent 10 requests
      * per path would be slow and would couple to the window.
      */
-    describe('the native handoff GETs are high-tier (#3155)', () => {
+    describe('the native handoff legs are high-tier (#3155, #3259)', () => {
         it.each([
             ['/api/auth/native/start', '2.0.0.1'],
             ['/api/auth/native/complete', '2.0.0.2'],
             ['/api/auth/native/adopt', '2.0.0.3'],
+            ['/api/auth/native/apple', '2.0.0.4'],
+            ['/api/auth/native/exchange', '2.0.0.5'],
+            ['/api/auth/native/mfa', '2.0.0.6'],
+            ['/api/auth/native/revoke', '2.0.0.7'],
         ])('%s is capped at 10/min', async (path, ip) => {
             const result = await checkAuthRateLimit(createMockRequest(path, ip));
             expect(result.headers?.get('X-RateLimit-Limit')).toBe('10');
@@ -129,18 +139,24 @@ describe('Auth Rate Limit Module', () => {
 
         it('CONTROL — a leak-nothing getter is still 60/min, so the tier is not global', async () => {
             // Without this, classifying EVERYTHING as high would satisfy the
-            // three cases above.
+            // seven cases above. It is the load-bearing control now that the
+            // whole `/api/auth/native/` directory is high-tier: a change to a
+            // bare prefix match, or to an unconditional `return 'high'`, is
+            // invisible to every case above and fails here.
             const result = await checkAuthRateLimit(createMockRequest('/api/auth/csrf', '2.0.0.9'));
             expect(result.headers?.get('X-RateLimit-Limit')).toBe('60');
         });
 
-        it('CONTROL — the four POSTs in the same directory are deliberately NOT included', async () => {
-            // `apple`, `exchange`, `mfa` and `revoke` are arguably the same
-            // class, and widening past the owner's 2026-11-26 ruling is not
-            // #3155's to do — `mfa` in particular has real retry behaviour a
-            // tightening would affect. Pinned so the omission is a recorded
-            // decision rather than something that looks forgotten.
-            const result = await checkAuthRateLimit(createMockRequest('/api/auth/native/mfa', '2.0.0.8'));
+        it('CONTROL — a sibling path that is not a leg does NOT inherit the tier', async () => {
+            // The legs are enumerated rather than prefix-matched so a new one
+            // is classified by somebody (`native-auth-legs-are-classified`
+            // fails until it is listed). This pins the consequence: a path
+            // under the same directory that nobody listed is not silently
+            // throttled at 10/min, and is not silently excused either — it
+            // lands on the default tier, which is what the guard reports.
+            const result = await checkAuthRateLimit(
+                createMockRequest('/api/auth/native/not-a-real-leg', '2.0.0.10'),
+            );
             expect(result.headers?.get('X-RateLimit-Limit')).toBe('60');
         });
     });
