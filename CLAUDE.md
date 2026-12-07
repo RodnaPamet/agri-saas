@@ -676,8 +676,10 @@ Three tiers, each scoped to a different traffic class. Operator runbook:
   implements HEAD on a route exporting only GET by running the GET handler in
   full (`methods.HEAD = handlers.GET`, read out of the installed Next), so a
   HEAD costs exactly what the GET costs — the same queries, and on the
-  cadastre routes an outbound walk of a third party's portal from the VM's
-  address. All THREE read tiers spelled `method !== 'GET'` and the mutation
+  cadastre lookup an enqueued walk of a third party's portal from the VM's
+  address. (That read «the cadastre routes … an outbound walk» until #3325,
+  when the parcel OVERLAY stopped calling АГКК inline and became an indexed
+  read; the lookup still reaches КАИС, through a bounded job.) All THREE read tiers spelled `method !== 'GET'` and the mutation
   tier covers POST/PUT/PATCH/DELETE, so a HEAD had no budget on any tier. The
   two public ones are worse than the tenant one #3315 reports:
   `publicReadRateLimit` and `publicMediaRateLimit` need no credential, and the
@@ -3819,6 +3821,74 @@ yet.
 **When you add a screen, link it in the same diff.** `nav-vocabulary.md`
 governs what a surface is CALLED; this guard governs whether anything offers
 it.
+
+### The cadastre overlay is an INDEXED read, and its coverage IS its gate
+
+`GET /api/t/{slug}/cadastre/parcels?bbox=` draws official КККР boundaries under
+the farm's own fields. Since #3325 it reads the КАИС OpenData index — the same
+`CadastreLookupParcel` table the lookup by identifier (#3307) reads, by a
+different key — and no longer proxies anything.
+
+**It answered an empty map for an unknown period, and that is the lesson rather
+than the bug.** The route fetched the АГКК ArcGIS layer behind
+`CADASTRE_PARCELS_URL` and turned every upstream failure into an empty `200`
+FeatureCollection, "so the map degrades cleanly". That layer answers **403
+Forbidden** to every query from production — measured 2026-12-03 and again
+2026-12-06 — so the overlay drew nothing, `…/parcels/config` went on reporting
+`configured: true` from the same dead env var, and nobody reported it, because
+an empty map is what an area with nothing in it looks like. **A graceful
+degrade with no signal is how a dead dependency survives for weeks.**
+
+**Four things present as zero features and the response says which.** The body
+is still a GeoJSON FeatureCollection — with a `cadastre` FOREIGN MEMBER (RFC
+7946 §6.1), so the schema name the spec already published is unchanged and a
+client that only knows GeoJSON is unaffected. `noCoverage`, `pending`,
+`unavailable` and `capped` are booleans BESIDE `features`, not one enum,
+because a viewport spanning two settlements can legitimately draw one and
+report the other. Only an `absent` settlement — КАИС publishes no such
+place — draws nothing while being neither pending nor unavailable: the one case
+where an empty map is the truth.
+
+**КАИС publishes per SETTLEMENT, so an extent has to become ЕКАТТЕ codes, and
+this repository has no settlement boundaries to do it with.** They come from
+the tenant's OWN parcels inside the extent
+(`tenantParcelSettlementsInViewportSql` in `src/lib/db/geo.ts`, the one place
+`ST_*` may live). **That resolution IS the authorisation**: a caller cannot
+name a settlement, so no sequence of viewports makes this deployment walk
+arbitrary parts of the portal. It is raw SQL, so Prisma's tenant filtering is
+not involved at all — the explicit `"tenantId" = …` predicate is the whole
+isolation, and `tests/integration/cadastre-overlay-index.test.ts` denies a
+second farm the first one's extent IN THE SAME SETTLEMENT rather than reading
+the query. The stated cost: pan away from the farm's fields and there is no
+coverage to offer, which is `noCoverage` and not an empty answer.
+
+**The four bbox columns are DERIVED, never a second copy of the outline.**
+`CadastreLookupParcel.geometry` is JSONB with no spatial index, and a
+settlement is ~1 800 parcels, so the overlay filters on `minLon`/`minLat`/
+`maxLon`/`maxLat`, written beside the outline by the index job
+(`lib/cadastre/parcel-bbox.ts`) and recomputed on every rebuild. A NULL box ⇔
+no usable outline, which is the same row the lookup answers `unavailable` for.
+It is a bbox INTERSECT, so a few parcels just outside the window come back —
+the right error for a boundary overlay, where a missing boundary reads as a gap
+in the cadastre.
+
+**Not cached.** The ArcGIS proxy cached a day in Redis and a day in the browser
+because every request was an outbound call; a cached `pending` would keep an
+overlay empty for a day after its settlement finished indexing.
+
+**The bounds live in ONE place.** `resolveSettlementIndexes`
+(`app-layer/usecases/cadastre-settlement-index.ts`) is shared with the lookup:
+three new settlement fetches per request, three in flight across the
+deployment, one job per ЕКАТТЕ, a ten-minute negative cache. A second spelling
+of that loop is a second set of bounds on a public portal, and the one that
+gets relaxed is whichever its author was reading — #1664 is this repo's
+instance of that shape.
+
+`tests/guards/cadastre-overlay-never-answers-silently.test.ts` holds both
+halves: the route has exactly ONE response site and it requires a status, and
+every flag the response schema declares is READ by `MapCanvas` — derived from
+the schema, because a flag nothing renders is indistinguishable from the
+silence it was added to end (P9.3 shipped that three times).
 
 ### The realtime bus has THREE addresses, and the third is disjoint by prefix
 

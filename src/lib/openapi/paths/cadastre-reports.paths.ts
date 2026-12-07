@@ -7,17 +7,27 @@
  * ── the cadastre is an OPTIONAL integration ──
  *
  * `GET /cadastre/config` answers `{ configured }` and everything else depends
- * on it. When it is false the parcels route returns an EMPTY FeatureCollection
- * rather than an error — a map with no cadastre overlay still works, and
- * failing the request would break the map for a deployment that simply has no
- * КАИС credentials. A client should read `configured` once and hide the layer,
- * not infer absence from an empty result.
+ * on it. A cadastre route degrades to an empty answer rather than an error — a
+ * map with no overlay still works, and failing the request would break the map
+ * for a deployment that simply has no КАИС source. A client should read
+ * `configured` once and hide the layer, not infer absence from an empty result.
  *
- * The lookup by identifier (#3307) carries that boolean IN its answer instead,
- * beside `unavailable` and `pending`, because there an empty result would
- * otherwise read as "these parcels do not exist" — the one conclusion a failed,
- * unconfigured or still-loading source must never produce. Its source is КАИС
- * OpenData, not the viewport layer, so its `configured` is its own.
+ * **BOTH КАИС routes now say what an empty answer MEANS, and the overlay's
+ * flags are the newer half (#3325).** The lookup by identifier (#3307) always
+ * carried `configured`, `unavailable` and `pending` IN its answer, because
+ * there an empty result would read as "these parcels do not exist" — the one
+ * conclusion a failed, unconfigured or still-loading source must never
+ * produce. The viewport overlay returned a bare FeatureCollection, and that is
+ * exactly how its АГКК upstream came to answer 403 Forbidden to every query
+ * from production for an unknown period with nobody able to tell: an empty map
+ * is what an area with nothing in it looks like. It reads the same КАИС
+ * OpenData index now, and carries the same kind of flags as a `cadastre`
+ * foreign member on the FeatureCollection (RFC 7946 §6.1), so a client that
+ * only knows GeoJSON is unaffected.
+ *
+ * `GET /cadastre/parcels/config` and the RASTER `/cadastre/config` are
+ * different switches: the first is the КАИС OpenData source behind the vector
+ * overlay and the lookup, the second the operator-configured WMS.
  *
  * ── reports: four routes, four different content types ──
  *
@@ -37,21 +47,12 @@
 import { z } from '@/lib/openapi/zod';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { CadastreLookupResponseSchema } from '@/lib/dto/cadastre-lookup.dto';
+import { CadastreOverlayResponseSchema } from '@/lib/dto/cadastre-overlay.dto';
 import { codedErrorResponses, op } from './helpers';
 
 const TenantParams = z.object({
     tenantSlug: z.string().openapi({ param: { name: 'tenantSlug', in: 'path' }, example: 'acme' }),
 });
-
-const FeatureCollectionSchema = z
-    .object({
-        type: z.literal('FeatureCollection'),
-        features: z.array(z.unknown()),
-    })
-    .openapi('CadastreFeatureCollection', {
-        description:
-            'GeoJSON. EMPTY rather than an error when the cadastre integration is not configured or the viewport holds nothing — a map with no overlay still works.',
-    });
 
 export function registerCadastreAndReportPaths(registry: OpenAPIRegistry): void {
     op(registry, {
@@ -91,19 +92,36 @@ export function registerCadastreAndReportPaths(registry: OpenAPIRegistry): void 
         operationId: 'getCadastreParcels',
         summary: 'Cadastre parcels in a viewport',
         description:
-            'GeoJSON for the requested `bbox`. Cached, and EMPTY when the integration is unconfigured or nothing falls in the box — never an error for either. A malformed `bbox` is a 400.',
+            'The official КККР parcel boundaries whose bounding box touches `bbox`, from КАИС OpenData ' +
+            '(#3325) — the same index the lookup by identifier reads. Draw them under the farm’s own ' +
+            'fields.' +
+            '\n\nA GeoJSON FeatureCollection, and never an error for an empty one — but **read the ' +
+            '`cadastre` member before concluding anything from the length of `features`.** Four ' +
+            'different things present as zero features and only one of them means the extent has no ' +
+            'parcels: `noCoverage` (КАИС publishes per settlement and this deployment resolves an ' +
+            'extent’s settlements from the farm’s OWN parcels, so away from its fields there is ' +
+            'nothing to draw from), `pending` (a settlement’s archive is being fetched or indexed — ' +
+            'ask again after `retryAfterSeconds`, which a `Retry-After` header repeats), `unavailable` ' +
+            '(a settlement could not be fetched or read, or an outline is unusable — the boundaries ' +
+            'shown are INCOMPLETE and the extent is not known to be empty), and `configured: false` ' +
+            '(no КАИС source at all — hide the layer).' +
+            '\n\nAn extent outside Bulgaria, or wider than 0.2° on either axis, is answered as ' +
+            '`noCoverage` rather than refused. A malformed `bbox` is a 400. Not cached: it is an ' +
+            'indexed read, and a cached `pending` would keep an overlay empty after its settlement ' +
+            'finished indexing.',
         tags: ['Cadastre'],
         params: TenantParams,
         query: z.object({
             bbox: z
                 .string()
                 .optional()
-                .openapi({ description: 'minLon,minLat,maxLon,maxLat. Malformed → 400.' }),
+                .openapi({ description: 'west,south,east,north in WGS84 degrees. Malformed → 400.' }),
         }),
         success: {
             status: 200,
-            description: 'A FeatureCollection, possibly empty.',
-            schema: FeatureCollectionSchema,
+            description:
+                'A FeatureCollection whose `cadastre` member says what it means. Possibly empty — see the description.',
+            schema: CadastreOverlayResponseSchema,
         },
     });
 

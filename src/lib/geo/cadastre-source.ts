@@ -62,18 +62,20 @@ export function isCadastreConfigured(): boolean {
 }
 
 /**
- * Resolve the free VECTOR parcels upstream (`CADASTRE_PARCELS_URL`), or `null`
- * when unset. This is the ArcGIS FeatureServer-style layer whose `/query`
- * returns GeoJSON polygons — the FREE default that actually renders. Kept
- * separate from `resolveCadastreSource()` (the raster WMS path) so the two
- * overlays stay independent; the client prefers the vector overlay when this is
- * configured. SERVER-ONLY — the URL never reaches the browser.
+ * The free VECTOR parcels upstream used to be resolved here from
+ * `CADASTRE_PARCELS_URL` — the spp.api.bg ArcGIS layer. **Both that env var and
+ * its two helpers are gone (#3325):** the layer answers 403 Forbidden to every
+ * query from production, and the overlay reads the КАИС OpenData index instead
+ * (`CADASTRE_OPENDATA_INDEX_URL`, via `isCadastreLookupConfigured`), as the
+ * lookup by identifier already did since #3307.
+ *
+ * They were removed rather than left unread. An env var nothing calls is the
+ * ingredient of the original defect: `…/parcels/config` kept answering
+ * `configured: true` from it for weeks after the upstream stopped working, so
+ * the client believed an overlay was available that could never draw anything.
+ *
+ * The RASTER WMS path above (`CADASTRE_WMS_URL` /
+ * `CADASTRE_WMS_PREMIUM_URL`) is untouched and still operator-configured —
+ * including the paid №8002 endpoint, which is a different service with
+ * different terms, not the refused one.
  */
-export function resolveCadastreParcelsUrl(): string | null {
-    return env.CADASTRE_PARCELS_URL ?? null;
-}
-
-/** True when an operator has configured the free VECTOR parcels upstream. */
-export function isCadastreParcelsConfigured(): boolean {
-    return resolveCadastreParcelsUrl() !== null;
-}

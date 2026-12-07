@@ -5986,14 +5986,21 @@
           },
           "features": {
             "type": "array",
-            "items": {}
+            "items": {
+              "$ref": "#/components/schemas/CadastreLookupFeature"
+            },
+            "description": "The official КККР parcels whose bounding box touches the requested extent — a bbox intersect, so a few just outside it are included. Draw them as boundaries under the farm’s own fields."
+          },
+          "cadastre": {
+            "$ref": "#/components/schemas/CadastreOverlayStatus"
           }
         },
         "required": [
           "type",
-          "features"
+          "features",
+          "cadastre"
         ],
-        "description": "GeoJSON. EMPTY rather than an error when the cadastre integration is not configured or the viewport holds nothing — a map with no overlay still works."
+        "description": "A GeoJSON FeatureCollection of cadastral parcel boundaries for a map extent, plus a `cadastre` foreign member saying what the answer means. A GeoJSON consumer may use it as a FeatureCollection directly and ignore that member."
       },
       "CadastreImportAccepted": {
         "type": "object",
@@ -6192,6 +6199,56 @@
           "properties"
         ],
         "description": "One parcel from the КАИС OpenData «поземлени имоти» archive of its settlement, trimmed to three properties."
+      },
+      "CadastreOverlayStatus": {
+        "type": "object",
+        "properties": {
+          "configured": {
+            "type": "boolean",
+            "description": "False when this deployment has no cadastre source (КАИС OpenData is not configured). `features` is then empty and every other flag is false — hide the overlay rather than report the map as having no parcels."
+          },
+          "noCoverage": {
+            "type": "boolean",
+            "description": "True when the farm has no parcel of its own inside this extent. КАИС publishes per SETTLEMENT and this deployment resolves the extent’s settlements from the farm’s own parcels, so away from its fields there is nothing to draw FROM — which is not the same as the extent having no cadastral parcels. Say so rather than showing an empty map."
+          },
+          "pending": {
+            "type": "boolean",
+            "description": "True when at least one settlement’s archive is being fetched from КАИС or indexed right now, or is waiting its turn. Parcels already indexed are still in `features`. Ask again after `retryAfterSeconds`; a `Retry-After` header carries the same number."
+          },
+          "unavailable": {
+            "type": "boolean",
+            "description": "True when at least one settlement could not be answered (its archive could not be fetched or read — a failure is remembered for about ten minutes), or a parcel is indexed with an outline that is not a usable polygon. The extent is NOT known to be empty: show that the boundaries are incomplete rather than that there are none."
+          },
+          "capped": {
+            "type": "boolean",
+            "description": "True when the per-request feature cap was reached, so the answer may be cut short. Zoom in; it cannot happen at the zoom the overlay is meant for."
+          },
+          "settlementsOmitted": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Settlements inside the extent past the per-request cap that were not considered. Above zero means parcels are missing because of the cap, not because they do not exist.",
+            "example": 0
+          },
+          "retryAfterSeconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "exclusiveMinimum": 0,
+            "description": "Whole seconds to wait before asking again. Set — together with a `Retry-After` header carrying the same number — exactly when `pending` is true; null otherwise.",
+            "example": 5
+          }
+        },
+        "required": [
+          "configured",
+          "noCoverage",
+          "pending",
+          "unavailable",
+          "capped",
+          "settlementsOmitted",
+          "retryAfterSeconds"
+        ],
+        "description": "What an empty or partial answer MEANS. Read it before concluding anything from the length of `features`: all four of “drawn”, “no coverage here”, “still indexing” and “could not be answered” can present as zero features."
       },
       "CadastreParcelLookup": {
         "type": "object",
@@ -78699,7 +78756,7 @@
       "get": {
         "operationId": "getCadastreParcels",
         "summary": "Cadastre parcels in a viewport",
-        "description": "GeoJSON for the requested `bbox`. Cached, and EMPTY when the integration is unconfigured or nothing falls in the box — never an error for either. A malformed `bbox` is a 400.",
+        "description": "The official КККР parcel boundaries whose bounding box touches `bbox`, from КАИС OpenData (#3325) — the same index the lookup by identifier reads. Draw them under the farm’s own fields.\n\nA GeoJSON FeatureCollection, and never an error for an empty one — but **read the `cadastre` member before concluding anything from the length of `features`.** Four different things present as zero features and only one of them means the extent has no parcels: `noCoverage` (КАИС publishes per settlement and this deployment resolves an extent’s settlements from the farm’s OWN parcels, so away from its fields there is nothing to draw from), `pending` (a settlement’s archive is being fetched or indexed — ask again after `retryAfterSeconds`, which a `Retry-After` header repeats), `unavailable` (a settlement could not be fetched or read, or an outline is unusable — the boundaries shown are INCOMPLETE and the extent is not known to be empty), and `configured: false` (no КАИС source at all — hide the layer).\n\nAn extent outside Bulgaria, or wider than 0.2° on either axis, is answered as `noCoverage` rather than refused. A malformed `bbox` is a 400. Not cached: it is an indexed read, and a cached `pending` would keep an overlay empty after its settlement finished indexing.",
         "tags": [
           "Cadastre"
         ],
@@ -78724,17 +78781,17 @@
           {
             "schema": {
               "type": "string",
-              "description": "minLon,minLat,maxLon,maxLat. Malformed → 400."
+              "description": "west,south,east,north in WGS84 degrees. Malformed → 400."
             },
             "required": false,
-            "description": "minLon,minLat,maxLon,maxLat. Malformed → 400.",
+            "description": "west,south,east,north in WGS84 degrees. Malformed → 400.",
             "name": "bbox",
             "in": "query"
           }
         ],
         "responses": {
           "200": {
-            "description": "A FeatureCollection, possibly empty.",
+            "description": "A FeatureCollection whose `cadastre` member says what it means. Possibly empty — see the description.",
             "content": {
               "application/json": {
                 "schema": {

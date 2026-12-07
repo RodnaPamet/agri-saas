@@ -1,19 +1,25 @@
 /**
- * Cadastre VECTOR parcels — pure bbox/query helpers. NO I/O, NO env.
+ * Cadastre VECTOR parcels — the EXTENT rules. Pure, no I/O, no env.
  *
- * The free АГКК cadastre parcels source (spp.api.bg CadBaseMap MapServer/2) is
- * an ArcGIS FeatureServer-style layer whose `/query` returns GeoJSON polygons
- * reprojected server-side to EPSG:4326. To render official КККР parcel
- * boundaries UNDER the tenant's own fields, the same-origin proxy route fetches
- * the current map viewport's parcels as a GeoJSON `FeatureCollection` and
- * MapLibre draws them as a thin boundary line layer.
+ * What the overlay will answer about: a bbox that parses, falls over Bulgaria,
+ * and is no wider than one viewport. The route applies all three before any
+ * read, and this module is deliberately the only place they are stated.
  *
- * Everything here is deterministic + side-effect-free so it unit-tests without
- * a network, DB, or env — the route composes it with the upstream fetch + Redis
- * cache. Env resolution lives in `cadastre-source.ts` (server-only); this module
- * never reads `process.env`.
+ * It used to build an ArcGIS `/query` URL and trim the upstream's properties
+ * too — the free АГКК layer behind `CADASTRE_PARCELS_URL` (spp.api.bg
+ * CadBaseMap MapServer/2). **That upstream and every helper for it are gone
+ * (#3325):** it answers 403 Forbidden to every query from production, and the
+ * overlay reads the КАИС OpenData index instead
+ * (`app-layer/usecases/cadastre-overlay.ts`), which is where the features and
+ * their properties now come from. The Redis cache key went with it — an
+ * indexed read of our own Postgres does not need one, and a cached answer
+ * would outlive the indexing it was waiting for.
+ *
+ * The three extent rules survived the change of source because they are about
+ * the ASK, not the answer: a bbox outside Bulgaria is a bug or a probe
+ * whatever is behind the route, and a region-wide span is a request nobody's
+ * map makes.
  */
-import type { Feature, FeatureCollection, Geometry } from 'geojson';
 
 /** lon/lat bbox `[west, south, east, north]` (EPSG:4326, degrees). */
 export type Bbox = [number, number, number, number];
@@ -43,9 +49,6 @@ export const CADASTRE_PARCELS_ENVELOPE = {
  * at zoom 15, comfortably below a regional view.
  */
 export const MAX_PARCELS_BBOX_SPAN_DEG = 0.2;
-
-/** Default cap on features returned by a single upstream `/query`. */
-export const PARCELS_RESULT_RECORD_COUNT = 3000;
 
 /**
  * Parse a `bbox=west,south,east,north` query value into a validated `Bbox`.
@@ -78,95 +81,4 @@ export function isBboxInBulgaria([west, south, east, north]: Bbox): boolean {
 /** True when BOTH bbox spans are within the per-axis cap (bounds abuse). */
 export function isBboxWithinSpanCap([west, south, east, north]: Bbox): boolean {
     return east - west <= MAX_PARCELS_BBOX_SPAN_DEG && north - south <= MAX_PARCELS_BBOX_SPAN_DEG;
-}
-
-/**
- * Redis cache key for a parcels response. The bbox is rounded to 3 decimals
- * (~100 m) so nearby pans collapse onto the same cached extent — the bbox space
- * is continuous, so an unrounded key would never hit. Keyed off the rounded
- * corners only (the outFields + record cap are fixed for this route).
- */
-export function cadastreParcelsCacheKey(bbox: Bbox): string {
-    const r = bbox.map((n) => n.toFixed(3)).join(',');
-    return `cadastre:parcels:${r}`;
-}
-
-/**
- * Build the ArcGIS `/query` URL for a viewport bbox — the verified request shape
- * for spp.api.bg CadBaseMap MapServer/2: an `esriGeometryEnvelope` intersect in
- * 4326, GeoJSON out, reprojected to 4326 server-side, trimmed `outFields`, and a
- * `resultRecordCount` cap. `baseUrl` is the operator-configured layer base
- * (`…/MapServer/2`); it never reaches the client.
- */
-export function buildCadastreParcelsQueryUrl(
-    baseUrl: string,
-    bbox: Bbox,
-    recordCount: number = PARCELS_RESULT_RECORD_COUNT,
-): string {
-    const base = baseUrl.replace(/\/$/, '');
-    const qp = new URLSearchParams({
-        where: '1=1',
-        geometry: bbox.join(','),
-        geometryType: 'esriGeometryEnvelope',
-        inSR: '4326',
-        outSR: '4326',
-        spatialRel: 'esriSpatialRelIntersects',
-        returnGeometry: 'true',
-        outFields: 'upi,ekatte,nusetype',
-        resultRecordCount: String(recordCount),
-        f: 'geojson',
-    });
-    return `${base}/query?${qp.toString()}`;
-}
-
-/** An empty GeoJSON FeatureCollection — the graceful-degrade payload. */
-export function emptyFeatureCollection(): FeatureCollection {
-    return { type: 'FeatureCollection', features: [] };
-}
-
-/** The subset of parcel properties the client sees. */
-interface TrimmedParcelProps {
-    upi: string | null;
-    ekatte: string | null;
-    nusetype: string | null;
-}
-
-function asStringOrNull(v: unknown): string | null {
-    return typeof v === 'string' || typeof v === 'number' ? String(v) : null;
-}
-
-/**
- * Normalise an upstream GeoJSON payload into a FeatureCollection whose features
- * carry ONLY `{ upi, ekatte, nusetype }` — dropping every other upstream
- * attribute (privacy + payload weight). A payload that isn't a
- * FeatureCollection with a features array yields an empty collection, so a
- * shape surprise degrades to "no parcels" rather than throwing.
- */
-export function trimParcelFeatureCollection(json: unknown): FeatureCollection {
-    if (
-        !json ||
-        typeof json !== 'object' ||
-        (json as { type?: unknown }).type !== 'FeatureCollection' ||
-        !Array.isArray((json as { features?: unknown }).features)
-    ) {
-        return emptyFeatureCollection();
-    }
-    const features = (json as { features: unknown[] }).features
-        .filter(
-            (f): f is Feature =>
-                !!f && typeof f === 'object' && (f as { geometry?: unknown }).geometry != null,
-        )
-        .map((f): Feature<Geometry, TrimmedParcelProps> => {
-            const props = (f.properties ?? {}) as Record<string, unknown>;
-            return {
-                type: 'Feature',
-                geometry: f.geometry,
-                properties: {
-                    upi: asStringOrNull(props.upi),
-                    ekatte: asStringOrNull(props.ekatte),
-                    nusetype: asStringOrNull(props.nusetype),
-                },
-            };
-        });
-    return { type: 'FeatureCollection', features };
 }

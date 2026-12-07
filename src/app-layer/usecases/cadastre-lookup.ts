@@ -30,21 +30,12 @@
 import { prisma } from '@/lib/prisma';
 import { env } from '@/env';
 import { logger } from '@/lib/observability/logger';
-import { enqueue } from '@/app-layer/jobs/queue';
 import { ekatteOf } from '@/lib/cadastre/identifier';
+import { answerFromIndex, type LookupIdAnswer } from '@/lib/cadastre/lookup-index';
 import {
-    CADASTRE_LOOKUP_MAX_NEW_FETCHES_PER_REQUEST,
-    answerFromIndex,
-    cadastreLookupIndexJobKey,
-    isLookupIndexFresh,
-    type LookupIdAnswer,
-} from '@/lib/cadastre/lookup-index';
-import {
-    claimSettlementFetch,
-    recentlyFailedSettlements,
-    releaseSettlementFetch,
-    withinBudget,
-} from '@/lib/cadastre/lookup-state';
+    resolveSettlementIndexes,
+    type SettlementUnavailableReason,
+} from '@/app-layer/usecases/cadastre-settlement-index';
 import type { CadastreIdentifier } from '@/lib/geo/cadastre-parcel-lookup';
 import type { CadastreLookupFeature } from '@/lib/dto/cadastre-lookup.dto';
 import type { RequestContext } from '../types';
@@ -56,16 +47,12 @@ import type { RequestContext } from '../types';
  */
 const MAX_INDEX_ROWS = 200;
 
-/** How long queueing one job may take before the lookup gives up on it. */
-const ENQUEUE_BUDGET_MS = 2_000;
-
-/** Why an id could not be answered. Logged as counts; never sent to a client. */
-type UnavailableReason =
-    | 'recent-failure'
-    | 'state-unavailable'
-    | 'enqueue-failed'
-    | 'unusable-geometry'
-    | 'index-rows-capped';
+/**
+ * Why an id could not be answered. Logged as counts; never sent to a client.
+ * The settlement-level reasons come from the shared resolver; the two below it
+ * are the lookup's own, and belong to an id rather than to a settlement.
+ */
+type UnavailableReason = SettlementUnavailableReason | 'unusable-geometry' | 'index-rows-capped';
 
 type IdState = LookupIdAnswer | { kind: 'pending' } | { kind: 'unavailable'; reason: UnavailableReason };
 
@@ -86,40 +73,6 @@ export interface CadastreLookupOutcome {
  */
 export function isCadastreLookupConfigured(): boolean {
     return Boolean(env.CADASTRE_OPENDATA_INDEX_URL);
-}
-
-/**
- * Queue one settlement's index job, deduplicated by its ЕКАТТЕ.
- *
- *   queued   — BullMQ took it;
- *   rejected — BullMQ refused it (the add threw): nothing will run, so the
- *              caller gives the claim back and the ids are `unavailable`;
- *   timeout  — no answer within the budget. The add is NOT cancelled and may
- *              still land, so the job may well run: the claim is KEPT (the
- *              job's `finally` releases it, or it goes stale if the add never
- *              landed) and the ids are `pending`. Releasing here would let the
- *              job run uncounted, and calling ids `unavailable` while they are
- *              being fetched is a wrong answer.
- */
-async function queueIndexJob(ekatte: string): Promise<'queued' | 'rejected' | 'timeout'> {
-    try {
-        const job = await withinBudget(
-            enqueue('cadastre-lookup-index', { ekatte }, { deduplication: { id: cadastreLookupIndexJobKey(ekatte) } }),
-            ENQUEUE_BUDGET_MS,
-        );
-        if (job === null) {
-            logger.warn('cadastre.lookup_enqueue_slow', { component: 'cadastre', ekatte, budgetMs: ENQUEUE_BUDGET_MS });
-            return 'timeout';
-        }
-        return 'queued';
-    } catch (err) {
-        logger.warn('cadastre.lookup_enqueue_failed', {
-            component: 'cadastre',
-            ekatte,
-            error: err instanceof Error ? err.message : String(err),
-        });
-        return 'rejected';
-    }
 }
 
 /**
@@ -149,17 +102,12 @@ export async function lookupCadastreParcels(
     }
     const ekattes = [...groups.keys()];
 
-    const markers = await prisma.cadastreLookupSettlement.findMany({
-        where: { ekatte: { in: ekattes } },
-        select: { ekatte: true, absent: true, archiveFetchedAt: true, indexedAt: true },
-        take: ekattes.length,
-    });
-    const fresh = new Map(markers.filter((m) => isLookupIndexFresh(m, now)).map((m) => [m.ekatte, m]));
+    // Which settlements can be read, which are being built, which cannot be
+    // answered — and the bounded fetches that go with that, all in the shared
+    // resolver so the viewport overlay (#3325) obeys the same bounds.
+    const settlements = await resolveSettlementIndexes(ctx, ekattes, now);
 
-    const indexedIds = ids.filter((id) => {
-        const marker = fresh.get(ekatteOf(id) ?? '');
-        return marker !== undefined && !marker.absent;
-    });
+    const indexedIds = ids.filter((id) => settlements.fresh.has(ekatteOf(id) ?? ''));
     const rows =
         indexedIds.length === 0
             ? []
@@ -174,95 +122,26 @@ export async function lookupCadastreParcels(
     const rowsCapped = rows.length >= MAX_INDEX_ROWS;
 
     const states = new Map<CadastreIdentifier, IdState>();
-    const needWork: string[] = [];
     for (const [ekatte, groupIds] of groups) {
-        const marker = fresh.get(ekatte);
-        if (!marker) {
-            needWork.push(ekatte);
-            continue;
-        }
+        // Exactly one of the four holds this settlement, so each id gets
+        // exactly one state and no id can fall through unanswered.
+        const reason = settlements.unavailable.get(ekatte);
+        const state: IdState | null = settlements.fresh.has(ekatte)
+            ? null
+            : settlements.absent.has(ekatte)
+              ? { kind: 'notFound' }
+              : settlements.pending.has(ekatte)
+                ? { kind: 'pending' }
+                : { kind: 'unavailable', reason: reason ?? 'state-unavailable' };
         for (const id of groupIds) {
-            if (marker.absent) {
-                states.set(id, { kind: 'notFound' });
+            if (state) {
+                states.set(id, state);
             } else if (rowsCapped) {
                 states.set(id, { kind: 'unavailable', reason: 'index-rows-capped' });
             } else {
                 const answer = answerFromIndex(id, ekatte, rows);
                 states.set(id, answer.kind === 'unavailable' ? { kind: 'unavailable', reason: 'unusable-geometry' } : answer);
             }
-        }
-    }
-
-    if (needWork.length > 0) {
-        const failed = await recentlyFailedSettlements(needWork);
-        const mark = (ekatte: string, state: IdState) => {
-            for (const id of groups.get(ekatte) ?? []) states.set(id, state);
-        };
-        let started = 0;
-        let atCapacity = false;
-        let deferred = 0;
-        for (const ekatte of needWork) {
-            if (failed === null) {
-                mark(ekatte, { kind: 'unavailable', reason: 'state-unavailable' });
-                continue;
-            }
-            if (failed.has(ekatte)) {
-                mark(ekatte, { kind: 'unavailable', reason: 'recent-failure' });
-                continue;
-            }
-            // Over either bound: pending, NOT started — the client's next
-            // request (Retry-After) is what picks it up.
-            if (started >= CADASTRE_LOOKUP_MAX_NEW_FETCHES_PER_REQUEST || atCapacity) {
-                if (atCapacity) deferred++;
-                mark(ekatte, { kind: 'pending' });
-                continue;
-            }
-            const claim = await claimSettlementFetch(ekatte, now);
-            if (claim === null) {
-                mark(ekatte, { kind: 'unavailable', reason: 'state-unavailable' });
-                continue;
-            }
-            if (claim === 'at-capacity') {
-                atCapacity = true;
-                deferred++;
-                mark(ekatte, { kind: 'pending' });
-                continue;
-            }
-            if (claim === 'in-flight') {
-                mark(ekatte, { kind: 'pending' });
-                continue;
-            }
-            if (claim === 'recently-failed') {
-                // Failed between the negative-cache read above and the claim.
-                mark(ekatte, { kind: 'unavailable', reason: 'recent-failure' });
-                continue;
-            }
-            const queued = await queueIndexJob(ekatte);
-            if (queued === 'rejected') {
-                await releaseSettlementFetch(ekatte);
-                mark(ekatte, { kind: 'unavailable', reason: 'enqueue-failed' });
-                continue;
-            }
-            // `queued`, or `timeout` — which may still land, so it counts.
-            started++;
-            logger.info('cadastre.lookup_fetch_queued', {
-                component: 'cadastre',
-                tenantId: ctx.tenantId,
-                ekatte,
-            });
-            mark(ekatte, { kind: 'pending' });
-        }
-        if (deferred > 0) {
-            // The deployment-wide slots are full. Logged with WHO asked, because
-            // the slots are not shared per caller (see
-            // CADASTRE_LOOKUP_MAX_FETCHES_IN_FLIGHT): one caller cycling unknown
-            // codes can hold them, and this line is where that starvation shows.
-            logger.info('cadastre.lookup_at_capacity', {
-                component: 'cadastre',
-                tenantId: ctx.tenantId,
-                userId: ctx.userId,
-                deferred,
-            });
         }
     }
 
