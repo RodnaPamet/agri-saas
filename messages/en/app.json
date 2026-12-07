@@ -5616,7 +5616,28 @@
             "deleteAllConfirm": "Delete all"
         },
         "security": {
-            "title": "Account security"
+            "title": "Account security",
+            "devices": {
+                "title": "My devices",
+                "intro": "Where you are signed in. Signing out one device leaves the others alone.",
+                "loading": "Loading your devices…",
+                "loadFailed": "Your devices could not be loaded. Try again in a moment.",
+                "revokeFailed": "That device could not be signed out. Try again in a moment.",
+                "unknownDevice": "Unrecognised device",
+                "thisDevice": "This device",
+                "lastActive": "Last used {when}",
+                "fromAddress": "From {address}",
+                "addressUnknown": "Address not recorded",
+                "signOut": "Sign out",
+                "signOutHere": "Sign out here",
+                "emptyTitle": "No other devices",
+                "emptyBody": "You are signed in on this device only.",
+                "confirmTitle": "Sign out this device?",
+                "confirmBody": "{device} will be signed out and will have to sign in again. Your other devices are unaffected.",
+                "confirmSelfTitle": "Sign out of this device?",
+                "confirmSelfBody": "You will be signed out here and will have to sign in again. Your other devices stay signed in.",
+                "confirmAction": "Revoke session"
+            }
         },
         "changePassword": {
             "title": "Change password",
@@ -7335,6 +7356,7 @@
         "INSURANCE_QUOTE_INVALID": "That quote cannot be calculated.",
         "INVALID_ASSET": "Asset not found.",
         "INVALID_BBOX": "The map bounds are not valid. Pan or zoom the map and try again.",
+        "SESSION_ID_REQUIRED": "Choose which device to sign out.",
         "INVALID_BODY": "The request is incomplete or malformed.",
         "INVALID_CROP_TYPE": "That crop was not found.",
         "INVALID_CURSOR": "That page could not be loaded. Please try again.",

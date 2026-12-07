@@ -293,7 +293,12 @@ export async function getUserCtx(
     // a tenant on the log lines of a request that has none.
     mergeRequestContext({ userId: session.userId, uiLanguage: session.uiLanguage });
 
-    return { requestId, userId: session.userId, email: session.email };
+    return {
+        requestId,
+        userId: session.userId,
+        email: session.email,
+        userSessionId: session.userSessionId,
+    };
 }
 
 /**

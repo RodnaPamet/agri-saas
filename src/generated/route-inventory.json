@@ -90,6 +90,11 @@
       "documented": true
     },
     {
+      "path": "/api/account/sessions",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/admin/agri-events",
       "status": "live",
       "documented": true

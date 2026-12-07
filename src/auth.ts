@@ -119,6 +119,20 @@ declare module 'next-auth' {
             membershipsTruncated?: boolean;
             /** P3.1 — no recorded terms acceptance; the Edge holds at /accept-terms. */
             termsPending?: boolean;
+            /**
+             * The Epic C.3 `UserSession.sessionId` this session is tracked by.
+             *
+             * Carried onto the session (it was token-only) so a person-scoped
+             * surface can tell THIS device from the others — `GET
+             * /api/account/sessions` marks it `current` (#3271). No new
+             * disclosure: that route returns the caller's own session ids
+             * anyway, because revoking one is done by id.
+             *
+             * Undefined on a session minted before Epic C.3 and on the
+             * legacy-cookie path, where no row marks as current rather than
+             * the wrong one doing so.
+             */
+            userSessionId?: string;
             /** T00 — persisted UI language preference ('en' | 'bg'). */
             uiLanguage: string;
             /** R-1: all active memberships, for the tenant picker and middleware gate. */
@@ -1151,6 +1165,11 @@ export const authOptions: NextAuthOptions = {
                 // list is capped and I cannot see all of them".
                 session.user.membershipsTruncated = token.membershipsTruncated ?? false;
                 session.user.termsPending = token.termsPending ?? false;
+                // Token-only until #3271. Left UNDEFINED rather than defaulted:
+                // an empty string would match no row and read as a value.
+                if (typeof token.userSessionId === 'string' && token.userSessionId) {
+                    session.user.userSessionId = token.userSessionId;
+                }
                 session.user.memberships = token.memberships ?? [];
                 session.user.orgMemberships = token.orgMemberships ?? [];
                 if (typeof token.error === 'string' && token.error.length > 0) {
