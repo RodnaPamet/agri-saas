@@ -337,6 +337,21 @@ describe('the known-flake ledger', () => {
 
     // ── The rule, executed ────────────────────────────────────────────
 
+    /*
+     * The matching rule is tested against a FIXED ledger, not the live one.
+     * These two tests used live entries as their fixtures, so pruning a fixed
+     * flake (#1076 and #1700, 2026-12-07: 0 occurrences in 30 main runs after
+     * #3372, against ~10 in 99 before) broke the tests of the rule rather than
+     * any rule. The live ledger is still checked below for what it must NOT
+     * excuse any more.
+     */
+    const FIXTURE: Flake[] = [
+        { spec: 'entity-detail-layout.spec.ts', title: 'asset detail page renders the shell', issue: 1076 } as Flake,
+        { spec: 'data-table-platform.spec.ts', title: 'Assets row double-click navigates to detail', issue: 1700 } as Flake,
+        { spec: 'data-table-platform.spec.ts', title: 'Tasks row double-click navigates to detail', issue: 1700 } as Flake,
+        ...ledger.flakes.filter((f) => f.spec === 'ciso-portfolio.spec.ts'),
+    ];
+
     it('classifies real log-line shapes correctly', () => {
         const ledgered =
             '✘  74 [chromium] › tests/e2e/entity-detail-layout.spec.ts:51:9 › EntityDetailLayout › asset detail page renders the shell — breadcrumbs, header, body (18.6s)';
@@ -346,12 +361,14 @@ describe('the known-flake ledger', () => {
         const siblingInLedgeredFile =
             '✘  63 [chromium] › tests/e2e/data-table-platform.spec.ts:90:9 › DataTable Platform — Cross-page regression › Tasks page renders DataTable (12.0s)';
 
-        expect(isLedgered(ledgered, ledger.flakes)).toBe(true);
-        expect(isLedgered(unledgered, ledger.flakes)).toBe(false);
-        expect(isLedgered(siblingInLedgeredFile, ledger.flakes)).toBe(false);
+        expect(isLedgered(ledgered, FIXTURE)).toBe(true);
+        expect(isLedgered(unledgered, FIXTURE)).toBe(false);
+        expect(isLedgered(siblingInLedgeredFile, FIXTURE)).toBe(false);
         // Line numbers move — entity-detail-layout went :24 -> :51 inside one
         // PR when a comment block was added above it. Matching must not care.
-        expect(isLedgered(ledgered.replace(':51:9', ':24:9'), ledger.flakes)).toBe(true);
+        expect(isLedgered(ledgered.replace(':51:9', ':24:9'), FIXTURE)).toBe(true);
+        // Pruned 2026-12-07 (#1076): a recurrence must now shout as NEW.
+        expect(isLedgered(ledgered, ledger.flakes)).toBe(false);
         // An empty ledger classifies everything as new, which is the safe way
         // round and must stay true.
         expect(isLedgered(ledgered, [])).toBe(false);
@@ -364,7 +381,7 @@ describe('the known-flake ledger', () => {
         // was of exactly that kind (`.spec` inside contains() resolving against
         // the string input, so every line read as unledgered while the text
         // looked right).
-        const ledgerJson = JSON.stringify(ledger);
+        const ledgerJson = JSON.stringify({ ...ledger, flakes: FIXTURE });
         const cases: Array<[string, boolean]> = [
             [
                 '✘  74 [chromium] › tests/e2e/entity-detail-layout.spec.ts:51:9 › EntityDetailLayout › asset detail page renders the shell — breadcrumbs, header, body (18.6s)',
@@ -423,7 +440,14 @@ describe('the known-flake ledger', () => {
         for (const [line, want] of cases) {
             expect(isLedgeredByJq(line, ledgerJson)).toBe(want);
             // ...and the two implementations agree, which is the drift check.
-            expect(isLedgered(line, ledger.flakes)).toBe(want);
+            expect(isLedgered(line, FIXTURE)).toBe(want);
+        }
+        // The pruned entries no longer excuse anything in the LIVE ledger, by
+        // either implementation: a recurrence raises a NEW-flake warning.
+        const live = JSON.stringify(ledger);
+        for (const [line] of cases.filter(([l]) => !l.includes('ciso-portfolio'))) {
+            expect(isLedgeredByJq(line, live)).toBe(false);
+            expect(isLedgered(line, ledger.flakes)).toBe(false);
         }
     });
 
@@ -484,9 +508,16 @@ describe('the known-flake ledger', () => {
                 `entr(y/ies) await a route transition and must carry both diagnostics`,
         );
 
-        // A floor, because an extraction that stopped matching would empty the
-        // population and pass over nothing.
-        expect(population.length).toBeGreaterThan(0);
+        // The population is EMPTY since #1076/#1700 were pruned (2026-12-07):
+        // the one remaining entry performs no navigation. So the floor that
+        // stood here is replaced by a control proving the SELECTOR still finds
+        // a transition in a test known to await one — otherwise an extraction
+        // that stopped matching would pass over nothing, silently.
+        const control = ledgeredTestBody(
+            fs.readFileSync(E2E_SPECS.find((p) => path.basename(p) === 'data-table-platform.spec.ts') as string, 'utf8'),
+            'Tasks row double-click navigates to detail',
+        );
+        expect(control.includes(`${TRANSITION_HELPER}(`)).toBe(true);
 
         if (missing.length > 0) {
             throw new Error(
