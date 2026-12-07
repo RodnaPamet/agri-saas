@@ -93,7 +93,7 @@ export const ACKNOWLEDGED_BREAKING_CHANGES: readonly AcknowledgedBreakingChange[
         schema: 'POST /api/t/{tenantSlug}/security/sessions/revoke-user -> request',
         property: 'targetUserId',
         contractVersion: 3,
-        pr: 3435,
+        pr: 3436,
         date: '2026-12-07',
         why:
             'The classifier is right that this breaks a client which OMITS the field \u2014 '
