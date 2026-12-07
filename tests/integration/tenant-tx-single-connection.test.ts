@@ -359,24 +359,45 @@ describeFn('a tenant transaction needs only one pool connection (#1223)', () => 
                 return tx.task.findFirst({ where: { status: 'OPEN' } });
             });
             expect(barrier.arrived).toBe(CONCURRENCY);
-            // EVERY one of them, not "at least one": with all `max` slots held
-            // by transactions each waiting for a slot, there is no winner.
+            // #3175 — this read `expect(stalls).toBe(CONCURRENCY)` under a
+            // comment saying 'EVERY one of them, not "at least one": with all
+            // `max` slots held by transactions each waiting for a slot, there
+            // is no winner.' CI run 44155819244 reported `Received: 9` and
+            // could say nothing about the other three, because the only number
+            // in the assertion was the one that moved.
             //
-            // Asserted as the WHOLE breakdown rather than `stalls` alone —
-            // #3175. CI run 44155819244 reported `Expected: 12, Received: 9`
-            // and could say nothing about the other three, because the only
-            // number in the assertion was the one that moved. The two
-            // candidate explanations call for opposite fixes: three
-            // transactions that RESOLVED mean a slot was released in time for
-            // them to win it, so the claim "there is no winner" is what needs
-            // qualifying; three that rejected with an unmatched message mean
-            // `isPoolStall` is the thing to widen, and the message is printed
-            // here as the evidence to widen it with.
-            expect({ stalls, resolved, otherFailures }).toEqual({
-                stalls: CONCURRENCY,
-                resolved: 0,
-                otherFailures: [],
-            });
+            // **There IS a winner, eventually, and the cascade is intrinsic.**
+            // Each transaction's `BUDGET.timeout` deadline starts when that
+            // transaction begins, and they begin at slightly different times
+            // because the first acquisition is serialised through one pool. So
+            // the earliest deadline fires first, releases its slot, and a
+            // straggler whose own `$queryRaw` is still waiting WINS it,
+            // completes, and releases a slot in turn. Nothing bounds that
+            // chain but the spread of the start times against the microseconds
+            // a rescued transaction needs to finish — and load widens exactly
+            // that spread, which is why a loaded shard saw 9 and an idle box
+            // sees 12. Measured here five times, three idle and two under
+            // load averages of 4 and 7.6 on 8 cores: 12 stalls every time,
+            // 25.1s every time. The flake is NOT reproducible on demand, which
+            // is the other half of why the count cannot be pinned.
+            //
+            // What the control is FOR is discriminating a second acquisition
+            // from none: with the #1223 fix in place every one of these
+            // resolves and `stalls` is 0, so any floor above zero keeps the
+            // teeth. The accounting assertion is what keeps the floor honest —
+            // it refuses a run where outcomes went missing — and
+            // `otherFailures` stays empty so a rejection `isPoolStall` does
+            // not match still fails loudly, carrying the message to widen it
+            // with.
+            console.log(
+                `[tenant-tx-teeth] concurrency=${CONCURRENCY} stalls=${stalls}`
+                    + ` resolved=${resolved} other=${otherFailures.length}`,
+            );
+            expect({
+                accounted: stalls + resolved + otherFailures.length,
+                otherFailures,
+            }).toEqual({ accounted: CONCURRENCY, otherFailures: [] });
+            expect(stalls).toBeGreaterThan(0);
         },
         120_000,
     );
