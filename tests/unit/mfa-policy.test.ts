@@ -127,9 +127,22 @@ describe('MFA Schemas', () => {
             expect(result.targetUserId).toBe('clx1234567890abcdefghijkl');
         });
 
-        it('accepts empty (revoke own sessions)', () => {
-            const result = RevokeSessionsInput.parse({});
-            expect(result.targetUserId).toBeUndefined();
+        it('REFUSES an empty body — there is no "revoke own sessions" fallback', () => {
+            // This case used to read `accepts empty (revoke own sessions)` and
+            // assert `targetUserId` came back undefined, which encoded at the
+            // schema level a behaviour the ROUTE never had: it answered 400 on
+            // an absent field from the start. So the test, the schema comment
+            // and the published spec all described a fallback that did not
+            // exist, and #3419 repeated it. Required since then (#3419).
+            expect(RevokeSessionsInput.safeParse({}).success).toBe(false);
+        });
+
+        it('REFUSES an unknown key, so a case typo cannot become an absent field', () => {
+            // `.strict()`. Without it zod strips `targetUserid` and the request
+            // becomes the absent-field case — the shape #3330 found on the
+            // MFA-enrollment sibling, where it retargeted a credential removal
+            // to the caller and answered 200.
+            expect(RevokeSessionsInput.safeParse({ targetUserid: 'clx1234567890abcdefghijkl' }).success).toBe(false);
         });
 
         it('rejects non-CUID string', () => {

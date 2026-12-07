@@ -13,7 +13,8 @@ import { jsonResponse } from '@/lib/api-response';
  * `admin.members` (Epic D.3) — managing colleagues' active sessions
  * is a member-management action.
  * Audit logging is handled by the session-security usecase.
- * Body: { targetUserId: "..." }
+ * Body: { targetUserId: "..." } — REQUIRED since #3419; the schema is
+ * `.strict()`, so a mistyped key is a 400 rather than a stripped one.
  *
  * Body parsing is inline rather than via `withValidatedBody` because
  * `requirePermission` already resolves the ctx and threads it as the
@@ -27,12 +28,13 @@ export const POST = withApiErrorHandling(
         if (!parsed.success) {
             throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid body');
         }
-        const body = parsed.data;
-        if (!body.targetUserId) {
-            throw badRequest('targetUserId is required');
-        }
-
-        const result = await revokeUserSessions(ctx, body.targetUserId);
+        // No hand-written presence check: the SCHEMA requires the field
+        // (#3419), so an absent, empty or mistyped one never reaches here.
+        // The old `if (!body.targetUserId) throw` was the only thing standing
+        // between an absent field and `revokeUserSessions(ctx, undefined)`,
+        // and nothing executed it — while the schema's own comment and the
+        // published spec both claimed the fallback it prevented was real.
+        const result = await revokeUserSessions(ctx, parsed.data.targetUserId);
 
         return jsonResponse({
             success: true,
