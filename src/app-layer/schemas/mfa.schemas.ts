@@ -62,9 +62,41 @@ export type VerifyMfaInputType = z.infer<typeof VerifyMfaInput>;
 
 // ─── Session Revocation ─────────────────────────────────────────────
 
-export const RevokeSessionsInput = z.object({
-    targetUserId: z.string().cuid().optional(), // If absent, revoke current user's sessions
-});
+/**
+ * `POST /t/{slug}/security/sessions/revoke-user` — #3419.
+ *
+ * REQUIRED, non-empty and `.strict()`, like its `RemoveMfaEnrollmentSchema`
+ * sibling below and for the same reason — except that here the dangerous
+ * behaviour the looseness described never actually happened.
+ *
+ * It read `targetUserId: z.string().cuid().optional()` with the comment "If
+ * absent, revoke current user's sessions", and the published spec repeated
+ * that in bold: "omitting it revokes YOUR OWN sessions … a client that fails
+ * to send the field does not get an error". **Both were false.** The route
+ * carried `if (!body.targetUserId) throw badRequest('targetUserId is
+ * required')`, so an absent field was always a 400 — measured, not read.
+ *
+ * So the code was right and the contract was wrong, in the alarming direction:
+ * a client author would defend against a hazard that does not exist. What was
+ * genuinely fragile is that the promise lived in ONE hand-written line that no
+ * test executed, with the schema and the spec both documenting its absence.
+ *
+ * Required moves the guarantee into the schema, where a client can see it.
+ * `.min(1)` refuses the empty string specifically — without it `''` parses and
+ * would mean "me" at any `??`. `.strict()` makes a case typo
+ * (`targetUserid`) a 400 rather than a silently stripped key, which is exactly
+ * what #3330 cost the MFA-enrollment sibling: it retargeted a CREDENTIAL
+ * REMOVAL to the caller and answered `200 { removed: true }`.
+ *
+ * Narrowing a request property is breaking, so it carries an acknowledgement —
+ * and the reason is that no working client can be relying on omission, because
+ * omission has always been a 400.
+ */
+export const RevokeSessionsInput = z
+    .object({
+        targetUserId: z.string().min(1).cuid(),
+    })
+    .strict();
 export type RevokeSessionsInputType = z.infer<typeof RevokeSessionsInput>;
 
 /**

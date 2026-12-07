@@ -77,12 +77,17 @@ export function registerSessionRevocationPaths(registry: OpenAPIRegistry): void 
         description:
             'Requires `admin.members` — it is a member-management action, not a security '
             + 'console one.'
-            + '\n\n**`targetUserId` is OPTIONAL, and omitting it revokes YOUR OWN '
-            + 'sessions.** The schema says "if absent, revoke current user\'s sessions", '
-            + 'so a client that fails to send the field does not get an error — it signs '
-            + 'the caller out instead, which is indistinguishable from the request having '
-            + 'worked until the admin finds themselves logged out. Always send it '
-            + 'explicitly.'
+            + '\n\n**`targetUserId` is REQUIRED (#3419).** This description used to say '
+            + 'the opposite in bold — that omitting it "revokes YOUR OWN sessions" and '
+            + 'that a client failing to send it "does not get an error" — and that was '
+            + 'never true: the route has always answered 400 on an absent field. The '
+            + 'schema and its comment said the same false thing, so three artefacts '
+            + 'described a hazard the code did not have, which is its own kind of defect: '
+            + 'a client author defends against the wrong thing.'
+            + '\n\nThe schema is now where the guarantee lives — required, non-empty and '
+            + '`.strict()`, so an absent field, an empty string, a case typo '
+            + '(`targetUserid`) and an unknown key are each a 400, and none of them can '
+            + 'resolve to the CALLER.'
             + '\n\nRefuses a member who is not ACTIVE with `TARGET_USER_NOT_IN_TENANT` — '
             + 'a 404 rather than a 403, so the response does not confirm that an id names '
             + 'a real person elsewhere.'
@@ -90,10 +95,12 @@ export function registerSessionRevocationPaths(registry: OpenAPIRegistry): void 
         tags: ['Security'],
         params: TenantParams,
         body: z.object({
-            targetUserId: z.string().optional().openapi({
+            targetUserId: z.string().openapi({
                 description:
-                    'The member to sign out. OPTIONAL in the schema, and absent means the '
-                    + 'CALLER — send it explicitly.',
+                    'The member to sign out. REQUIRED, non-empty, and the body is strict — '
+                    + 'an absent field, an empty string or a mistyped key is a 400, never a '
+                    + 'request that signs the caller out.',
+                example: 'clx1234567890abcdefghijkl',
             }),
         }),
         extraResponses: codedErrorResponses({
