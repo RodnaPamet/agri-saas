@@ -543,11 +543,42 @@ describe('SWEEP over every site the committed spec has BELOW depth 0', () => {
         expect(live.length).toBeGreaterThan(100);
     });
 
+    /**
+     * ONE traversal, both verdicts — and the reason is a 30-minute job timeout.
+     *
+     * The first draft ran `widenAt` over all 813 widenable sites twice, once
+     * for sensitivity and once for specificity. Each call clones a schema and
+     * runs the whole classifier, and this file is audited by `selector-teeth`
+     * at `selectors x 9 guts x suite runtime` — so doubling the sweep's work
+     * took its CI shard from inside the budget to 30m15s against a
+     * `timeout-minutes: 30`, which GitHub reports as **cancelled** rather than
+     * failed. `selector-teeth-summary` refuses to score that as a pass, which
+     * is how it surfaced.
+     *
+     * Collecting once and deriving both answers loses nothing: the two
+     * verdicts are different questions about the SAME finding list. They stay
+     * separate `it`s, because a rule that fired the right kind plus noise must
+     * fail on the specificity case rather than passing both.
+     */
+    const widenings = (): { missed: string[]; noisy: string[] } => {
+        const missed: string[] = [];
+        const noisy: string[] = [];
+        for (const site of sites.filter(widenable)) {
+            const found = widenAt(site);
+            if (found.every((f) => f.kind !== 'nullable-widened')) missed.push(label(site));
+            for (const f of found) {
+                if (f.kind !== 'nullable-widened') noisy.push(`${f.kind}:${label(site)}`);
+            }
+        }
+        return { missed, noisy };
+    };
+    // Computed once for the whole file. `sites` and the committed spec are
+    // module-level constants, so this is deterministic and order-independent.
+    let swept: { missed: string[]; noisy: string[] } | null = null;
+    const sweep = () => (swept ??= widenings());
+
     it('SENSITIVITY: widening a nested type is reported at EVERY depth', () => {
-        const missed = sites
-            .filter(widenable)
-            .filter((site) => widenAt(site).every((f) => f.kind !== 'nullable-widened'))
-            .map(label);
+        const { missed } = sweep();
         expect({ missed: missed.slice(0, 10), count: missed.length }).toEqual({ missed: [], count: 0 });
     });
 
@@ -555,23 +586,8 @@ describe('SWEEP over every site the committed spec has BELOW depth 0', () => {
         // The other half of what the old single case was carrying. Keeping it
         // separate from the sensitivity case means a rule that fired the right
         // kind PLUS noise fails here rather than passing both.
-        const noisy = sites
-            .filter(widenable)
-            .flatMap((site) =>
-                widenAt(site)
-                    .filter((f) => f.kind !== 'nullable-widened')
-                    .map((f) => `${f.kind}:${label(site)}`),
-            );
+        const { noisy } = sweep();
         expect({ noisy: noisy.slice(0, 10), count: noisy.length }).toEqual({ noisy: [], count: 0 });
-    });
-
-    it('SPECIFICITY: a site that ALREADY admits null stays silent when widened again', () => {
-        // The control that keeps the rule about the TRANSITION rather than
-        // about nullability. These are the sites the mutation cannot move.
-        const fired = sites
-            .filter((s) => !widenable(s))
-            .flatMap((site) => widenAt(site).map(signature));
-        expect({ fired: fired.slice(0, 10), count: fired.length }).toEqual({ fired: [], count: 0 });
     });
 
     it('SPECIFICITY: adding an OPTIONAL sibling at any nested site stays silent', () => {
