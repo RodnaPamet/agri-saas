@@ -429,26 +429,34 @@ export function locationParcelBoundsSql(locationId: string, tenantId: string): P
  * where the farm has no parcel and the overlay has no coverage to offer, which
  * the route reports as its own state rather than as an empty answer.
  *
- * `&&` is the bbox-overlap operator, so `Parcel_geometry_gist` serves it;
- * `Parcel_tenantId_ekatte_idx` covers the rest. `deletedAt IS NULL` so a
- * removed field stops pulling its settlement in. The caller binds the tenant —
- * this is a global-client raw read and the `tenantId` equality is what scopes
- * it, exactly as `locationParcelBoundsSql` above does.
+ * **It returns the parcel KEYS, not a settlement, since #3422.** It used to
+ * `SELECT DISTINCT "ekatte" … WHERE "ekatte" IS NOT NULL`, and measured on
+ * production the day the overlay shipped, EVERY parcel on the one farm that
+ * has numbered fields stores `ekatte` NULL — so the overlay answered «no
+ * coverage» for every viewport, honestly and uselessly. Those fields are NAMED
+ * after their settlement and масив («20688.13», «15655-19»), which is what
+ * `fieldSettlement` (#3424) reads, so the derivation is shared with the
+ * per-field имоти list rather than spelled twice.
+ *
+ * `&&` is the bbox-overlap operator, so `Parcel_geometry_gist` serves it.
+ * `deletedAt IS NULL` so a removed field stops pulling its settlement in. The
+ * caller binds the tenant — this is a global-client raw read and the
+ * `tenantId` equality is what scopes it, exactly as `locationParcelBoundsSql`
+ * above does.
  */
-export function tenantParcelSettlementsInViewportSql(
+export function tenantParcelKeysInViewportSql(
     tenantId: string,
     bbox: readonly [number, number, number, number],
     limit: number,
 ): Prisma.Sql {
     const [west, south, east, north] = bbox;
     return Prisma.sql`
-        SELECT DISTINCT "ekatte"
+        SELECT "ekatte", "cadastralId", "name"
         FROM "Parcel"
         WHERE "tenantId" = ${tenantId}
           AND "deletedAt" IS NULL
-          AND "ekatte" IS NOT NULL
           AND "geometry" && ST_MakeEnvelope(${west}, ${south}, ${east}, ${north}, 4326)
-        ORDER BY "ekatte" ASC
+        ORDER BY "name" ASC
         LIMIT ${limit}`;
 }
 

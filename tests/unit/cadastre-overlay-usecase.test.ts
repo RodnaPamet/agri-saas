@@ -48,7 +48,23 @@ interface BboxWhere {
     minLat: { lte: number };
 }
 
-const db = { markers: [] as FakeMarker[], rows: [] as FakeRow[], settlements: [] as string[] };
+/**
+ * `parcels` are the tenant's OWN fields in the viewport, as the keys the
+ * coverage read returns (#3422). They used to be a bare list of ЕКАТТЕ codes,
+ * which is what the query used to select — and on production every numbered
+ * field stores `ekatte` NULL, so the overlay had no coverage at all.
+ */
+interface FakeParcelKey {
+    ekatte: string | null;
+    cadastralId: string | null;
+    name: string;
+}
+const db = { markers: [] as FakeMarker[], rows: [] as FakeRow[], parcels: [] as FakeParcelKey[] };
+
+/** A field whose settlement is stated outright. */
+const byEkatte = (ekatte: string): FakeParcelKey => ({ ekatte, cadastralId: null, name: `Field ${ekatte}` });
+/** A field that stores none, and is NAMED after its settlement and масив. */
+const byName = (name: string): FakeParcelKey => ({ ekatte: null, cadastralId: null, name });
 
 const settlementFindMany = jest.fn(async (args: { where: { ekatte: { in: string[] } }; take: number }) =>
     db.markers.filter((m) => args.where.ekatte.in.includes(m.ekatte)).slice(0, args.take),
@@ -87,8 +103,7 @@ const parcelFindMany = jest.fn(async (args: { where: BboxWhere; take: number }) 
 const queryRawMock = jest.fn(async (sql: { values?: unknown[] }) => {
     const values = sql?.values ?? [];
     const limit = values[values.length - 1];
-    const rows = db.settlements.map((ekatte) => ({ ekatte }));
-    return typeof limit === 'number' ? rows.slice(0, limit) : rows;
+    return typeof limit === 'number' ? db.parcels.slice(0, limit) : db.parcels;
 });
 jest.mock('@/lib/prisma', () => ({
     prisma: {
@@ -170,7 +185,7 @@ beforeEach(async () => {
     jest.clearAllMocks();
     db.markers = [];
     db.rows = [];
-    db.settlements = [];
+    db.parcels = [];
     mockEnv.CADASTRE_OPENDATA_INDEX_URL = 'https://kais.example.test';
     redisInstance = sharedRedis;
     await redis().flushall();
@@ -200,8 +215,64 @@ describe('coverage comes from the farm’s OWN parcels', () => {
         expect(settlementFindMany).not.toHaveBeenCalled();
     });
 
+    it('COVERS a field that stores no ekatte and is named after its settlement', async () => {
+        // The case #3422 is about, and the one that made the overlay useless
+        // in production: measured 2026-12-07, every numbered field on the live
+        // farm stores `ekatte` NULL and `cadastralId` NULL, and its NAME is
+        // «20688.13» — the settlement and масив it is. Before this, the
+        // coverage read asked for `DISTINCT ekatte` and got nothing.
+        db.parcels = [byName(`${S1}.13`)];
+        indexed(S1);
+        parcel(S1, 1);
+        const out = await cadastreParcelsInViewport(CTX, VIEW, NOW);
+        expect(out.noCoverage).toBe(false);
+        expect(out.features.map((f) => f.properties.upi)).toEqual([`${S1}.10.1`]);
+    });
+
+    it('COVERS a field named with a DASH, the other spelling an import uses', async () => {
+        // «15655-19» as well as «20688.13»: both appear on the live farm, and a
+        // derivation that read only the dot would half-work.
+        db.parcels = [byName(`${S1}-19`)];
+        indexed(S1);
+        parcel(S1, 1);
+        expect((await cadastreParcelsInViewport(CTX, VIEW, NOW)).noCoverage).toBe(false);
+    });
+
+    it('COVERS a field from its cadastral number when it has one', async () => {
+        db.parcels = [{ ekatte: null, cadastralId: `${S1}.10.7`, name: 'North block' }];
+        indexed(S1);
+        parcel(S1, 1);
+        expect((await cadastreParcelsInViewport(CTX, VIEW, NOW)).noCoverage).toBe(false);
+    });
+
+    it('is still noCoverage for a field whose name names no settlement', async () => {
+        // «North block» and «River strip» are real names on that same farm.
+        // Nothing can be derived from them, and the honest answer stays the
+        // one it was — a name is a farmer's text, not a code.
+        db.parcels = [byName('North block'), byName('River strip')];
+        indexed(S1);
+        parcel(S1, 1);
+        const out = await cadastreParcelsInViewport(CTX, VIEW, NOW);
+        expect(out).toMatchObject({ noCoverage: true, pending: false, unavailable: false });
+        expect(enqueueMock).not.toHaveBeenCalled();
+    });
+
+    it('DEDUPES several fields in one settlement into one index read', async () => {
+        // The live farm has two fields in 20688 and two in 15655. Asking the
+        // settlement resolver twice for the same code would double the
+        // bounded-fetch accounting against itself.
+        db.parcels = [byName(`${S1}.13`), byName(`${S1}.80`), byEkatte(S1)];
+        indexed(S1);
+        parcel(S1, 1);
+        const out = await cadastreParcelsInViewport(CTX, VIEW, NOW);
+        expect(out.settlementsOmitted).toBe(0);
+        expect(settlementFindMany).toHaveBeenCalledWith(
+            expect.objectContaining({ where: { ekatte: { in: [S1] } } }),
+        );
+    });
+
     it('scopes the settlement query to the caller’s tenant', async () => {
-        db.settlements = [S1];
+        db.parcels = [byEkatte(S1)];
         indexed(S1);
         await cadastreParcelsInViewport(CTX, VIEW, NOW);
         const sql = queryRawMock.mock.calls[0]?.[0] as unknown as { strings: string[]; values: unknown[] };
@@ -211,7 +282,7 @@ describe('coverage comes from the farm’s OWN parcels', () => {
 
 describe('a fresh index draws', () => {
     it('returns the parcels whose box touches the extent', async () => {
-        db.settlements = [S1];
+        db.parcels = [byEkatte(S1)];
         indexed(S1);
         parcel(S1, 1);
         const out = await cadastreParcelsInViewport(CTX, VIEW, NOW);
@@ -223,7 +294,7 @@ describe('a fresh index draws', () => {
     });
 
     it('leaves out a parcel whose box is elsewhere in the same settlement', async () => {
-        db.settlements = [S1];
+        db.parcels = [byEkatte(S1)];
         indexed(S1);
         parcel(S1, 1);
         parcel(S1, 2, { minLon: 26.9, maxLon: 26.91, minLat: 43.9, maxLat: 43.91 });
@@ -234,7 +305,7 @@ describe('a fresh index draws', () => {
     });
 
     it('leaves out a parcel with no box and says the answer is incomplete', async () => {
-        db.settlements = [S1];
+        db.parcels = [byEkatte(S1)];
         indexed(S1);
         parcel(S1, 1, { minLon: null, minLat: null, maxLon: null, maxLat: null, geometry: null });
         const out = await cadastreParcelsInViewport(CTX, VIEW, NOW);
@@ -246,7 +317,7 @@ describe('a fresh index draws', () => {
     });
 
     it('reports a stored outline that does not validate as unavailable', async () => {
-        db.settlements = [S1];
+        db.parcels = [byEkatte(S1)];
         indexed(S1);
         parcel(S1, 1, { geometry: { type: 'Nonsense' } });
         const out = await cadastreParcelsInViewport(CTX, VIEW, NOW);
@@ -255,7 +326,7 @@ describe('a fresh index draws', () => {
     });
 
     it('does NOT draw from a settlement whose archive has gone stale', async () => {
-        db.settlements = [S1];
+        db.parcels = [byEkatte(S1)];
         indexed(S1, 30); // past the 14-day archive-freshness rule
         parcel(S1, 1);
         const out = await cadastreParcelsInViewport(CTX, VIEW, NOW);
@@ -269,7 +340,7 @@ describe('a fresh index draws', () => {
 
 describe('a settlement that is not indexed yet', () => {
     it('is pending behind ONE queued job, with a retry the client can honour', async () => {
-        db.settlements = [S1];
+        db.parcels = [byEkatte(S1)];
         const out = await cadastreParcelsInViewport(CTX, VIEW, NOW);
         expect(out).toMatchObject({ pending: true, unavailable: false, noCoverage: false });
         expect(out.retryAfterSeconds).toBe(CADASTRE_LOOKUP_RETRY_AFTER_SECONDS);
@@ -278,7 +349,7 @@ describe('a settlement that is not indexed yet', () => {
     });
 
     it('draws what it can while another settlement indexes', async () => {
-        db.settlements = [S1, S2];
+        db.parcels = [byEkatte(S1), byEkatte(S2)];
         indexed(S1);
         parcel(S1, 1);
         const out = await cadastreParcelsInViewport(CTX, VIEW, NOW);
@@ -289,7 +360,7 @@ describe('a settlement that is not indexed yet', () => {
     });
 
     it('is unavailable — not pending — while its recent failure is remembered', async () => {
-        db.settlements = [S1];
+        db.parcels = [byEkatte(S1)];
         await redis().set(cadastreLookupFailureKey(S1), 'opendata-http');
         const out = await cadastreParcelsInViewport(CTX, VIEW, NOW);
         expect(out).toMatchObject({ unavailable: true, pending: false });
@@ -300,7 +371,7 @@ describe('a settlement that is not indexed yet', () => {
     });
 
     it('is unavailable when the queue refuses the job', async () => {
-        db.settlements = [S1];
+        db.parcels = [byEkatte(S1)];
         enqueueMock.mockRejectedValue(new Error('bullmq is down'));
         const out = await cadastreParcelsInViewport(CTX, VIEW, NOW);
         // Nothing will run, so calling it pending would promise a retry that
@@ -311,7 +382,7 @@ describe('a settlement that is not indexed yet', () => {
 
 describe('an absent settlement is the one case where an empty map is the truth', () => {
     it('draws nothing and reports neither pending nor unavailable', async () => {
-        db.settlements = [S1];
+        db.parcels = [byEkatte(S1)];
         // Well inside `CADASTRE_LOOKUP_ABSENT_TTL_MS` — an absent marker exactly
         // one TTL old is stale, and a stale marker is re-fetched (pending).
         db.markers.push({ ekatte: S1, absent: true, archiveFetchedAt: null, indexedAt: new Date(NOW - 3_600_000) });
@@ -325,18 +396,19 @@ describe('an absent settlement is the one case where an empty map is the truth',
 
 describe('the caps are reported, never silently applied', () => {
     it('reports settlements past the cap instead of dropping them quietly', async () => {
-        db.settlements = Array.from({ length: CADASTRE_OVERLAY_MAX_SETTLEMENTS + 2 }, (_, i) =>
-            String(90100 + i),
+        db.parcels = Array.from({ length: CADASTRE_OVERLAY_MAX_SETTLEMENTS + 2 }, (_, i) =>
+            byEkatte(String(90100 + i)),
         );
         const out = await cadastreParcelsInViewport(CTX, VIEW, NOW);
-        // The query asks for cap + 1, so only one beyond the cap is visible to
-        // it — enough to know there WERE more, which is the point.
-        expect(out.settlementsOmitted).toBe(1);
+        // Reported, not dropped quietly. The row cap is on PARCELS and is far
+        // above this, so every settlement is seen and the two past the
+        // settlement cap are counted.
+        expect(out.settlementsOmitted).toBe(2);
         expect(enqueueMock.mock.calls.length).toBeLessThanOrEqual(CADASTRE_OVERLAY_MAX_SETTLEMENTS);
     });
 
     it('asks the index for one row over the feature cap so `capped` can be true', async () => {
-        db.settlements = [S1];
+        db.parcels = [byEkatte(S1)];
         indexed(S1);
         parcel(S1, 1);
         await cadastreParcelsInViewport(CTX, VIEW, NOW);
