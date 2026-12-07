@@ -48,6 +48,7 @@ import { z } from '@/lib/openapi/zod';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { CadastreLookupResponseSchema } from '@/lib/dto/cadastre-lookup.dto';
 import { CadastreOverlayResponseSchema } from '@/lib/dto/cadastre-overlay.dto';
+import { CadastreSearchResponseSchema } from '@/lib/dto/cadastre-search.dto';
 import { codedErrorResponses, op } from './helpers';
 
 const TenantParams = z.object({
@@ -191,6 +192,45 @@ export function registerCadastreAndReportPaths(registry: OpenAPIRegistry): void 
                 '`CADASTRE_TOO_MANY_IDS` — more than `params.limit` (20) distinct valid ids. Split the ' +
                 'request; nothing was looked up.',
         }),
+    });
+
+    op(registry, {
+        method: 'get',
+        path: '/api/t/{tenantSlug}/cadastre/parcels/search',
+        operationId: 'searchCadastreParcels',
+        summary: 'Cadastre parcels by partial number',
+        description:
+            'Parcels anywhere in Bulgaria whose cadastral number STARTS WITH `q` (#3424): `20688.13` ' +
+            'is every имот of масив 13 of settlement 20688. Read from the same КАИС OpenData index as ' +
+            '`/cadastre/parcels/lookup`, so a settlement not yet indexed answers `pending` and starts ' +
+            'its fetch, under the same bounds.\n\n' +
+            '`q` must start with the five-digit ЕКАТТЕ, which names the archive to read; spaces are ' +
+            'removed and a full-width dot is read as `.`. A `q` that is not a cadastral prefix is a 200 ' +
+            'with `invalid: true` and nothing searched. A ФБ number (`20688-136`) is a different ' +
+            'numbering, searched at `/ortho/blocks/search`.\n\n' +
+            'At most 50 parcels, the first in numeric order; `truncated` says when more matched. A ' +
+            'settled answer carries `Cache-Control: private, max-age=3600`; a pending, unavailable or ' +
+            'unconfigured one `no-store`, and a pending one `Retry-After`.\n\n' +
+            'A MECHANISATOR is refused at the Edge with 403 `operator_scope`, as on every `/cadastre` route.',
+        tags: ['Cadastre'],
+        params: TenantParams,
+        query: z.object({
+            q: z.string().openapi({
+                description: 'The start of a cadastral number: `ЕКАТТЕ`, `ЕКАТТЕ.масив` or `ЕКАТТЕ.масив.имот`, the last part possibly partial.',
+                example: '20688.13',
+            }),
+        }),
+        success: {
+            status: 200,
+            description: 'The search — see the operation description.',
+            schema: CadastreSearchResponseSchema,
+            headers: {
+                'Retry-After': {
+                    description: 'Present exactly when `state` is `pending`: whole seconds before asking again.',
+                    schema: { type: 'integer', minimum: 1 },
+                },
+            },
+        },
     });
 
     op(registry, {

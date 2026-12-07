@@ -678,6 +678,15 @@ describe('CI Guard: No direct prisma in tenant-scoped code', () => {
         // extent IN THE SAME SETTLEMENT, in
         // tests/integration/cadastre-overlay-index.test.ts.
         'cadastre-overlay.ts',
+        // #3424 — the partial-number search and a field's имоти read the SAME
+        // global index with the global client, and the field read makes the
+        // overlay's one tenant-scoped raw read: the field comes from the
+        // caller's OWN parcel by `"tenantId" = ${ctx.tenantId}` (geo.ts →
+        // `fieldParcelKeySql` / `fieldCadastreParcelsSql`). That predicate is
+        // the isolation, asserted with a second tenant denied the field in
+        // tests/integration/cadastre-field-parcels.test.ts — and mutation-
+        // proved: dropping it reddens that case.
+        'cadastre-search.ts',
         // Trends (feat/trends-data-backbone) — `MarketPriceSeries` /
         // `MarketPricePoint` are GLOBAL market-price cache tables (no tenantId
         // / no RLS, like SoilSample / CadastreArchive / Framework), shared

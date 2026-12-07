@@ -6722,6 +6722,60 @@ exports[`API contract — per-schema snapshots schema: CadastreParcelLookup 1`] 
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: CadastreSearchResponse 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "configured": {
+      "type": "boolean",
+      "description": "False when this deployment has no КАИС OpenData source. Everything else is then empty — hide the search rather than report nothing found."
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "ok",
+        "pending",
+        "unavailable",
+        "noSettlement"
+      ],
+      "description": "The settlement’s state, one per answer: \`ok\` — its КАИС index was read, and \`features\` is the whole answer (empty means nothing matches); \`pending\` — its archive is being fetched or indexed, ask again after \`retryAfterSeconds\`; \`unavailable\` — it could not be read just now, so say the cadastre did not answer, never that nothing matches; \`noSettlement\` — КАИС publishes no such settlement, or (for a field) the parcel names none and has no outline to intersect."
+    },
+    "features": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/CadastreLookupFeature"
+      },
+      "description": "In the numbers’ NUMERIC order, part by part (\`…13.2\` before \`…13.10\`). A parcel stored as several rows arrives as several features with one \`upi\`: join them."
+    },
+    "truncated": {
+      "type": "boolean",
+      "description": "More matched than were sent. **Read it**: a cut list must say so."
+    },
+    "retryAfterSeconds": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "exclusiveMinimum": 0,
+      "description": "Whole seconds before asking again, exactly when \`state\` is \`pending\`; else null.",
+      "example": 5
+    },
+    "invalid": {
+      "type": "boolean",
+      "description": "True when \`q\` is not a cadastral prefix — five digits, then at most two dot-separated parts, the last of which may be empty or partial (\`20688\`, \`20688.13\`, \`20688.13.2\`). Nothing was searched. A ФБ number (\`20688-136\`) is searched at \`/ortho/blocks/search\`."
+    }
+  },
+  "required": [
+    "configured",
+    "state",
+    "features",
+    "truncated",
+    "retryAfterSeconds",
+    "invalid"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: CalculatorBreakEvenFigures 1`] = `
 "{
   "type": "object",
@@ -14793,6 +14847,64 @@ exports[`API contract — per-schema snapshots schema: FieldBriefingPayload 1`] 
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: FieldCadastreResponse 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "configured": {
+      "type": "boolean",
+      "description": "False when this deployment has no КАИС OpenData source. Everything else is then empty — hide the search rather than report nothing found."
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "ok",
+        "pending",
+        "unavailable",
+        "noSettlement"
+      ],
+      "description": "The settlement’s state, one per answer: \`ok\` — its КАИС index was read, and \`features\` is the whole answer (empty means nothing matches); \`pending\` — its archive is being fetched or indexed, ask again after \`retryAfterSeconds\`; \`unavailable\` — it could not be read just now, so say the cadastre did not answer, never that nothing matches; \`noSettlement\` — КАИС publishes no such settlement, or (for a field) the parcel names none and has no outline to intersect."
+    },
+    "features": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/CadastreLookupFeature"
+      },
+      "description": "In the numbers’ NUMERIC order, part by part (\`…13.2\` before \`…13.10\`). A parcel stored as several rows arrives as several features with one \`upi\`: join them."
+    },
+    "truncated": {
+      "type": "boolean",
+      "description": "More matched than were sent. **Read it**: a cut list must say so."
+    },
+    "retryAfterSeconds": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "exclusiveMinimum": 0,
+      "description": "Whole seconds before asking again, exactly when \`state\` is \`pending\`; else null.",
+      "example": 5
+    },
+    "ekatte": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The settlement read: the parcel’s own \`ekatte\`, else the first five digits of its cadastral number, else of its name when the name starts with a settlement code. Null when none of them names one.",
+      "example": "20688"
+    }
+  },
+  "required": [
+    "configured",
+    "state",
+    "features",
+    "truncated",
+    "retryAfterSeconds",
+    "ekatte"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: FieldOperationCreateRequest 1`] = `
 "{
   "type": "object",
@@ -22217,6 +22329,98 @@ exports[`API contract — per-schema snapshots schema: OrgSummary 1`] = `
     "slug",
     "name",
     "createdAt"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: OrthoBlockSearch 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "type": {
+      "type": "string",
+      "enum": [
+        "FeatureCollection"
+      ]
+    },
+    "year": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "description": "The ФБ layer’s year the blocks come from — the newest that answered. Null when none did.",
+      "example": 2025
+    },
+    "truncated": {
+      "type": "boolean",
+      "description": "More matched than were sent (at most 50). **Read it.**"
+    },
+    "unavailable": {
+      "type": "boolean",
+      "description": "No layer could be asked or none answered: say the Ministry did not answer, NEVER that no block matches. Not cached."
+    },
+    "invalid": {
+      "type": "boolean",
+      "description": "True when \`q\` is not \`ЕКАТТЕ-digits\`. Nothing was asked."
+    },
+    "features": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "Feature"
+            ]
+          },
+          "geometry": {
+            "description": "Polygon or MultiPolygon in EPSG:4326, lon/lat."
+          },
+          "properties": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The Ministry’s \`PHBIDENT\`.",
+                "example": "20688-1365"
+              },
+              "usage": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "Обработваеми земи"
+              },
+              "usageCode": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "010"
+              }
+            },
+            "required": [
+              "id",
+              "usage",
+              "usageCode"
+            ]
+          }
+        },
+        "required": [
+          "type",
+          "properties"
+        ]
+      }
+    }
+  },
+  "required": [
+    "type",
+    "year",
+    "truncated",
+    "unavailable",
+    "invalid",
+    "features"
   ]
 }"
 `;

@@ -95,6 +95,36 @@ const Blocks = z
     })
     .openapi('OrthoBlocks');
 
+const BlockSearch = z
+    .object({
+        type: z.literal('FeatureCollection'),
+        year: z.number().int().nullable().openapi({
+            description: 'The ФБ layer’s year the blocks come from — the newest that answered. Null when none did.',
+            example: 2025,
+        }),
+        truncated: z.boolean().openapi({ description: 'More matched than were sent (at most 50). **Read it.**' }),
+        unavailable: z.boolean().openapi({
+            description:
+                'No layer could be asked or none answered: say the Ministry did not answer, NEVER that ' +
+                'no block matches. Not cached.',
+        }),
+        invalid: z.boolean().openapi({
+            description: 'True when `q` is not `ЕКАТТЕ-digits`. Nothing was asked.',
+        }),
+        features: z.array(
+            z.object({
+                type: z.literal('Feature'),
+                geometry: z.unknown().openapi({ description: 'Polygon or MultiPolygon in EPSG:4326, lon/lat.' }),
+                properties: z.object({
+                    id: z.string().openapi({ description: 'The Ministry’s `PHBIDENT`.', example: '20688-1365' }),
+                    usage: z.string().nullable().openapi({ example: 'Обработваеми земи' }),
+                    usageCode: z.string().nullable().openapi({ example: '010' }),
+                }),
+            }),
+        ),
+    })
+    .openapi('OrthoBlockSearch');
+
 const TileBody = z.string().openapi({ type: 'string', format: 'binary' });
 
 export function registerOrthoPaths(registry: OpenAPIRegistry): void {
@@ -210,5 +240,26 @@ export function registerOrthoPaths(registry: OpenAPIRegistry): void {
                 400: '`ORTHO_BBOX_INVALID` — see `/ortho/coverage`; the same parser bounds both.',
             }),
         },
+    });
+
+    op(registry, {
+        method: 'get',
+        path: '/api/t/{tenantSlug}/ortho/blocks/search',
+        operationId: 'searchOrthoBlocks',
+        summary: 'The Ministry’s physical blocks (ФБ) by partial number',
+        description:
+            'ФБ whose number (`PHBIDENT`) STARTS WITH `q`, anywhere in Bulgaria (#3424): `20688-136` is ' +
+            '20688-136 and 20688-1360 … 20688-1369. From the NEWEST ФБ layer that answers, as ' +
+            '`/ortho/blocks` — the Ministry renumbers between years, and an older layer is never mixed ' +
+            'in. At most 50 blocks, the first in numeric order; `truncated` says when more matched.\n\n' +
+            '`q` is `ЕКАТТЕ-digits`, spaces removed. Anything else is a 200 with `invalid: true`. The ' +
+            'Ministry takes seconds to answer a search; an answer is cached for an hour.\n\n' +
+            'Behind the `agro.orthophoto` flag AND an operator-set upstream.',
+        tags: ['Maps'],
+        params: TenantParams,
+        query: z.object({
+            q: z.string().openapi({ description: 'The start of a ФБ number, `ЕКАТТЕ-digits`.', example: '20688-136' }),
+        }),
+        success: { status: 200, description: 'The blocks whose number starts with `q`.', schema: BlockSearch },
     });
 }
