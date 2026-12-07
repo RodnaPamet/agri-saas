@@ -3983,8 +3983,22 @@ where an empty map is the truth.
 **КАИС publishes per SETTLEMENT, so an extent has to become ЕКАТТЕ codes, and
 this repository has no settlement boundaries to do it with.** They come from
 the tenant's OWN parcels inside the extent
-(`tenantParcelSettlementsInViewportSql` in `src/lib/db/geo.ts`, the one place
-`ST_*` may live). **That resolution IS the authorisation**: a caller cannot
+(`tenantParcelKeysInViewportSql` in `src/lib/db/geo.ts`, the one place `ST_*`
+may live), each put through **`fieldSettlement`** — `ekatte`, else the
+cadastral number's first five digits, else the parcel's NAME when it starts
+with a settlement code.
+
+**That fallback chain is why the overlay draws anything at all (#3422).** The
+read asked for `DISTINCT ekatte` when it shipped, and measured on production
+the same day: every numbered field on the one farm that has them stores
+`ekatte` NULL and `cadastralId` NULL — so the overlay answered «no coverage»
+for every viewport, honestly and uselessly. Those fields are NAMED «20688.13»
+and «15655-19», which is the settlement and масив they are. The derivation is
+SHARED with #3424's per-field имоти list rather than spelled twice, so the two
+surfaces cannot disagree about which settlement a field is in. A name that
+names no settlement («North block», also real on that farm) still yields
+nothing, and that is still `noCoverage` — a name is a farmer's text, and the
+outline intersection, not the name, decides what is drawn. **That resolution IS the authorisation**: a caller cannot
 name a settlement, so no sequence of viewports makes this deployment walk
 arbitrary parts of the portal. It is raw SQL, so Prisma's tenant filtering is
 not involved at all — the explicit `"tenantId" = …` predicate is the whole

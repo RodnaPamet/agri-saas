@@ -108,10 +108,22 @@ describeFn('cadastre overlay — real index, real spatial resolution', () => {
         ];
         for (const [tenantId, lon, lat] of where) {
             const loc = await globalPrisma.location.create({ data: { tenantId, name: `Loc ${tenantId}` } });
+            // Tenant A's field is the LIVE shape (#3422): `ekatte` NULL, no
+            // cadastral number, and NAMED after its settlement and масив —
+            // measured on production, that is every numbered field on the one
+            // farm that has them. Tenant B's states its `ekatte` outright, so
+            // the suite covers both ends of the fallback chain.
+            const named = tenantId === TENANT_A;
             await globalPrisma.$executeRawUnsafe(
                 `INSERT INTO "Parcel" ("id","tenantId","locationId","name","areaHa","ekatte","geometry","createdAt","updatedAt")
                  VALUES ($1,$2,$3,$4,$5,$6, ST_Multi(ST_SetSRID(ST_GeomFromText($7), 4326)), NOW(), NOW())`,
-                randomUUID(), tenantId, loc.id, `Field ${tenantId}`, 5, EK, RING(lon, lat, FIELD.d),
+                randomUUID(),
+                tenantId,
+                loc.id,
+                named ? `${EK}.13` : `Field ${tenantId}`,
+                5,
+                named ? null : EK,
+                RING(lon, lat, FIELD.d),
             );
         }
 
@@ -159,6 +171,17 @@ describeFn('cadastre overlay — real index, real spatial resolution', () => {
         } finally {
             await globalPrisma.$disconnect();
         }
+    });
+
+    it('derives coverage from the field NAME when it stores no ekatte', async () => {
+        // The defect this closes: the coverage read asked the database for
+        // `DISTINCT ekatte` and every live field has none, so the overlay
+        // reported «no coverage» for every viewport — honestly and uselessly.
+        // Asserted against the REAL query, because the derivation is in
+        // TypeScript and the row shape it reads is the thing that changed.
+        const out = await cadastreParcelsInViewport(CTX_A, VIEW);
+        expect(out.noCoverage).toBe(false);
+        expect(out.features.map((f) => f.properties.upi)).toEqual([`${EK}.10.1`]);
     });
 
     it('draws the parcel over the farm’s own field, and nothing else in the settlement', async () => {

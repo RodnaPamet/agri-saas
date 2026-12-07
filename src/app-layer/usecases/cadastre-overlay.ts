@@ -13,7 +13,7 @@
  * ЕКАТТЕ codes, and Bulgaria's settlement boundaries are not in this
  * repository — there is no point-in-polygon to run. The answer used is the
  * tenant's OWN parcels inside the extent
- * (`tenantParcelSettlementsInViewportSql`), which makes the resolution the
+ * (`tenantParcelKeysInViewportSql`), which makes the resolution the
  * authorisation too: a caller cannot name a settlement, so no sequence of
  * viewports can make this deployment index arbitrary parts of the country.
  *
@@ -31,7 +31,8 @@
  */
 import { prisma } from '@/lib/prisma';
 import { logger } from '@/lib/observability/logger';
-import { tenantParcelSettlementsInViewportSql } from '@/lib/db/geo';
+import { tenantParcelKeysInViewportSql } from '@/lib/db/geo';
+import { fieldSettlement } from '@/app-layer/usecases/cadastre-search';
 import { CADASTRE_LOOKUP_RETRY_AFTER_SECONDS } from '@/lib/cadastre/lookup-index';
 import {
     CADASTRE_OVERLAY_MAX_FEATURES,
@@ -69,6 +70,17 @@ export interface CadastreOverlayOutcome {
     features: CadastreLookupFeature[];
 }
 
+/**
+ * Parcel rows one viewport read considers.
+ *
+ * A bound on the READ, not on coverage: several fields commonly lie in one
+ * settlement, so this has to be comfortably above the settlement cap or a farm
+ * with many small fields in one village would lose coverage it has. 200 is far
+ * more than any viewport at the overlay's minimum zoom holds, and the
+ * settlement cap below is what actually bounds the work.
+ */
+const MAX_VIEWPORT_PARCEL_ROWS = 200;
+
 /** Nothing known, nothing drawn — the shape every early return starts from. */
 function empty(overrides: Partial<CadastreOverlayOutcome>): CadastreOverlayOutcome {
     return {
@@ -96,14 +108,36 @@ export async function cadastreParcelsInViewport(
 ): Promise<CadastreOverlayOutcome> {
     if (!isCadastreLookupConfigured()) return empty({ configured: false });
 
-    // One row over the cap, so "there were more settlements" is distinguishable
-    // from "there were exactly the cap" — the `take: limit + 1` convention.
-    const found = await prisma.$queryRaw<Array<{ ekatte: string | null }>>(
-        tenantParcelSettlementsInViewportSql(ctx.tenantId, bbox, CADASTRE_OVERLAY_MAX_SETTLEMENTS + 1),
+    /**
+     * The tenant's own parcels in the extent, as KEYS — then one settlement
+     * each, through the SHARED derivation (#3422).
+     *
+     * This read used to ask the database for `DISTINCT ekatte` directly, and
+     * measured on production the day the overlay shipped, every parcel on the
+     * one farm with numbered fields stores `ekatte` NULL: the overlay answered
+     * «no coverage» for every viewport. Those fields are NAMED after their
+     * settlement and масив, which `fieldSettlement` already reads for the
+     * per-field имоти list — so the fallback chain is shared rather than
+     * spelled twice, and the two surfaces cannot disagree about which
+     * settlement a field is in.
+     *
+     * The row cap is on PARCELS, not settlements, and is deliberately
+     * generous: several fields commonly share one settlement, so capping rows
+     * at the settlement limit would drop coverage a farm genuinely has. The
+     * settlement cap is applied after the derivation, where it means what it
+     * says.
+     */
+    const keys = await prisma.$queryRaw<Array<{ ekatte: string | null; cadastralId: string | null; name: string }>>(
+        tenantParcelKeysInViewportSql(ctx.tenantId, bbox, MAX_VIEWPORT_PARCEL_ROWS),
     );
-    const all = found.map((r) => r.ekatte).filter((e): e is string => typeof e === 'string' && e.length > 0);
-    const ekattes = all.slice(0, CADASTRE_OVERLAY_MAX_SETTLEMENTS);
-    const settlementsOmitted = all.length - ekattes.length;
+    const derived: string[] = [];
+    for (const key of keys) {
+        const ekatte = fieldSettlement({ ekatte: key.ekatte, cadastralId: key.cadastralId, name: key.name ?? '' });
+        if (ekatte && !derived.includes(ekatte)) derived.push(ekatte);
+    }
+    derived.sort();
+    const ekattes = derived.slice(0, CADASTRE_OVERLAY_MAX_SETTLEMENTS);
+    const settlementsOmitted = derived.length - ekattes.length;
     if (ekattes.length === 0) return empty({ noCoverage: true });
 
     const settlements = await resolveSettlementIndexes(ctx, ekattes, now);
