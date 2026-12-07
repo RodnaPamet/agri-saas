@@ -168,14 +168,14 @@ const EvidencePackSchema = z
                     triggerEvent: z.string(),
                     status: z.string(),
                     executionCount: z.number().int(),
-                    successRate: z.number().openapi({
+                    successRate: z.number().nullable().openapi({
                         description:
-                            'Succeeded over TERMINAL executions, and **0 when there have '
-                            + 'been none** — which is NOT how the governance graph reports '
-                            + 'the same metric: there it is `null`. So a rule that has '
-                            + 'never run reads as 0% here and as "no data" there, and the '
-                            + 'two numbers are not comparable across the surfaces. Read '
-                            + '`executionCount` beside this one to tell the cases apart.',
+                            'Succeeded over TERMINAL executions, and **null when there have '
+                            + 'been none** — the same representation the governance graph '
+                            + 'uses, so the two surfaces are now comparable (#3293). It was '
+                            + '`0` here, which says a rule that has never run ALWAYS FAILS: '
+                            + 'on a printed compliance pack that is a 0% beside a rule that '
+                            + 'is simply new. Render null as "no runs", not as zero.',
                     }),
                     lastTriggeredAt: z.string().datetime().nullable(),
                     chainedRuleId: z.string().nullable().openapi({
@@ -440,7 +440,12 @@ export function registerProcessPaths(registry: OpenAPIRegistry): void {
             + 'computed rather than addressed.\n\n'
             + 'Therefore NOT module-gated (#3291): under "writes gated, reads open" it is a '
             + 'read, and it is exactly the kind of compliance record the ruling wanted a '
-            + 'farm to keep.',
+            + 'farm to keep.\n\n'
+            + 'Because it IS that record, `rules[].successRate` is **null when a rule has '
+            + 'no terminal executions** rather than 0 (#3293) — the same representation '
+            + 'the governance graph uses, so the two surfaces are comparable. Render null '
+            + 'as "no runs": printing 0% beside a rule that has simply never run asserts '
+            + 'it always fails, in a document somebody may hand to an inspector.',
         tags: TAGS,
         params: MapParams,
         success: {

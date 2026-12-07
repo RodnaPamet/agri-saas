@@ -31,10 +31,29 @@ describe('summarizeRuleExecutions', () => {
         expect(out.rules.find((r) => r.id === 'r2')!.successRate).toBe(1);
     });
 
-    it('reports 0 success rate for a rule with no terminal runs', () => {
+    it('reports NULL — not 0 — for a rule with no terminal runs', () => {
+        // This case asserted `0` until #3293. `0` and `null` make different
+        // claims: a rule that has never executed has no success rate, while 0
+        // says it ALWAYS FAILS — and this pack is a compliance artefact
+        // somebody may print, so that is a 0% beside a rule that is simply new.
+        // The governance graph returns null from identical arithmetic; the two
+        // surfaces disagreeing was visible from neither file alone.
         const out = summarizeRuleExecutions([rule('r1')], []);
-        expect(out.rules[0].successRate).toBe(0);
+        expect(out.rules[0].successRate).toBeNull();
+        // NOT merely falsy: `toBeFalsy()` would pass for 0 too, which is the
+        // value this case exists to refuse.
+        expect(out.rules[0].successRate).not.toBe(0);
         expect(out.executions30d.total).toBe(0);
+    });
+
+    it('still reports 0 when every terminal run FAILED', () => {
+        // The discrimination that makes null worth having: a rule that ran and
+        // always failed is genuinely 0, and must not be reported as "no data".
+        const out = summarizeRuleExecutions([rule('r1')], [
+            { ruleId: 'r1', status: 'FAILED', nextRuleId: null },
+            { ruleId: 'r1', status: 'FAILED', nextRuleId: null },
+        ]);
+        expect(out.rules[0].successRate).toBe(0);
     });
 
     it('ignores non-terminal (RUNNING/SKIPPED) rows in the success rate', () => {

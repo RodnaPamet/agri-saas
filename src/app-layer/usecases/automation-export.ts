@@ -22,7 +22,21 @@ export interface RuleEvidence {
     triggerEvent: string;
     status: string;
     executionCount: number;
-    successRate: number;
+    /**
+     * Succeeded over TERMINAL runs, or NULL when there have been none (#3293).
+     *
+     * It was `0`, and `0` and `null` make different claims: a rule that has
+     * never executed has no success rate, while 0 says it ALWAYS FAILS. This
+     * pack is a compliance artefact somebody may print and hand over, so a 0%
+     * beside a rule that is simply new is the kind of wrong number that gets
+     * quoted back.
+     *
+     * The governance graph had it right all along —
+     * `governance-graph-builder.ts` returns `null` from identical arithmetic —
+     * and the two surfaces being opposite was visible from neither file alone.
+     * Owner ruling 2026-12-07: widen the pack to match the graph.
+     */
+    successRate: number | null;
     lastTriggeredAt: string | null;
     chainedRuleId: string | null;
 }
@@ -52,8 +66,9 @@ interface RuleRow {
 
 /**
  * Pure aggregator: fold 30-day execution rows into per-rule evidence +
- * a tenant-wide 30-day rollup. `successRate` is succeeded / (terminal runs);
- * a rule with no terminal runs in the window reports 0.
+ * a tenant-wide 30-day rollup. `successRate` is succeeded / (terminal runs),
+ * and NULL for a rule with no terminal runs in the window — see the field's
+ * own docblock for why that is not 0 (#3293).
  */
 export function summarizeRuleExecutions(
     rules: RuleRow[],
@@ -84,7 +99,9 @@ export function summarizeRuleExecutions(
             triggerEvent: r.triggerEvent,
             status: r.status,
             executionCount: r.executionCount,
-            successRate: terminal > 0 ? s.succeeded / terminal : 0,
+            // NULL, not 0 — the same fallback `governance-graph-builder`
+            // uses for the same arithmetic (#3293).
+            successRate: terminal > 0 ? s.succeeded / terminal : null,
             lastTriggeredAt: r.lastTriggeredAt ? r.lastTriggeredAt.toISOString() : null,
             chainedRuleId: r.nextRuleId,
         };
