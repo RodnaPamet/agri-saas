@@ -74,8 +74,15 @@ describe('the happy path, so the refusals below are not vacuous', () => {
         expect(ctx.requestId).toBeTruthy();
         // The absence IS the contract. `toEqual` over the exact key set rather
         // than three `toBeUndefined()` calls, because a later addition of a
-        // `tenantId` field would pass those and fail this.
-        expect(Object.keys(ctx).sort()).toEqual(['email', 'requestId', 'userId']);
+        // `tenantId` field would pass those and fail this — and it did its job
+        // when #3271 added `userSessionId`, which is why that name is listed
+        // here rather than admitted by a loosened assertion.
+        //
+        // `userSessionId` is the session's OWN id, carried so a person-scoped
+        // surface can tell THIS device from the caller's others
+        // (`GET /api/account/sessions`). It says nothing about a tenant, which
+        // is what this list exists to keep out.
+        expect(Object.keys(ctx).sort()).toEqual(['email', 'requestId', 'userId', 'userSessionId']);
     });
 
     it('enriches the log context with the user and NOT a tenant', async () => {
