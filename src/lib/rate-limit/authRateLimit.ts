@@ -47,14 +47,22 @@ function initUpstash() {
  * The strictness depends on the risk of the endpoint to abuse.
  */
 /**
- * The native handoff legs served as GET — #3155. Listed rather than matched by
- * the `/api/auth/native/` prefix so the four POSTs in the same directory keep
- * the tier they have until somebody rules on them.
+ * Every leg of the native sign-in handoff — #3155 for the three GETs,
+ * #3259 for the four POSTs.
+ *
+ * Enumerated rather than matched by the `/api/auth/native/` prefix so a new
+ * leg is CLASSIFIED by somebody rather than inheriting a tier.
+ * `tests/guards/native-auth-legs-are-classified.test.ts` derives the
+ * directory and fails until the new path is listed here.
  */
-const NATIVE_HANDOFF_GETS = [
+export const NATIVE_HANDOFF_LEGS = [
     '/api/auth/native/start',
     '/api/auth/native/complete',
     '/api/auth/native/adopt',
+    '/api/auth/native/apple',
+    '/api/auth/native/exchange',
+    '/api/auth/native/mfa',
+    '/api/auth/native/revoke',
 ] as const;
 
 function classifyEndpoint(pathname: string): EndpointTier {
@@ -72,9 +80,10 @@ function classifyEndpoint(pathname: string): EndpointTier {
         return 'high';
     }
 
-    // The native sign-in handoff's three GET legs — #3155.
+    // Every leg of the native sign-in handoff — #3155 (the three GETs) and
+    // #3259 (the four POSTs).
     //
-    // Same argument as `/api/auth/token` directly above, and they used to make
+    // Same argument as `/api/auth/token` directly above. The GETs used to make
     // it in a place that could not act on it: each declared
     // `rateLimit: { config: LOGIN_LIMIT }` in `withApiErrorHandling`, which
     // `resolveRateLimitScope` discards for any non-mutation method. So the
@@ -85,20 +94,42 @@ function classifyEndpoint(pathname: string): EndpointTier {
     //
     // Enforced HERE rather than inline in the handlers, which is where the
     // five platform-key admin GETs in the same issue got theirs. The split is
-    // the keying: these three are UNAUTHENTICATED, so a handler-level
-    // `LOGIN_LIMIT` would key on IP alone and lock a whole CGNAT egress out of
+    // the keying: these legs are UNAUTHENTICATED, so a handler-level
+    // `LOGIN_LIMIT` keys on IP alone and locks a whole CGNAT egress out of
     // signing in for 15 minutes after 10 attempts. The Edge tier keys on
     // (IP, ua-hash) at 10/min with no lockout, so a shared egress recovers in
     // a minute and distinct devices mostly get distinct keys. Owner ruling
     // 2026-11-26.
     //
-    // The four POSTs in this family (`apple`, `exchange`, `mfa`, `revoke`) are
-    // arguably the same class and are deliberately NOT included: they carry no
-    // misleading declaration, `mfa` has real retry behaviour a tightening
-    // would affect, and widening past the ruling is not this change's to make.
-    // Tracked in #3259, which carries the measurement and the reason `mfa` is
-    // the one to think about before tightening.
-    if (NATIVE_HANDOFF_GETS.some((p) => pathname === p || pathname.startsWith(`${p}/`))) {
+    // **The four POSTs are here too, and #3259's premise was the other way
+    // round.** That issue reports them as sitting in this module's 'low' tier
+    // "the one meant for getters that leak nothing", and asks for a
+    // tightening. Measured 2026-12-07: all four declared
+    // `rateLimit: { config: LOGIN_LIMIT, scope: … }`, which for a POST DOES
+    // execute — so they were never on 60/min. They were on 10 attempts per
+    // 15 minutes WITH A 15-MINUTE LOCKOUT, and `buildRateLimitKey` resolves
+    // an unauthenticated caller to `${scope}:ip:${ip}:anon`, so the lockout
+    // was IP-wide: ten attempts from one carrier NAT egress locked everyone
+    // behind it out of signing in for a quarter of an hour. Precisely the harm
+    // the ruling above cites for NOT putting a handler `LOGIN_LIMIT` on the
+    // three GETs, on four routes where the remedy is also sign-in itself.
+    //
+    // So the fix inverts the issue: the POSTs move to this tier and drop that
+    // preset, which LOOSENS the nominal count (10/15min → 10/min) and removes
+    // the lockout. `LOGIN_LIMIT`'s own docblock reads the IP-only fallback as
+    // a feature — "degraded throughput per IP even when they rotate
+    // usernames" — and that argument holds for `/api/auth/signin`, where a
+    // request names an account and the limiter is defending a password. None
+    // of these four is that: `apple` verifies an Apple-signed identity token,
+    // `exchange` and `mfa` consume single-use server-held tickets, `revoke`
+    // consumes a refresh token. A guessing attempt against a 256-bit secret
+    // does not get cheaper for being spread across accounts, so there is no
+    // spray to back-pressure — only a shared egress to lock out. `mfa` keeps
+    // its per-ticket `attemptsRemaining` budget, which burns the TICKET at
+    // zero and is the control that actually bounds code guessing; it is
+    // per-ticket, so it cannot be consumed by somebody else's phone.
+    // Owner ruling 2026-12-07.
+    if (NATIVE_HANDOFF_LEGS.some((p) => pathname === p || pathname.startsWith(`${p}/`))) {
         return 'high';
     }
 
