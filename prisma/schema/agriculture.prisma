@@ -144,9 +144,15 @@ model NewsDerivedEvent {
 
   reviewedAt DateTime?
 
-  /// Free-text platform-admin identifier (requestId), NOT a User FK —
-  /// these routes are PLATFORM_ADMIN_API_KEY-gated with no user session,
-  /// same shape as agri-events.ts's `PlatformActor`.
+  /// WHO decided, as `moderatorRefFor` writes it — `platform-key:<generation>`
+  /// for a key-authorised review, `user:<id>` where there is a session. NOT a
+  /// User FK: the keyed routes have no session, and the honest record of a
+  /// shared key is which generation of it was used.
+  ///
+  /// It held a client-supplied `x-request-id` until #3358 (falling back to the
+  /// literal `platform-admin`), under a comment calling that a "free-text
+  /// platform-admin identifier". A correlation id answers "which request",
+  /// never "which person" — and this one was not even reliably generated.
   reviewedBy String?
 
   createdAt DateTime @default(now())
@@ -256,8 +262,11 @@ model SupportScheme {
 
   reviewStatus SupportSchemeStatus @default(PROPOSED)
   reviewedAt   DateTime?
-  /// Free-text platform-admin identifier (requestId), not a User FK — these
-  /// routes are PLATFORM_ADMIN_API_KEY-gated with no user session.
+  /// WHO decided, as `moderatorRefFor` writes it — see
+  /// `NewsDerivedEvent.reviewedBy` above for why this is no longer the request
+  /// id. This column backs the review that makes a support scheme visible to
+  /// a tenant, so it is the evidence a human checked an AI-extracted ДФЗ date
+  /// before a farmer acted on it (#3358).
   reviewedBy   String?
 
   createdAt DateTime @default(now())

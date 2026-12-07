@@ -3822,6 +3822,77 @@ yet.
 governs what a surface is CALLED; this guard governs whether anything offers
 it.
 
+### WHO DECIDED is never a value the caller chose
+
+Five platform review paths record an attribution — `reviewedBy` — and that
+record is the evidence a human checked something before a farmer acted on it.
+A support-scheme review is the only path that makes an AI-extracted ДФЗ date
+visible to a tenant; a farm-claim verification decides whether a farm's ЕИК is
+confirmed. **Three of the five recorded a value the caller chose** until #3358.
+
+| route | it used to come from |
+|---|---|
+| keyed farm-claim verify / dispute | the request BODY, openly |
+| support-scheme review | `x-request-id ?? 'platform-admin'` |
+| news-derived-event approve / reject | the same header, via a SECOND copy of one interface |
+| the session-gated farm-claim twins | `ctx.userId`, unprefixed |
+
+**The header one is the trap, and it is not a repo-specific quirk.**
+`src/middleware.ts` reads `req.headers.get('x-request-id') || crypto.randomUUID()`
+— a client-supplied value is PRESERVED and one is generated only when absent.
+So `x-request-id: approved-by-the-ministry` was a legal attribution, under a
+docblock describing the field as "the request id rather than a user", which
+reads as server-generated. A correlation id answers *which request*, never
+*which person*, so it was the wrong field even when it was genuinely generated.
+
+**All five go through `moderatorRefFor` now** — named for moderation, used for
+every platform decision, which `agro-calendar-overrides` had already started
+doing. Each call site names the value for its own column
+(`const reviewedBy = moderatorRefFor(actor)`). The stored value is
+self-describing to a reader who has only the column: `platform-key:<generation>`
+where a key authorised it, `user:<id>` where a session did. It still names no
+PERSON for a keyed review — one shared key, so the honest record is which
+generation of it was used, and **#2735** owns the credential model that would
+change that. Honest about its limit rather than wrong about its meaning.
+
+**`platformKeyGate` hands back the ACTOR, not a boolean.** Every keyed route
+needs a refusal response and a value to attribute with, and five had written
+the first by hand then thrown the second away — two carried a byte-identical
+`platformGate(req): NextResponse | null`. The gate returns
+`{ ok: true, actor }` or `{ ok: false, response }`, so there is nothing left to
+forget to build and no reason to reach for a header. **Thirteen keyed routes
+still hand-roll it (#3423)**; that is duplication rather than a defect for them,
+because a feature-flag write needs a refusal and no actor.
+
+**It lives in `lib/auth/platform-key-gate.ts`, NOT in `platform-admin.ts`**, and
+`worker-bundle-imports-resolve` is why: that module is reachable from
+`scripts/worker.ts` and imported `NextRequest` as a TYPE only, erased at
+compile time. Returning a `NextResponse` needs the VALUE, which made
+`next/server` a real runtime dependency of the worker bundle. Keep the
+response-shaped half out of any module the worker can reach.
+
+**Two coverage guards had to learn the new name.** `platform-admin-route-coverage`
+and `public-routes-self-authenticate` look for `verifyPlatformApiKey` BY NAME,
+so migrating a route to the shared gate read as REMOVING its guard — and a
+guard that reddens on the safer shape pushes the next author back to the
+hand-rolled copy. Widened rather than exempted, which is those files' standing
+preference.
+
+**Nothing was reinterpreted.** Measured on `agrent_production` 2026-12-07
+before changing anything: ZERO rows carry a `reviewedBy` — SupportScheme 2 rows
+/ 0 reviewed, NewsDerivedEvent 23 / 0, one PENDING claim. That is the only
+reason prefixing the session routes was free; with rows in the column it would
+have split one attribution across two spellings, which the helper's own
+docblock forbids.
+
+`tests/guards/attribution-is-never-caller-supplied.test.ts` holds all of it:
+no request schema declares an attribution field, no file both reads
+`x-request-id` and writes one, and a keyed route that writes one takes it from
+the gate. Its detector matches object SHORTHAND as well as `field:` — the
+mutation proof used `data: { reviewedBy }` and the colon-only pattern missed
+it, which is how a detector reports a clean sweep over a file still doing the
+thing.
+
 ### «Моите устройства» — the ONE route that can revoke a single session
 
 `GET`/`DELETE /api/account/sessions` (#3271). Every other revocation path in

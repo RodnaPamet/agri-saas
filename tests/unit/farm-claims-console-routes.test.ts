@@ -111,7 +111,10 @@ describe('POST verify', () => {
         expect(verifyFarmClaim).toHaveBeenCalledWith({
             claimId: 'c-1',
             eik: '123456789',
-            reviewedBy: 'u-reviewer',
+            // PREFIXED since #3358, so the column is self-describing to a
+            // reader who has only it: `user:<id>` here, `platform-key:<gen>`
+            // on the keyed sibling. A bare cuid would read as neither.
+            reviewedBy: 'user:u-reviewer',
         });
     });
 
@@ -127,7 +130,10 @@ describe('POST verify', () => {
         await POST(post({ eik: '123456789', reviewedBy: 'somebody-else' }), params);
 
         const arg = verifyFarmClaim.mock.calls[0]![0] as { reviewedBy: string };
-        expect(arg.reviewedBy).toBe('u-reviewer');
+        expect(arg.reviewedBy).toBe('user:u-reviewer');
+        // Still the SESSION's id and not the body's, which is what this case
+        // is about — the prefix is the only thing that changed.
+        expect(arg.reviewedBy).toContain('u-reviewer');
     });
 
     it('runs BOTH gates', async () => {
@@ -285,7 +291,10 @@ describe('POST dispute — the refusal path', () => {
         expect(disputeFarmClaim).toHaveBeenCalledWith({
             claimId: 'c-1',
             reason: 'ЕИК belongs to a different company',
-            reviewedBy: 'u-reviewer',
+            // PREFIXED since #3358, so the column is self-describing to a
+            // reader who has only it: `user:<id>` here, `platform-key:<gen>`
+            // on the keyed sibling. A bare cuid would read as neither.
+            reviewedBy: 'user:u-reviewer',
         });
     });
 
@@ -332,6 +341,9 @@ describe('POST dispute — the refusal path', () => {
         disputeFarmClaim.mockResolvedValue({ result: 'DISPUTED' });
         await POST(disputeReq({ reason: 'why', reviewedBy: 'somebody-else' }), params);
         const arg = disputeFarmClaim.mock.calls[0]![0] as { reviewedBy: string };
-        expect(arg.reviewedBy).toBe('u-reviewer');
+        expect(arg.reviewedBy).toBe('user:u-reviewer');
+        // Still the SESSION's id and not the body's, which is what this case
+        // is about — the prefix is the only thing that changed.
+        expect(arg.reviewedBy).toContain('u-reviewer');
     });
 });

@@ -29,6 +29,7 @@
  */
 import { logger } from '@/lib/observability';
 import { badRequest, notFound } from '@/lib/errors/types';
+import { moderatorRefFor, type ModerationActor } from '@/lib/auth/platform-admin';
 import {
     NEWS_DERIVED_EVENT_STATUSES,
     type NewsDerivedEventDto,
@@ -36,8 +37,31 @@ import {
     type NewsDerivedEventStatus,
 } from '@/app-layer/schemas/news-derived-event.schemas';
 
+/**
+ * Who decided, and which request it was — two different things, kept apart
+ * since #3358.
+ *
+ * They used to be one field. `requestId` is propagated from `x-request-id`,
+ * which `src/middleware.ts` keeps when a CLIENT supplies it and generates only
+ * when absent, and it was written straight into `NewsDerivedEvent.reviewedBy`.
+ * So a caller could send `x-request-id: checked-by-the-agronomist` and that
+ * became the review record on the only path that makes an AI-extracted event
+ * visible on a farmer's calendar.
+ *
+ * `actor` attributes the decision and goes in the column; `requestId`
+ * correlates the logs and stays in them. A correlation id answers "which
+ * request", never "which person", so it was the wrong field even when it was
+ * genuinely generated.
+ *
+ * This interface used to be a VERBATIM copy of `agri-events.ts`'s — the same
+ * three lines, the same comment. That one is untouched and still correct,
+ * because it only ever reaches `logger.info`: it carries no attribution, so
+ * there is nothing there to confuse.
+ */
 export interface PlatformActor {
-    /** Propagated from `x-request-id`; falls back to 'platform-admin'. */
+    /** Attribution — `moderatorRefFor` turns this into the stored value. */
+    actor: ModerationActor;
+    /** Correlation only. Propagated from `x-request-id`, logged, never stored. */
     requestId: string;
 }
 
@@ -127,7 +151,7 @@ export async function approveNewsDerivedEvent(
     const now = new Date();
     const updated = await (await globalDb()).newsDerivedEvent.update({
         where: { id },
-        data: { status: 'APPROVED', reviewedAt: now, reviewedBy: actor.requestId },
+        data: { status: 'APPROVED', reviewedAt: now, reviewedBy: moderatorRefFor(actor.actor) },
     });
     logger.info('news-derived-events.approved', {
         component: 'news-derived-events',
@@ -148,7 +172,7 @@ export async function rejectNewsDerivedEvent(
     const now = new Date();
     const updated = await (await globalDb()).newsDerivedEvent.update({
         where: { id },
-        data: { status: 'REJECTED', reviewedAt: now, reviewedBy: actor.requestId },
+        data: { status: 'REJECTED', reviewedAt: now, reviewedBy: moderatorRefFor(actor.actor) },
     });
     logger.info('news-derived-events.rejected', {
         component: 'news-derived-events',

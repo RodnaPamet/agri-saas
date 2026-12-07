@@ -11252,16 +11252,10 @@ exports[`API contract — per-schema snapshots schema: DisputeFarmClaimRequest 1
       "type": "string",
       "maxLength": 500,
       "description": "Required — it is what separates a reviewer's refusal from an automatic collision."
-    },
-    "reviewedBy": {
-      "type": "string",
-      "maxLength": 200,
-      "description": "**Caller-supplied, and not verified (#3358).** This route has no session, so whatever string you send is what the review record carries. Treat it as an assertion, never as identity; #2735 owns the credential model that would make it a person."
     }
   },
   "required": [
-    "reason",
-    "reviewedBy"
+    "reason"
   ]
 }"
 `;
@@ -20915,7 +20909,8 @@ exports[`API contract — per-schema snapshots schema: NewsDerivedEvent 1`] = `
         "string",
         "null"
       ],
-      "description": "Caller-asserted on this surface — see #3358."
+      "description": "WHO decided, prefixed so it is self-describing: \`platform-key:<generation>\` where a key authorised it, \`user:<id>\` where a session did. It still names no PERSON for a keyed review — one shared key, so the honest record is which generation of it was used (#2735 owns the credential model that would change that). Caller-asserted until #3358.",
+      "example": "platform-key:current"
     },
     "createdAt": {
       "type": "string",
@@ -32818,16 +32813,10 @@ exports[`API contract — per-schema snapshots schema: VerifyFarmClaimRequest 1`
       "type": "string",
       "maxLength": 32,
       "description": "From the register, not from the row. Trimmed. Malformed is a 400; well-formed-but-different is a 422."
-    },
-    "reviewedBy": {
-      "type": "string",
-      "maxLength": 200,
-      "description": "**Caller-supplied, and not verified (#3358).** This route has no session, so whatever string you send is what the review record carries. Treat it as an assertion, never as identity; #2735 owns the credential model that would make it a person."
     }
   },
   "required": [
-    "eik",
-    "reviewedBy"
+    "eik"
   ]
 }"
 `;

@@ -165,7 +165,18 @@ export type ModerationActor =
     | { readonly kind: 'automatic'; readonly rule: string };
 
 /**
- * How a decision is attributed in a moderation record.
+ * How a decision is attributed in a platform record.
+ *
+ * **Named for moderation, used for every platform decision**, and that is
+ * deliberate rather than drift: `agro-calendar-overrides` reached for it
+ * first, and #3358 brought the REVIEW surfaces here too — support schemes,
+ * news-derived events, farm-identity claims. Every one of them answers the
+ * same question about the same kind of actor and must produce the same bytes,
+ * so they share the function and each call site names the value for its own
+ * column (`const reviewedBy = moderatorRefFor(actor)`). Renaming it would
+ * rewrite ~60 references across the moderation surface to change no stored
+ * value, and the one thing that must not happen to an attribution column is
+ * two spellings in it.
  *
  * Lives HERE, beside `PlatformKeyGeneration`, rather than in
  * `usecases/moderation.ts` where it was first written (#1667). Two usecases now

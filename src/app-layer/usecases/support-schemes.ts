@@ -19,6 +19,7 @@
 import { prisma } from '@/lib/prisma';
 import { logger } from '@/lib/observability/logger';
 import { codedNotFound } from '@/lib/errors/types';
+import { moderatorRefFor, type ModerationActor } from '@/lib/auth/platform-admin';
 import {
     deriveWindowStatus,
     type SupportSchemeWindowStatus,
@@ -135,15 +136,26 @@ export async function listPendingSupportSchemes(
 /**
  * Approve or reject a proposal.
  *
- * `reviewedBy` is a free-text platform-admin identifier (a requestId), not a
- * `User` FK — these routes are PLATFORM_ADMIN_API_KEY-gated and have no user
- * session, the same shape `agri-events.ts` uses.
+ * Takes an ACTOR, not a string (#3358). It used to take free text, and the
+ * route passed `x-request-id ?? 'platform-admin'` — a header a client supplies
+ * and the middleware only GENERATES when absent, so a caller could send
+ * `x-request-id: approved-by-the-ministry` and that is what the review record
+ * carried. On the backstop the whole feature rests on: this record is the
+ * evidence that a human checked an AI-extracted date before a farmer acted on
+ * it, and a caller-chosen value does not establish that.
+ *
+ * The value is now `moderatorRefFor`'s, so it is self-describing to a reader
+ * who has only the column — `platform-key:current` for a key-authorised
+ * review, `user:<id>` where there is a session. Not a `User` FK either way:
+ * these routes are PLATFORM_ADMIN_API_KEY-gated, and the honest record of a
+ * shared key is the key's generation.
  */
 export async function reviewSupportScheme(
     id: string,
     decision: 'APPROVED' | 'REJECTED',
-    reviewedBy: string,
+    actor: ModerationActor,
 ): Promise<SupportSchemeRow> {
+    const reviewedBy = moderatorRefFor(actor);
     const existing = await prisma.supportScheme.findUnique({ where: { id } });
     if (!existing) throw codedNotFound('SUPPORT_SCHEME_NOT_FOUND', 'That support scheme was not found.');
 

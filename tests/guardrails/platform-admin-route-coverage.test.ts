@@ -52,16 +52,26 @@ const PLATFORM_ADMIN_DIR = 'src/app/api/admin';
 const ROUTE_FLOOR = 15;
 
 const KEY_MODULE = '@/lib/auth/platform-admin';
+/** The route-only wrapper that returns the actor (#3358). */
+const GATE_MODULE = '@/lib/auth/platform-key-gate';
 
 /**
- * The machine-caller mechanism: a call to `verifyPlatformApiKey`, resolved
- * through its real module. The import is required as well as the call so a
- * same-named local helper cannot satisfy it.
+ * The machine-caller mechanism: a call to `verifyPlatformApiKey` or to
+ * `platformKeyGate`, each resolved through its real module. The import is
+ * required as well as the call so a same-named local helper cannot satisfy it.
+ *
+ * `platformKeyGate` is the SAME mechanism one layer up — it calls
+ * `verifyPlatformApiKey` and hands back the actor to attribute with (#3358),
+ * which is why routes moved to it. Without this arm, migrating a route to the
+ * shared gate reads here as REMOVING its guard, and this guard would push the
+ * next author back toward the hand-rolled copy it exists to discourage.
  */
 export function hasPlatformKeyGuard(code: string): boolean {
+    const imported = (mod: string) =>
+        new RegExp(`from\\s*['"]${mod.replace(/[/\\]/g, '\\$&')}['"]`).test(code);
     return (
-        /\bverifyPlatformApiKey\s*\(/.test(code)
-        && new RegExp(`from\\s*['"]${KEY_MODULE.replace(/[/\\]/g, '\\$&')}['"]`).test(code)
+        (/\bverifyPlatformApiKey\s*\(/.test(code) && imported(KEY_MODULE))
+        || (/\bplatformKeyGate\s*\(/.test(code) && imported(GATE_MODULE))
     );
 }
 

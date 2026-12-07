@@ -26,7 +26,17 @@ import {
     rejectNewsDerivedEvent,
 } from '@/app-layer/usecases/news-derived-events';
 
-const actor = { requestId: 'test-req' };
+/**
+ * Attribution and correlation, separated by #3358. `actor` is what reaches
+ * the stored column; `requestId` is logged and must NOT appear in a review
+ * record — it is propagated from a client-supplied `x-request-id`.
+ */
+const actor = {
+    actor: { kind: 'platform-key' as const, generation: 'current' as const },
+    requestId: 'test-req',
+};
+/** What the column must hold: self-describing to a reader who has only it. */
+const STORED_REF = 'platform-key:current';
 
 function row(over: Record<string, unknown> = {}) {
     return {
@@ -103,17 +113,19 @@ describe('approveNewsDerivedEvent', () => {
     it('promotes a PROPOSED row to APPROVED and stamps the reviewer', async () => {
         mockNewsDerivedEvent.findUnique.mockResolvedValue(row());
         mockNewsDerivedEvent.update.mockResolvedValue(
-            row({ status: 'APPROVED', reviewedAt: new Date('2026-08-06T12:00:00.000Z'), reviewedBy: actor.requestId }),
+            row({ status: 'APPROVED', reviewedAt: new Date('2026-08-06T12:00:00.000Z'), reviewedBy: STORED_REF }),
         );
 
         const result = await approveNewsDerivedEvent('nde-1', actor);
 
         expect(mockNewsDerivedEvent.update).toHaveBeenCalledWith({
             where: { id: 'nde-1' },
-            data: expect.objectContaining({ status: 'APPROVED', reviewedBy: actor.requestId }),
+            data: expect.objectContaining({ status: 'APPROVED', reviewedBy: STORED_REF }),
         });
         expect(result.status).toBe('APPROVED');
-        expect(result.reviewedBy).toBe(actor.requestId);
+        expect(result.reviewedBy).toBe(STORED_REF);
+        // The correlation id must never be the attribution.
+        expect(result.reviewedBy).not.toBe(actor.requestId);
     });
 });
 
@@ -127,14 +139,14 @@ describe('rejectNewsDerivedEvent', () => {
     it('demotes a PROPOSED row to REJECTED and stamps the reviewer', async () => {
         mockNewsDerivedEvent.findUnique.mockResolvedValue(row());
         mockNewsDerivedEvent.update.mockResolvedValue(
-            row({ status: 'REJECTED', reviewedAt: new Date('2026-08-06T12:00:00.000Z'), reviewedBy: actor.requestId }),
+            row({ status: 'REJECTED', reviewedAt: new Date('2026-08-06T12:00:00.000Z'), reviewedBy: STORED_REF }),
         );
 
         const result = await rejectNewsDerivedEvent('nde-1', actor);
 
         expect(mockNewsDerivedEvent.update).toHaveBeenCalledWith({
             where: { id: 'nde-1' },
-            data: expect.objectContaining({ status: 'REJECTED', reviewedBy: actor.requestId }),
+            data: expect.objectContaining({ status: 'REJECTED', reviewedBy: STORED_REF }),
         });
         expect(result.status).toBe('REJECTED');
     });

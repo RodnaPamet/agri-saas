@@ -44,8 +44,16 @@ const CREDENTIAL_HEADERS =
  * the NOTE beside EXEMPT about `/api/staging/seed`. An exemption would have
  * hidden the next genuinely-anonymous route added under the same prefix.
  */
+/**
+ * `platformKeyGate` is `verifyPlatformApiKey` one layer up — it calls it and
+ * hands back the actor to attribute the decision with (#3358), which is why
+ * routes moved to it. Without the name here, migrating a route to the shared
+ * gate reads as REMOVING its self-authentication, and this guard would push
+ * the next author back toward the hand-rolled copy that discarded the key
+ * generation in the first place. Widened rather than exempted, as above.
+ */
 const VERIFIES =
-    /constructWebhookEvent|verifySignature|verifyResendSignature|timingSafeEqual|authenticateScimRequest|verifyPlatformApiKey|processIncomingWebhook|verifyApiKey|STAGING_SEED_TOKEN|claimNativeState/;
+    /constructWebhookEvent|verifySignature|verifyResendSignature|timingSafeEqual|authenticateScimRequest|verifyPlatformApiKey|platformKeyGate|processIncomingWebhook|verifyApiKey|STAGING_SEED_TOKEN|claimNativeState/;
 
 function routeFiles(dir: string, acc: string[] = []): string[] {
     if (!fs.existsSync(dir)) {
