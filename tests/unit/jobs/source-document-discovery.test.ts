@@ -38,6 +38,13 @@ jest.mock('@/lib/prisma', () => ({
                     const urls = (where.listingUrl as { in: string[] }).in;
                     return rows.filter((r) => urls.includes(r.listingUrl));
                 }
+                // The summary catch-up (#3396): never answered for, newest first.
+                if ('analysedAt' in where) {
+                    return rows
+                        .filter((r) => r.summary == null && r.analysedAt == null)
+                        .sort((a, b) => b.firstSeenAt.getTime() - a.firstSeenAt.getTime())
+                        .slice(0, take);
+                }
                 pendingOrderBy = orderBy;
                 return rows
                     .filter((r) => r.baseline === where.baseline && r.notifiedAt === null)
@@ -103,6 +110,7 @@ jest.mock('@/lib/observability/logger', () => ({
 }));
 
 import { runSourceDocumentDiscovery } from '@/app-layer/jobs/source-document-discovery';
+import type { MzhDocumentAnalysis, MzhDocumentToAnalyse } from '@/app-layer/ai/mzh-document-analyst';
 import { MZH_BASE } from '@/lib/sources/mzh-listings';
 import { parseSchemaModels } from '../../helpers/prisma-schema-models';
 
@@ -391,7 +399,10 @@ describe('the summary is kept for the farmers’ feed, and nothing else of the a
         // prompt asks the model not to, and this is what holds if it does.
         const r = await laterRun({ analyse: async () => ({ ...analysis, summary }) });
         expect(r).toMatchObject({ mail: 'sent', summarised: 0 });
-        expect(updates).toEqual([]);
+        // Stamped as answered, so the catch-up does not pay for it again
+        // (#3396) — and nothing else written to it.
+        const mine = updates.filter((u) => u.where.id === theNewRow()?.id);
+        expect(mine.map((u) => Object.keys(u.data))).toEqual([['analysedAt']]);
         expect(theNewRow()?.summary).toBeUndefined();
         expect(warn).toHaveBeenCalledWith('mzh-discovery.summary_refused', expect.objectContaining({ id: theNewRow()?.id }));
         expect((sendEmail.mock.calls[0][0] as { text: string }).text).toContain(summary);
@@ -414,7 +425,9 @@ describe('the summary is kept for the farmers’ feed, and nothing else of the a
         store.clear(); listingsRead.clear(); updates.length = 0; baseSite();
         const r = await laterRun({ analyse: async () => ({ ...analysis, summary: '<img src=x onerror=alert(1)>' }) });
         expect(r.summarised).toBe(0);
-        expect(updates).toEqual([]);
+        const mine = updates.filter((u) => u.where.id === theNewRow()?.id);
+        expect(mine.map((u) => Object.keys(u.data))).toEqual([['analysedAt']]);
+        expect(theNewRow()?.summary).toBeUndefined();
     });
 
     it('the table has no column for the owner’s advice — every column is something a farmer may be shown', () => {
@@ -475,5 +488,56 @@ describe('a Word file is not read as a page (#3399)', () => {
         ['https://x/a.pdf', Buffer.from('%PDF'), false],
     ])('%s', (url, bytes, word) => {
         expect(isWordFile(url, bytes)).toBe(word);
+    });
+});
+
+// #3396 — the summary catch-up: every document the model never answered for.
+describe('the summary catch-up (#3396)', () => {
+    const answer: MzhDocumentAnalysis = {
+        summary: 'Документ на МЗХ за земеделските стопани.',
+        whatsNew: '',
+        suggestions: [],
+        model: 'test-model',
+    };
+
+    it('summarises the back catalogue once, newest first, and never emails it', async () => {
+        const seen: string[] = [];
+        const analyse = async (doc: MzhDocumentToAnalyse) => {
+            seen.push(doc.url);
+            return answer;
+        };
+        const pdfOk = (async (url: string) =>
+            url.endsWith('.pdf') ? new Response('%PDF-1.4', { status: 200 }) : (fetchImpl as unknown as (u: string) => Promise<Response>)(url)) as never;
+        const first = await runSourceDocumentDiscovery({ fetchImpl: pdfOk, analyse, extractText: async () => 'текст' });
+        // The first read baselines; the catch-up summarises what has text.
+        expect(first.mail).toBe('nothing-new');
+        expect(sendEmail).not.toHaveBeenCalled();
+        expect(first.caughtUp).toBeGreaterThan(0);
+        const summarised = [...store.values()].filter((r) => r.summary);
+        expect(summarised.length).toBe(first.caughtUp);
+        expect(summarised.every((r) => r.baseline)).toBe(true);
+
+        // Paid for once: a second run asks the model about nothing already answered.
+        seen.length = 0;
+        const second = await runSourceDocumentDiscovery({ fetchImpl: pdfOk, analyse, extractText: async () => 'текст' });
+        expect(second.caughtUp).toBe(0);
+        expect(seen.filter((u) => u.endsWith('.pdf'))).toEqual([]);
+    });
+
+    it('a Word file never reaches the model', async () => {
+        const seen: string[] = [];
+        await runSourceDocumentDiscovery({
+            fetchImpl: (async (url: string) =>
+                url.endsWith('.docx')
+                    ? new Response(Buffer.from('PK\x03\x04'), { status: 200 })
+                    : (fetchImpl as unknown as (u: string) => Promise<Response>)(url)) as never,
+            analyse: async (doc) => {
+                seen.push(doc.url);
+                return answer;
+            },
+        });
+        expect(seen.some((u) => u.endsWith('.docx'))).toBe(false);
+        // Positive control: the ordinance was listed, so it was a candidate.
+        expect([...store.values()].some((r) => r.url.endsWith('.docx'))).toBe(true);
     });
 });
