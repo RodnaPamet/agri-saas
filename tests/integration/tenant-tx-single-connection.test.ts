@@ -193,6 +193,22 @@ async function awaitPoolReclaimed(): Promise<void> {
 const BUDGET = { timeout: 25_000, maxWait: 20_000 } as const;
 
 /**
+ * What a sweep saw, with every one of the `CONCURRENCY` outcomes accounted
+ * for — `stalls + resolved + otherFailures.length === CONCURRENCY`.
+ *
+ * `failures` is EVERY rejection message, stalls included; `otherFailures` is
+ * the subset `isPoolStall` did not match. Both are kept because they answer
+ * different questions: the sibling tests assert no rejection at all, and the
+ * teeth control asserts that every rejection was a stall.
+ */
+interface SweepOutcome {
+    failures: string[];
+    stalls: number;
+    resolved: number;
+    otherFailures: string[];
+}
+
+/**
  * Run `body` in `CONCURRENCY` concurrent tenant transactions, one tenant each,
  * and report which rejected. Returns the messages rather than throwing so a
  * failing assertion can print WHAT failed.
@@ -205,7 +221,7 @@ const BUDGET = { timeout: 25_000, maxWait: 20_000 } as const;
 async function sweep(
     body: (tx: PrismaTx) => Promise<unknown>,
     via: 'runInTenantContext' | 'withTenantDb' = 'runInTenantContext',
-): Promise<{ failures: string[]; stalls: number }> {
+): Promise<SweepOutcome> {
     const settled = await Promise.allSettled(
         TENANTS.map((tenantId) =>
             via === 'withTenantDb'
@@ -224,11 +240,19 @@ async function sweep(
     const rejected = settled.filter(
         (r): r is PromiseRejectedResult => r.status === 'rejected',
     );
+    const message = (r: PromiseRejectedResult) =>
+        r.reason instanceof Error ? r.reason.message : String(r.reason);
     return {
-        failures: rejected.map((r) =>
-            r.reason instanceof Error ? r.reason.message : String(r.reason),
-        ),
+        failures: rejected.map(message),
         stalls: rejected.filter((r) => isPoolStall(r.reason)).length,
+        // The two outcomes `stalls` alone cannot distinguish — #3175. A
+        // transaction that RESOLVED and one that rejected for some other
+        // reason both show up as a missing stall, and they mean opposite
+        // things: the first says a slot was released in time for this
+        // transaction to win it, the second says the instrument matched the
+        // wrong message.
+        resolved: settled.filter((r) => r.status === 'fulfilled').length,
+        otherFailures: rejected.filter((r) => !isPoolStall(r.reason)).map(message),
     };
 }
 
@@ -325,7 +349,7 @@ describeFn('a tenant transaction needs only one pool connection (#1223)', () => 
         'the instrument has teeth — an explicit second connection still deadlocks',
         async () => {
             const barrier = makeBarrier(CONCURRENCY);
-            const { stalls } = await sweep(async (tx) => {
+            const { stalls, resolved, otherFailures } = await sweep(async (tx) => {
                 await barrier.arrive();
                 // The thing the fix removes, done by hand: a query on the
                 // GLOBAL client while this transaction holds a slot.
@@ -337,7 +361,22 @@ describeFn('a tenant transaction needs only one pool connection (#1223)', () => 
             expect(barrier.arrived).toBe(CONCURRENCY);
             // EVERY one of them, not "at least one": with all `max` slots held
             // by transactions each waiting for a slot, there is no winner.
-            expect(stalls).toBe(CONCURRENCY);
+            //
+            // Asserted as the WHOLE breakdown rather than `stalls` alone —
+            // #3175. CI run 44155819244 reported `Expected: 12, Received: 9`
+            // and could say nothing about the other three, because the only
+            // number in the assertion was the one that moved. The two
+            // candidate explanations call for opposite fixes: three
+            // transactions that RESOLVED mean a slot was released in time for
+            // them to win it, so the claim "there is no winner" is what needs
+            // qualifying; three that rejected with an unmatched message mean
+            // `isPoolStall` is the thing to widen, and the message is printed
+            // here as the evidence to widen it with.
+            expect({ stalls, resolved, otherFailures }).toEqual({
+                stalls: CONCURRENCY,
+                resolved: 0,
+                otherFailures: [],
+            });
         },
         120_000,
     );
