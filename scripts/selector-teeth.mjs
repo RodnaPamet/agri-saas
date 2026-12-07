@@ -21,9 +21,9 @@
  *         node scripts/selector-teeth.mjs --json <file.test.ts>
  * Exit:   0 if every selector was killed, 1 if any survived.
  */
-import { readFileSync, writeFileSync, copyFileSync, unlinkSync, existsSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, copyFileSync, unlinkSync, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 import { spawnSync, execFileSync } from 'node:child_process';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, resolve, basename } from 'node:path';
 import ts from 'typescript';
 
 /**
@@ -106,13 +106,119 @@ export function clearMarker() {
     }
 }
 
-const BAK = (f) => `${f}.teeth-bak`;
+/**
+ * The backup name carries the OWNING PID — #3375.
+ *
+ * It was one fixed path per file, `${f}.teeth-bak`, and `restoreIfStray`
+ * restored from it AND DELETED IT at startup. The marker is explicitly
+ * telemetry rather than a lock, so nothing stopped a second run starting while
+ * a first was mid-mutation, and when one did:
+ *
+ *   1. run A wrote the backup, gutted the selector, and blocked in `spawnSync`;
+ *   2. run B started, saw a stray backup, restored it and UNLINKED it;
+ *   3. run A reached its own restore, found no backup, and died `ENOENT`;
+ *   4. the source was left MUTATED with no backup beside it.
+ *
+ * That last state is the one worth preventing, because every control built to
+ * notice it keys on the BACKUP: `[recovered]` needs one to restore from, and
+ * `selector-teeth-no-stray-mutations` filters for one. So the tree held a
+ * neutered guard and every check said it was clean. Observed 2026-12-04
+ * against `no-explicit-any-ratchet.test.ts`.
+ *
+ * Worse than it sounds, because `GUTS` is tried in order and the first
+ * constant that TYPECHECKS wins: that run picked `''` for a number-returning
+ * function, which `tsc` refused, so it was loud. A selector returning an
+ * array, a `Set`, a `Map` or `void` gets `[]` / `new Set()` / `new Map()` /
+ * `undefined`, all of which compile — and then the suite passes with its
+ * assertions ranging over an empty population.
+ */
+const BAK = (f) => `${f}.teeth-bak.${process.pid}`;
+
+/** The LEGACY pid-less name, still adopted so a pre-#3375 stray is recovered. */
+const LEGACY_BAK = (f) => `${f}.teeth-bak`;
+
+/**
+ * Signal 0 tests for existence without delivering anything.
+ *
+ * Mirrors `pidAlive` in `tests/helpers/selector-teeth-marker.ts`, which the
+ * marker reader already uses to treat a dead owner as stale. A pid we cannot
+ * signal because it belongs to another user throws `EPERM` rather than
+ * `ESRCH` — that pid is ALIVE, so the conservative answer for any throw other
+ * than ESRCH is "alive": it leaves somebody else's backup alone.
+ */
+function pidAlive(pid) {
+    try {
+        process.kill(pid, 0);
+        return true;
+    } catch (err) {
+        return err?.code === 'EPERM';
+    }
+}
+
+/**
+ * Which stray backups of `file` this run may adopt, and which it must not.
+ *
+ * Pure and exported so the decision can be tested without running a sweep —
+ * the states that matter (a LIVE foreign owner) cannot be produced by one
+ * process, which is exactly why the old behaviour went unchallenged.
+ *
+ * `ownPid` is adopted as well as a dead one: a crash loop inside a single run
+ * can leave our own backup from an earlier file, and that one is ours to
+ * restore.
+ */
+export function adoptableBackups(entries, ownPid, alive = pidAlive) {
+    return entries.filter(({ pid }) => pid === null || pid === ownPid || !alive(pid));
+}
+
+/** Every `<file>.teeth-bak[.pid]` on disk, with its owning pid (null = legacy). */
+export function strayBackupsOf(file) {
+    const out = [];
+    if (existsSync(LEGACY_BAK(file))) out.push({ path: LEGACY_BAK(file), pid: null });
+    const dir = dirname(file) || '.';
+    const prefix = `${basename(file)}.teeth-bak.`;
+    let names = [];
+    try {
+        names = readdirSync(dir);
+    } catch {
+        names = [];
+    }
+    for (const name of names) {
+        if (!name.startsWith(prefix)) continue;
+        const pid = Number(name.slice(prefix.length));
+        if (!Number.isInteger(pid) || pid <= 0) continue;
+        out.push({ path: join(dir, name), pid });
+    }
+    return out;
+}
 
 function restoreIfStray(file) {
-    if (existsSync(BAK(file))) {
-        copyFileSync(BAK(file), file);
-        unlinkSync(BAK(file));
-        console.error(`  [recovered] restored ${file} from a previous interrupted run`);
+    const strays = strayBackupsOf(file);
+    const mine = adoptableBackups(strays, process.pid);
+    // NEWEST first, and only that one is restored FROM. Two adoptable backups
+    // means two dead runs left leftovers, and copying each in `readdir` order
+    // would pick a winner arbitrarily — the newest is the one whose run
+    // started closest to the current state of the source. The others are
+    // removed rather than left: a stray backup that survives reads as the
+    // rescue copy for whatever happens next, which is the #2365 trap.
+    mine.sort((a, b) => statSync(b.path).mtimeMs - statSync(a.path).mtimeMs);
+    for (const [i, { path: bak }] of mine.entries()) {
+        if (i === 0) {
+            copyFileSync(bak, file);
+            console.error(`  [recovered] restored ${file} from a previous interrupted run`);
+        } else {
+            console.error(`  [recovered] discarded an older stray backup ${bak}`);
+        }
+        unlinkSync(bak);
+    }
+    // A backup whose owner is still RUNNING belongs to that run. Taking it is
+    // what left a gutted file with nothing beside it; say so instead, because
+    // this run is about to mutate the same file and the two will fight.
+    for (const { path: bak, pid } of strays) {
+        if (mine.some((m) => m.path === bak)) continue;
+        console.error(
+            `  [concurrent] ${bak} is held by LIVE pid ${pid} — leaving it alone.`
+                + ' Two sweeps on one file will corrupt it; wait for that run to finish.',
+        );
     }
 }
 
