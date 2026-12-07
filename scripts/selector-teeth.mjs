@@ -132,7 +132,10 @@ export function clearMarker() {
  * `undefined`, all of which compile — and then the suite passes with its
  * assertions ranging over an empty population.
  */
-const BAK = (f) => `${f}.teeth-bak.${process.pid}`;
+export function backupPathFor(file, pid = process.pid) {
+    return `${file}.teeth-bak.${pid}`;
+}
+const BAK = (f) => backupPathFor(f);
 
 /** The LEGACY pid-less name, still adopted so a pre-#3375 stray is recovered. */
 const LEGACY_BAK = (f) => `${f}.teeth-bak`;

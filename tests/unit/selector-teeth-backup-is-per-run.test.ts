@@ -58,6 +58,27 @@ function deadPid(): number {
 }
 
 describe('the backup name carries the owning pid (#3375)', () => {
+    it('the name a run WRITES carries its own pid', () => {
+        // The discovery and adoption cases below are about backups this test
+        // wrote by hand, so none of them touches the naming — measured: with
+        // `BAK` reverted to the single fixed path, all three still passed.
+        // This is the half that makes two runs independent in the first place.
+        const src = `
+            import { backupPathFor } from ${JSON.stringify(SCRIPT)};
+            console.log(JSON.stringify({ own: backupPathFor('a.test.ts'), pid: process.pid }));
+        `;
+        const out = execFileSync(process.execPath, ['--input-type=module', '-e', src], {
+            encoding: 'utf8',
+            cwd: ROOT,
+        });
+        const { own, pid } = JSON.parse(out.trim().split('\n').pop() as string);
+        expect(own).toBe(`a.test.ts.teeth-bak.${pid}`);
+        // And it must be a shape `strayBackupsOf` recognises, or a run would
+        // write a backup its own recovery path cannot find.
+        expect(own).toMatch(/\.teeth-bak\.\d+$/);
+    });
+
+
     let dir: string;
     let file: string;
     let live: ReturnType<typeof spawn> | null = null;
