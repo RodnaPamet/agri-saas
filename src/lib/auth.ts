@@ -54,6 +54,16 @@ export interface JwtPayload {
      * (`resolveRequestLocale`), which falls back to `bg`.
      */
     uiLanguage?: string;
+    /**
+     * The Epic C.3 `UserSession.sessionId` of THIS session (#3271).
+     *
+     * Plumbing, like `uiLanguage` above: the token has held it since Epic C.3
+     * and `getSession` narrows the Auth.js session, so without this line the
+     * narrowed shape every handler sees would drop it. No extra query.
+     *
+     * Undefined on a pre-C.3 session and on the legacy-cookie path.
+     */
+    userSessionId?: string;
     mfaPending?: boolean;
     /**
      * Tenant IDs that owe a second factor this session has not presented.
@@ -97,6 +107,7 @@ export async function getSession(): Promise<JwtPayload | null> {
             email: session.user.email ?? '',
             role: session.user.role ?? 'READER',
             uiLanguage: session.user.uiLanguage,
+            userSessionId: session.user.userSessionId,
             mfaPending: session.user.mfaPending,
             mfaPendingTenantIds: session.user.mfaPendingTenantIds,
             membershipsTruncated: session.user.membershipsTruncated,

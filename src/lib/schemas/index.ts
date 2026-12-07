@@ -2251,6 +2251,21 @@ export const SetDisplayNameSchema = z.object({
     displayName: z.string().max(500).nullable(),
 });
 
+/**
+ * `DELETE /api/account/sessions` — sign out ONE device (#3271).
+ *
+ * A BODY, not a path or query parameter, following the P5.2b precedent: iOS
+ * logs the full URL unsuppressably, and a session id in a device log is the
+ * one identifier this route exists to let somebody retire.
+ *
+ * Declared here because `request-body-declared-once` (#1555) holds the count
+ * of bodies parsed inline at zero, so this parse and the OpenAPI entry cannot
+ * drift.
+ */
+export const RevokeOwnSessionSchema = z.object({
+    sessionId: z.string().min(1).max(200),
+});
+
 /** «Решено» — P9.3b (#2937). Asker only; the usecase enforces that. */
 export const SetChannelQuestionResolvedSchema = z.object({
     resolved: z.boolean(),

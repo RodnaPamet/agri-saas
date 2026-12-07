@@ -28,6 +28,17 @@ export interface UserContext {
 
     /** The user's email, for surfaces that display the signed-in identity. */
     email: string;
+
+    /**
+     * The Epic C.3 `UserSession.sessionId` of the session making this request,
+     * when it has one — so a person-scoped surface can tell THIS device from
+     * the caller's others (`GET /api/account/sessions`, #3271).
+     *
+     * Optional because a pre-C.3 session and the legacy-cookie path carry
+     * none. A consumer must treat "unknown" as marking NO row rather than
+     * guessing one.
+     */
+    userSessionId?: string;
 }
 
 export interface RequestContext {

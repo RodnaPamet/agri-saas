@@ -27,6 +27,11 @@ import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { MAX_BOTTOM_TABS } from '@/lib/account/bottom-tabs';
 import { ApiErrorResponseSchema } from '@/lib/dto/common';
 import {
+    AccountSessionsResponseSchema,
+    RevokeOwnSessionResponseSchema,
+} from '@/lib/dto/account-sessions.dto';
+import { RevokeOwnSessionSchema } from '@/lib/schemas';
+import {
     ChangePasswordSchema,
     EditRememberedPointSchema,
     ProfileNameSchema,
@@ -642,6 +647,73 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
                     }),
                 })
                 .openapi('SetUiLanguageResponse'),
+        },
+    });
+
+    op(registry, {
+        method: 'get',
+        path: '/api/account/sessions',
+        operationId: 'listOwnSessions',
+        summary: "The caller's own live sessions",
+        description:
+            'The devices this person is signed in on — what a «sign out this device» picker is '
+            + 'populated from (#3271). Live only: a revoked or expired session is never listed.'
+            + '\n\n**Across every farm, deliberately.** A session carries the farm it was minted '
+            + 'under, and the admin sibling (`GET /api/t/{tenantSlug}/admin/sessions`, behind '
+            + '`admin.members`) filters by it — right for an admin looking at colleagues in one '
+            + 'farm, wrong here. A lost phone is a lost phone whichever farm it signed into, and '
+            + 'hiding a session because it was minted under another membership would leave the one '
+            + 'device somebody needs to kill invisible to them.'
+            + '\n\nExactly one row is `current` in the normal case. NO row is marked when the '
+            + 'session predates per-session tracking or arrived on the legacy cookie: marking the '
+            + 'wrong device on a security screen is worse than marking none. Order is most '
+            + 'recently active first, which is also the order a person recognises their devices in.'
+            + '\n\nActs ONLY on the authenticated user — there is no parameter for whose sessions '
+            + 'to list, and no way to ask about anybody else. `no-store`: a cached device list '
+            + 'would show a session that has just been signed out.',
+        tags: ['Account'],
+        success: {
+            status: 200,
+            description: "The caller's live sessions, most recently active first.",
+            schema: AccountSessionsResponseSchema,
+        },
+    });
+
+    op(registry, {
+        method: 'delete',
+        path: '/api/account/sessions',
+        operationId: 'revokeOwnSession',
+        summary: 'Sign out ONE device',
+        description:
+            'Revokes a single session of the caller’s own, by the `sessionId` from `GET '
+            + '/api/account/sessions` (#3271).'
+            + '\n\n**This is the only route in the API that can revoke one session.** The three '
+            + '`security/sessions/*` routes work by incrementing a single counter per person, so '
+            + 'the smallest thing they can revoke is every session that person has in every farm — '
+            + '`revoke-current` included, despite its name. This stamps one row and leaves the '
+            + 'counter alone.'
+            + '\n\nThe id goes in the BODY rather than the path or a query parameter, because iOS '
+            + 'logs the full URL unsuppressably and a session id in a device log is the one '
+            + 'identifier this route exists to retire.'
+            + '\n\n**Read `revoked` carefully: false is not an error.** It is also the answer for '
+            + 'a session that was already revoked — so a retry is safe — and for one that is not '
+            + 'the caller’s or does not exist. Those last two are deliberately indistinguishable: '
+            + '`sessionId` is an id the caller did not choose, so separating them would be an '
+            + 'enumeration oracle over every session on the deployment. `sessionId` comes back '
+            + 'non-null exactly when the session is the caller’s own.'
+            + '\n\nRevoking the CURRENT session is allowed, and signs the caller out here. The '
+            + 'next request carrying that session is refused by the per-request session check.',
+        tags: ['Account'],
+        body: RevokeOwnSessionSchema,
+        extraResponses: rawErrorResponses({
+            400: 'The payload did not carry a `sessionId`.',
+        }),
+        success: {
+            status: 200,
+            description:
+                'Whether this call revoked it. 200 for every outcome — see the description for why '
+                + 'a refusal is not a 404.',
+            schema: RevokeOwnSessionResponseSchema,
         },
     });
 

@@ -406,6 +406,61 @@ export async function revokeSessionById(input: {
     return { revoked: true, sessionId: input.sessionId, userId: existing.userId };
 }
 
+/**
+ * Revoke ONE of the caller's OWN sessions, by `sessionId` (#3271).
+ *
+ * Every other revocation path in this API works by incrementing
+ * `User.sessionVersion`, which is a single counter per person — so the
+ * smallest thing they can revoke is "all of this person's sessions, in every
+ * farm", and `revoke-current` does exactly that despite its name. The remedy
+ * for a lost phone also signed the person out of the phone in their hand.
+ *
+ * This is row-level only: it stamps `revokedAt` and does NOT touch
+ * `sessionVersion`, which is what makes "this device" expressible.
+ * `verifyAndTouchSession` runs on every JWT pass and already refuses a revoked
+ * row, so nothing new is needed to enforce it — what was missing was the
+ * ability to ASK.
+ *
+ * ## A session that is not yours is indistinguishable from one that does not exist
+ *
+ * `sessionId` is a cuid the caller did not choose, so a route answering
+ * "exists, but not yours" differently from "no such session" would be an
+ * enumeration oracle over every session on the deployment. Both answer
+ * `{ revoked: false, sessionId: null }` — the same shape, chosen for the same
+ * reason the forgot-password route is enumeration-safe. An already-revoked row
+ * of your own answers `revoked: false` WITH its id, because that is not a
+ * refusal: it is idempotence, and a client retrying must not be told it failed.
+ *
+ * Deliberately NOT built on `revokeSessionById`, which looks up by `sessionId`
+ * alone: a wrapper that read the row, checked the owner and then called it
+ * would do the lookup twice and leave the un-owned path one forgotten line
+ * away from revoking a stranger's session. One query, with the ownership in
+ * its `where`.
+ */
+export async function revokeOwnSession(input: {
+    userId: string;
+    sessionId: string;
+    reason: string;
+}): Promise<RevokeResult> {
+    const existing = await prisma.userSession.findFirst({
+        // Ownership in the WHERE, so a row belonging to somebody else is not
+        // merely rejected after the fact — it is never selected.
+        where: { sessionId: input.sessionId, userId: input.userId },
+        select: { id: true, userId: true, revokedAt: true },
+    });
+    if (!existing) {
+        return { revoked: false, sessionId: null, userId: null };
+    }
+    if (existing.revokedAt) {
+        return { revoked: false, sessionId: input.sessionId, userId: existing.userId };
+    }
+    await prisma.userSession.update({
+        where: { id: existing.id },
+        data: { revokedAt: new Date(), revokedReason: input.reason },
+    });
+    return { revoked: true, sessionId: input.sessionId, userId: existing.userId };
+}
+
 // ─── Listing helpers (consumed by the admin route) ─────────────────
 
 export interface ActiveSessionView {

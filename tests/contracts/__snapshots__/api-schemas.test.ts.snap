@@ -635,6 +635,88 @@ exports[`API contract — per-schema snapshots schema: AccountDeletionRequested 
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: AccountSession 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "sessionId": {
+      "type": "string",
+      "description": "Opaque id of this session — what \`DELETE\` takes to sign out this one device. Not a credential: possessing it authorises nothing, and the route only ever accepts one belonging to the caller.",
+      "example": "ckv8q2x1z0000qzrmn831i7rn"
+    },
+    "current": {
+      "type": "boolean",
+      "description": "True for the session making THIS request. Exactly one row is true in the normal case; NO row is true when the session predates per-session tracking (Epic C.3) or arrived on the legacy cookie — marking none is deliberate, because marking the wrong device on a security screen is worse than marking none. Revoking the current session is allowed and signs the caller out here."
+    },
+    "tenantId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The farm this session was minted under, or null for the brief window before one is bound. Shown so a person in several farms can tell two sessions on one device apart."
+    },
+    "ipAddress": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The address the session was last seen from, when it was recorded. The caller’s own data — it is what makes a device recognisable — and null when it was never captured.",
+      "example": "81.161.0.0"
+    },
+    "userAgent": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The client string the session was recorded with, verbatim and untrimmed. Render it as a hint, not a device name: it is self-reported by whatever signed in.",
+      "example": "Agrent/1.4 (iPhone; iOS 18.2)"
+    },
+    "createdAt": {
+      "type": "string",
+      "description": "When the session was minted (ISO 8601)."
+    },
+    "lastActiveAt": {
+      "type": "string",
+      "description": "When a request last carried it (ISO 8601). \`verifyAndTouchSession\` moves this on every authenticated request, so it is the field that says which device is in use."
+    },
+    "expiresAt": {
+      "type": "string",
+      "description": "When it stops being accepted even if nobody revokes it (ISO 8601)."
+    }
+  },
+  "required": [
+    "sessionId",
+    "current",
+    "tenantId",
+    "ipAddress",
+    "userAgent",
+    "createdAt",
+    "lastActiveAt",
+    "expiresAt"
+  ],
+  "description": "One live session of the caller’s own — a device they are signed in on. Revoked and expired sessions are never listed."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: AccountSessions 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "sessions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/AccountSession"
+      },
+      "description": "Live sessions, most recently active first. Never empty in practice — the request itself is made on one of them."
+    }
+  },
+  "required": [
+    "sessions"
+  ],
+  "description": "The caller’s own live sessions across every farm they belong to. This is the list a «sign out this device» picker is populated from."
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: ActOnNotice 1`] = `
 "{
   "type": "object",
@@ -27831,6 +27913,30 @@ exports[`API contract — per-schema snapshots schema: RestoreContent 1`] = `
     "rationale"
   ],
   "description": "Reverses a CONTENT_REMOVED, addressed by the action id of the removal rather than by its subject. Records a second ModerationAction (CONTENT_RESTORED) and queues the Art 17 follow-up statement; the notice itself stays ACTIONED, because it WAS acted on and the action was later reversed."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: RevokeOwnSession 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "revoked": {
+      "type": "boolean",
+      "description": "True when this call is what revoked it. **False is not an error, and does not mean the session is still live** — it is also the answer for a session that was already revoked (so a retry is safe) and for one that is not the caller’s or does not exist. Those last two are deliberately indistinguishable: \`sessionId\` is an id the caller did not choose, so telling «exists but not yours» from «no such session» would be an enumeration oracle over every session on the deployment."
+    },
+    "sessionId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Echoed when the session is the caller’s own — whether or not this call revoked it. Null when it is not theirs or does not exist, which is the same answer for both."
+    }
+  },
+  "required": [
+    "revoked",
+    "sessionId"
+  ],
+  "description": "Result of signing out one device. Stamps \`revokedAt\` on that row alone and does NOT touch \`sessionVersion\`, which is what makes it «this device» rather than «everywhere»."
 }"
 `;
 

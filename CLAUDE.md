@@ -3822,6 +3822,66 @@ yet.
 governs what a surface is CALLED; this guard governs whether anything offers
 it.
 
+### «Моите устройства» — the ONE route that can revoke a single session
+
+`GET`/`DELETE /api/account/sessions` (#3271). Every other revocation path in
+this API works by incrementing `User.sessionVersion`, which every session check
+compares against — a single counter per person, so the smallest thing those
+routes can revoke is *all of this person's sessions, in every farm*.
+`security/sessions/revoke-current` does exactly that **despite its name**, and
+it is the route a client developer reaches for to build "sign out this device".
+So the remedy for a lost phone also signed somebody out of the phone in their
+hand.
+
+**This pair is row-level: it stamps `UserSession.revokedAt` and does NOT touch
+`sessionVersion`.** That is the whole mechanism — `verifyAndTouchSession` runs
+on every JWT pass and already refused a revoked row, so what was missing was
+the ability to ASK. A change that bumps the counter here turns the feature back
+into "sign out everywhere" while the API answers exactly as it does now;
+`tests/integration/account-session-ownership.test.ts` pins the counter for that
+reason.
+
+**Person-scoped, across every farm** (owner ruling 2026-12-07) — hence
+`/api/account/**` and `getUserCtx`, beside `profile`, `language`, `avatar`,
+`export` and `deletion`. The admin sibling
+(`/api/t/{slug}/admin/sessions`, behind `admin.members`) filters by `tenantId`,
+which is right for an admin looking at colleagues IN a farm and wrong here: a
+lost phone is a lost phone whichever farm it signed into, and hiding a session
+because it was minted under another membership would leave the one device
+somebody needs to kill invisible.
+
+**A session that is not yours answers EXACTLY as one that does not exist.**
+`sessionId` is an id the caller did not choose, so separating the two would be
+an enumeration oracle over every session on the deployment. The ownership check
+is in the `where`, not a comparison after the read — a wrapper around
+`revokeSessionById` would do the lookup twice and leave the un-owned path one
+forgotten line from revoking a stranger's session. An already-revoked row of
+your own is `revoked: false` WITH its id: idempotence, not a refusal.
+
+**`userSessionId` is on the session now, not only the token**, so the list can
+mark THIS device. When it is unknown (a pre-Epic-C.3 session, the legacy
+cookie) **no row is marked** — a wrong marker on a security screen is worse
+than none.
+
+**The screen shipped with the routes.** A capability nothing mounts is
+unreachable, which is what #2844 and #3030 each cost; the device list is on
+`/account/security` beside the password form. It uses a `ConfirmDialog
+tone="danger"` and NOT the Epic 67 undo toast, for the reason its
+`/admin/security` sibling already records: a revoked session cannot be
+un-revoked.
+
+**Its loader takes NO dependencies, and that is load-bearing.** Holding the
+rendered error STRING in state would put `t` in the callback's dependency list,
+and a translator whose identity changes per render then re-creates the loader,
+which re-fires the effect that calls it — an unbounded refetch loop on a
+security screen. State holds a discriminant (`'load' | 'revoke' | null`); the
+render holds the copy. Found by the rendered test, where fetch was called three
+times before a single click.
+
+**Still open: `revoke-user`'s `targetUserId` is optional**, so omitting it
+revokes the CALLER and reports success — #3419, which is a contract narrowing
+to fix and therefore a decision rather than an edit.
+
 ### The cadastre overlay is an INDEXED read, and its coverage IS its gate
 
 `GET /api/t/{slug}/cadastre/parcels?bbox=` draws official КККР boundaries under
