@@ -110,6 +110,7 @@ jest.mock('@/lib/observability/logger', () => ({
 }));
 
 import { runSourceDocumentDiscovery } from '@/app-layer/jobs/source-document-discovery';
+import type { MzhDocumentAnalysis, MzhDocumentToAnalyse } from '@/app-layer/ai/mzh-document-analyst';
 import { MZH_BASE } from '@/lib/sources/mzh-listings';
 import { parseSchemaModels } from '../../helpers/prisma-schema-models';
 
@@ -492,11 +493,16 @@ describe('a Word file is not read as a page (#3399)', () => {
 
 // #3396 — the summary catch-up: every document the model never answered for.
 describe('the summary catch-up (#3396)', () => {
-    const answer = { summary: 'Документ на МЗХ за земеделските стопани.', whatsNew: null, suggestions: [] };
+    const answer: MzhDocumentAnalysis = {
+        summary: 'Документ на МЗХ за земеделските стопани.',
+        whatsNew: '',
+        suggestions: [],
+        model: 'test-model',
+    };
 
     it('summarises the back catalogue once, newest first, and never emails it', async () => {
         const seen: string[] = [];
-        const analyse = async (doc: { url: string }) => {
+        const analyse = async (doc: MzhDocumentToAnalyse) => {
             seen.push(doc.url);
             return answer;
         };
