@@ -482,16 +482,95 @@ describe('SWEEP over every site the committed spec has BELOW depth 0', () => {
         expect({ missed: missed.slice(0, 10).map(label), count: missed.length }).toEqual({ missed: [], count: 0 });
     });
 
-    it('SPECIFICITY: WIDENING any nested type stays silent — zero false positives', () => {
-        const fired = sites.flatMap((site) =>
-            atSite(site, (parent, prop) => {
-                const target = asNode(requireProps(parent)[prop]);
-                if (!target) return;
-                const type = target.type;
-                if (typeof type === 'string') target.type = [type, 'null'];
-                else if (Array.isArray(type) && !type.includes('null')) target.type = [...type, 'null'];
-            }).map(signature),
+    /**
+     * WIDENING is reported HERE, and the reason is the harness — #3437.
+     *
+     * This was one case asserting that widening any nested type stays silent,
+     * "zero false positives", and it was right while widening was universally
+     * additive. It is not: a server that accepts more cannot break a caller,
+     * while a server that may now answer `null` breaks every client decoding a
+     * number. #3293 made exactly that change and the gate reported nothing.
+     *
+     * `compareSchema` above hands the classifier a BARE SCHEMA MAP — no
+     * `paths`, by design, because this sweep is about DEPTH and building 988
+     * full-spec comparisons would measure something else. A document with no
+     * paths says nothing about who produces what, and this gate fails toward
+     * REPORTING on that input, exactly as `property-now-required` already does
+     * (`openapi-breaking-change.test.ts` → "ABSENCE OF INFORMATION IS NOT
+     * PERMISSION"). So every site here is treated as both sent and read.
+     *
+     * **The direction split is therefore NOT calibrated in this file** — it is
+     * calibrated against real `paths` in `openapi-breaking-change.test.ts`
+     * ("not breaking on a REQUEST", "IS breaking on a RESPONSE"). What this
+     * file adds is that the rule reaches every DEPTH, which is the axis #1214
+     * was about and the axis nothing else covers.
+     */
+    const widenAt = (site: Site) =>
+        atSite(site, (parent, prop) => {
+            const target = asNode(requireProps(parent)[prop]);
+            if (!target) return;
+            const type = target.type;
+            if (typeof type === 'string') target.type = [type, 'null'];
+            else if (Array.isArray(type) && !type.includes('null')) target.type = [...type, 'null'];
+        });
+
+    /**
+     * Sites the widening mutation can actually change.
+     *
+     * A site whose target is a `$ref`, or an object with no `type`, or one
+     * that already admits `null`, is a NO-OP under that mutation — and a no-op
+     * is silent, which the old assertion could not tell from a rule that had
+     * stopped working. Measured while writing this: 175 of 988 sites are in
+     * that class, and treating them as expected-to-report failed the
+     * sensitivity case for the wrong reason.
+     */
+    const widenable = (site: Site): boolean => {
+        const target = asNode(requireProps(nodeAt(site))[site.prop]);
+        if (!target) return false;
+        const type = target.type;
+        if (typeof type === 'string') return type !== 'null';
+        if (Array.isArray(type)) return !type.includes('null');
+        return false;
+    };
+
+    it('prints how many sites a widening can actually move', () => {
+        const live = sites.filter(widenable);
+        console.log(
+            `[#3437] widenable sites: ${live.length} of ${sites.length}`
+                + ` (${sites.length - live.length} are refs, typeless or already nullable)`,
         );
+        // A floor, because an empty selection passes every assertion below.
+        expect(live.length).toBeGreaterThan(100);
+    });
+
+    it('SENSITIVITY: widening a nested type is reported at EVERY depth', () => {
+        const missed = sites
+            .filter(widenable)
+            .filter((site) => widenAt(site).every((f) => f.kind !== 'nullable-widened'))
+            .map(label);
+        expect({ missed: missed.slice(0, 10), count: missed.length }).toEqual({ missed: [], count: 0 });
+    });
+
+    it('SPECIFICITY: a widening reports NOTHING ELSE — no removal, no narrowing', () => {
+        // The other half of what the old single case was carrying. Keeping it
+        // separate from the sensitivity case means a rule that fired the right
+        // kind PLUS noise fails here rather than passing both.
+        const noisy = sites
+            .filter(widenable)
+            .flatMap((site) =>
+                widenAt(site)
+                    .filter((f) => f.kind !== 'nullable-widened')
+                    .map((f) => `${f.kind}:${label(site)}`),
+            );
+        expect({ noisy: noisy.slice(0, 10), count: noisy.length }).toEqual({ noisy: [], count: 0 });
+    });
+
+    it('SPECIFICITY: a site that ALREADY admits null stays silent when widened again', () => {
+        // The control that keeps the rule about the TRANSITION rather than
+        // about nullability. These are the sites the mutation cannot move.
+        const fired = sites
+            .filter((s) => !widenable(s))
+            .flatMap((site) => widenAt(site).map(signature));
         expect({ fired: fired.slice(0, 10), count: fired.length }).toEqual({ fired: [], count: 0 });
     });
 
