@@ -53,6 +53,22 @@ const ROOT = join(__dirname, '..', '..');
 /** The Node release where jest supports `require` of an ES module. */
 const REQUIRE_ESM_NODE = { major: 24, minor: 9 };
 
+/**
+ * Does this engine bound admit the release where jest can `require` an ESM?
+ *
+ * Extracted so it is its OWN module-level selector with its own positive
+ * control below. A boolean predicate whose every assertion expects `false`
+ * has no teeth: gut it to `false` and the suite stays green while the hold's
+ * expiry condition can no longer fire. That is the shape `selector-teeth`
+ * caught in this file's first draft, one function over.
+ */
+export function admitsRequireEsm(bound: { major: number; minor: number }): boolean {
+    return (
+        bound.major > REQUIRE_ESM_NODE.major
+        || (bound.major === REQUIRE_ESM_NODE.major && bound.minor > REQUIRE_ESM_NODE.minor)
+    );
+}
+
 /** The upper bound of `engines.node`, as (major, minor). */
 function engineUpperBound(): { major: number; minor: number } | null {
     const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
@@ -91,23 +107,43 @@ describe('the pdfkit hold expires loudly (#3407)', () => {
 
     it('the Node engine still excludes the release where jest can require ESM', () => {
         const bound = engineUpperBound();
-        // A range with no upper bound is itself the news: it admits 24.9.
-        expect(bound).not.toBeNull();
-        const admitsRequireEsm =
-            bound!.major > REQUIRE_ESM_NODE.major
-            || (bound!.major === REQUIRE_ESM_NODE.major && bound!.minor > REQUIRE_ESM_NODE.minor);
+        // SHAPE FIRST, against something independent of the reading — #3444.
+        //
+        // My first draft asserted `expect(bound).not.toBeNull()` and then
+        // compared an object built from `bound` against an object built from
+        // the same `bound`, so the label agreed with itself whatever it said.
+        // `selector-teeth` gutted `engineUpperBound` to `[]`, which is not
+        // null, renders "undefined.undefined" on BOTH sides, and leaves
+        // `admitsRequireEsm` computing false — the value the assertion wanted.
+        // The mutation SURVIVED, and the guard had teeth against `null` only.
+        expect(Number.isInteger(bound?.major)).toBe(true);
+        expect(Number.isInteger(bound?.minor)).toBe(true);
+        // A real constraint, not a restatement: this repo's engine floor is
+        // 22, so any honest upper bound is at least that.
+        expect(bound!.major).toBeGreaterThanOrEqual(22);
+
         expect({
-            engineUpperBound: `${bound!.major}.${bound!.minor}`,
-            admitsRequireEsm,
-            whatToDo: admitsRequireEsm
+            admits: admitsRequireEsm(bound!),
+            whatToDo: admitsRequireEsm(bound!)
                 ? 'RE-MEASURE pdfkit 0.21: jest may now require ESM, so the hold in '
                   + 'dependabot.yml and this guard may both be deletable (#3407 option 3).'
                 : 'nothing — the hold still rests on this premise',
         }).toEqual({
-            engineUpperBound: `${bound!.major}.${bound!.minor}`,
-            admitsRequireEsm: false,
+            admits: false,
             whatToDo: 'nothing — the hold still rests on this premise',
         });
+    });
+
+    it('CONTROL — the predicate can say YES, so the premise above can fail', () => {
+        // Without this, `admitsRequireEsm` returning a constant `false` would
+        // satisfy every assertion in this file and the hold would never
+        // expire. The two cases either side of the boundary, plus the boundary
+        // itself, because `>` and `>=` are the easy thing to get wrong in a
+        // predicate nobody sees fire.
+        expect(admitsRequireEsm({ major: 25, minor: 0 })).toBe(true);
+        expect(admitsRequireEsm({ major: 24, minor: 10 })).toBe(true);
+        expect(admitsRequireEsm({ major: 24, minor: 9 })).toBe(false);
+        expect(admitsRequireEsm({ major: 23, minor: 0 })).toBe(false);
     });
 
     it('no jest project treats ESM natively yet', () => {
