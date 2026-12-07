@@ -89,6 +89,33 @@ export interface AcknowledgedBreakingChange {
  */
 export const ACKNOWLEDGED_BREAKING_CHANGES: readonly AcknowledgedBreakingChange[] = [
     {
+        kind: 'property-now-required',
+        schema: 'POST /api/t/{tenantSlug}/security/sessions/revoke-user -> request',
+        property: 'targetUserId',
+        contractVersion: 3,
+        pr: 3436,
+        date: '2026-12-07',
+        why:
+            'The classifier is right that this breaks a client which OMITS the field \u2014 '
+            + 'and no working client can be doing that, because omitting it has ALWAYS been '
+            + 'a 400. The route carried `if (!body.targetUserId) throw badRequest(...)` from '
+            + 'the start; measured by executing it, an absent field, an empty string, a case '
+            + 'typo and unparseable JSON each answered 400 and revoked nothing.\n\n'
+            + 'What changed is WHERE the guarantee lives. The schema said '
+            + '`.cuid().optional()` with the comment "If absent, revoke current user\u2019s '
+            + 'sessions", and the published spec repeated it in bold \u2014 so a client '
+            + 'author read that omission would sign the CALLER out, and defended against a '
+            + 'hazard the code did not have. Three artefacts describing a danger the route '
+            + 'refuses is its own defect (#3419, whose own premise was that same false '
+            + 'claim).\n\n'
+            + 'Required + `.min(1)` + `.strict()` moves the promise into the schema, where a '
+            + 'client can see it, and removes the one hand-written line that no test '
+            + 'executed. `.strict()` specifically is what #3330 cost the '
+            + '`RemoveMfaEnrollmentSchema` sibling: without it a case typo was a stripped '
+            + 'key, which retargeted a CREDENTIAL REMOVAL to the caller and answered '
+            + '`200 { removed: true }`.',
+    },
+    {
         kind: 'property-removed',
         schema: 'VerifyFarmClaimRequest',
         property: 'reviewedBy',
