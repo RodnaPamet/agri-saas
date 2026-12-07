@@ -38,7 +38,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { jsonResponse } from '@/lib/api-response';
-import { verifyPlatformApiKey, PlatformAdminError } from '@/lib/auth/platform-admin';
+import { platformKeyGate } from '@/lib/auth/platform-key-gate';
 import type { PlatformKeyGeneration } from '@/lib/auth/platform-admin';
 import { LOGIN_LIMIT } from '@/lib/security/rate-limit';
 import { RestoreContentSchema } from '@/lib/schemas';
@@ -47,24 +47,10 @@ import { restoreRemovedContent } from '@/app-layer/usecases/moderation';
 export const runtime = 'nodejs';
 
 /** The gate, in the shape the other `admin/*` routes use. */
-function platformGate(
-    req: NextRequest,
-): { refused: NextResponse } | { generation: PlatformKeyGeneration } {
-    try {
-        const { generation } = verifyPlatformApiKey(req);
-        return { generation };
-    } catch (err) {
-        if (err instanceof PlatformAdminError) {
-            return { refused: NextResponse.json({ error: err.message }, { status: err.status }) };
-        }
-        throw err;
-    }
-}
-
 export const POST = withApiErrorHandling(
     async (req: NextRequest) => {
-        const gate = platformGate(req);
-        if ('refused' in gate) return gate.refused;
+        const gate = platformKeyGate(req);
+        if (!gate.ok) return gate.response;
 
         let raw: unknown;
         try {
@@ -83,7 +69,7 @@ export const POST = withApiErrorHandling(
             // The KEY door, so attribution is the key generation and
             // `actorUserId` stays null. The console's session door passes
             // `{ kind: 'user' }` instead (#2735).
-            actor: { kind: 'platform-key', generation: gate.generation },
+            actor: { kind: 'platform-key', generation: gate.actor.generation },
         });
         return jsonResponse(result, { status: 200 });
     },

@@ -3,7 +3,7 @@ import { z } from 'zod';
 
 import { listCalendarOverrides, setCalendarOverride } from '@/app-layer/usecases/agro-calendar-overrides';
 import { jsonResponse } from '@/lib/api-response';
-import { verifyPlatformApiKey, PlatformAdminError, type PlatformKeyGeneration } from '@/lib/auth/platform-admin';
+import { platformKeyGate } from '@/lib/auth/platform-key-gate';
 import { enforceRateLimit } from '@/lib/security/rate-limit-middleware';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { LOGIN_LIMIT } from '@/lib/security/rate-limit';
@@ -22,21 +22,10 @@ const Body = z.object({
     basis: z.object({ bg: z.string().max(1000), en: z.string().max(1000).nullable().optional() }),
 });
 
-function platformGate(req: NextRequest): { generation: PlatformKeyGeneration } | NextResponse {
-    try {
-        return verifyPlatformApiKey(req);
-    } catch (err) {
-        if (err instanceof PlatformAdminError) {
-            return NextResponse.json({ error: err.message }, { status: err.status });
-        }
-        throw err;
-    }
-}
-
 export const GET = withApiErrorHandling(
     async (req: NextRequest) => {
-        const gate = platformGate(req);
-        if (gate instanceof NextResponse) return gate;
+        const gate = platformKeyGate(req);
+        if (!gate.ok) return gate.response;
 
         // Enforced HERE, not by the wrapper — #3155. `resolveRateLimitScope`
         // returns null for any non-mutation method, so the
@@ -57,8 +46,8 @@ export const GET = withApiErrorHandling(
 
 export const PUT = withApiErrorHandling(
     async (req: NextRequest) => {
-        const gate = platformGate(req);
-        if (gate instanceof NextResponse) return gate;
+        const gate = platformKeyGate(req);
+        if (!gate.ok) return gate.response;
         let raw: unknown;
         try {
             raw = await req.json();
@@ -67,7 +56,7 @@ export const PUT = withApiErrorHandling(
         }
         const parsed = Body.safeParse(raw);
         if (!parsed.success) return jsonResponse({ error: 'invalid_request' }, { status: 400 });
-        const override = await setCalendarOverride(parsed.data, { kind: 'platform-key', generation: gate.generation });
+        const override = await setCalendarOverride(parsed.data, { kind: 'platform-key', generation: gate.actor.generation });
         return jsonResponse({ override });
     },
     { rateLimit: { config: LOGIN_LIMIT, scope: 'platform-agro-calendar' } },

@@ -160,17 +160,46 @@ describe('§3 every keyed route gates through the shared helper', () => {
         expect(keyed.length).toBeGreaterThan(5);
     });
 
+    it('NO keyed route declares its own gate — all of them are through the shared one', () => {
+        // #3423, now closed. The pair-only rule below was the right call while
+        // THIRTEEN routes hand-rolled this: a guard reporting eleven harmless
+        // files beside the two that mattered is one people skim. With the
+        // migration done the stronger rule costs nothing, and it is the rule
+        // that actually prevents the next one.
+        //
+        // There were THREE shapes, not one — `NextResponse | null`,
+        // `{ generation } | NextResponse`, and `{ refused } | { generation }`
+        // — and only the last kept the generation in a usable form. The first
+        // discarded it outright, which is how two routes came to read a
+        // reviewer's name out of the request body (#3358).
+        const offenders = keyed.filter((rel) => /function\s+platformGate\s*\(/.test(read(rel)));
+        expect(offenders).toEqual([]);
+    });
+
+    it('MUTATION: a 14th hand-rolled gate is caught', () => {
+        const crafted = blankNonCode(
+            `function platformGate(req: NextRequest): NextResponse | null {
+                 try { verifyPlatformApiKey(req); return null; } catch { return null; }
+             }`,
+            { strings: false },
+        );
+        expect(/function\s+platformGate\s*\(/.test(crafted)).toBe(true);
+        // And a route using the shared gate is NOT reported, so the assertion
+        // is about the hand-rolled shape rather than about gating at all.
+        const shared = blankNonCode(
+            `const gate = platformKeyGate(req); if (!gate.ok) return gate.response;`,
+            { strings: false },
+        );
+        expect(/function\s+platformGate\s*\(/.test(shared)).toBe(false);
+    });
+
     it('a keyed route that WRITES an attribution takes it from the gate', () => {
         // The property is the PAIR, not the presence of a local helper.
-        // Measured 2026-12-07: FIFTEEN keyed routes hand-roll a gate, and for
-        // most of them that is merely duplication — a feature-flag write or a
-        // key-rotation trigger needs a refusal, not an actor, so discarding
-        // the generation costs nothing. It is a defect exactly where an
-        // attribution is written, which is where two of them read a reviewer's
-        // name out of the request body instead. The wider duplication is
-        // #3423, deliberately not graded here: a guard that reports twelve
-        // harmless files alongside the two that matter is one people learn to
-        // skim.
+        // Kept as the narrower rule even though the section above now bans
+        // every hand-rolled gate: the two assertions fail on different
+        // mistakes. A route can use `platformKeyGate` and still write an
+        // attribution it got from somewhere else, which is the defect #3358
+        // was about and which the gate's existence does not prevent.
         const offenders = keyed.filter((rel) => {
             const src = read(rel);
             return writesAttribution(src) && !/platformKeyGate\s*\(/.test(src);

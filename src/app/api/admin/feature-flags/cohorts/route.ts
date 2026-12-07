@@ -24,7 +24,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { jsonResponse } from '@/lib/api-response';
-import { verifyPlatformApiKey, PlatformAdminError } from '@/lib/auth/platform-admin';
+import { platformKeyGate } from '@/lib/auth/platform-key-gate';
 import {
     listCohortSizes,
     listCohortMembers,
@@ -48,22 +48,10 @@ const MemberBody = z.object({
 });
 
 /** Convert the verifier's typed failure into its HTTP answer. */
-function platformGate(req: NextRequest): NextResponse | null {
-    try {
-        verifyPlatformApiKey(req);
-        return null;
-    } catch (err) {
-        if (err instanceof PlatformAdminError) {
-            return NextResponse.json({ error: err.message }, { status: err.status });
-        }
-        throw err;
-    }
-}
-
 /** Members of one cohort, or every cohort's size when `cohort` is omitted. */
 export const GET = withApiErrorHandling(async (req: NextRequest) => {
-    const refused = platformGate(req);
-    if (refused) return refused;
+    const gate = platformKeyGate(req);
+    if (!gate.ok) return gate.response;
 
     const cohort = req.nextUrl.searchParams.get('cohort');
 
@@ -83,8 +71,8 @@ export const GET = withApiErrorHandling(async (req: NextRequest) => {
 /** Add a user to a cohort. Idempotent — see the usecase. */
 export const POST = withApiErrorHandling(
     async (req: NextRequest) => {
-        const refused = platformGate(req);
-        if (refused) return refused;
+        const gate = platformKeyGate(req);
+        if (!gate.ok) return gate.response;
 
         let raw: unknown;
         try {
@@ -108,8 +96,8 @@ export const POST = withApiErrorHandling(
  */
 export const DELETE = withApiErrorHandling(
     async (req: NextRequest) => {
-        const refused = platformGate(req);
-        if (refused) return refused;
+        const gate = platformKeyGate(req);
+        if (!gate.ok) return gate.response;
 
         const params = req.nextUrl.searchParams;
         const parsed = MemberBody.safeParse({
