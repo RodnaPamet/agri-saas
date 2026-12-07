@@ -265,6 +265,46 @@ export function buildOrthoCoverageUrl(
     return `${base}?${wfsQuery(`VectorData:Dates_${year}`, bbox, count).toString()}`;
 }
 
+/**
+ * Physical blocks (ФБ) whose number STARTS WITH `prefix`, for one year —
+ * #3424, the search by number (owner, 2026-12-07: «20688-136» finds ФБ
+ * 20688-136, 20688-1360 …).
+ *
+ * An OGC FES 2.0 `PropertyIsLike` on `PHBIDENT`, which the Ministry's
+ * GeoServer answers — measured 2026-12-07, as it answers GeoServer's own
+ * `CQL_FILTER`; FES is the standard one, so it is the one used. `prefix` is
+ * ASCII digits and one dash (`parseBlockPrefix`), so it can carry none of the
+ * filter's own characters (`*` wildcard, `.` single, `!` escape) and needs no
+ * escaping; the builder refuses anything else rather than trust that.
+ *
+ * `sortBy` asks for the ids in order, so `count` takes the first ones rather
+ * than whichever the server read first. The order is the string's
+ * («20688-10» before «20688-9»); the usecase re-sorts the page numerically.
+ */
+export function buildOrthoBlockSearchUrl(base: string, year: number, prefix: string, count: number): string {
+    if (!/^[0-9]{5}-[0-9]*$/.test(prefix)) {
+        throw new Error(`buildOrthoBlockSearchUrl: not a ФБ prefix: ${JSON.stringify(prefix)}`);
+    }
+    const filter =
+        '<fes:Filter xmlns:fes="http://www.opengis.net/fes/2.0">' +
+        '<fes:PropertyIsLike wildCard="*" singleChar="." escapeChar="!">' +
+        '<fes:ValueReference>PHBIDENT</fes:ValueReference>' +
+        `<fes:Literal>${prefix}*</fes:Literal>` +
+        '</fes:PropertyIsLike></fes:Filter>';
+    const query = new URLSearchParams({
+        service: 'WFS',
+        version: '2.0.0',
+        request: 'GetFeature',
+        typeNames: `${ORTHO_BLOCK_LAYER_PREFIX}${year}`,
+        outputFormat: 'application/json',
+        srsName: 'urn:ogc:def:crs:EPSG::4326',
+        count: String(count),
+        sortBy: 'PHBIDENT ASC',
+        FILTER: filter,
+    });
+    return `${base}?${query.toString()}`;
+}
+
 /** Physical blocks (ФБ) for one year. */
 export function buildOrthoBlocksUrl(
     base: string,

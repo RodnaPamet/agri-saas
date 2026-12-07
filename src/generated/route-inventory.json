@@ -1377,6 +1377,11 @@
       "documented": true
     },
     {
+      "path": "/api/t/{tenantSlug}/cadastre/parcels/search",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/cadastre/wms/{z}/{x}/{y}",
       "status": "live",
       "documented": true
@@ -2171,6 +2176,11 @@
       "documented": true
     },
     {
+      "path": "/api/t/{tenantSlug}/locations/{id}/parcels/{parcelId}/cadastre",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/locations/{id}/parcels/{parcelId}/leases",
       "status": "live",
       "documented": true
@@ -2292,6 +2302,11 @@
     },
     {
       "path": "/api/t/{tenantSlug}/ortho/blocks",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/t/{tenantSlug}/ortho/blocks/search",
       "status": "live",
       "documented": true
     },

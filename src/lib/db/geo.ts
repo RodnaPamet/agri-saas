@@ -453,6 +453,79 @@ export function tenantParcelSettlementsInViewportSql(
 }
 
 /**
+ * One of the tenant's parcels, by id within its block, as the field-имоти
+ * read needs it (#3424): what names its settlement, and whether it has an
+ * outline to intersect. Tenant- AND location-scoped by equality, as
+ * `unionParcelsGeoJsonSql` is; at most one row.
+ */
+export function fieldParcelKeySql(tenantId: string, locationId: string, parcelId: string): Prisma.Sql {
+    return Prisma.sql`
+        SELECT "ekatte", "cadastralId", "name", ("geometry" IS NOT NULL) AS "hasGeometry"
+        FROM "Parcel"
+        WHERE "id" = ${parcelId}
+          AND "locationId" = ${locationId}
+          AND "tenantId" = ${tenantId}
+          AND "deletedAt" IS NULL
+        LIMIT 1`;
+}
+
+/**
+ * The КАИС имоти inside one of the tenant's parcels (#3424): every indexed
+ * cadastre parcel of `ekatte` whose box meets the field's, kept when at
+ * least `minShare` of ITS OWN area lies inside the field.
+ *
+ * WHY A SHARE OF THE ИМОТ, NOT OF THE FIELD. A farm's field is often a whole
+ * масив or more — measured 2026-12-07, «20688.13» is all 118 имоти of масив
+ * 13 — so no one имот is a large share of the field, while a neighbour's
+ * имот that only grazes the edge is a tiny share of itself. Half of the
+ * имот inside is "this имот is in the field"; a sliver along a digitised
+ * boundary is not.
+ *
+ * The box test (`minLon`…`maxLat`, the derived columns `CadastreLookupParcel`
+ * carries since #3325) narrows to the field's neighbourhood on the
+ * `[ekatte, minLon, maxLon]` index before any outline is parsed; the exact
+ * test is then PostGIS's. The tenant binds through the `Parcel` equality, as
+ * every raw read here does; the cadastre table is global.
+ */
+export function fieldCadastreParcelsSql(
+    tenantId: string,
+    locationId: string,
+    parcelId: string,
+    ekatte: string,
+    minShare: number,
+    limit: number,
+): Prisma.Sql {
+    return Prisma.sql`
+        WITH field AS (
+            SELECT "geometry" AS g,
+                   ST_XMin("geometry") AS x0, ST_XMax("geometry") AS x1,
+                   ST_YMin("geometry") AS y0, ST_YMax("geometry") AS y1
+            FROM "Parcel"
+            WHERE "id" = ${parcelId}
+              AND "locationId" = ${locationId}
+              AND "tenantId" = ${tenantId}
+              AND "deletedAt" IS NULL
+              AND "geometry" IS NOT NULL
+        ),
+        near AS (
+            SELECT c."cadastralId", c."geometry", c."nusetype",
+                   ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON(c."geometry"::text), 4326)) AS cg,
+                   f.g
+            FROM "CadastreLookupParcel" c, field f
+            WHERE c."ekatte" = ${ekatte}
+              AND c."geometry" IS NOT NULL
+              AND c."maxLon" >= f.x0 AND c."minLon" <= f.x1
+              AND c."maxLat" >= f.y0 AND c."minLat" <= f.y1
+        )
+        SELECT "cadastralId", "geometry", "nusetype"
+        FROM near
+        WHERE ST_Intersects(g, cg)
+          AND ST_Area(ST_Intersection(g, cg)::geography)
+              >= ${minShare} * NULLIF(ST_Area(cg::geography), 0)
+        LIMIT ${limit}`;
+}
+
+/**
  * SQL fragment converting a GeoJSON LineString (the split "blade") into a
  * PostGIS `geometry(LineString, 4326)`. Used as the second argument to
  * `ST_Split` in `splitParcelGeoJsonSql`.

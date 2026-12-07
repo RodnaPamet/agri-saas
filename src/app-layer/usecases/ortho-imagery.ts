@@ -15,12 +15,14 @@ import { logger } from '@/lib/observability';
 import { notFound } from '@/lib/errors/types';
 import { tileTo3857Bbox, tileToLonLatBbox, isTileInBulgaria } from '@/lib/geo/cadastre-tiles';
 import { bboxTouchesBulgaria } from '@/lib/geo/ortho-bbox';
+import { compareNumberParts, PARTIAL_SEARCH_MAX } from '@/lib/cadastre/search-prefix';
 import { ORTHO_BLOCK_LAYER_PREFIX,
     ORTHO_ATTRIBUTION,
     ORTHO_YEARS,
     orthoBlockYearCandidates,
     orthoBlocksYearCacheKey,
     buildOrthoBlocksUrl,
+    buildOrthoBlockSearchUrl,
     buildOrthoCoverageUrl,
     buildOrthoTileUrl,
     isBlankOrthoTile,
@@ -734,4 +736,99 @@ export async function fetchOrthoBlocks(
     }
 
     return { year: resolved.year, features, truncated };
+}
+
+export interface OrthoBlockSearch {
+    /** The layer's year the blocks come from; null when no layer answered. */
+    year: number | null;
+    /** In the numbers' numeric order. */
+    features: OrthoBlock[];
+    /** More matched than were sent — the list is the first `PARTIAL_SEARCH_MAX`. */
+    truncated: boolean;
+    /** No layer could be asked or none answered: NOT "no such block". */
+    unavailable: boolean;
+}
+
+/** An hour: ФБ change once a year, and an answer costs the Ministry 6–12 s (measured). */
+const BLOCK_SEARCH_TTL_SECONDS = 3_600;
+
+function blockSearchCacheKey(prefix: string): string {
+    return `ortho:block-search:v1:${prefix}`;
+}
+
+/**
+ * ФБ whose number STARTS WITH `prefix` — #3424, the search by number (owner,
+ * 2026-12-07). `prefix` is the route's parsed one (`parseBlockPrefix`).
+ *
+ * The year is found as `fetchOrthoBlocks` finds it, and for the same reason:
+ * the Ministry renumbers ФБ between years, so the search answers from the
+ * NEWEST layer that answers at all, and stops there. An empty answer from
+ * that layer is "no such block" — falling through to an older year would
+ * offer a number from another numbering. A layer that refuses (no such year)
+ * or fails is skipped; if none answers, `unavailable`, never an empty list.
+ *
+ * Cached by prefix for an hour, as an answer, never as a failure: a search is
+ * typed and re-typed, and each upstream answer is seconds long.
+ */
+export async function searchOrthoBlocks(
+    ctx: RequestContext,
+    prefix: string,
+    deps: Deps = {},
+): Promise<OrthoBlockSearch> {
+    const src = await assertOrthoAvailable(ctx);
+    const redis = getRedis();
+    const key = blockSearchCacheKey(prefix);
+    if (redis) {
+        try {
+            const hit = await redis.get(key);
+            if (hit) return JSON.parse(hit) as OrthoBlockSearch;
+        } catch {
+            /* a Redis hiccup must not cost the answer */
+        }
+    }
+
+    const candidates = orthoBlockYearCandidates(deps.now ?? new Date()).slice(0, BLOCKS_YEAR_MAX_PROBES);
+    for (const year of candidates) {
+        const res = await upstream(
+            buildOrthoBlockSearchUrl(src.url, year, prefix, PARTIAL_SEARCH_MAX + 1),
+            deps,
+            'application/json',
+        );
+        if (!res || !res.ok) continue;
+        const json = (await res.json().catch(() => null)) as { features?: RawFeature[] } | null;
+        const raw = json?.features;
+        if (!Array.isArray(raw)) continue;
+        // Features in another numbering (2021-22's ELGIDENT) are not this
+        // year's blocks: try the next, as the bbox read does.
+        if (raw.length > 0 && !raw.some(hasBlockId)) continue;
+
+        const features: OrthoBlock[] = [];
+        for (const f of raw) {
+            const id = f.properties?.PHBIDENT;
+            if (typeof id !== 'string' || !id.startsWith(prefix) || !f.geometry) continue;
+            features.push({
+                id,
+                usage: typeof f.properties?.USAGEBUL === 'string' ? f.properties.USAGEBUL : null,
+                usageCode: typeof f.properties?.USAGECODE === 'string' ? f.properties.USAGECODE : null,
+                geometry: f.geometry,
+            });
+        }
+        features.sort((a, b) => compareNumberParts(a.id, b.id));
+        const answer: OrthoBlockSearch = {
+            year,
+            features: features.slice(0, PARTIAL_SEARCH_MAX),
+            truncated: raw.length > PARTIAL_SEARCH_MAX,
+            unavailable: false,
+        };
+        if (redis) {
+            try {
+                await redis.set(key, JSON.stringify(answer), 'EX', BLOCK_SEARCH_TTL_SECONDS);
+            } catch {
+                /* still answered, just uncached */
+            }
+        }
+        return answer;
+    }
+    logger.warn('ortho.block_search_unanswered', { component: 'ortho', years: candidates.join(',') });
+    return { year: null, features: [], truncated: false, unavailable: true };
 }

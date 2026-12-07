@@ -49,6 +49,7 @@ import {
 } from '@/app-layer/schemas/geo.schemas';
 import { ParcelLeaseSchema } from '@/app-layer/schemas/lease.schemas';
 import { LocationListItemDTOSchema } from '@/lib/dto/location.dto';
+import { FieldCadastreResponseSchema } from '@/lib/dto/cadastre-search.dto';
 import { UserRefSchema } from '@/lib/dto/common';
 import {
     DRIVE_EXPORT_REFUSALS,
@@ -1048,6 +1049,40 @@ export function registerLocationPaths(registry: OpenAPIRegistry): void {
         params: LocationParams,
         body: ParcelCreateRequest,
         success: { status: 201, description: 'The new parcel’s id and area.', schema: ParcelCreated },
+    });
+
+    op(registry, {
+        method: 'get',
+        path: '/api/t/{tenantSlug}/locations/{id}/parcels/{parcelId}/cadastre',
+        operationId: 'listParcelCadastreParcels',
+        summary: 'The cadastre имоти inside a parcel',
+        description:
+            'The КАИС OpenData «поземлени имоти» lying inside one of the farm’s parcels (#3424), each ' +
+            'with its full number and outline, in numeric order. A farm’s numbered parcel is often a ' +
+            'whole масив or more, so it has no single full number of its own; this is the list a ' +
+            'client shows under it.\n\n' +
+            'An имот is inside when at least half of ITS OWN area lies inside the parcel’s outline, so ' +
+            'a neighbour’s имот grazing the edge is not listed. The settlement is the parcel’s ' +
+            '`ekatte`, else the start of its cadastral number, else of its name; `ekatte` in the answer ' +
+            'says which was read. Read `state` as on `/cadastre/parcels/search`: the first read in a ' +
+            'settlement starts the КАИС fetch and answers `pending` with `Retry-After`.\n\n' +
+            '`Cache-Control: no-store` — the answer follows the outline, which the farmer edits.',
+        tags: ['Parcels'],
+        params: ParcelParams,
+        success: {
+            status: 200,
+            description: 'The имоти inside the parcel — see the description.',
+            schema: FieldCadastreResponseSchema,
+            headers: {
+                'Retry-After': {
+                    description: 'Present exactly when `state` is `pending`: whole seconds before asking again.',
+                    schema: { type: 'integer', minimum: 1 },
+                },
+            },
+        },
+        extraResponses: codedErrorResponses({
+            404: '`PARCEL_NOT_FOUND` — no such parcel in this block of this farm.',
+        }),
     });
 
     op(registry, {
