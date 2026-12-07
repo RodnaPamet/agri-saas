@@ -58,13 +58,13 @@ export const AccountSessionSchema = z
                 'as a hint, not a device name: it is self-reported by whatever signed in.',
             example: 'Agrent/1.4 (iPhone; iOS 18.2)',
         }),
-        createdAt: z.string().openapi({ description: 'When the session was minted (ISO 8601).' }),
-        lastActiveAt: z.string().openapi({
+        createdAt: z.string().datetime().openapi({ description: 'When the session was minted (ISO 8601).' }),
+        lastActiveAt: z.string().datetime().openapi({
             description:
                 'When a request last carried it (ISO 8601). `verifyAndTouchSession` moves this on ' +
                 'every authenticated request, so it is the field that says which device is in use.',
         }),
-        expiresAt: z.string().openapi({
+        expiresAt: z.string().datetime().openapi({
             description: 'When it stops being accepted even if nobody revokes it (ISO 8601).',
         }),
     })

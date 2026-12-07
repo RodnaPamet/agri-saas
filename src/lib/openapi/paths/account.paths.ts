@@ -705,8 +705,10 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
             + 'next request carrying that session is refused by the per-request session check.',
         tags: ['Account'],
         body: RevokeOwnSessionSchema,
-        extraResponses: rawErrorResponses({
-            400: 'The payload did not carry a `sessionId`.',
+        extraResponses: codedErrorResponses({
+            400: '`SESSION_ID_REQUIRED` — the payload did not carry a `sessionId`. The body is the '
+                + 'only place this route takes one, so a client that put it in the path or a query '
+                + 'parameter lands here.',
         }),
         success: {
             status: 200,

@@ -675,14 +675,17 @@
           },
           "createdAt": {
             "type": "string",
+            "format": "date-time",
             "description": "When the session was minted (ISO 8601)."
           },
           "lastActiveAt": {
             "type": "string",
+            "format": "date-time",
             "description": "When a request last carried it (ISO 8601). `verifyAndTouchSession` moves this on every authenticated request, so it is the field that says which device is in use."
           },
           "expiresAt": {
             "type": "string",
+            "format": "date-time",
             "description": "When it stops being accepted even if nobody revokes it (ISO 8601)."
           }
         },
@@ -51728,11 +51731,11 @@
             }
           },
           "400": {
-            "description": "The payload did not carry a `sessionId`.",
+            "description": "`SESSION_ID_REQUIRED` — the payload did not carry a `sessionId`. The body is the only place this route takes one, so a client that put it in the path or a query parameter lands here.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RawErrorResponse"
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
