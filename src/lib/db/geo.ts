@@ -411,6 +411,48 @@ export function locationParcelBoundsSql(locationId: string, tenantId: string): P
 }
 
 /**
+ * The ЕКАТТЕ settlement codes of the tenant's OWN parcels that intersect a
+ * lon/lat viewport — the cadastre overlay's authorisation gate (#3325).
+ *
+ * The overlay draws official КККР boundaries from КАИС OpenData, which is
+ * indexed per SETTLEMENT by a background job: 1 845 parcels and a 9.5 MB
+ * attribute table for one small village. So "which settlement does this
+ * viewport belong to" has to be answered before anything can be indexed, and
+ * Bulgaria's ЕКАТТЕ boundaries are not in this repository — there is no
+ * nationwide point-in-polygon to run.
+ *
+ * This answers the question the product actually asks: the settlements the farm
+ * HAS A FIELD IN, on the part of the map being looked at. That makes it the
+ * gate as well as the resolution — a caller cannot name a settlement, so no
+ * sequence of viewports makes this deployment index arbitrary parts of the
+ * country on the portal's behalf. The cost is a stated limit: pan to a region
+ * where the farm has no parcel and the overlay has no coverage to offer, which
+ * the route reports as its own state rather than as an empty answer.
+ *
+ * `&&` is the bbox-overlap operator, so `Parcel_geometry_gist` serves it;
+ * `Parcel_tenantId_ekatte_idx` covers the rest. `deletedAt IS NULL` so a
+ * removed field stops pulling its settlement in. The caller binds the tenant —
+ * this is a global-client raw read and the `tenantId` equality is what scopes
+ * it, exactly as `locationParcelBoundsSql` above does.
+ */
+export function tenantParcelSettlementsInViewportSql(
+    tenantId: string,
+    bbox: readonly [number, number, number, number],
+    limit: number,
+): Prisma.Sql {
+    const [west, south, east, north] = bbox;
+    return Prisma.sql`
+        SELECT DISTINCT "ekatte"
+        FROM "Parcel"
+        WHERE "tenantId" = ${tenantId}
+          AND "deletedAt" IS NULL
+          AND "ekatte" IS NOT NULL
+          AND "geometry" && ST_MakeEnvelope(${west}, ${south}, ${east}, ${north}, 4326)
+        ORDER BY "ekatte" ASC
+        LIMIT ${limit}`;
+}
+
+/**
  * SQL fragment converting a GeoJSON LineString (the split "blade") into a
  * PostGIS `geometry(LineString, 4326)`. Used as the second argument to
  * `ST_Split` in `splitParcelGeoJsonSql`.

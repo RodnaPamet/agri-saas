@@ -223,9 +223,34 @@ describe('indexes a settlement', () => {
         const [del, create, marker] = ops();
         expect(del).toEqual({ op: 'parcel.deleteMany', args: { where: { ekatte: EK } } });
         expect(create.op).toBe('parcel.createMany');
+        // The four DERIVED bbox columns (#3325) are written beside the outline
+        // in the same row, which is what keeps a box from ever describing a
+        // different shape than the one stored. Asserted as real numbers rather
+        // than `expect.any(Number)`: the overlay's whole filter is these
+        // values, so a box off by a factor or a swapped lat/lon pair would
+        // silently return the wrong parcels — the fixture's first parcel
+        // really does span 25.500–25.502 E, 42.700–42.7018 N.
         expect(create.args.data).toEqual([
-            { cadastralId: `${EK}.10.1`, ekatte: EK, geometry: expect.objectContaining({ type: 'MultiPolygon' }), nusetype: '2500' },
-            { cadastralId: `${EK}.10.2`, ekatte: EK, geometry: expect.objectContaining({ type: 'MultiPolygon' }), nusetype: null },
+            {
+                cadastralId: `${EK}.10.1`,
+                ekatte: EK,
+                geometry: expect.objectContaining({ type: 'MultiPolygon' }),
+                nusetype: '2500',
+                minLon: expect.closeTo(25.5, 6),
+                minLat: expect.closeTo(42.7, 6),
+                maxLon: expect.closeTo(25.502, 6),
+                maxLat: expect.closeTo(42.7018, 6),
+            },
+            {
+                cadastralId: `${EK}.10.2`,
+                ekatte: EK,
+                geometry: expect.objectContaining({ type: 'MultiPolygon' }),
+                nusetype: null,
+                minLon: expect.closeTo(25.51, 6),
+                minLat: expect.closeTo(42.7, 6),
+                maxLon: expect.closeTo(25.512, 6),
+                maxLat: expect.closeTo(42.7018, 6),
+            },
         ]);
         expect(marker.op).toBe('settlement.upsert');
         expect(marker.args).toMatchObject({

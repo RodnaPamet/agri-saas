@@ -996,10 +996,24 @@ model CadastreLookupParcel {
   geometry    Json?
   /// The archive's land-use code (НТП, the `usecode` column), verbatim.
   nusetype    String?
+  /// Bounding box of `geometry` in WGS84 degrees, DERIVED from it when the
+  /// settlement is indexed (`lib/cadastre/parcel-bbox.ts`) — four numbers, not
+  /// a second copy of the outline. The viewport overlay (#3325) filters on
+  /// these, because `geometry` is JSONB and has no spatial index. NULL exactly
+  /// when `geometry` is NULL or yields no usable position: such a row is left
+  /// out of the overlay, as it is answered `unavailable` by the lookup.
+  minLon      Float?
+  minLat      Float?
+  maxLon      Float?
+  maxLat      Float?
   createdAt   DateTime @default(now())
 
   @@index([cadastralId])
   @@index([ekatte])
+  /// The overlay's read key: a settlement's parcels, narrowed to the map's
+  /// extent. `ekatte` leads because the overlay only ever asks about the
+  /// settlements the farm has a field in, so it is the selective column.
+  @@index([ekatte, minLon, maxLon])
 }
 
 /// One row per settlement whose lookup index is in `CadastreLookupParcel` —

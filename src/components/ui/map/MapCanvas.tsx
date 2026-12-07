@@ -30,6 +30,7 @@ import type { Feature, FeatureCollection, Geometry, LineString, Polygon } from '
 import { validatePolygonGeometry, type PolygonValidity } from '@/lib/geo/polygon-validity';
 import { SOIL_TILE_MAX_ZOOM } from '@/lib/geo/soil-tiles';
 import bbox from '@turf/bbox';
+import type { CadastreOverlayStatus } from '@/lib/dto/cadastre-overlay.dto';
 import { Crosshairs3, MapPosition, Minus, Plus } from '@/components/ui/icons/nucleo';
 import { useReducedMotion } from '@/components/ui/hooks';
 import { cn } from '@/lib/cn';
@@ -452,42 +453,99 @@ export function MapCanvas({
     const [cadastreParcelData, setCadastreParcelData] = useState<FeatureCollection>(
         () => ({ type: 'FeatureCollection', features: [] }),
     );
+    /**
+     * What a SHORT `features` array means (#3325) — the route's `cadastre`
+     * foreign member. `null` is "nothing read yet", which is NOT one of the
+     * states: before #3325 the route degraded every failure to an empty
+     * collection, and the overlay was silently empty in production for an
+     * unknown period because an empty map reads as an area with nothing in it.
+     */
+    const [cadastreNotice, setCadastreNotice] = useState<CadastreOverlayStatus | null>(null);
     const cadastreFetchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const cadastreRetryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const cadastreAbort = useRef<AbortController | null>(null);
 
     const fetchCadastreParcels = useCallback(() => {
         const map = mapRef.current?.getMap();
         if (!map || !cadastreParcelsActive) return;
         // Below the zoom floor there are too many parcels to be useful (and the
-        // proxy would refuse the wide bbox) — clear and skip the fetch.
+        // route would refuse the wide bbox) — clear and skip the fetch.
         if (map.getZoom() < CADASTRE_PARCELS_MIN_ZOOM) {
             setCadastreParcelData((prev) =>
                 prev.features.length ? { type: 'FeatureCollection', features: [] } : prev,
             );
+            setCadastreNotice(null);
             return;
         }
         const b = map.getBounds();
         const bbox = `${b.getWest()},${b.getSouth()},${b.getEast()},${b.getNorth()}`;
-        // Cancel any in-flight request — the viewport moved on.
+        // Cancel any in-flight request and any scheduled retry — the viewport
+        // moved on, so a retry for the OLD extent would overwrite the new one.
         cadastreAbort.current?.abort();
+        if (cadastreRetryTimer.current) clearTimeout(cadastreRetryTimer.current);
         const controller = new AbortController();
         cadastreAbort.current = controller;
         fetch(`${cadastreParcelsUrl}?bbox=${encodeURIComponent(bbox)}`, { signal: controller.signal })
             .then((r) => (r.ok ? r.json() : null))
             .then((json: unknown) => {
                 if (
-                    json &&
-                    typeof json === 'object' &&
-                    (json as { type?: unknown }).type === 'FeatureCollection' &&
-                    Array.isArray((json as { features?: unknown }).features)
+                    !json ||
+                    typeof json !== 'object' ||
+                    (json as { type?: unknown }).type !== 'FeatureCollection' ||
+                    !Array.isArray((json as { features?: unknown }).features)
                 ) {
-                    setCadastreParcelData(json as FeatureCollection);
+                    return;
+                }
+                setCadastreParcelData(json as FeatureCollection);
+                const notice = (json as { cadastre?: CadastreOverlayStatus }).cadastre ?? null;
+                setCadastreNotice(notice);
+                // A settlement's archive is being indexed. ONE retry, at the
+                // server's own `retryAfterSeconds` — a loop would keep asking
+                // for an extent nobody is looking at any more, and the next
+                // pan re-asks anyway.
+                if (notice?.pending && notice.retryAfterSeconds) {
+                    cadastreRetryTimer.current = setTimeout(
+                        fetchCadastreParcelsRef.current,
+                        notice.retryAfterSeconds * 1000,
+                    );
                 }
             })
             .catch(() => {
                 /* aborted or network error — keep the last-good parcels */
             });
     }, [cadastreParcelsActive, cadastreParcelsUrl]);
+
+    /**
+     * The one sentence the overlay's state is worth saying, or `null` when
+     * there is nothing to say — parcels drawn, or nothing read yet.
+     *
+     * The ORDER is a precedence, not a style: `unavailable` outranks
+     * everything because it is the only state that means the boundaries on
+     * screen are INCOMPLETE and nothing else will fill them, and a viewport
+     * can legitimately be both pending and unavailable (two settlements, one
+     * indexing, one refused). `noCoverage` comes before `capped` because with
+     * no coverage there is nothing to have capped.
+     */
+    const cadastreNoticeText = useMemo(() => {
+        if (!cadastreNotice) return null;
+        if (!cadastreNotice.configured) return null; // the toggle is hidden anyway
+        if (cadastreNotice.unavailable) return t('cadastreUnavailable');
+        if (cadastreNotice.pending) return t('cadastreIndexing');
+        if (cadastreNotice.noCoverage) return t('cadastreNoCoverage');
+        if (cadastreNotice.capped || cadastreNotice.settlementsOmitted > 0) return t('cadastreCapped');
+        return null;
+    }, [cadastreNotice, t]);
+
+    /**
+     * The retry above re-enters this same callback, so it is read through a ref
+     * rather than named in its own dependency list — a self-reference would
+     * make the callback its own dependency and re-create it on every render,
+     * re-firing the toggle effect below in a loop.
+     */
+    const fetchCadastreParcelsRef = useRef(fetchCadastreParcels);
+    useEffect(() => {
+        fetchCadastreParcelsRef.current = fetchCadastreParcels;
+    }, [fetchCadastreParcels]);
 
     // Debounced move handler — one fetch per settled pan/zoom, not per frame.
     const handleCadastreMoveEnd = useCallback(() => {
@@ -502,14 +560,17 @@ export function MapCanvas({
         if (!cadastreParcelsActive) {
             cadastreAbort.current?.abort();
             if (cadastreFetchTimer.current) clearTimeout(cadastreFetchTimer.current);
-            // eslint-disable-next-line react-hooks/set-state-in-effect -- reset on toggle-off (bounded, no loop)
+            if (cadastreRetryTimer.current) clearTimeout(cadastreRetryTimer.current);
+            // eslint-disable-next-line react-hooks/set-state-in-effect -- reset on toggle-off (bounded, no loop); covers both resets below
             setCadastreParcelData({ type: 'FeatureCollection', features: [] });
+            setCadastreNotice(null);
             return;
         }
         fetchCadastreParcels();
         return () => {
             cadastreAbort.current?.abort();
             if (cadastreFetchTimer.current) clearTimeout(cadastreFetchTimer.current);
+            if (cadastreRetryTimer.current) clearTimeout(cadastreRetryTimer.current);
         };
     }, [cadastreParcelsActive, fetchCadastreParcels]);
 
@@ -1135,6 +1196,30 @@ export function MapCanvas({
                         BODY, which is allowed prose and needs its full stop. */}
                     <p className="text-xs font-medium text-content-emphasis">{t('backdropMissingTitle')}</p>
                     <p className="text-xs text-content-muted">{t('backdropMissingBody')}</p>
+                </div>
+            )}
+
+            {/* Cadastre overlay — why there are no boundaries (#3325).
+                The route answers a FeatureCollection whatever happens, so
+                before this the three empty cases were indistinguishable: the
+                АГКК upstream refusing every query, an extent the farm has no
+                field in, and an extent genuinely without parcels. The first was
+                true in production for an unknown period and nobody could tell.
+                Only shown while the overlay is ON and it has something to say;
+                OUTSIDE the `showPractices` block for the reason the basemap
+                notice above gives. */}
+            {cadastreParcelsActive && cadastreNoticeText && (
+                <div
+                    role="status"
+                    aria-live="polite"
+                    data-testid="map-cadastre-notice"
+                    className={cn(
+                        'pointer-events-none absolute inset-x-3 z-20 rounded-lg border border-border-subtle bg-bg-default/95 px-3 py-2 text-xs text-content-muted shadow-md',
+                        // The no-basemap notice owns top-3; sit below it.
+                        basemapUnavailable ? 'top-20' : 'top-3',
+                    )}
+                >
+                    {cadastreNoticeText}
                 </div>
             )}
 

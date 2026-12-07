@@ -469,7 +469,6 @@ export const env = createEnv({
         // server-side via the same-origin `/cadastre/parcels` proxy and NEVER
         // reaches the browser (the client sees only a `configured` boolean + the
         // same-origin endpoint). Mirrors the SOIL_BASE_URL pattern.
-        CADASTRE_PARCELS_URL: z.string().url().optional(),
 
         // ── Swappable AI provider (feat/ai-provider) ──
         // ONE OpenAI-compatible provider serves local dev (Ollama) and
@@ -972,7 +971,6 @@ export const env = createEnv({
         CADASTRE_WMS_URL: process.env.CADASTRE_WMS_URL,
         CADASTRE_WMS_LAYERS: process.env.CADASTRE_WMS_LAYERS,
         CADASTRE_WMS_PREMIUM_URL: process.env.CADASTRE_WMS_PREMIUM_URL,
-        CADASTRE_PARCELS_URL: process.env.CADASTRE_PARCELS_URL,
         AI_BACKEND: process.env.AI_BACKEND,
         AI_BASE_URL: process.env.AI_BASE_URL,
         AI_API_KEY: process.env.AI_API_KEY,

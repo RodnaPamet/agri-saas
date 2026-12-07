@@ -62,7 +62,8 @@ KEEP=3
 # `.env.bak.20260714095927` — a FULL production credential set, then three and a
 # half months old — was pinned for ever by `CADASTRE_WMS_URL`, a free INSPIRE
 # endpoint documented in `deploy/env.prod.example` and since replaced by the
-# vector path (`CADASTRE_PARCELS_URL`, which IS set live). Nothing was lost by
+# vector path (`CADASTRE_PARCELS_URL`, set live at the time and since retired
+# itself by #3325). Nothing was lost by
 # keeping it and nothing would be lost by deleting it; what is wrong is that
 # nobody was ever asked.
 #

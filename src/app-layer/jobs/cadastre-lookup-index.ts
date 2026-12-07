@@ -70,6 +70,7 @@ import { CadastreOpenDataClient, CadastreOpenDataError } from '@/lib/cadastre/op
 import { CADASTRE_ARCHIVE_UNPACKED_LIMIT } from '@/lib/spatial/limits';
 import { parseShapefileZip, type ParsedParcel } from '@/lib/spatial/parse';
 import { wgs84GeoJsonBatchSql } from '@/lib/db/geo';
+import { bboxColumnsOfGeometry } from '@/lib/cadastre/parcel-bbox';
 import { ParcelRepository } from '@/app-layer/repositories/ParcelRepository';
 import {
     CADASTRE_LOOKUP_HEARTBEAT_MS,
@@ -231,6 +232,13 @@ async function replaceSettlementIndex(
                     ekatte,
                     geometry: row.geometry === null ? Prisma.DbNull : (row.geometry as Prisma.InputJsonValue),
                     nusetype: row.nusetype,
+                    // The viewport overlay's read key (#3325), DERIVED from the
+                    // outline that is being written in this same row — so the
+                    // box can never describe a different shape than the one
+                    // stored, and a rebuild recomputes it rather than carrying
+                    // a stale one forward. Null box ⇔ no usable outline, which
+                    // is the row the lookup answers `unavailable` for.
+                    ...(bboxColumnsOfGeometry(row.geometry) ?? {}),
                 })),
             }),
         );

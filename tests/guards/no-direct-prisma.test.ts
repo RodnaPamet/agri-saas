@@ -661,6 +661,23 @@ describe('CI Guard: No direct prisma in tenant-scoped code', () => {
         // because there is no tenant to bind; the route calls getTenantCtx
         // before the usecase runs, and the payload is public reference data.
         'cadastre-lookup.ts',
+        // #3307 — the same two GLOBAL tables, and the same reasoning: the
+        // bounded "get these settlements indexed" loop both cadastre surfaces
+        // share reads `CadastreLookupSettlement` markers with the global
+        // client because a settlement archive belongs to no tenant. It takes a
+        // `ctx` only for its log lines.
+        'cadastre-settlement-index.ts',
+        // #3325 — the viewport overlay reads the SAME global index, and makes
+        // the one tenant-scoped read in the family: the settlements an extent
+        // covers come from the caller's OWN parcels, raw, with an explicit
+        // `"tenantId" = ${ctx.tenantId}` predicate (geo.ts →
+        // `tenantParcelSettlementsInViewportSql`, the shape
+        // `locationParcelBoundsSql` already uses). That predicate IS the
+        // isolation — Prisma's filtering is not involved in raw SQL — so it is
+        // asserted behaviourally, with a second tenant denied the first one's
+        // extent IN THE SAME SETTLEMENT, in
+        // tests/integration/cadastre-overlay-index.test.ts.
+        'cadastre-overlay.ts',
         // Trends (feat/trends-data-backbone) — `MarketPriceSeries` /
         // `MarketPricePoint` are GLOBAL market-price cache tables (no tenantId
         // / no RLS, like SoilSample / CadastreArchive / Framework), shared

@@ -6293,14 +6293,21 @@ exports[`API contract — per-schema snapshots schema: CadastreFeatureCollection
     },
     "features": {
       "type": "array",
-      "items": {}
+      "items": {
+        "$ref": "#/components/schemas/CadastreLookupFeature"
+      },
+      "description": "The official КККР parcels whose bounding box touches the requested extent — a bbox intersect, so a few just outside it are included. Draw them as boundaries under the farm’s own fields."
+    },
+    "cadastre": {
+      "$ref": "#/components/schemas/CadastreOverlayStatus"
     }
   },
   "required": [
     "type",
-    "features"
+    "features",
+    "cadastre"
   ],
-  "description": "GeoJSON. EMPTY rather than an error when the cadastre integration is not configured or the viewport holds nothing — a map with no overlay still works."
+  "description": "A GeoJSON FeatureCollection of cadastral parcel boundaries for a map extent, plus a \`cadastre\` foreign member saying what the answer means. A GeoJSON consumer may use it as a FeatureCollection directly and ignore that member."
 }"
 `;
 
@@ -6511,6 +6518,59 @@ exports[`API contract — per-schema snapshots schema: CadastreLookupFeature 1`]
     "properties"
   ],
   "description": "One parcel from the КАИС OpenData «поземлени имоти» archive of its settlement, trimmed to three properties."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: CadastreOverlayStatus 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "configured": {
+      "type": "boolean",
+      "description": "False when this deployment has no cadastre source (КАИС OpenData is not configured). \`features\` is then empty and every other flag is false — hide the overlay rather than report the map as having no parcels."
+    },
+    "noCoverage": {
+      "type": "boolean",
+      "description": "True when the farm has no parcel of its own inside this extent. КАИС publishes per SETTLEMENT and this deployment resolves the extent’s settlements from the farm’s own parcels, so away from its fields there is nothing to draw FROM — which is not the same as the extent having no cadastral parcels. Say so rather than showing an empty map."
+    },
+    "pending": {
+      "type": "boolean",
+      "description": "True when at least one settlement’s archive is being fetched from КАИС or indexed right now, or is waiting its turn. Parcels already indexed are still in \`features\`. Ask again after \`retryAfterSeconds\`; a \`Retry-After\` header carries the same number."
+    },
+    "unavailable": {
+      "type": "boolean",
+      "description": "True when at least one settlement could not be answered (its archive could not be fetched or read — a failure is remembered for about ten minutes), or a parcel is indexed with an outline that is not a usable polygon. The extent is NOT known to be empty: show that the boundaries are incomplete rather than that there are none."
+    },
+    "capped": {
+      "type": "boolean",
+      "description": "True when the per-request feature cap was reached, so the answer may be cut short. Zoom in; it cannot happen at the zoom the overlay is meant for."
+    },
+    "settlementsOmitted": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Settlements inside the extent past the per-request cap that were not considered. Above zero means parcels are missing because of the cap, not because they do not exist.",
+      "example": 0
+    },
+    "retryAfterSeconds": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "exclusiveMinimum": 0,
+      "description": "Whole seconds to wait before asking again. Set — together with a \`Retry-After\` header carrying the same number — exactly when \`pending\` is true; null otherwise.",
+      "example": 5
+    }
+  },
+  "required": [
+    "configured",
+    "noCoverage",
+    "pending",
+    "unavailable",
+    "capped",
+    "settlementsOmitted",
+    "retryAfterSeconds"
+  ],
+  "description": "What an empty or partial answer MEANS. Read it before concluding anything from the length of \`features\`: all four of “drawn”, “no coverage here”, “still indexing” and “could not be answered” can present as zero features."
 }"
 `;
 
