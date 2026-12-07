@@ -36,7 +36,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { enforceRateLimit } from '@/lib/security/rate-limit-middleware';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { jsonResponse } from '@/lib/api-response';
-import { verifyPlatformApiKey, PlatformAdminError } from '@/lib/auth/platform-admin';
+import { platformKeyGate } from '@/lib/auth/platform-key-gate';
 import type { PlatformKeyGeneration } from '@/lib/auth/platform-admin';
 import { LOGIN_LIMIT } from '@/lib/security/rate-limit';
 import { parseLimitParam } from '@/lib/validation/query-params';
@@ -65,24 +65,10 @@ const FALLBACK_LOCALE = 'bg';
  * Same shape as the notices and restore routes — returns a response to send
  * rather than throwing, so the handler stays linear.
  */
-function platformGate(
-    req: NextRequest,
-): { refused: NextResponse } | { generation: PlatformKeyGeneration } {
-    try {
-        const { generation } = verifyPlatformApiKey(req);
-        return { generation };
-    } catch (err) {
-        if (err instanceof PlatformAdminError) {
-            return { refused: NextResponse.json({ error: err.message }, { status: err.status }) };
-        }
-        throw err;
-    }
-}
-
 export const GET = withApiErrorHandling(
     async (req: NextRequest) => {
-        const gate = platformGate(req);
-        if ('refused' in gate) return gate.refused;
+        const gate = platformKeyGate(req);
+        if (!gate.ok) return gate.response;
 
         // Enforced HERE, not by the wrapper — #3155. `resolveRateLimitScope`
         // returns null for any non-mutation method, so the
@@ -105,8 +91,8 @@ export const GET = withApiErrorHandling(
 
 export const POST = withApiErrorHandling(
     async (req: NextRequest) => {
-        const gate = platformGate(req);
-        if ('refused' in gate) return gate.refused;
+        const gate = platformKeyGate(req);
+        if (!gate.ok) return gate.response;
 
         let raw: unknown;
         try {
@@ -124,7 +110,7 @@ export const POST = withApiErrorHandling(
             recipientUserId: parsed.data.recipientUserId,
             // The KEY door. The session sibling passes `{ kind: 'user' }`, so
             // the chain records which of the two queued it (#2735).
-            actor: { kind: 'platform-key', generation: gate.generation },
+            actor: { kind: 'platform-key', generation: gate.actor.generation },
             // A placeholder, not a language choice: dispatch resolves the
             // recipient's own locale at SEND time and writes it back, because
             // Art 17 says "in the recipient's language" and a console default
