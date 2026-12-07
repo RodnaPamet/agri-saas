@@ -93,7 +93,7 @@ export const ACKNOWLEDGED_BREAKING_CHANGES: readonly AcknowledgedBreakingChange[
         schema: 'VerifyFarmClaimRequest',
         property: 'reviewedBy',
         contractVersion: 3,
-        pr: 3424,
+        pr: 3425,
         date: '2026-12-07',
         why:
             'A REQUEST property, removed because a caller must not name the reviewer '
@@ -121,7 +121,7 @@ export const ACKNOWLEDGED_BREAKING_CHANGES: readonly AcknowledgedBreakingChange[
         schema: 'DisputeFarmClaimRequest',
         property: 'reviewedBy',
         contractVersion: 3,
-        pr: 3424,
+        pr: 3425,
         date: '2026-12-07',
         why:
             'The sibling of `VerifyFarmClaimRequest` above, same removal, same reason, '
