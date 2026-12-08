@@ -245,6 +245,46 @@ updates:
       # semantic-release plugins accept writer@9, not before.
       - dependency-name: "conventional-changelog-conventionalcommits"
         update-types: ["version-update:semver-major"]
+      # ── pdfkit is held below 0.21 — #3407 ────────────────────────────────
+      #
+      # NOT a deferral, and not fixable by the usual instrument. `pdfkit@0.21`
+      # requires `fontkit@^3`, which is `"type": "module"`, and three suites
+      # then fail to LOAD rather than to assert — `Tests: 0 total` in
+      # `pdf-pagination`, `farm-share-card-pdf` and `derived-scouting-rows`.
+      #
+      # `ESM_TRANSFORM_ALLOW_LIST` in `jest.config.js` is what fixed this class
+      # twice before (`web-push`, `sanitize-html`), and it cannot fix this one.
+      # Adding the whole ten-package closure — fontkit, unicode-properties,
+      # unicode-trie, restructure, dfa, brotli, linebreak, png-js,
+      # @noble/ciphers, @noble/hashes — walks the error forward one file at a
+      # time until it reaches:
+      #
+      #   unicode-properties/binaryTrie.node.js
+      #     return readFileSync(new URL('./data.trie', import.meta.url));
+      #
+      # `import.meta.url` HAS NO CommonJS FORM. An allow-list entry tells
+      # ts-jest to transform a file; it cannot invent a meaning for
+      # `import.meta` under `require`. The two earlier clusters worked because
+      # neither uses it — same class, and this instance has a property they do
+      # not.
+      #
+      # `pdfkit: ^0.20.2` in package.json already pins below 0.21 on its own,
+      # so this entry buys one thing: it stops a red production-group PR
+      # arriving every week for a cause nobody can act on. A red PR nobody acts
+      # on is how a signal stops being read.
+      #
+      # PATCH ON 0.20.x STILL COMES THROUGH — only the minor and major are
+      # held. 0.21 is not wanted today and pdfkit 0.20 is not deprecated.
+      #
+      # HOW THIS BLOCK GETS REMOVED: tests/guards/pdfkit-hold-expires-loudly
+      # fails the moment EITHER premise stops holding — the Node engine admits
+      # >=24.9 (where jest can `require` an ES module), or a jest project
+      # treats ESM natively. Either makes the hold worth re-measuring, and a
+      # test says so where a review date would be re-dated. Owner ruling
+      # 2026-12-07.
+      - dependency-name: "pdfkit"
+        update-types:
+          ["version-update:semver-minor", "version-update:semver-major"]
 
   # ── GitHub Actions (monthly) ──
   - package-ecosystem: github-actions
