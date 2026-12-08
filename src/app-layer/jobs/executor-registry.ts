@@ -818,7 +818,7 @@ executorRegistry.register('source-document-discovery', async () => {
     return makeResult(
         'source-document-discovery', startedAt, startMs,
         r.listings.length, r.notified, unread,
-        { found: r.found, notified: r.notified, summarised: r.summarised, mail: r.mail, listings: r.listings },
+        { found: r.found, notified: r.notified, mail: r.mail, listings: r.listings },
     );
 });
 
