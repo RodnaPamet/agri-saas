@@ -48,7 +48,11 @@ import { z } from '@/lib/openapi/zod';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { CadastreLookupResponseSchema } from '@/lib/dto/cadastre-lookup.dto';
 import { CadastreOverlayResponseSchema } from '@/lib/dto/cadastre-overlay.dto';
-import { CadastreSearchResponseSchema } from '@/lib/dto/cadastre-search.dto';
+import {
+    CadastreSearchResponseSchema,
+    CadastreWithinRequestSchema,
+    FieldCadastreResponseSchema,
+} from '@/lib/dto/cadastre-search.dto';
 import { codedErrorResponses, op } from './helpers';
 
 const TenantParams = z.object({
@@ -231,6 +235,39 @@ export function registerCadastreAndReportPaths(registry: OpenAPIRegistry): void 
                 },
             },
         },
+    });
+
+    op(registry, {
+        method: 'post',
+        path: '/api/t/{tenantSlug}/cadastre/parcels/within',
+        operationId: 'cadastreParcelsWithin',
+        summary: 'The cadastre имоти inside a physical block (ФБ)',
+        description:
+            'The КАИС «поземлени имоти» inside an outline the client sends — a МЗХ physical block from ' +
+            '`/ortho/blocks`, the farm’s own or a neighbour’s (#3459) — each with its full number and outline, in ' +
+            'numeric order. An имот is inside when at least half of ITS OWN area lies within the outline.' +
+            '\n\nThe settlement: the ФБ number’s first five digits (`block`), indexed on demand as a lookup is, AND ' +
+            'any settlement the server has already indexed under the outline — a ФБ is filed under a settlement ' +
+            'that is not always the cadastre’s. Read `state` as on `/cadastre/parcels/search`; `ekatte` echoes the ' +
+            'hint. Nothing is written but, for a settlement not yet indexed, the start of its download.' +
+            '\n\nA MECHANISATOR is refused at the Edge with 403 `operator_scope`, as on every `/cadastre` route.',
+        tags: ['Cadastre'],
+        params: TenantParams,
+        body: CadastreWithinRequestSchema,
+        success: {
+            status: 200,
+            description: 'The имоти inside the outline.',
+            schema: FieldCadastreResponseSchema,
+            headers: {
+                'Retry-After': {
+                    description: 'Present exactly when `state` is `pending`: whole seconds before asking again.',
+                    schema: { type: 'integer', minimum: 1 },
+                },
+            },
+        },
+        extraResponses: codedErrorResponses({
+            400: '`CADASTRE_OUTLINE_TOO_LARGE` — the outline is wider than `params.maxDegrees` on an axis: larger than any ФБ.',
+        }),
     });
 
     op(registry, {

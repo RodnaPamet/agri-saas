@@ -27,7 +27,11 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { randomUUID } from 'crypto';
 import { DB_URL, DB_AVAILABLE } from './db-helper';
 import { makeRequestContext } from '../helpers/make-context';
-import { listFieldCadastreParcels, searchCadastreByPrefix } from '@/app-layer/usecases/cadastre-search';
+import {
+    listCadastreParcelsWithin,
+    listFieldCadastreParcels,
+    searchCadastreByPrefix,
+} from '@/app-layer/usecases/cadastre-search';
 
 const globalPrisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: DB_URL }) });
 const describeFn = DB_AVAILABLE ? describe : describe.skip;
@@ -175,4 +179,39 @@ describeFn('cadastre field parcels — real PostGIS', () => {
         ]);
         expect((await searchCadastreByPrefix(CTX_A, `${EK}.2`)).features).toEqual([]);
     });
+
+    // #3459 — any ФБ on the orthophoto map, the farm's or a neighbour's.
+    const fb = {
+        type: 'Polygon' as const,
+        coordinates: [[[LON, LAT], [LON + D, LAT], [LON + D, LAT + D], [LON, LAT + D], [LON, LAT]]],
+    };
+
+    it('lists the имоти inside a ФБ outline, by the settlement the index holds there', async () => {
+        // The ФБ is numbered under ANOTHER settlement (as 24236-608 lies over
+        // 15655's имоти, measured): the index is what finds EK.
+        const out = await listCadastreParcelsWithin(CTX_B, fb, '99999');
+        expect(out).toMatchObject({ state: 'ok', ekatte: '99999', truncated: false });
+        expect('features' in out && out.features.map((f) => f.properties.upi)).toEqual([
+            `${EK}.13.2`,
+            `${EK}.13.3`,
+            `${EK}.13.10`,
+        ]);
+    });
+
+    it('refuses an outline larger than any ФБ', async () => {
+        const huge = {
+            type: 'Polygon' as const,
+            coordinates: [[[LON, LAT], [LON + 0.2, LAT], [LON + 0.2, LAT + 0.2], [LON, LAT + 0.2], [LON, LAT]]],
+        };
+        expect(await listCadastreParcelsWithin(CTX_A, huge, null)).toEqual({ tooLarge: true });
+    });
+
+    it('says no settlement for an outline over nothing indexed and with no number', async () => {
+        const away = {
+            type: 'Polygon' as const,
+            coordinates: [[[27.9, 43.2], [27.901, 43.2], [27.901, 43.201], [27.9, 43.201], [27.9, 43.2]]],
+        };
+        expect(await listCadastreParcelsWithin(CTX_A, away, null)).toMatchObject({ state: 'noSettlement', features: [] });
+    });
 });
+

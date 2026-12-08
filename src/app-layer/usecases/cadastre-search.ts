@@ -24,7 +24,14 @@
  */
 import { prisma } from '@/lib/prisma';
 import { logger } from '@/lib/observability/logger';
-import { fieldCadastreParcelsSql, fieldParcelKeySql } from '@/lib/db/geo';
+import {
+    cadastreParcelsInsideOutlineSql,
+    fieldCadastreParcelsSql,
+    fieldParcelKeySql,
+    indexedSettlementsMeetingBboxSql,
+} from '@/lib/db/geo';
+import { bboxOfGeometry } from '@/lib/cadastre/parcel-bbox';
+import type { MultiPolygon, Polygon } from 'geojson';
 import { answerFromIndex } from '@/lib/cadastre/lookup-index';
 import { compareNumberParts, PARTIAL_SEARCH_MAX } from '@/lib/cadastre/search-prefix';
 import { resolveSettlementIndexes } from '@/app-layer/usecases/cadastre-settlement-index';
@@ -187,4 +194,68 @@ export async function listFieldCadastreParcels(
     const kept = rows.slice(0, MAX_FIELD_PARCELS);
     const ids = [...new Set(kept.map((r) => r.cadastralId))].sort(compareNumberParts);
     return { configured: true, state, features: featuresFor(ids, ekatte, kept), truncated, ekatte };
+}
+
+/** An outline wider than this is not a ФБ (the largest are a few km across). */
+export const WITHIN_MAX_SPAN_DEG = 0.05;
+/** Settlements read for one outline: the hinted one and those the index already has there. */
+const WITHIN_MAX_SETTLEMENTS = 3;
+
+export type WithinOutcome = FieldCadastreOutcome | { tooLarge: true };
+
+/**
+ * The КАИС имоти inside ANY physical block (ФБ) on the orthophoto map, the
+ * farm's or a neighbour's (owner, 2026-12-08, #3459), in numeric order.
+ *
+ * Which settlement: the ФБ number's ЕКАТТЕ (`hint`), indexed on demand like a
+ * lookup, AND every settlement the index already holds parcels of under the
+ * outline — because a ФБ is numbered by the settlement it is filed under,
+ * which is not always the cadastre's (field «15655-3» lies in ФБ 24236-608,
+ * its имоти in 15655). A settlement nobody has indexed and that the number
+ * does not name is not found: the stated limit of having no national
+ * boundaries.
+ *
+ * `ok` once one candidate is indexed; while only the hint is being
+ * downloaded and nothing else answers, `pending`.
+ */
+export async function listCadastreParcelsWithin(
+    ctx: RequestContext,
+    outline: Polygon | MultiPolygon,
+    hint: string | null,
+): Promise<WithinOutcome> {
+    const bbox = bboxOfGeometry(outline);
+    if (!bbox) return { configured: true, state: 'noSettlement', features: [], truncated: false, ekatte: hint };
+    if (bbox[2] - bbox[0] > WITHIN_MAX_SPAN_DEG || bbox[3] - bbox[1] > WITHIN_MAX_SPAN_DEG) return { tooLarge: true };
+    if (!isCadastreLookupConfigured()) return { ...notConfigured, ekatte: hint };
+
+    const known = await prisma.$queryRaw<Array<{ ekatte: string }>>(
+        indexedSettlementsMeetingBboxSql(bbox, WITHIN_MAX_SETTLEMENTS),
+    );
+    const candidates = [...new Set([...(hint ? [hint] : []), ...known.map((k) => k.ekatte)])]
+        .slice(0, WITHIN_MAX_SETTLEMENTS);
+    if (candidates.length === 0) {
+        return { configured: true, state: 'noSettlement', features: [], truncated: false, ekatte: hint };
+    }
+
+    const settlements = await resolveSettlementIndexes(ctx, candidates);
+    const fresh = candidates.filter((e) => settlements.fresh.has(e));
+    if (fresh.length === 0) {
+        const state: CadastreSearchState = hint && settlements.pending.has(hint)
+            ? 'pending'
+            : hint && settlements.absent.has(hint) ? 'noSettlement' : 'unavailable';
+        return { configured: true, state, features: [], truncated: false, ekatte: hint };
+    }
+
+    const rows = await prisma.$queryRaw<
+        Array<{ cadastralId: string; ekatte: string; geometry: unknown; nusetype: string | null }>
+    >(cadastreParcelsInsideOutlineSql(outline, fresh, FIELD_MIN_SHARE, MAX_FIELD_PARCELS + 1));
+    const truncated = rows.length > MAX_FIELD_PARCELS;
+    const kept = rows.slice(0, MAX_FIELD_PARCELS);
+    const features = [...fresh].flatMap((ekatte) => {
+        const mine = kept.filter((r) => r.ekatte === ekatte);
+        const ids = [...new Set(mine.map((r) => r.cadastralId))];
+        return featuresFor(ids, ekatte, mine);
+    });
+    features.sort((a, b) => compareNumberParts(a.properties.upi, b.properties.upi));
+    return { configured: true, state: 'ok', features, truncated, ekatte: hint };
 }

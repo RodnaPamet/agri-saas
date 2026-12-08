@@ -29,17 +29,14 @@
  * changed page, not a quiet day. "Nothing new" is said only beside the count
  * of listings that were actually read.
  *
- * ## The summary is kept; the rest of the analysis is not (#3308)
+ * ## The analysis is the owner's email only (owner, 2026-12-08, #3457)
  *
- * Every analysis that succeeds writes its `summary` — what the document IS —
- * onto the row, because farmers read these rows on «Начало»
- * (`GET /api/t/{slug}/mzh/documents`). `whatsNew` and `suggestions` stay in
- * the owner's email and nowhere else: they are advice about the PRODUCT, and
- * the table is a farmer-facing feed. The write happens as soon as the analysis
- * returns, before the email — the summary describes the document, not the
- * email — and it is best-effort, for the email's own reason: a failed write
- * is logged and the email still goes out. A summary that names the app is
- * owner advice in the wrong field, and is refused (`storeSummary`).
+ * It used to write its `summary` onto the row for the farmers' feed (#3308),
+ * and a catch-up summarised the back catalogue (#3396). The owner found those
+ * summaries not good enough and replaced them with a button: a farmer who
+ * wants one taps «Обобщи», and the key points are written then
+ * (`mzh-key-points.ts`). So the analysis goes into the email and nowhere
+ * else, and nothing here writes a summary.
  *
  * Every document one run finds carries that run's instant as `firstSeenAt`,
  * and the rows go in listing by listing, each in МЗХ's page order — which is
@@ -51,14 +48,12 @@ import {
     type MzhDocumentToAnalyse,
 } from '@/app-layer/ai/mzh-document-analyst';
 import { env } from '@/env';
-import { extractPdfText } from '@/lib/market/mzh-client';
 import { translateFor } from '@/lib/i18n/server-messages';
 import { RECIPIENT_FALLBACK_LOCALE } from '@/lib/email/recipient-locale';
 import { sendEmail } from '@/lib/mailer';
 import { logger } from '@/lib/observability/logger';
 import { prisma } from '@/lib/prisma';
 import { fetchPublicUrl } from '@/lib/security/safe-fetch';
-import { sanitizePlainText } from '@/lib/security/sanitize';
 import {
     MZH_BASE,
     MZH_LISTINGS,
@@ -72,6 +67,7 @@ import {
     type MzhListing,
 } from '@/lib/sources/mzh-listings';
 import { mzhSeriesLabel } from '@/lib/sources/mzh-series-label';
+import { readMzhDocumentText } from '@/lib/sources/mzh-document-text';
 
 /** News pages read per run: МЗХ posts several items a day, ten to a page. */
 export const NEWS_PAGES = 3;
@@ -86,17 +82,6 @@ const KNOWN_URLS_TAKE = 5_000;
  * this binds only on a burst; the rest are still named, without analysis.
  */
 export const MZH_ANALYSE_PER_RUN = 5;
-/**
- * Documents SUMMARISED per run that have no summary yet (#3396, owner
- * 2026-12-06: "all at once"). The email's analysis reaches only a NEW
- * document, so the back catalogue, and the documents analysed before
- * summaries were stored (#3312 landed after them), never got one. A run
- * catches up on every document still without one; after the first, that is
- * only what the email path could not read. Bounded so a burst of new
- * listings cannot turn one run into an unbounded spend.
- */
-export const MZH_SUMMARISE_PER_RUN = 100;
-const MAX_DOC_BYTES = 20 * 1024 * 1024;
 
 export interface DiscoveryOptions {
     fetchImpl?: typeof fetchPublicUrl;
@@ -120,10 +105,6 @@ export interface DiscoveryResult {
     readonly found: number;
     readonly notified: number;
     readonly mail: 'sent' | 'nothing-new' | 'no-address' | 'failed';
-    /** Analyses that succeeded AND whose summary was stored for the feed. */
-    readonly summarised: number;
-    /** Back-catalogue summaries written this run (#3396). */
-    readonly caughtUp: number;
 }
 
 async function fetchHtml(url: string, opts: DiscoveryOptions): Promise<string | { failure: string }> {
@@ -293,7 +274,6 @@ export async function runSourceDocumentDiscovery(opts: DiscoveryOptions = {}): P
     let mail: DiscoveryResult['mail'] = 'nothing-new';
     let notified = 0;
     let analysedCount = 0;
-    let summarised = 0;
     const to = env.MZH_WATCH_NOTIFY_EMAIL;
     if (pending.length > 0 && !to) {
         mail = 'no-address';
@@ -315,7 +295,6 @@ export async function runSourceDocumentDiscovery(opts: DiscoveryOptions = {}): P
                 const analysis = await analyseDocument(row, opts);
                 if (analysis) {
                     analysed += 1;
-                    if (await storeSummary(row.id, analysis.summary, opts.now ?? new Date())) summarised += 1;
                     lines.push(...(await analysisLines(locale, analysis)));
                 }
                 lines.push('');
@@ -348,8 +327,6 @@ export async function runSourceDocumentDiscovery(opts: DiscoveryOptions = {}): P
         }
     }
 
-    const caughtUp = await summariseTheRest(opts);
-
     // One line with every denominator: which listings were read, which were
     // not and why, what was baselined, found and announced.
     const broken = listings.filter((l) => l.status !== 'read');
@@ -363,167 +340,17 @@ export async function runSourceDocumentDiscovery(opts: DiscoveryOptions = {}): P
         found,
         notified,
         analysed: analysedCount,
-        // Beside `analysed`, so a summary that failed to STORE reads as the
-        // gap between the two rather than as a quiet feed.
-        summarised,
-        caughtUp,
         mail,
     });
 
-    return { listings, found, notified, mail, summarised, caughtUp };
-}
-
-/**
- * Summaries for every document the model has never answered for (#3396):
- * the back catalogue, and anything the email path did not reach. Newest
- * first, so the page fills from the top. Summary only — nothing is emailed,
- * and the analysis's suggestions are dropped as `storeSummary` drops them.
- *
- * "Never answered for" is `analysedAt` NULL, which `storeSummary` stamps
- * whenever the model answered — a refused summary included — so a document
- * is paid for once. One with no readable text (a Word file, a page that will
- * not load) never reaches the model and is tried again next run, at the cost
- * of a fetch.
- */
-async function summariseTheRest(opts: DiscoveryOptions): Promise<number> {
-    const rows = await prisma.sourceDocumentDiscovery.findMany({
-        where: { summary: null, analysedAt: null },
-        orderBy: [{ firstSeenAt: 'desc' }, { id: 'asc' }],
-        take: MZH_SUMMARISE_PER_RUN,
-        select: { id: true, url: true, series: true, title: true },
-    });
-    let written = 0;
-    for (const row of rows) {
-        const analysis = await analyseDocument(row, opts);
-        if (!analysis) continue;
-        if (await storeSummary(row.id, analysis.summary, opts.now ?? new Date())) written += 1;
-    }
-    return written;
-}
-
-/**
- * The app's name, in either script: the model writes Bulgarian and may
- * transliterate it. Deliberately NOT «приложение» — in an МЗХ document that
- * word is usually an annex («Приложение № 1»), so matching it would refuse
- * honest summaries of orders that have one.
- */
-const NAMES_THE_APP = /agrent|агрент/i;
-
-/**
- * Keep a document's summary for the farmers' feed (#3308). Returns whether it
- * was stored.
- *
- * The summary ONLY — the caller holds the whole analysis, and this signature
- * is what keeps `whatsNew` and `suggestions` out: they are advice to the
- * Agrent owner and must never reach a farmer's screen.
- *
- * Stored as plain text. The model wrote it after reading a document we do not
- * control, so markup in it is either noise or somebody's attempt; the feed is
- * rendered as text and stays text. An answer that is nothing BUT markup
- * stores nothing rather than an empty string, which a client would render as a
- * blank line.
- *
- * A summary that names the app is REFUSED (`NAMES_THE_APP`). The model is
- * asked to describe the document for farmers, but the rest of its brief is
- * advice to the owner about Agrent, and nothing else checks which of the two
- * it wrote here. A summary that says what Agrent already uses or should add
- * is that advice, and it would reach every farm's «Начало». Refused, it is
- * logged and still goes to the owner in the email.
- *
- * Best-effort: a failed write is logged and the email still goes out.
- */
-async function storeSummary(id: string, summary: string, at: Date): Promise<boolean> {
-    const text = sanitizePlainText(summary);
-    const refused = !text ? 'empty' : NAMES_THE_APP.test(text) ? 'names-the-app' : null;
-    if (refused) {
-        logger.warn('mzh-discovery.summary_refused', { component: 'mzh-discovery', id, reason: refused });
-        // The model DID answer: stamped, so the catch-up does not pay for the
-        // same document every day (#3396). The summary stays empty.
-        await prisma.sourceDocumentDiscovery
-            .update({ where: { id }, data: { analysedAt: at } })
-            .catch(() => undefined);
-        return false;
-    }
-    try {
-        await prisma.sourceDocumentDiscovery.update({
-            where: { id },
-            data: { summary: text, analysedAt: at },
-        });
-        return true;
-    } catch (err) {
-        logger.warn('mzh-discovery.summary_not_stored', {
-            component: 'mzh-discovery',
-            id,
-            error: err instanceof Error ? err.message : String(err),
-        });
-        return false;
-    }
-}
-
-/**
- * The document's text for the analysis: a PDF through `pdftotext`, a news
- * item's page stripped to its words. Best-effort — any failure is logged and
- * the email names the document without an analysis.
- */
-async function documentText(url: string, opts: DiscoveryOptions): Promise<string | null> {
-    try {
-        const res = await (opts.fetchImpl ?? fetchPublicUrl)(url, {
-            method: 'GET',
-            timeoutMs: FETCH_TIMEOUT_MS,
-            headers: { Accept: 'application/pdf,text/html' },
-        });
-        if (!res.ok) return null;
-        const bytes = Buffer.from(await res.arrayBuffer());
-        if (bytes.byteLength > MAX_DOC_BYTES) return null;
-        if (url.toLowerCase().endsWith('.pdf') || bytes.subarray(0, 4).toString('latin1') === '%PDF') {
-            return await (opts.extractText ?? extractPdfText)(bytes);
-        }
-        // A Word file (the ordinances, #3399) is a zip or an OLE container,
-        // not a page: read as HTML it is binary noise, and a model handed
-        // noise writes a confident summary of nothing. No text, so no
-        // analysis — the document is listed with its title alone.
-        if (isWordFile(url, bytes)) return null;
-        return htmlToText(bytes.toString('utf8'));
-    } catch (err) {
-        logger.warn('mzh-discovery.document_unreadable', {
-            component: 'mzh-discovery',
-            url,
-            error: err instanceof Error ? err.message : String(err),
-        });
-        return null;
-    }
-}
-
-/** A DOCX (zip, `PK`) or DOC (OLE, `D0 CF 11 E0`) by its name or its first bytes. */
-export function isWordFile(url: string, bytes: Buffer): boolean {
-    const name = url.toLowerCase();
-    if (name.endsWith('.docx') || name.endsWith('.doc')) return true;
-    const head = bytes.subarray(0, 4);
-    return head.toString('latin1').startsWith('PK') || head.equals(Buffer.from([0xd0, 0xcf, 0x11, 0xe0]));
-}
-
-/** A page's visible words: scripts, styles and tags dropped, entities decoded. */
-export function htmlToText(html: string): string {
-    return html
-        .replace(/<(script|style|nav|header|footer)[^>]*>[\s\S]*?<\/\1>/gi, ' ')
-        .replace(/<br\s*\/?>|<\/(p|div|li|h\d|tr)>/gi, '\n')
-        .replace(/<[^>]+>/g, ' ')
-        .replace(/&nbsp;/g, ' ')
-        .replace(/&quot;/g, '"')
-        .replace(/&#39;/g, "'")
-        .replace(/&lt;/g, '<')
-        .replace(/&gt;/g, '>')
-        .replace(/&amp;/g, '&')
-        .replace(/[ \t]+/g, ' ')
-        .replace(/\n\s*\n+/g, '\n')
-        .trim();
+    return { listings, found, notified, mail };
 }
 
 async function analyseDocument(
     row: { url: string; series: string; title: string | null },
     opts: DiscoveryOptions,
 ): Promise<MzhDocumentAnalysis | null> {
-    const text = await documentText(row.url, opts);
+    const text = await readMzhDocumentText(row.url, opts);
     if (!text) return null;
     return (opts.analyse ?? analyseMzhDocument)({ series: row.series, title: row.title, url: row.url, text });
 }
@@ -543,3 +370,6 @@ async function analysisLines(locale: typeof RECIPIENT_FALLBACK_LOCALE, a: MzhDoc
     }
     return out;
 }
+
+/** Kept where they were for the tests and any caller; they live in `mzh-document-text`. */
+export { isWordFile, htmlToText } from '@/lib/sources/mzh-document-text';

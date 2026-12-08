@@ -170,6 +170,10 @@ const NOT_A_CREDENTIAL: ReadonlyArray<[reason: string, columns: readonly string[
         ['nightKey'],
     ],
     [
+        'NOT a key of any kind (#3457): `keyPoints` is the list of "key points" a model wrote about a public МЗХ document for farmers, and `keyPointsAt` is when — the word "key" is English for "main". Public text about a public document, the same on every farm, so an audit row holding it discloses nothing a farmer cannot already read on the «МЗХ» page.',
+        ['keyPoints', 'keyPointsAt'],
+    ],
+    [
         // A separate entry again rather than joining the catalogue-slug reason:
         // that one says "chosen by the tenant", and a crop key is chosen by
         // nobody at runtime — it is a fixed identifier in a committed dataset.

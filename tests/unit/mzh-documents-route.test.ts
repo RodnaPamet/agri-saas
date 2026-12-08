@@ -53,6 +53,8 @@ const row = (over: Record<string, unknown> = {}) => ({
     baseline: false,
     notifiedAt: new Date('2026-11-18T05:11:00Z'),
     analysedAt: new Date('2026-11-18T05:10:40Z'),
+    keyPoints: ['Технологична карта за домати, пипер и краставици за 2026 г.', 'Засаждане на пипер 1–20 май.', 'Поливане по график.'],
+    keyPointsAt: new Date('2026-12-08T09:00:00Z'),
     ...over,
 });
 
@@ -80,7 +82,7 @@ beforeEach(() => {
 });
 
 describe('the 200 is the contract', () => {
-    it('serves exactly the nine contract fields, values as stored, and the topic catalogue', async () => {
+    it('serves exactly the ten contract fields, values as stored, and the topic catalogue', async () => {
         const res = await call();
         expect(res.status).toBe(200);
         const body = await res.json();
@@ -94,7 +96,9 @@ describe('the 200 is the contract', () => {
                     title: 'Технологични карти — зеленчуци 2026',
                     url: 'https://www.mzh.government.bg/media/filer_public/2026/11/17/tk_zelenchuci_2026.pdf',
                     firstSeenAt: '2026-11-18T05:10:03.000Z',
-                    summary: 'Технологична карта за домати, пипер и краставици за 2026 г.',
+                    // Retired (#3457): null whatever the row still holds.
+                    summary: null,
+                    keyPoints: ['Технологична карта за домати, пипер и краставици за 2026 г.', 'Засаждане на пипер 1–20 май.', 'Поливане по график.'],
                     baseline: false,
                     // Derived on the read from the series and the words (#3390).
                     topics: ['technology'],
@@ -117,7 +121,7 @@ describe('the 200 is the contract', () => {
         // The SELECT is the second wall after the mapper: a column it does not
         // name never leaves the database.
         expect(Object.keys(args.select).sort()).toEqual([
-            'baseline', 'firstSeenAt', 'id', 'series', 'summary', 'title', 'url',
+            'baseline', 'firstSeenAt', 'id', 'keyPoints', 'keyPointsAt', 'series', 'title', 'url',
         ]);
     });
 
@@ -139,10 +143,10 @@ describe('the 200 is the contract', () => {
         expect(documents[0].baseline).toBe(true);
     });
 
-    it('keeps a null title and a null summary null — a document not yet analysed is still listed', async () => {
-        findMany.mockResolvedValue([row({ title: null, summary: null })]);
+    it('keeps a null title null, and no key points null — a document nobody asked about is still listed', async () => {
+        findMany.mockResolvedValue([row({ title: null, keyPoints: [], keyPointsAt: null })]);
         const { documents } = await (await call()).json();
-        expect(documents[0]).toMatchObject({ title: null, summary: null });
+        expect(documents[0]).toMatchObject({ title: null, summary: null, keyPoints: null });
     });
 
     it('an empty feed is an empty array, not an error', async () => {
@@ -267,8 +271,8 @@ describe('conditional revalidation', () => {
         expect(await again.text()).toBe('');
     });
 
-    it('a stored summary arriving changes the ETag', async () => {
-        findMany.mockResolvedValue([row({ summary: null })]);
+    it('key points arriving change the ETag', async () => {
+        findMany.mockResolvedValue([row({ keyPoints: [], keyPointsAt: null })]);
         const before = (await call()).headers.get('ETag');
         findMany.mockResolvedValue([row()]);
         const after = (await call()).headers.get('ETag');
