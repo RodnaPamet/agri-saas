@@ -93,7 +93,10 @@ export async function listMzhDocuments(
         // above №34. The integration suite pins this on the real client.
         orderBy: [{ firstSeenAt: 'desc' }, { id: 'asc' }],
         take,
-        select: { id: true, series: true, title: true, url: true, firstSeenAt: true, summary: true, baseline: true },
+        select: {
+            id: true, series: true, title: true, url: true, firstSeenAt: true, baseline: true,
+            keyPoints: true, keyPointsAt: true,
+        },
     });
 
     // One lookup per SERIES, not per row: a page of a hundred is a handful of
@@ -117,9 +120,13 @@ export async function listMzhDocuments(
             title: row.title,
             url,
             firstSeenAt: row.firstSeenAt.toISOString(),
-            summary: row.summary,
+            // Retired (owner, 2026-12-08, #3457): «Обобщи» replaced it. Sent
+            // as null so a client that still reads it shows the title alone.
+            summary: null,
+            keyPoints: row.keyPointsAt && row.keyPoints.length > 0 ? row.keyPoints : null,
             baseline: row.baseline,
-            topics: mzhTopicsFor(row),
+            // The key points stand in for the summary the rules used to read.
+            topics: mzhTopicsFor({ series: row.series, title: row.title, summary: row.keyPoints.join(' ') || null }),
         });
     }
     return { documents, topics: await mzhTopics() };

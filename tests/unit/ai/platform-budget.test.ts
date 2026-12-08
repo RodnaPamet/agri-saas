@@ -297,6 +297,7 @@ describe('what gets recorded', () => {
             'notice-score',
             'promotion-leaflet-read',
             'mzh-document-analysis',
+            'mzh-key-points',
         ]);
     });
 });
