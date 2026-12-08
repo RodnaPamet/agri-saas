@@ -296,6 +296,21 @@ describe('what the gate can SEE — and the number printed next to it', () => {
                 `AFTER (walked) ${compared.size} | newly visible ${compared.size - before.size} | ` +
                 `independent census ${expected.size}`,
         );
+        // FLOORS FIRST — #3443. `selector-teeth` reported `census()`, its inner
+        // `walk()` and `depth0Paths()` as SURVIVED, and all three for one
+        // reason: this assertion is about what is MISSING, and an empty census
+        // is missing nothing. Gut `census` to `new Set()` and `missing` is
+        // `[]`, which is exactly what a perfectly covered spec looks like.
+        //
+        // These are the measured figures, and they are floors rather than
+        // equalities so the spec can grow: 658 schemas, 3219 depth-0 paths,
+        // 4207 walked. The DELTA is the #1214 premise itself — walking has to
+        // see strictly more than the depth-0 view it replaced — so asserting
+        // it here is a statement about the subject, not a restatement of the
+        // reading.
+        expect(expected.size).toBeGreaterThan(3000);
+        expect(before.size).toBeGreaterThan(2000);
+        expect(compared.size).toBeGreaterThan(before.size);
         expect({ missing: missing.slice(0, 20), count: missing.length }).toEqual({ missing: [], count: 0 });
     });
 
@@ -541,6 +556,14 @@ describe('SWEEP over every site the committed spec has BELOW depth 0', () => {
         );
         // A floor, because an empty selection passes every assertion below.
         expect(live.length).toBeGreaterThan(100);
+        // And `label` has to SAY something — #3443 reported it SURVIVED too,
+        // because every assertion that uses it grades a COUNT, which an empty
+        // label cannot change. A site's label is `<Schema>.<chain>.<prop>`, so
+        // the schema name and the property are both in it.
+        const sample = label(live[0]);
+        expect(sample).toContain(live[0].schema);
+        expect(sample).toContain(live[0].prop);
+        expect(sample.length).toBeGreaterThan(live[0].schema.length + live[0].prop.length);
     });
 
     /**
