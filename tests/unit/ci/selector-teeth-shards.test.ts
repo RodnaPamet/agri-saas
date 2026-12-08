@@ -97,6 +97,25 @@ describe('packing the selector audit into shards (#3451)', () => {
         expect(shards[1].selectors).toBe(18);
     });
 
+    it('…and the own-shard rule is what guarantees it, not the fill arithmetic', () => {
+        // MEASURED, because the case above does NOT discriminate: disabling
+        // the `w >= budget` branch leaves it green. First-fit already breaks
+        // around a dense file whenever `currentWeight + w > budget`, which is
+        // every case where the follower carries weight.
+        //
+        // The exception is a file at EXACTLY the budget followed by a
+        // zero-selector file: `12 + 0 > 12` is false, so without the explicit
+        // branch that file gets packed alongside, and the shard that was
+        // already at its ceiling grows another baseline run.
+        //
+        // Narrow, and worth pinning precisely because it is narrow: the
+        // guarantee must not rest on an arithmetic coincidence of the fill
+        // rule, or a later simplification removes it without any case here
+        // noticing.
+        const shards = packShards(['exact', 'weightless'], 12, w({ exact: 12, weightless: 0 }));
+        expect(shards.map((s) => s.files)).toEqual([['exact'], ['weightless']]);
+    });
+
     it('keeps INPUT ORDER rather than sorting by weight', () => {
         // The input is a diff or a rotation slice, and the shard labels are
         // read against the plan's own listing. Sorting would pack marginally
