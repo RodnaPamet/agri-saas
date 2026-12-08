@@ -43,8 +43,6 @@ import {
     ReactFlow,
     ReactFlowProvider,
     addEdge,
-    applyEdgeChanges,
-    applyNodeChanges,
     useReactFlow,
     type Connection,
     type Edge,
@@ -1000,27 +998,41 @@ function Inner({
         return c.type === "add" || c.type === "remove";
     };
 
+    // xyflow 13 — the handler receives a CHANGESET rather than an array, and
+    // the `applyNodeChanges` / `applyEdgeChanges` exports are gone. Two
+    // consequences, and the classification above is untouched by both:
+    //
+    //   · `toArray()` gives the changes to predicate over. The changeset is
+    //     also iterable, but `toArray()` says what it is at the call site;
+    //   · `changeset.applyTo(elements)` replaces the old helper and IS the
+    //     same application — the changeset constructs itself with
+    //     `applyNodeChanges` internally, so the per-change semantics the R28
+    //     reasoning above depends on are unchanged.
+    //
+    // A `position` change still carries `dragging?: boolean` in v13, which is
+    // what `isSubstantiveNodeChange` keys the drag-commit on — checked
+    // against the installed types, not assumed.
     const onNodesChange = useCallback<OnNodesChange>(
-        (changes: NodeChange[]) => {
-            const substantive = changes.some(isSubstantiveNodeChange);
+        (changes) => {
+            const substantive = changes.toArray().some(isSubstantiveNodeChange);
             if (substantive) {
                 // Snapshot the PRE-change state so undo restores
                 // exactly what was there before this edit.
                 history.push({ nodes, edges });
                 autosave.markDirty();
             }
-            setNodes((nds) => applyNodeChanges(changes, nds));
+            setNodes((nds) => changes.applyTo(nds));
         },
         [nodes, edges, history, autosave],
     );
     const onEdgesChange = useCallback<OnEdgesChange>(
-        (changes: EdgeChange[]) => {
-            const substantive = changes.some(isSubstantiveEdgeChange);
+        (changes) => {
+            const substantive = changes.toArray().some(isSubstantiveEdgeChange);
             if (substantive) {
                 history.push({ nodes, edges });
                 autosave.markDirty();
             }
-            setEdges((eds) => applyEdgeChanges(changes, eds));
+            setEdges((eds) => changes.applyTo(eds));
         },
         [nodes, edges, history, autosave],
     );

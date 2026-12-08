@@ -38,7 +38,22 @@ const ESM_TRANSFORM_ALLOW_LIST =
     // runtime cannot (it needs Node 24.9+), so every suite that loads the
     // REAL module — the person-push integration suites, not the unit test,
     // which mocks it — failed with "Must use import to load ES Module".
-    'web-push|https-proxy-agent|agent-base|proxy-agent-negotiate';
+    'web-push|https-proxy-agent|agent-base|proxy-agent-negotiate|' +
+    // @xyflow/react 13 is ESM-only — `"type": "module"` with an `exports`
+    // map carrying only `import`, so there is no CJS build to require. Its
+    // ESM deps are `@xyflow/system` and `classcat`; `zustand` and
+    // `react-compiler-runtime` ship CJS and already load. Without this the
+    // process-canvas rendered suites fail at LOAD — `Tests: 0`, not a failed
+    // assertion.
+    //
+    // THIS IS THE CLASS #3407 COULD NOT FIX, and the difference is one
+    // measured property: neither package contains `import.meta` (0
+    // occurrences across both `dist` trees), so ts-jest can transform them.
+    // `pdfkit`'s closure reaches `unicode-properties`, which reads
+    // `import.meta.url` — and no allow-list entry can invent a meaning for
+    // that under `require`. Same symptom, different cause; check for
+    // `import.meta` before assuming either outcome.
+    '@xyflow|classcat';
 
 // ─── Coverage thresholds ─────────────────────────────────────────────
 //
@@ -430,6 +445,19 @@ const jsdomProject = {
             // entry. Allow it through transform so the legacy
             // wrapper used by `<DashboardGrid>` resolves under jsdom.
             'react-grid-layout|react-resizable|react-draggable|' +
+            // @xyflow/react 13 is ESM-only — `"type": "module"` and an
+            // `exports` map with only `import`, so there is no CJS build to
+            // require. The process-canvas rendered suites fail at LOAD
+            // without this (`Tests: 0`, not a failed assertion). Its ESM deps
+            // are `@xyflow/system` and `classcat`; `zustand` and
+            // `react-compiler-runtime` ship CJS and already load.
+            //
+            // NOTE THERE ARE TWO ALLOW-LISTS. The `ESM_TRANSFORM_ALLOW_LIST`
+            // constant at the top feeds the `node` project only, and these
+            // suites run under `jsdom` — adding an entry there alone leaves
+            // them failing with the identical message, which is how this was
+            // first missed.
+            '@xyflow/[^/]+|classcat|' +
             // NextAuth v5 ships as ESM. The edge/node auth split
             // makes middleware.ts directly `import NextAuth from
             // "next-auth"`, so any unit/integration test that

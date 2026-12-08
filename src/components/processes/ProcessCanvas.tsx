@@ -29,15 +29,11 @@ import {
     ReactFlow,
     ReactFlowProvider,
     addEdge,
-    applyEdgeChanges,
-    applyNodeChanges,
     useReactFlow,
     type Connection,
     type Edge,
-    type EdgeChange,
     type EdgeTypes,
     type Node,
-    type NodeChange,
     type NodeTypes,
     type OnConnect,
     type OnEdgesChange,
@@ -103,12 +99,18 @@ function ProcessCanvasInner({
     const wrapperRef = useRef<HTMLDivElement>(null);
     const { screenToFlowPosition } = useReactFlow();
 
+    // xyflow 13 hands the handler a CHANGESET, not an array, and removed the
+    // `applyNodeChanges` / `applyEdgeChanges` exports. `changeset.applyTo(…)`
+    // is the replacement and carries the same per-element logic the old
+    // helpers did — the changeset constructs itself with `applyNodeChanges`
+    // internally, so this is the same application, reached through the object
+    // that owns the changes.
     const onNodesChange = useCallback<OnNodesChange>(
-        (changes: NodeChange[]) => setNodes((nds) => applyNodeChanges(changes, nds)),
+        (changes) => setNodes((nds) => changes.applyTo(nds)),
         [],
     );
     const onEdgesChange = useCallback<OnEdgesChange>(
-        (changes: EdgeChange[]) => setEdges((eds) => applyEdgeChanges(changes, eds)),
+        (changes) => setEdges((eds) => changes.applyTo(eds)),
         [],
     );
     const onConnect = useCallback<OnConnect>(
