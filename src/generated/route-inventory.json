@@ -2246,6 +2246,11 @@
       "documented": true
     },
     {
+      "path": "/api/t/{tenantSlug}/mzh/documents/{id}/key-points",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/notification-settings",
       "status": "live",
       "documented": true

@@ -352,7 +352,15 @@ model SourceDocumentDiscovery {
   /// email goes out, so a document can stay without one.
   summary     String?
   /// When `summary` was written. A CHECK refuses a summary without it.
+  /// RETIRED for the feed (owner, 2026-12-08, #3457): the stored summaries
+  /// were cleared and nothing writes one any more; `keyPoints` replaced it.
   analysedAt  DateTime?
+  /// What a farmer reads after tapping «Обобщи» (#3457): three to six short
+  /// Bulgarian points about the document, written by a model on the FIRST
+  /// tap and kept, so the next farmer gets them at once. Empty until then.
+  keyPoints   String[]  @default([])
+  /// When `keyPoints` were written; null until someone asked.
+  keyPointsAt DateTime?
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 

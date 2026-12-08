@@ -20824,8 +20824,22 @@ exports[`API contract — per-schema snapshots schema: MzhDocument 1`] = `
         "string",
         "null"
       ],
-      "description": "One or two Bulgarian sentences saying what the document is, written by a model that read it. NULL until that analysis succeeded — the daily run reads only a few documents — and a document may keep it NULL for good; show the title alone then. It is a machine summary of an official text, not МЗХ’s own words: say so where it is shown, and send the reader to the document for any figure.",
-      "example": "Технологична карта за отглеждане на домати, пипер и краставици за 2026 г."
+      "description": "RETIRED, always null since 2026-12-08 (#3457): the one-line machine summary was replaced by key points a farmer asks for (\`keyPoints\`, \`POST …/mzh/documents/{id}/key-points\`). Kept in the shape so an older client reads null and shows the title alone.",
+      "example": null
+    },
+    "keyPoints": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "string"
+      },
+      "description": "Three to six short Bulgarian points about the document, written by a model the first time anyone asked for them («Обобщи», \`POST …/mzh/documents/{id}/key-points\`) and kept. NULL until then — offer the button. A machine reading of an official text, not МЗХ’s own words: say so where they are shown, and send the reader to the document for any figure.",
+      "example": [
+        "Наредба за подпомагане на млади фермери.",
+        "Срокът за кандидатстване е 31 март 2027 г."
+      ]
     },
     "baseline": {
       "type": "boolean",
@@ -20842,7 +20856,7 @@ exports[`API contract — per-schema snapshots schema: MzhDocument 1`] = `
           "legislation"
         ]
       },
-      "description": "OUR topics for it (#3390), as keys of the response’s \`topics\` catalogue, in catalogue order — not МЗХ’s own filing, which is \`series\`. Worked out on every read from the series, the title and the summary, so it can change as the rules improve. EMPTY when no rule recognises the document: show it under every topic’s «all», never guess it into one. Treat a key you do not recognise as a topic you cannot name rather than an error.",
+      "description": "OUR topics for it (#3390), as keys of the response’s \`topics\` catalogue, in catalogue order — not МЗХ’s own filing, which is \`series\`. Worked out on every read from the series, the title and the key points once someone asked for them, so it can change as the rules improve. EMPTY when no rule recognises the document: show it under every topic’s «all», never guess it into one. Treat a key you do not recognise as a topic you cannot name rather than an error.",
       "example": [
         "technology"
       ]
@@ -20856,6 +20870,7 @@ exports[`API contract — per-schema snapshots schema: MzhDocument 1`] = `
     "url",
     "firstSeenAt",
     "summary",
+    "keyPoints",
     "baseline",
     "topics"
   ],
@@ -20908,6 +20923,34 @@ exports[`API contract — per-schema snapshots schema: MzhDocumentsResponse 1`] 
     "topics"
   ],
   "description": "Newly published МЗХ documents for «Начало»."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: MzhKeyPoints 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "state": {
+      "type": "string",
+      "enum": [
+        "ok",
+        "unreadable",
+        "unavailable"
+      ],
+      "description": "\`ok\` — \`points\` are the key points (written now, or kept from an earlier request); \`unreadable\` — the document has no text to read (a Word file, a page that will not load), and asking again will not change that: send the reader to the document; \`unavailable\` — the model could not be asked or did not answer usable points this time: offer to try again later."
+    },
+    "points": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Three to six short Bulgarian points when \`state\` is \`ok\`; empty otherwise."
+    }
+  },
+  "required": [
+    "state",
+    "points"
+  ]
 }"
 `;
 

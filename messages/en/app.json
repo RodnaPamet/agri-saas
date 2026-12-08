@@ -7111,6 +7111,7 @@
     },
     "errors": {
         "CADASTRE_OUTLINE_TOO_LARGE": "The outline is larger than a physical block.",
+        "MZH_DOCUMENT_NOT_FOUND": "The МЗХ document was not found.",
         "SEARCH_TOO_SHORT": "Type at least 2 characters.",
         "INVALID_SCOPE": "That search scope is not valid.",
 

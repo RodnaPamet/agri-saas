@@ -16,6 +16,7 @@ import {
     MZH_DOCUMENTS_MAX_LIMIT,
     MzhDocumentsQuerySchema,
     MzhDocumentsResponseSchema,
+    MzhKeyPointsResponseSchema,
 } from '@/app-layer/schemas/mzh-documents.schemas';
 
 import { codedErrorResponses, op } from './helpers';
@@ -26,6 +27,30 @@ const TenantParams = z.object({
 
 export function registerMzhDocumentPaths(registry: OpenAPIRegistry): void {
     op(registry, {
+        method: 'post',
+        path: '/api/t/{tenantSlug}/mzh/documents/{id}/key-points',
+        operationId: 'mzhDocumentKeyPoints',
+        summary: '«Обобщи» — the key points of an МЗХ document',
+        description:
+            'Three to six short Bulgarian points about one document of the feed (owner, 2026-12-08, #3457): what it ' +
+            'is, whom it concerns, deadlines, amounts and what a farmer has to do. Written by a model on the FIRST ' +
+            'request for that document and kept, so every later request — from any farm — answers at once; the feed ' +
+            'then carries them in `keyPoints`.' +
+            '\n\nA POST because the first call writes. The first call reads the document and can take several ' +
+            'seconds. `state` says how to read the answer; only `ok` carries points.' +
+            '\n\nNational reference data, like the feed: the tenant in the path authenticates the caller and scopes ' +
+            'nothing. A MECHANISATOR is refused at the Edge (`operator_scope`). An API key needs `mzh:write`.',
+        tags: ['Agro'],
+        params: TenantParams.extend({
+            id: z.string().openapi({ param: { name: 'id', in: 'path' }, description: 'The document’s `id` from the feed.' }),
+        }),
+        extraResponses: codedErrorResponses({
+            404: '`MZH_DOCUMENT_NOT_FOUND` — no document with that id.',
+        }),
+        success: { status: 200, description: 'The key points, or why there are none.', schema: MzhKeyPointsResponseSchema },
+    });
+
+    op(registry, {
         method: 'get',
         path: '/api/t/{tenantSlug}/mzh/documents',
         operationId: 'listMzhDocuments',
@@ -33,8 +58,8 @@ export function registerMzhDocumentPaths(registry: OpenAPIRegistry): void {
         description:
             'The newest documents that appeared on МЗХ’s watched listing pages — technology cards, the weekly ' +
             '«Оперативен анализ», the «Аграрен доклад», coupled-support orders and integrated-production guides — ' +
-            'newest first, each with its series’ Bulgarian name and, once the daily analysis has read it, a ' +
-            'one-line summary (owner, 2026-12-03).' +
+            'newest first, each with its series’ Bulgarian name and, once someone asked for them with «Обобщи», its ' +
+            'key points (owner, 2026-12-08, #3457).' +
             '\n\n**Only what is NEW since watching began.** The first read of each listing recorded everything ' +
             'already on it as a baseline; those rows are never listed, so an empty `documents` before the first ' +
             'find is correct, not a failure. `?archive=1` lists them too, after the new ones, each marked ' +
