@@ -35,16 +35,24 @@ const SCRIPT = path.join(ROOT, 'scripts/selector-teeth-shards.mjs');
 interface Shard {
     files: string[];
     selectors: number;
+    only: string[];
 }
 
-/** `packShards` in a child, with injected weights. */
+/**
+ * `packShards` in a child, with injected weights.
+ *
+ * The weight map gives a COUNT per file and the harness synthesises that many
+ * selector names (`<file>-s1`, `<file>-s2`, …), because the packer takes a
+ * names function since #3454 and the arithmetic is what these cases are about.
+ * Synthetic names also keep every piece's membership checkable: the union of a
+ * split file's pieces must equal its generated list exactly.
+ */
 function packShards(files: string[], budget: number, weights: Record<string, number>): Shard[] {
     const src = `
         import { packShards } from ${JSON.stringify(SCRIPT)};
         const weights = ${JSON.stringify(weights)};
-        console.log(JSON.stringify(
-            packShards(${JSON.stringify(files)}, ${budget}, (f) => weights[f] ?? 0),
-        ));
+        const names = (f) => Array.from({ length: weights[f] ?? 0 }, (_, i) => f + '-s' + (i + 1));
+        console.log(JSON.stringify(packShards(${JSON.stringify(files)}, ${budget}, names)));
     `;
     const out = execFileSync(process.execPath, ['--input-type=module', '-e', src], {
         encoding: 'utf8',
@@ -87,14 +95,21 @@ describe('packing the selector audit into shards (#3451)', () => {
         expect(shards.map((s) => s.selectors)).toEqual([4, 2]);
     });
 
-    it('gives a file at or over the budget a shard to ITSELF — the failing case', () => {
-        // `openapi-breaking-depth.test.ts` at 18 against a budget of 12. It
-        // cannot be split, so the budget is a target rather than a guarantee;
-        // what matters is that nothing is packed ALONGSIDE it, which is what
-        // took that shard from 18 invocations to 20+.
+    it('a file over the budget is ALONE in its shards — #3451, now split by #3454', () => {
+        // `openapi-breaking-depth.test.ts` at 18 against a budget of 12. #3451
+        // gave it one shard on the reasoning that a file "cannot be split";
+        // #3454 measured that one shard still fills the clock and split it by
+        // selector, so the assertion is now about what it is NOT packed with
+        // rather than about a single shard. The pieces themselves are asserted
+        // in their own describe below.
         const shards = packShards(['small', 'dense', 'other'], 12, w({ small: 2, dense: 18, other: 3 }));
-        expect(shards.map((s) => s.files)).toEqual([['small'], ['dense'], ['other']]);
-        expect(shards[1].selectors).toBe(18);
+        const dense = shards.filter((sh) => sh.files.includes('dense'));
+        expect(dense.length).toBeGreaterThan(1);
+        for (const sh of dense) expect(sh.files).toEqual(['dense']);
+        expect(dense.reduce((n, sh) => n + sh.selectors, 0)).toBe(18);
+        // The neighbours still pack normally, in input order.
+        expect(shards.filter((sh) => sh.only.length === 0).flatMap((sh) => sh.files))
+            .toEqual(['small', 'other']);
     });
 
     it('…and the own-shard rule is what guarantees it, not the fill arithmetic', () => {
@@ -142,10 +157,69 @@ describe('packing the selector audit into shards (#3451)', () => {
         expect(shards.every((s) => s.files.length > 0)).toBe(true);
     });
 
-    it('never emits an empty shard', () => {
+    it('never emits an empty shard, and every file still appears', () => {
+        // `dense` at 9 against a budget of 5 splits into two pieces, so the
+        // flattened file list has it twice — which is why `ci.yml`'s cover
+        // check counts DISTINCT files and adds a second check on selectors.
         const shards = packShards(['a', 'dense', 'b'], 5, w({ a: 5, dense: 9, b: 1 }));
         for (const s of shards) expect(s.files.length).toBeGreaterThan(0);
-        expect(shards.flatMap((s) => s.files)).toEqual(['a', 'dense', 'b']);
+        expect([...new Set(shards.flatMap((s) => s.files))]).toEqual(['a', 'dense', 'b']);
+        // The arithmetic the cover check reconciles: 5 + 9 + 1.
+        expect(shards.reduce((n, s) => n + s.selectors, 0)).toBe(15);
+    });
+
+    describe('splitting a file over the budget — #3454', () => {
+        // #3451 gave such a file a shard to ITSELF, and measured on the first
+        // run where that happened it was not enough: 18 selectors took 27m59s
+        // alone against a 26-minute step clock. Splitting needs no cost model,
+        // which is why it beats weighting by a measured per-file cost — a
+        // shard of N selectors costs N invocations whatever the file.
+
+        it('splits into ceil(n / budget) pieces, each naming its own selectors', () => {
+            const shards = packShards(['dense'], 5, w({ dense: 12 }));
+            expect(shards.length).toBe(3);
+            expect(shards.map((s) => s.selectors)).toEqual([5, 5, 2]);
+            for (const s of shards) expect(s.files).toEqual(['dense']);
+        });
+
+        it('the pieces PARTITION the file — no selector lost, none audited twice', () => {
+            // The property the two-dimensional cover check in `ci.yml` exists
+            // to protect. Dropping a piece leaves every FILE still covered
+            // while a selector goes unaudited, which is the silent truncation
+            // this job was rebuilt to remove, wearing a new shape.
+            const shards = packShards(['dense'], 5, w({ dense: 12 }));
+            const union = shards.flatMap((s) => s.only);
+            const expected = Array.from({ length: 12 }, (_, i) => `dense-s${i + 1}`);
+            expect(union.sort()).toEqual([...expected].sort());
+            expect(new Set(union).size).toBe(union.length);
+        });
+
+        it('a file AT the budget is NOT split — one whole shard', () => {
+            // Splitting a file that exactly fits would buy nothing and cost an
+            // extra baseline run, since the audit runs one per shard per file.
+            const shards = packShards(['exact'], 5, w({ exact: 5 }));
+            expect(shards.length).toBe(1);
+            expect(shards[0].only).toEqual([]);
+            expect(shards[0].selectors).toBe(5);
+        });
+
+        it('nothing is packed ALONGSIDE a split piece', () => {
+            const shards = packShards(['small', 'dense', 'other'], 5, w({ small: 2, dense: 12, other: 1 }));
+            for (const s of shards) {
+                if (s.only.length > 0) expect(s.files).toEqual(['dense']);
+            }
+            // And the surrounding files still pack normally around it.
+            expect(shards.filter((s) => s.only.length === 0).flatMap((s) => s.files))
+                .toEqual(['small', 'other']);
+        });
+
+        it('an unsplit shard carries an EMPTY selector list, not a full one', () => {
+            // `ci.yml` decides whether to pass `--selector` by whether this is
+            // empty. A shard that listed its selectors redundantly would make
+            // the audit narrow to them and skip the file's baseline reading.
+            const shards = packShards(['a', 'b'], 5, w({ a: 1, b: 1 }));
+            expect(shards.map((s) => s.only)).toEqual([[]]);
+        });
     });
 
     describe('the wiring — a perfect packer nobody calls packs nothing', () => {
@@ -174,6 +248,15 @@ describe('packing the selector audit into shards (#3451)', () => {
             // is what cost most of a cycle on #3443. `timeout` fires first so
             // the step FAILS with a message naming the cause.
             expect(ci).toMatch(/timeout 26m node scripts\/selector-teeth\.mjs/);
+            // The split piece's selectors reach the tool — #3454. Without
+            // this the packer would emit `only` that nothing reads, and every
+            // piece would audit the WHOLE file: three times the work and a
+            // cover check that still passes.
+            expect(ci).toContain('--selector');
+            expect(ci).toContain('matrix.shard.only');
+            // And both dimensions of the cover are checked.
+            expect(ci).toContain('COVERED_SELECTORS');
+            expect(ci).toContain('selector-teeth-shards.mjs --count');
             expect(ci).toContain('"$status" -eq 124');
             expect(ci).toContain('SHARD BUDGET problem');
             // And the job clock must still be the outer bound.
