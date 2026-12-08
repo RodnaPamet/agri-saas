@@ -1458,6 +1458,7 @@
             "activeMembers": "{count} активни членове",
             "pendingInvitesSuffix": " · {count} чакащи покани",
             "inviteMember": "Покани член",
+            "inviteNeedsKey": "Ако профилът е нов, поканеният ще трябва да въведе и ключ за достъп. Само механизатор влиза без ключ.",
             "inviteNewMember": "Покани нов член",
             "emailAddress": "Имейл адрес",
             "emailPlaceholder": "colleague@company.com",

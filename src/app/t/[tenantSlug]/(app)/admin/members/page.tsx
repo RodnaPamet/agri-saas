@@ -1023,6 +1023,12 @@ export default function MembersAdminPage() {
                             {t('cancel')}
                         </Button>
                     </div>
+                    {/* #3463, owner 2026-12-08: only a mechanisator gets in
+                        without a key. Said where the role is picked, so the
+                        person inviting knows to send one too. */}
+                    {inviteRole !== 'MECHANISATOR' && (
+                        <p className="mt-2 text-xs text-content-muted">{t('inviteNeedsKey')}</p>
+                    )}
                 </div>
             )}
 

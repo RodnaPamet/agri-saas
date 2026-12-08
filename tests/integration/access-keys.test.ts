@@ -145,14 +145,14 @@ describeFn('access keys — real database', () => {
         expect(claims?.accessPending).toBe(false);
     });
 
-    it('an accepted invitation lets a new account in, with no key', async () => {
+    it('a MECHANISATOR invitation lets a new account in, with no key', async () => {
         await db.tenant.create({ data: { id: TENANT, name: `Farm ${TAG}`, slug: TENANT } });
         const invitee = await makeUser('invitee', null);
         await db.tenantInvite.create({
             data: {
                 tenantId: TENANT,
                 email: `access-invitee-${TAG}@example.test`,
-                role: 'EDITOR',
+                role: 'MECHANISATOR',
                 token: `tok-${TAG}`,
                 invitedById: admin,
                 expiresAt: new Date(Date.now() + 86_400_000),
@@ -185,16 +185,44 @@ describeFn('access keys — real database', () => {
         expect(row?.accessGrantedAt?.toISOString()).toBe(at.toISOString());
     });
 
-    it('a member of a farm is not held: SCIM, SSO, the bootstrap and the seed all let people in that way', async () => {
-        const member = await makeUser('member', null);
-        await db.tenantMembership.create({ data: { tenantId: TENANT, userId: member, role: 'READER', status: 'ACTIVE' } });
+    it('an invitation as anything but MECHANISATOR still asks for a key', async () => {
+        const editor = await makeUser('editor-invitee', null);
+        await db.tenantInvite.create({
+            data: {
+                tenantId: TENANT,
+                email: `access-editor-invitee-${TAG}@example.test`,
+                role: 'EDITOR',
+                token: `tok3-${TAG}`,
+                invitedById: admin,
+                expiresAt: new Date(Date.now() + 86_400_000),
+            },
+        });
+        const redeemed = await redeemPendingInvitesByEmail({
+            userId: editor,
+            userEmail: `access-editor-invitee-${TAG}@example.test`,
+        });
+        expect(redeemed).toHaveLength(1);
+        const claims = await buildSessionClaims({ userId: editor, tenantId: null, userSessionId: 's', mfa: 'inherit-satisfied' });
+        expect(claims?.accessPending).toBe(true);
+    });
+
+    it('a mechanisator added any other way (SCIM, SSO, an admin) is not held', async () => {
+        const member = await makeUser('mech', null);
+        await db.tenantMembership.create({ data: { tenantId: TENANT, userId: member, role: 'MECHANISATOR', status: 'ACTIVE' } });
         const claims = await buildSessionClaims({ userId: member, tenantId: null, userSessionId: 's', mfa: 'inherit-satisfied' });
         expect(claims?.accessPending).toBe(false);
     });
 
-    it('control: a DEACTIVATED membership lets nobody in', async () => {
+    it('anyone else added that way is held: same rule however they joined', async () => {
+        const member = await makeUser('member', null);
+        await db.tenantMembership.create({ data: { tenantId: TENANT, userId: member, role: 'OWNER', status: 'ACTIVE' } });
+        const claims = await buildSessionClaims({ userId: member, tenantId: null, userSessionId: 's', mfa: 'inherit-satisfied' });
+        expect(claims?.accessPending).toBe(true);
+    });
+
+    it('control: a DEACTIVATED mechanisator lets nobody in', async () => {
         const former = await makeUser('former', null);
-        await db.tenantMembership.create({ data: { tenantId: TENANT, userId: former, role: 'READER', status: 'DEACTIVATED' } });
+        await db.tenantMembership.create({ data: { tenantId: TENANT, userId: former, role: 'MECHANISATOR', status: 'DEACTIVATED' } });
         const claims = await buildSessionClaims({ userId: former, tenantId: null, userSessionId: 's', mfa: 'inherit-satisfied' });
         expect(claims?.accessPending).toBe(true);
     });

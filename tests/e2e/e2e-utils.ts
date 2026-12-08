@@ -588,6 +588,9 @@ export async function createIsolatedTenant(
             // working, not a bug. A FIXTURE may be stamped; a real user with a
             // null column is held and asked, which is the point.
             acceptedTermsAt: new Date(),
+            // Let in (#3463): only a mechanisator gets in without a key, and
+            // a fixture's OWNER stands for someone who had one.
+            accessGrantedAt: new Date(),
             acceptedTermsVersion: TERMS_VERSION,
         },
     });

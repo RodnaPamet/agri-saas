@@ -1458,6 +1458,7 @@
             "activeMembers": "{count} active members",
             "pendingInvitesSuffix": " · {count} pending invites",
             "inviteMember": "Invite Member",
+            "inviteNeedsKey": "If their account is new, they will also need an access key. Only a mechanisator gets in without one.",
             "inviteNewMember": "Invite a New Member",
             "emailAddress": "Email Address",
             "emailPlaceholder": "colleague@company.com",
