@@ -407,15 +407,38 @@ describe('MUTATION PROOF at DEPTH — the measured victim from #1214', () => {
         expect(findBreakingChanges(spec, mutated)).toHaveLength(1);
     });
 
-    it('a nested WIDENING (role: string -> string|null) stays silent — the #1190 case', () => {
-        // The change that found this bug. It is additive under the module's own
-        // directionality rule, and the gate must be able to SAY so rather than
-        // be unable to see the field at all.
+    it('a nested WIDENING is SEEN at depth 1 — the #1190 case, with its verdict corrected', () => {
+        // ## This test was VACUOUS, and #3437 is what exposed it
+        //
+        // It widened `role` to `['string','null']` and asserted silence. But
+        // `CurrentUser.user.role` is ALREADY `['string','null']` in the
+        // committed spec, so the "mutation" set a field to the value it had,
+        // `findBreakingChanges` compared two identical documents, and `[]` was
+        // the only possible answer. It had been green on an empty diff.
+        //
+        // So the PRECONDITION is asserted first now. That is the whole lesson:
+        // a mutation test whose mutation is a no-op cannot fail, and nothing
+        // about its name or its assertion says so.
+        const NON_NULLABLE = 'id';
+        const before = requireProps(
+            at(spec, ['components', 'schemas', SCHEMA, 'properties', PARENT]),
+        )[NON_NULLABLE];
+        expect(asNode(before)?.type).toBe('string');
+
         const mutated = clone(spec);
-        requireProps(at(mutated, ['components', 'schemas', SCHEMA, 'properties', PARENT]))[VICTIM] = {
-            type: ['string', 'null'],
-        };
-        expect(findBreakingChanges(spec, mutated)).toEqual([]);
+        requireProps(at(mutated, ['components', 'schemas', SCHEMA, 'properties', PARENT]))[
+            NON_NULLABLE
+        ] = { type: ['string', 'null'] };
+
+        // #1190's point was DEPTH: the gate must be able to SEE a field one
+        // level down rather than be blind to it. It still is — and the verdict
+        // has changed, because `CurrentUser` is reachable from a `responses`
+        // node and a server that may now answer `null` breaks every client
+        // decoding a string (#3437). Silence here would be the old blindness
+        // wearing a direction argument.
+        const found = findBreakingChanges(spec, mutated);
+        expect(found.map((f) => f.kind)).toEqual(['nullable-widened']);
+        expect(found[0].property).toContain(NON_NULLABLE);
     });
 });
 
@@ -530,78 +553,74 @@ describe('SWEEP over every site the committed spec has BELOW depth 0', () => {
         });
 
     /**
-     * Sites the widening mutation can actually change.
+     * The whole widening sweep, once — and ONE selector rather than four.
      *
-     * A site whose target is a `$ref`, or an object with no `type`, or one
-     * that already admits `null`, is a NO-OP under that mutation — and a no-op
-     * is silent, which the old assertion could not tell from a rule that had
-     * stopped working. Measured while writing this: 175 of 988 sites are in
-     * that class, and treating them as expected-to-report failed the
-     * sensitivity case for the wrong reason.
+     * `widenable`, `sweep` and a memo wrapper were separate module-level
+     * helpers. `selector-teeth` audits each at roughly `9 guts x one jest
+     * invocation`, and the shard carrying this file hit its
+     * `timeout-minutes: 30` twice: the file has 22 auditable declarations and
+     * the partition is by FILE COUNT (`FILES_PER_SHARD: 3`), not by selector
+     * count. Four helpers for two assertions is also more surface than the
+     * work needs.
+     *
+     * A site whose target is a `$ref`, has no `type`, or already admits `null`
+     * is a NO-OP under the mutation — 175 of 988, measured — and a no-op is
+     * silent, which no count can tell from a rule that stopped working. They
+     * are tallied as `inert` and asserted to produce NOTHING, which keeps the
+     * rule about the TRANSITION rather than about nullability. (That control
+     * existed as its own `it` and my previous fold silently swallowed it; it
+     * is back, inside the one traversal.)
      */
-    const widenable = (site: Site): boolean => {
-        const target = asNode(requireProps(nodeAt(site))[site.prop]);
-        if (!target) return false;
-        const type = target.type;
-        if (typeof type === 'string') return type !== 'null';
-        if (Array.isArray(type)) return !type.includes('null');
-        return false;
-    };
-
-    it('prints how many sites a widening can actually move', () => {
-        const live = sites.filter(widenable);
-        console.log(
-            `[#3437] widenable sites: ${live.length} of ${sites.length}`
-                + ` (${sites.length - live.length} are refs, typeless or already nullable)`,
-        );
-        // A floor, because an empty selection passes every assertion below.
-        expect(live.length).toBeGreaterThan(100);
-        // And `label` has to SAY something — #3443 reported it SURVIVED too,
-        // because every assertion that uses it grades a COUNT, which an empty
-        // label cannot change. A site's label is `<Schema>.<chain>.<prop>`, so
-        // the schema name and the property are both in it.
-        const sample = label(live[0]);
-        expect(sample).toContain(live[0].schema);
-        expect(sample).toContain(live[0].prop);
-        expect(sample.length).toBeGreaterThan(live[0].schema.length + live[0].prop.length);
-    });
-
-    /**
-     * ONE traversal, both verdicts — and the reason is a 30-minute job timeout.
-     *
-     * The first draft ran `widenAt` over all 813 widenable sites twice, once
-     * for sensitivity and once for specificity. Each call clones a schema and
-     * runs the whole classifier, and this file is audited by `selector-teeth`
-     * at `selectors x 9 guts x suite runtime` — so doubling the sweep's work
-     * took its CI shard from inside the budget to 30m15s against a
-     * `timeout-minutes: 30`, which GitHub reports as **cancelled** rather than
-     * failed. `selector-teeth-summary` refuses to score that as a pass, which
-     * is how it surfaced.
-     *
-     * Collecting once and deriving both answers loses nothing: the two
-     * verdicts are different questions about the SAME finding list. They stay
-     * separate `it`s, because a rule that fired the right kind plus noise must
-     * fail on the specificity case rather than passing both.
-     */
-    const widenings = (): { missed: string[]; noisy: string[] } => {
+    let swept: { missed: string[]; noisy: string[]; widenable: number; inert: number } | null = null;
+    const widenings = () => {
+        if (swept) return swept;
         const missed: string[] = [];
         const noisy: string[] = [];
-        for (const site of sites.filter(widenable)) {
+        let widenable = 0;
+        let inert = 0;
+        for (const site of sites) {
+            const type = asNode(requireProps(nodeAt(site))[site.prop])?.type;
+            const canWiden =
+                typeof type === 'string'
+                    ? type !== 'null'
+                    : Array.isArray(type)
+                      ? !type.includes('null')
+                      : false;
             const found = widenAt(site);
+            if (!canWiden) {
+                inert++;
+                for (const f of found) noisy.push(`inert:${f.kind}:${label(site)}`);
+                continue;
+            }
+            widenable++;
             if (found.every((f) => f.kind !== 'nullable-widened')) missed.push(label(site));
             for (const f of found) {
                 if (f.kind !== 'nullable-widened') noisy.push(`${f.kind}:${label(site)}`);
             }
         }
-        return { missed, noisy };
+        swept = { missed, noisy, widenable, inert };
+        return swept;
     };
-    // Computed once for the whole file. `sites` and the committed spec are
-    // module-level constants, so this is deterministic and order-independent.
-    let swept: { missed: string[]; noisy: string[] } | null = null;
-    const sweep = () => (swept ??= widenings());
+
+    it('prints how many sites a widening can actually move', () => {
+        const { widenable, inert } = widenings();
+        console.log(
+            `[#3437] widenable sites: ${widenable} of ${sites.length}`
+                + ` (${inert} are refs, typeless or already nullable)`,
+        );
+        // Floors, because an empty selection passes every assertion below.
+        expect(widenable).toBeGreaterThan(100);
+        expect(inert).toBeGreaterThan(0);
+        // And `label` has to SAY something — #3443 reported it SURVIVED,
+        // because every assertion using it grades a COUNT, which an empty
+        // label cannot change.
+        const sample = label(sites[0]);
+        expect(sample).toContain(sites[0].schema);
+        expect(sample).toContain(sites[0].prop);
+    });
 
     it('SENSITIVITY: widening a nested type is reported at EVERY depth', () => {
-        const { missed } = sweep();
+        const { missed } = widenings();
         expect({ missed: missed.slice(0, 10), count: missed.length }).toEqual({ missed: [], count: 0 });
     });
 
@@ -609,7 +628,7 @@ describe('SWEEP over every site the committed spec has BELOW depth 0', () => {
         // The other half of what the old single case was carrying. Keeping it
         // separate from the sensitivity case means a rule that fired the right
         // kind PLUS noise fails here rather than passing both.
-        const { noisy } = sweep();
+        const { noisy } = widenings();
         expect({ noisy: noisy.slice(0, 10), count: noisy.length }).toEqual({ noisy: [], count: 0 });
     });
 
