@@ -531,11 +531,33 @@ jobs:
             echo "::error::the shard packer failed, so no partition exists. Refusing to run a matrix that would report green over nothing."
             exit 1
           fi
-          COVERED="$(jq -r '[.[].files | split(" ") | length] | add // 0' <<<"$SHARDS")"
+          # THE COVER IS TWO-DIMENSIONAL since #3454, because a file over the
+          # budget is now split across shards BY SELECTOR — so a file legitimately
+          # appears in several shards and counting occurrences would no longer
+          # equal the file count. Both dimensions are checked:
+          #
+          #   files     — every selected file reaches at least one shard;
+          #   selectors — the shards' selector counts sum to what the tree HAS.
+          #
+          # The second is the one that matters for splitting: dropping a piece
+          # leaves every file still "covered" while a selector goes unaudited,
+          # which is the silent truncation this job exists to remove wearing a
+          # new shape. `--count` is a SEPARATE invocation on purpose — the
+          # packer must not be the only witness to its own arithmetic.
+          COVERED="$(jq -r '[.[].files | split(" ")[]] | unique | length' <<<"$SHARDS")"
+          COVERED_SELECTORS="$(jq -r '[.[].selectors] | add // 0' <<<"$SHARDS")"
+          if ! EXPECTED_SELECTORS="$(printf '%s\n' "${ALL[@]}" | node scripts/selector-teeth-shards.mjs --count)"; then
+            echo "::error::could not count the selectors to check the partition against."
+            exit 1
+          fi
           NSHARDS="$(jq 'length' <<<"$SHARDS")"
-          echo "$NSHARDS shard(s) covering $COVERED file(s)"
+          echo "$NSHARDS shard(s) covering $COVERED file(s) and $COVERED_SELECTORS of $EXPECTED_SELECTORS selector(s)"
           if [ "$COVERED" -ne "$TOTAL" ]; then
             echo "::error::partition covers $COVERED of $TOTAL changed guard file(s). Refusing to run a matrix that would report green over a subset — that is the silent truncation this job was rebuilt to remove."
+            exit 1
+          fi
+          if [ "$COVERED_SELECTORS" -ne "$EXPECTED_SELECTORS" ]; then
+            echo "::error::the shards audit $COVERED_SELECTORS selector(s) but the tree has $EXPECTED_SELECTORS. A split dropped a piece, so some selector would never be mutated while every FILE still looks covered."
             exit 1
           fi
           # GitHub's hard matrix ceiling, hit LOUDLY rather than truncated. 256
@@ -578,6 +600,13 @@ jobs:
           # "shard 3 failed" with only an index has to go hunting for which
           # guard is theirs.
           echo "auditing: ${{ matrix.shard.files }} (${{ matrix.shard.selectors }} selector(s))"
+          # A SPLIT piece names the selectors it owns — #3454. `--selector` is
+          # repeatable and refuses a name that does not exist at module level,
+          # so a stale split fails loudly instead of auditing nothing.
+          ONLY="${{ matrix.shard.only }}"
+          ARGS=()
+          for sel in $ONLY; do ARGS+=(--selector "$sel"); done
+          if [ ${#ARGS[@]} -gt 0 ]; then echo "this piece audits: $ONLY"; fi
           # A STEP clock inside the JOB clock — #3451. When the job timeout
           # fires, GitHub reports the job `cancelled` and the tool's output is
           # lost, so a reader cannot tell "the shard ran out of clock" from
@@ -588,7 +617,7 @@ jobs:
           # 26m against the job's 30m leaves room for checkout and setup, which
           # are inside the job clock but not this one.
           start=$SECONDS
-          if ! timeout 26m node scripts/selector-teeth.mjs ${{ matrix.shard.files }}; then
+          if ! timeout 26m node scripts/selector-teeth.mjs "${ARGS[@]}" ${{ matrix.shard.files }}; then
             status=$?
             if [ "$status" -eq 124 ]; then
               echo "::error::the audit of ${{ matrix.shard.files }} exceeded 26m (${{ matrix.shard.selectors }} selector(s), $(( SECONDS - start ))s elapsed) and reported no verdict. This is a SHARD BUDGET problem, not a guard failure — see #3451. Lower SELECTORS_PER_SHARD in the plan step, or reduce the selectors in that file."
