@@ -221,7 +221,7 @@
     },
     "devDependencies": {
         "@axe-core/playwright": "^4.14.1",
-        "@maplibre/maplibre-gl-style-spec": "^26.8.0",
+        "@maplibre/maplibre-gl-style-spec": "^27.1.0",
         "@playwright/test": "^1.65.2",
         "@semantic-release/changelog": "^7.0.0",
         "@semantic-release/commit-analyzer": "^13.0.0",
