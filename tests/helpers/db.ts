@@ -382,9 +382,35 @@ export function prismaTestClient(): any {
 }
 
 /**
- * Truncate all application tables in the test database.
+ * Truncate the per-test content tables in the test database.
  * Preserves system tables (_prisma_migrations, etc).
- * Uses TRUNCATE CASCADE for PostgreSQL.
+ *
+ * ## THE LIST IS NOT THE SET IT CLEARS — measured 2026-12-08
+ *
+ * `TRUNCATE … CASCADE` propagates TRANSITIVELY to every table with a foreign
+ * key into the one being truncated, so the twelve names below clear **54**.
+ * Over the base database's 293 FK constraints: `Location` references
+ * `FileRecord`, which is listed, so the whole land, machine and log surface
+ * goes with it — `Parcel`, `ParcelLease`, `ParcelCropSeason`, `CostEntry`,
+ * `InventoryLot`, `YieldRecord`, `MachinePosition`, `LogEntry` and 34 others
+ * nobody put on this list.
+ *
+ * Read the list as a SEED SET, not as an inventory. Reasoning from it directly
+ * gets two things backwards:
+ *
+ *   - "my model is not listed, so its rows survive" — false for 42 of them,
+ *     and that is the direction that destroys a fixture somebody is relying on;
+ *   - "only nine tables are cleared, so adding one is cheap" — adding a table
+ *     adds its whole FK subtree.
+ *
+ * 110 models carry a `tenantId`; 54 are in the closure, so **60 tenant-scoped
+ * models genuinely survive a reset**. That 60 is the population any
+ * completeness check would have to range over (#2930) — not the 101 that
+ * "tenant-scoped and unlisted" suggests.
+ *
+ * `tests/integration/reset-database-clears-the-exchange.test.ts` is the first
+ * thing that ever EXECUTED this function with an assertion about what it
+ * clears, and it pins all three states: listed, cascaded-into, and surviving.
  */
 export async function resetDatabase(prisma: PrismaClient): Promise<void> {
     // This list is deliberately NOT exhaustive — `Tenant`, `User` and the
@@ -404,9 +430,34 @@ export async function resetDatabase(prisma: PrismaClient): Promise<void> {
     // Hence the throw. An unknown table is now a loud failure naming the
     // entry, not a silent no-op — the whole point of a reset helper is
     // that "it ran" and "it worked" are the same statement.
+    // The list has now been wrong in BOTH directions, and the second one cost a
+    // day's debugging — #2930. The exchange shipped after this list was
+    // written and nobody added its three tables, so a reused base database
+    // accumulated them: measured 2026-11-09, 31 `ExchangeListing`, 17
+    // `ExchangeThread` and 14 `ExchangeMessage` rows sitting in
+    // `agri_saas_test_c1a111b87`.
+    //
+    // That is harmless for a suite asserting on its OWN rows, and not harmless
+    // for one asserting on an AGGREGATE over a shared population:
+    // `market-prices-pull` seeds three listings at 200/220/240, asserts a
+    // published median of 220, and got 215.38 — because `runMarketPricesPull`
+    // reads EVERY ACTIVE listing for the commodity and 31 of somebody else's
+    // were there. 6 of 8 failed, with nothing wrong in the code. Deleting the
+    // rows: 8 of 8.
+    //
+    // CI never sees it (a fresh database per run), and the per-worker clones
+    // are `CREATE DATABASE … TEMPLATE <base>`, so litter in the base is copied
+    // into every worker on every run. It bites only on a reused database,
+    // which is every developer machine.
+    //
+    // Children first, though `CASCADE` makes the order moot today. They are
+    // listed individually rather than relying on the FK cascade from
+    // `ExchangeListing`, so a future schema change that drops that FK does not
+    // silently stop clearing two of the three.
     const tables = [
         'AuditLog', 'TaskLink', 'TaskComment', 'TaskWatcher', 'Task',
         'EvidenceReview', 'Evidence', 'FileRecord', 'Asset',
+        'ExchangeMessage', 'ExchangeThread', 'ExchangeListing',
     ];
 
     // Use raw SQL for speed — TRUNCATE CASCADE handles FK constraints

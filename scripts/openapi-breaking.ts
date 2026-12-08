@@ -78,6 +78,7 @@ export interface BreakingChange {
         | 'property-now-required'
         | 'enum-narrowed'
         | 'type-changed'
+        | 'nullable-widened'
         | 'ref-retargeted';
     schema: string;
     /**
@@ -233,7 +234,7 @@ function collectFrom(
  * schema reachable from BOTH a request and a response counts as a request
  * schema and keeps the strict rule.
  */
-function requestReachableSchemas(spec: Json): Set<string> {
+function reachableSchemas(spec: Json, from: 'requestBody' | 'responses'): Set<string> {
     const schemas = schemasOf(spec);
     const named = (ref: unknown): string | null =>
         typeof ref === 'string' && ref.startsWith('#/components/schemas/')
@@ -263,8 +264,8 @@ function requestReachableSchemas(spec: Json): Set<string> {
             if (!item || typeof item !== 'object') continue;
             for (const op of Object.values(item as Record<string, unknown>)) {
                 if (!op || typeof op !== 'object') continue;
-                const body = (op as Record<string, unknown>).requestBody;
-                if (body) collectRefs(body, seeds);
+                const node = (op as Record<string, unknown>)[from];
+                if (node) collectRefs(node, seeds);
             }
         }
     }
@@ -282,6 +283,17 @@ function requestReachableSchemas(spec: Json): Set<string> {
     }
     return reachable;
 }
+
+/**
+ * Schemas a CLIENT can produce (reachable from a `requestBody`) and schemas a
+ * client DECODES (reachable from a `responses` node).
+ *
+ * One traversal, two seeds — #3437. Two near-copies of this closure is how the
+ * two answers come to disagree about one schema graph, and the whole point of
+ * the pair is that they classify the SAME diff in opposite directions.
+ */
+const requestReachableSchemas = (spec: Json) => reachableSchemas(spec, 'requestBody');
+const responseReachableSchemas = (spec: Json) => reachableSchemas(spec, 'responses');
 
 /** Does this document describe operations at all, or is it a bare schema map? */
 function hasPaths(spec: Json): boolean {
@@ -447,7 +459,7 @@ function comparePathSchemas(previous: Json, next: Json, out: BreakingChange[]): 
                     '',
                     out,
                     new Set(),
-                    false, // a response is READ, never sent
+                    { sendable: false, readable: true }, // a response is READ, never sent
                 );
             }
 
@@ -462,7 +474,7 @@ function comparePathSchemas(previous: Json, next: Json, out: BreakingChange[]): 
                     '',
                     out,
                     new Set(),
-                    true, // a request body is SENT
+                    { sendable: true, readable: false }, // a request body is SENT, never read back
                 );
             }
         }
@@ -478,6 +490,13 @@ export function findBreakingChanges(previous: Json, next: Json): BreakingChange[
     const sendable = new Set([
         ...requestReachableSchemas(previous),
         ...requestReachableSchemas(next),
+    ]);
+    // Union of both sides, for the same reason: a schema that STOPS being a
+    // response schema in this diff still had clients decoding it under the
+    // previous contract.
+    const readable = new Set([
+        ...responseReachableSchemas(previous),
+        ...responseReachableSchemas(next),
     ]);
     // ABSENCE OF INFORMATION IS NOT PERMISSION, and the two absences differ.
     //
@@ -512,7 +531,10 @@ export function findBreakingChanges(previous: Json, next: Json): BreakingChange[
                 '',
                 out,
                 new Set(),
-                !describesOperations || sendable.has(name),
+                {
+                    sendable: !describesOperations || sendable.has(name),
+                    readable: !describesOperations || readable.has(name),
+                },
             );
         }
     }
@@ -564,6 +586,28 @@ export function findBreakingChanges(previous: Json, next: Json): BreakingChange[
  * addition) and NOT descended into: one deleted object must read as one
  * finding, not as one finding per field it happened to contain.
  */
+/**
+ * Which way a schema travels, because the SAME edit breaks opposite callers.
+ *
+ * A property becoming REQUIRED breaks a client that omits it — only a client
+ * PRODUCING the object can omit anything, so it is reported when `sendable`.
+ * A property becoming NULLABLE is the mirror: a server accepting more cannot
+ * break a caller, while a server that may now answer `null` breaks every
+ * client decoding a number — so it is reported when `readable` (#3437).
+ *
+ * Both default TRUE, so a caller that omits the flags gets the strict
+ * behaviour in both directions. That is the same reason `sendable` defaulted
+ * true, and it matters more here: this gate must fail toward REPORTING.
+ */
+interface Direction {
+    /** A client can SEND this — it appears under a `requestBody`. */
+    sendable: boolean;
+    /** A client DECODES this — it appears under a `responses` node. */
+    readable: boolean;
+}
+
+const BOTH_DIRECTIONS: Direction = { sendable: true, readable: true };
+
 function compareNode(
     prev: Json,
     next: Json,
@@ -571,12 +615,8 @@ function compareNode(
     path: string,
     out: BreakingChange[],
     ancestors: Set<Json>,
-    /**
-     * Can a CLIENT send this schema? Only then does "a property became
-     * required" break one -- on a RESPONSE it is additive. Defaults to true
-     * so the strict behaviour is what a caller gets by omission.
-     */
-    sendable = true,
+    /** Which way this schema travels. Defaults to BOTH — see `Direction`. */
+    dir: Direction = BOTH_DIRECTIONS,
 ): void {
     // Belt-and-braces. A `$ref` is never followed, so an OpenAPI document is a
     // tree and this cannot fire on real input. It is here because a caller may
@@ -639,6 +679,42 @@ function compareNode(
             }
         }
 
+        // `null` JOINING a type set — the mirror of the rule above, and the
+        // one direction it could not see (#3437).
+        //
+        // `property-now-required` already encodes this asymmetry and applies
+        // it to itself alone, while the type rule's comment — "WIDENING is not
+        // breaking. string -> string|null is a superset" — is true of a
+        // REQUEST and false of a RESPONSE. A server that accepts more cannot
+        // break a caller; a server that may now answer `null` breaks every
+        // client decoding a number. In a typed client that is a decode
+        // failure; in a loose one it is `Math.round(null * 100)` -> 0, which
+        // is the confusion #3293 was fixing when it made exactly this change
+        // and this gate reported nothing.
+        //
+        // Measured: `type: [T, "null"]` is how this generator spells it, 1349
+        // times against 60 for the `anyOf` member form. The `anyOf` spelling
+        // is deliberately NOT covered here, and the reason is one the root
+        // exemption above already paid for: #1109 MOVED a nullability from a
+        // named schema's root out to its referencing site, which is
+        // shape-preserving — and reported as `anyOf[$ref, {type:null}]`
+        // appearing at that site. A rule firing on that form would redden a
+        // pure relocation, which is how a merge gate gets switched off.
+        // Tracked separately rather than guessed at.
+        if (
+            dir.readable
+            && prevTypes.size > 0
+            && !prevTypes.has('null')
+            && nextTypes.has('null')
+        ) {
+            out.push({
+                kind: 'nullable-widened',
+                schema,
+                property: at,
+                detail: `${label} may now be null; a client decoding ${[...prevTypes].join('|')} breaks on it`,
+            });
+        }
+
         // Enum narrowing. Gaining members is additive and silent.
         const prevEnum = enumOf(prev);
         const nextEnum = enumOf(next);
@@ -661,7 +737,7 @@ function compareNode(
     // schema the same change is additive, so it is not reported — see
     // `requestReachableSchemas`.
     const prevRequired = new Set(requiredOf(prev));
-    for (const req of sendable ? requiredOf(next) : []) {
+    for (const req of dir.sendable ? requiredOf(next) : []) {
         if (!prevRequired.has(req)) {
             const reqPath = join(path, req);
             out.push({
@@ -689,13 +765,13 @@ function compareNode(
             continue;
         }
         if (isSchemaNode(prevChild) && isSchemaNode(nextChild)) {
-            compareNode(prevChild, nextChild, schema, childPath, out, inner, sendable);
+            compareNode(prevChild, nextChild, schema, childPath, out, inner, dir);
         }
     }
 
     // ── Array elements, free-form map values, tuple positions. ──────────
     if (isSchemaNode(prev.items) && isSchemaNode(next.items)) {
-        compareNode(prev.items, next.items, schema, join(path, '[]'), out, inner, sendable);
+        compareNode(prev.items, next.items, schema, join(path, '[]'), out, inner, dir);
     }
     if (isSchemaNode(prev.additionalProperties) && isSchemaNode(next.additionalProperties)) {
         compareNode(
@@ -705,7 +781,7 @@ function compareNode(
             join(path, '{}'),
             out,
             inner,
-            sendable,
+            dir,
         );
     }
     comparePositional(
@@ -715,7 +791,7 @@ function compareNode(
             schema,
             out,
             inner,
-            sendable,
+            dir,
         );
 
     // ── Composition members, positionally, and only on an equal count. ──
@@ -731,7 +807,7 @@ function compareNode(
             schema,
             out,
             inner,
-            sendable,
+            dir,
         );
     }
 }
@@ -743,15 +819,15 @@ function comparePositional(
     schema: string,
     out: BreakingChange[],
     ancestors: Set<Json>,
-    /** Forwarded, not re-derived: a tuple member is as sendable as its parent. */
-    sendable = true,
+    /** Forwarded, not re-derived: a tuple member travels with its parent. */
+    dir: Direction = BOTH_DIRECTIONS,
 ): void {
     if (!Array.isArray(prevList) || !Array.isArray(nextList)) return;
     if (prevList.length !== nextList.length) return;
     prevList.forEach((prevMember, i) => {
         const nextMember = nextList[i];
         if (isSchemaNode(prevMember) && isSchemaNode(nextMember)) {
-            compareNode(prevMember, nextMember, schema, pathAt(i), out, ancestors, sendable);
+            compareNode(prevMember, nextMember, schema, pathAt(i), out, ancestors, dir);
         }
     });
 }
