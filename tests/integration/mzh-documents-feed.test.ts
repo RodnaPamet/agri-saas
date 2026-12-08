@@ -47,6 +47,7 @@ import { NextRequest } from 'next/server';
 import type { PrismaClient } from '@prisma/client';
 
 import { runSourceDocumentDiscovery } from '@/app-layer/jobs/source-document-discovery';
+import { keyPointsForMzhDocument } from '@/app-layer/usecases/mzh-key-points';
 import { GET } from '@/app/api/t/[tenantSlug]/mzh/documents/route';
 import { MZH_BASE } from '@/lib/sources/mzh-listings';
 import { DB_AVAILABLE } from './db-helper';
@@ -148,7 +149,7 @@ describeFn('МЗХ documents feed (integration — real DB)', () => {
         });
     });
 
-    it('the job stores the summary, the route serves it, and the owner’s advice never leaves the server', async () => {
+    it('the analysis stays in the owner’s email, «Обобщи» writes the key points, the route serves them (#3457)', async () => {
         await runSourceDocumentDiscovery({ fetchImpl }); // baseline
         site[TK] += pdf('2026/11/17/tk_zelenchuci_2026', 'Технологични карти — зеленчуци 2026');
         site[`${NEWS}?page=2`] = news('stavki-2026', 'Определени са ставките за обвързаното подпомагане за Кампания 2026');
@@ -157,17 +158,30 @@ describeFn('МЗХ documents feed (integration — real DB)', () => {
 
         const at = new Date('2026-11-18T05:10:30Z');
         const run = await runSourceDocumentDiscovery({ fetchImpl, now: at, extractText: async () => 'текст', analyse });
-        expect(run).toMatchObject({ found: 2, notified: 2, mail: 'sent', summarised: 2 });
+        expect(run).toMatchObject({ found: 2, notified: 2, mail: 'sent' });
 
-        // The row carries the summary and its date — and no column could hold
-        // the rest.
+        // The job writes nothing of the analysis onto the rows any more.
         const stored = await prisma.sourceDocumentDiscovery.findMany({ where: { baseline: false } });
         expect(stored).toHaveLength(2);
         for (const r of stored) {
-            expect(r.summary).toMatch(/^Резюме на /);
-            expect(r.analysedAt?.toISOString()).toBe(at.toISOString());
+            expect(r.summary).toBeNull();
+            expect(r.keyPoints).toEqual([]);
             expect(JSON.stringify(r)).not.toContain(WHATS_NEW);
         }
+        // A farmer taps «Обобщи» on the technology card: the points are
+        // written once, kept, and a second tap does not ask the model again.
+        const card = stored.find((r) => r.series === 'technology-card');
+        let asked = 0;
+        const write = async () => {
+            asked += 1;
+            return ['Технологична карта за зеленчуци.', 'Засаждане на пипер 1–20 май.', 'Поливане по график.'];
+        };
+        const ctx = makeRequestContext('READER');
+        const deps = { readText: async () => 'текст', write, configured: () => true, now: () => at };
+        expect(await keyPointsForMzhDocument(ctx, card!.id, deps)).toMatchObject({ state: 'ok' });
+        expect(await keyPointsForMzhDocument(ctx, card!.id, deps)).toMatchObject({ state: 'ok' });
+        expect(asked).toBe(1);
+        expect(await keyPointsForMzhDocument(ctx, 'no-such-document', deps)).toBeNull();
         // …while the owner's email still carried all of it.
         const mail = (sendEmail.mock.calls[0][0] as { text: string }).text;
         expect(mail).toContain(WHATS_NEW);
@@ -192,13 +206,15 @@ describeFn('МЗХ documents feed (integration — real DB)', () => {
         expect(documents.map((d) => d.series)).toEqual(['technology-card', 'coupled-support']);
         for (const d of documents) {
             expect(Object.keys(d).sort()).toEqual([
-                'baseline', 'firstSeenAt', 'id', 'series', 'seriesLabel', 'summary', 'title', 'topics', 'url',
+                'baseline', 'firstSeenAt', 'id', 'keyPoints', 'series', 'seriesLabel', 'summary', 'title', 'topics', 'url',
             ]);
-            expect(d.summary).toMatch(/^Резюме на /);
+            expect(d.summary).toBeNull();
             expect(d.url).toMatch(/^https:\/\/www\.mzh\.government\.bg\//);
             expect(d.seriesLabel).toMatch(/[А-Яа-я]/);
         }
         expect(documents.find((d) => d.series === 'coupled-support')?.seriesLabel).toBe('Обвързано подпомагане');
+        expect(documents.find((d) => d.series === 'technology-card')?.keyPoints).toHaveLength(3);
+        expect(documents.find((d) => d.series === 'coupled-support')?.keyPoints).toBeNull();
         // Our topics (#3390), from the series at least: coupled support is
         // about subsidies, a technology card about growing.
         expect(documents.find((d) => d.series === 'coupled-support')?.topics).toContain('subsidies');

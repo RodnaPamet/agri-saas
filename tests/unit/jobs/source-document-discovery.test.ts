@@ -333,7 +333,10 @@ describe('the analysis of each new document (owner, 2026-11-26)', () => {
     });
 });
 
-describe('the summary is kept for the farmers’ feed, and nothing else of the analysis (#3308)', () => {
+describe('the analysis stays in the owner’s email: nothing is written for the feed (#3457)', () => {
+    // Owner, 2026-12-08: the feed's stored summaries were replaced by key
+    // points a farmer asks for («Обобщи»). The email still carries the
+    // analysis; the row gets nothing from it.
     const NOW = new Date('2026-11-18T05:10:00Z');
     const analysis = {
         summary: 'Технологична карта за домати, пипер и краставици, 2026.',
@@ -342,102 +345,26 @@ describe('the summary is kept for the farmers’ feed, and nothing else of the a
         model: 'test',
     };
 
-    async function laterRun(opts: Parameters<typeof runSourceDocumentDiscovery>[0]) {
+    it('emails the analysis and writes no summary, no key points', async () => {
         await runSourceDocumentDiscovery({ fetchImpl });
         site[TK] += pdf('2026/11/17/tk_zelenchuci_2026', 'Технологични карти — зеленчуци 2026');
         site['/media/filer_public/2026/11/17/tk_zelenchuci_2026.pdf'] = '%PDF-1.5 fake';
-        return runSourceDocumentDiscovery({ fetchImpl, now: NOW, extractText: async () => 'текст', ...opts });
-    }
-    const theNewRow = () => [...store.values()].find((r) => r.url.endsWith('tk_zelenchuci_2026.pdf'));
-
-    it('writes the summary and when it was written — those two columns and no others', async () => {
-        const r = await laterRun({ analyse: async () => analysis });
-        expect(r.summarised).toBe(1);
-        expect(updates).toHaveLength(1);
-        // EXACTLY these keys: the owner's advice has no way onto the row.
-        expect(updates[0]).toEqual({ where: { id: theNewRow()?.id }, data: { summary: analysis.summary, analysedAt: NOW } });
-        const stored = JSON.stringify(theNewRow());
-        expect(stored).toContain(analysis.summary);
-        expect(stored).not.toContain(analysis.whatsNew);
-        expect(stored).not.toContain(analysis.suggestions[0].detail);
-        // …while the owner still gets all three.
-        const text = (sendEmail.mock.calls[0][0] as { text: string }).text;
-        expect(text).toContain(analysis.whatsNew);
-        expect(text).toContain(analysis.suggestions[0].detail);
-    });
-
-    it('stores nothing when there is no analysis', async () => {
-        const r = await laterRun({ analyse: async () => null });
-        expect(r.summarised).toBe(0);
-        expect(updates).toEqual([]);
-        expect(theNewRow()?.summary).toBeUndefined();
-    });
-
-    it('stores it BEFORE the email, so a failed send loses no summary', async () => {
-        sendEmail.mockRejectedValue(new Error('smtp refused'));
-        const r = await laterRun({ analyse: async () => analysis });
-        expect(r.mail).toBe('failed');
-        expect(r.summarised).toBe(1);
-        expect(theNewRow()).toMatchObject({ summary: analysis.summary, analysedAt: NOW, notifiedAt: null });
-    });
-
-    it('a summary that cannot be stored is reported, and the email still goes out with it', async () => {
-        failUpdate = true;
-        const r = await laterRun({ analyse: async () => analysis });
-        expect(r).toMatchObject({ mail: 'sent', notified: 1, summarised: 0 });
-        expect(warn).toHaveBeenCalledWith('mzh-discovery.summary_not_stored', expect.objectContaining({ id: theNewRow()?.id }));
-        expect((sendEmail.mock.calls[0][0] as { text: string }).text).toContain(analysis.summary);
-        // The run line carries both counts, so the gap is visible there too.
-        expect(info).toHaveBeenCalledWith('mzh-discovery.run', expect.objectContaining({ analysed: 1, summarised: 0 }));
-    });
-
-    it.each([
-        ['in Latin', 'Технологична карта за домати за 2026 г. Agrent вече показва сроковете от предишната.'],
-        ['in Cyrillic', 'Агрент може да добави новите срокове за засаждане в календара.'],
-    ])('refuses a summary that names the app %s — logged, not stored, and still in the owner’s email', async (_script, summary) => {
-        // The owner's brief leaking into the one field farmers read: the
-        // prompt asks the model not to, and this is what holds if it does.
-        const r = await laterRun({ analyse: async () => ({ ...analysis, summary }) });
-        expect(r).toMatchObject({ mail: 'sent', summarised: 0 });
-        // Stamped as answered, so the catch-up does not pay for it again
-        // (#3396) — and nothing else written to it.
-        const mine = updates.filter((u) => u.where.id === theNewRow()?.id);
-        expect(mine.map((u) => Object.keys(u.data))).toEqual([['analysedAt']]);
-        expect(theNewRow()?.summary).toBeUndefined();
-        expect(warn).toHaveBeenCalledWith('mzh-discovery.summary_refused', expect.objectContaining({ id: theNewRow()?.id }));
-        expect((sendEmail.mock.calls[0][0] as { text: string }).text).toContain(summary);
-        // The gap between the two counts is how the run line shows it.
-        expect(info).toHaveBeenCalledWith('mzh-discovery.run', expect.objectContaining({ analysed: 1, summarised: 0 }));
-    });
-
-    it('CONTROL — «приложение» is a document’s annex, and a summary naming one is stored', async () => {
-        const summary = 'Заповед за ставките по схемите за обвързано подпомагане, с приложение № 1 по култури.';
-        const r = await laterRun({ analyse: async () => ({ ...analysis, summary }) });
-        expect(r.summarised).toBe(1);
-        expect(theNewRow()?.summary).toBe(summary);
-        expect(warn).not.toHaveBeenCalledWith('mzh-discovery.summary_refused', expect.anything());
-    });
-
-    it('keeps the TEXT of a summary that carries markup, and nothing of one that is only markup', async () => {
-        await laterRun({ analyse: async () => ({ ...analysis, summary: '<b>Технологична карта</b> за домати.<script>alert(1)</script>' }) });
-        expect(theNewRow()?.summary).toBe('Технологична карта за домати.');
-
-        store.clear(); listingsRead.clear(); updates.length = 0; baseSite();
-        const r = await laterRun({ analyse: async () => ({ ...analysis, summary: '<img src=x onerror=alert(1)>' }) });
-        expect(r.summarised).toBe(0);
-        const mine = updates.filter((u) => u.where.id === theNewRow()?.id);
-        expect(mine.map((u) => Object.keys(u.data))).toEqual([['analysedAt']]);
-        expect(theNewRow()?.summary).toBeUndefined();
+        const result = await runSourceDocumentDiscovery({
+            fetchImpl, now: NOW, extractText: async () => 'текст', analyse: async () => analysis,
+        });
+        expect(result.mail).toBe('sent');
+        // Positive control: the analysis DID run and reached the email.
+        expect(JSON.stringify(sendEmail.mock.calls)).toContain(analysis.summary);
+        const row = [...store.values()].find((r) => r.url.endsWith('tk_zelenchuci_2026.pdf'));
+        expect(row?.summary).toBeUndefined();
+        expect(updates.filter((u) => 'summary' in u.data || 'keyPoints' in u.data)).toEqual([]);
     });
 
     it('the table has no column for the owner’s advice — every column is something a farmer may be shown', () => {
-        // The usecase SELECTs explicitly, so a column like this would not leak
-        // by itself; it would be the first step, on the one table whose rows a
-        // farmer's home screen reads. Adding one should be a decision.
         const model = parseSchemaModels().find((m) => m.name === 'SourceDocumentDiscovery');
         expect(model).toBeDefined();
         const names = model?.fields.map((f) => f.name) ?? [];
-        expect(names).toEqual(expect.arrayContaining(['summary', 'analysedAt']));
+        expect(names).toEqual(expect.arrayContaining(['keyPoints', 'keyPointsAt']));
         expect(names.filter((n) => /whats.?new|suggest|integration|advice/i.test(n))).toEqual([]);
     });
 });
@@ -492,7 +419,7 @@ describe('a Word file is not read as a page (#3399)', () => {
 });
 
 // #3396 — the summary catch-up: every document the model never answered for.
-describe('the summary catch-up (#3396)', () => {
+describe('no back-catalogue summaries any more (#3457)', () => {
     const answer: MzhDocumentAnalysis = {
         summary: 'Документ на МЗХ за земеделските стопани.',
         whatsNew: '',
@@ -500,28 +427,19 @@ describe('the summary catch-up (#3396)', () => {
         model: 'test-model',
     };
 
-    it('summarises the back catalogue once, newest first, and never emails it', async () => {
+    it('a run with nothing new asks the model about nothing', async () => {
         const seen: string[] = [];
-        const analyse = async (doc: MzhDocumentToAnalyse) => {
-            seen.push(doc.url);
-            return answer;
-        };
-        const pdfOk = (async (url: string) =>
-            url.endsWith('.pdf') ? new Response('%PDF-1.4', { status: 200 }) : (fetchImpl as unknown as (u: string) => Promise<Response>)(url)) as never;
-        const first = await runSourceDocumentDiscovery({ fetchImpl: pdfOk, analyse, extractText: async () => 'текст' });
-        // The first read baselines; the catch-up summarises what has text.
-        expect(first.mail).toBe('nothing-new');
-        expect(sendEmail).not.toHaveBeenCalled();
-        expect(first.caughtUp).toBeGreaterThan(0);
-        const summarised = [...store.values()].filter((r) => r.summary);
-        expect(summarised.length).toBe(first.caughtUp);
-        expect(summarised.every((r) => r.baseline)).toBe(true);
-
-        // Paid for once: a second run asks the model about nothing already answered.
-        seen.length = 0;
-        const second = await runSourceDocumentDiscovery({ fetchImpl: pdfOk, analyse, extractText: async () => 'текст' });
-        expect(second.caughtUp).toBe(0);
-        expect(seen.filter((u) => u.endsWith('.pdf'))).toEqual([]);
+        const result = await runSourceDocumentDiscovery({
+            fetchImpl, extractText: async () => 'текст',
+            analyse: async (doc) => {
+                seen.push(doc.url);
+                return answer;
+            },
+        });
+        expect(result.mail).toBe('nothing-new');
+        expect(seen).toEqual([]);
+        // Positive control: the first read listed documents it could have read.
+        expect(store.size).toBeGreaterThan(0);
     });
 
     it('a Word file never reaches the model', async () => {
