@@ -689,6 +689,19 @@ async function finalizeInviteRedemption(
         });
         if (!tenant) throw internal('Invariant: tenant disappeared mid-redemption');
 
+        // A MECHANISATOR invitation lets a new account in, as a key does
+        // (#3463, owner 2026-12-08: only that role is let in without a key;
+        // anyone invited as anything else brings a key of their own). Stamped
+        // so a later promotion does not lock them out. In the membership's
+        // transaction so the two cannot part; conditional so an earlier grant
+        // keeps its date.
+        if (invite.role === 'MECHANISATOR') {
+            await tx.user.updateMany({
+                where: { id: userId, accessGrantedAt: null },
+                data: { accessGrantedAt: new Date() },
+            });
+        }
+
         return {
             membershipId: membership.id,
             tenantId: invite.tenantId,

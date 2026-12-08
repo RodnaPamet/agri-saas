@@ -26,6 +26,7 @@ import {
     Coins,
     FileText,
     Flag,
+    KeyRound,
     LayoutDashboard,
     LineChart,
     LogOut,
@@ -403,6 +404,14 @@ export function useNavSections(): NavSectionDef[] {
                     href: tenantHref('/admin/feature-flags'),
                     label: t('platformFeatures'),
                     icon: ToggleRight,
+                    visible: tenant.isPlatformTenant === true,
+                },
+                // «Ключове за достъп» (#3463) — who may open a new account.
+                // Same `=== true` and the same independent page/route checks.
+                {
+                    href: tenantHref('/admin/access-keys'),
+                    label: t('platformAccessKeys'),
+                    icon: KeyRound,
                     visible: tenant.isPlatformTenant === true,
                 },
                 // «Потвърждаване на стопанства» (#2963) — the farm-identity

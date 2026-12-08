@@ -52,6 +52,8 @@ async function main() {
     const seedConsent = {
         acceptedTermsAt: new Date(),
         acceptedTermsVersion: TERMS_VERSION,
+        // Let in (#3463): fixtures stand for people who had a key.
+        accessGrantedAt: new Date(),
     };
 
     const admin = await prisma.user.upsert({

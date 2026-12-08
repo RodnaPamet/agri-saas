@@ -892,6 +892,26 @@ export function isTermsAllowedPath(pathname: string): boolean {
 }
 
 /**
+ * Paths a session held for an access key may still reach (#3463).
+ *
+ * The terms allowlist's shape, for the same reasons: the page and its route
+ * (everything under `/api/auth/`, which also carries sign-out and the phone's
+ * token refresh), the two ways out of an account it does not want to keep
+ * (deletion and export — the route out is never behind the thing it lets you
+ * escape), the policy pages, and the MFA paths so the gates cannot deadlock.
+ */
+export function isAccessKeyAllowedPath(pathname: string): boolean {
+    if (pathname === '/access-key') return true;
+    if (pathname.startsWith('/api/auth/')) return true;
+    if (pathname === '/api/account/deletion') return true;
+    if (pathname === '/api/account/export') return true;
+    if (LEGAL_POLICY_PATHS.includes(pathname)) return true;
+    if (pathname === '/dsa-contact') return true;
+    if (isMfaAllowedPath(pathname)) return true;
+    return false;
+}
+
+/**
  * Re-exported so every existing caller keeps ONE implementation.
  *
  * The body moved to `./safe-redirect` because this module imports
@@ -941,6 +961,7 @@ export type ForbiddenCode =
     | 'CSRF_BLOCKED'
     | 'MFA_REQUIRED'
     | 'TERMS_ACCEPTANCE_REQUIRED'
+    | 'ACCESS_KEY_REQUIRED'
     | 'FORBIDDEN';
 
 /**

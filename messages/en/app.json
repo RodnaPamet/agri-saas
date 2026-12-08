@@ -47,6 +47,7 @@
         "platformFarmClaims": "Farm verification",
         "platformModeration": "Notices",
         "platformFeatures": "Features",
+        "platformAccessKeys": "Access keys",
         "platformPrices": "Manage prices"
     },
     "common": {
@@ -1457,6 +1458,7 @@
             "activeMembers": "{count} active members",
             "pendingInvitesSuffix": " · {count} pending invites",
             "inviteMember": "Invite Member",
+            "inviteNeedsKey": "If their account is new, they will also need an access key. Only a mechanisator gets in without one.",
             "inviteNewMember": "Invite a New Member",
             "emailAddress": "Email Address",
             "emailPlaceholder": "colleague@company.com",
@@ -6868,6 +6870,38 @@
         "termsLink": "Terms of use",
         "privacyLink": "Privacy notice"
     },
+    "accessKey": {
+        "title": "Access key",
+        "why": "Agrent is invitation-only for now. Enter the key you were given.",
+        "label": "Key",
+        "placeholder": "AGR-XXXX-XXXX",
+        "submit": "Continue",
+        "working": "Checking…",
+        "invalid": "This key is not valid. Check it, or ask for a new one.",
+        "failed": "That did not work. Please try again.",
+        "tooMany": "Too many tries. Please try again in a little while.",
+        "signOut": "Sign out"
+    },
+    "accessKeysAdmin": {
+        "title": "Access keys",
+        "intro": "A new account gets in only with a key. One key is for one person and works until it is used or revoked.",
+        "count": "How many",
+        "note": "Note (who it is for)",
+        "create": "Create",
+        "creating": "Creating…",
+        "copyFree": "Copy unused",
+        "copied": "Copied",
+        "copy": "Copy",
+        "revoke": "Revoke",
+        "free": "Unused",
+        "used": "Used",
+        "revoked": "Revoked",
+        "usedBy": "{email}, {date}",
+        "usedByDeleted": "deleted account, {date}",
+        "empty": "No keys yet.",
+        "failed": "That did not work. Please try again.",
+        "summary": "{free} unused · {used} used · {revoked} revoked"
+    },
     "acceptTerms": {
         "title": "Before you continue",
         "why": "Your account was created by signing in with a provider, so we have not yet asked you to accept our terms. We are asking now, because continuing to use the service is not the same as agreeing to anything.",
@@ -7110,6 +7144,10 @@
         }
     },
     "errors": {
+        "ACCESS_KEY_INVALID": "This key is not valid. Check it, or ask for a new one.",
+        "ACCESS_KEY_REQUIRED": "An access key is required.",
+        "ACCESS_KEY_NOT_FOUND": "The key was not found.",
+        "ACCESS_KEY_SPENT": "The key has been used and cannot be revoked.",
         "CADASTRE_OUTLINE_TOO_LARGE": "The outline is larger than a physical block.",
         "MZH_DOCUMENT_NOT_FOUND": "The МЗХ document was not found.",
         "SEARCH_TOO_SHORT": "Type at least 2 characters.",

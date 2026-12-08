@@ -64,6 +64,9 @@ export const PLATFORM_AUDIT_SCOPES = [
     // own chain: "who changed the published agronomy, and why" is one history,
     // and it must not interleave with moderation or key rotation.
     'agro-calendar',
+    // #3463 — access keys: who generated and revoked which keys. Spending one
+    // is recorded on the key row itself (who and when), not here.
+    'access-keys',
 ] as const;
 export type PlatformAuditScope = (typeof PLATFORM_AUDIT_SCOPES)[number];
 

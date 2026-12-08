@@ -165,6 +165,12 @@ const MIGRATED_PAGES = [
     // built from Heading / FormField / Input / Textarea / Button /
     // InlineNotice / EmptyState / ErrorState / Skeleton.
     'admin/moderation/HandlingStatsClient.tsx',
+    // #3463 «Ключове за достъп» — promoted on arrival: semantic tokens only,
+    // built from ListPageShell / PageBreadcrumbs / Heading / FormField / Input
+    // / Button / InlineNotice / EmptyState / StatusBadge. `page.tsx` is the
+    // platform gate and renders its island.
+    'admin/access-keys/page.tsx',
+    'admin/access-keys/AccessKeysAdminClient.tsx',
 ];
 
 const RAW_COLOR_RE = /\b(?:text|bg|border)-(?:slate|gray|neutral|zinc)-\d{2,3}\b/g;

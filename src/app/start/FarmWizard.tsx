@@ -353,6 +353,13 @@ export function FarmWizard({ startAtFarmType, termsVersion }: FarmWizardProps) {
                 }),
             });
             if (!res.ok) {
+                // A new account owes an access key before it can make a farm
+                // (#3463). The key page brings them back here afterwards.
+                const err = (await res.json().catch(() => null)) as { error?: { code?: string } } | null;
+                if (res.status === 403 && err?.error?.code === 'ACCESS_KEY_REQUIRED') {
+                    window.location.assign('/access-key?next=%2Fstart');
+                    return;
+                }
                 fail(t('failed'));
                 return;
             }

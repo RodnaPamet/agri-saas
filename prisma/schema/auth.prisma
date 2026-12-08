@@ -731,6 +731,14 @@ model User {
   // `TERMS_VERSION` from `@/lib/legal/terms` to tell whether somebody is
   // behind.
   acceptedTermsAt DateTime?
+  /// When this person was let in (#3463): by spending an access key, by
+  /// accepting a farm invitation, or — for everyone who had an account when
+  /// keys started — their account's creation, backfilled by the migration.
+  ///
+  /// NULL holds the session at `/access-key` (the `accessPending` claim),
+  /// the terms gate's pattern. A timestamp rather than a boolean for the same
+  /// reason `acceptedTermsAt` is one: "since when" is the question asked.
+  accessGrantedAt DateTime?
   /// When platform moderation withheld this account's access (P5.9, #1600).
   ///
   /// A TIMESTAMP rather than a boolean, because "suspended since when" is a
@@ -887,6 +895,10 @@ model User {
   notifications                 Notification[]
   pushSubscriptions             PushSubscription[]
   sessions                      AuthSession[]
+  /// The access key this account spent (#3463); at most one.
+  accessKeyUsed                 AccessKey?                   @relation("AccessKeyUsedBy")
+  /// The access keys this person generated as the platform superuser.
+  accessKeysCreated             AccessKey[]                  @relation("AccessKeyCreatedBy")
   assignedTasks                 Task[]                       @relation("TaskAssignee")
   createdTasks                  Task[]                       @relation("TaskCreator")
   reviewingTasks                Task[]                       @relation("TaskReviewer")
@@ -1529,4 +1541,32 @@ model TenantScimToken {
   tenant     Tenant    @relation(fields: [tenantId], references: [id])
 
   @@index([tenantId])
+}
+
+/// An access key (#3463, owner 2026-12-08): what lets a NEW account in.
+///
+/// One person per key, no expiry, revocable. Generated on the platform
+/// farm's admin page and handed out by the owner; spent at `/access-key`.
+///
+/// The code is stored as it was handed out, not hashed: the owner's list must
+/// show each unused key to send it, and a key is an invitation to create an
+/// account (which still signs in with Google, Microsoft, Apple or a verified
+/// email), not a credential to one. Revoking it is the remedy for a leak.
+model AccessKey {
+  id          String    @id @default(cuid())
+  /// «AGR-7KQ2-M9XD»: Crockford-style letters and digits, no 0/O/1/I/L/U.
+  code        String    @unique
+  /// Who it is for, in the owner's words; optional.
+  note        String?
+  createdAt   DateTime  @default(now())
+  createdById String?
+  createdBy   User?     @relation("AccessKeyCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  /// Spent: by whom and when. `usedById` is unique — one account, one key.
+  usedAt      DateTime?
+  usedById    String?   @unique
+  usedBy      User?     @relation("AccessKeyUsedBy", fields: [usedById], references: [id], onDelete: SetNull)
+  revokedAt   DateTime?
+
+  @@index([createdAt])
+  @@index([createdById])
 }

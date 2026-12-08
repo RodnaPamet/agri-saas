@@ -30,6 +30,11 @@ export default async function TenantsPage() {
         redirect('/login');
     }
 
+    // #3463: a new account nobody has let in is asked for its key first.
+    if (session.user.accessPending === true) {
+        redirect('/access-key?next=%2Ftenants');
+    }
+
     // Not covered by `getTenantServerContext` — this page is person-scoped and
     // reads its farm list straight from Prisma, which is exactly why it needs
     // its own call (#1657). Without it a suspended account is shown the names

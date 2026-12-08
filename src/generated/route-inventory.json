@@ -260,6 +260,11 @@
       "documented": true
     },
     {
+      "path": "/api/auth/access-key",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/auth/change-password",
       "status": "live",
       "documented": true
@@ -832,6 +837,16 @@
     },
     {
       "path": "/api/t/{tenantSlug}/access-reviews/{reviewId}/evidence",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/t/{tenantSlug}/admin/access-keys",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/t/{tenantSlug}/admin/access-keys/{id}/revoke",
       "status": "live",
       "documented": true
     },
