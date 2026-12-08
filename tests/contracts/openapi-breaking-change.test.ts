@@ -203,12 +203,95 @@ describe('breaking-change classifier — the ADDITIVE cases must stay SILENT', (
         expect(findBreakingChanges(before, after)).toEqual([]);
     });
 
-    it('a WIDENED type (string -> string|null) is not breaking', () => {
-        // A superset still decodes everything the old client could send.
-        const before = schemaSpec({ Thing: { type: 'object', properties: { a: { type: 'string' } } } });
-        const after = schemaSpec({
-            Thing: { type: 'object', properties: { a: { type: ['string', 'null'] } } },
-        });
+    /**
+     * Widening is additive one way and breaking the other — #3437.
+     *
+     * This case used to be `expect(...).toEqual([])` on a bare schema map,
+     * under the comment "a superset still decodes everything the old client
+     * could send". True of a REQUEST, and the exact opposite on a RESPONSE: a
+     * server that may now answer `null` breaks every client decoding a
+     * number. #3293 made precisely that change to
+     * `AutomationRuleEvidence.successRate` and this gate reported nothing.
+     *
+     * So the case splits by direction, the same way `property-now-required`
+     * already did one level up — and in the mirror image, which is what makes
+     * the pair worth reading together.
+     */
+    const widened = { type: 'object', properties: { a: { type: ['string', 'null'] } } };
+    const narrow = { type: 'object', properties: { a: { type: 'string' } } };
+
+    it('a WIDENED type is not breaking on a REQUEST — a server accepting more breaks nobody', () => {
+        const before = pathSpec({ Thing: narrow }, { reqRef: 'Thing' });
+        const after = pathSpec({ Thing: widened }, { reqRef: 'Thing' });
+        expect(findBreakingChanges(before, after)).toEqual([]);
+    });
+
+    it('a WIDENED type IS breaking on a RESPONSE — the #3437 case', () => {
+        const before = pathSpec({ Thing: narrow }, { resRef: 'Thing' });
+        const after = pathSpec({ Thing: widened }, { resRef: 'Thing' });
+        const found = findBreakingChanges(before, after);
+        expect(found.map((f) => f.kind)).toEqual(['nullable-widened']);
+        // The message has to name what the client was decoding, because that
+        // is the fact a reader needs to judge the blast radius.
+        expect(found[0].detail).toMatch(/may now be null/);
+        expect(found[0].detail).toMatch(/string/);
+    });
+
+    it('a schema reachable from BOTH is breaking — readable wins here', () => {
+        // The mirror of `treats a schema reachable from BOTH as a request
+        // schema`: each rule takes the direction that makes it REPORT, because
+        // a schema that is both sent and read has clients of both kinds.
+        const before = pathSpec({ Thing: narrow }, { reqRef: 'Thing', resRef: 'Thing' });
+        const after = pathSpec({ Thing: widened }, { reqRef: 'Thing', resRef: 'Thing' });
+        expect(findBreakingChanges(before, after).map((f) => f.kind)).toEqual(['nullable-widened']);
+    });
+
+    it('a bare schema map is STRICT here too — absence of information is not permission', () => {
+        // `schemaSpec` has no paths, so nothing says who produces this object.
+        // The sibling rule already fails toward reporting on that input; so
+        // does this one, or a schema-only caller would be silently exempt.
+        expect(findBreakingChanges(schemaSpec({ Thing: narrow }), schemaSpec({ Thing: widened })))
+            .toHaveLength(1);
+    });
+
+    it('a type set that ALREADY admitted null is not breaking when it stays', () => {
+        // The control that keeps the rule about the TRANSITION. Without it,
+        // "reports every nullable response property" would pass the case above.
+        const spec = pathSpec({ Thing: widened }, { resRef: 'Thing' });
+        expect(findBreakingChanges(spec, spec)).toEqual([]);
+    });
+
+    it('NARROWING on a response is still the old `type-changed`, not the new kind', () => {
+        // The reverse edit, so the two rules cannot be collapsed: losing a
+        // type breaks a sender and is reported as before.
+        const before = pathSpec({ Thing: widened }, { reqRef: 'Thing' });
+        const after = pathSpec({ Thing: narrow }, { reqRef: 'Thing' });
+        expect(findBreakingChanges(before, after).map((f) => f.kind)).toEqual(['type-changed']);
+    });
+
+    it('the `anyOf` nullability spelling is NOT reported, and that is a decision', () => {
+        // Measured on the committed spec: `type: [T, "null"]` appears 1349
+        // times, the `anyOf` member form 60. The second is deliberately out of
+        // scope because #1109 MOVED a nullability from a named schema's root
+        // out to its referencing site — shape-preserving, and visible at that
+        // site as exactly this form. A rule firing on it would redden a pure
+        // relocation, which is how a merge gate gets switched off. Pinned so
+        // the gap is a recorded decision rather than something that looks
+        // forgotten; tracked separately.
+        const before = pathSpec(
+            { Thing: { type: 'object', properties: { a: { $ref: '#/components/schemas/Leaf' } } }, Leaf: { type: 'string' } },
+            { resRef: 'Thing' },
+        );
+        const after = pathSpec(
+            {
+                Thing: {
+                    type: 'object',
+                    properties: { a: { anyOf: [{ $ref: '#/components/schemas/Leaf' }, { type: 'null' }] } },
+                },
+                Leaf: { type: 'string' },
+            },
+            { resRef: 'Thing' },
+        );
         expect(findBreakingChanges(before, after)).toEqual([]);
     });
 
@@ -285,6 +368,82 @@ describe('the guard, against the real committed spec', () => {
         expect(found.length).toBeGreaterThan(0);
         expect(found[0].kind).toBe('property-removed');
         expect(found[0].property).toBe(victim);
+    });
+
+    it('MUTATION PROOF: widening a real RESPONSE property to nullable IS caught — #3437', () => {
+        // The edit #3293 actually made, replayed on the real spec. Before this
+        // rule the classifier reported `breaking: []` for it, with all eleven
+        // contract suites green — and a client decoding a number breaks on
+        // `null` either way, which is why it belongs with `property-removed`
+        // rather than beside it.
+        //
+        // The victim is DERIVED, not picked by key order: a schema directly
+        // referenced from a `responses` node and from no `requestBody`, with a
+        // non-nullable scalar leaf. Both halves of that choice are asserted
+        // below, so "a response property" is a stated property of this proof
+        // rather than an accident — the lesson the depth-0 proof above paid
+        // for, where `Object.keys(props)[0]` was a top-level key by
+        // construction and hid every nested property for months.
+        //
+        // My first draft wrote this filter as `(n) => !inRequests(n) || true`,
+        // which cannot filter anything. It passed, which is the point: a
+        // control that cannot express failure reads exactly like one that
+        // works.
+        const refsUnder = (node: unknown, into: Set<string>): void => {
+            if (!node || typeof node !== 'object') return;
+            if (Array.isArray(node)) {
+                for (const v of node) refsUnder(v, into);
+                return;
+            }
+            for (const [k, v] of Object.entries(node as Record<string, unknown>)) {
+                if (k === '$ref' && typeof v === 'string') into.add(v.split('/').pop()!);
+                else refsUnder(v, into);
+            }
+        };
+        const fromResponses = new Set<string>();
+        const fromRequests = new Set<string>();
+        for (const item of Object.values(committed.paths ?? {})) {
+            for (const op of Object.values(item as Record<string, unknown>)) {
+                if (!op || typeof op !== 'object') continue;
+                refsUnder((op as Record<string, unknown>).responses, fromResponses);
+                refsUnder((op as Record<string, unknown>).requestBody, fromRequests);
+            }
+        }
+        // Floors on the derivation itself: either set coming back empty would
+        // make the search below select on nothing.
+        expect(fromResponses.size).toBeGreaterThan(50);
+        expect(fromRequests.size).toBeGreaterThan(10);
+
+        const scalarLeaf = (n: string): string | undefined => {
+            const props = committed.components.schemas[n]?.properties;
+            if (!props) return undefined;
+            return Object.keys(props).find(
+                (p) => typeof props[p]?.type === 'string' && props[p].type !== 'null',
+            );
+        };
+        const name = [...fromResponses]
+            .filter((n) => !fromRequests.has(n))
+            .find((n) => scalarLeaf(n) !== undefined);
+        expect(name).toBeDefined();
+
+        // The asserted choice: referenced from a response, by no request.
+        expect(fromResponses.has(name!)).toBe(true);
+        expect(fromRequests.has(name!)).toBe(false);
+
+        const mutated = JSON.parse(JSON.stringify(committed));
+        const props = mutated.components.schemas[name!].properties;
+        const victim = scalarLeaf(name!)!;
+        const was = props[victim].type;
+        // Precondition, asserted: it did NOT already admit null, or the
+        // mutation would be a no-op and this proof would pass over nothing.
+        expect(was).not.toBe('null');
+        props[victim].type = [was, 'null'];
+
+        const found = findBreakingChanges(committed, mutated);
+        const widenings = found.filter((f) => f.kind === 'nullable-widened');
+        expect(widenings.length).toBeGreaterThan(0);
+        expect(widenings[0].property).toBe(victim);
+        expect(widenings[0].detail).toMatch(/may now be null/);
     });
 
     it('MUTATION PROOF: adding an optional field to the real spec is NOT caught', () => {
