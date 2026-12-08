@@ -534,6 +534,68 @@ export function fieldCadastreParcelsSql(
 }
 
 /**
+ * The КАИС имоти inside an OUTLINE the caller supplies — a МЗХ physical block
+ * (ФБ) on the orthophoto map, the farm's or a neighbour's (#3459). The same
+ * rule as `fieldCadastreParcelsSql`: an имот is inside when at least
+ * `minShare` of ITS OWN area lies within the outline. Global data only — the
+ * outline is public (МЗХ's) and so is the cadastre — so no tenant binds here.
+ *
+ * `outline` goes in as a bound GeoJSON string, never interpolated.
+ */
+export function cadastreParcelsInsideOutlineSql(
+    outline: Polygon | MultiPolygon,
+    ekattes: readonly string[],
+    minShare: number,
+    limit: number,
+): Prisma.Sql {
+    const json = JSON.stringify(outline);
+    return Prisma.sql`
+        WITH shape AS (
+            SELECT g, ST_XMin(g) AS x0, ST_XMax(g) AS x1, ST_YMin(g) AS y0, ST_YMax(g) AS y1
+            FROM (SELECT ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON(${json}), 4326)) AS g) s
+        ),
+        near AS (
+            SELECT c."cadastralId", c."ekatte", c."geometry", c."nusetype",
+                   ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON(c."geometry"::text), 4326)) AS cg,
+                   shape.g
+            FROM "CadastreLookupParcel" c, shape
+            WHERE c."ekatte" IN (${Prisma.join([...ekattes])})
+              AND c."geometry" IS NOT NULL
+              AND c."maxLon" >= shape.x0 AND c."minLon" <= shape.x1
+              AND c."maxLat" >= shape.y0 AND c."minLat" <= shape.y1
+        )
+        SELECT "cadastralId", "ekatte", "geometry", "nusetype"
+        FROM near
+        WHERE ST_Intersects(g, cg)
+          AND ST_Area(ST_Intersection(g, cg)::geography)
+              >= ${minShare} * NULLIF(ST_Area(cg::geography), 0)
+        LIMIT ${limit}`;
+}
+
+/**
+ * The settlements ALREADY INDEXED whose parcels' boxes meet `bbox` (#3459).
+ *
+ * A ФБ's number names a settlement, and it is not always the cadastre's: the
+ * farm field «15655-3» lies in ФБ 24236-608 while its имоти are settlement
+ * 15655 (measured 2026-12-07). Bulgaria's ЕКАТТЕ boundaries are not in this
+ * repository, so the only other answer to "which settlement is this" is the
+ * index itself. Reads the derived box columns only; bounded by `limit`.
+ */
+export function indexedSettlementsMeetingBboxSql(
+    bbox: readonly [number, number, number, number],
+    limit: number,
+): Prisma.Sql {
+    const [west, south, east, north] = bbox;
+    return Prisma.sql`
+        SELECT DISTINCT "ekatte"
+        FROM "CadastreLookupParcel"
+        WHERE "maxLon" >= ${west} AND "minLon" <= ${east}
+          AND "maxLat" >= ${south} AND "minLat" <= ${north}
+        ORDER BY "ekatte" ASC
+        LIMIT ${limit}`;
+}
+
+/**
  * SQL fragment converting a GeoJSON LineString (the split "blade") into a
  * PostGIS `geometry(LineString, 4326)`. Used as the second argument to
  * `ST_Split` in `splitParcelGeoJsonSql`.

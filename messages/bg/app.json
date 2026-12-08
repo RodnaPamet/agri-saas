@@ -7110,6 +7110,7 @@
         }
     },
     "errors": {
+        "CADASTRE_OUTLINE_TOO_LARGE": "Очертанието е по-голямо от физически блок.",
         "MZH_DOCUMENT_NOT_FOUND": "Документът на МЗХ не беше намерен.",
         "SEARCH_TOO_SHORT": "Въведете поне 2 знака.",
         "INVALID_SCOPE": "Невалиден обхват на търсене.",
