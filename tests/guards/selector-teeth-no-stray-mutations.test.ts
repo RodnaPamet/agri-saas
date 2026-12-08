@@ -39,6 +39,15 @@ import * as path from 'node:path';
 const ROOT = path.resolve(__dirname, '..', '..');
 
 /**
+ * `<file>.teeth-bak` (pre-#3375) or `<file>.teeth-bak.<pid>` (current).
+ *
+ * Anchored at the END so a source file merely NAMED `…teeth-bak-notes.ts`
+ * is not reported as a stray, and the pid group is digits-only so the
+ * `rel` derivation below cannot strip part of a real filename.
+ */
+export const BACKUP_SUFFIX = /\.teeth-bak(\.\d+)?$/;
+
+/**
  * What to do about one stray backup, from the three facts that decide it.
  *
  * Pure, and exported so the controls below can feed it combinations the repo
@@ -161,6 +170,23 @@ describe('selector-teeth leaves no mutation behind', () => {
             expect(ADVICE['delete-the-backup']).toMatch(/predate/);
         });
 
+        it('the matcher sees BOTH backup name shapes, and nothing else — #3375', () => {
+            // The pid-unique name landed with #3375. A matcher that still only
+            // knew `.teeth-bak` would select nothing while a mutation sat in
+            // the tree beside `…​.teeth-bak.41234`, and would report that as a
+            // pass — this guard's own failure mode, one level up.
+            expect(BACKUP_SUFFIX.test('tests/guards/x.test.ts.teeth-bak')).toBe(true);
+            expect(BACKUP_SUFFIX.test('tests/guards/x.test.ts.teeth-bak.41234')).toBe(true);
+            // Not a backup: a source file that merely contains the word, and a
+            // non-numeric tail, which would otherwise make the `rel`
+            // derivation below strip part of a real filename.
+            expect(BACKUP_SUFFIX.test('scripts/teeth-bak-notes.ts')).toBe(false);
+            expect(BACKUP_SUFFIX.test('tests/guards/x.test.ts.teeth-bak.notapid')).toBe(false);
+            // And the derivation round-trips for both shapes.
+            expect('a.ts.teeth-bak'.replace(BACKUP_SUFFIX, '')).toBe('a.ts');
+            expect('a.ts.teeth-bak.41234'.replace(BACKUP_SUFFIX, '')).toBe('a.ts');
+        });
+
         it('headBlob answers for a tracked file and null for a missing one', () => {
             // A control on the git read itself. If it threw for everything, every
             // stray would be classified `untracked` and the diagnosis would be
@@ -171,14 +197,21 @@ describe('selector-teeth leaves no mutation behind', () => {
     });
 
     it('no .teeth-bak is left in the tree', () => {
-        const stray = files.filter((f) => f.endsWith('.teeth-bak')).map((f) => path.relative(ROOT, f));
+        // BOTH name shapes — #3375 made the backup pid-unique
+        // (`<file>.teeth-bak.<pid>`) so two concurrent sweeps cannot consume
+        // each other's, and the pid-less form stays matched because a stray
+        // written by a pre-#3375 run is still a stray. Matching only the old
+        // shape would have left this guard reading an empty selection while a
+        // mutation sat in the tree — the failure it exists to prevent, in its
+        // own matcher.
+        const stray = files.filter((f) => BACKUP_SUFFIX.test(f)).map((f) => path.relative(ROOT, f));
 
         // A DIAGNOSIS per stray rather than one instruction for all of them.
         // The failure message is the only thing a reader acts on, so it has to
         // be derived from this tree's state and not from an assumption about
         // which copy is newer.
         const diagnosis = stray.map((bak) => {
-            const rel = bak.replace(/\.teeth-bak$/, '');
+            const rel = bak.replace(BACKUP_SUFFIX, '');
             const head = headBlob(rel);
             const source = fs.existsSync(path.join(ROOT, rel))
                 ? fs.readFileSync(path.join(ROOT, rel), 'utf8')
