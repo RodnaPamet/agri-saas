@@ -79,6 +79,10 @@ const ADMIN_ONLY_ROUTES = [
     // this list by a distance: the others curate data a farm reads, while a
     // switch here turns a FEATURE on or off for every farm at once.
     'admin/feature-flags/route.ts',
+    // «Ключове за достъп» (#3463) — who may open a new account. Same two
+    // gates: `admin.manage`, and the platform tenant in the handler.
+    'admin/access-keys/route.ts',
+    'admin/access-keys/[id]/revoke/route.ts',
     // «Потвърждаване на стопанства» (#2963) — the session-authenticated door
     // onto the farm-identity review queue. Same two gates as its neighbours,
     // and `admin.manage` alone is further from sufficient here than anywhere

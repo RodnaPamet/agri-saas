@@ -124,6 +124,11 @@ enum PlatformAuditAction {
   // with no clears would show every corrected window as still corrected.
   AGRO_CALENDAR_OVERRIDE_SET
   AGRO_CALENDAR_OVERRIDE_CLEARED
+  // #3463 — access keys made and revoked by the platform superuser. Paired by
+  // the same argument: a history of keys made with no revocations would show
+  // every key as still good. Spending one is on the key row, not here.
+  ACCESS_KEYS_GENERATED
+  ACCESS_KEY_REVOKED
 }
 
 model PlatformAuditLog {

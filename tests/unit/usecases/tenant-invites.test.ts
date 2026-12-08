@@ -501,6 +501,8 @@ describe('redeemInvite — atomic claim + email binding', () => {
                     // holds a seat before counting one against the plan.
                     findUnique: jest.fn().mockResolvedValue(null),
                 },
+                // #3463: accepting lets a new account in.
+                user: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
                 tenant: {
                     findUnique: jest.fn().mockResolvedValue({ slug: 'acme' }),
                     findFirst: jest.fn().mockResolvedValue({ slug: 'acme' }),

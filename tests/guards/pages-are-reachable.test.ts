@@ -186,6 +186,7 @@ const ROOT_PAGE_SENDERS: Readonly<Record<string, string>> = {
     '/start': 'Registration. Linked from `/login` and from the landing page — the one root page whose audience has no account yet.',
     '/forgot-password': 'Linked from `/login`. The in-app half of the reset flow, whose emailed half is `/reset-password`.',
     '/reset-password': 'An EMAILED token link, built by `sendPasswordResetEmail`. Suppressed above — nothing in-app links it, and nothing should.',
+    '/access-key': 'A gate HOLD (#3463): the Edge keeps a new account nobody has let in here until it spends a key; `/tenants`, `/no-tenant`, `/start` and the farm wizard send it too. Arrival is a redirect, not a click.',
     '/accept-terms': 'A gate HOLD: the Edge keeps an unconsented session here rather than stamping an agreement nobody gave. Arrival is a redirect, not a click.',
     '/no-tenant': 'A gate BOUNCE: `src/middleware.ts` redirects here in four places when an authenticated person has no membership, and `/tenants` sends them at zero memberships.',
     '/suspended': 'A refusal destination, from `src/lib/auth/suspension-page.ts`. Reached by being turned away somewhere else.',

@@ -57,6 +57,7 @@ import { mintAppleClientSecret } from '@/lib/auth/apple-client-secret';
 import { secureCookiesEnabled } from '@/lib/auth/secure-cookies';
 import { redeemPendingInvites } from '@/lib/auth/invite-redemption';
 import { markEmailVerifiedByIdp } from '@/lib/auth/email-verified-by-idp';
+import { isAccessPending } from '@/lib/auth/access-pending';
 
 // ─── Type augmentation ──────────────────────────────────────────────
 //
@@ -119,6 +120,8 @@ declare module 'next-auth' {
             membershipsTruncated?: boolean;
             /** P3.1 — no recorded terms acceptance; the Edge holds at /accept-terms. */
             termsPending?: boolean;
+            /** #3463 — a new account not yet let in; the Edge holds at /access-key. */
+            accessPending?: boolean;
             /**
              * The Epic C.3 `UserSession.sessionId` this session is tracked by.
              *
@@ -165,6 +168,8 @@ declare module 'next-auth/jwt' {
         mfaPendingTenantIds?: string[];
         /** P3.1 — no recorded terms acceptance; the Edge holds at /accept-terms. */
         termsPending?: boolean;
+        /** #3463 — a new account not yet let in; the Edge holds at /access-key. */
+        accessPending?: boolean;
         mfaFailClosed?: boolean;
         /** Active tenant memberships, capped at MAX_JWT_MEMBERSHIPS. */
         memberships?: MembershipEntry[];
@@ -838,14 +843,21 @@ export const authOptions: NextAuthOptions = {
                 // exists to prevent. Note that is the OPPOSITE trade from
                 // `mfaFailClosed` below, where failing closed locks a user out
                 // of their own account.
+                //
+                // The access hold (#3463) rides the same read and the same
+                // shape: set at sign-in, re-read only while pending, and held
+                // on a read error — asking for a key again is harmless, letting
+                // an account in that nobody let in is the thing it prevents.
                 try {
                     const consent = await prisma.user.findUnique({
                         where: { id: token.userId! },
-                        select: { acceptedTermsAt: true },
+                        select: { acceptedTermsAt: true, accessGrantedAt: true },
                     });
                     token.termsPending = consent?.acceptedTermsAt == null;
+                    token.accessPending = await isAccessPending(prisma, token.userId!, consent?.accessGrantedAt);
                 } catch (err) {
                     token.termsPending = true;
+                    token.accessPending = true;
                     edgeLogger.error('terms consent lookup failed — holding', {
                         component: 'auth',
                         error: err instanceof Error ? err.message : String(err),
@@ -1016,6 +1028,23 @@ export const authOptions: NextAuthOptions = {
                 }
             }
 
+            // Access-key completion check (#3463): the terms check's shape. A
+            // session let in reads nothing; one still held notices the key it
+            // just spent, or the invitation it just accepted.
+            if (token.accessPending === true && token.userId) {
+                try {
+                    const access = await prisma.user.findUnique({
+                        where: { id: token.userId },
+                        select: { accessGrantedAt: true },
+                    });
+                    if (!(await isAccessPending(prisma, token.userId, access?.accessGrantedAt))) {
+                        token.accessPending = false;
+                    }
+                } catch {
+                    // Keep holding; asking again is the safe failure.
+                }
+            }
+
             // MFA challenge completion check.
             if (token.mfaPending === true && token.userId && token.tenantId) {
                 try {
@@ -1165,6 +1194,7 @@ export const authOptions: NextAuthOptions = {
                 // list is capped and I cannot see all of them".
                 session.user.membershipsTruncated = token.membershipsTruncated ?? false;
                 session.user.termsPending = token.termsPending ?? false;
+                session.user.accessPending = token.accessPending ?? false;
                 // Token-only until #3271. Left UNDEFINED rather than defaulted:
                 // an empty string would match no row and read as a value.
                 if (typeof token.userSessionId === 'string' && token.userSessionId) {
@@ -1262,7 +1292,7 @@ export async function buildSessionClaims(input: {
 }): Promise<JWT | null> {
     const dbUser = await prisma.user.findUnique({
         where: { id: input.userId },
-        select: { email: true, acceptedTermsAt: true },
+        select: { email: true, acceptedTermsAt: true, accessGrantedAt: true },
     });
     if (!dbUser?.email) return null;
 
@@ -1290,6 +1320,9 @@ export async function buildSessionClaims(input: {
         // consent page, and strictness is affordable on a path with no session
         // yet — there is nobody to lock out of their own account.
         termsPending: dbUser.acceptedTermsAt == null,
+        // #3463, the same argument: present on every hand-minted token (the
+        // phone's exchange, Apple, refresh), a pure function of the row.
+        accessPending: await isAccessPending(prisma, input.userId, dbUser.accessGrantedAt),
         // Present, never absent — see `MfaClaimSource`. The same argument the
         // comment above makes for `termsPending` applies here and was missed:
         // this is the single producer, every hand-minted session comes through

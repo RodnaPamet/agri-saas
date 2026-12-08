@@ -74,7 +74,9 @@ const made: string[] = [];
 async function makeUser(acceptedTermsAt: Date | null): Promise<string> {
     const email = `terms-claim-${randomUUID()}@example.test`;
     const user = await prisma.user.create({
-        data: { email, emailHash: hashForLookup(email), acceptedTermsAt },
+        // Let in (#3463): this suite is about the terms, and a new account
+        // owing an access key would be held for that instead.
+        data: { email, emailHash: hashForLookup(email), acceptedTermsAt, accessGrantedAt: new Date() },
         select: { id: true },
     });
     made.push(user.id);

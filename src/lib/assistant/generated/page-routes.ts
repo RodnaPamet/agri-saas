@@ -40,6 +40,7 @@
 export const PAGE_ROUTE_TEMPLATES: readonly string[] = [
     "/",
     "/accept-terms",
+    "/access-key",
     "/account",
     "/account/profile",
     "/account/security",
@@ -68,6 +69,7 @@ export const PAGE_ROUTE_TEMPLATES: readonly string[] = [
     "/t/[tenantSlug]/access-reviews",
     "/t/[tenantSlug]/access-reviews/[reviewId]",
     "/t/[tenantSlug]/admin",
+    "/t/[tenantSlug]/admin/access-keys",
     "/t/[tenantSlug]/admin/api-keys",
     "/t/[tenantSlug]/admin/audit-log",
     "/t/[tenantSlug]/admin/billing",

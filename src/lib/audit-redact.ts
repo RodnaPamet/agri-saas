@@ -76,6 +76,10 @@ const SENSITIVE_PATTERNS = [
     /encrypted/i,
     /^salt$/i,
     /^ssn$/i,
+    // #3463 — `AccessKey.code`, the one column of that name: an unused key is
+    // something anyone reading the audit trail could spend. Exact, so a nested
+    // `errorCode` or `lotCode` is untouched.
+    /^code$/i,
     // ── AI prompt/response fields (feat/ai-guardrails) ──
     // Never store the raw prompt/response/messages of an AI call in an
     // audit row. These are ANCHORED so that they alone do not match

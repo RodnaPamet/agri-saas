@@ -689,6 +689,15 @@ async function finalizeInviteRedemption(
         });
         if (!tenant) throw internal('Invariant: tenant disappeared mid-redemption');
 
+        // An invitation lets a new account in, as a key does (#3463, owner
+        // 2026-12-08: only new accounts that nobody invited need a key). In
+        // the membership's transaction so the two cannot part; conditional so
+        // an earlier grant keeps its date.
+        await tx.user.updateMany({
+            where: { id: userId, accessGrantedAt: null },
+            data: { accessGrantedAt: new Date() },
+        });
+
         return {
             membershipId: membership.id,
             tenantId: invite.tenantId,

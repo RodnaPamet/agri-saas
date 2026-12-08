@@ -324,6 +324,13 @@ export const ROUTE_PERMISSIONS: readonly RoutePermissionRule[] = [
             'door exists so a decision names a PERSON rather than a key generation.',
     },
     {
+        path: new RegExp(`^${T}\\/admin\\/access-keys(\\/.*)?$`),
+        permission: 'admin.manage',
+        note:
+            'Access keys (#3463) — who may open a new account on the whole deployment. ' +
+            'Platform-tenant gated in-handler; admin.manage is the role floor.',
+    },
+    {
         path: new RegExp(`^${T}\\/admin\\/feature-flags(\\/.*)?$`),
         permission: 'admin.manage',
         note:

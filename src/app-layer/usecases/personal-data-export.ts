@@ -217,6 +217,9 @@ export async function exportPersonalData(userId: string): Promise<PersonalDataEx
             uiLanguage: true,
             emailVerified: true,
             acceptedTermsAt: true,
+            // #3463 — when this person was let in (key, invitation, or the
+            // account predating keys). Their own fact, so it is theirs to see.
+            accessGrantedAt: true,
             suspendedAt: true,
             createdAt: true,
             updatedAt: true,
