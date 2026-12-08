@@ -556,12 +556,13 @@ describe('SWEEP over every site the committed spec has BELOW depth 0', () => {
      * The whole widening sweep, once — and ONE selector rather than four.
      *
      * `widenable`, `sweep` and a memo wrapper were separate module-level
-     * helpers. `selector-teeth` audits each at roughly `9 guts x one jest
-     * invocation`, and the shard carrying this file hit its
-     * `timeout-minutes: 30` twice: the file has 22 auditable declarations and
-     * the partition is by FILE COUNT (`FILES_PER_SHARD: 3`), not by selector
-     * count. Four helpers for two assertions is also more surface than the
-     * work needs.
+     * helpers. `selector-teeth` audits each at roughly one jest invocation,
+     * and the shard carrying this file hit its `timeout-minutes: 30` three
+     * times while the partition was by file count. **#3451 fixed that end** —
+     * shards are packed to a budget in SELECTORS now, so a file this dense
+     * gets a shard to itself — and the fold stands on its own merits anyway:
+     * four helpers for two assertions is more surface than the work needs,
+     * and every one of them costs the audit an invocation.
      *
      * A site whose target is a `$ref`, has no `type`, or already admits `null`
      * is a NO-OP under the mutation — 175 of 988, measured — and a no-op is
