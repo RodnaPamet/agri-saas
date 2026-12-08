@@ -205,7 +205,7 @@ describe('the plan step routes each baseless event to the right branch', () => {
                 GITHUB_EVENT_NAME: event,
                 BASE: '',
                 GITHUB_OUTPUT: output,
-                FILES_PER_SHARD: '3',
+                SELECTORS_PER_SHARD: '12',
                 ...extraEnv,
             },
         });

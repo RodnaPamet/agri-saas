@@ -956,6 +956,16 @@ client extension (`src/lib/prisma.ts`). The manifest is
   chars, or equal to the dev fallback — the zod schema in `src/env.ts`, and
   startup hooks in `src/instrumentation.ts`, `scripts/worker.ts` and
   `scripts/scheduler.ts`.
+  **Those two scripts are the population TODAY, not the definition** (#2972).
+  `encryption-gate-covers-every-app-process` derives it from
+  `deploy/docker-compose.vm.yml`: every service on this repo's image, and
+  within its `command:`, every `node dist/<name>.mjs` must have a
+  `scripts/<name>.ts` that AWAITS the gate. So a THIRD long-lived process is
+  covered the day it is added to compose rather than when somebody remembers
+  this sentence. The web container is excluded by construction (no `command:`,
+  so it runs the image entrypoint where `instrumentation.ts` holds the gate),
+  and a sidecar in its own image — `zarnoborsa` — by its IMAGE rather than by
+  an exemption list, because a list is what goes stale.
 
 Key hierarchy: `DATA_ENCRYPTION_KEY` (master KEK) wraps a per-tenant DEK on
 `Tenant.encryptedDek`. Ciphertexts carry a `v1:` (global KEK, legacy) or `v2:`

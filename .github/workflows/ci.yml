@@ -332,7 +332,12 @@ jobs:
           # lands in exactly one shard; this only decides how many run in
           # parallel. At ~3 selectors a file, 9 guts and ~5s a run, three files
           # is roughly 7 minutes.
-          FILES_PER_SHARD: "3"
+          # Selectors, not files — #3451. A file costs one baseline run plus
+          # one mutated run per module-level selector, each a separate jest
+          # invocation at 44-54s, so FILES_PER_SHARD bounded the wrong
+          # quantity: three files carrying 20 selectors between them is a
+          # 20-invocation shard. 12 is ~13 invocations, ~11 min at 50s.
+          SELECTORS_PER_SHARD: "12"
         run: |
           set -euo pipefail
           # A base is GUARANTEED on pull_request and merge_group. If it is
@@ -495,19 +500,37 @@ jobs:
             echo 'shards=[]' >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          echo "partitioning $TOTAL changed guard/guardrail file(s), $FILES_PER_SHARD per shard:"
+          echo "partitioning $TOTAL changed guard/guardrail file(s), $SELECTORS_PER_SHARD selector(s) per shard:"
           printf '  %s\n' "${ALL[@]}"
 
-          # `range(...) as $i | .[$i:$i+$n]` rather than jq's `_nwise`: the
-          # latter is an INTERNAL function, undocumented and removable, and a
-          # CI step that depends on a private builtin breaks on a jq bump with
-          # no warning. Verified identical on n = 1, 2, 3 and 5.
+          # Packed by SELECTOR COUNT — #3451. This was `jq` slicing the list
+          # into fixed groups of three, which bounded the wrong quantity: the
+          # audit costs one baseline run plus one mutated run per module-level
+          # selector, so a shard's wall clock is set by the declarations its
+          # files happen to carry. Measured: `openapi-breaking-depth.test.ts`
+          # carries 18 against a population mean of ~2.4, and its shard hit
+          # `timeout-minutes: 30` three times — twice reporting a red required
+          # check with NO audit output at all, because the job was cancelled
+          # before the tool could report.
+          #
+          # The weight comes from `selectorsIn`, the same parser the audit
+          # uses, IMPORTED rather than reimplemented: a second definition of
+          # "module-level function-valued declaration" is the drift that would
+          # make the packer and the auditor disagree.
+          #
+          # CAPTURED, NOT PIPED THROUGH PROCESS SUBSTITUTION, for the reason
+          # the rotation call below gives: `set -o pipefail` does not reach
+          # inside `< <(...)`, so a node process exiting 1 there would leave
+          # this step at exit 0 with an empty partition — a green audit of
+          # nothing.
           #
           # The partition is PROVEN a cover in the same step that builds it. A
           # partition bug would otherwise present as "every shard green" over a
           # subset — which is the cap this change removes, one level up.
-          SHARDS="$(printf '%s\n' "${ALL[@]}" | jq -R . | jq -s --argjson n "$FILES_PER_SHARD" \
-            '[range(0; length; $n) as $i | .[$i:$i+$n] | { files: join(" "), label: ((.[0] | split("/") | last) + (if length > 1 then " +" + ((length - 1) | tostring) else "" end)) }]')"
+          if ! SHARDS="$(printf '%s\n' "${ALL[@]}" | node scripts/selector-teeth-shards.mjs)"; then
+            echo "::error::the shard packer failed, so no partition exists. Refusing to run a matrix that would report green over nothing."
+            exit 1
+          fi
           COVERED="$(jq -r '[.[].files | split(" ") | length] | add // 0' <<<"$SHARDS")"
           NSHARDS="$(jq 'length' <<<"$SHARDS")"
           echo "$NSHARDS shard(s) covering $COVERED file(s)"
@@ -518,7 +541,7 @@ jobs:
           # GitHub's hard matrix ceiling, hit LOUDLY rather than truncated. 256
           # shards is 768 guard files and wants splitting anyway.
           if [ "$NSHARDS" -gt 256 ]; then
-            echo "::error::$NSHARDS shards exceeds GitHub's 256-job matrix limit. Split the PR rather than raising FILES_PER_SHARD, which would trade parallelism back for the wall-clock ceiling that made the old cap necessary."
+            echo "::error::$NSHARDS shards exceeds GitHub's 256-job matrix limit. Split the PR rather than raising SELECTORS_PER_SHARD, which would trade parallelism back for the wall-clock ceiling that made the old cap necessary."
             exit 1
           fi
           echo "shards=$(jq -c . <<<"$SHARDS")" >> "$GITHUB_OUTPUT"
@@ -554,8 +577,24 @@ jobs:
           # Echoed as well as being in the job title: a reader who sees
           # "shard 3 failed" with only an index has to go hunting for which
           # guard is theirs.
-          echo "auditing: ${{ matrix.shard.files }}"
-          node scripts/selector-teeth.mjs ${{ matrix.shard.files }}
+          echo "auditing: ${{ matrix.shard.files }} (${{ matrix.shard.selectors }} selector(s))"
+          # A STEP clock inside the JOB clock — #3451. When the job timeout
+          # fires, GitHub reports the job `cancelled` and the tool's output is
+          # lost, so a reader cannot tell "the shard ran out of clock" from
+          # "the shard found a survivor": both are a red required check with
+          # nothing in the log. `timeout` fires first and turns that into a
+          # FAILURE that names the cause, the elapsed budget and the files.
+          #
+          # 26m against the job's 30m leaves room for checkout and setup, which
+          # are inside the job clock but not this one.
+          start=$SECONDS
+          if ! timeout 26m node scripts/selector-teeth.mjs ${{ matrix.shard.files }}; then
+            status=$?
+            if [ "$status" -eq 124 ]; then
+              echo "::error::the audit of ${{ matrix.shard.files }} exceeded 26m (${{ matrix.shard.selectors }} selector(s), $(( SECONDS - start ))s elapsed) and reported no verdict. This is a SHARD BUDGET problem, not a guard failure — see #3451. Lower SELECTORS_PER_SHARD in the plan step, or reduce the selectors in that file."
+            fi
+            exit "$status"
+          fi
 
   selector-teeth-summary:
     name: "Selector teeth"

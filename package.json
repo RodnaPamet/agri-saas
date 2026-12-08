@@ -1,6 +1,6 @@
 {
     "name": "inflect-compliance",
-    "version": "14.78.6",
+    "version": "14.79.0",
     "private": true,
     "engines": {
         "node": ">=22.0.0 <23.0.0",
@@ -182,7 +182,7 @@
         "jszip": "^3.10.2",
         "lucide-react": "^1.87.0",
         "maplibre-gl": "6.21.0",
-        "motion": "^14.14.0",
+        "motion": "^15.0.1",
         "next": "16.5.0",
         "next-auth": "4.24.15",
         "next-intl": "^4.16.3",
@@ -221,7 +221,7 @@
     },
     "devDependencies": {
         "@axe-core/playwright": "^4.14.1",
-        "@maplibre/maplibre-gl-style-spec": "^26.8.0",
+        "@maplibre/maplibre-gl-style-spec": "^27.1.0",
         "@playwright/test": "^1.65.2",
         "@semantic-release/changelog": "^7.0.0",
         "@semantic-release/commit-analyzer": "^13.0.0",
@@ -261,7 +261,7 @@
         "eslint": "^9.39.5",
         "eslint-config-next": "^16.5.0",
         "husky": "^9.1.7",
-        "ioredis-mock": "^8.13.1",
+        "ioredis-mock": "^9.0.0",
         "jest": "^30.5.2",
         "jest-axe": "^11.0.0",
         "jest-environment-jsdom": "^30.5.2",
