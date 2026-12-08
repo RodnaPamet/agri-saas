@@ -17,9 +17,13 @@
  * mutations — so 686 baseline runs plus 1,621 mutated runs, 2,307 jest
  * invocations. At the 44-54s per invocation measured on a developer box
  * (which the job's own "roughly 7 minutes" for three files corroborates) a
- * full audit is ~31 runner-hours, and at `FILES_PER_SHARD: 3` it wants 229
- * shards against the 256-job matrix ceiling the plan step refuses to exceed —
- * 12% of headroom, so ordinary guard growth would break the job outright.
+ * full audit is ~31 runner-hours, and at the `FILES_PER_SHARD: 3` of the time
+ * it wants 229 shards against the 256-job matrix ceiling the plan step refuses
+ * to exceed — 12% of headroom, so ordinary guard growth would break the job
+ * outright. (That knob is gone since #3451: shards are packed to a budget in
+ * SELECTORS, because the cost is per selector and a single dense file could
+ * take a three-file shard past its 30-minute clock. The arithmetic above is
+ * unaffected — it was always counting invocations.)
  *
  * A 1/8 rotation is ~86 files, ~29 shards, ~4 runner-hours, and audits every
  * guard within 8 weeks. Owner ruling 2026-11-09.
