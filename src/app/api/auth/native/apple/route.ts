@@ -393,6 +393,8 @@ async function handleAppleSignIn(req: NextRequest): Promise<NextResponse> {
         // So the app knows to present the terms rather than discovering it as
         // a 403 on its first real call.
         termsPending: claims.termsPending === true,
+        // #3463: a new account owes a key first; asked before the terms.
+        accessPending: claims.accessPending === true,
     });
 }
 

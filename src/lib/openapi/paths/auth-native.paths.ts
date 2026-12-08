@@ -278,6 +278,10 @@ export function registerAuthNativePaths(registry: OpenAPIRegistry): void {
                     description:
                         'True when this account has no recorded terms acceptance. Every tenant and person route answers 403 until `POST /api/auth/accept-terms` succeeds.',
                 }),
+                accessPending: z.boolean().openapi({
+                    description:
+                        'True for a new account nobody has let in yet (#3463). Every tenant and person route answers 403 `ACCESS_KEY_REQUIRED` until `POST /api/auth/access-key` spends a key. Asked before the terms.',
+                }),
             }).openapi('AppleSignInResponse'),
         },
     });
@@ -325,6 +329,10 @@ export function registerAuthNativePaths(registry: OpenAPIRegistry): void {
                 termsPending: z.boolean().openapi({
                     description:
                         'True when this account has no recorded terms acceptance. Every tenant and person route answers 403 until `POST /api/auth/accept-terms` succeeds.',
+                }),
+                accessPending: z.boolean().openapi({
+                    description:
+                        'True for a new account nobody has let in yet (#3463). Every tenant and person route answers 403 `ACCESS_KEY_REQUIRED` until `POST /api/auth/access-key` spends a key. Asked before the terms.',
                 }),
             }).openapi('NativeMfaResponse'),
         },

@@ -176,6 +176,7 @@ describe('every page allowed outside /t/ is EITHER public or session-gated on pu
         dashboard: 'legacy redirect shim into a tenant',
         org: 'org surfaces resolve an OrgContext, which needs a session',
         'accept-terms': 'the consent interstitial — it holds an authenticated session',
+        'access-key': 'the access-key hold (#3463) — it holds an authenticated session that owes a key',
         invite: 'sign-in gated by design (Epic 1): the invitee authenticates, then redeems',
         audit: 'token-gated share view under /audit/shared/[token], not a root page',
         'vendor-assessment': 'token-gated respondent page, same shape as audit/shared',

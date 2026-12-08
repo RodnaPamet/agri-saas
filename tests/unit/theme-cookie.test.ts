@@ -15,6 +15,7 @@
  */
 import {
     THEMES,
+    RETIRED_THEME_COOKIE,
     THEME_COOKIE,
     THEME_COOKIE_MAX_AGE,
     attributesFor,
@@ -76,10 +77,13 @@ describe('the pre-paint script', () => {
         // and triggers no repaint.
         const cookieAt = src.indexOf('document.cookie');
         const storageAt = src.indexOf('localStorage');
-        const mediaAt = src.indexOf('prefers-color-scheme');
         expect(cookieAt).toBeGreaterThan(-1);
         expect(storageAt).toBeGreaterThan(cookieAt);
-        expect(mediaAt).toBeGreaterThan(storageAt);
+    });
+
+    it('never reads the system colour scheme — dark unless chosen (owner, 2026-12-08)', () => {
+        expect(src).not.toContain('prefers-color-scheme');
+        expect(src).not.toContain('matchMedia');
     });
 
     it('still honours the legacy localStorage key, so nobody is reset', () => {
@@ -140,5 +144,45 @@ describe('the pre-paint script', () => {
             expect(el['data-theme']).toBe(wantTheme);
             expect(el['data-contrast'] ?? null).toBe(wantContrast);
         }
+    });
+
+    /** Runs the script on a fresh document; returns the theme it set and the cookies it wrote. */
+    function run(cookie: string, stored: string | null, systemLight: boolean) {
+        const el: Record<string, string> = {};
+        const writes: string[] = [];
+        const doc = {
+            get cookie() { return cookie; },
+            set cookie(v: string) { writes.push(v); },
+            documentElement: {
+                getAttribute: (k: string) => (k in el ? el[k] : null),
+                setAttribute: (k: string, v: string) => { el[k] = v; },
+                removeAttribute: (k: string) => { delete el[k]; },
+            },
+        };
+        new Function('document', 'window', 'localStorage', src)(
+            doc,
+            { matchMedia: () => ({ matches: systemLight }) },
+            { getItem: () => stored },
+        );
+        return { theme: el['data-theme'], contrast: el['data-contrast'] ?? null, writes };
+    }
+
+    it('a phone in light mode that never chose gets DARK', () => {
+        expect(run('', null, true).theme).toBe('dark');
+        // Positive control: the same phone with a choice gets the choice.
+        expect(run('', 'light', true).theme).toBe('light');
+    });
+
+    it('ignores the retired cookie, which may only echo the phone, and expires it', () => {
+        const out = run(`${RETIRED_THEME_COOKIE}=light`, null, true);
+        expect(out.theme).toBe('dark');
+        expect(out.writes).toContain(`${RETIRED_THEME_COOKIE}=;path=/;max-age=0;samesite=lax`);
+        expect(out.writes.some((w) => w.startsWith(`${THEME_COOKIE}=dark;`))).toBe(true);
+        // Nothing to expire, nothing written for it.
+        expect(run('', null, false).writes.some((w) => w.startsWith(`${RETIRED_THEME_COOKIE}=`))).toBe(false);
+    });
+
+    it('keeps an explicit «Слънце» through localStorage', () => {
+        expect(run('', 'sunlight', false)).toMatchObject({ theme: 'light', contrast: 'high' });
     });
 });

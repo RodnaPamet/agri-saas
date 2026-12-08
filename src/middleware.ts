@@ -39,6 +39,7 @@ import {
     isPersonPath,
     isOperatorBlockedPersonPath,
     isTermsAllowedPath,
+    isAccessKeyAllowedPath,
 } from '@/lib/auth/guard';
 import { generateNonce, buildCspHeader, CSP_NONCE_HEADER, CSP_REPORT_PATH, CSP_REPORT_GROUP, getCspHeaderName, isCspReportOnly } from '@/lib/security/csp';
 import { AUTH_SURFACE_HEADER, isAuthSurface } from '@/lib/i18n/auth-surface';
@@ -429,7 +430,31 @@ async function authMiddleware(req: NextRequest): Promise<NextResponse> {
         }
     }
 
-    // ── 4b. Terms-acceptance gate (P3.1) ──
+    // ── 4b. Access-key gate (#3463) ──
+    //
+    // A NEW account nobody has let in — no key spent, no invitation accepted —
+    // is held at `/access-key` (owner, 2026-12-08: the first users get in with
+    // a key). The terms gate's shape exactly: the same path families, an
+    // allowlist with the ways out, a JSON 403 for an API route so the phone
+    // can show its own screen.
+    //
+    // BEFORE the terms gate: a person who cannot get in has nothing to agree
+    // to yet. AFTER MFA, for the reason terms is: a security control first.
+    // An ABSENT claim does not hold — tokens minted before this shipped belong
+    // to accounts the migration let in.
+    if ((isTenantPath(pathname) || isPersonPath(pathname)) && !isAccessKeyAllowedPath(pathname)) {
+        if (token.accessPending === true) {
+            if (isApiRoute(pathname)) {
+                return forbiddenJson('ACCESS_KEY_REQUIRED', 'An access key is required');
+            }
+            const keyUrl = new URL('/access-key', req.nextUrl.origin);
+            // Sanitised where it is READ, as the terms page does.
+            keyUrl.searchParams.set('next', pathname);
+            return NextResponse.redirect(keyUrl);
+        }
+    }
+
+    // ── 4c. Terms-acceptance gate (P3.1) ──
     //
     // A signed-in session with no recorded acceptance is held at
     // `/accept-terms` before it reaches anything that is not on

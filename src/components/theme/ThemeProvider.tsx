@@ -4,8 +4,9 @@
  * Epic 51 — theme provider & `useTheme()` hook.
  *
  * Thin client-side layer that flips `html[data-theme]` between `"dark"` (the
- * default) and `"light"`, persisting the user's choice in localStorage and
- * honouring the system `prefers-color-scheme` for the first visit.
+ * default) and `"light"`, persisting the user's choice in localStorage. Dark
+ * until the person chooses otherwise — the system `prefers-color-scheme` is
+ * NOT read (owner, 2026-12-08; it was, for a first visit, until then).
  *
  * The actual colour values live in `src/styles/tokens.css`. This file only
  * decides *which palette* is active; every token-driven component gets the
@@ -92,7 +93,7 @@ function readInitialTheme(): Theme {
     } catch {
         // localStorage may throw in private / sandboxed contexts — ignore.
     }
-    if (window.matchMedia?.('(prefers-color-scheme: light)').matches) return 'light';
+    // Dark unless chosen (owner, 2026-12-08): the phone's setting is not read.
     return 'dark';
 }
 

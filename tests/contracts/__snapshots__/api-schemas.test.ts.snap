@@ -96,6 +96,76 @@ exports[`API contract — per-schema snapshots schema: AcceptTermsResult 1`] = `
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: AccessKeyList 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "keys": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/AccessKeyRow"
+      }
+    }
+  },
+  "required": [
+    "keys"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: AccessKeyRow 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "code": {
+      "type": "string"
+    },
+    "note": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "usedAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "usedByEmail": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "revokedAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "id",
+    "code",
+    "note",
+    "createdAt",
+    "usedAt",
+    "usedByEmail",
+    "revokedAt"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: AccessReviewClosed 1`] = `
 "{
   "type": "object",
@@ -3105,10 +3175,15 @@ exports[`API contract — per-schema snapshots schema: AppleSignInResponse 1`] =
         "termsPending": {
           "type": "boolean",
           "description": "True when this account has no recorded terms acceptance. Every tenant and person route answers 403 until \`POST /api/auth/accept-terms\` succeeds."
+        },
+        "accessPending": {
+          "type": "boolean",
+          "description": "True for a new account nobody has let in yet (#3463). Every tenant and person route answers 403 \`ACCESS_KEY_REQUIRED\` until \`POST /api/auth/access-key\` spends a key. Asked before the terms."
         }
       },
       "required": [
-        "termsPending"
+        "termsPending",
+        "accessPending"
       ]
     }
   ],
@@ -15525,6 +15600,47 @@ exports[`API contract — per-schema snapshots schema: GddDay 1`] = `
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: GenerateAccessKeysRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "count": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100
+    },
+    "note": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 200
+    }
+  },
+  "required": [
+    "count"
+  ],
+  "additionalProperties": false
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: GeneratedAccessKeys 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "keys": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/AccessKeyRow"
+      }
+    }
+  },
+  "required": [
+    "keys"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: GoogleCalendarSync 1`] = `
 "{
   "type": "object",
@@ -21015,10 +21131,15 @@ exports[`API contract — per-schema snapshots schema: NativeMfaResponse 1`] = `
         "termsPending": {
           "type": "boolean",
           "description": "True when this account has no recorded terms acceptance. Every tenant and person route answers 403 until \`POST /api/auth/accept-terms\` succeeds."
+        },
+        "accessPending": {
+          "type": "boolean",
+          "description": "True for a new account nobody has let in yet (#3463). Every tenant and person route answers 403 \`ACCESS_KEY_REQUIRED\` until \`POST /api/auth/access-key\` spends a key. Asked before the terms."
         }
       },
       "required": [
-        "termsPending"
+        "termsPending",
+        "accessPending"
       ]
     }
   ],
@@ -28067,6 +28188,42 @@ exports[`API contract — per-schema snapshots schema: RecordedTreatment 1`] = `
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: RedeemAccessKeyRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "key": {
+      "type": "string",
+      "maxLength": 64
+    }
+  },
+  "required": [
+    "key"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: RedeemAccessKeyResponse 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "ok": {
+      "type": "boolean",
+      "enum": [
+        true
+      ]
+    },
+    "granted": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "ok",
+    "granted"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: RegisterStartResult 1`] = `
 "{
   "type": "object",
@@ -28263,6 +28420,23 @@ exports[`API contract — per-schema snapshots schema: RestoreContent 1`] = `
     "rationale"
   ],
   "description": "Reverses a CONTENT_REMOVED, addressed by the action id of the removal rather than by its subject. Records a second ModerationAction (CONTENT_RESTORED) and queues the Art 17 follow-up statement; the notice itself stays ACTIONED, because it WAS acted on and the action was later reversed."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: RevokeAccessKeyResponse 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "ok": {
+      "type": "boolean",
+      "enum": [
+        true
+      ]
+    }
+  },
+  "required": [
+    "ok"
+  ]
 }"
 `;
 

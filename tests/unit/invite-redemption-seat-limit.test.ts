@@ -59,6 +59,8 @@ function arrangeTx(existingStatus: string | null) {
             findUnique: jest.fn().mockResolvedValue({ slug: 'acme' }),
             findFirst: jest.fn().mockResolvedValue({ slug: 'acme' }),
         },
+        // #3463: accepting lets a new account in.
+        user: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
     };
     mocked.$transaction.mockImplementationOnce(async (fn: (t: unknown) => unknown) => fn(tx));
     return { tx, upsert };

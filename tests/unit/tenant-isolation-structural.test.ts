@@ -141,6 +141,10 @@ describe('Structural Guard: Tenant Isolation Conventions', () => {
             // data. The Edge gate redirects here, so it has to be a real URL
             // rather than a modal inside the shell it is gating.
             'accept-terms',
+            // #3463 — the access-key hold, the terms page's twin: a new
+            // account belongs to no farm yet, so there is no slug to put it
+            // under, and the Edge redirects here.
+            'access-key',
             // #1657 — where a suspended account is sent instead of a page.
             // Person-level by NECESSITY, not by preference: it exists because
             // every `/t/{slug}` page now redirects here, so putting it under

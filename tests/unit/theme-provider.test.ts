@@ -55,10 +55,10 @@ describe('ThemeProvider — source contract', () => {
         expect(src).not.toMatch(/classList/);
     });
 
-    it('resolves initial theme in the documented order: storage → media → dark', () => {
+    it('resolves initial theme as storage → dark, never the system scheme (owner, 2026-12-08)', () => {
         expect(src).toMatch(/localStorage\.getItem\(STORAGE_KEY\)/);
-        expect(src).toMatch(/prefers-color-scheme: light/);
-        // Dark is the documented fallback.
+        // The phone's setting is not read: dark unless chosen.
+        expect(src).not.toMatch(/matchMedia/);
         expect(src).toMatch(/return\s+['"]dark['"]/);
     });
 

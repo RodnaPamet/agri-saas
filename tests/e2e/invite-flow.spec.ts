@@ -114,6 +114,9 @@ test.describe('Invitation journey (Epic 1)', () => {
                     // alternative is this spec being held at /accept-terms.
                     acceptedTermsAt: new Date(),
                     acceptedTermsVersion: TERMS_VERSION,
+                    // Let in (#3463): invited as EDITOR, so they bring a key
+                    // of their own — stamped, as a fixture may be.
+                    accessGrantedAt: new Date(),
                 },
                 select: { id: true },
             });

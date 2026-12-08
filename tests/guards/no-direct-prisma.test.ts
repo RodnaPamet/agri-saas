@@ -687,6 +687,11 @@ describe('CI Guard: No direct prisma in tenant-scoped code', () => {
         // tests/integration/cadastre-field-parcels.test.ts — and mutation-
         // proved: dropping it reddens that case.
         'cadastre-search.ts',
+        // #3463 — `AccessKey` is deployment-wide (no tenantId, no RLS): a key
+        // is spent before its holder belongs to any farm. Classified in
+        // rls-coverage; its writers are the platform-tenant console and the
+        // person's own `/api/auth/access-key`, neither in a tenant context.
+        'access-keys.ts',
         // Trends (feat/trends-data-backbone) — `MarketPriceSeries` /
         // `MarketPricePoint` are GLOBAL market-price cache tables (no tenantId
         // / no RLS, like SoilSample / CadastreArchive / Framework), shared

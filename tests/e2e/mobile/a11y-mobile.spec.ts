@@ -116,7 +116,7 @@ test.describe('a11y — mobile viewport @mobile', () => {
         const tenantSlug = await loginAndGetTenant(page);
 
         // Set the theme the way the PRODUCT does, not only by poking
-        // attributes: `agrent_theme=sunlight` is what P2.4's cookie +
+        // attributes: `agrent_theme_v2=sunlight` is what P2.4's cookie +
         // pre-paint script read, so the server seeds `data-theme="light"` +
         // `data-contrast="high"` into the SSR markup and the first paint is
         // already «Слънце». That removes the race the attribute force exists
@@ -127,7 +127,7 @@ test.describe('a11y — mobile viewport @mobile', () => {
         // `src/lib/theme/theme-cookie.ts`.
         await page.context().addCookies([
             {
-                name: 'agrent_theme',
+                name: 'agrent_theme_v2',
                 value: 'sunlight',
                 url: page.url(),
             },

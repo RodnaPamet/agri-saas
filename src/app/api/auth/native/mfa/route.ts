@@ -170,6 +170,8 @@ async function handleNativeMfa(req: NextRequest): Promise<NextResponse> {
         expiresIn: ACCESS_TOKEN_TTL_SECONDS,
         refreshExpiresAt: refresh.expiresAt.toISOString(),
         termsPending: claims.termsPending === true,
+        // #3463: a new account owes a key first; asked before the terms.
+        accessPending: claims.accessPending === true,
     });
 }
 

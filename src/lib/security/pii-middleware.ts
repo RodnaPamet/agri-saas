@@ -224,6 +224,8 @@ export const RELATION_KEY_TO_MODEL: Record<string, string> = {
     closedBy: 'User',
     completedBy: 'User',
     createdBy: 'User',
+    // #3463 — `AccessKey.usedBy`, the account that spent a key.
+    usedBy: 'User',
     decidedBy: 'User',
     deletedBy: 'User',
     // #2948 — `MachineTracker.driversInformedBy`, the person who recorded

@@ -64,6 +64,11 @@ export default async function NoTenantPage() {
         redirect('/login');
     }
 
+    // #3463: a new account nobody has let in is asked for its key first.
+    if (session.user.accessPending === true) {
+        redirect('/access-key?next=%2Ftenants');
+    }
+
     const t = await getTranslations('noTenant');
     const email = session.user.email ?? t('yourAccount');
 

@@ -1,4 +1,4 @@
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 
 import { auth } from '@/auth';
 import { isFeatureEnabled } from '@/lib/feature-flags';
@@ -50,6 +50,11 @@ export default async function StartPage() {
 
     const session = await auth();
     const signedIn = Boolean(session?.user?.id);
+    // #3463: a signed-in account still owing its key gets it first, then
+    // comes back to add its farm.
+    if (session?.user?.accessPending === true) {
+        redirect('/access-key?next=%2Fstart');
+    }
 
     return (
         <FarmWizard

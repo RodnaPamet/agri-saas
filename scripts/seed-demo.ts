@@ -64,8 +64,9 @@ function ownerCtx(tenantId: string, userId: string): RequestContext {
 async function upsertOwner(email: string, name: string, pwd: string) {
     return prisma.user.upsert({
         where: { emailHash: hashForLookup(email) },
-        update: {},
-        create: { email, emailHash: hashForLookup(email), passwordHash: pwd, name },
+        // Let in (#3463): a demo owner stands for someone who had a key.
+        update: { accessGrantedAt: new Date() },
+        create: { email, emailHash: hashForLookup(email), passwordHash: pwd, name, accessGrantedAt: new Date() },
     });
 }
 
