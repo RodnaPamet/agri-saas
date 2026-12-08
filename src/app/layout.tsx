@@ -53,15 +53,13 @@ export const viewport: Viewport = {
     viewportFit: 'cover',
     // Installed-PWA chrome (status bar) tracks the active theme so the
     // browser/OS chrome matches the app surface instead of a fixed accent.
-    // The colours are the two `--bg-page` token values: warm off-white in
-    // light, deepest forest green in dark (src/styles/tokens.css). `media`
-    // lets the platform pick per the OS colour-scheme preference. Keep
-    // these in lockstep with `--bg-page` — a stale value here paints the
-    // OS status bar a colour the app no longer uses.
-    themeColor: [
-        { media: '(prefers-color-scheme: light)', color: '#F4F2ED' },
-        { media: '(prefers-color-scheme: dark)', color: '#05231B' },
-    ],
+    // The dark `--bg-page` value, deepest forest green (src/styles/tokens.css),
+    // whatever the phone's colour scheme: the site is dark unless the person
+    // chose otherwise (owner, 2026-12-08), so a per-scheme pair painted an
+    // off-white status bar over a dark page on every phone in light mode.
+    // Keep it in lockstep with `--bg-page` — a stale value here paints the OS
+    // status bar a colour the app no longer uses.
+    themeColor: '#05231B',
 };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {

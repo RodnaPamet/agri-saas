@@ -64,7 +64,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { safeGoto } from './e2e-utils';
 
 /** Must match `THEME_COOKIE` in `@/lib/theme/theme-cookie`. */
-const THEME_COOKIE = 'agrent_theme';
+const THEME_COOKIE = 'agrent_theme_v2';
 
 type ThemeLog = {
     /** `<html>`'s attributes as the parser created it — i.e. what the SERVER sent. */
@@ -333,16 +333,37 @@ test.describe('theme reaches the first paint', () => {
         expect(log.bgPage).not.toBe('');
     });
 
-    test('a first visit: the inline script corrects it DURING head parsing', async ({
+    test('a first visit with a phone in light mode stays DARK (owner, 2026-12-08)', async ({ page }) => {
+        // No cookie and no localStorage: a person who never chose. The phone's
+        // light preference is no longer read, so nothing may change the
+        // server's dark seed.
+        await page.emulateMedia({ colorScheme: 'light' });
+        await recordFirstPaint(page);
+        await safeGoto(page, '/login');
+        const log = await readLog(page, { waitForPaint: true });
+        expect(log.initial).toEqual({ theme: 'dark', contrast: null });
+        await page.waitForLoadState('load');
+        const after = await readLog(page);
+        expect(after.mutations.filter((m) => m.attr === 'data-theme')).toEqual([]);
+    });
+
+    test('a saved choice with no cookie: the inline script applies it DURING head parsing', async ({
         page,
         browserName,
     }) => {
         test.skip(browserName !== 'chromium', 'CPU throttling needs CDP');
 
-        // No cookie and no localStorage: a genuinely first visit, where the
-        // only signal is the OS preference. The server cannot see it, so it
-        // sends its `dark` default and the inline script must fix it.
-        await page.emulateMedia({ colorScheme: 'light' });
+        // A choice in localStorage and no cookie — an existing user's first
+        // visit after the cookie was renamed. The server cannot see the
+        // choice, so it sends its `dark` default and the inline script must
+        // apply the choice before paint.
+        await page.addInitScript(() => {
+            try {
+                window.localStorage.setItem('inflect:theme', 'light');
+            } catch {
+                /* storage unavailable: the assertions below will say so */
+            }
+        });
         await recordFirstPaint(page);
         await safeGoto(page, '/login');
 

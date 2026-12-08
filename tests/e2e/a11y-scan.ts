@@ -74,15 +74,14 @@ export async function runA11yScan(
     opts: { theme?: ScanTheme } = {},
 ) {
     const theme: ScanTheme = opts.theme ?? 'auto';
-    // ThemeProvider mounts after hydration: SSR seeds `data-theme="dark"`,
-    // then a useEffect flips to whichever palette `prefers-color-scheme`
-    // resolves to (Playwright's default is `light`). If axe runs during
-    // that transition window, it samples a mix of dark-theme and
-    // light-theme tokens against the in-flight cream backgrounds and
-    // produces phantom contrast failures (e.g. `#737372` foregrounds
-    // that match neither documented palette). Wait until the theme
-    // attribute matches the emulated colorScheme so the scan runs on a
-    // settled DOM.
+    // ThemeProvider mounts after hydration: SSR seeds `data-theme` from the
+    // theme cookie (dark without one), then a useEffect settles it from the
+    // saved choice. If axe runs during that transition window, it samples a
+    // mix of dark-theme and light-theme tokens and produces phantom contrast
+    // failures (e.g. `#737372` foregrounds that match neither documented
+    // palette). Wait until the attribute is what the page settles on — the
+    // saved choice, else dark (owner, 2026-12-08: the system scheme is not
+    // read) — so the scan runs on a settled DOM.
     // Navigation settle, FIRST. Some surfaces arrive via a redirect —
     // `/no-tenant` is `redirect('/login')` when unauthenticated
     // (src/app/no-tenant/page.tsx), which is why its axe report is
@@ -106,9 +105,20 @@ export async function runA11yScan(
     await page
         .waitForFunction(
             () => {
-                const want = matchMedia('(prefers-color-scheme: dark)').matches
-                    ? 'dark'
-                    : 'light';
+                // What the page settles on: the saved choice (cookie, then
+                // localStorage), else DARK — the phone's scheme is not read
+                // since 2026-12-08. The scan below then forces the palette
+                // it is checking, as it always has.
+                const m = document.cookie.match(/(?:^|;\s*)agrent_theme_v2=([^;]*)/);
+                let chosen = m ? decodeURIComponent(m[1]) : null;
+                if (!chosen) {
+                    try {
+                        chosen = window.localStorage.getItem('inflect:theme');
+                    } catch {
+                        chosen = null;
+                    }
+                }
+                const want = chosen === 'light' || chosen === 'sunlight' ? 'light' : 'dark';
                 return (
                     document.documentElement.getAttribute('data-theme') === want
                 );
