@@ -92,6 +92,11 @@ export const PLATFORM_AI_JOBS = [
     // email (#3146). Scheduled, and bounded per run (MZH_ANALYSE_PER_RUN), so
     // its volume is МЗХ's publishing rate: a handful of documents a week.
     'mzh-document-analysis',
+    // Owner, 2026-12-08 (#3457) — the key points a farmer asks for with
+    // «Обобщи» on an МЗХ document. A tap sets the volume, but each document is
+    // paid for ONCE (the points are kept), so it is bounded by МЗХ's
+    // publishing rate rather than by taps.
+    'mzh-key-points',
 ] as const;
 
 export type PlatformAiJob = (typeof PLATFORM_AI_JOBS)[number];

@@ -10,6 +10,7 @@
  */
 import { z } from '@/lib/openapi/zod';
 import { CadastreLookupFeatureSchema } from '@/lib/dto/cadastre-lookup.dto';
+import { PolygonGeometrySchema } from '@/app-layer/schemas/geo.schemas';
 
 const STATE_DESCRIPTION =
     'The settlement’s state, one per answer: `ok` — its КАИС index was read, and `features` is the ' +
@@ -67,3 +68,18 @@ export const FieldCadastreResponseSchema = z
     .openapi('FieldCadastreResponse');
 
 export type FieldCadastreResponse = z.infer<typeof FieldCadastreResponseSchema>;
+
+/** `POST /cadastre/parcels/within` (#3459): a ФБ's outline, and its number. */
+export const CadastreWithinRequestSchema = z
+    .object({
+        geometry: PolygonGeometrySchema.openapi({
+            description: 'The physical block’s outline, GeoJSON Polygon or MultiPolygon in WGS84 — as `/ortho/blocks` sent it.',
+        }),
+        block: z.string().max(32).optional().openapi({
+            description:
+                'The ФБ number (`PHBIDENT`, e.g. `20688-1365`). Its first five digits name the settlement tried first; ' +
+                'optional, and only a hint — the index is also asked which settlements it holds under the outline.',
+            example: '20688-1365',
+        }),
+    })
+    .openapi('CadastreWithinRequest');
