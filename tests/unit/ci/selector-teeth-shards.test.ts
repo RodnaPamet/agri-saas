@@ -75,6 +75,20 @@ function selectorCount(file: string): number {
     );
 }
 
+/** `packShards` in a child with EXPLICIT selector names per file. */
+function packNamed(files: string[], budget: number, names: Record<string, string[]>): Shard[] {
+    const src = `
+        import { packShards } from ${JSON.stringify(SCRIPT)};
+        const names = ${JSON.stringify(names)};
+        console.log(JSON.stringify(packShards(${JSON.stringify(files)}, ${budget}, (f) => names[f] ?? [])));
+    `;
+    const out = execFileSync(process.execPath, ['--input-type=module', '-e', src], {
+        encoding: 'utf8',
+        cwd: ROOT,
+    });
+    return JSON.parse(out.trim().split('\n').pop() as string) as Shard[];
+}
+
 /** Weights by name, so a case reads as its own arithmetic. */
 const w = (map: Record<string, number>) => map;
 
@@ -213,6 +227,26 @@ describe('packing the selector audit into shards (#3451)', () => {
                 .toEqual(['small', 'other']);
         });
 
+        it('a DUPLICATED name cannot land in two pieces — the dedupe is correctness', () => {
+            // MEASURED: removing the dedupe left every other case in this file
+            // green, because the count-based harness above synthesises UNIQUE
+            // names and a dedupe is a no-op over those. Only explicit names
+            // reach the branch.
+            //
+            // `--selector` selects by NAME, and
+            // `openapi-breaking-depth.test.ts` really does declare three
+            // functions called `walk` at different scopes. Two pieces both
+            // naming `walk` would OVERLAP — the same three functions mutated
+            // twice — and their counts would sum to more than the file has,
+            // so the cover check would pass while doing duplicate work.
+            const shards = packNamed(['dup'], 2, { dup: ['walk', 'walk', 'a', 'b', 'c'] });
+            const union = shards.flatMap((sh) => sh.only);
+            // Four DISTINCT selectors, so two pieces of 2 — not five.
+            expect(union.sort()).toEqual(['a', 'b', 'c', 'walk']);
+            expect(new Set(union).size).toBe(union.length);
+            expect(shards.reduce((n, sh) => n + sh.selectors, 0)).toBe(4);
+        });
+
         it('an unsplit shard carries an EMPTY selector list, not a full one', () => {
             // `ci.yml` decides whether to pass `--selector` by whether this is
             // empty. A shard that listed its selectors redundantly would make
@@ -252,8 +286,14 @@ describe('packing the selector audit into shards (#3451)', () => {
             // this the packer would emit `only` that nothing reads, and every
             // piece would audit the WHOLE file: three times the work and a
             // cover check that still passes.
-            expect(ci).toContain('--selector');
-            expect(ci).toContain('matrix.shard.only');
+            // The EXECUTABLE form, not the bare flag name — measured: deleting
+            // the loop that builds the flags left this green, because the
+            // comment above it also says `--selector`. Asserting on a string
+            // that prose contains is the same mistake as banning a word the
+            // comments explain.
+            expect(ci).toMatch(/ARGS\+=\(--selector "\$sel"\)/);
+            expect(ci).toMatch(/ONLY="\$\{\{ matrix\.shard\.only \}\}"/);
+            expect(ci).toMatch(/selector-teeth\.mjs "\$\{ARGS\[@\]\}"/);
             // And both dimensions of the cover are checked.
             expect(ci).toContain('COVERED_SELECTORS');
             expect(ci).toContain('selector-teeth-shards.mjs --count');
@@ -266,8 +306,9 @@ describe('packing the selector audit into shards (#3451)', () => {
 
     describe('selectorCount, against real files', () => {
         it('counts this file’s own module-level selectors', () => {
-            // THREE module-level function-valued declarations here —
-            // `packShards`, `selectorCount` and `w` — so the count is a FIXED,
+            // FOUR module-level function-valued declarations here —
+            // `packShards`, `packNamed`, `selectorCount` and `w` — so the
+            // count is a FIXED,
             // checkable number rather than a floor, which is what makes this a
             // control on the PARSER rather than on the repo's contents.
             //
@@ -275,7 +316,7 @@ describe('packing the selector audit into shards (#3451)', () => {
             // helper to this file and this number has to move, which is a
             // reminder that every helper added here costs the audit a jest
             // invocation — the thing #3451 is about.
-            expect(selectorCount(path.join(ROOT, 'tests/unit/ci/selector-teeth-shards.test.ts'))).toBe(3);
+            expect(selectorCount(path.join(ROOT, 'tests/unit/ci/selector-teeth-shards.test.ts'))).toBe(4);
         });
 
         it('reports 0 for a path that cannot be read, rather than throwing', () => {

@@ -118,6 +118,14 @@ function labelFor(files) {
  * have today.
  */
 export function packShards(files, budget = DEFAULT_BUDGET, weights = selectorNames) {
+    // DEDUPED HERE TOO, not only in `selectorNames` — the partition property
+    // belongs where the partition is made. Measured: with the dedupe in the
+    // reader alone, injecting duplicate names straight into this function
+    // produced OVERLAPPING pieces, and every test passed because the harness
+    // that drives it synthesises unique names. An exported function whose
+    // contract is "the pieces partition the selectors" has to hold that for
+    // whatever it is handed.
+    const namesOf = (f) => [...new Set(weights(f))];
     const shards = [];
     let current = [];
     let currentWeight = 0;
@@ -127,7 +135,7 @@ export function packShards(files, budget = DEFAULT_BUDGET, weights = selectorNam
         currentWeight = 0;
     };
     for (const file of files) {
-        const names = weights(file);
+        const names = namesOf(file);
         const w = names.length;
         // OVER the budget: its own shards, one per chunk of selectors. Nothing
         // is packed alongside, because a shard already at its ceiling has no
