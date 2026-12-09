@@ -25,6 +25,7 @@
  */
 
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 
 const APP_DIR = path.resolve(__dirname, '../../src/app');
@@ -171,10 +172,32 @@ describe('Epic 60 — legacy pattern ratchet', () => {
             expect(h.matches).toBeGreaterThan(0);
         }
 
-        // A COUNT, not a boolean — ProcessInspector.tsx spells the Enter
-        // comparison three times (measured), and the caps are SUMS. A lost
-        // /g flag or a per-file 1 would still look non-empty here.
-        expect(Math.max(...enterHits.map((h) => h.matches))).toBeGreaterThan(1);
+        // A COUNT, not a boolean: the caps are SUMS, so a lost /g flag or a
+        // per-file 1 would still look non-empty above.
+        //
+        // This asserted `Math.max(...enterHits) > 1` against a real file —
+        // `ProcessInspector.tsx` spelled the comparison three times — and
+        // that file went with «Процеси». No live file in `src/components`
+        // spells it more than once now (measured), so the real-subject form
+        // of this control has no subject left.
+        //
+        // Proved against a CRAFTED source instead, which is the stronger
+        // shape anyway: the property belongs to `countMatches`, not to the
+        // repo happening to contain a triple, and this cannot be silenced by
+        // the next deletion. A `match` without /g returns one entry, so the
+        // 3 below is exactly what a dropped flag would get wrong.
+        const crafted = path.join(os.tmpdir(), `epic60-count-${process.pid}.tsx`);
+        fs.writeFileSync(
+            crafted,
+            "if (e.key === 'Enter') a();\nif (e.key === 'Enter') b();\nif (e.key === 'Enter') c();\n",
+        );
+        try {
+            const counted = countMatches([crafted], /e\.key === ['"]Enter['"]/g);
+            expect(counted).toHaveLength(1);
+            expect(counted[0].matches).toBe(3);
+        } finally {
+            fs.unlinkSync(crafted);
+        }
 
         // And `if (matches > 0)` must BITE: clean files are dropped, not
         // listed at zero. 11 of 690 match; the rest are clean negatives.

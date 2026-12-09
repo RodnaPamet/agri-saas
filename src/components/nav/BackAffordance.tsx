@@ -57,7 +57,6 @@ const SECTION_LABELS: Record<string, string> = {
     '/notifications': 'notifications',
     '/planning': 'planning',
     '/policies': 'policies',
-    '/processes': 'processes',
     '/risks': 'risks',
     '/schemes': 'schemes',
     '/tests': 'tests',

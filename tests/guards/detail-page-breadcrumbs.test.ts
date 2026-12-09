@@ -162,9 +162,14 @@ describe("detail-page breadcrumbs coverage", () => {
 
             // Near-miss: a file that only MENTIONS the shell in an import
             // or a comment never renders it, so it is out of scope rather
-            // than an offender. The live instance of that shape is
-            // src/app/t/[tenantSlug]/(app)/processes/ProcessesClient.tsx,
-            // whose comment names EntityDetailLayout and breadcrumbs both.
+            // than an offender. Its live instance USED TO BE
+            // `processes/ProcessesClient.tsx`, whose comment named
+            // EntityDetailLayout and breadcrumbs both — retired with
+            // «Процеси». There is no live instance today, which is exactly
+            // why the case below plants one: the shape is still reachable by
+            // the next author, and an assertion that only held while one real
+            // file happened to exhibit it would have gone quiet on deletion
+            // rather than failing.
             const mentionOnly = planted.replace(
                 /<EntityDetailLayout\b/g,
                 "EntityDetailLayout",

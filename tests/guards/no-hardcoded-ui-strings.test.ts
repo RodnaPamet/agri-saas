@@ -219,7 +219,7 @@ const CURRENT_BASELINE = 13;
 // which removes 62 openapi `description:` hits from the population. This is a
 // POPULATION change, not an extraction — nothing was translated. Re-measured
 // from the scan, not subtracted from the old number.
-const CONFIG_PROP_BASELINE = 350;
+const CONFIG_PROP_BASELINE = 308;
 
 /**
  * A string counts as user-facing copy if — after stripping HTML entities — it

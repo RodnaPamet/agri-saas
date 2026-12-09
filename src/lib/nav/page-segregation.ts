@@ -67,7 +67,6 @@ export const MAIN_PAGES: readonly string[] = [
     '/locations',
     '/notifications',
     '/planning',
-    '/processes',
 ] as const;
 
 /**
@@ -128,7 +127,6 @@ export const SUBPAGES: readonly string[] = [
     '/planning/seasons',
 
     // Processes
-    '/processes/governance',
 
 
 

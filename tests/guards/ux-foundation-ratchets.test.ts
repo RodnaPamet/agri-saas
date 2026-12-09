@@ -180,6 +180,12 @@ describe('Epic 64 — window.confirm() ceiling', () => {
     // would be `a-gate-narrow-enough-to-always-pass`: the next
     // `window.confirm` written in `src/components` would not reddened it.
     //
+    // THAT FILE IS GONE — retired with «Процеси» — and the widened root
+    // STAYS. The reason survives its example: the next `window.confirm` in
+    // `src/components` is as ungraded-by-the-narrow-root as that one was, and
+    // narrowing this back because the original instance no longer exists
+    // would restore the blind spot rather than clean up after it.
+    //
     // So the root is now `src/`, and the number is 0 under BOTH roots —
     // measured before the widening, so this is not a ceiling fitted to
     // whatever the wider scan happened to find.
