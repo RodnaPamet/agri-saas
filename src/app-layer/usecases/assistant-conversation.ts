@@ -41,8 +41,15 @@ import type { RequestContext } from '../types';
  * complaint than to discover in a bill.
  */
 
-/** Turns replayed, newest-last. Three exchanges. */
-export const MAX_WINDOW_TURNS = 6;
+/**
+ * Turns replayed, newest-last. Six exchanges.
+ *
+ * Raised from 6 on the complaint the note above anticipated (#3467): a journal
+ * record collected over a run of short answers — date, then field, then dose —
+ * lost its opening request (product, crop) off the end of a three-exchange
+ * window, and the assistant said it could not see the earlier conversation.
+ */
+export const MAX_WINDOW_TURNS = 12;
 
 /**
  * A second bound, in CHARACTERS, because `MAX_WINDOW_TURNS` does not bound size.
@@ -53,7 +60,7 @@ export const MAX_WINDOW_TURNS = 6;
  * than an honest character budget: ~4 chars/token puts 6,000 at roughly 1,500
  * tokens, under one question's worth.
  */
-export const MAX_WINDOW_CHARS = 6_000;
+export const MAX_WINDOW_CHARS = 12_000;
 
 export interface WindowTurn {
     role: string;
@@ -130,18 +137,8 @@ export async function loadWindow(ctx: RequestContext, conversationId: string): P
     );
 
     const turns = newestFirst.reverse();
-
-    // The character bound, applied from the NEWEST end: when something must go,
-    // the oldest turn is the one least likely to be what «го» refers to.
-    let used = 0;
-    const kept: WindowTurn[] = [];
-    for (let i = turns.length - 1; i >= 0; i--) {
-        const t = turns[i];
-        if (!t) continue;
-        if (used + t.content.length > MAX_WINDOW_CHARS && kept.length > 0) break;
-        used += t.content.length;
-        kept.unshift(t);
-    }
+    const kept = boundWindow(turns);
+    const used = kept.reduce((n, t) => n + t.content.length, 0);
 
     if (kept.length < turns.length) {
         log('info', 'assistant.window_truncated', {
@@ -150,6 +147,27 @@ export async function loadWindow(ctx: RequestContext, conversationId: string): P
             dropped: turns.length - kept.length,
             chars: used,
         });
+    }
+    return kept;
+}
+
+/**
+ * The newest turns that fit BOTH bounds, oldest-first. Pure, so the journal
+ * evals (#3467) trim a conversation exactly as production does.
+ *
+ * The character bound is applied from the NEWEST end: when something must go,
+ * the oldest turn is the one least likely to be what «го» refers to.
+ */
+export function boundWindow(turns: readonly WindowTurn[]): WindowTurn[] {
+    const recent = turns.slice(-MAX_WINDOW_TURNS);
+    let used = 0;
+    const kept: WindowTurn[] = [];
+    for (let i = recent.length - 1; i >= 0; i--) {
+        const t = recent[i];
+        if (!t) continue;
+        if (used + t.content.length > MAX_WINDOW_CHARS && kept.length > 0) break;
+        used += t.content.length;
+        kept.unshift(t);
     }
     return kept;
 }
