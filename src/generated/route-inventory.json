@@ -1402,6 +1402,11 @@
       "documented": true
     },
     {
+      "path": "/api/t/{tenantSlug}/cadastre/parcels/{cadastralId}/owners",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/cadastre/wms/{z}/{x}/{y}",
       "status": "live",
       "documented": true

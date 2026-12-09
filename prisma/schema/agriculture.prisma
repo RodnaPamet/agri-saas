@@ -980,6 +980,21 @@ model CadastreOwner {
   @@index([ekatte])
 }
 
+/// How many PRIVATE owners a cadastral parcel has (#3474) — a number only.
+///
+/// КАИС masks private owners at source; the extractor counts them per parcel
+/// and keeps nothing else, so the parcel page can say «Частно лице» or
+/// «2 частни лица» beside the companies `CadastreOwner` names. Global, no
+/// tenant, replaced per settlement with its `CadastreOwner` rows.
+model CadastreParcelPrivateOwners {
+  cadastralId String   @id
+  ekatte      String
+  count       Int
+  fetchedAt   DateTime @default(now())
+
+  @@index([ekatte])
+}
+
 /// GLOBAL index behind the cadastre lookup by identifier (#3307): one row per
 /// land parcel of a settlement's КАИС OpenData «поземлени имоти» archive, with
 /// its outline already reprojected to WGS84 by the import's PostGIS pipeline,

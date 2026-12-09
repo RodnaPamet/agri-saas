@@ -222,6 +222,45 @@ export function extractCompanyOwners(sheet: OwnershipSheet): CompanyOwner[] {
     return out;
 }
 
+/**
+ * How many PRIVATE owners each parcel has — a number, nothing else (#3474).
+ *
+ * A row that is not a legal entity is a private person whose name КАИС
+ * masked and whose ЕГН it encrypted. The encrypted id is used HERE, in
+ * memory, only to count one person once when they hold several rights; it is
+ * never returned, stored or logged. The count is not personal data: it says
+ * a parcel has «2 частни лица», not who they are.
+ */
+export function countPrivateOwners(sheet: OwnershipSheet): Map<string, number> {
+    const idx = (label: string) => sheet.headers.indexOf(label);
+    const cCad = idx(COL.cadastralId);
+    const cId = idx(COL.subjectId);
+    const cName = idx(COL.name);
+    const out = new Map<string, number>();
+    if (cCad < 0 || cId < 0 || cName < 0) return out;
+    const seen = new Map<string, Set<string>>();
+    for (const row of sheet.rows) {
+        const cadastralId = (row[cCad] ?? '').trim();
+        const subject = (row[cId] ?? '').trim();
+        const name = (row[cName] ?? '').trim();
+        if (!cadastralId || (isReadableName(name) && isEik(subject))) continue;
+        const people = seen.get(cadastralId) ?? new Set<string>();
+        // An empty subject still counts once: an owner КАИС did not identify.
+        people.add(subject || `row-${people.size}`);
+        seen.set(cadastralId, people);
+    }
+    for (const [cadastralId, people] of seen) out.set(cadastralId, people.size);
+    return out;
+}
+
+/** The register as Agrent keeps it: companies by name, private owners as a count. */
+export async function extractOwnershipFromZip(
+    zipBuffer: Buffer | Uint8Array,
+): Promise<{ companies: CompanyOwner[]; privateCounts: Map<string, number> }> {
+    const sheet = await parseOwnershipWorkbook(zipBuffer);
+    return { companies: extractCompanyOwners(sheet), privateCounts: countPrivateOwners(sheet) };
+}
+
 /** Convenience: parse a „собственост ПИ.zip" buffer straight to legal-entity owners. */
 export async function extractCompanyOwnersFromZip(zipBuffer: Buffer | Uint8Array): Promise<CompanyOwner[]> {
     return extractCompanyOwners(await parseOwnershipWorkbook(zipBuffer));

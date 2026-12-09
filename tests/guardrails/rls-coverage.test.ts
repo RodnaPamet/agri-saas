@@ -548,6 +548,7 @@ const GLOBAL_BY_DESIGN_MODELS: ReadonlyMap<string, string> = new Map([
     ['SoilSample', 'Global soil cache keyed by a rounded lat/lon cell; open non-tenant data.'],
     ['CadastreArchive', 'Global cache of a КАИС OpenData settlement archive, keyed by ЕКАТТЕ.'],
     ['CadastreOwner', 'Legal-entity cadastral ownership from КАИС open data. Physical persons are never stored.'],
+    ['CadastreParcelPrivateOwners', '#3474 — how many PRIVATE owners a cadastral parcel has, from КАИС open data: a count per parcel, never a person (the extractor counts masked rows in memory and stores the number only). Global like CadastreOwner beside it, written by the same settlement fetch on the global client, and read by every farm\'s parcel page.'],
     [
         'CadastreLookupParcel',
         '#3307 — the lookup-by-identifier index built from a CadastreArchive: identifier, WGS84 ' +
