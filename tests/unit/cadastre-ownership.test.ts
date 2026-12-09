@@ -12,6 +12,7 @@ import {
     extractCompanyOwners,
     parseOwnershipWorkbook,
     extractCompanyOwnersFromZip,
+    countPrivateOwners,
     type OwnershipSheet,
 } from '@/lib/cadastre/ownership';
 
@@ -131,5 +132,42 @@ describe('parseOwnershipWorkbook — nested-zip XLSX reader', () => {
         empty.file('readme.txt', 'no xlsx here');
         const buf = await empty.generateAsync({ type: 'nodebuffer' });
         expect(await parseOwnershipWorkbook(buf)).toEqual({ headers: [], rows: [] });
+    });
+});
+
+// #3474 — the parcel «i» page says how many private owners a parcel has,
+// never who: a count is all that leaves the extractor.
+describe('countPrivateOwners — a number per parcel, nothing else', () => {
+    const HEX_A = 'a3f1c0de9b7a4c21e5d6f708192a3b4c';
+    const HEX_B = '0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e';
+
+    it('counts each masked person once per parcel, and leaves companies out', () => {
+        const counts = countPrivateOwners(
+            sheet([
+                ['02676.1.1', HEX_A, 'физическо лице', '****** ******', 'собственост'],
+                ['02676.1.1', HEX_A, 'физическо лице', '****** ******', 'ползване'],
+                ['02676.1.1', HEX_B, 'физическо лице', '****** ******', 'собственост'],
+                ['02676.1.1', '000024663', 'Община', 'Община Банско', 'собственост'],
+                ['02676.5.9', HEX_A, 'физическо лице', '****** ******', 'собственост'],
+                ['02676.7.7', '203045511', 'ЕООД', 'Агро Инвест ЕООД', 'собственост'],
+            ]),
+        );
+        expect([...counts].sort()).toEqual([['02676.1.1', 2], ['02676.5.9', 1]]);
+    });
+
+    it('returns counts only — no name, no identifier, anywhere in the result', () => {
+        const counts = countPrivateOwners(sheet([['02676.1.1', HEX_A, 'физическо лице', '****** ******', 'собственост']]));
+        const flat = JSON.stringify([...counts]);
+        expect(flat).not.toContain(HEX_A);
+        expect(flat).not.toContain('*');
+    });
+
+    it('an owner КАИС did not identify still counts', () => {
+        const counts = countPrivateOwners(sheet([['02676.1.1', '', '', '****** ******', 'собственост']]));
+        expect(counts.get('02676.1.1')).toBe(1);
+    });
+
+    it('an unrecognised register shape counts nothing', () => {
+        expect(countPrivateOwners({ headers: ['x'], rows: [['02676.1.1']] }).size).toBe(0);
     });
 });

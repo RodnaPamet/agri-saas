@@ -56,6 +56,15 @@ const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 // short number / year is not mistaken for a phone.
 const PHONE_RE = /(?:\+?\d[\d\s().-]{6,}\d)/g;
 
+// A calendar date as people type it — «10.11.2026», «10.11.26», «10/11/2026»,
+// «10-11-2026», «2026-11-10» — which PHONE_RE above also matches: a digit, six
+// or more of [digits . / -], a digit. #3467: every Bulgarian date reached the
+// model as [PHONE_n], so it could not fill a journal record's date and asked
+// again, or invented one. A date is not personal data here: it is the day a
+// field was sprayed, which the record exists to carry. So dates are set aside
+// before phones are looked for, and put back after.
+const DATE_RE = /\b(?:\d{1,2}[./-]\d{1,2}[./-](?:\d{4}|\d{2})|\d{4}-\d{1,2}-\d{1,2})\b/g;
+
 // Coordinate pair — "lat, long" with decimals, e.g. "12.9716, 77.5946".
 // Both components decimal so plain integer pairs are not caught.
 const COORD_RE = /-?\d{1,3}\.\d{3,}\s*,\s*-?\d{1,3}\.\d{3,}/g;
@@ -95,7 +104,13 @@ class Redactor {
         // digit runs a phone matcher could grab); emails last.
         out = out.replace(COORD_RE, (m) => this.placeholder('COORD', m));
         out = out.replace(EMAIL_RE, (m) => this.placeholder('EMAIL', m));
+        // Dates out of the phone matcher's reach, then back (see DATE_RE). The
+        // stand-in is private-use characters, which no detector here matches,
+        // so a phone next to a date is still found on its own.
+        const dates: string[] = [];
+        out = out.replace(DATE_RE, (m) => `\uE000${dates.push(m) - 1}\uE001`);
         out = out.replace(PHONE_RE, (m) => this.placeholder('PHONE', m.trim()));
+        out = out.replace(/\uE000(\d+)\uE001/g, (_, i: string) => dates[Number(i)] ?? '');
         return out;
     }
 }

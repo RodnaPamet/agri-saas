@@ -7079,6 +7079,7 @@
         }
     },
     "errors": {
+        "CADASTRAL_ID_INVALID": "That is not a cadastral parcel number.",
         "ACCESS_KEY_INVALID": "This key is not valid. Check it, or ask for a new one.",
         "ACCESS_KEY_REQUIRED": "An access key is required.",
         "ACCESS_KEY_NOT_FOUND": "The key was not found.",

@@ -120,6 +120,18 @@ export const TrendNewsQuerySchema = z.object({
             example: 'пшеница',
         })
         .optional(),
+    /**
+     * `important` (#3473): the highest-scored articles of the last 48 hours
+     * — what the «Начало» strip shows — topped up with the newest unscored
+     * ones. One page, no cursor. `newest` (the default) is the feed as it was.
+     */
+    sort: z
+        .enum(['newest', 'important'])
+        .default('newest')
+        .openapi({
+            description:
+                '`important`: the highest-scored articles of the last 48 hours (scored by a model after each twice-daily pull), topped up with the newest unscored ones; one page, `cursor` is ignored. `newest` (default): newest first, paged.',
+        }),
     /** Opaque keyset cursor from a previous `nextCursor`. Passed back verbatim. */
     cursor: z
         .string()

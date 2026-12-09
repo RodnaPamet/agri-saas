@@ -85,3 +85,38 @@ describe('isExternalBackend', () => {
         expect(isExternalBackend('together')).toBe(true);
     });
 });
+
+// #3467 — a date typed the Bulgarian way reached the model as [PHONE_1], so
+// the assistant could not fill a journal record's date.
+describe('dates are not phone numbers (#3467)', () => {
+    const one = (text: string) =>
+        redactForExternal([{ role: 'user', content: text }]).messages[0]?.content ?? '';
+
+    it.each([
+        'Децис в доза 10мл на дата 10.11.2026 на всички блокове с пшеница',
+        'на 15.11.2026 пръсках пшеницата с ревистар',
+        'пръскане на 10.11.26',
+        'на 10/11/2026',
+        'на 10-11-2026',
+        'на 2026-11-10',
+    ])('%s reaches the model as typed', (text) => {
+        expect(one(text)).toBe(text);
+    });
+
+    it('a phone beside a date is still redacted, and the date kept', () => {
+        const out = one('на 10.11.2026 звъннете на 0888 123 456');
+        expect(out).toContain('10.11.2026');
+        expect(out).not.toContain('0888 123 456');
+        expect(out).toMatch(/\[PHONE_1\]/);
+    });
+
+    it('control: a phone alone is still redacted', () => {
+        expect(one('+359 88 812 3456')).toBe('[PHONE_1]');
+        expect(one('0888123456')).toBe('[PHONE_1]');
+    });
+
+    it('the round trip gives the date back untouched', () => {
+        const { messages, map } = redactForExternal([{ role: 'user', content: 'на 10.11.2026, тел. 0888 123 456' }]);
+        expect(rehydrate(messages[0]?.content ?? '', map)).toBe('на 10.11.2026, тел. 0888 123 456');
+    });
+});

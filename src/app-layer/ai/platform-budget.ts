@@ -97,6 +97,10 @@ export const PLATFORM_AI_JOBS = [
     // paid for ONCE (the points are kept), so it is bounded by МЗХ's
     // publishing rate rather than by taps.
     'mzh-key-points',
+    // Owner, 2026-12-09 (#3473) — the importance of each news article, scored
+    // once after the twice-daily pull. Bounded by the feeds' publishing rate
+    // (25–40 articles a day) and by NEWS_IMPORTANCE_BATCH per call.
+    'news-importance',
 ] as const;
 
 export type PlatformAiJob = (typeof PLATFORM_AI_JOBS)[number];

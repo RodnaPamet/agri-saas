@@ -169,6 +169,14 @@ model MarketNewsItem {
   tags        String[] @default([])
   /// Idempotent-upsert + dedupe key: sha256(guid || link).
   guidHash    String
+  /// How much this matters to a Bulgarian field-crop farmer, 0–100, scored
+  /// once by a model after the pull that brought it in (#3473): prices and
+  /// markets, ДФЗ/МЗХ subsidies and deadlines, rules, weather warnings, pests.
+  /// NULL until scored. Drives the «Начало» strip's top ten
+  /// (`trends/news?sort=important`); «Новини» stays newest-first.
+  importance   Int?
+  /// When `importance` was written.
+  importanceAt DateTime?
   /// Last time the pull saw this item (refreshed on every upsert).
   fetchedAt   DateTime @default(now())
   /// First time the pull ingested this item.

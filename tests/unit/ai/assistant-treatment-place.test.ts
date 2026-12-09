@@ -158,3 +158,23 @@ describe('propose_treatment asks until the record is complete', () => {
         expect(listParcelPlaceOptions).not.toHaveBeenCalled();
     });
 });
+
+// #3467 — a farmer names the crop with its article: «торих царевицата».
+describe('a crop named with its article', () => {
+    it.each([
+        ['царевицата', 'maize'],
+        ['пшеницата', 'wheat'],
+        ['ечемикът', 'barley'],
+        ['слънчогледа', 'sunflower'],
+        ['царевица', 'maize'],
+    ])('%s is %s', async (said, canonical) => {
+        const { cropOf } = await import('@/app-layer/ai/assistant/place');
+        expect(cropOf(said)).toBe(canonical);
+    });
+
+    it('control: a word that is no crop stays no crop, article or not', async () => {
+        const { cropOf } = await import('@/app-layer/ai/assistant/place');
+        expect(cropOf('нивата')).toBeNull();
+        expect(cropOf('та')).toBeNull();
+    });
+});
