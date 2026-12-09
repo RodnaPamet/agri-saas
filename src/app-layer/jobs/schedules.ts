@@ -557,12 +557,14 @@ export const ALL_SCHEDULES: ScheduleDefinition[] = [
         enabled: Boolean(env.BARCHART_API_KEY),
     },
     {
-        // Daily — agri news refreshes far more often than weekly prices. 05:50
-        // UTC sits just after the weekly price pull, before European morning
-        // traffic. The guidHash upsert makes a re-run idempotent; the job also
-        // prunes items older than 60 days each run.
+        // TWICE a day (owner, 2026-12-09, #3473): about 07:00 and 15:00 Sofia
+        // (05:00 and 13:00 UTC; an hour later by the clock in summer, which a
+        // UTC cron cannot follow). It was once a day, so the «Начало» strip
+        // showed the same news all day. The guidHash upsert makes a re-run
+        // idempotent; the job prunes items older than 60 days and then ranks
+        // the new ones (`rankRecentNews`).
         name: 'market-news-pull',
-        pattern: '50 5 * * *',     // daily at 05:50 UTC
+        pattern: '0 5,13 * * *',   // 05:00 and 13:00 UTC
         description: 'Aggregate free agri RSS/Atom feeds into the global market-news cache (Trends → News tab)',
         defaultPayload: {},
     },

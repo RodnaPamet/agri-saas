@@ -55,6 +55,7 @@ export const GET = withApiErrorHandling(
             tags: query.tags,
             q: query.q ?? null,
             cursor: query.cursor ?? null,
+            sort: query.sort,
         });
         // Weak ETag + If-None-Match → 304. Both trends GETs are hot
         // list-reads on a mobile-first product over rural LTE, which is
