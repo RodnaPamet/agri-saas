@@ -83,8 +83,30 @@ function label(o: Option): string {
 function sameCrop(said: string, stored: string | null): boolean {
     if (!stored) return false;
     if (fold(said) === fold(stored)) return true;
-    const a = normalizeCommodity(said);
+    const a = cropOf(said);
     return a !== null && a === normalizeCommodity(stored);
+}
+
+/**
+ * Bulgarian definite endings, longest first — «царевицата», «ечемикът»,
+ * «слънчогледа», «пшениците». #3467: a farmer writes the crop WITH its article
+ * («торих царевицата»), the vocabulary holds the bare noun, and the match
+ * failed, so the assistant asked which block a field named by its crop was in.
+ */
+const DEFINITE_ENDINGS = ['ите', 'та', 'ът', 'ят', 'те', 'а', 'я'] as const;
+
+/** The canonical crop a word names, with or without its article. */
+export function cropOf(said: string): string | null {
+    const word = said.trim();
+    const direct = normalizeCommodity(word);
+    if (direct !== null) return direct;
+    for (const ending of DEFINITE_ENDINGS) {
+        if (word.length > ending.length + 2 && word.toLowerCase().endsWith(ending)) {
+            const bare = normalizeCommodity(word.slice(0, -ending.length));
+            if (bare !== null) return bare;
+        }
+    }
+    return null;
 }
 
 /** Resolve the words against one read of the farm's parcels. */

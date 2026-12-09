@@ -214,7 +214,8 @@
                 "tests/contracts",
                 "tests/helpers",
                 "tests/drills",
-                "tests/regression"
+                "tests/regression",
+                "tests/evals"
             ],
             "why": "The shared-helper directory, and the measured reach is wide: blank-non-code.ts 266 importing suites across 5 roots, make-context.ts 212 (128 unit + 83 integration), db.ts 200, collect-files.ts 154, catalogue.ts 87. The `^tests/` rule selects only the META-guard roots, so editing the helper CLAUDE.md names as the canonical way to build a RequestContext ran NONE of its 211 importers. The list is the union over the DIRECTORY, so a two-importer helper pays for its neighbours — accepted deliberately, because the alternative is a rule per file and 27 rules go stale one at a time. Held true by tests/guards/verify-changed-covers-shared-test-helpers.test.ts, which re-derives the importers."
         },

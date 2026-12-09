@@ -1,0 +1,73 @@
+name: Assistant evals
+
+# Journal evals for the assistant (#3467, owner 2026-12-08): real farmer
+# requests, word for word, through the REAL prompt, history window, tool loop,
+# redaction and model, scored on the ДНЕВНИК draft the assistant proposes. See
+# tests/evals/assistant-journal.test.ts for why each case exists.
+#
+#   - inflect's pattern (its `agent-evals.yml`): a DEDICATED Anthropic key with
+#     its own spend limit, never the production one, in the
+#     AGRENT_EVAL_ANTHROPIC_KEY secret. With the secret absent the job says so
+#     and passes — a green run then means "did not run", which the first step
+#     writes into the summary so nobody reads it as a pass.
+#   - Runs nightly, on demand, and on any PR that changes what the model sees:
+#     the assistant, the AI routing and redaction, or the history window.
+#   - NOT a required check. A model's answer varies run to run, so one red run
+#     is a reason to look, not a verdict; a case red on two nights running is a
+#     regression.
+#   - Cost: six conversations, ~15 model calls, about USD 0.20 a run on Sonnet.
+
+on:
+    schedule:
+        # 04:40 UTC daily — clear of the backup snapshot (~02:30) and the
+        # erasure sweep (04:15).
+        - cron: "40 4 * * *"
+    workflow_dispatch:
+    pull_request:
+        paths:
+            - "src/app-layer/ai/**"
+            - "src/lib/security/ai-redaction.ts"
+            - "src/app-layer/usecases/assistant-conversation.ts"
+            - "src/app/api/t/*/assistant/**"
+            - "tests/evals/**"
+            - ".github/workflows/assistant-evals.yml"
+
+permissions:
+    contents: read
+
+concurrency:
+    group: assistant-evals-${{ github.ref }}
+    cancel-in-progress: true
+
+jobs:
+    journal:
+        name: Assistant journal evals
+        runs-on: ubuntu-latest
+        timeout-minutes: 20
+        steps:
+            - name: Skip when the eval key is not configured
+              id: key
+              env:
+                  KEY: ${{ secrets.AGRENT_EVAL_ANTHROPIC_KEY }}
+              run: |
+                  if [ -z "$KEY" ]; then
+                      echo "present=false" >> "$GITHUB_OUTPUT"
+                      echo "::warning::AGRENT_EVAL_ANTHROPIC_KEY is not set — no eval ran."
+                      echo "### Assistant evals: NOT RUN (no AGRENT_EVAL_ANTHROPIC_KEY)" >> "$GITHUB_STEP_SUMMARY"
+                  else
+                      echo "present=true" >> "$GITHUB_OUTPUT"
+                  fi
+
+            - uses: actions/checkout@v7
+              if: steps.key.outputs.present == 'true'
+
+            - uses: ./.github/actions/setup-node-prisma
+              if: steps.key.outputs.present == 'true'
+
+            - name: Run the journal evals
+              if: steps.key.outputs.present == 'true'
+              env:
+                  AGRENT_EVAL_ANTHROPIC_KEY: ${{ secrets.AGRENT_EVAL_ANTHROPIC_KEY }}
+              run: |
+                  set -o pipefail
+                  npx jest tests/evals/assistant-journal.test.ts --runInBand 2>&1 | tee eval.log
