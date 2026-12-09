@@ -53,7 +53,20 @@ const ESM_TRANSFORM_ALLOW_LIST =
     // `import.meta.url` — and no allow-list entry can invent a meaning for
     // that under `require`. Same symptom, different cause; check for
     // `import.meta` before assuming either outcome.
-    '@xyflow|classcat';
+    //
+    // The d3 cluster comes with it: `@xyflow/system` depends on `d3-drag`,
+    // `d3-selection`, `d3-zoom` and `d3-interpolate`, all `"type": "module"`.
+    // The JSDOM project already allowed `d3-[^/]+` for visx, so only the NODE
+    // project was missing it — and a node-project suite reaches it now,
+    // `canvas-export-clipboard`, which failed with
+    // `Must use import to load ES Module: d3-drag/dist/d3-drag.mjs`. The whole
+    // `d3-*` family is allowed rather than the four, because d3 modules
+    // import each other transitively (d3-zoom -> d3-transition -> d3-ease, …)
+    // and naming four would just move the error one package along; measured,
+    // all 18 installed `d3-*` are ESM and none uses `import.meta`.
+    // `internmap`, `delaunator` and `robust-predicates` ride along for the
+    // same reason the jsdom list carries them.
+    '@xyflow|classcat|d3-[^/]+|internmap|delaunator|robust-predicates';
 
 // ─── Coverage thresholds ─────────────────────────────────────────────
 //
