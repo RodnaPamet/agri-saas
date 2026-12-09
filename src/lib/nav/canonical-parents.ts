@@ -69,7 +69,6 @@ const PARENT_MAP: Record<string, CanonicalParent> = {
     '/issues/new': { href: '/issues', label: 'issues' },
 
     // ── Processes ─────────────────────────────────────────────────────
-    '/processes/governance': { href: '/processes', label: 'processes' },
 
     // ── Risks ─────────────────────────────────────────────────────────
 

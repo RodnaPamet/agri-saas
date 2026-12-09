@@ -85,7 +85,6 @@ const LEGACY_LUCIDE_USERS = new Set<string>([
     // typed `LucideIcon` (the entire filter system is lucide-based), so a
     // new filter-defs file has no Nucleo option until the filter platform
     // migrates. Same precedent as every other *filter-defs.ts entry here.
-    'src/components/processes/automation-filter-defs.ts',
     'src/app/t/[tenantSlug]/(app)/auth/mfa/page.tsx',
     'src/app/t/[tenantSlug]/(app)/calendar/CalendarClient.tsx',
     'src/app/t/[tenantSlug]/(app)/evidence/filter-defs.ts',
@@ -160,8 +159,6 @@ const LEGACY_LUCIDE_USERS = new Set<string>([
     // practice-on-edge overlay (R25-PR-D). Same precedent as
     // GraphExplorer — xyflow-based canvas pages use diagramming-
     // specific icons not yet covered by Nucleo.
-    'src/components/processes/ProcessEdge.tsx',
-    'src/components/processes/node-taxonomy.ts',
     'src/components/ui/HeroMetric.tsx',
     'src/components/ui/icons/index.tsx',
     'src/components/ui/inline-notice.tsx',

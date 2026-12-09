@@ -31,7 +31,6 @@ const ALLOWLIST = new Set(
         // image support to the hook would change its contract for
         // every text caller, so the canvas-export helper holds the
         // image-clipboard call on its own.
-        'lib/processes/canvas-export.ts',
     ].map((p) => path.resolve(SRC_ROOT, p)),
 );
 

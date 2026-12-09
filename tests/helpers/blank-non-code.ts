@@ -149,7 +149,8 @@ export function blankNonCode(src: string, opts: BlankOptions = {}): string {
     // after the first astral character the writes landed on the wrong element,
     // and because `out[j] = ' '` replaced a two-unit element with one space,
     // the output SHRANK. It also overwrote newlines: measured on
-    // `src/lib/processes/canvas-auto-layout.ts`, 290 lines became 210.
+    // `src/lib/processes/canvas-auto-layout.ts` (since retired with
+    // «Процеси»), 290 lines became 210.
     const out = src.split('');
     const blankRange = (from: number, to: number): void => {
         for (let j = from; j < to; j++) if (src[j] !== '\n') out[j] = ' ';

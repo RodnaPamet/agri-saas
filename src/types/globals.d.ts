@@ -22,7 +22,7 @@ declare global {
 
 /**
  * Side-effect CSS imports from third-party packages (e.g.
- * `driver.js/dist/driver.css`, `@xyflow/react/dist/style.css`).
+ * `driver.js/dist/driver.css`).
  * Next.js + webpack handle the actual import at build time;
  * TypeScript only needs to know the module shape exists. Without
  * these declarations, `await import('driver.js/dist/driver.css')`
@@ -37,6 +37,5 @@ declare module '*.css' {
     export default content;
 }
 declare module 'driver.js/dist/driver.css';
-declare module '@xyflow/react/dist/style.css';
 
 export {};

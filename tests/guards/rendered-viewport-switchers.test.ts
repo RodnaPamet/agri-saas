@@ -89,7 +89,7 @@ const SWITCHERS = [
  * 81 — measured 2026-10-22, #2134. Set to the live count, not above it, so
  * the ceiling has no slack to absorb the next addition silently.
  */
-const UNSPECIFIED_CEILING = 81;
+const UNSPECIFIED_CEILING = 76;
 
 /** Resolve an import specifier to a file on disk, or null if not ours. */
 function resolveSpec(from: string, spec: string): string | null {

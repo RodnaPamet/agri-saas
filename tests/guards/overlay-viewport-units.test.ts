@@ -37,7 +37,6 @@ const OVERLAY_DIRS = ['src/components/ui'];
 /** Individual overlay surfaces that live outside the primitives directory. */
 const OVERLAY_FILES = [
     'src/components/command-palette/command-palette.tsx',
-    'src/components/processes/CanvasCommandPalette.tsx',
 ];
 
 /**
