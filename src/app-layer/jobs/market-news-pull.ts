@@ -29,6 +29,7 @@ import { fetchFeed } from '@/lib/news/rss-client';
 import { categorize, deriveTags } from '@/lib/news/categorize';
 import type { MarketNewsPullPayload } from './types';
 import { isHttpUrl } from '@/lib/security/safe-url';
+import { NEWS_IMPORTANCE_BATCH, scoreNewsImportance } from '@/app-layer/ai/news-importance';
 
 const COMPONENT = 'market-news-pull';
 /** Items older than this are pruned each run so the table stays bounded. */
@@ -205,13 +206,53 @@ export async function runMarketNewsPull(
         where: { publishedAt: { lt: cutoff } },
     });
 
+    // Rank what is new (#3473). Best-effort: the articles are stored either
+    // way, and an unranked article still reaches «Новини» newest-first.
+    let ranked = 0;
+    try {
+        ranked = await rankRecentNews(db, now);
+    } catch (err) {
+        logger.warn('market-news-pull: ranking failed', {
+            component: COMPONENT,
+            error: err instanceof Error ? err.message : String(err),
+        });
+    }
+
     logger.info('market-news-pull: complete', {
         component: COMPONENT,
         feeds: feeds.length,
         fetched,
         upserted,
         pruned,
+        ranked,
     });
 
     return { feeds: feeds.length, fetched, upserted, pruned };
+}
+
+/** How far back the «Начало» top ten looks, and so what is worth scoring. */
+export const IMPORTANCE_WINDOW_HOURS = 48;
+
+/**
+ * Score the window's unscored articles, once each (#3473). An article keeps
+ * its score, so the twice-daily pull pays only for what it brought in.
+ */
+export async function rankRecentNews(db: NewsDbClient, now: Date): Promise<number> {
+    const since = new Date(now.getTime() - IMPORTANCE_WINDOW_HOURS * 3_600_000);
+    const unscored = await db.marketNewsItem.findMany({
+        where: { publishedAt: { gte: since }, importance: null },
+        orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }],
+        take: NEWS_IMPORTANCE_BATCH,
+        select: { id: true, source: true, title: true, summary: true },
+    });
+    if (unscored.length === 0) return 0;
+    const scores = await scoreNewsImportance(unscored);
+    if (scores.size === 0) return 0;
+    // One write per scored article — a few dozen a pull. Not a transaction:
+    // each score stands on its own, and a write lost mid-way leaves that
+    // article unscored, which the next pull scores again.
+    for (const [id, importance] of scores) {
+        await db.marketNewsItem.update({ where: { id }, data: { importance, importanceAt: now } });
+    }
+    return scores.size;
 }

@@ -172,6 +172,8 @@ const PLATFORM_GATED: Readonly<Record<string, string>> = {
     // farm reads has no single tenant to charge, which is this map's premise.
     'src/app-layer/ai/mzh-key-points.ts':
         'GLOBAL read of a public МЗХ document, asked for by a farmer with «Обобщи» (#3457) but written ONCE per document and kept for every farm: the volume is bounded by МЗХ\'s publishing rate, not by taps, and the answer is nobody\'s farm data. Charging the tapping farm\'s budget would bill one farm for a reading every farm then gets free. Gated by the platform AI budget and records to the platform ledger, both in this file; records on an unusable answer (the tokens were spent).',
+    'src/app-layer/ai/news-importance.ts':
+        'GLOBAL ranking of public news headlines for every farm\'s «Начало» strip (#3473). Run by the twice-daily pull, not by a request: no farm and no tenant RequestContext exists, and the score is written once per article and read by every farm. Bounded by the feeds\' publishing rate (25–40 articles a day) and NEWS_IMPORTANCE_BATCH per call. Gated by the platform AI budget and records to the platform ledger, both in this file; records on an unusable answer (the tokens were spent).',
     'src/app-layer/ai/mzh-document-analyst.ts':
         'GLOBAL read of a public МЗХ document for the platform owner\'s discovery email; since #3308 its one-line summary is also stored and shown to every farm, which reads the stored row and spends nothing. No farm and no tenant RequestContext exists — the job runs for the platform. Gated by the platform AI budget and records to the platform ledger, both in this file; records on an unusable answer (the tokens were spent) and not on a refused call.',
 };

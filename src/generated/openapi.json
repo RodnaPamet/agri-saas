@@ -61255,6 +61255,21 @@
           {
             "schema": {
               "type": "string",
+              "enum": [
+                "newest",
+                "important"
+              ],
+              "default": "newest",
+              "description": "`important`: the highest-scored articles of the last 48 hours (scored by a model after each twice-daily pull), topped up with the newest unscored ones; one page, `cursor` is ignored. `newest` (default): newest first, paged."
+            },
+            "required": false,
+            "description": "`important`: the highest-scored articles of the last 48 hours (scored by a model after each twice-daily pull), topped up with the newest unscored ones; one page, `cursor` is ignored. `newest` (default): newest first, paged.",
+            "name": "sort",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
               "maxLength": 200,
               "description": "A `nextCursor` from a previous page, passed back verbatim. Opaque — do not parse or construct one. An unrecognised or stale cursor is ignored and you get the first page."
             },
