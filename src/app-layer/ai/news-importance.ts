@@ -20,7 +20,14 @@ import { isPlatformAiSpendAllowed, recordPlatformAiUsage } from './platform-budg
 export const NEWS_IMPORTANCE_MODEL = 'claude-haiku-4-5';
 /** The most items one call scores; a pull brings 25–40 a day. */
 export const NEWS_IMPORTANCE_BATCH = 80;
-const MAX_TOKENS = 2_000;
+/**
+ * Room for a full answer. It was 2 000 with articles keyed by their cuid, and
+ * the first production run (2026-12-09 13:00 UTC, 55 articles) came back
+ * unparseable: a long random id costs ~15 tokens, so 55–80 of them nearly
+ * filled the budget before the scores. Articles are now numbered (1…N, a
+ * token or two each), and the budget has room to spare.
+ */
+const MAX_TOKENS = 4_000;
 const MAX_SUMMARY_CHARS = 300;
 
 const SYSTEM_PROMPT = [
@@ -47,10 +54,10 @@ const TOOL_INPUT_SCHEMA = {
             items: {
                 type: 'object',
                 properties: {
-                    id: { type: 'string' },
+                    n: { type: 'integer', description: 'The article number, as given.' },
                     score: { type: 'integer', minimum: 0, maximum: 100 },
                 },
-                required: ['id', 'score'],
+                required: ['n', 'score'],
             },
         },
     },
@@ -64,15 +71,22 @@ export interface NewsForRanking {
     readonly summary: string | null;
 }
 
-/** The scores the model returned, keeping only ids it was given and integers in 0–100. */
-export function parseImportance(raw: unknown, ids: ReadonlySet<string>): Map<string, number> {
+/**
+ * The scores the model returned, by article number → the article's id.
+ * Keeps only numbers it was given, once each, as integers in 0–100. A score
+ * sent as a numeric string («85») is read; anything else is dropped.
+ */
+export function parseImportance(raw: unknown, idsByNumber: readonly string[]): Map<string, number> {
     const out = new Map<string, number>();
     const list = (raw as { scores?: unknown } | null)?.scores;
     if (!Array.isArray(list)) return out;
     for (const entry of list) {
-        const id = (entry as { id?: unknown })?.id;
-        const score = (entry as { score?: unknown })?.score;
-        if (typeof id !== 'string' || !ids.has(id) || out.has(id)) continue;
+        const n = Number((entry as { n?: unknown })?.n);
+        const rawScore = (entry as { score?: unknown })?.score;
+        const score = typeof rawScore === 'string' ? Number(rawScore.trim()) : rawScore;
+        if (!Number.isInteger(n) || n < 1 || n > idsByNumber.length) continue;
+        const id = idsByNumber[n - 1] as string;
+        if (out.has(id)) continue;
         if (typeof score !== 'number' || !Number.isFinite(score)) continue;
         out.set(id, Math.max(0, Math.min(100, Math.round(score))));
     }
@@ -93,8 +107,8 @@ export async function scoreNewsImportance(items: readonly NewsForRanking[]): Pro
         return new Map();
     }
     const listing = batch
-        .map((n) => [
-            `id: ${n.id}`,
+        .map((n, i) => [
+            `n: ${i + 1}`,
             `source: ${n.source}`,
             `title: ${sanitizeUntrustedMarkup(n.title)}`,
             n.summary ? `summary: ${sanitizeUntrustedMarkup(n.summary.slice(0, MAX_SUMMARY_CHARS))}` : null,
@@ -112,7 +126,7 @@ export async function scoreNewsImportance(items: readonly NewsForRanking[]): Pro
             }],
             tools: [{
                 name: 'news_importance',
-                description: 'Return one score per article id.',
+                description: 'Return one score per article number.',
                 input_schema: TOOL_INPUT_SCHEMA as unknown as Anthropic.Messages.Tool.InputSchema,
             }],
             tool_choice: { type: 'tool', name: 'news_importance' },
@@ -126,10 +140,22 @@ export async function scoreNewsImportance(items: readonly NewsForRanking[]): Pro
         });
         const block = response.content.find((b) => b.type === 'tool_use' && b.name === 'news_importance');
         const scores = block && block.type === 'tool_use'
-            ? parseImportance(block.input, new Set(batch.map((n) => n.id)))
+            ? parseImportance(block.input, batch.map((n) => n.id))
             : new Map<string, number>();
         if (scores.size === 0) {
-            logger.warn('news-importance output failed validation', { component: 'ai', model: NEWS_IMPORTANCE_MODEL, batch: batch.length });
+            // Shape only, never content: enough to tell a truncated answer
+            // from a renamed field without logging third-party text.
+            const input = block && block.type === 'tool_use' ? (block.input as { scores?: unknown }) : null;
+            const list = Array.isArray(input?.scores) ? input.scores : null;
+            logger.warn('news-importance output failed validation', {
+                component: 'ai',
+                model: NEWS_IMPORTANCE_MODEL,
+                batch: batch.length,
+                stopReason: response.stop_reason,
+                hasToolBlock: Boolean(block),
+                entries: list?.length ?? null,
+                firstEntryKeys: list && list[0] && typeof list[0] === 'object' ? Object.keys(list[0] as object).join(',') : null,
+            });
         }
         return scores;
     } catch (err) {
