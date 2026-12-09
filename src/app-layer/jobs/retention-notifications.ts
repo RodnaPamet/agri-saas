@@ -16,40 +16,10 @@ import { logger } from '@/lib/observability/logger';
 import { TERMINAL_WORK_ITEM_STATUSES } from '../domain/work-item-status';
 import { enqueueEmail } from '../notifications/enqueue';
 import { isNotificationsEnabled } from '../notifications/settings';
-import { emitAutomationEvent } from '../automation';
 import type { RequestContext } from '../types';
 import { withTenantDb } from '@/lib/db-context';
 import { resolveSystemUserId } from '@/lib/auth/system-user';
 import { sanitizePlainText } from '@/lib/security/sanitize';
-
-/** Fire-and-forget automation trigger — never blocks the notification job. */
-function emitEvidenceTrigger(
-    event: 'EVIDENCE_EXPIRING' | 'EVIDENCE_EXPIRED',
-    ev: { id: string; tenantId: string; title: string },
-    dateIso: string | null,
-): Promise<void> {
-    // The bus only reads ctx.tenantId + ctx.userId; a full context isn't
-    // needed for a system-initiated event.
-    const ctx = { tenantId: ev.tenantId, userId: null } as unknown as RequestContext;
-    const meta = { entityType: 'Evidence', entityId: ev.id, actorUserId: null };
-    const p =
-        event === 'EVIDENCE_EXPIRING'
-            ? emitAutomationEvent(ctx, {
-                  event: 'EVIDENCE_EXPIRING',
-                  ...meta,
-                  data: { title: ev.title, retentionUntil: dateIso },
-                  stableKey: `evidence-expiring-${ev.id}`,
-              })
-            : emitAutomationEvent(ctx, {
-                  event: 'EVIDENCE_EXPIRED',
-                  ...meta,
-                  data: { title: ev.title, expiredAt: dateIso },
-                  stableKey: `evidence-expired-${ev.id}`,
-              });
-    return p.catch(() => {
-        /* best-effort: automation emission must never break the notification job */
-    });
-}
 
 export interface RetentionNotificationOptions {
     tenantId?: string;
@@ -280,11 +250,6 @@ export async function runEvidenceRetentionNotifications(
         });
 
         // Automation trigger — let rules fire on evidence going stale.
-        await emitEvidenceTrigger(
-            'EVIDENCE_EXPIRING',
-            ev,
-            ev.retentionUntil ? new Date(ev.retentionUntil).toISOString() : null,
-        );
 
         tasksCreated++;
     }
@@ -302,11 +267,6 @@ export async function runEvidenceRetentionNotifications(
         take: 1000,
     });
     for (const ev of expired) {
-        await emitEvidenceTrigger(
-            'EVIDENCE_EXPIRED',
-            ev,
-            ev.expiredAt ? new Date(ev.expiredAt).toISOString() : null,
-        );
     }
 
     return { scanned: expiring.length, tasksCreated, skippedDuplicate };
