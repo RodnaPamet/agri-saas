@@ -186,7 +186,15 @@ describe('Epic 60 — legacy pattern ratchet', () => {
         // repo happening to contain a triple, and this cannot be silenced by
         // the next deletion. A `match` without /g returns one entry, so the
         // 3 below is exactly what a dropped flag would get wrong.
-        const crafted = path.join(os.tmpdir(), `epic60-count-${process.pid}.tsx`);
+        // `mkdtempSync`, never a composed name under `os.tmpdir()` —
+        // CodeQL `js/insecure-temporary-file`, which caught exactly that in
+        // this test's first draft. A predictable path in a world-writable
+        // directory is a symlink-race vector, and this repo already states
+        // the rule where it keeps the selector-teeth marker: "a predictable
+        // name in a world-writable directory is a symlink-race vector". A pid
+        // is predictable.
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'epic60-count-'));
+        const crafted = path.join(dir, 'sample.tsx');
         fs.writeFileSync(
             crafted,
             "if (e.key === 'Enter') a();\nif (e.key === 'Enter') b();\nif (e.key === 'Enter') c();\n",
@@ -196,7 +204,7 @@ describe('Epic 60 — legacy pattern ratchet', () => {
             expect(counted).toHaveLength(1);
             expect(counted[0].matches).toBe(3);
         } finally {
-            fs.unlinkSync(crafted);
+            fs.rmSync(dir, { recursive: true, force: true });
         }
 
         // And `if (matches > 0)` must BITE: clean files are dropped, not
