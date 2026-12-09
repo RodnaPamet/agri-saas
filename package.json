@@ -176,7 +176,7 @@
         "elkjs": "0.12.2",
         "fast-xml-parser": "^5.12.1",
         "html-to-image": "^1.11.13",
-        "ioredis": "^5.11.1",
+        "ioredis": "^6.1.1",
         "jose": "^6.2.19",
         "jsonwebtoken": "^9.0.2",
         "jszip": "^3.10.2",
