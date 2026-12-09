@@ -227,3 +227,23 @@ describe('checkApiReadRateLimit (memory mode)', () => {
         }
     });
 });
+
+// #3471 — the orthophoto tiles spent the read budget during a pan, and the
+// block's parcels tapped next answered 429.
+describe('orthophoto tiles are not on the read tier (#3471)', () => {
+    it('a tile is not throttled', () => {
+        expect(isApiReadRateLimited('GET', '/api/t/acme/ortho/tiles/15/18589/12026')).toBe(false);
+    });
+
+    it('control: the block parcels a tap reads still are', () => {
+        expect(isApiReadRateLimited('GET', '/api/t/acme/locations/loc1/parcels')).toBe(true);
+    });
+
+    it('control: sibling ortho routes and look-alikes still are', () => {
+        expect(isApiReadRateLimited('GET', '/api/t/acme/ortho/blocks')).toBe(true);
+        expect(isApiReadRateLimited('GET', '/api/t/acme/ortho/coverage')).toBe(true);
+        expect(isApiReadRateLimited('GET', '/api/t/acme/ortho/tiles/15/18589')).toBe(true);
+        expect(isApiReadRateLimited('GET', '/api/t/acme/ortho/tiles/15/18589/12026/x')).toBe(true);
+        expect(isApiReadRateLimited('GET', '/api/t/acme/other/ortho/tiles/1/2/3')).toBe(true);
+    });
+});
