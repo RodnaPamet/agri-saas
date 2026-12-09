@@ -200,6 +200,55 @@ export function registerCadastreAndReportPaths(registry: OpenAPIRegistry): void 
 
     op(registry, {
         method: 'get',
+        path: '/api/t/{tenantSlug}/cadastre/parcels/{cadastralId}/owners',
+        operationId: 'getCadastreParcelOwners',
+        summary: 'The owners of one cadastral parcel',
+        description:
+            'For the parcel «i» page (#3474). `companies`: legal entities — companies, municipalities, the ' +
+            'state, cooperatives — by name and ЕИК, from the КАИС OpenData ownership register. ' +
+            '`privateOwners`: how many private persons own it; КАИС masks their names and encrypts their ЕГН ' +
+            'at source, so this is a count and never a person. `lease`: the farm\'s own lessor if it leases ' +
+            'this parcel, from its own records.\n\n' +
+            'The first look in a settlement fetches its register (a few seconds): `state: pending` with ' +
+            '`Retry-After` while that runs, `unavailable` when КАИС could not be read. A `ready` answer is ' +
+            '`Cache-Control: private, max-age=3600`.\n\n' +
+            '`CADASTRAL_ID_INVALID` (400): not a cadastral parcel number (`ЕКАТТЕ.масив.имот`).',
+        tags: ['Cadastre'],
+        params: TenantParams.extend({
+            cadastralId: z.string().openapi({ param: { name: 'cadastralId', in: 'path' }, example: '20688.13.2' }),
+        }),
+        success: {
+            status: 200,
+            description: 'The owners — see the operation description.',
+            schema: z.object({
+                cadastralId: z.string(),
+                state: z.enum(['ready', 'pending', 'unavailable']),
+                companies: z.array(z.object({
+                    name: z.string(),
+                    eik: z.string(),
+                    rightType: z.string().nullable(),
+                    subjectKind: z.string().nullable(),
+                })),
+                privateOwners: z.number().int().min(0),
+                sourceDate: z.string().datetime().nullable(),
+                lease: z.object({
+                    lessorName: z.string().nullable(),
+                    lessorEik: z.string().nullable(),
+                    endDate: z.string().datetime().nullable(),
+                }).nullable(),
+                retryAfterSeconds: z.number().int().nullable(),
+            }).openapi('CadastreParcelOwners'),
+            headers: {
+                'Retry-After': {
+                    description: 'Present exactly when `state` is `pending`: whole seconds before asking again.',
+                    schema: { type: 'integer', minimum: 1 },
+                },
+            },
+        },
+    });
+
+    op(registry, {
+        method: 'get',
         path: '/api/t/{tenantSlug}/cadastre/parcels/search',
         operationId: 'searchCadastreParcels',
         summary: 'Cadastre parcels by partial number',

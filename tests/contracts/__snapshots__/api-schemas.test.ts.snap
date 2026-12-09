@@ -6800,6 +6800,115 @@ exports[`API contract — per-schema snapshots schema: CadastreParcelLookup 1`] 
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: CadastreParcelOwners 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "cadastralId": {
+      "type": "string"
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "ready",
+        "pending",
+        "unavailable"
+      ]
+    },
+    "companies": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "eik": {
+            "type": "string"
+          },
+          "rightType": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "subjectKind": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "eik",
+          "rightType",
+          "subjectKind"
+        ]
+      }
+    },
+    "privateOwners": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "sourceDate": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "lease": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "lessorName": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "lessorEik": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "endDate": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "lessorName",
+        "lessorEik",
+        "endDate"
+      ]
+    },
+    "retryAfterSeconds": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "cadastralId",
+    "state",
+    "companies",
+    "privateOwners",
+    "sourceDate",
+    "lease",
+    "retryAfterSeconds"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: CadastreSearchResponse 1`] = `
 "{
   "type": "object",
