@@ -4957,7 +4957,7 @@ mechanism.
   exemption's cover as soon as the field is pinned or deleted.
   **A scheme pin is not an SSRF guard.** `https://169.254.169.254/` passes it.
   For a URL the SERVER will fetch, the host policy lives in
-  `@/app-layer/automation/webhook-safety` and is **two layers, both required**:
+  `@/lib/security/webhook-safety` and is **two layers, both required**:
   `checkWebhookUrl` (structural — scheme + literal host) and
   `assertPublicAddress` (resolves DNS with `{ all: true }`, refuses if ANY
   address is private, bounded at 2s, fails CLOSED on a resolve error, per-host

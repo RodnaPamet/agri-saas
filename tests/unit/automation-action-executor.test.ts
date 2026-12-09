@@ -17,7 +17,7 @@ const lookupMock = jest.fn((..._a: unknown[]) =>
 jest.mock('node:dns/promises', () => ({ lookup: (...a: unknown[]) => lookupMock(...a) }));
 
 import { executeAction } from '@/app-layer/automation/action-executor';
-import { _resetDnsVerdictCache } from '@/app-layer/automation/webhook-safety';
+import { _resetDnsVerdictCache } from '@/lib/security/webhook-safety';
 
 // The DNS verdict cache is module-scoped (that is what makes it useful in
 // production — real endpoints concentrate on a handful of hosts). Left alone it

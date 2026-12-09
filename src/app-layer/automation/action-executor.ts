@@ -15,7 +15,7 @@ import { createHmac } from 'node:crypto';
 import type { PrismaClient } from '@prisma/client';
 import { buildOutboundHeaders, computeBatchId } from '../events/webhook-headers';
 import { enqueue } from '../jobs/queue';
-import { checkWebhookUrl, assertPublicAddress } from './webhook-safety';
+import { checkWebhookUrl, assertPublicAddress } from '@/lib/security/webhook-safety';
 import { fetchPublicUrl, BlockedRequestError } from '@/lib/security/safe-fetch';
 import { isNotificationsEnabled } from '../notifications/settings';
 import { TERMINAL_WORK_ITEM_STATUSES, isCompletedStatus } from '../domain/work-item-status';

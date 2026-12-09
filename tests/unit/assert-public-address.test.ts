@@ -23,7 +23,7 @@ jest.mock('node:dns/promises', () => ({ lookup: (...a: unknown[]) => lookupMock(
 import {
     assertPublicAddress,
     _resetDnsVerdictCache,
-} from '@/app-layer/automation/webhook-safety';
+} from '@/lib/security/webhook-safety';
 
 beforeEach(() => {
     lookupMock.mockReset();

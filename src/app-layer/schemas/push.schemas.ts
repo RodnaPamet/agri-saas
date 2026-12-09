@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { httpsUrl } from '@/lib/schemas/url';
-import { checkPushEndpoint } from '@/app-layer/automation/webhook-safety';
+import { checkPushEndpoint } from '@/lib/security/webhook-safety';
 
 /**
  * Web Push subscription as produced by `PushSubscription.toJSON()`.
