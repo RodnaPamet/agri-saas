@@ -103,7 +103,6 @@ const PRIMARY_BUDGET: Record<string, number> = {
     // (steps 1-2) and "Create/Save rule" (step 3) are each the single
     // primary of their step and are never on screen together. The static
     // scanner counts both, so the budget is 2.
-    "src/components/processes/RuleBuilderModal.tsx": 2,
     // Heavy detail pages — page-header CTA + multiple modal CTAs
     // #102 item 1 dropped 2 (Map Requirement + Map) to the extracted
     // Mappings tab component below.
@@ -204,7 +203,6 @@ const PRIMARY_BUDGET: Record<string, number> = {
     // "Create your first process" CTA (only mounts when no maps
     // exist). Mutually exclusive at runtime; the ratchet's static
     // scan doesn't know that.
-    "src/components/processes/PersistedProcessCanvas.tsx": 2,
 };
 
 const DEFAULT_BUDGET = 1;

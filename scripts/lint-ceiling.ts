@@ -222,7 +222,7 @@ export const LIMITS: Limits = {
     // directive beside them claiming otherwise" to "suppressed, with a reason
     // that is actually in force". `unjustified` is UNMOVED at 403, because
     // every one of the four carries a `--` reason.
-    suppressionCeiling: 1584,
+    suppressionCeiling: 1527,
     /**
      * `eslint-disable` directives that suppress nothing. ZERO, and it stays.
      *
@@ -269,7 +269,7 @@ export const LIMITS: Limits = {
     // Exactly 17, which is the useful part — the `refs` batch moved 18 from
     // 14 directives because some cover two findings on a line, and this one
     // moving 1:1 says each of these governs a single `useEffect` call.
-    unjustifiedCeiling: 415,
+    unjustifiedCeiling: 376,
     // The 13 error-severity mutes that exist today. `no-explicit-any` is
     // escalated to `error` for the security surface by the override at
     // `eslint.config.mjs:116`, so those mutes turn the repo's STRICTEST scoping

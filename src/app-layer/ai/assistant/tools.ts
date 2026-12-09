@@ -1828,7 +1828,13 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
                 + '`unresolved` field words with candidates — ask the person for exactly those, in one '
                 + 'short question, then call again with everything. Name the field in WORDS: blockName '
                 + '(«Север»), parcelNumbers (parcel names or cadastral numbers) or crop («пшеница»). '
-                + 'Never send an id; never invent a value the person did not say.',
+                + 'Never send an id; never invent a value the person did not say. '
+                // #3467: the assistant asked for the rig, the registration
+                // number and the unit of «3,5 гр», none of which the record
+                // needs, and lost the request on the way.
+                + 'Ask ONLY for what `missing` lists, never for the rig, a registration number, the '
+                + 'phenophase or the quarantine: those are optional in the form. Keep the product '
+                + 'name exactly as the person wrote it, even if it looks misspelt.',
             parameters: {
                 type: 'object',
                 properties: {
@@ -1837,7 +1843,11 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
                         enum: [...TREATMENT_KIND_VALUES],
                         description: 'SPRAY fills химични обработки, FERTILIZE fills торове, SEED is сеитба.',
                     },
-                    occurredOn: { type: 'string', description: 'The calendar day, YYYY-MM-DD.' },
+                    occurredOn: {
+                        type: 'string',
+                        description: 'The calendar day, YYYY-MM-DD. «днес» is today\'s date from the context; '
+                            + '«10.11.2026» and «10.11» are day.month (10 November).',
+                    },
                     productName: { type: 'string', description: 'The product as NAMED. Never an id.' },
                     fertilizerName: { type: 'string', description: 'The fertiliser as named.' },
                     doseValue: { type: 'number', description: 'The dose as a number. The person picks the unit.' },
@@ -1856,7 +1866,11 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
                         description: 'Parcel names or cadastral numbers, as said.',
                     },
                     crop: { type: 'string', description: 'A crop, «пшеница»: every parcel growing it.' },
-                    doseUnit: { type: 'string', description: 'The dose unit as said, e.g. «л/дка», «кг/дка».' },
+                    doseUnit: {
+                        type: 'string',
+                        description: 'The dose unit as said, e.g. «л/дка», «кг/дка». A dose with no area is '
+                            + 'per decare, as Bulgarian farmers mean it: «10 мл» is «мл/дка», «3,5 гр» is «г/дка».',
+                    },
                 },
                 additionalProperties: false,
             },

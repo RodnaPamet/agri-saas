@@ -107,7 +107,7 @@ const COLLECTOR_SCAN_DIRS = [...GUARD_DIRS, 'tests/unit'];
  * length — see the ratchet test for why slack is the thing being refused.
  * Lower it in the same PR that migrates a file.
  */
-const REGISTER_CEILING = 211;
+const REGISTER_CEILING = 208;
 
 /** Hand-rolled collection: a filesystem walk, a git index read, or a glob. */
 const COLLECTS = /readdirSync|ls-files|glob\(/;
@@ -283,7 +283,6 @@ const HAND_ROLLED_COLLECTORS: readonly string[] = [
     'tests/guards/no-usestate-any.test.ts',
     'tests/guards/offline-spec-chunk-warmup.test.ts',
     'tests/guards/overlay-viewport-units.test.ts',
-    'tests/guards/p5a-snapshots-table-sidebar.test.ts',
     'tests/guards/page-actions-discipline.test.ts',
     'tests/guards/page-breadcrumbs-coverage.test.ts',
     'tests/guards/payload-url-scheme.test.ts',
@@ -296,7 +295,6 @@ const HAND_ROLLED_COLLECTORS: readonly string[] = [
     'tests/guards/r20-pra-foundation.test.ts',
     'tests/guards/r21-prf-bar3d-capstone.test.ts',
     'tests/guards/r22-prf-capstone.test.ts',
-    'tests/guards/r30-group-nodes.test.ts',
     'tests/guards/raw-color-eradication.test.ts',
     'tests/guards/regression-scanner.test.ts',
     'tests/guards/rendered-coverage-floor.test.ts',
@@ -326,7 +324,6 @@ const HAND_ROLLED_COLLECTORS: readonly string[] = [
     'tests/guards/ui-hooks-barrel.test.ts',
     'tests/guards/upload-scan-explicitness.test.ts',
     'tests/guards/ux-foundation-ratchets.test.ts',
-    'tests/guards/vr1-vr2-automation-canvas.test.ts',
     'tests/guards/web-platform-identifiers.test.ts',
     'tests/guards/workflow-rls-role-bootstrap.test.ts',
     'tests/guardrails/admin-layout-guard.test.ts',

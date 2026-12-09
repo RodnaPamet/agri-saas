@@ -1,6 +1,6 @@
 {
     "name": "inflect-compliance",
-    "version": "14.83.1",
+    "version": "14.85.1",
     "private": true,
     "engines": {
         "node": ">=22.0.0 <23.0.0",
@@ -159,7 +159,6 @@
         "@visx/text": "^4.0.0",
         "@visx/tooltip": "^4.0.0",
         "@xmldom/xmldom": "^0.9.12",
-        "@xyflow/react": "^12.12.1",
         "astronomy-engine": "2.1.19",
         "bcryptjs": "^3.0.3",
         "bullmq": "^6.7.12",

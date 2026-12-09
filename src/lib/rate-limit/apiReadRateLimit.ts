@@ -88,6 +88,11 @@ function isPersonApiPath(pathname: string): boolean {
     return pathname.startsWith('/api/') && isPersonPath(pathname);
 }
 
+/** `/api/t/<slug>/ortho/tiles/<z>/<x>/<y>` — the orthophoto tile proxy. */
+export function isOrthoTilePath(pathname: string): boolean {
+    return /^\/api\/t\/[^/]+\/ortho\/tiles\/\d+\/\d+\/\d+$/.test(pathname);
+}
+
 export function isApiReadRateLimited(method: string, pathname: string): boolean {
     // GET **and HEAD** (#3315): Next serves a HEAD by running the GET handler
     // in full, so a HEAD costs what the GET costs and had no budget at all.
@@ -106,8 +111,17 @@ export function isApiReadRateLimited(method: string, pathname: string): boolean 
     // auth'd + tenant-scoped (the middleware's JWT + tenant-access gate runs
     // first) and are browser/edge-cacheable, but they fire in bursts during
     // pan/zoom. Throttling them at 120/min would tear holes in the map.
-    // `.pbf` is the only tile surface, so a suffix match is exact + narrow.
     if (pathname.endsWith('.pbf')) return false;
+    // The orthophoto tiles are the SECOND tile surface, and this comment said
+    // `.pbf` was the only one until #3471. Panning the satellite map spends
+    // the 120/min read budget in seconds, so the NEXT real read — the block's
+    // parcels the farmer just tapped — answered 429 «Твърде много заявки»
+    // (measured on production, 2026-12-09). The tile path bounds itself: a
+    // fixed limit on concurrent fetches to МЗХ, a Redis tile cache and a
+    // cached negative per tile (`ortho-imagery.ts`), and the phone caches each
+    // tile as immutable. Exact segment match, so a sibling `ortho/` route is
+    // still throttled.
+    if (isOrthoTilePath(pathname)) return false;
     for (const excluded of EXCLUDED_PATHS) {
         if (pathname === excluded || pathname.startsWith(excluded + '/')) {
             return false;

@@ -4994,71 +4994,6 @@
             "notesPlaceholder": "Optional notes"
         }
     },
-    "processes": {
-        "tabCanvas": "Canvas",
-        "tabRules": "Rules",
-        "tabAnalytics": "Analytics",
-        "tabMonitor": "Monitor",
-        "governanceLink": "Governance graph →",
-        "sectionsAria": "Process page sections",
-        "rules": {
-            "eyebrow": "Automation",
-            "title": "Rules",
-            "ruleCount": "{count, plural, one {# rule} other {# rules}}",
-            "colName": "Name",
-            "colTrigger": "Trigger",
-            "colAction": "Action",
-            "colStatus": "Status",
-            "colLastTriggered": "Last Triggered",
-            "colRuns": "Runs",
-            "colPriority": "Priority",
-            "never": "Never",
-            "templates": "Templates",
-            "newRule": "Rule",
-            "loadError": "Failed to load automation rules",
-            "resourceOne": "rule",
-            "resourceOther": "rules",
-            "emptyTitle": "No automation rules yet",
-            "emptyDesc": "Automation rules fire actions when domain events occur. The rule builder arrives in a later release."
-        },
-        "analytics": {
-            "emptyTitle": "No automation rules yet",
-            "emptyDesc": "Create a rule to start seeing execution analytics here.",
-            "dayWindow": "{days}d",
-            "enabledRules": "Enabled rules",
-            "executions": "Executions ({days}d)",
-            "successRate": "Success rate",
-            "avgDuration": "Avg duration",
-            "slaBreaches": "SLA breaches",
-            "errorRate": "Error rate",
-            "executionsOverTime": "Executions over time",
-            "notEnoughData": "Not enough data yet.",
-            "mostFired": "Most-fired rules",
-            "windowEmpty": "No executions in this window.",
-            "ruleRunsOk": "{count} runs · {rate}% ok"
-        },
-        "monitor": {
-            "inFlight": "In flight ({count})",
-            "nothingRunning": "Nothing running right now.",
-            "running": "RUNNING",
-            "cancel": "Cancel",
-            "recentActivity": "Recent activity",
-            "recentEmpty": "No recent executions."
-        },
-        "governance": {
-            "bcDashboard": "Dashboard",
-            "bcProcesses": "Processes",
-            "bcGovernance": "Governance graph",
-            "title": "Governance graph",
-            "intro": "Every automation map, sized by rule volume and ringed by 30-day execution health, with the sub-flow calls between them.",
-            "building": "Building the topology…",
-            "emptyNodes": "No process maps yet — create an automation workflow to populate the graph.",
-            "ruleCount": "{count, plural, one {# rule} other {# rules}}",
-            "noRuns": "no runs",
-            "successPct": "{pct}% success",
-            "subFlowCalls": "Sub-flow calls"
-        }
-    },
     "mfa": {
         "title": "Multi-Factor Authentication",
         "loadingTitle": "Loading Multi-Factor Authentication…",
@@ -7144,6 +7079,7 @@
         }
     },
     "errors": {
+        "CADASTRAL_ID_INVALID": "That is not a cadastral parcel number.",
         "ACCESS_KEY_INVALID": "This key is not valid. Check it, or ask for a new one.",
         "ACCESS_KEY_REQUIRED": "An access key is required.",
         "ACCESS_KEY_NOT_FOUND": "The key was not found.",

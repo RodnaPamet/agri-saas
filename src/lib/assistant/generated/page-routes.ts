@@ -147,8 +147,6 @@ export const PAGE_ROUTE_TEMPLATES: readonly string[] = [
     "/t/[tenantSlug]/planning",
     "/t/[tenantSlug]/planning/[cropPlanId]",
     "/t/[tenantSlug]/planning/seasons",
-    "/t/[tenantSlug]/processes",
-    "/t/[tenantSlug]/processes/governance",
     "/t/[tenantSlug]/rent",
     "/t/[tenantSlug]/schemes",
     "/t/[tenantSlug]/security/mfa",

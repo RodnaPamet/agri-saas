@@ -487,6 +487,67 @@ async function readNewsFromDb(
     };
 }
 
+/** How far back «important» looks — the window the pull ranks (#3473). */
+const TOP_NEWS_WINDOW_HOURS = 48;
+
+/**
+ * The highest-scored articles of the last 48 hours, then the newest unscored
+ * ones to fill the page (#3473). The same filters as the feed; one page.
+ *
+ * Topped up rather than scored-only, so a pull whose ranking failed (no key,
+ * budget spent, a model error) still fills the strip — with the newest, which
+ * is what it showed before ranking existed.
+ */
+async function readTopNewsFromDb(
+    category: NewsCategory | 'all',
+    limit: number,
+    filters: { tags: readonly string[]; q: string | null },
+): Promise<TrendNewsResponse> {
+    const take = Math.min(limit, MAX_NEWS);
+    const since = new Date(Date.now() - TOP_NEWS_WINDOW_HOURS * 3_600_000);
+    const and: Record<string, unknown>[] = [{ publishedAt: { gte: since } }];
+    if (category !== 'all') and.push({ category });
+    if (filters.tags.length > 0) and.push({ tags: { hasSome: [...filters.tags] } });
+    if (filters.q) {
+        and.push({
+            OR: [
+                { title: { contains: filters.q, mode: 'insensitive' } },
+                { summary: { contains: filters.q, mode: 'insensitive' } },
+            ],
+        });
+    }
+    const select = {
+        id: true, source: true, category: true, title: true, summary: true,
+        url: true, imageUrl: true, publishedAt: true, tags: true,
+    } as const;
+    const ranked = await prisma.marketNewsItem.findMany({
+        where: { AND: [...and, { importance: { not: null } }] },
+        orderBy: [{ importance: 'desc' }, { publishedAt: 'desc' }, { id: 'desc' }],
+        take,
+        select,
+    });
+    const rest = ranked.length < take
+        ? await prisma.marketNewsItem.findMany({
+            where: { AND: [...and, { importance: null }] },
+            orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }],
+            take: take - ranked.length,
+            select,
+        })
+        : [];
+    const items: NewsItem[] = [...ranked, ...rest].map((r) => ({
+        id: r.id,
+        source: r.source,
+        category: r.category,
+        title: r.title,
+        summary: r.summary,
+        url: r.url,
+        imageUrl: r.imageUrl,
+        publishedAt: r.publishedAt.toISOString(),
+        tags: r.tags,
+    }));
+    return { category, tags: [...filters.tags], q: filters.q, items, nextCursor: null };
+}
+
 /**
  * Read the aggregated agri-news feed, newest first, optionally filtered by
  * category, tags and a search term, and paged by an opaque cursor.
@@ -526,13 +587,21 @@ export async function getMarketNews(
         tags?: readonly string[];
         q?: string | null;
         cursor?: string | null;
+        /** #3473 — `important` is the «Начало» top ten. */
+        sort?: 'newest' | 'important';
     } = {},
 ): Promise<TrendNewsResponse> {
     const tags = filters.tags ?? [];
     const q = filters.q ?? null;
-    const cursor = filters.cursor ?? null;
+    const sort = filters.sort ?? 'newest';
+    // A ranked list is one page: a cursor means nothing to it.
+    const cursor = sort === 'important' ? null : (filters.cursor ?? null);
 
-    const cacheKey = `trends:news:v1:${category}:${tags.join(',')}:${q ?? ''}:${limit}:${cursor ?? ''}`;
+    // `sort` is a filter like the others, so it is in the key (see below) —
+    // appended for `important` only, so every existing newest-first key is
+    // byte-identical to what it was.
+    const cacheKey = `trends:news:v1:${category}:${tags.join(',')}:${q ?? ''}:${limit}:${cursor ?? ''}`
+        + (sort === 'important' ? ':important' : '');
     // A search is never cached — see the docblock. Resolved to a nullable
     // handle so the read and the write below cannot disagree about it.
     const redis = q == null ? getRedis() : null;
@@ -546,7 +615,9 @@ export async function getMarketNews(
         }
     }
 
-    const payload = await readNewsFromDb(category, limit, { tags, q, cursor });
+    const payload = sort === 'important'
+        ? await readTopNewsFromDb(category, limit, { tags, q })
+        : await readNewsFromDb(category, limit, { tags, q, cursor });
 
     if (redis) {
         try {

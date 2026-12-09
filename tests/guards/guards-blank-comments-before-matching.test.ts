@@ -262,7 +262,7 @@ const POPULATION_FLOOR = 1200;
 // Measured before and after: the population went 33 → 32 route files and the
 // ONE removed is the route with the docblock. Lowered in the same diff,
 // because slack a later regression can spend is what a ratchet refuses.
-const UNBLANKED_CAP = 464;
+const UNBLANKED_CAP = 420;
 
 /**
  * How far below the cap the live count may sit before this fails as slack.
@@ -452,11 +452,6 @@ describe('a guard that greps source blanks comments first (#1774)', () => {
             'tests/guards/vr8-canvas-export.test.ts',
             'tests/guards/ui-action-row.test.ts',
             'tests/guards/vr7-subflow.test.ts',
-            'tests/guards/automation-epic9-analytics.test.ts',
-            'tests/guards/vr10-governance-graph.test.ts',
-            'tests/guards/vr4-automation-inspector.test.ts',
-            'tests/guards/vr6-execution-overlay.test.ts',
-            'tests/guards/vr5-chain-edges.test.ts',
             // Batch 2, #1774 — same one-line conversion. Proved on
             // `automation-executor-hardening`, which is the batch's strongest
             // case: with `assertPublicAddress` (the SSRF DNS check) present
@@ -467,15 +462,11 @@ describe('a guard that greps source blanks comments first (#1774)', () => {
             'tests/guards/b6-assets-cia-and-table-height.test.ts',
             'tests/guards/ui-canonical-tooltips.test.ts',
             'tests/guards/automation-conditional-branching.test.ts',
-            'tests/guards/automation-epic8-templates.test.ts',
             'tests/guards/b10-create-button-dark-contrast.test.ts',
             'tests/guards/ui-tables-columns-owner.test.ts',
-            'tests/guards/canvas-mode-toggle-governance.test.ts',
             'tests/guards/ui-chrome-cleanup.test.ts',
             'tests/guards/sharepoint-sp2.test.ts',
-            'tests/guards/automation-epic10-monitor.test.ts',
             'tests/guards/automation-scheduled-triggers.test.ts',
-            'tests/guards/automation-epic6-executions.test.ts',
             'tests/guards/automation-executor-hardening.test.ts',
             'tests/guards/b1-selection-header-bar.test.ts',
             'tests/guards/b5-entity-prev-next-nav.test.ts',
@@ -513,7 +504,6 @@ describe('a guard that greps source blanks comments first (#1774)', () => {
             'tests/guards/api-key-auth-enabled.test.ts',
             'tests/guards/audit-structured-events.test.ts',
             'tests/guards/oi-3-backup-restore.test.ts',
-            'tests/guards/r31-left-palette.test.ts',
             'tests/guards/slow-mode-escape-is-not-throttled.test.ts',
             'tests/unit/filter-standardization.test.ts',
             'tests/unit/middleware-org-route-structural.test.ts',
@@ -530,7 +520,6 @@ describe('a guard that greps source blanks comments first (#1774)', () => {
             'tests/guardrails/table-platform-drift.test.ts',
             'tests/guards/automation-event-catalog-coherence.test.ts',
             'tests/guards/donut-chart-centering.test.ts',
-            'tests/guards/p-polish-a.test.ts',
             'tests/guards/rls-coverage-skip-visibility.test.ts',
             'tests/guards/no-direct-prisma.test.ts',
             'tests/unit/rsc-regression.test.ts',
@@ -559,8 +548,6 @@ describe('a guard that greps source blanks comments first (#1774)', () => {
             // needs), `*.prisma`, and `migration.sql` (`--` comments).
             'tests/guardrails/deploy-env-parity.test.ts',
             'tests/guardrails/keyboard-shortcut-conventions.test.ts',
-            'tests/guards/p-polish-c.test.ts',
-            'tests/guards/p5a-snapshots-table-sidebar.test.ts',
             'tests/unit/data-table.test.ts',
             'tests/guards/notification-eligibility-guardrail.test.ts',
         ]) {
