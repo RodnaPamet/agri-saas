@@ -2936,14 +2936,6 @@
         "suggestionOnly": "Suggestion only",
         "confidenceAria": "Classification confidence"
     },
-    "automationSuggestions": {
-        "intro": "Automations that would close gaps in your current posture — each scored, with a rationale. Create one as a draft, then refine it.",
-        "analysing": "Analysing your posture…",
-        "noSuggestions": "No new suggestions — your enabled rules already cover the obvious gaps.",
-        "draftCreated": "Draft created",
-        "createDraft": "Create draft",
-        "dismiss": "Dismiss"
-    },
     "commandPalette": {
         "title": "Command palette",
         "description": "Search for pages, entities, and actions. Use arrow keys to navigate and Enter to activate.",

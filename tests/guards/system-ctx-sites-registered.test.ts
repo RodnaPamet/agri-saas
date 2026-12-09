@@ -70,10 +70,6 @@ const REGISTERED: Readonly<Record<string, Registration>> = {
         kind: 'sentinel-write-uses-row-value',
         note: "Context carries `userId: 'system'`, and its writes do NOT use it: the notification rows take `logEntry.createdByUserId` and `notifyUserId`, both read from real rows. The sentinel reaches permissions and the audit actor only.",
     },
-    'src/app-layer/jobs/sla-monitor.ts': {
-        kind: 'sentinel-write-uses-row-value',
-        note: "Context carries `userId: 'system'`. Recipients come from a membership `select: { userId: true }`, so every id written is a real member's.",
-    },
     'src/app-layer/jobs/snapshot.ts': {
         kind: 'sentinel-not-written',
         note: "Context carries `userId: 'system'` and no write takes it.",
@@ -137,7 +133,9 @@ describe('the detector, before anything is asserted with it', () => {
         // Pinned at the real figure rather than a number a broken selector
         // would also satisfy. A zero here means the collector or the pattern
         // broke, not that the repo is clean.
-        expect(SITES.length).toBeGreaterThanOrEqual(8);
+        // 7 since «Процеси» was retired (#3470) — `jobs/sla-monitor.ts` built a
+        // literal `userId: 'system'` and went with the rule engine.
+        expect(SITES.length).toBeGreaterThanOrEqual(7);
     });
 
     it('matches BOTH spellings — the bare and the namespaced', () => {

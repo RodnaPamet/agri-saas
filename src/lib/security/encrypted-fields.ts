@@ -556,6 +556,13 @@ export const DELIBERATELY_PLAINTEXT: Readonly<Record<string, string>> = {
     //  `TenantCustomRole.description` are not. The per-entry notes below say
     //  which is which.
     //
+    //  TWO OF THE FOUR NOW HAVE NO WRITE PATH AT ALL. `AutomationRule` and
+    //  `ProcessMap` lost theirs when «Процеси» was retired (#3470); their
+    //  MODELS are still in `automation.prisma`, which is dropped in its own
+    //  migration, so the entries stay until then. A declared-encrypted field
+    //  on an orphaned model would be worse than plaintext: nothing writes it,
+    //  and narrowing later is what makes an existing row unreadable.
+    //
     //  The clause mattered because it was doing work in the argument. Since
     //  declaring a field encrypted creates a sanitisation obligation, "no
     //  sanitiser" is what made declaring cost a `KNOWN_UNCOVERED` entry on a
@@ -579,16 +586,22 @@ export const DELIBERATELY_PLAINTEXT: Readonly<Record<string, string>> = {
         + 'said. This entry claimed the opposite until #3273.',
     'AutomationRule.description':
         'Operator-authored rule label; configuration rather than farm content, 0 '
-        + 'encrypted rows. SANITISED — `automation-rules.ts` writes it through '
-        + '`sanitizeOptional`, which calls `sanitizePlainText`, on both create and '
-        + 'update. This entry named `automation-event-dispatch` as the writer until '
-        + '#3273: that job updates the ROW (run bookkeeping) and never this COLUMN, '
-        + 'so it pointed a reader at a file where the field does not appear.',
+        + 'encrypted rows. It HAS NO WRITER since «Процеси» was retired (#3470) — '
+        + '`automation-rules.ts` is deleted, so nothing creates or updates the row '
+        + 'at all. The entry survives because the MODEL does: `automation.prisma` '
+        + 'is dropped in its own migration with an inverse script, and until then '
+        + 'a `description` column on a live model must be declared here or '
+        + 'encrypted. It was SANITISED while it had a writer; the citation history '
+        + 'is worth keeping, because this entry has already named a file where the '
+        + 'field does not appear (#3273 corrected `automation-event-dispatch`).',
     'ProcessMap.description':
-        'Process-map metadata written straight through ProcessMapRepository; '
-        + 'configuration, 0 encrypted rows. GENUINELY UNSANITISED — verified when the '
-        + 'blanket claim above was corrected (#3273): zero sanitiser references in '
-        + 'the repository and in `usecases/process-map.ts`.',
+        'Process-map metadata, configuration, 0 encrypted rows. Like its '
+        + '`AutomationRule` sibling it HAS NO WRITER since #3470 — '
+        + '`ProcessMapRepository` and `usecases/process-map.ts` are both deleted, '
+        + 'which is also what settles the sanitiser question the entry used to '
+        + 'answer: it was GENUINELY UNSANITISED (#3273 verified zero sanitiser '
+        + 'references in both files) and there is now no path to sanitise. Kept '
+        + 'until the model goes with `automation.prisma` in phase 3.',
     'TenantCustomRole.description':
         'RBAC role description — configuration an admin types once, 0 encrypted rows, '
         + 'and it is read back into a permissions UI rather than a farm record. Also '
