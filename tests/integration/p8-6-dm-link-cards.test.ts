@@ -33,8 +33,8 @@ jest.mock('@/app-layer/usecases/direct-message-link-cards', () => ({
     fetchLinkCard: jest.fn(),
 }));
 
-jest.mock('@/app-layer/automation/webhook-safety', () => {
-    const actual = jest.requireActual('@/app-layer/automation/webhook-safety');
+jest.mock('@/lib/security/webhook-safety', () => {
+    const actual = jest.requireActual('@/lib/security/webhook-safety');
     return {
         ...actual,
         // A pass-through, so the ONE case below can drive a real loopback

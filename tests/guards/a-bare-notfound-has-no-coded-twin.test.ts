@@ -167,7 +167,14 @@ describe('a bare notFound() has no coded twin (#1712)', () => {
         );
         // A floor well under the live count separates "nothing is wrong" from
         // "nothing was examined" — the failure the tests #1784 deleted had.
-        expect(bare).toBeGreaterThan(40);
+        // 40 → 30 after «Процеси» was retired (#3470): the 18 routes it took
+        // carried bare `notFound()` calls, and the live count went 41+ → 35.
+        // Lowered to 30 rather than to 34, because this is a FLOOR on the
+        // detector's reach and not a ratchet on the debt — pinning it one
+        // below the live count would make every future `notFound()` that
+        // gains a code fail this line, which is the opposite of what the
+        // guard wants. The debt itself is `uncodeable`, reported beside it.
+        expect(bare).toBeGreaterThan(30);
         expect(nextjs).toBeGreaterThan(5);
     });
 

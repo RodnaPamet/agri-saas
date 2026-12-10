@@ -544,17 +544,32 @@ export const DELIBERATELY_PLAINTEXT: Readonly<Record<string, string>> = {
 
     // ── Tenant-scoped, but zero ciphertext AND no sanitiser ───────────
     //
-    //  These four are tenant-scoped, so a per-tenant DEK WOULD work for them —
+    //  These TWO are tenant-scoped, so a per-tenant DEK WOULD work for them —
     //  unlike the four above, where encryption was incoherent on its face.
     //  They are plaintext for a different reason: production holds zero
     //  ciphertext for each, so declaring them would protect no existing row.
     //
+    //  THERE WERE FOUR until #3470 phase 3. `AutomationRule.description` and
+    //  `ProcessMap.description` were the other two; their models are dropped,
+    //  so the entries went with them rather than being kept as a claim about
+    //  tables that do not exist. The notes they carried are worth one
+    //  sentence each, because both were corrected once already (#3273): the
+    //  rule description WAS sanitised at its usecase, and the process-map one
+    //  genuinely was not.
+    //
     //  This block also said "none of their write paths sanitises the field",
-    //  and that was FALSE for two of the four (#3273). Measured 2026-11-27:
-    //  `AssetMaintenance.description` and `AutomationRule.description` both
-    //  ARE sanitised at their usecase; `ProcessMap.description` and
-    //  `TenantCustomRole.description` are not. The per-entry notes below say
-    //  which is which.
+    //  and that was FALSE for two of the four it then covered (#3273).
+    //  Measured 2026-11-27: `AssetMaintenance.description` ARE sanitised at
+    //  its usecase; `TenantCustomRole.description` is not. The per-entry
+    //  notes below say which is which.
+    //
+    //  The clause mattered because it was doing work in the argument. Since
+    //  declaring a field encrypted creates a sanitisation obligation, "no
+    //  sanitiser" is what made declaring cost a `KNOWN_UNCOVERED` entry on a
+    //  ratchet meant to trend to zero. Where a field already sanitises, that
+    //  cost is NOT there and the only remaining reason is the zero-row count
+    //  plus the configuration/farm-content split below — still sufficient,
+    //  and weaker than it read.
     //
     //  The clause mattered because it was doing work in the argument. Since
     //  declaring a field encrypted creates a sanitisation obligation, "no
@@ -568,7 +583,7 @@ export const DELIBERATELY_PLAINTEXT: Readonly<Record<string, string>> = {
     //  the worse pair, so it read as a risk somebody had weighed and accepted
     //  when it was a risk that did not exist.
     //
-    //  All four are configuration rather than farm content, which is what
+    //  Both are configuration rather than farm content, which is what
     //  makes that trade comfortable. If any later carries farmer free text,
     //  the correct move is to WIRE A SANITISER and declare it — in that order,
     //  and in its own change.
@@ -577,18 +592,6 @@ export const DELIBERATELY_PLAINTEXT: Readonly<Record<string, string>> = {
         + '`createAssetMaintenance` passes it through `sanitizePlainText` before the '
         + 'repository write, which is what `prisma/schema/assets.prisma` has always '
         + 'said. This entry claimed the opposite until #3273.',
-    'AutomationRule.description':
-        'Operator-authored rule label; configuration rather than farm content, 0 '
-        + 'encrypted rows. SANITISED — `automation-rules.ts` writes it through '
-        + '`sanitizeOptional`, which calls `sanitizePlainText`, on both create and '
-        + 'update. This entry named `automation-event-dispatch` as the writer until '
-        + '#3273: that job updates the ROW (run bookkeeping) and never this COLUMN, '
-        + 'so it pointed a reader at a file where the field does not appear.',
-    'ProcessMap.description':
-        'Process-map metadata written straight through ProcessMapRepository; '
-        + 'configuration, 0 encrypted rows. GENUINELY UNSANITISED — verified when the '
-        + 'blanket claim above was corrected (#3273): zero sanitiser references in '
-        + 'the repository and in `usecases/process-map.ts`.',
     'TenantCustomRole.description':
         'RBAC role description — configuration an admin types once, 0 encrypted rows, '
         + 'and it is read back into a permissions UI rather than a farm record. Also '

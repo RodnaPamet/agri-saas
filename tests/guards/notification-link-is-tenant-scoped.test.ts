@@ -81,15 +81,14 @@ const ROOT = REPO_ROOT;
  * Not a regex over "looks absolute": that would exempt any future producer
  * that happened to interpolate a host, which is the shape most likely to be a
  * mistake. An entry here is a decision.
+ *
+ * EMPTY today. Its one entry was the automation action executor, which wrote a
+ * tenant-authored `cfg.linkUrl` and went with «Процеси» — so every surviving
+ * producer is graded, and §3 iterates nothing until somebody adds an entry
+ * back. The §1 reading is what shows that, which is why the denominator is
+ * printed rather than only the exemption count.
  */
-const ABSOLUTE_BY_DESIGN: Readonly<Record<string, string>> = {
-    'src/app-layer/automation/action-executor.ts':
-        'Writes `cfg.linkUrl ?? null` from a TENANT-AUTHORED automation rule. '
-        + '`automation.schemas.ts` declares it `httpsUrl().optional()` and the '
-        + '`payload-url-scheme` guard sweeps that directory, so the scheme is pinned — but it '
-        + 'is an absolute external URL by design, because a rule may point at a document '
-        + 'outside the app. A client must therefore not assume every `linkUrl` is relative.',
-};
+const ABSOLUTE_BY_DESIGN: Readonly<Record<string, string>> = {};
 
 /**
  * The selection, at MODULE level and named, so `selector-teeth` can
@@ -255,11 +254,17 @@ describe('§2 every graded link is resolvable without a current farm', () => {
 });
 
 describe('§3 the exemption has not gone stale', () => {
-    it.each(Object.keys(ABSOLUTE_BY_DESIGN))('%s still writes a linkUrl', (file) => {
+    // A plain loop rather than `it.each`, which ERRORS on an empty table — and
+    // the table is empty today (see the map's own note). Vacuous while it is,
+    // and the count is printed so that is visible rather than inferred.
+    it('every exempt file still writes a linkUrl', () => {
+        const files = Object.keys(ABSOLUTE_BY_DESIGN);
+        console.log(`[notification-link-scoped] ${files.length} absolute-by-design exemption(s)`);
         // Without this the map rots into a permanent allowlist — the one thing
         // an exemption map must not become.
-        const src = readFileSync(join(ROOT, file), 'utf8');
-        expect(src).toContain('linkUrl');
+        for (const file of files) {
+            expect(readFileSync(join(ROOT, file), 'utf8')).toContain('linkUrl');
+        }
     });
 
     it('every exempt file still exists', () => {

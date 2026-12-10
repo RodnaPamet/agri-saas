@@ -147,8 +147,6 @@ model Tenant {
   userInterests            UserInterest[]               @relation("TenantUserInterest")
   apiKeys                  TenantApiKey[]
   complianceSnapshots      ComplianceSnapshot[]
-  automationRules          AutomationRule[]
-  automationExecutions     AutomationExecution[]
   // denorm-tenantId Phase 1 inverse relations.
   evidenceReviews          EvidenceReview[]
   // PolicyPracticeLink denormalisation (single-table follow-on).
@@ -157,12 +155,7 @@ model Tenant {
   accessReviewDecisions    AccessReviewDecision[]
   // Epic G-5 — practice exception register.
   // Roadmap-26 PR-A — persisted process maps (xyflow canvases).
-  processMaps              ProcessMap[]
-  processNodes             ProcessNode[]
-  processEdges             ProcessEdge[]
-  processEdgePractices     ProcessEdgePractice[]
   // Epic P5-PR-A — process map snapshots.
-  processMapSnapshots      ProcessMapSnapshot[]
   // Hub-and-spoke (Epic O-1).
   organization             Organization?                @relation(fields: [organizationId], references: [id], onDelete: SetNull)
 
@@ -941,10 +934,7 @@ model User {
   // milestone completer. Distinct relation names so Prisma can
   // disambiguate.
   // Roadmap-26 PR-A — persisted process maps.
-  processMapsCreated            ProcessMap[]                 @relation("ProcessMapCreatedBy")
-  processMapsDeleted            ProcessMap[]                 @relation("ProcessMapDeletedBy")
   // Epic P5-PR-A — process map snapshots.
-  processMapSnapshotsCreated    ProcessMapSnapshot[]         @relation("ProcessMapSnapshotCreatedBy")
   // Agriculture domain (Feature 1).
   locationsOwned                Location[]                   @relation("LocationOwner")
   locationsCreated              Location[]                   @relation("LocationCreator")

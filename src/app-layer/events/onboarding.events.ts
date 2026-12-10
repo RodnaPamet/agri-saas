@@ -1,5 +1,5 @@
 /**
- * Onboarding audit + automation emitters.
+ * Onboarding audit emitters.
  *
  * Every `logEvent` here carries `detailsJson`, and that is not cosmetic:
  * `streamAuditEvent` DROPS the free-text `details` field and ships only the
@@ -11,7 +11,6 @@
 import { PrismaTx } from '@/lib/db-context';
 import { RequestContext } from '../types';
 import { logEvent } from './audit';
-import { emitAutomationEvent } from '../automation';
 
 export async function emitOnboardingStarted(db: PrismaTx, ctx: RequestContext) {
     await logEvent(db, ctx, {
@@ -25,13 +24,6 @@ export async function emitOnboardingStarted(db: PrismaTx, ctx: RequestContext) {
             toStatus: 'STARTED',
             summary: 'Tenant onboarding wizard started',
         },
-    });
-    await emitAutomationEvent(ctx, {
-        event: 'ONBOARDING_STARTED',
-        entityType: 'TenantOnboarding',
-        entityId: ctx.tenantId,
-        actorUserId: ctx.userId,
-        data: {},
     });
 }
 
@@ -50,13 +42,6 @@ export async function emitOnboardingStepCompleted(db: PrismaTx, ctx: RequestCont
             summary: `Onboarding step completed: ${step}`,
         },
     });
-    await emitAutomationEvent(ctx, {
-        event: 'ONBOARDING_STEP_COMPLETED',
-        entityType: 'TenantOnboarding',
-        entityId: ctx.tenantId,
-        actorUserId: ctx.userId,
-        data: { step },
-    });
 }
 
 export async function emitOnboardingFinished(db: PrismaTx, ctx: RequestContext) {
@@ -72,13 +57,6 @@ export async function emitOnboardingFinished(db: PrismaTx, ctx: RequestContext) 
             summary: 'Tenant onboarding wizard completed',
         },
     });
-    await emitAutomationEvent(ctx, {
-        event: 'ONBOARDING_FINISHED',
-        entityType: 'TenantOnboarding',
-        entityId: ctx.tenantId,
-        actorUserId: ctx.userId,
-        data: {},
-    });
 }
 
 export async function emitOnboardingRestarted(db: PrismaTx, ctx: RequestContext) {
@@ -93,12 +71,5 @@ export async function emitOnboardingRestarted(db: PrismaTx, ctx: RequestContext)
             toStatus: 'RESTARTED',
             summary: 'Tenant onboarding wizard restarted',
         },
-    });
-    await emitAutomationEvent(ctx, {
-        event: 'ONBOARDING_RESTARTED',
-        entityType: 'TenantOnboarding',
-        entityId: ctx.tenantId,
-        actorUserId: ctx.userId,
-        data: {},
     });
 }

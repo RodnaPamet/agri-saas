@@ -87,6 +87,106 @@ export interface AcknowledgedBreakingChange {
  *         why: 'Polygon cannot occur: the column is geometry(MultiPolygon,4326) and ST_Multi wraps every write.',
  *     }
  */
+const MODULE_KEY_NARROWING_WHY =
+    '`ModuleKey` loses AUTOMATION and PROCESSES (#3470 phase 3). The surfaces '
+    + 'they gated are deleted \u2014 the «Процеси» page, 18 API routes, the rule '
+    + 'engine and the seven tables behind them \u2014 so leaving the values would '
+    + 'leave two toggles on the module-settings screen that an operator can flip '
+    + 'to no effect, and two rows in `MODULE_MIN_PLAN` pricing nothing.\n\n'
+    + 'It is breaking in BOTH directions and both are bounded. A client READING '
+    + 'the list can no longer receive either value, which is the point. A client '
+    + 'SENDING one now gets a 400 rather than storing it: `ModuleSettingsSchema` '
+    + 'parses the array against the enum, so an unknown member is rejected '
+    + 'outright rather than stripped. That is the stricter of the two shapes a '
+    + 'narrowing can take, and it is why this is acknowledged rather than '
+    + 'deprecated over a window \u2014 measured on agrent_production 2026-12-09, '
+    + '`TenantModuleSettings` holds ZERO rows, so no farm has ever saved a '
+    + 'restricted module list at all, let alone one naming these two.\n\n'
+    + 'The migration strips both values from any row that appears between that '
+    + 'measurement and the deploy, because dropping an enum value is a type '
+    + 'rewrite whose cast ABORTS on a row still carrying one. That strip is the '
+    + 'one effect the inverse script cannot undo, and it says so.\n\n'
+    + 'CERTIFICATION is now the only module above the FREE tier.';
+
+/**
+ * The 40 schemas «Процеси» took with it (#3470).
+ *
+ * ONE decision, 40 findings — the shape the coarse key exists for, one level
+ * up: `schema` is an exact match, so a retirement that removes a whole
+ * subsystem cannot be expressed in one entry however coarse the key is. They
+ * are GENERATED from a name list rather than written out, because 40
+ * near-identical `why` strings is a list nobody reads, and an unread
+ * justification is the failure this file was built to prevent. The per-PATH
+ * record is in `src/generated/route-inventory.json`, where each of the 18
+ * retired paths carries its own reason — that is the artefact a client reads,
+ * and it is append-only.
+ */
+const PROCESSES_RETIREMENT_SCHEMAS: readonly string[] = [
+    'AutomationActionConfig',
+    'AutomationAnalytics',
+    'AutomationCreateTaskConfig',
+    'AutomationDryRunRequest',
+    'AutomationDryRunResult',
+    'AutomationEvidencePack',
+    'AutomationExecutionCancelled',
+    'AutomationExecutionCancelRequest',
+    'AutomationExecutionHistoryItem',
+    'AutomationExecutionPage',
+    'AutomationExecutionWindow',
+    'AutomationFilterCondition',
+    'AutomationFilterGroup',
+    'AutomationInvokeSubflowConfig',
+    'AutomationLiveExecution',
+    'AutomationLiveFeed',
+    'AutomationNotifyUserConfig',
+    'AutomationReTriggerResult',
+    'AutomationRule',
+    'AutomationRuleCreateRequest',
+    'AutomationRuleEvidence',
+    'AutomationRulePatchRequest',
+    'AutomationRuleUpdateRequest',
+    'AutomationSuggestions',
+    'AutomationTemplate',
+    'AutomationTemplateUseRequest',
+    'AutomationUpdateStatusConfig',
+    'AutomationWebhookConfig',
+    'GovernanceGraph',
+    'GovernanceGraphLink',
+    'GovernanceGraphNode',
+    'ProcessMap',
+    'ProcessMapCanvasModeRequest',
+    'ProcessMapCreateRequest',
+    'ProcessMapDeleted',
+    'ProcessMapPdfExportRequest',
+    'ProcessMapRestoreRequest',
+    'ProcessMapSaveRequest',
+    'ProcessMapSnapshot',
+    'ProcessMapSnapshotSummary',
+];
+
+const PROCESSES_RETIREMENT_WHY =
+    'Removed with the «Процеси» page and the rule engine behind it. Owner ruling '
+    + '2026-12-08, asked as "what canvas? where does the web app use canvas?" and '
+    + 'answered "Retire the whole page, backend included" — so this is the owner\'s '
+    + 'decision recorded, not an agent\'s judgement.\n\n'
+    + 'Measured on agrent_production BEFORE deleting anything: 0 ProcessMap, 0 '
+    + 'ProcessNode, 0 ProcessEdge, 0 AutomationRule, 0 AutomationExecution. So every '
+    + 'response these schemas described was an empty collection or a 404, for every '
+    + 'tenant, for the whole life of the surface — a client decoding one received '
+    + 'nothing it could act on. That is why the 18 paths went in one change rather '
+    + 'than over a deprecation window: there is no traffic to drain.\n\n'
+    + 'The classifier is RIGHT that this is breaking, and the acknowledgement is not '
+    + 'a claim otherwise: a client that still builds `/api/t/{slug}/automation/**` or '
+    + '`/api/t/{slug}/processes/**` now gets a 404 instead of an empty list. What '
+    + 'makes it acknowledgeable is that the 404 is discoverable rather than silent — '
+    + 'every one of those paths is `retired` in the append-only route inventory with '
+    + 'its own reason and date, which is the artefact agrent-ios#132 checks the paths '
+    + 'it builds against. #1087 is the case where a rename left a client 404ing with '
+    + 'nothing written down anywhere; this is the opposite.\n\n'
+    + 'The MODELS are not dropped here. `prisma/schema/automation.prisma` goes in its '
+    + 'own migration with an inverse script per deploy/rollback/README.md, so the '
+    + 'rows stay recoverable while the surface is gone.';
+
 export const ACKNOWLEDGED_BREAKING_CHANGES: readonly AcknowledgedBreakingChange[] = [
     {
         kind: 'property-now-required',
@@ -541,6 +641,64 @@ export const ACKNOWLEDGED_BREAKING_CHANGES: readonly AcknowledgedBreakingChange[
             + 'null here, because it was about to write a branch for the case. That is the cost '
             + 'of a nullable-but-never-null field, and the type is where the answer belongs.',
     },
+    // ── #3470 phase 3 — two ModuleKey values dropped ──────────────────
+    //
+    // FIVE findings, one decision, and unlike the 40 below these are
+    // `enum-narrowed` on a LIVE schema rather than a schema that is gone: the
+    // module list is still served, with two fewer members.
+    {
+        kind: 'enum-narrowed',
+        schema: 'TenantModuleSettings',
+        property: 'enabledModules[]',
+        contractVersion: 3,
+        pr: 3470,
+        date: '2026-12-10',
+        why: MODULE_KEY_NARROWING_WHY,
+    },
+    {
+        kind: 'enum-narrowed',
+        schema: 'TenantModuleSettings',
+        property: 'allModules[]',
+        contractVersion: 3,
+        pr: 3470,
+        date: '2026-12-10',
+        why: MODULE_KEY_NARROWING_WHY,
+    },
+    {
+        kind: 'enum-narrowed',
+        schema: 'TenantModulesUpdateRequest',
+        property: 'enabledModules[]',
+        contractVersion: 3,
+        pr: 3470,
+        date: '2026-12-10',
+        why: MODULE_KEY_NARROWING_WHY,
+    },
+    {
+        kind: 'enum-narrowed',
+        schema: 'TenantModulesUpdated',
+        property: 'enabledModules[]',
+        contractVersion: 3,
+        pr: 3470,
+        date: '2026-12-10',
+        why: MODULE_KEY_NARROWING_WHY,
+    },
+    {
+        kind: 'enum-narrowed',
+        schema: 'AgDashboardPayload',
+        property: 'enabledModules[]',
+        contractVersion: 3,
+        pr: 3470,
+        date: '2026-12-10',
+        why: MODULE_KEY_NARROWING_WHY,
+    },
+    ...PROCESSES_RETIREMENT_SCHEMAS.map((schema) => ({
+        kind: 'schema-removed',
+        schema,
+        contractVersion: 3,
+        pr: 3470,
+        date: '2026-12-09',
+        why: PROCESSES_RETIREMENT_WHY,
+    })),
 ];
 
 /** True when `entry` covers `finding`. */

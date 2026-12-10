@@ -36,7 +36,6 @@ import { registerAgroPaths } from './agro.paths';
 import { registerLunarPaths } from './lunar.paths';
 import { registerKnowledgePaths } from './knowledge.paths';
 import { registerKnowledgeArticlePaths } from './knowledge-articles.paths';
-import { registerProcessPaths } from './processes.paths';
 import { registerAgroCalendarPaths } from './agro-calendar.paths';
 import { registerAgroReferencePaths } from './agro-reference.paths';
 import { registerLeasePaths } from './leases.paths';
@@ -73,7 +72,6 @@ import { registerEvidencePaths } from './evidence.paths';
 import { registerEvidenceRetentionPaths } from './evidence-retention.paths';
 import { registerEvidenceBytesPaths } from './evidence-bytes.paths';
 import { registerMzhDocumentPaths } from './mzh-documents.paths';
-import { registerAutomationPaths } from './automation.paths';
 import { registerIdentityAdminPaths } from './identity-admin.paths';
 import { registerOnboardingPaths } from './onboarding.paths';
 import { registerCredentialAdminPaths } from './credential-admin.paths';
@@ -124,7 +122,6 @@ export function registerAllPaths(registry: OpenAPIRegistry): void {
     registerLunarPaths(registry);
     registerKnowledgePaths(registry);
     registerKnowledgeArticlePaths(registry);
-    registerProcessPaths(registry);
     registerAgroCalendarPaths(registry);
     registerAgroReferencePaths(registry);
     registerLeasePaths(registry);
@@ -176,7 +173,6 @@ export function registerAllPaths(registry: OpenAPIRegistry): void {
     registerEvidenceBytesPaths(registry);
     // #3308 — APPENDED, for «Документи»'s measured reason above.
     registerMzhDocumentPaths(registry);
-    registerAutomationPaths(registry);
     registerIdentityAdminPaths(registry);
     registerOnboardingPaths(registry);
     registerCredentialAdminPaths(registry);

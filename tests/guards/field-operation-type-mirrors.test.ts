@@ -1,5 +1,5 @@
 /**
- * Guard: every `FieldOperationType` value reaches the four places that
+ * Guard: every `FieldOperationType` value reaches the three places that
  * enumerate it, and the one list that is deliberately narrower says so (#2316).
  *
  * ## What was unchecked
@@ -8,7 +8,8 @@
  * restating them — a localisation membership map, two message catalogues, an
  * automation filter's options, and a zod accept-list — with **nothing comparing
  * any of them to the enum**. That is fine until a value is added, which #2316
- * does three times.
+ * does three times. The automation filter was the fifth and went with
+ * «Процеси»; the other four are below.
  *
  * Each omission fails differently, and none of them fails loudly:
  *
@@ -16,8 +17,6 @@
  *     prints the raw value, so a farmer reads `PRUNE`;
  *   - missing from `journalEnums.operationType` in either locale → next-intl
  *     renders the key path;
- *   - missing from the automation filter's options → a rule cannot filter on a
- *     kind that exists in the data, and the UI offers no hint that it exists;
  *   - missing from `ACTIVITY_LABELS_BG` → an empty «Мероприятие» cell in a
  *     regulated document. (That one is additionally a `tsc` error, because the
  *     map is typed `Record<FieldOperationType, string>`. It is asserted here
@@ -41,8 +40,6 @@ import { FieldOperationType } from '@prisma/client';
 import { ACTIVITY_LABELS_BG, BARE_ACTIVITY_KINDS } from '@/lib/operations/activity-labels';
 import { RecordFarmActivitySchema } from '@/lib/schemas';
 import { FIELD_OPERATION_TYPES } from '@/app/t/[tenantSlug]/(app)/journal/filter-defs';
-import { EVENT_LABELS } from '@/lib/automation/event-labels';
-import { AUTOMATION_EVENTS } from '@/app-layer/automation/events';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -91,21 +88,6 @@ describe('FieldOperationType mirrors (#2316)', () => {
         for (const [k, v] of Object.entries(labels)) {
             expect({ loc, key: k, empty: v.trim() === '' }).toEqual({ loc, key: k, empty: false });
         }
-    });
-
-    it('every value is an option on the automation filter', () => {
-        // Keyed through the constant, not a string literal: a literal is the
-        // very drift this file exists to catch, and `EVENT_LABELS['typo']` is
-        // `undefined` rather than a type error.
-        const field = EVENT_LABELS[AUTOMATION_EVENTS.SPRAY_JOB_STARTED]?.filterFields?.find(
-            (f) => f.field === 'operationType',
-        );
-        // jest's `expect` takes no message argument (that is Playwright's),
-        // which is why this file compares objects: the KEY carries the
-        // explanation into the diff instead.
-        expect({ operationTypeFilter: field !== undefined }).toEqual({ operationTypeFilter: true });
-        const values = (field as { options?: { value: string }[] }).options?.map((o) => o.value) ?? [];
-        expect(values.sort()).toEqual([...ALL].sort());
     });
 
     it('every value has a Bulgarian «Мероприятие» label, and none is blank', () => {

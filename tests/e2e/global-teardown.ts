@@ -106,8 +106,6 @@ const TENANT_CHILD_TABLES: readonly string[] = [
     'NotificationOutbox',
     'ReminderHistory',
     'Notification',
-    'AutomationExecution',
-    'AutomationRule',
     'IntegrationSyncMapping',
     'IntegrationConnection',
     // Billing

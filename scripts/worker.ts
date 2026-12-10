@@ -111,35 +111,29 @@ function createWorkerConnection(): Redis {
 // ─── Worker Bootstrap ───
 
 /**
- * Wire the automation bus to BullMQ so any domain event emitted from inside a
- * job (e.g. a usecase running inside a scheduled sweep) fans back into the
- * dispatch queue, and swap the mailer to SMTP.
+ * Swap the mailer to SMTP, and install the RLS observability tripwire.
  *
  * AWAITED before any Worker is constructed (#698). This was a non-awaited
- * async IIFE, so a job could be claimed before it finished — and both halves
- * matter for correctness, not just tidiness:
+ * async IIFE, so a job could be claimed before it finished — and that matters
+ * for correctness, not just tidiness: without `initMailerFromEnv` the worker
+ * is still on the console sink, and the notification outbox + digests it runs
+ * "send" mail that never leaves.
  *
- *   · without `installAutomationBusDispatcher`, an automation event emitted by
- *     that job has nowhere to go and is silently dropped;
- *   · without `initMailerFromEnv`, the worker is still on the console sink, and
- *     the notification outbox + digests it runs "send" mail that never leaves.
+ * It used to install the automation bus dispatcher too, which was the other
+ * half of the #698 race; that bus went with «Процеси».
  *
  * (`installRlsTripwire` is a documented no-op kept for call-site compatibility,
  * so nothing isolation-critical was ever in this race — checked, not assumed.)
  */
 async function bootstrapWorkerRuntime(): Promise<void> {
-    const { installAutomationBusDispatcher } = await import(
-        '../src/app-layer/automation/bus-bootstrap'
-    );
     const { installRlsTripwire } = await import(
         '../src/lib/db/rls-middleware'
     );
     const { prisma } = await import('../src/lib/prisma');
-    installAutomationBusDispatcher();
     installRlsTripwire(prisma);
     const { initMailerFromEnv } = await import('../src/lib/mailer');
     initMailerFromEnv();
-    log.info('automation bus dispatcher + RLS tripwire + mailer installed');
+    log.info('RLS tripwire + mailer installed');
 }
 
 let connection: Redis;

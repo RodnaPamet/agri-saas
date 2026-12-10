@@ -417,62 +417,6 @@ export function registerTenantReadPaths(registry: OpenAPIRegistry): void {
 
     op(registry, {
         method: 'get',
-        path: '/api/t/{tenantSlug}/ai/automation-suggestions',
-        operationId: 'getAutomationSuggestions',
-        summary: 'Suggested automation rules for this farm',
-        description:
-            'Candidate rules derived from what this farm already does. **Suggestions '
-            + 'only — nothing here is created until somebody builds the rule**, and a '
-            + 'suggestion carries a confidence that is an input to that decision rather '
-            + 'than a threshold anything acts on.\n\n'
-            + 'Worth knowing the failure this surface has had: it once recommended '
-            + 'triggers for models that no longer existed, at high confidence, because the '
-            + 'suggestion read a catalogue rather than the schema — so a tenant could '
-            + 'build a rule that could never fire. A client should not present a '
-            + 'suggestion as a validated recommendation.',
-        tags: TAGS,
-        params: TenantParams,
-        success: {
-            status: 200,
-            description: 'Ranked suggestions, and when they were computed.',
-            schema: z
-                .object({
-                    suggestions: z.array(
-                        z.object({
-                            id: z.string().openapi({
-                                description: 'Stable, so a client can dismiss and de-duplicate.',
-                            }),
-                            rank: z.number().int(),
-                            title: z.string(),
-                            rationale: z.string().openapi({
-                                description: 'Why this was suggested — the part a person judges.',
-                            }),
-                            triggerEvent: z.string().openapi({
-                                description:
-                                    'The event the suggested rule would fire on. Verify it still '
-                                    + 'exists before offering it: this surface once recommended '
-                                    + 'triggers for deleted models at high confidence.',
-                            }),
-                            actionType: z.string(),
-                            confidenceScore: z.number().openapi({
-                                description:
-                                    '0–1, and it drives the ORDER as well as the bar. An input to '
-                                    + 'a human decision, never a threshold to act on.',
-                            }),
-                        }),
-                    ),
-                    generatedAt: z.string().datetime().openapi({
-                        description:
-                            'When this set was computed — an ISO instant, and it is not live: '
-                            + 'the suggestions reflect the farm as of this time.',
-                    }),
-                })
-                .openapi('AutomationSuggestions'),
-        },
-    });
-
-    op(registry, {
-        method: 'get',
         path: '/api/t/{tenantSlug}/files/{fileName}/verify',
         operationId: 'verifyFileIntegrity',
         summary: "Check a stored file against its recorded hash",

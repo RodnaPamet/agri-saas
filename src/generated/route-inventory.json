@@ -1257,8 +1257,9 @@
     },
     {
       "path": "/api/t/{tenantSlug}/ai/automation-suggestions",
-      "status": "live",
-      "documented": true
+      "status": "retired",
+      "documented": true,
+      "reason": "Retired 2026-12-09 (#3470). Owner ruling 2026-12-08: retire «Процеси» whole, backend included. Measured on agrent_production before deleting anything — 0 ProcessMap, 0 ProcessNode, 0 ProcessEdge, 0 AutomationRule, 0 AutomationExecution — so every one of these paths answered an empty collection or a 404 for every tenant, for its whole life. Ranked rule suggestions derived from the farm's own data. It had already been the subject of its own defect (it recommended triggers for models the GRC teardown had deleted, at high confidence, because it read a catalogue rather than the schema), and its only consumer was the suggestions rail on the retired «Процеси» page. Note this retired the whole `ai` PATH FAMILY under /api/t/{tenantSlug}/ — it was the only route in it — so `ai` left `SCOPABLE_FAMILIES` too, and an API key can no longer name an `ai:*` scope. The assistant surface is unaffected: it lives under /api/t/{tenantSlug}/assistant. The ledger is append-only and this entry is why: a client that still builds the path can see that it is gone and when, which is the whole #1087 lesson. The models themselves (`prisma/schema/automation.prisma`) are dropped in a later migration with an inverse script per deploy/rollback/README.md, so this change removes the SURFACE and keeps the rows recoverable."
     },
     {
       "path": "/api/t/{tenantSlug}/ai/copilot",
@@ -1338,48 +1339,57 @@
     },
     {
       "path": "/api/t/{tenantSlug}/automation/analytics",
-      "status": "live",
-      "documented": true
+      "status": "retired",
+      "documented": true,
+      "reason": "Retired 2026-12-09 (#3470). Owner ruling 2026-12-08: retire «Процеси» whole, backend included. Measured on agrent_production before deleting anything — 0 ProcessMap, 0 ProcessNode, 0 ProcessEdge, 0 AutomationRule, 0 AutomationExecution — so every one of these paths answered an empty collection or a 404 for every tenant, for its whole life. Per-rule execution counts and success rates over AutomationExecution, which held zero rows. The ledger is append-only and this entry is why: a client that still builds the path can see that it is gone and when, which is the whole #1087 lesson. The models themselves (`prisma/schema/automation.prisma`) are dropped in a later migration with an inverse script per deploy/rollback/README.md, so this change removes the SURFACE and keeps the rows recoverable."
     },
     {
       "path": "/api/t/{tenantSlug}/automation/executions/live",
-      "status": "live",
-      "documented": true
+      "status": "retired",
+      "documented": true,
+      "reason": "Retired 2026-12-09 (#3470). Owner ruling 2026-12-08: retire «Процеси» whole, backend included. Measured on agrent_production before deleting anything — 0 ProcessMap, 0 ProcessNode, 0 ProcessEdge, 0 AutomationRule, 0 AutomationExecution — so every one of these paths answered an empty collection or a 404 for every tenant, for its whole life. A poll of RUNNING executions for the rule-builder's live panel. The ledger is append-only and this entry is why: a client that still builds the path can see that it is gone and when, which is the whole #1087 lesson. The models themselves (`prisma/schema/automation.prisma`) are dropped in a later migration with an inverse script per deploy/rollback/README.md, so this change removes the SURFACE and keeps the rows recoverable."
     },
     {
       "path": "/api/t/{tenantSlug}/automation/executions/{id}",
-      "status": "live",
-      "documented": true
+      "status": "retired",
+      "documented": true,
+      "reason": "Retired 2026-12-09 (#3470). Owner ruling 2026-12-08: retire «Процеси» whole, backend included. Measured on agrent_production before deleting anything — 0 ProcessMap, 0 ProcessNode, 0 ProcessEdge, 0 AutomationRule, 0 AutomationExecution — so every one of these paths answered an empty collection or a 404 for every tenant, for its whole life. One execution with its outcome payload. The ledger is append-only and this entry is why: a client that still builds the path can see that it is gone and when, which is the whole #1087 lesson. The models themselves (`prisma/schema/automation.prisma`) are dropped in a later migration with an inverse script per deploy/rollback/README.md, so this change removes the SURFACE and keeps the rows recoverable."
     },
     {
       "path": "/api/t/{tenantSlug}/automation/rules",
-      "status": "live",
-      "documented": true
+      "status": "retired",
+      "documented": true,
+      "reason": "Retired 2026-12-09 (#3470). Owner ruling 2026-12-08: retire «Процеси» whole, backend included. Measured on agrent_production before deleting anything — 0 ProcessMap, 0 ProcessNode, 0 ProcessEdge, 0 AutomationRule, 0 AutomationExecution — so every one of these paths answered an empty collection or a 404 for every tenant, for its whole life. The rule list + create. The create path is why the rest of this retirement is safe to do in one step: with no way to author a rule, nothing the engine ran could come back. The ledger is append-only and this entry is why: a client that still builds the path can see that it is gone and when, which is the whole #1087 lesson. The models themselves (`prisma/schema/automation.prisma`) are dropped in a later migration with an inverse script per deploy/rollback/README.md, so this change removes the SURFACE and keeps the rows recoverable."
     },
     {
       "path": "/api/t/{tenantSlug}/automation/rules/{id}",
-      "status": "live",
-      "documented": true
+      "status": "retired",
+      "documented": true,
+      "reason": "Retired 2026-12-09 (#3470). Owner ruling 2026-12-08: retire «Процеси» whole, backend included. Measured on agrent_production before deleting anything — 0 ProcessMap, 0 ProcessNode, 0 ProcessEdge, 0 AutomationRule, 0 AutomationExecution — so every one of these paths answered an empty collection or a 404 for every tenant, for its whole life. Read, update and delete of one rule. The ledger is append-only and this entry is why: a client that still builds the path can see that it is gone and when, which is the whole #1087 lesson. The models themselves (`prisma/schema/automation.prisma`) are dropped in a later migration with an inverse script per deploy/rollback/README.md, so this change removes the SURFACE and keeps the rows recoverable."
     },
     {
       "path": "/api/t/{tenantSlug}/automation/rules/{id}/dry-run",
-      "status": "live",
-      "documented": true
+      "status": "retired",
+      "documented": true,
+      "reason": "Retired 2026-12-09 (#3470). Owner ruling 2026-12-08: retire «Процеси» whole, backend included. Measured on agrent_production before deleting anything — 0 ProcessMap, 0 ProcessNode, 0 ProcessEdge, 0 AutomationRule, 0 AutomationExecution — so every one of these paths answered an empty collection or a 404 for every tenant, for its whole life. Evaluated a rule's filters against a synthetic event without executing its action — the builder's preview. The ledger is append-only and this entry is why: a client that still builds the path can see that it is gone and when, which is the whole #1087 lesson. The models themselves (`prisma/schema/automation.prisma`) are dropped in a later migration with an inverse script per deploy/rollback/README.md, so this change removes the SURFACE and keeps the rows recoverable."
     },
     {
       "path": "/api/t/{tenantSlug}/automation/rules/{id}/executions",
-      "status": "live",
-      "documented": true
+      "status": "retired",
+      "documented": true,
+      "reason": "Retired 2026-12-09 (#3470). Owner ruling 2026-12-08: retire «Процеси» whole, backend included. Measured on agrent_production before deleting anything — 0 ProcessMap, 0 ProcessNode, 0 ProcessEdge, 0 AutomationRule, 0 AutomationExecution — so every one of these paths answered an empty collection or a 404 for every tenant, for its whole life. That rule's execution history. The ledger is append-only and this entry is why: a client that still builds the path can see that it is gone and when, which is the whole #1087 lesson. The models themselves (`prisma/schema/automation.prisma`) are dropped in a later migration with an inverse script per deploy/rollback/README.md, so this change removes the SURFACE and keeps the rows recoverable."
     },
     {
       "path": "/api/t/{tenantSlug}/automation/rules/{id}/re-trigger",
-      "status": "live",
-      "documented": true
+      "status": "retired",
+      "documented": true,
+      "reason": "Retired 2026-12-09 (#3470). Owner ruling 2026-12-08: retire «Процеси» whole, backend included. Measured on agrent_production before deleting anything — 0 ProcessMap, 0 ProcessNode, 0 ProcessEdge, 0 AutomationRule, 0 AutomationExecution — so every one of these paths answered an empty collection or a 404 for every tenant, for its whole life. Re-ran one rule against a past event. The only write on this surface that could execute an action outside the bus, which is why it is named here rather than folded into its parent. The ledger is append-only and this entry is why: a client that still builds the path can see that it is gone and when, which is the whole #1087 lesson. The models themselves (`prisma/schema/automation.prisma`) are dropped in a later migration with an inverse script per deploy/rollback/README.md, so this change removes the SURFACE and keeps the rows recoverable."
     },
     {
       "path": "/api/t/{tenantSlug}/automation/templates",
-      "status": "live",
-      "documented": true
+      "status": "retired",
+      "documented": true,
+      "reason": "Retired 2026-12-09 (#3470). Owner ruling 2026-12-08: retire «Процеси» whole, backend included. Measured on agrent_production before deleting anything — 0 ProcessMap, 0 ProcessNode, 0 ProcessEdge, 0 AutomationRule, 0 AutomationExecution — so every one of these paths answered an empty collection or a 404 for every tenant, for its whole life. The curated starter-rule catalogue (`src/data/automation-templates/`), deleted with it. Its triggers were validated against the event catalogue rather than the schema, which is the coupling that let nine dead events keep being offered. The ledger is append-only and this entry is why: a client that still builds the path can see that it is gone and when, which is the whole #1087 lesson. The models themselves (`prisma/schema/automation.prisma`) are dropped in a later migration with an inverse script per deploy/rollback/README.md, so this change removes the SURFACE and keeps the rows recoverable."
     },
     {
       "path": "/api/t/{tenantSlug}/billing/checkout",
@@ -2437,43 +2447,51 @@
     },
     {
       "path": "/api/t/{tenantSlug}/processes",
-      "status": "live",
-      "documented": true
+      "status": "retired",
+      "documented": true,
+      "reason": "Retired 2026-12-09 (#3470). Owner ruling 2026-12-08: retire «Процеси» whole, backend included. Measured on agrent_production before deleting anything — 0 ProcessMap, 0 ProcessNode, 0 ProcessEdge, 0 AutomationRule, 0 AutomationExecution — so every one of these paths answered an empty collection or a 404 for every tenant, for its whole life. Process-map list + create. The ledger is append-only and this entry is why: a client that still builds the path can see that it is gone and when, which is the whole #1087 lesson. The models themselves (`prisma/schema/automation.prisma`) are dropped in a later migration with an inverse script per deploy/rollback/README.md, so this change removes the SURFACE and keeps the rows recoverable."
     },
     {
       "path": "/api/t/{tenantSlug}/processes/governance-graph",
-      "status": "live",
-      "documented": true
+      "status": "retired",
+      "documented": true,
+      "reason": "Retired 2026-12-09 (#3470). Owner ruling 2026-12-08: retire «Процеси» whole, backend included. Measured on agrent_production before deleting anything — 0 ProcessMap, 0 ProcessNode, 0 ProcessEdge, 0 AutomationRule, 0 AutomationExecution — so every one of these paths answered an empty collection or a 404 for every tenant, for its whole life. The cross-map meta-graph (VR-10) — built from ProcessMap + AutomationRule rows, so it rendered an empty graph for every tenant. The ledger is append-only and this entry is why: a client that still builds the path can see that it is gone and when, which is the whole #1087 lesson. The models themselves (`prisma/schema/automation.prisma`) are dropped in a later migration with an inverse script per deploy/rollback/README.md, so this change removes the SURFACE and keeps the rows recoverable."
     },
     {
       "path": "/api/t/{tenantSlug}/processes/{id}",
-      "status": "live",
-      "documented": true
+      "status": "retired",
+      "documented": true,
+      "reason": "Retired 2026-12-09 (#3470). Owner ruling 2026-12-08: retire «Процеси» whole, backend included. Measured on agrent_production before deleting anything — 0 ProcessMap, 0 ProcessNode, 0 ProcessEdge, 0 AutomationRule, 0 AutomationExecution — so every one of these paths answered an empty collection or a 404 for every tenant, for its whole life. Read, save and delete of one map, including the node/edge canvas. The ledger is append-only and this entry is why: a client that still builds the path can see that it is gone and when, which is the whole #1087 lesson. The models themselves (`prisma/schema/automation.prisma`) are dropped in a later migration with an inverse script per deploy/rollback/README.md, so this change removes the SURFACE and keeps the rows recoverable."
     },
     {
       "path": "/api/t/{tenantSlug}/processes/{id}/export-automation",
-      "status": "live",
-      "documented": true
+      "status": "retired",
+      "documented": true,
+      "reason": "Retired 2026-12-09 (#3470). Owner ruling 2026-12-08: retire «Процеси» whole, backend included. Measured on agrent_production before deleting anything — 0 ProcessMap, 0 ProcessNode, 0 ProcessEdge, 0 AutomationRule, 0 AutomationExecution — so every one of these paths answered an empty collection or a 404 for every tenant, for its whole life. Compiled a canvas into AutomationRule rows (the VR-3 canvas↔rule sync). It is the one path that WROTE rules from a map, so retiring it and the rule create above closes both authoring doors. The ledger is append-only and this entry is why: a client that still builds the path can see that it is gone and when, which is the whole #1087 lesson. The models themselves (`prisma/schema/automation.prisma`) are dropped in a later migration with an inverse script per deploy/rollback/README.md, so this change removes the SURFACE and keeps the rows recoverable."
     },
     {
       "path": "/api/t/{tenantSlug}/processes/{id}/export-pdf",
-      "status": "live",
-      "documented": true
+      "status": "retired",
+      "documented": true,
+      "reason": "Retired 2026-12-09 (#3470). Owner ruling 2026-12-08: retire «Процеси» whole, backend included. Measured on agrent_production before deleting anything — 0 ProcessMap, 0 ProcessNode, 0 ProcessEdge, 0 AutomationRule, 0 AutomationExecution — so every one of these paths answered an empty collection or a 404 for every tenant, for its whole life. Rendered the canvas to PDF via `reports/pdf/processMap.ts`, deleted with it. The other PDF builders (ДНЕВНИК, rent roll, year-on-farm, share card) are untouched — only this one took a canvas. The ledger is append-only and this entry is why: a client that still builds the path can see that it is gone and when, which is the whole #1087 lesson. The models themselves (`prisma/schema/automation.prisma`) are dropped in a later migration with an inverse script per deploy/rollback/README.md, so this change removes the SURFACE and keeps the rows recoverable."
     },
     {
       "path": "/api/t/{tenantSlug}/processes/{id}/snapshots",
-      "status": "live",
-      "documented": true
+      "status": "retired",
+      "documented": true,
+      "reason": "Retired 2026-12-09 (#3470). Owner ruling 2026-12-08: retire «Процеси» whole, backend included. Measured on agrent_production before deleting anything — 0 ProcessMap, 0 ProcessNode, 0 ProcessEdge, 0 AutomationRule, 0 AutomationExecution — so every one of these paths answered an empty collection or a 404 for every tenant, for its whole life. Version list + publish of a map. The ledger is append-only and this entry is why: a client that still builds the path can see that it is gone and when, which is the whole #1087 lesson. The models themselves (`prisma/schema/automation.prisma`) are dropped in a later migration with an inverse script per deploy/rollback/README.md, so this change removes the SURFACE and keeps the rows recoverable."
     },
     {
       "path": "/api/t/{tenantSlug}/processes/{id}/snapshots/{version}",
-      "status": "live",
-      "documented": true
+      "status": "retired",
+      "documented": true,
+      "reason": "Retired 2026-12-09 (#3470). Owner ruling 2026-12-08: retire «Процеси» whole, backend included. Measured on agrent_production before deleting anything — 0 ProcessMap, 0 ProcessNode, 0 ProcessEdge, 0 AutomationRule, 0 AutomationExecution — so every one of these paths answered an empty collection or a 404 for every tenant, for its whole life. One published version. The ledger is append-only and this entry is why: a client that still builds the path can see that it is gone and when, which is the whole #1087 lesson. The models themselves (`prisma/schema/automation.prisma`) are dropped in a later migration with an inverse script per deploy/rollback/README.md, so this change removes the SURFACE and keeps the rows recoverable."
     },
     {
       "path": "/api/t/{tenantSlug}/processes/{id}/snapshots/{version}/restore",
-      "status": "live",
-      "documented": true
+      "status": "retired",
+      "documented": true,
+      "reason": "Retired 2026-12-09 (#3470). Owner ruling 2026-12-08: retire «Процеси» whole, backend included. Measured on agrent_production before deleting anything — 0 ProcessMap, 0 ProcessNode, 0 ProcessEdge, 0 AutomationRule, 0 AutomationExecution — so every one of these paths answered an empty collection or a 404 for every tenant, for its whole life. Restored a published version over the working canvas. The ledger is append-only and this entry is why: a client that still builds the path can see that it is gone and when, which is the whole #1087 lesson. The models themselves (`prisma/schema/automation.prisma`) are dropped in a later migration with an inverse script per deploy/rollback/README.md, so this change removes the SURFACE and keeps the rows recoverable."
     },
     {
       "path": "/api/t/{tenantSlug}/push-subscriptions",

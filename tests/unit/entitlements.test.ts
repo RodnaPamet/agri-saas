@@ -105,10 +105,10 @@ describe('Entitlements', () => {
             expect(planAllowsModule('FREE', 'JOURNAL')).toBe(true);
             expect(planAllowsModule('FREE', 'INVENTORY')).toBe(true);
             expect(planAllowsModule('FREE', 'PLANNING')).toBe(true);
-            // Certification + process maps + automation are gated above FREE.
+            // CERTIFICATION is gated above FREE, and since #3470 it is the
+            // ONLY module that is — PROCESSES and AUTOMATION were the other
+            // two PRO entries and went with «Процеси».
             expect(planAllowsModule('FREE', 'CERTIFICATION')).toBe(false);
-            expect(planAllowsModule('FREE', 'PROCESSES')).toBe(false);
-            expect(planAllowsModule('FREE', 'AUTOMATION')).toBe(false);
             expect(planAllowsModule('FREE', 'AI')).toBe(false);
         });
 
@@ -118,10 +118,8 @@ describe('Entitlements', () => {
             expect(planAllowsModule('TRIAL', 'AI')).toBe(false);
         });
 
-        test('PRO plan unlocks the certification + automation modules but not AI', () => {
+        test('PRO plan unlocks CERTIFICATION but not AI', () => {
             expect(planAllowsModule('PRO', 'CERTIFICATION')).toBe(true);
-            expect(planAllowsModule('PRO', 'PROCESSES')).toBe(true);
-            expect(planAllowsModule('PRO', 'AUTOMATION')).toBe(true);
             expect(planAllowsModule('PRO', 'AI')).toBe(false);
         });
 
@@ -156,14 +154,19 @@ describe('Entitlements', () => {
             expect(pro).not.toContain('GRAIN');
         });
 
+        // 9 → 7 (#3470): «Процеси» took AUTOMATION and PROCESSES out of the
+        // ModuleKey enum. A COUNT rather than a set comparison on purpose —
+        // the set is asserted in `modules.test.ts`, and the point here is
+        // that `planModules(null)` returns EVERY key rather than a subset,
+        // which a `toContain` chain cannot express.
         test('null plan returns the full module set', () => {
-            expect(planModules(null)).toHaveLength(9);
+            expect(planModules(null)).toHaveLength(7);
             expect(planModules(null)).toContain('AI');
             expect(planModules(null)).toContain('GRAIN');
         });
 
         test('ENTERPRISE returns the full module set', () => {
-            expect(planModules('ENTERPRISE')).toHaveLength(9);
+            expect(planModules('ENTERPRISE')).toHaveLength(7);
             expect(planModules('ENTERPRISE')).toContain('GRAIN');
         });
     });

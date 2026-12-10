@@ -27,7 +27,7 @@ import { test, expect } from './fixtures';
 // and took all three module-gate cases with it.
 const ENABLED_WITHOUT_EXCHANGE = [
     'JOURNAL', 'INVENTORY', 'PLANNING', 'CERTIFICATION',
-    'AUTOMATION', 'PROCESSES', 'AI',
+    'AI',
 ];
 
 async function disableExchange(page: import('@playwright/test').Page, slug: string): Promise<void> {

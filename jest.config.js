@@ -136,7 +136,6 @@ const coverageThresholds = require('./jest.thresholds.json');
 // index.ts` (`Object.assign(...)`) hold real runtime values, so they
 // stay in the denominator — the purity rule is the whole safeguard.
 const PURE_REEXPORT_BARRELS = [
-    'src/app-layer/automation/index.ts',
     'src/app-layer/integrations/providers/sharepoint/index.ts',
     'src/app-layer/libraries/index.ts',
     'src/app-layer/notifications/index.ts',

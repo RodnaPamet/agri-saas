@@ -125,9 +125,10 @@ export async function runLeaseExpirySweep(
                         tenant: { select: { slug: true } },
                         // The locale comes off a relation this query ALREADY
                         // walks, rather than a second lookup per recipient —
-                        // the D1 N+1 the `sla-monitor` half of #2542 had to
-                        // undo. `include` returns every scalar, so this costs
-                        // nothing extra.
+                        // the D1 N+1 the OTHER half of #2542 had to undo (that
+                        // was `sla-monitor`, retired with «Процеси» in #3470;
+                        // the shape is the lesson, not the file). `include`
+                        // returns every scalar, so this costs nothing extra.
                         user: { select: { uiLanguage: true } },
                     },
                     take: 5000,

@@ -52,9 +52,13 @@ describe('the module write accepts every module (#3339)', () => {
                 + `${Object.values(ModuleKey).length} in the database enum`,
         );
         // A floor, so an emptied vocabulary cannot satisfy the assertions
-        // below over nothing.
-        expect(ALL_MODULES.length).toBeGreaterThanOrEqual(9);
-        expect(Object.values(ModuleKey).length).toBeGreaterThanOrEqual(9);
+        // below over nothing. 9 → 7 (#3470 phase 3): AUTOMATION and PROCESSES
+        // left the enum with the surfaces they gated. Both numbers move
+        // together on purpose — the whole point of this guard is that the
+        // hand-written list and the database enum agree, so a floor that moved
+        // on one and not the other would be the drift it exists to catch.
+        expect(ALL_MODULES.length).toBeGreaterThanOrEqual(7);
+        expect(Object.values(ModuleKey).length).toBeGreaterThanOrEqual(7);
     });
 
     it('every module in ALL_MODULES can be written', () => {
@@ -74,7 +78,7 @@ describe('the module write accepts every module (#3339)', () => {
         expect(refused).toEqual([]);
     });
 
-    it('ACCEPTS the default payload — all nine, which is what the admin page sends', () => {
+    it('ACCEPTS the default payload — all seven, which is what the admin page sends', () => {
         // The exact case that was a 400. Asserted as the whole array rather
         // than per key, because the defect was in an ARRAY member position:
         // `enabledModules[7]` was the first refused index, so a per-key test

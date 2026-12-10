@@ -15,12 +15,14 @@ export const ALL_MODULES: readonly ModuleKey[] = [
     'JOURNAL',
     'INVENTORY',
     'PLANNING',
-    // CERTIFICATION is LIVE and KEEP: it gates /processes, /access-reviews
-    // and the ag-dashboard. (VENDORS was dropped from the ModuleKey enum in
-    // GRC teardown phase 3 — it gated nothing by then.)
+    // CERTIFICATION is LIVE and KEEP, and what it gates has NARROWED: one
+    // route (/api/t/{tenantSlug}/access-reviews) plus the ag-dashboard. It
+    // also gated /processes until «Процеси» was retired (#3470), which took
+    // AUTOMATION and PROCESSES out of the ModuleKey enum with it — the
+    // surfaces they gated are deleted, so the values could not be left as two
+    // toggles an operator can flip to no effect. (VENDORS went the same way in
+    // GRC teardown phase 3, for the same reason.)
     'CERTIFICATION',
-    'AUTOMATION',
-    'PROCESSES',
     'AI',
     'GRAIN',
     'EXCHANGE',
@@ -29,7 +31,7 @@ export const ALL_MODULES: readonly ModuleKey[] = [
 /**
  * "Simple mode" — the curated module set for a startup farmer. Just the
  * core ag surfaces (field journal, inventory, crop planning); none of the
- * enterprise certification / automation modules. A tenant opts into simple
+ * enterprise certification modules. A tenant opts into simple
  * mode by saving this as its `TenantModuleSettings.enabledModules`. The
  * enterprise persona leaves the row null (all modules) or enables a richer set.
  *
@@ -55,8 +57,6 @@ export const MODULE_LABELS: Record<ModuleKey, string> = {
     INVENTORY: 'Inventory',
     PLANNING: 'Crop Planning',
     CERTIFICATION: 'Certification & Compliance',
-    AUTOMATION: 'Automation',
-    PROCESSES: 'Process Maps',
     AI: 'AI Assist',
     GRAIN: 'Grain & Trading',
     EXCHANGE: 'Exchange',

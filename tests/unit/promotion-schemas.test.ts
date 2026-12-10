@@ -1,21 +1,17 @@
 /**
- * Zero-coverage zod contracts, wave 2 (part 2): process-map + promotion-admin.
+ * Zero-coverage zod contracts, wave 2 (part 2): promotion-admin.
  *
- * These two carry the branch shapes the simpler schemas don't — **cross-field**
- * `.refine()` rules and **array caps** — and neither was imported by any test.
+ * It carries the branch shapes the simpler schemas don't — **cross-field**
+ * `.refine()` rules and **array caps** — and was imported by no test.
  *
  * The cross-field rules are the interesting part: they encode invariants that a
  * per-field schema cannot express (exactly one company reference; a validity
  * window that doesn't run backwards), and they are precisely the rules a
  * refactor can drop without any type error.
+ *
+ * It covered `schemas/process-map.ts` too, under the file name
+ * `process-promotion-schemas.test.ts`; those schemas went with «Процеси».
  */
-import {
-    ProcessMapStatusSchema,
-    ProcessNodeInputSchema,
-    ProcessEdgeInputSchema,
-    CreateProcessMapSchema,
-    SaveProcessMapSchema,
-} from '@/app-layer/schemas/process-map';
 import {
     PROMOTION_CATEGORIES,
     PromotionCategorySchema,
@@ -24,122 +20,6 @@ import {
     SetPublishedSchema,
     UpdateCompanySchema,
 } from '@/app-layer/schemas/promotion-admin.schemas';
-
-// ─── process-map ─────────────────────────────────────────────────────
-
-const node = (over = {}) => ({
-    nodeKey: 'n1',
-    nodeType: 'step',
-    label: 'Receive grain',
-    posX: 10,
-    posY: 20,
-    ...over,
-});
-const edge = (over = {}) => ({ edgeKey: 'e1', sourceKey: 'n1', targetKey: 'n2', ...over });
-
-describe('process-map schemas', () => {
-    it.each(['DRAFT', 'ACTIVE', 'ARCHIVED'])('accepts status %s', (s) => {
-        expect(ProcessMapStatusSchema.safeParse(s).success).toBe(true);
-    });
-
-    it('rejects an unknown status', () => {
-        expect(ProcessMapStatusSchema.safeParse('PUBLISHED').success).toBe(false);
-    });
-
-    describe('nodes', () => {
-        it('accepts a minimal node', () => {
-            expect(ProcessNodeInputSchema.safeParse(node()).success).toBe(true);
-        });
-
-        it('requires a key and a type', () => {
-            expect(ProcessNodeInputSchema.safeParse(node({ nodeKey: '' })).success).toBe(false);
-            expect(ProcessNodeInputSchema.safeParse(node({ nodeType: '' })).success).toBe(false);
-        });
-
-        it('rejects non-finite coordinates', () => {
-            // A NaN position silently breaks canvas layout rather than erroring.
-            expect(ProcessNodeInputSchema.safeParse(node({ posX: NaN })).success).toBe(false);
-            expect(ProcessNodeInputSchema.safeParse(node({ posY: Infinity })).success).toBe(false);
-        });
-
-        it('accepts negative coordinates (canvas origin is not a corner)', () => {
-            expect(ProcessNodeInputSchema.safeParse(node({ posX: -400, posY: -20 })).success).toBe(true);
-        });
-
-        it('allows null subtitle and parent (a root node with no strapline)', () => {
-            expect(
-                ProcessNodeInputSchema.safeParse(node({ subtitle: null, parentNodeKey: null })).success,
-            ).toBe(true);
-        });
-
-        it('accepts arbitrary dataJson', () => {
-            expect(
-                ProcessNodeInputSchema.safeParse(node({ dataJson: { anything: [1, 2] } })).success,
-            ).toBe(true);
-        });
-    });
-
-    describe('edges', () => {
-        it('defaults edgeKind to flow', () => {
-            const r = ProcessEdgeInputSchema.safeParse(edge());
-            expect(r.success).toBe(true);
-            if (r.success) {
-                expect(r.data.edgeKind).toBe('flow');
-                expect(r.data.practices).toEqual([]);
-            }
-        });
-
-        it('requires both endpoints', () => {
-            expect(ProcessEdgeInputSchema.safeParse(edge({ sourceKey: '' })).success).toBe(false);
-            expect(ProcessEdgeInputSchema.safeParse(edge({ targetKey: '' })).success).toBe(false);
-        });
-
-        it('caps attached practices at 64', () => {
-            const practices = (n: number) =>
-                Array.from({ length: n }, (_, i) => ({ practiceKey: `c${i}`, label: `C${i}` }));
-            expect(ProcessEdgeInputSchema.safeParse(edge({ practices: practices(64) })).success).toBe(true);
-            expect(ProcessEdgeInputSchema.safeParse(edge({ practices: practices(65) })).success).toBe(false);
-        });
-    });
-
-    describe('endpoint payloads', () => {
-        it('requires a name to create a map', () => {
-            expect(CreateProcessMapSchema.safeParse({}).success).toBe(false);
-            expect(CreateProcessMapSchema.safeParse({ name: 'Grain intake' }).success).toBe(true);
-        });
-
-        it('accepts both canvas modes and rejects others', () => {
-            for (const canvasMode of ['DOCUMENT', 'AUTOMATION']) {
-                expect(CreateProcessMapSchema.safeParse({ name: 'M', canvasMode }).success).toBe(true);
-            }
-            expect(CreateProcessMapSchema.safeParse({ name: 'M', canvasMode: 'FREEFORM' }).success).toBe(false);
-        });
-
-        it('requires nodes and edges arrays on save', () => {
-            expect(SaveProcessMapSchema.safeParse({ nodes: [] }).success).toBe(false);
-            expect(SaveProcessMapSchema.safeParse({ nodes: [], edges: [] }).success).toBe(true);
-        });
-
-        it('caps the graph at 500 nodes and 1000 edges', () => {
-            const nodes = (n: number) => Array.from({ length: n }, (_, i) => node({ nodeKey: `n${i}` }));
-            expect(SaveProcessMapSchema.safeParse({ nodes: nodes(500), edges: [] }).success).toBe(true);
-            expect(SaveProcessMapSchema.safeParse({ nodes: nodes(501), edges: [] }).success).toBe(false);
-
-            const edges = (n: number) => Array.from({ length: n }, (_, i) => edge({ edgeKey: `e${i}` }));
-            expect(SaveProcessMapSchema.safeParse({ nodes: [], edges: edges(1000) }).success).toBe(true);
-            expect(SaveProcessMapSchema.safeParse({ nodes: [], edges: edges(1001) }).success).toBe(false);
-        });
-
-        it('treats expectedVersion as an optional positive integer', () => {
-            // Optimistic concurrency (Epic P1): omitting it is last-write-wins
-            // for older clients, so the schema must keep accepting its absence.
-            expect(SaveProcessMapSchema.safeParse({ nodes: [], edges: [] }).success).toBe(true);
-            expect(SaveProcessMapSchema.safeParse({ nodes: [], edges: [], expectedVersion: 1 }).success).toBe(true);
-            expect(SaveProcessMapSchema.safeParse({ nodes: [], edges: [], expectedVersion: 0 }).success).toBe(false);
-            expect(SaveProcessMapSchema.safeParse({ nodes: [], edges: [], expectedVersion: 1.5 }).success).toBe(false);
-        });
-    });
-});
 
 // ─── promotion-admin ─────────────────────────────────────────────────
 

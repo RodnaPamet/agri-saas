@@ -5,7 +5,7 @@ import {
     isPrivateAddress,
     checkWebhookUrl,
     checkPushEndpoint,
-} from '@/app-layer/automation/webhook-safety';
+} from '@/lib/security/webhook-safety';
 
 describe('isPrivateAddress', () => {
     it.each(['127.0.0.1', '10.1.2.3', '192.168.0.1', '172.16.0.1', '169.254.169.254', '::1', '0.0.0.0'])(

@@ -45,7 +45,9 @@ import { randomUUID } from 'crypto';
 
 import {
     listChannels, joinChannel, leaveChannel, postToChannel, readChannelFeed,
+    readPostReplies, replyToPost, searchChannelPosts,
 } from '@/app-layer/usecases/channels';
+import { blockPerson } from '@/app-layer/usecases/person-blocks';
 import type { UserContext } from '@/app-layer/types';
 
 import { DB_URL, DB_AVAILABLE } from './db-helper';
@@ -261,6 +263,40 @@ describeFn('P9.3a — the channel core (#2937)', () => {
             const feed = await readChannelFeed(ctxFor(MEMBER), channelId, { limit: 1 });
             expect(feed.posts).toHaveLength(1);
             expect(feed.hasMore).toBe(true);
+        }, 60_000);
+
+        // agrent-ios #755 (owner 2026-12-10, App Store 1.2): a person I
+        // block disappears from MY feed, threads and search — and only mine.
+        it('leaves out the posts of someone I blocked, for me alone, in the feed, a thread and search', async () => {
+            const blocker = `u-p93a-blocker-${randomUUID()}`;
+            const blocked = `u-p93a-blocked-${randomUUID()}`;
+            const word = `блокиран${randomUUID().slice(0, 8)}`;
+            await joinChannel(ctxFor(blocker), channelId);
+            await joinChannel(ctxFor(blocked), channelId);
+            const mine = await postToChannel(ctxFor(blocker), channelId, { body: `моя ${word}` });
+            const theirs = await postToChannel(ctxFor(blocked), channelId, { body: `тяхна ${word}` });
+            await replyToPost(ctxFor(blocked), mine.postId, { body: `отговор ${word}` });
+            try {
+                await blockPerson(ctxFor(blocker), blocked);
+
+                const feed = await readChannelFeed(ctxFor(blocker), channelId, { limit: 100 });
+                const ids = feed.posts.map((p) => p.id);
+                expect(ids).toContain(mine.postId); // the control: the feed is not just empty
+                expect(ids).not.toContain(theirs.postId);
+                const replies = await readPostReplies(ctxFor(blocker), mine.postId);
+                expect(replies.replies).toHaveLength(0);
+                const found = await searchChannelPosts(ctxFor(blocker), { q: word, scope: 'all' });
+                expect(found.hits.map((h) => h.post.authorUserId)).toEqual([blocker]);
+
+                // One direction: the blocked person and a bystander see both.
+                for (const viewer of [blocked, OUTSIDER]) {
+                    const seen = (await readChannelFeed(ctxFor(viewer), channelId, { limit: 100 })).posts.map((p) => p.id);
+                    expect(seen).toEqual(expect.arrayContaining([mine.postId, theirs.postId]));
+                }
+                expect((await readPostReplies(ctxFor(OUTSIDER), mine.postId)).replies).toHaveLength(1);
+            } finally {
+                await prisma.$executeRawUnsafe(`DELETE FROM "UserBlock" WHERE "blockerUserId" = $1`, blocker);
+            }
         }, 60_000);
 
         it('refuses to read a channel that does not exist', async () => {

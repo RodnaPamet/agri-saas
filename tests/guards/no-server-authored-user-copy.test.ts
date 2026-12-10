@@ -568,7 +568,15 @@ export function collectServerAuthoredCopy(root: string, dirs: string[] = ROOTS):
 // one factory took it below where it started. Measured by over-tightening to
 // 253 and reading the reported figure, which is what this file's own header
 // says to do rather than trusting a count derived some other way.
-const CURRENT_BASELINE = 254;
+// 254 → 228: «Процеси» was retired (#3470). Twenty-six of these strings were
+// in the rule engine and the process-map usecases, and `EXECUTION_NOT_IN_FLIGHT`
+// — the code the line above records coding — went with them, so that entry is
+// now history rather than a live example. A DELETION, not twenty-six
+// conversions: nothing was coded here, the sites are gone. Banked anyway,
+// because the sentinel's whole point is that slack a later regression can
+// spend is not kept. Measured by forcing the baseline to 0 and reading the
+// reported figure, as this file's header requires.
+const CURRENT_BASELINE = 228;
 
 /** Slack tolerated before the sentinel demands the baseline be lowered. */
 const DRIFT_ALLOWANCE = 15;

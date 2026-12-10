@@ -67,7 +67,7 @@ beforeEach(() => {
     lookupMock.mockClear();
     // The DNS verdict cache is module-scoped; without this a verdict from one
     // case decides the next.
-    (require('@/app-layer/automation/webhook-safety') as {
+    (require('@/lib/security/webhook-safety') as {
         _resetDnsVerdictCache: () => void;
     })._resetDnsVerdictCache();
 });
