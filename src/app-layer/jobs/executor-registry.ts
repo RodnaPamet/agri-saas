@@ -576,60 +576,6 @@ executorRegistry.register('data-lifecycle', async (payload) => {
     );
 });
 
-// ── access-review-reminder (Epic G-4) ───────────────────────────────
-
-executorRegistry.register('access-review-reminder', async (payload) => {
-    const startedAt = new Date().toISOString();
-    const startMs = performance.now();
-    const { processAccessReviewReminders } = await import(
-        './access-review-reminder'
-    );
-    const { prisma } = await import('@/lib/prisma');
-    const r = await processAccessReviewReminders(prisma, {
-        tenantId: payload.tenantId,
-    });
-    return makeResult(
-        'access-review-reminder',
-        startedAt,
-        startMs,
-        r.scanned,
-        r.enqueued,
-        0,
-        {
-            skippedDuplicate: r.skippedDuplicate,
-            skippedNoEmail: r.skippedNoEmail,
-            skippedComplete: r.skippedComplete,
-        },
-    );
-});
-
-// ── access-review-overdue-escalation (Audit Coherence S7) ───────────
-
-executorRegistry.register('access-review-overdue-escalation', async (payload) => {
-    const startedAt = new Date().toISOString();
-    const startMs = performance.now();
-    const { processAccessReviewOverdueEscalation } = await import(
-        './access-review-overdue-escalation'
-    );
-    const { prisma } = await import('@/lib/prisma');
-    const r = await processAccessReviewOverdueEscalation(prisma, {
-        tenantId: payload.tenantId,
-    });
-    return makeResult(
-        'access-review-overdue-escalation',
-        startedAt,
-        startMs,
-        r.scanned,
-        r.enqueued,
-        0,
-        {
-            skippedDuplicate: r.skippedDuplicate,
-            skippedNoAdminEmail: r.skippedNoAdminEmail,
-            skippedComplete: r.skippedComplete,
-        },
-    );
-});
-
 // ── mail-canary ─────────────────────────────────────────────────────
 
 executorRegistry.register('mail-canary', async (payload) => {

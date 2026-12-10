@@ -87,6 +87,47 @@ export interface AcknowledgedBreakingChange {
  *         why: 'Polygon cannot occur: the column is geometry(MultiPolygon,4326) and ST_Multi wraps every write.',
  *     }
  */
+/**
+ * The 10 schemas the access-review surface took with it (#3484).
+ *
+ * Same shape as the «Процеси» block below — one decision, ten findings,
+ * generated from a name list rather than written out ten times.
+ */
+const ACCESS_REVIEW_RETIREMENT_SCHEMAS: readonly string[] = [
+    'AccessReviewClosed',
+    'AccessReviewCreated',
+    'AccessReviewDecisionRevoked',
+    'AccessReviewDecisionRow',
+    'AccessReviewDecisionSubmitted',
+    'AccessReviewDetail',
+    'AccessReviewExecution',
+    'AccessReviewList',
+    'AccessReviewListRow',
+    'AccessReviewPerson',
+];
+
+const ACCESS_REVIEW_RETIREMENT_WHY =
+    'Removed with the access-review campaigns surface. Owner ruling 2026-12-10 '
+    + '\u2014 "Retire it \u2014 nobody uses it" \u2014 answered on the '
+    + 'measure-then-remove option with the row counts in the question.\n\n'
+    + 'Measured on agrent_production before deleting anything: 0 AccessReview, 0 '
+    + 'AccessReviewDecision, 0 audit rows carrying `accessReviewId`, 0 rows in the '
+    + '`access` audit category at all, and 0 `ACCESS_REVIEW_*` outbox rows. No '
+    + 'campaign was ever created, so every response these schemas described was an '
+    + 'empty list or a 404.\n\n'
+    + 'How it was found matters more than the counts. #3483 tightened '
+    + '`pages-are-reachable`\u2019s exclusions \u2014 two nav-metadata files that '
+    + 'MENTION a route without offering a way to it \u2014 and `/access-reviews` '
+    + 'reddened: a live, CERTIFICATION-gated screen that NO sidebar section named, '
+    + 'whose only inbound reference in `src/` was its own detail page\u2019s '
+    + 'breadcrumb. The surface was complete, documented, RLS-covered, audited and '
+    + 'swept by two daily jobs, and unreachable except by typing the URL. That is '
+    + 'the #2844 shape and the third instance that guard has caught.\n\n'
+    + 'The 6 paths are `retired` in the append-only route inventory with their own '
+    + 'reasons, which is the artefact agrent-ios#132 checks against, and the '
+    + '`access-reviews` scope family left `SCOPABLE_FAMILIES` \u2014 so an API key '
+    + 'can no longer name it, exactly as `ai` could not after #3470.';
+
 const MODULE_KEY_NARROWING_WHY =
     '`ModuleKey` loses AUTOMATION and PROCESSES (#3470 phase 3). The surfaces '
     + 'they gated are deleted \u2014 the «Процеси» page, 18 API routes, the rule '
@@ -691,6 +732,14 @@ export const ACKNOWLEDGED_BREAKING_CHANGES: readonly AcknowledgedBreakingChange[
         date: '2026-12-10',
         why: MODULE_KEY_NARROWING_WHY,
     },
+    ...ACCESS_REVIEW_RETIREMENT_SCHEMAS.map((schema) => ({
+        kind: 'schema-removed',
+        schema,
+        contractVersion: 3,
+        pr: 3484,
+        date: '2026-12-10',
+        why: ACCESS_REVIEW_RETIREMENT_WHY,
+    })),
     ...PROCESSES_RETIREMENT_SCHEMAS.map((schema) => ({
         kind: 'schema-removed',
         schema,

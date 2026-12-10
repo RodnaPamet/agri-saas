@@ -49,7 +49,6 @@ import { registerChannelPaths } from './channels.paths';
 import { registerDirectMessagePaths } from './direct-messages.paths';
 import { registerTrustSafetyPaths } from './trust-safety.paths';
 import { registerTelemetryPaths } from './telemetry.paths';
-import { registerAccessReviewPaths } from './access-review.paths';
 import { registerModerationPaths } from './moderation.paths';
 import { registerPromotionsAdminPaths } from './promotions-admin.paths';
 import { registerOffersPaths } from './offers.paths';
@@ -101,7 +100,6 @@ export function registerAllPaths(registry: OpenAPIRegistry): void {
     registerTaskPaths(registry);
     // Not tenant-scoped: the per-user preferences a client reads at launch.
     registerAccountPaths(registry);
-    registerAccessReviewPaths(registry);
     // The Farm Risk screen the native client is porting.
     registerFarmRiskPaths(registry);
     registerParcelHistoryPaths(registry);

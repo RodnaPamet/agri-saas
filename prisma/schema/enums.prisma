@@ -561,39 +561,6 @@ enum ConflictStrategy {
   MANUAL
 }
 
-/// Epic G-4 — Access Review Campaigns (SOC 2 CC6.2).
-///
-/// `scope` decides which TenantMemberships get snapshotted into
-/// AccessReviewDecision rows at campaign creation. CUSTOM lets the
-/// creator hand-pick the subject list at creation time; the
-/// authoritative scope record is always the set of decision rows.
-enum AccessReviewScope {
-  ALL_USERS
-  ADMIN_ONLY
-  CUSTOM
-}
-
-/// Lifecycle for an access review campaign.
-///   OPEN      — created + snapshotted, awaiting reviewer
-///   IN_REVIEW — at least one decision recorded, not all complete
-///   CLOSED    — finalized; decisions are immutable from here on
-enum AccessReviewStatus {
-  OPEN
-  IN_REVIEW
-  CLOSED
-}
-
-/// Per-user reviewer decision.
-///   CONFIRM — keep access as-is
-///   REVOKE  — deactivate the membership
-///   MODIFY  — change role/customRole (target captured on the
-///             AccessReviewDecision row)
-enum AccessReviewDecisionType {
-  CONFIRM
-  REVOKE
-  MODIFY
-}
-
 // ═══════════════════════════════════════════════════════════════════
 //  AGRICULTURE DOMAIN (Feature 1 — spray-prescription map module)
 // ═══════════════════════════════════════════════════════════════════

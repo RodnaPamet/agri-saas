@@ -16,15 +16,11 @@ import type { Locale } from '@/lib/i18n/locales';
 import {
     buildTaskAssignedEmail,
     buildEvidenceExpiringEmail,
-    buildAccessReviewReminderEmail,
-    buildAccessReviewOverdueEscalationEmail,
     type TaskAssignedPayload,
     type InsuranceLeadPayload,
     buildExchangeMessageEmail,
     type ExchangeMessagePayload,
     type EvidenceExpiringPayload,
-    type AccessReviewReminderPayload,
-    type AccessReviewOverdueEscalationPayload,
     buildInsuranceLeadEmail,
 } from './templates';
 
@@ -68,8 +64,7 @@ export interface EnqueueEmailInput {
         | ExchangeMessagePayload
         | TaskAssignedPayload
         | EvidenceExpiringPayload
-        | AccessReviewReminderPayload
-        | AccessReviewOverdueEscalationPayload;
+;
     sendAfter?: Date;
     requestId?: string;
 }
@@ -163,27 +158,30 @@ async function buildEmailContent(
         | ExchangeMessagePayload
         | TaskAssignedPayload
         | EvidenceExpiringPayload
-        | AccessReviewReminderPayload
-        | AccessReviewOverdueEscalationPayload,
+,
     locale: Locale,
 ): Promise<{ subject: string; bodyText: string; bodyHtml: string }> {
     switch (type) {
-        // EVERY arm here is reachable. Verified by enumerating the type
-        // passed at every `enqueueEmail` call site — there are FIVE, and they
-        // map one-to-one onto the five arms:
+        // EVERY arm here is reachable. RE-DERIVED 2026-12-10 by grepping
+        // every `enqueueEmail(` call site outside this file and reading the
+        // `type:` each passes — FOUR, mapping one-to-one onto the four arms:
         //
-        //   usecases/task.ts                        TASK_ASSIGNED
-        //   jobs/access-review-reminder.ts          ACCESS_REVIEW_REMINDER
-        //   jobs/access-review-overdue-escalation.ts ACCESS_REVIEW_OVERDUE_ESCALATION
-        //   jobs/retention-notifications.ts         EVIDENCE_EXPIRING
-        //   usecases/insurance.ts                   INSURANCE_LEAD
+        //   usecases/task.ts                 TASK_ASSIGNED
+        //   usecases/insurance.ts            INSURANCE_LEAD
+        //   usecases/exchange-messaging.ts   EXCHANGE_MESSAGE
+        //   jobs/retention-notifications.ts  EVIDENCE_EXPIRING
         //
-        // This said "three" until 2026-09-24, naming only the first three. The
-        // count was already stale when written — the paragraph below describes
-        // EVIDENCE_EXPIRING's producer moving onto `enqueueEmail`, which is the
-        // fourth — and INSURANCE_LEAD made it five without the number moving.
-        // A hand-maintained census of call sites goes stale silently, so treat
-        // this list as a claim to re-derive, not a fact to trust.
+        // The two ACCESS_REVIEW_* arms went with the access-review surface
+        // (owner ruling 2026-12-10: 0 campaigns ever created, and no sidebar
+        // ever offered the screen).
+        //
+        // This census has been wrong twice, in both directions, which is the
+        // thing to carry forward rather than the number. It said "three" until
+        // 2026-09-24 while four existed; it then said FIVE and listed five —
+        // and omitted EXCHANGE_MESSAGE, which had an arm all along, so the
+        // one-to-one claim was false at the moment it was written. A
+        // hand-maintained census of call sites goes stale silently: treat this
+        // list as a claim to re-derive, never a fact to trust.
         //
         // Nine arms were deleted in #807 because no producer passed those
         // types to `enqueueEmail`: POLICY_* / VENDOR_ASSESSMENT_* /
@@ -208,16 +206,6 @@ async function buildEmailContent(
             return buildExchangeMessageEmail(payload as ExchangeMessagePayload, locale);
         case 'EVIDENCE_EXPIRING':
             return buildEvidenceExpiringEmail(payload as EvidenceExpiringPayload, locale);
-        case 'ACCESS_REVIEW_REMINDER':
-            return buildAccessReviewReminderEmail(
-                payload as AccessReviewReminderPayload,
-                locale,
-            );
-        case 'ACCESS_REVIEW_OVERDUE_ESCALATION':
-            return buildAccessReviewOverdueEscalationEmail(
-                payload as AccessReviewOverdueEscalationPayload,
-                locale,
-            );
         default:
             throw new Error(`Unknown notification type: ${type}`);
     }

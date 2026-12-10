@@ -117,11 +117,6 @@ const EXEMPTIONS: Record<string, string> = {
     // a multi-section dashboard: members + permission matrix). Parent
     // owns layout.
 
-    // R10-PR2 — detail page (EntityDetailLayout). The DataTable is
-    // the roster sub-table inside the detail body; the page itself
-    // is not a list page.
-    'access-reviews/[reviewId]/AccessReviewDetailClient.tsx':
-        'detail page — DataTable is the inner roster sub-table',
 
     // GRC teardown phase 2 removed three detail-page exemptions whose
     // files are gone: vendors/[vendorId]/page.tsx (R11-PR7 documents

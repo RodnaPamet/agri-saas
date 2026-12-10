@@ -50,15 +50,15 @@ const OBSESSION_CHECKLIST: ObsessionItem[] = [
         name: 'raw <table> in app pages must migrate to DataTable or be in EXEMPTIONS',
         ratchet: 'tests/guards/no-raw-tables-in-app-pages.test.ts',
     },
-    {
-        // OBSESSION: access-reviews detail-page roster migrated to DataTable
-        //
-        // The admin/rbac entry that sat here is gone with its file: that page
-        // listed members beside the permission matrix, which meant members
-        // lived in two places, and /admin/members owns them.
-        name: 'access-reviews detail-page roster uses DataTable (was raw <table>)',
-        ratchet: 'src/app/t/[tenantSlug]/(app)/access-reviews/[reviewId]/AccessReviewDetailClient.tsx',
-    },
+    // An entry stood here TWICE and both its files are gone: first
+    // `admin/rbac` (that page listed members beside the permission matrix, so
+    // members lived in two places and `/admin/members` owns them), then the
+    // access-review detail roster, retired with its surface in #3484. The
+    // obsession it recorded — a raw `<table>` in an app page migrates to
+    // DataTable — is still held, by `no-raw-tables-in-app-pages` above, which
+    // is a RATCHET over the whole tree rather than a pointer at one file. A
+    // checklist item that names a single file dies with that file; the ratchet
+    // beside it does not.
     {
         // OBSESSION: first column = canonical identifier (entity-specific, not literally 'code')
         name: 'every entity list page opens with its canonical scannable identifier',
@@ -142,7 +142,13 @@ describe('Roadmap-10 round completion (PR-12)', () => {
         }
     });
 
-    test('obsession-checklist has at least 8 audited items', () => {
-        expect(OBSESSION_CHECKLIST.length).toBeGreaterThanOrEqual(8);
+    test('obsession-checklist has at least 7 audited items', () => {
+        // 8 → 7 (#3484): the access-review roster item named a file that is
+        // gone, and the obsession it recorded is held by the tree-wide
+        // `no-raw-tables-in-app-pages` ratchet rather than by that pointer.
+        // Measured, not assumed — I predicted the removal would leave 8 and
+        // the floor reported 7, which is the whole reason a floor is a number
+        // and not a sentence.
+        expect(OBSESSION_CHECKLIST.length).toBeGreaterThanOrEqual(7);
     });
 });

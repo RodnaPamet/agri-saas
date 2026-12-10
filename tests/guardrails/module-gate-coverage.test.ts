@@ -43,17 +43,18 @@ const MODULE_GATED_ROUTES: ReadonlyArray<{
     { file: 'src/app/api/t/[tenantSlug]/journal/[id]/route.ts', module: 'JOURNAL' },
     { file: 'src/app/api/t/[tenantSlug]/journal/[id]/files/route.ts', module: 'JOURNAL' },
     // Certification / compliance (GRC) domain — every list/create entry
-    // point is gated behind CERTIFICATION. A simple-mode farm tenant (plan
-    // below the CERTIFICATION tier, or the module toggled off) gets a 403
-    // here, the API twin of the route-group `requireModule` page redirect.
-    // The process-map list was the second CERTIFICATION entry and went with
-    // «Процеси» (#3470) — note what that leaves: CERTIFICATION now gates
-    // exactly one route, so this registry is one deletion away from having a
-    // module nothing gates at all.
-    {
-        file: 'src/app/api/t/[tenantSlug]/access-reviews/route.ts',
-        module: 'CERTIFICATION',
-    },
+    // point was gated behind CERTIFICATION, and that module now gates NO
+    // ROUTE AT ALL. The process-map list went with «Процеси» (#3470) and the
+    // access-review list with its own surface (#3484) — one deletion away,
+    // as the previous version of this comment said, and the deletion came the
+    // next day. CERTIFICATION still gates the ag-dashboard, so the module
+    // value is live; what is gone is every API twin of a page redirect.
+    //
+    // Nothing is wrong with a module gating one page and no route. It does
+    // mean this registry's CERTIFICATION coverage is now vacuous, so a future
+    // CERTIFICATION-gated route gets no help from it — the `assertModuleEnabled`
+    // call is the thing to remember, and `MODULE_GATE_EXEMPT_ROUTES` below is
+    // where a deliberate ungated one is recorded.
     // Crop-planning domain — gated behind PLANNING. A tenant with the
     // PLANNING module toggled off gets a 403 here, the API twin of the
     // `/planning` route-group `requireModule` redirect.

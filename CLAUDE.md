@@ -2009,7 +2009,8 @@ have each cost real time:
   are card-fallback, so the table markup its docblock names had never been
   through axe), `org-drilldown-load-more`, and `grain-contracts-error-state`
   — plus one outright broken (`access-reviews-list`, asserting rows against
-  a hidden sidecar of empty `<span>`s). Searching for table SELECTORS finds
+  a hidden sidecar of empty `<span>`s; that suite went with its surface in
+  #3484, and the audit's finding is what it was). Searching for table SELECTORS finds
   almost none of this: the damage is in suites whose stated purpose is the
   table, not in their locators. Only a dynamic probe settles which branch
   ran, and note `useMediaQuery` starts at `device = null`, so DataTable

@@ -119,8 +119,6 @@ const EXEMPTIONS: Record<string, string> = {
         "Detail-tab sub-table inside the billing page — chronological event log with fixed scope.",
     "src/app/t/[tenantSlug]/(app)/admin/ledger-integrity/LedgerIntegrityClient.tsx":
         "Reconciliation-history sub-table on a multi-section admin page (status hero + history) — small fixed chronological log, no faceting.",
-    "src/app/t/[tenantSlug]/(app)/access-reviews/[reviewId]/AccessReviewDetailClient.tsx":
-        "Detail-page roster sub-table — fixed scope (decisions in this campaign) with inline per-row decision practices; not a faceted-filter surface.",
     // A11y pass — location detail parcels list (a DataTable, now inside the
     // Overview tab's collapsible Parcels dropdown). Detail-page sub-table
     // (parcels of this one location); not a faceted-filter list surface.
@@ -145,12 +143,6 @@ const EXEMPTIONS: Record<string, string> = {
     "src/app/t/[tenantSlug]/(app)/admin/roles/page.tsx":
         "Custom roles admin — small fixed list with inline create + permission practices.",
 
-    // ── Section dashboards / composite pages ──
-    // Pages composed of multiple cards + sub-tables, where the page
-    // body is itself the navigation/filter surface. FilterToolbar
-    // would compete with the page's existing composition.
-    "src/app/t/[tenantSlug]/(app)/access-reviews/AccessReviewsClient.tsx":
-        "Multi-section dashboard — review cycle list lives inside a tabbed dashboard composition with per-tab filtering.",
 
     // ── Templates / sub-resource lists ──
 

@@ -35,7 +35,6 @@ import {
  * section falls back to capitalising the first segment.
  */
 const SECTION_LABELS: Record<string, string> = {
-    '/access-reviews': 'accessReviews',
     '/admin': 'admin',
     '/assets': 'assets',
     '/audits': 'audits',

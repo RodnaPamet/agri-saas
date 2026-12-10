@@ -36,7 +36,6 @@ const PARENT_MAP: Record<string, CanonicalParent> = {
     '/farm-tasks/[taskId]': { href: '/farm-tasks', label: 'farmTasks' },
 
     // ── Access reviews ────────────────────────────────────────────────
-    '/access-reviews/[reviewId]': { href: '/access-reviews', label: 'accessReviews' },
 
     // ── Admin subpages ────────────────────────────────────────────────
     '/admin/api-keys': { href: '/admin', label: 'admin' },

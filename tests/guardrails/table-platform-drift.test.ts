@@ -24,12 +24,12 @@ const CLIENT_DIR = path.resolve(__dirname, '../../src/app/t/[tenantSlug]/(app)')
  * Each must have a documented reason.
  */
 const EXCLUDED_PAGES: Record<string, string> = {
-    // Epic G-4 — list-of-decisions inside a campaign detail page.
-    // Per-row inline dropdown + decision dialog sit on the row.
-    // (The original entry here, AuditsClient.tsx, went with the GRC
-    // teardown; this page inherited the same architectural shape.)
-    'AccessReviewDetailClient.tsx':
-        'Master/detail with inline decision practices — list inside a parent record, not a list page.',
+    // EMPTY since #3484, and the history is the point: the original entry was
+    // `AuditsClient.tsx`, which went with the GRC teardown; the access-review
+    // detail page inherited the same architectural shape and took its place;
+    // and that page has now gone too. Both exemptions were for the same
+    // master/detail shape — a list of decisions INSIDE a parent record — so
+    // the shape is what to recognise if it returns, not either file name.
 };
 
 /**

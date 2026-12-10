@@ -98,8 +98,7 @@ export type ListPageEntity =
     | 'policies'
     | 'vendors'
     | 'findings'
-    | 'tasks'
-    | 'access-reviews';
+    | 'tasks';
 
 interface RecordOpts {
     entity: ListPageEntity;

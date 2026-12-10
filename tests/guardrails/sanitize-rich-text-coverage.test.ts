@@ -193,8 +193,6 @@ const RICH_TEXT_COVERAGE: Readonly<
     // RQ3-6 — loss-event narrative + reviewer justification; sanitised
     // at the single createLossEvent write seam before the Epic B
     // middleware persists them.
-    AccessReview: { usecases: ['src/app-layer/usecases/access-review.ts'], sanitizer: 'sanitizePlainText' },
-    AccessReviewDecision: { usecases: ['src/app-layer/usecases/access-review.ts'], sanitizer: 'sanitizePlainText' },
     // RQ2-1/RQ2-2 — score-change justification narrative; sanitised
     // at the single recordScoreEvent write seam.
     // Enterprise-grain — Contract.terms / Contract.pricingNotes and

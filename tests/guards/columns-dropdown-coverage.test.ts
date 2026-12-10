@@ -79,8 +79,6 @@ const EXEMPTIONS: Record<string, string> = {
         '(a) sub-component — billing-page event log; parent decides chrome.',
     'admin/ledger-integrity/LedgerIntegrityClient.tsx':
         '(a) sub-component — reconciliation-history table on a status+history admin page; parent owns chrome.',
-    'access-reviews/[reviewId]/AccessReviewDetailClient.tsx':
-        '(a) sub-component — detail-page roster sub-table; EntityDetailLayout owns chrome.',
     // GRC teardown phase 2 removed the vendor-detail and practice-detail
     // sub-table exemptions — those files no longer exist.
     'locations/[locationId]/page.tsx':
@@ -101,8 +99,6 @@ const EXEMPTIONS: Record<string, string> = {
         '(b) multi-section admin page — small fixed catalogue with inline practices.',
     'admin/roles/page.tsx':
         '(b) custom roles admin — small fixed list with inline create + permission practices.',
-    'access-reviews/AccessReviewsClient.tsx':
-        '(b) multi-section dashboard — review cycle list inside a tabbed composition.',
 
     // ─── (c) Toolbar pending ────────────────────────────────────────
     // (none today — Findings got the gear in R10-PR11 mounted

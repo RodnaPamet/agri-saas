@@ -99,7 +99,14 @@ export const StatusChangeSchema = z.object({
     side: z.string().optional(),
     expiresAtIso: z.string().optional(),
     transitionedBy: z.string().optional(),
-    // ── access-review execution ──
+    // ── sweep/job execution counts ──
+    //
+    // Declared for the access-review close-out, which wrote all five; that
+    // surface is retired (#3484). KEPT because the names are generic sweep
+    // vocabulary and `StatusChangeSchema` is `.strict()`, so a job that counts
+    // what it touched has to find them declared or be refused — and the
+    // alternative is the next sweep re-adding a field somebody already
+    // thought about.
     total: z.number().int().nonnegative().optional(),
     counts: z.record(z.string(), z.unknown()).optional(),
     confirmed: z.number().int().nonnegative().optional(),
@@ -129,27 +136,33 @@ export const RelationshipSchema = z.object({
 export const AccessSchema = z.object({
     category: z.literal('access'),
     /**
-     * The three `review_decision_*` verbs are #2109's: an access-review
-     * decision is recorded under `access` DELIBERATELY — `access-review.ts`
-     * says why, and it is not a style choice: "SIEM operators already filter
-     * on it for authn/authz reviews". Re-categorising those rows would move
-     * them out of the query a compliance operator runs.
+     * Three `review_decision_*` verbs stood here until #3484 retired the
+     * access-review surface. #2109 added them, with a real argument — an
+     * access-review decision belongs under `access` because "SIEM operators
+     * already filter on it for authn/authz reviews" — and the argument was
+     * about rows nobody ever wrote: measured on agrent_production 2026-12-10,
+     * ZERO rows carry any of the three verbs, zero carry `accessReviewId`,
+     * and the `access` category holds zero rows in total.
      *
-     * Past tense, like `session_revoked` and `permission_changed` beside them.
-     * Named rather than flattened onto `permission_changed`, which is the
-     * owner's standing ruling from #2164 ("name what happened rather than
-     * flatten it") and is also just true here: SUBMITTED and REVOKED change no
-     * permission at all — they record a reviewer's verdict — while only
-     * EXECUTED actually alters a membership.
+     * That last figure is the one worth keeping. This vocabulary is validated
+     * by a SHADOW parser on the write path (`audit-details-shadow.ts`) and by
+     * nothing on the read path, so removing a verb cannot make a stored row
+     * unreadable — but it also means a declared verb with no producer is
+     * invisible until somebody measures. `login` / `logout` /
+     * `session_revoked` / `permission_changed` are in exactly that position
+     * and are KEPT: unlike the review verbs they have live producers, and the
+     * zero row count is a statement about this young deployment rather than
+     * about the vocabulary.
+     *
+     * Past tense, like `session_revoked` and `permission_changed` beside them,
+     * and the naming rule that produced them stands (#2164: "name what
+     * happened rather than flatten it").
      */
     operation: z.enum([
         'login',
         'logout',
         'session_revoked',
         'permission_changed',
-        'review_decision_submitted',
-        'review_decision_revoked',
-        'review_decision_executed',
     ]),
     targetUserId: z.string().optional(),
     ipAddress: z.string().optional(),
@@ -160,18 +173,16 @@ export const AccessSchema = z.object({
      * `EntityLifecycleSchema` has always had it and this did not", which is
      * the oversight that made conforming sites non-conforming.
      *
-     * `accessReviewId` and `actorIsAssignedReviewer` sit at the top level
-     * rather than inside `after` because that is where the rows already carry
-     * them, and `StatusChangeSchema` next door declares domain keys the same
-     * way (`handle`, `locationId`, `commodity`). Moving them would change what
-     * a reader of the existing 1,203 rows finds.
+     * `accessReviewId` and `actorIsAssignedReviewer` sat here too, on the
+     * reasoning that moving them "would change what a reader of the existing
+     * 1,203 rows finds". Measured 2026-12-10: no stored row carries either
+     * field, and the 1,203 was the whole audit table rather than this
+     * category, which holds none. They went with #3484.
      */
     entityName: z.string().min(1).optional(),
     summary: z.string().optional(),
     before: z.record(z.string(), z.unknown()).optional(),
     after: z.record(z.string(), z.unknown()).optional(),
-    accessReviewId: z.string().optional(),
-    actorIsAssignedReviewer: z.boolean().optional(),
 }).strict();
 
 // ─── Data Lifecycle ─────────────────────────────────────────────────

@@ -106,11 +106,6 @@ const PAGES: PageEntry[] = [
         adopted: false,
         note: "Evidence list page. Pending migration.",
     },
-    {
-        file: "src/app/t/[tenantSlug]/(app)/access-reviews/AccessReviewsClient.tsx",
-        adopted: false,
-        note: "Access reviews list. Pending migration.",
-    },
 ];
 
 describe("PageHeader adoption registry", () => {
@@ -180,7 +175,8 @@ describe("PageHeader adoption registry", () => {
         // 24 → 17 (GRC teardown phase 2): the inherited GRC list pages
         // left the candidate set with their routes.
         // 17 → 15 (T1): the two vendor-template admin pages went too.
-        expect(PAGES.length).toBeGreaterThanOrEqual(15);
+        // 15 → 14 (#3484): the access-reviews list page went with its surface.
+        expect(PAGES.length).toBeGreaterThanOrEqual(14);
         expect(PAGES.length).toBeLessThanOrEqual(35);
     });
 });

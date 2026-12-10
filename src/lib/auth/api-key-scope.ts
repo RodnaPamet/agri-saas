@@ -47,7 +47,6 @@
  * alphabetical so additions produce a one-line diff.
  */
 export const API_KEY_SCOPE_FAMILIES: readonly string[] = [
-    'access-reviews',
     'admin',
     'agro',
     'assets',

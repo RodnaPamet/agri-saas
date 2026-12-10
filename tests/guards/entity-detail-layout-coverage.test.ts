@@ -61,13 +61,6 @@ const DETAIL_PAGES: DetailPageEntry[] = [
     },
 
     // ── Adopted via sibling Client file (R8-PR3 ratchet smarting) ──
-    {
-        file: "src/app/t/[tenantSlug]/(app)/access-reviews/[reviewId]/page.tsx",
-        compositionFile:
-            "src/app/t/[tenantSlug]/(app)/access-reviews/[reviewId]/AccessReviewDetailClient.tsx",
-        adopted: true,
-        note: "Access review detail — server shell delegates to AccessReviewDetailClient which already mounts <EntityDetailLayout>. R7-PR9's coarse ratchet missed this because it only scanned page.tsx; R8-PR3 adds compositionFile pointer so the ratchet checks the right file.",
-    },
 
     // ── Pending migration ──
 ];

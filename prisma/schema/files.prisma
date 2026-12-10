@@ -59,7 +59,6 @@ model FileRecord {
   tenant               Tenant         @relation(fields: [tenantId], references: [id])
   uploadedBy           User           @relation("FileUploader", fields: [uploadedByUserId], references: [id])
   // Epic G-4 — campaigns whose evidence PDF this row carries.
-  accessReviews        AccessReview[] @relation("AccessReviewEvidence")
   // Agriculture (Feature 1) — locations whose original spatial file
   // (shapefile/KML/GeoJSON) this row stores.
   locationSpatialFiles Location[]     @relation("LocationSpatialFile")

@@ -263,19 +263,18 @@ describe('Infrastructure Regression Guards', () => {
             // SCHEDULE-triggered rules — and production held 0 AutomationRule
             // rows, so each ran every few minutes over an empty query for the
             // whole life of the surface.
-            expect(SCHEDULED_JOBS).toHaveLength(42);
+            // 42 -> 40: the two access-review sweeps went with that surface
+            // (#3484), and the shape is identical — a daily reviewer reminder
+            // and a daily admin escalation, both scanning a table that has
+            // never held a row. Four scheduled jobs in two days whose whole
+            // population was empty: when a surface is retired, its SCHEDULES
+            // are the part that goes on costing something afterwards.
+            expect(SCHEDULED_JOBS).toHaveLength(40);
         });
 
         test('scheduled job names match expected set', () => {
             const names = SCHEDULED_JOBS.map(s => s.name).sort();
             expect(names).toEqual([
-                // Audit Coherence S7 — daily admin escalation when
-                // an access-review campaign is severely past its
-                // dueAt and decisions remain pending.
-                'access-review-overdue-escalation',
-                // Epic G-4 — daily reviewer reminder for access review
-                // campaigns approaching their dueAt.
-                'access-review-reminder',
                 // P5.6b — daily 04:15 UTC pseudonymisation of accounts whose
                 // 30-day deletion grace period has run out. The row SURVIVES:
                 // Art 17(3)(b) keeps the DSA trail answerable, so erasure is

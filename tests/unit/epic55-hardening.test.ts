@@ -143,7 +143,6 @@ describe('Epic 55 — native <select> ratchet is installed', () => {
             'admin/roles/page.tsx',
             'admin/api-keys/page.tsx',
             'admin/integrations/page.tsx',
-            'access-reviews/[reviewId]/AccessReviewDetailClient.tsx',
             'components/ui/map/PrescriptionPanel.tsx',
             'components/ui/VersionDiff.tsx',
             'components/ui/dashboard-widgets/WidgetPicker.tsx',

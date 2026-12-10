@@ -376,8 +376,10 @@ branch matches field NAMES across the whole manifest without being
 able to tell models apart — so 18 `(model, field)` pairs were
 encrypted by collision rather than by decision.
 `ExchangeListing.description` was encrypted because `Task`,
-`AccessReview` and `CostEntry` each declare a `description`: three
-unrelated models deciding a fourth model's fate. The visible symptom
+`AccessReview` and `CostEntry` each declared a `description`: three
+unrelated models deciding a fourth model's fate. (`AccessReview` was
+dropped by #3484; the measurement is what it was in #1222, and the
+mechanism it describes is unchanged.) The visible symptom
 was that an Exchange message recipient read `v2:…` instead of the
 message — two tenants, one tenant's DEK — but the cause was generic
 and the blast radius was 18 columns, not one.

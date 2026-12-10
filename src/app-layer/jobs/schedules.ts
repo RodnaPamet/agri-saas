@@ -635,31 +635,6 @@ export const ALL_SCHEDULES: ScheduleDefinition[] = [
         defaultPayload: {},
     },
     {
-        name: 'access-review-reminder',
-        // Daily at 04:00 UTC — chosen so reminders land at the start
-        // of the European workday and a few hours before
-        // policy-review-reminder so the dedupe outbox isn't competing
-        // for the per-tenant rate-limit token bucket. Idempotent
-        // by-day, so re-running this is safe.
-        pattern: '0 4 * * *',
-        description:
-            'Nudge access-review reviewers when their campaign deadline is approaching and decisions are still pending.',
-        defaultPayload: {},
-    },
-    {
-        name: 'access-review-overdue-escalation',
-        // Daily at 04:15 UTC — sits between G-4's 04:00 reviewer
-        // reminder and the 04:30 exception monitor. Each campaign
-        // already got its reviewer-targeted nudge fifteen minutes
-        // earlier; this job adds the admin-fan-out for the subset
-        // that's past the grace tail. Idempotent by-day via the
-        // outbox dedupe key. (Audit Coherence S7, 2026-05-24)
-        pattern: '15 4 * * *',
-        description:
-            'Escalate severely overdue access-review campaigns to tenant ADMIN/OWNERs so they can reassign, force-close, or chase.',
-        defaultPayload: {},
-    },
-    {
         name: 'retention-sweep',
         pattern: '0 4 * * *',     // daily at 04:00 UTC
         description: 'Archive evidence with elapsed retention periods',

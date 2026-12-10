@@ -156,12 +156,6 @@ const FK_INDEX_EXEMPT: Record<string, string> = {
     'OrgInvite.invitedById': R_ACTOR,
     'TenantApiKey.createdById': R_ACTOR,
     'TenantMembership.invitedByUserId': R_ACTOR,
-    'AccessReview.createdByUserId': R_ACTOR,
-    'AccessReview.closedByUserId': R_ACTOR,
-    'AccessReview.deletedByUserId': R_ACTOR,
-    'AccessReview.evidenceFileRecordId': R_ONE_TO_ONE,
-    'AccessReviewDecision.decidedByUserId': R_ACTOR,
-    'AccessReviewDecision.executedByUserId': R_ACTOR,
     'Account.userId': R_ACTOR,
     'AuthSession.userId': R_ACTOR,
     'TenantInvite.invitedById': R_ACTOR,
@@ -536,10 +530,6 @@ const LIST_MODELS_TENANT_INDEX_SUFFICIENT: Record<string, string> = {
     // triage entry STALE and the no-stale-entries test names it. The MODELS
     // still exist until `automation.prisma` is dropped; this list is about
     // query shapes, and there are no queries left.
-    AccessReview:
-        'filtered only by tenantId plus leading-indexed FK / status columns — Layers A/B cover its query shapes; no curated composite index needed today.',
-    AccessReviewDecision:
-        'filtered only by tenantId plus leading-indexed FK / status columns — Layers A/B cover its query shapes; no curated composite index needed today.',
     AssetMaintenance:
         'listForAsset / listOpenForAsset filter tenantId + assetId (+ closedAt IS NULL) ordered by openedAt DESC — covered by @@index([tenantId, assetId, openedAt]) and @@index([tenantId, closedAt]); both take-bounded at MAINTENANCE_PAGE_SIZE.',
     AuditLog:
