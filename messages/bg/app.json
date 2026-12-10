@@ -5542,6 +5542,26 @@
         },
         "security": {
             "title": "Сигурност на акаунта",
+            "passkeys": {
+                "title": "Passkey",
+                "intro": "Влизайте с Face ID, Touch ID или PIN на устройството вместо с парола или код. Passkey, добавен на iPhone, работи и тук.",
+                "loading": "Зареждане…",
+                "loadFailed": "Списъкът не може да бъде зареден.",
+                "addFailed": "Passkey не беше добавен. Опитайте отново.",
+                "removeFailed": "Passkey не беше премахнат. Опитайте отново.",
+                "emptyTitle": "Нямате passkey",
+                "emptyBody": "Добавете един и влизайте без парола.",
+                "unnamed": "Passkey",
+                "added": "Добавен {when}",
+                "lastUsed": "Последно ползван {when}",
+                "neverUsed": "Още не е ползван",
+                "remove": "Премахни",
+                "add": "Добави passkey",
+                "unsupported": "Този браузър не поддържа passkey.",
+                "confirmTitle": "Да премахнем ли този passkey?",
+                "confirmBody": "„{name}“ вече няма да може да влиза в профила Ви.",
+                "confirmAction": "Премахни passkey"
+            },
             "devices": {
                 "title": "Моите устройства",
                 "intro": "Къде сте влезли. Излизането от едно устройство не засяга останалите.",

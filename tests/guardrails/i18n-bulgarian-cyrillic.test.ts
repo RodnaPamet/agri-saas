@@ -63,6 +63,8 @@ function isAllCaps(w: string): boolean {
 
 /** bg values that are Latin ON PURPOSE. Each needs a reason. */
 const LATIN_KEY_ALLOWLIST = new Map<string, string>([
+    ['account.security.passkeys.title', '«passkey» stays in Latin by owner ruling (2026-12-10, agri-saas #3478): the Bulgarian «ключ за достъп» is already the AGR license key, and «passkey» is the word Apple and Google show beside it.'],
+    ['account.security.passkeys.unnamed', '«passkey» stays in Latin by owner ruling (2026-12-10, agri-saas #3478): the Bulgarian «ключ за достъп» is already the AGR license key, and «passkey» is the word Apple and Google show beside it.'],
     [
         'privacy.googleLimitedUse',
         'Google REQUIRES this sentence verbatim in English on the privacy '
