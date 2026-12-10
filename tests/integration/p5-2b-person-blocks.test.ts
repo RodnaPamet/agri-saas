@@ -27,6 +27,7 @@ import { randomUUID } from 'crypto';
 import { blockPerson, unblockPerson, listOwnBlocks } from '@/app-layer/usecases/person-blocks';
 import type { UserContext } from '@/app-layer/types';
 import { DB_URL, DB_AVAILABLE } from './db-helper';
+import { hashForLookup } from '@/lib/security/encryption';
 
 const globalPrisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: DB_URL }) });
 const describeFn = DB_AVAILABLE ? describe : describe.skip;
@@ -106,6 +107,28 @@ describeFn('P5.2b — person blocks through the usecases (#1593)', () => {
             // Non-zero: an unset session variable also yields zero.
             expect(mine.length).toBeGreaterThan(0);
             expect(mine.map((b) => b.blockedUserId)).toContain(BOB);
+        });
+
+        // agrent-ios #755: the phone's «Блокирани потребители» names each
+        // person — by a PUBLISHED name only. `PersonProfile` has RLS
+        // disabled, so the `published` filter is the only thing withholding
+        // an unpublished one, and this is the test that holds it.
+        it('names a blocked person by their published name, and never by an unpublished one', async () => {
+            const published = `u-p52b-pub-${randomUUID()}`;
+            const hidden = `u-p52b-hid-${randomUUID()}`;
+            for (const [id, name, isPublished] of [[published, 'Петър Публичен', true], [hidden, 'Скрито Име', false]] as const) {
+                const email = `${id}@example.test`;
+                await globalPrisma.user.create({ data: { id, email, emailHash: hashForLookup(email) } });
+                await globalPrisma.personProfile.create({ data: { userId: id, displayName: name, published: isPublished } });
+            }
+            await blockPerson(ctxFor(ALICE), published);
+            await blockPerson(ctxFor(ALICE), hidden);
+            const mine = await listOwnBlocks(ctxFor(ALICE));
+            const byId = new Map(mine.map((b) => [b.blockedUserId, b.name]));
+            expect(byId.get(published)).toBe('Петър Публичен');
+            expect(byId.get(hidden)).toBeNull();
+            await globalPrisma.$executeRawUnsafe(`DELETE FROM "UserBlock" WHERE "blockedUserId" = ANY($1::text[])`, [published, hidden]);
+            await globalPrisma.user.deleteMany({ where: { id: { in: [published, hidden] } } });
         });
 
         it('does NOT show blocks made AGAINST you — the silent-block rule', async () => {

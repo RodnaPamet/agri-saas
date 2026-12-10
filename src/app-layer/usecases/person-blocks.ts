@@ -34,6 +34,13 @@ import { logger } from '@/lib/observability/logger';
 export interface PersonBlock {
     blockedUserId: string;
     createdAt: Date;
+    /**
+     * The blocked person's PUBLISHED name, or null (agrent-ios #755): what
+     * the phone's «Блокирани потребители» shows beside «Отблокирай». The same
+     * rule a channel post's author follows — only a name they chose to
+     * publish, never `User.name`.
+     */
+    name: string | null;
 }
 
 /**
@@ -133,7 +140,20 @@ export async function listOwnBlocks(ctx: UserContext): Promise<PersonBlock[]> {
             take: 500,
             select: { blockedUserId: true, createdAt: true },
         });
-        return rows;
+        // `PersonProfile` has RLS disabled, so `published: true` is the
+        // only thing withholding an unpublished name — asserted in the suite.
+        const profiles = rows.length
+            ? await db.personProfile.findMany({
+                  where: { userId: { in: rows.map((r) => r.blockedUserId) }, published: true },
+                  select: { userId: true, displayName: true },
+              })
+            : [];
+        const names = new Map(
+            profiles
+                .map((p) => [p.userId, p.displayName?.trim() ?? ''] as const)
+                .filter(([, n]) => n.length > 0),
+        );
+        return rows.map((r) => ({ ...r, name: names.get(r.blockedUserId) ?? null }));
     });
 }
 
