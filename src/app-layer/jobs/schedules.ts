@@ -485,12 +485,6 @@ export const ALL_SCHEDULES: ScheduleDefinition[] = [
         defaultPayload: {},
     },
     {
-        name: 'sla-monitor',
-        pattern: '*/5 * * * *',   // every 5 minutes
-        description: 'Detect automation executions that breached their rule SLA window and fire the breach action',
-        defaultPayload: {},
-    },
-    {
         name: 'sharepoint-delta-sync-dispatch',
         pattern: '0 */4 * * *',   // every 4 hours
         description: 'Fan out a SharePoint delta sync per enabled connection (auto-import changed evidence files)',
@@ -518,12 +512,6 @@ export const ALL_SCHEDULES: ScheduleDefinition[] = [
         name: 'weather-pull',
         pattern: '0 6 * * *',     // daily at 06:00 UTC
         description: 'Pull daily weather (Open-Meteo) for every farm location, then evaluate spray-window, disease-risk and frost agro-signals',
-        defaultPayload: {},
-    },
-    {
-        name: 'schedule-trigger-sweep',
-        pattern: '0 7 * * *',     // daily at 07:00 UTC
-        description: 'Fire SCHEDULE automation rules whose target entity is N days from its due date',
         defaultPayload: {},
     },
     {

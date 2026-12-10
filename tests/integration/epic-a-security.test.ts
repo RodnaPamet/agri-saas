@@ -95,7 +95,7 @@ describeFn('Epic A — tenant isolation + rate limiting + brute-force protection
     let prisma: PrismaClient;
     let tenantA: string;
     let tenantB: string;
-    let ruleAId: string;
+    let connectionAId: string;
 
     beforeAll(async () => {
         prisma = prismaTestClient();
@@ -118,22 +118,19 @@ describeFn('Epic A — tenant isolation + rate limiting + brute-force protection
         tenantA = a.id;
         tenantB = b.id;
 
-        const rule = await prisma.automationRule.create({
+        const connection = await prisma.integrationConnection.create({
             data: {
                 tenantId: tenantA,
-                name: `epic-a-rule-${suffix}`,
-                triggerEvent: 'RISK_CREATED',
-                actionType: 'NOTIFY_USER',
-                actionConfigJson: {},
-                status: 'ENABLED',
+                provider: 'epic-a',
+                name: `epic-a-conn-${suffix}`,
             },
         });
-        ruleAId = rule.id;
+        connectionAId = connection.id;
     });
 
     afterAll(async () => {
         try {
-            await prisma.automationRule.deleteMany({
+            await prisma.integrationConnection.deleteMany({
                 where: { tenantId: { in: [tenantA, tenantB] } },
             });
             await prisma.tenant.deleteMany({
@@ -151,11 +148,11 @@ describeFn('Epic A — tenant isolation + rate limiting + brute-force protection
 
     // ── Layer 1 — Tenant isolation ────────────────────────────────
 
-    test('A.1 — wrapped handler under tenant-A sees own rule; tenant-B sees zero', async () => {
+    test('A.1 — wrapped handler under tenant-A sees own row; tenant-B sees zero', async () => {
         const handlerA = withApiErrorHandling(
             async () => {
                 const rows = await runInTenantContext(makeCtx(tenantA), (db) =>
-                    db.automationRule.findMany({ where: { id: ruleAId } }),
+                    db.integrationConnection.findMany({ where: { id: connectionAId } }),
                 );
                 return NextResponse.json({ count: rows.length });
             },
@@ -164,7 +161,7 @@ describeFn('Epic A — tenant isolation + rate limiting + brute-force protection
         const handlerB = withApiErrorHandling(
             async () => {
                 const rows = await runInTenantContext(makeCtx(tenantB), (db) =>
-                    db.automationRule.findMany({ where: { id: ruleAId } }),
+                    db.integrationConnection.findMany({ where: { id: connectionAId } }),
                 );
                 return NextResponse.json({ count: rows.length });
             },
@@ -183,7 +180,7 @@ describeFn('Epic A — tenant isolation + rate limiting + brute-force protection
         const count = await runWithoutRls(
             { reason: 'test' },
             (db) =>
-                db.automationRule.count({
+                db.integrationConnection.count({
                     where: { tenantId: { in: [tenantA, tenantB] } },
                 }),
         );

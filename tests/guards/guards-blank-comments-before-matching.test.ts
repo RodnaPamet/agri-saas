@@ -262,7 +262,15 @@ const POPULATION_FLOOR = 1200;
 // Measured before and after: the population went 33 → 32 route files and the
 // ONE removed is the route with the docblock. Lowered in the same diff,
 // because slack a later regression can spend is what a ratchet refuses.
-const UNBLANKED_CAP = 420;
+//
+// 420 → 411 for the same reason in the other direction: «Процеси» was retired
+// (#3470) and nine of the guards it took read src text without blanking. The
+// DRIFT_ALLOWANCE is what forced this line — the cap alone would have passed
+// at 420 with 411 live, which is nine free slots for an unblanked guard to
+// arrive in unnoticed, and nine is exactly how many were just freed. A
+// DELETION is not a conversion, and the number moving for that reason must
+// not read as progress on #1774.
+const UNBLANKED_CAP = 411;
 
 /**
  * How far below the cap the live count may sit before this fails as slack.
@@ -449,25 +457,25 @@ describe('a guard that greps source blanks comments first (#1774)', () => {
             // through `blankNonCode` with comments only and NOT strings,
             // because several of these assert on string LITERALS and
             // `{ strings: true }` would blank those too and pass vacuously.
-            'tests/guards/vr8-canvas-export.test.ts',
             'tests/guards/ui-action-row.test.ts',
-            'tests/guards/vr7-subflow.test.ts',
-            // Batch 2, #1774 — same one-line conversion. Proved on
-            // `automation-executor-hardening`, which is the batch's strongest
-            // case: with `assertPublicAddress` (the SSRF DNS check) present
-            // only in comments, the converted guard FAILS and the unconverted
-            // one PASSES — so unblanked it would greenlight a webhook executor
+            // Batch 2, #1774 — same one-line conversion. The batch's
+            // strongest case was proved on `automation-executor-hardening`:
+            // with `assertPublicAddress` (the SSRF DNS check) present only in
+            // comments, the converted guard FAILED and the unconverted one
+            // PASSED — so unblanked it would have greenlit a webhook executor
             // whose DNS-rebinding protection had been removed, on the strength
-            // of two comments naming the function.
+            // of two comments naming the function. That guard went with
+            // «Процеси» (#3470) along with five others on this list; the
+            // demonstration is why the rule exists and does not depend on the
+            // file surviving. `assertPublicAddress` itself is very much live —
+            // it moved to `src/lib/security/webhook-safety.ts`, where
+            // integration webhooks and Web Push call it.
             'tests/guards/b6-assets-cia-and-table-height.test.ts',
             'tests/guards/ui-canonical-tooltips.test.ts',
-            'tests/guards/automation-conditional-branching.test.ts',
             'tests/guards/b10-create-button-dark-contrast.test.ts',
             'tests/guards/ui-tables-columns-owner.test.ts',
             'tests/guards/ui-chrome-cleanup.test.ts',
             'tests/guards/sharepoint-sp2.test.ts',
-            'tests/guards/automation-scheduled-triggers.test.ts',
-            'tests/guards/automation-executor-hardening.test.ts',
             'tests/guards/b1-selection-header-bar.test.ts',
             'tests/guards/b5-entity-prev-next-nav.test.ts',
             'tests/guards/sharepoint-sp5.test.ts',
@@ -518,7 +526,6 @@ describe('a guard that greps source blanks comments first (#1774)', () => {
             // retired in favour of the helper.
             'tests/guardrails/no-compact-filter-bar.test.ts',
             'tests/guardrails/table-platform-drift.test.ts',
-            'tests/guards/automation-event-catalog-coherence.test.ts',
             'tests/guards/donut-chart-centering.test.ts',
             'tests/guards/rls-coverage-skip-visibility.test.ts',
             'tests/guards/no-direct-prisma.test.ts',

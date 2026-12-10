@@ -13,7 +13,6 @@ import { assertNotPastDueRestricted, assertTenantNotPastDueRestricted } from '@/
 import { recordHarvestLot } from './inventory';
 import { recordYieldFromHarvest, type HarvestYieldResult } from './yield-record';
 import { advancePlantingStatusForLinks } from './crop-planning';
-import { emitAutomationEvent } from '../automation';
 import { assertCanRead, assertCanWrite, assertCanAdmin } from '../policies/common';
 import { logEvent } from '../events/audit';
 import { codedBadRequest, codedNotFound, staleData } from '@/lib/errors/types';
@@ -272,9 +271,11 @@ async function createLogEntryImpl(
         plantingLinks: data.plantingLinks,
     };
 
-    // Captured inside the tx, emitted after it commits — an automation rule
-    // must never observe a yield record the transaction could still roll
-    // back. Mirrors how the /grain/yield create path emits.
+    // Captured inside the tx and read after it commits. It was captured this
+    // way so an automation rule could never observe a yield record the
+    // transaction might still roll back; the emit went with «Процеси» and the
+    // capture stays, because the span below reads it post-commit for the same
+    // reason.
     let mintedYield: HarvestYieldResult | null = null;
 
     const created = await runInTenantContext(ctx, async (db) => {
@@ -366,33 +367,12 @@ async function createLogEntryImpl(
         return entry;
     });
 
-    // Post-commit: a journal-minted yield fires the same automation event a
-    // yield typed on /grain/yield does, so a rule watching production cannot
-    // tell (and does not care) which surface recorded it.
+    // Post-commit: the span records whether this journal entry minted a
+    // yield. It also used to emit `HARVEST_YIELD_RECORDED` so a rule
+    // watching production could not tell which surface recorded it — that
+    // went with «Процеси», and the span attributes are what remains.
     if (mintedYield) {
         const minted: HarvestYieldResult = mintedYield;
-        if (minted.yieldRecordId && !minted.note) {
-            await emitAutomationEvent(ctx, {
-                event: 'HARVEST_YIELD_RECORDED',
-                entityType: 'YieldRecord',
-                entityId: minted.yieldRecordId,
-                actorUserId: ctx.userId,
-                stableKey: minted.yieldRecordId,
-                data: {
-                    yieldRecordId: minted.yieldRecordId,
-                    commodity: minted.commodity,
-                    grossTonnes: minted.grossTonnes,
-                    // Always null here: a journal harvest does not state the
-                    // area cut, so the yield record carries no areaHa and a
-                    // rule must not infer a t/ha from this event.
-                    areaHa: null,
-                    plantingId: minted.plantingId,
-                    seasonId: minted.seasonId,
-                    source: 'journal_harvest',
-                    logEntryId: created.id,
-                },
-            });
-        }
         trace.getActiveSpan()?.setAttributes({
             'ag.harvestYieldRecorded': !!minted.yieldRecordId && !minted.note,
             'ag.harvestYieldNote': minted.note ?? '',

@@ -50,10 +50,8 @@ export const API_KEY_SCOPE_FAMILIES: readonly string[] = [
     'access-reviews',
     'admin',
     'agro',
-    'ai',
     'assets',
     'audit-log',
-    'automation',
     'billing',
     'cadastre',
     'calendar',
@@ -95,7 +93,6 @@ export const API_KEY_SCOPE_FAMILIES: readonly string[] = [
     // the kind of split a reader cannot predict from either side.
     'parcels',
     'planning',
-    'processes',
     'push-subscriptions',
     'reports',
     'sample-data',

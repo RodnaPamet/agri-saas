@@ -73,8 +73,6 @@ const ModuleKey = z.enum([
     'INVENTORY',
     'PLANNING',
     'CERTIFICATION',
-    'AUTOMATION',
-    'PROCESSES',
     'AI',
     'GRAIN',
     'EXCHANGE',

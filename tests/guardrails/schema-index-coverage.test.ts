@@ -180,9 +180,6 @@ const FK_INDEX_EXEMPT: Record<string, string> = {
     'Evidence.fileRecordId': R_ONE_TO_ONE,
     'FileRecord.uploadedByUserId': R_ACTOR,
     'EvidenceReview.reviewerId': R_ACTOR,
-    'ProcessMap.createdByUserId': R_ACTOR,
-    'ProcessMap.deletedByUserId': R_ACTOR,
-    'ProcessMapSnapshot.createdByUserId': R_ACTOR,
 
     // ─── Agriculture (Feature 1 — spray-prescription map) ───
     // Actor FKs — same R_ACTOR rationale as every createdBy/owner/
@@ -531,14 +528,14 @@ const LIST_MODELS_TENANT_INDEX_SUFFICIENT: Record<string, string> = {
     // covered by @@index([tenantId, provider]) + @@index([connectionId]).
     IntegrationSyncMapping:
         'SP-3 delta sync filters by tenantId + provider + connectionId — covered by @@index([tenantId, provider]) + @@index([connectionId]); no curated composite index needed today.',
-    // VR-3 — the canvas-rule sync findMany's a single map's nodes/edges,
-    // bounded by processMapId. The `@@index([tenantId, processMapId])`
-    // covers the (tenantId, processMapId) prefix; the nodeType/edgeKind
-    // refinement is an in-memory-small filter over one map's bounded graph.
-    ProcessNode:
-        'filtered by tenantId + processMapId (one map\'s bounded node set) — covered by @@index([tenantId, processMapId]); nodeType is a small refinement.',
-    ProcessEdge:
-        'filtered by tenantId + processMapId (one map\'s bounded edge set) — covered by @@index([tenantId, processMapId]); edgeKind is a small refinement.',
+    // «Процеси» took six entries off this list (#3470): ProcessNode,
+    // ProcessEdge, ProcessMap, ProcessMapSnapshot, AutomationRule and
+    // AutomationExecution. The guard found them within one run — Layer
+    // C-completeness derives its population from `findMany` call sites in
+    // `src/app-layer`, so a model that stops being list-queried makes its
+    // triage entry STALE and the no-stale-entries test names it. The MODELS
+    // still exist until `automation.prisma` is dropped; this list is about
+    // query shapes, and there are no queries left.
     AccessReview:
         'filtered only by tenantId plus leading-indexed FK / status columns — Layers A/B cover its query shapes; no curated composite index needed today.',
     AccessReviewDecision:
@@ -547,10 +544,6 @@ const LIST_MODELS_TENANT_INDEX_SUFFICIENT: Record<string, string> = {
         'listForAsset / listOpenForAsset filter tenantId + assetId (+ closedAt IS NULL) ordered by openedAt DESC — covered by @@index([tenantId, assetId, openedAt]) and @@index([tenantId, closedAt]); both take-bounded at MAINTENANCE_PAGE_SIZE.',
     AuditLog:
         'append-only audit trail — read tenant-scoped and time-ordered via [tenantId, createdAt]; Layers A/B cover it; no curated composite index needed.',
-    AutomationExecution:
-        'filtered only by tenantId plus leading-indexed FK / status columns — Layers A/B cover its query shapes; no curated composite index needed today.',
-    AutomationRule:
-        'filtered only by tenantId plus leading-indexed FK / status columns — Layers A/B cover its query shapes; no curated composite index needed today.',
     ComplianceSnapshot:
         'time-series snapshot rows — read tenant-scoped and time-ordered; Layers A/B cover it; no curated composite index needed today.',
     CostEntryAllocationParcel:
@@ -567,10 +560,6 @@ const LIST_MODELS_TENANT_INDEX_SUFFICIENT: Record<string, string> = {
         'filtered only by tenantId plus leading-indexed FK / status columns — Layers A/B cover its query shapes; no curated composite index needed today.',
     NotificationOutbox:
         'outbox queue — drained tenant-scoped by status; Layers A/B cover it; no curated composite index needed today.',
-    ProcessMap:
-        'filtered only by tenantId plus leading-indexed FK / status columns — Layers A/B cover its query shapes; no curated composite index needed today.',
-    ProcessMapSnapshot:
-        'Epic P5-PR-A version-history list: filtered by (tenantId, processMapId) which is covered by the model\'s leading `@@index([tenantId, processMapId, version])`. Capped at 200 rows in the repo (`take: 200`); no curated composite index needed.',
     TaskComment:
         'fetched per task via a leading-indexed FK; Layers A/B cover its query shapes; no curated composite index needed today.',
     ParcelComment:

@@ -23,8 +23,8 @@ import type { OidcConfig } from '@/app-layer/schemas/sso-config.schemas';
 // The host rules are exercised for real in `webhook-safety.test.ts`; this
 // suite must reach loopback, so they pass through here. The redirect budget —
 // what this file is about — is untouched.
-jest.mock('@/app-layer/automation/webhook-safety', () => {
-    const actual = jest.requireActual('@/app-layer/automation/webhook-safety');
+jest.mock('@/lib/security/webhook-safety', () => {
+    const actual = jest.requireActual('@/lib/security/webhook-safety');
     return {
         ...actual,
         checkWebhookUrl: (url: string) => {

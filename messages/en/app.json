@@ -1097,10 +1097,6 @@
             "desc_INVENTORY": "Input stock, lots, and stock-deduction on job completion.",
             "desc_PLANNING": "Crop plans, rotations, and the season calendar.",
             "desc_CERTIFICATION": "Certification schemes, the records that prove them, and readiness for an inspection.",
-            "desc_RISK": "The farm risk register and treatment tracking.",
-            "desc_VENDORS": "Suppliers, buyers, and their assessments.",
-            "desc_AUTOMATION": "Rules that react to events and run actions.",
-            "desc_PROCESSES": "Process maps and standard operating procedures.",
             "desc_AI": "AI-assisted drafting and suggestions across the product.",
             "desc_GRAIN": "Grain storage bins, marketing contracts, yield, and activity costing.",
             "desc_EXCHANGE": "Cross-tenant marketplace to buy and sell commodities with other farms."
@@ -2935,14 +2931,6 @@
         "lowConfidence": "Low confidence",
         "suggestionOnly": "Suggestion only",
         "confidenceAria": "Classification confidence"
-    },
-    "automationSuggestions": {
-        "intro": "Automations that would close gaps in your current posture — each scored, with a rationale. Create one as a draft, then refine it.",
-        "analysing": "Analysing your posture…",
-        "noSuggestions": "No new suggestions — your enabled rules already cover the obvious gaps.",
-        "draftCreated": "Draft created",
-        "createDraft": "Create draft",
-        "dismiss": "Dismiss"
     },
     "commandPalette": {
         "title": "Command palette",

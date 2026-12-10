@@ -17,9 +17,11 @@
  *   2. addTaskComment sanitises body via sanitizePlainText BEFORE
  *      repository write (Epic C.5 — comments are plaintext today but
  *      a future renderer change must not re-enable stored XSS).
- *   3. setTaskStatus pre-fetches existing row to capture fromStatus
- *      for emitAutomationEvent — without this the automation payload
- *      can't drive transition-aware rules (e.g. "OPEN → IN_PROGRESS").
+ *   3. setTaskStatus pre-fetches the existing row to capture fromStatus
+ *      for the AUDIT entry — read after the write it would always be the
+ *      new value, and the row becomes useless for "did this task pass
+ *      through TRIAGED?". It also fed `emitAutomationEvent` until
+ *      «Процеси» was retired; the audit row is what remains.
  *   4. validateTypeRelevance fires on RESOLVED/CLOSED transitions:
  *      (removed) AUDIT_FINDING / PRACTICE_GAP without practiceId and without a
  *      PRACTICE / FRAMEWORK_REQUIREMENT link must be blocked.
@@ -80,9 +82,6 @@ jest.mock('@/app-layer/schemas/json-columns.schemas', () => ({
     validateTaskMetadata: jest.fn((m: unknown) => m),
 }));
 
-jest.mock('@/app-layer/automation', () => ({
-    emitAutomationEvent: jest.fn().mockResolvedValue(undefined),
-}));
 
 jest.mock('@/app-layer/notifications/enqueue', () => ({
     enqueueEmail: jest.fn().mockResolvedValue(undefined),
@@ -131,7 +130,6 @@ import {
     TaskCommentRepository,
 } from '@/app-layer/repositories/WorkItemRepository';
 import { sanitizePlainText } from '@/lib/security/sanitize';
-import { emitAutomationEvent } from '@/app-layer/automation';
 import { enqueueEmail } from '@/app-layer/notifications/enqueue';
 import { logEvent } from '@/app-layer/events/audit';
 import { makeRequestContext } from '../../helpers/make-context';
@@ -159,7 +157,6 @@ const mockCommentFindByKey = TaskCommentRepository.findByClientMutationId as jes
     typeof TaskCommentRepository.findByClientMutationId
 >;
 const mockSanitize = sanitizePlainText as jest.MockedFunction<typeof sanitizePlainText>;
-const mockEmitEvent = emitAutomationEvent as jest.MockedFunction<typeof emitAutomationEvent>;
 const mockEnqueueEmail = enqueueEmail as jest.MockedFunction<typeof enqueueEmail>;
 const mockLog = logEvent as jest.MockedFunction<typeof logEvent>;
 const mockSummary = createBulkTaskSummaryNotification as jest.MockedFunction<
@@ -207,7 +204,7 @@ describe('createTask', () => {
         expect(mockRunInTx).not.toHaveBeenCalled();
     });
 
-    it('emits TASK_CREATED audit AND fires emitAutomationEvent', async () => {
+    it('emits a TASK_CREATED audit entry', async () => {
         mockRunInTx.mockImplementationOnce(async (_ctx, fn) => fn({ ...TX } as never));
 
         await createTask(makeRequestContext('EDITOR'), { title: 'x' });
@@ -216,13 +213,6 @@ describe('createTask', () => {
             expect.anything(),
             expect.anything(),
             expect.objectContaining({ action: 'TASK_CREATED' }),
-        );
-        // Regression: the automation backbone (Epic 60) routes off this
-        // event. A miss here breaks every rule that reacts to new
-        // tasks (notifications, escalations, SLA timers).
-        expect(mockEmitEvent).toHaveBeenCalledWith(
-            expect.anything(),
-            expect.objectContaining({ event: 'TASK_CREATED' }),
         );
     });
 
@@ -253,7 +243,7 @@ describe('createTask', () => {
 });
 
 describe('setTaskStatus — fromStatus capture + validateTypeRelevance', () => {
-    it('passes fromStatus from the pre-fetch into the automation event payload', async () => {
+    it('writes the pre-fetched fromStatus into the audit entry', async () => {
         mockRunInTx.mockImplementationOnce(async (_ctx, fn) => fn({ ...TX } as never));
         mockGetById.mockResolvedValueOnce({
             id: 't1', status: 'OPEN', type: 'TASK', practiceId: null,
@@ -261,16 +251,16 @@ describe('setTaskStatus — fromStatus capture + validateTypeRelevance', () => {
 
         await setTaskStatus(makeRequestContext('EDITOR'), 't1', 'IN_PROGRESS');
 
-        const eventCall = mockEmitEvent.mock.calls.find(
-            c => (c[1] as any).event === 'TASK_STATUS_CHANGED',
+        const auditCall = mockLog.mock.calls.find(
+            c => (c[2] as any).action === 'TASK_STATUS_CHANGED',
         );
-        const payload = (eventCall as any[])[1];
         // Regression: a refactor that read fromStatus AFTER setStatus
         // would always see the new value — the transition becomes
-        // "X → X" and rules that fire on specific transitions misfire.
-        expect(payload.data.fromStatus).toBe('OPEN');
-        expect(payload.data.toStatus).toBe('IN_PROGRESS');
-        expect(payload.stableKey).toBe('t1:OPEN:IN_PROGRESS');
+        // "X → X", and the audit row is then useless for the "did this
+        // task pass through TRIAGED?" query it exists to answer.
+        const detailsJson = (auditCall as any[])[2].detailsJson;
+        expect(detailsJson.fromStatus).toBe('OPEN');
+        expect(detailsJson.toStatus).toBe('IN_PROGRESS');
     });
 
     it('throws notFound when the task does not exist', async () => {

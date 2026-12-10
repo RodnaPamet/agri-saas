@@ -84,8 +84,6 @@ describe('pure helpers', () => {
             'INVENTORY',
             'PLANNING',
             'CERTIFICATION',
-            'AUTOMATION',
-            'PROCESSES',
             'AI',
             'GRAIN',
             'EXCHANGE',
@@ -116,6 +114,31 @@ describe('pure helpers', () => {
             // A Bulgarian value identical to the English one is an
             // untranslated string wearing a translation's clothes.
             expect(bg[`desc_${key}`]).not.toBe(en[`desc_${key}`]);
+        }
+    });
+
+    it('and NO description names a module that does not exist', () => {
+        // The other direction, added by #3470 phase 3 because this test had
+        // only one. It iterates ALL_MODULES, so a `desc_` key whose module is
+        // gone is invisible to it — and the key is looked up as
+        // `t(\`desc_${key}\`)`, a runtime-built name, so the i18n ORPHAN check
+        // cannot see it either: nothing in `src/` mentions it as a literal.
+        //
+        // Measured when this landed: FOUR dead keys. `desc_AUTOMATION` and
+        // `desc_PROCESSES` had just stopped naming anything, and
+        // `desc_RISK` / `desc_VENDORS` had outlived the GRC teardown by four
+        // months — balanced across both locales, so key parity was green the
+        // whole time. A dead copy key costs nothing until somebody reads the
+        // catalogue and believes the product has a module it does not.
+        const live = new Set(ALL_MODULES.map((k) => `desc_${k}`));
+        for (const loc of ['en', 'bg'] as const) {
+            const keys = Object.keys(readCatalogue(loc).admin.modules)
+                .filter((k) => k.startsWith('desc_'));
+            expect({ loc, dead: keys.filter((k) => !live.has(k)) })
+                .toEqual({ loc, dead: [] });
+            // A control: the forward direction above would pass over an empty
+            // catalogue, and so would this one.
+            expect(keys.length).toBe(ALL_MODULES.length);
         }
     });
 

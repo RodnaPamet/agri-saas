@@ -26,7 +26,7 @@ import {
 } from '@/lib/security/safe-fetch';
 import {
     _resetDnsVerdictCache,
-} from '@/app-layer/automation/webhook-safety';
+} from '@/lib/security/webhook-safety';
 
 /**
  * The policy refuses non-https and private literals, and this suite has to
@@ -36,8 +36,8 @@ import {
  * `assertPublicAddress` through a mocked resolver. What this file is about is
  * the redirect loop, not the host rules.
  */
-jest.mock('@/app-layer/automation/webhook-safety', () => {
-    const actual = jest.requireActual('@/app-layer/automation/webhook-safety');
+jest.mock('@/lib/security/webhook-safety', () => {
+    const actual = jest.requireActual('@/lib/security/webhook-safety');
     return {
         ...actual,
         checkWebhookUrl: (url: string) => {

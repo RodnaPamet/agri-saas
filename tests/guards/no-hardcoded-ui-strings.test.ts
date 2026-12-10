@@ -219,7 +219,15 @@ const CURRENT_BASELINE = 13;
 // which removes 62 openapi `description:` hits from the population. This is a
 // POPULATION change, not an extraction — nothing was translated. Re-measured
 // from the scan, not subtracted from the old number.
-const CONFIG_PROP_BASELINE = 308;
+// 350 → 308 → 262 (#3470): «Процеси» was retired in two phases, and both took
+// files out of the scan — phase 1 the page tree and components, phase 2 the
+// automation schemas, the two OpenAPI path modules and the suggestions rail.
+// A deletion is the same KIND of move as the two above (the population
+// shrank; nothing was translated) and it is the direction this line is
+// allowed to go. Taken from the failure message with the baseline forced to
+// 0, which is what this file's docblock demands — the drift check asserts
+// BASELINE <= count + 15, so a projected figure can carry slack and pass.
+const CONFIG_PROP_BASELINE = 262;
 
 /**
  * A string counts as user-facing copy if — after stripping HTML entities — it

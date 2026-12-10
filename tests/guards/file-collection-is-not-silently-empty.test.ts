@@ -106,8 +106,13 @@ const COLLECTOR_SCAN_DIRS = [...GUARD_DIRS, 'tests/unit'];
  * How many hand-rolled collectors remain. Pinned EQUAL to the register's
  * length — see the ratchet test for why slack is the thing being refused.
  * Lower it in the same PR that migrates a file.
+ *
+ * It also drops when a hand-rolling guard is DELETED, which is not a
+ * migration: 208 -> 206 because two automation-catalogue guards went with
+ * «Процеси» (#3470). That direction is worth naming, because the count falling
+ * for that reason looks exactly like progress on the migration and is not.
  */
-const REGISTER_CEILING = 208;
+const REGISTER_CEILING = 206;
 
 /** Hand-rolled collection: a filesystem walk, a git index read, or a glob. */
 const COLLECTS = /readdirSync|ls-files|glob\(/;
@@ -190,8 +195,6 @@ const HAND_ROLLED_COLLECTORS: readonly string[] = [
     'tests/guards/async-params-route-typing.test.ts',
     'tests/guards/audit-gate-no-ci-overrides.test.ts',
     'tests/guards/audit-structured-events.test.ts',
-    'tests/guards/automation-catalog-emitter-coverage.test.ts',
-    'tests/guards/automation-event-catalog-coherence.test.ts',
     'tests/guards/badge-density.test.ts',
     'tests/guards/bg-projection-single-source.test.ts',
     'tests/guards/border-tone-budget.test.ts',
