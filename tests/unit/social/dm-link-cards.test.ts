@@ -19,8 +19,8 @@
 import * as http from 'node:http';
 import type { AddressInfo } from 'node:net';
 
-jest.mock('@/app-layer/automation/webhook-safety', () => {
-    const actual = jest.requireActual('@/app-layer/automation/webhook-safety');
+jest.mock('@/lib/security/webhook-safety', () => {
+    const actual = jest.requireActual('@/lib/security/webhook-safety');
     return {
         ...actual,
         checkWebhookUrl: (url: string) => {
@@ -41,7 +41,7 @@ jest.mock('@/app-layer/automation/webhook-safety', () => {
 
 const blockedHosts = new Set<string>();
 
-import { _resetDnsVerdictCache } from '@/app-layer/automation/webhook-safety';
+import { _resetDnsVerdictCache } from '@/lib/security/webhook-safety';
 import {
     fetchLinkCard,
     _fetchCardAt,

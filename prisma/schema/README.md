@@ -18,7 +18,7 @@ current Prisma 5.22.0 it is opt-in.
 | `work.prisma` | Task, TaskKeySequence, TaskLink, TaskComment, TaskWatcher — **the farm task system**. A `FARM_TASK` / `FIELD_OPERATION` row IS a farm task; `farm-task.ts` is a thin orchestration over this module |
 | `files.prisma` | FileRecord (backs the БАБХ ДНЕВНИК register), Evidence (the `/evidence` "Docs" surface), EvidenceReview |
 | `assets.prisma` | Asset (the machine register — `Equipment` was merged into it), AssetMaintenance, AssetKeySequence |
-| `automation.prisma` | AutomationRule/Execution/Event, IntegrationConnection/Credential, SyncMapping, Webhook, Notification, **and the process-map models** (ProcessMap/Node/Edge — the rule builder's storage) |
+| `automation.prisma` | Notification + its settings/outbox/reminder models, PushSubscription + PersonPushDeferral, the four `Integration*` models, GoogleOAuthState. **The rule engine and the process-map models are GONE** (#3470 — `AutomationRule`, `AutomationExecution`, `ProcessMap`, `ProcessMapSnapshot`, `ProcessNode`, `ProcessEdge`, `ProcessEdgePractice`, all at 0 rows). The FILE NAME is kept on purpose: renaming it renames nothing in the database and would orphan every migration and comment citing it — see its header |
 | `audit.prisma` | `AuditLog` + `OrgAuditLog` — the hash-chained PLATFORM audit trail. Nothing else |
 | `agriculture.prisma`, `agro.prisma`, `ai.prisma`, `exchange.prisma`, `grain.prisma`, `insurance.prisma`, `inventory.prisma`, `journal.prisma`, `knowledge.prisma`, `market.prisma`, `planning.prisma`, `promotions.prisma` | One file per agri domain |
 | `schema.prisma` | **Transitional**. Empty today; a staging location for a model that does not yet have a domain. |

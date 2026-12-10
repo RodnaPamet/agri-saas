@@ -97,7 +97,6 @@ const shutdownTelemetry = jest.fn();
 const initSentry = jest.fn();
 const shutdownSentry = jest.fn();
 const initMailerFromEnv = jest.fn();
-const installAutomationBusDispatcher = jest.fn();
 const installRlsTripwire = jest.fn();
 const verifyRedisEvictionPolicy = jest.fn();
 const flushAllAuditStreams = jest.fn();
@@ -107,7 +106,6 @@ const loggerWarn = jest.fn();
 jest.mock('@/lib/observability/instrumentation', () => ({ initTelemetry, shutdownTelemetry }));
 jest.mock('@/lib/observability/sentry', () => ({ initSentry, shutdownSentry }));
 jest.mock('@/lib/mailer', () => ({ initMailerFromEnv }));
-jest.mock('@/app-layer/automation/bus-bootstrap', () => ({ installAutomationBusDispatcher }));
 jest.mock('@/lib/db/rls-middleware', () => ({ installRlsTripwire }));
 // Not "don't do real startup work" for its own sake: the real client builds
 // the Epic-B field-encryption `$extends` chain, and `@/lib/redis` constructs
@@ -246,7 +244,6 @@ describe('positive control — startup reaches the point where the drain is inst
         expect(initTelemetry).toHaveBeenCalledTimes(1);
         expect(initSentry).toHaveBeenCalledTimes(1);
         expect(initMailerFromEnv).toHaveBeenCalledTimes(1);
-        expect(installAutomationBusDispatcher).toHaveBeenCalledTimes(1);
         expect(installRlsTripwire).toHaveBeenCalledTimes(1);
     });
 });

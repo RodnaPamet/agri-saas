@@ -10,7 +10,6 @@ import { assertCanDeleteTask, assertCanDeleteTasks,
 } from '../policies/task.policies';
 import { logEvent } from '../events/audit';
 import { assertActiveMembers } from '../policies/member.policies';
-import { emitAutomationEvent } from '../automation';
 import { resolveRecipientLocale } from '@/lib/email/recipient-locale';
 import { enqueueEmail } from '../notifications/enqueue';
 import { createTaskDueNotification } from '../notifications/task-due';
@@ -244,21 +243,6 @@ export async function createTask(ctx: RequestContext, input: {
             metadata: { type: input.type, severity: input.severity, priority: input.priority },
         });
 
-        await emitAutomationEvent(ctx, {
-            event: 'TASK_CREATED',
-            entityType: 'Task',
-            entityId: task.id,
-            actorUserId: ctx.userId,
-            stableKey: task.id,
-            data: {
-                key: task.key,
-                title: task.title,
-                type: task.type,
-                severity: task.severity,
-                priority: task.priority,
-                assigneeUserId: task.assigneeUserId,
-            },
-        });
 
         // Enqueue email to assignee if set
         if (input.assigneeUserId && !input.suppressAssignmentNotification) {
@@ -585,7 +569,7 @@ async function lockTaskStatusRow(db: PrismaTx, ctx: RequestContext, taskId: stri
  *
  * Mirrors `markOperationParcel` (field-operation.ts, #913): the intent is
  * satisfied, so the caller returns current state and writes NO second audit
- * row, no automation event, no notification. If somebody ELSE set the same
+ * row and no notification. If somebody ELSE set the same
  * status the operator's intent is still satisfied, and that change has its own
  * audit row — so this is right in that case too.
  *
@@ -627,8 +611,8 @@ export async function setTaskStatus(ctx: RequestContext, taskId: string, status:
     const result = await runInTenantContext(ctx, async (db) => {
         await lockTaskStatusRow(db, ctx, taskId);
 
-        // Pre-fetch once so we can both validate + capture fromStatus
-        // for the automation event.
+        // Pre-fetch once so we can both validate and capture `fromStatus`,
+        // which the audit row's `detailsJson` records.
         const existing = await WorkItemRepository.getById(db, ctx, taskId);
         if (!existing) throw codedNotFound('TASK_NOT_FOUND', 'Task not found');
 
@@ -698,18 +682,6 @@ export async function setTaskStatus(ctx: RequestContext, taskId: string, status:
                 toStatus: status,
             },
             metadata: { status, resolution },
-        });
-        await emitAutomationEvent(ctx, {
-            event: 'TASK_STATUS_CHANGED',
-            entityType: 'Task',
-            entityId: taskId,
-            actorUserId: ctx.userId,
-            stableKey: `${taskId}:${fromStatus}:${status}`,
-            data: {
-                fromStatus,
-                toStatus: status,
-                resolution: resolution ?? null,
-            },
         });
         return task;
     });

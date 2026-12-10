@@ -1,5 +1,23 @@
 # Processes Canvas — World-Class Architecture Review
 
+> **RETIRED — this describes code that no longer exists (#3470).**
+> «Процеси» and the rule engine behind it were retired on 2026-12-09 by owner
+> ruling ("Retire the whole page, backend included"): the page, 18 API routes,
+> `src/app-layer/automation/**`, seven usecases, five jobs and the whole event
+> catalogue are gone, and `emitAutomationEvent` has no call sites and no
+> receiver. Production held 0 AutomationRule, 0 AutomationExecution and 0
+> ProcessMap rows when it was removed — it ran for every farm and fired for
+> none.
+>
+> This file is kept as HISTORY, not as a contributor guide. Nothing in it is a
+> live instruction. Two things named here DID survive and are not part of the
+> engine: `src/lib/security/webhook-safety.ts` (moved out — integration
+> webhooks and Web Push depend on it) and
+> `usecases/onboarding-automation.ts` (the wizard's step actions, which never
+> touched a rule). See the «Epic 60 — Automation Events & Dispatch (backend)»
+> section of CLAUDE.md for what remains and for the one lesson worth carrying
+> forward.
+
 *Roadmap-27 PR-C (prompt 7). A holistic product + architecture
 review of the Processes page: where it stands after R25 → R27, and
 what still separates it from a best-in-class process-architecture

@@ -61,11 +61,18 @@ describe('TENANT_SCOPED_MODELS catalogue', () => {
         // `PolicyAcknowledgement` was its last member and went with the
         // Policy model — so every name below is Class A, enumerated
         // from the DMMF rather than hand-listed in the source.
+        //
+        // `AutomationRule` / `AutomationExecution` were here until #3470
+        // phase 3 dropped them; `IntegrationExecution` replaces them so the
+        // integration family keeps a spot-check on BOTH its tables. A list of
+        // names, checked against a DMMF-derived catalogue, goes stale exactly
+        // this way — the failure is loud, which is why the list is worth
+        // keeping.
         const mustInclude = [
             'Asset', 'Evidence', 'EvidenceReview', 'AuditLog',
             'Task', 'TaskComment', 'TenantMembership', 'TenantApiKey',
             'TenantSecuritySettings', 'UserMfaEnrollment',
-            'IntegrationConnection', 'AutomationRule', 'AutomationExecution',
+            'IntegrationConnection', 'IntegrationExecution',
             'Location', 'LogEntry', 'Contract', 'CostEntry',
         ];
         for (const name of mustInclude) {

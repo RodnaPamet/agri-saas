@@ -1304,43 +1304,6 @@ executorRegistry.register('compliance-snapshot', async (payload) => {
     return result;
 });
 
-// ── sla-monitor (Automation Epic 5) ──────────────────────────────────
-
-executorRegistry.register('sla-monitor', async (payload) => {
-    const { runSlaMonitorJob } = await import('./sla-monitor');
-    const { result } = await runSlaMonitorJob({ tenantId: payload.tenantId });
-    return result;
-});
-
-// ── rule-chain-dispatch (Automation Epic 7) ──────────────────────────
-
-executorRegistry.register('rule-chain-dispatch', async (payload) => {
-    const { runRuleChainDispatch } = await import('./rule-chain-dispatch');
-    // Tenant scope: payload.tenantId flows through to the chain dispatcher,
-    // which scopes every query by it (and the chained execution rows).
-    const { result } = await runRuleChainDispatch({ ...payload, tenantId: payload.tenantId });
-    return result;
-});
-
-// ── subflow-dispatch (Visual Rule Editor VR-7) ───────────────────────
-executorRegistry.register('subflow-dispatch', async (payload) => {
-    const { runSubflowDispatch } = await import('./subflow-dispatcher');
-    // Tenant scope: payload.tenantId scopes the entry-rule lookup + the child
-    // execution rows.
-    const { result } = await runSubflowDispatch({ ...payload, tenantId: payload.tenantId });
-    return result;
-});
-
-// ── schedule-trigger-sweep (PR-E) ────────────────────────────────────
-// Global sweep — scans every tenant's SCHEDULE rules and enqueues a
-// per-(rule, entity) targeted dispatch (each scoped to the rule's tenantId
-// inside runScheduleTriggerSweep + the dispatch it enqueues).
-executorRegistry.register('schedule-trigger-sweep', async () => {
-    const { runScheduleTriggerSweep } = await import('./schedule-trigger-sweep');
-    const { result } = await runScheduleTriggerSweep(new Date());
-    return result;
-});
-
 // ── key-rotation (Epic B.3) ──────────────────────────────────────────
 
 executorRegistry.register('key-rotation', async (payload) => {
@@ -1401,37 +1364,6 @@ executorRegistry.register('tenant-dek-rotation', async (payload, ctx) => {
             totalErrors: r.totalErrors,
             jobRunId: r.jobRunId,
         },
-    );
-});
-
-// ── automation-event-dispatch ────────────────────────────────────────
-//
-// One job invocation per domain event. Loads matching rules, evaluates
-// filters, claims an AutomationExecution row per match, advances to
-// SUCCEEDED/FAILED. See `automation-event-dispatch.ts` for the full
-// flow + scope boundaries.
-
-executorRegistry.register('automation-event-dispatch', async (payload) => {
-    const startedAt = new Date().toISOString();
-    const startMs = performance.now();
-    const { runAutomationEventDispatch } = await import(
-        './automation-event-dispatch'
-    );
-    const r = await runAutomationEventDispatch(payload);
-    return makeResult(
-        'automation-event-dispatch',
-        startedAt,
-        startMs,
-        r.rulesConsidered,
-        r.executionsCreated,
-        r.executionsSkippedDuplicate + r.executionsSkippedFilter,
-        {
-            tenantId: r.tenantId,
-            event: r.event,
-            rulesMatched: r.rulesMatched,
-            executionsFailed: r.executionsFailed,
-            jobRunId: r.jobRunId,
-        }
     );
 });
 

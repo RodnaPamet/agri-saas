@@ -46,12 +46,12 @@ const MODULE_GATED_ROUTES: ReadonlyArray<{
     // point is gated behind CERTIFICATION. A simple-mode farm tenant (plan
     // below the CERTIFICATION tier, or the module toggled off) gets a 403
     // here, the API twin of the route-group `requireModule` page redirect.
+    // The process-map list was the second CERTIFICATION entry and went with
+    // «Процеси» (#3470) — note what that leaves: CERTIFICATION now gates
+    // exactly one route, so this registry is one deletion away from having a
+    // module nothing gates at all.
     {
         file: 'src/app/api/t/[tenantSlug]/access-reviews/route.ts',
-        module: 'CERTIFICATION',
-    },
-    {
-        file: 'src/app/api/t/[tenantSlug]/processes/route.ts',
         module: 'CERTIFICATION',
     },
     // Crop-planning domain — gated behind PLANNING. A tenant with the

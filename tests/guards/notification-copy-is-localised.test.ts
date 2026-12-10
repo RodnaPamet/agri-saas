@@ -124,12 +124,6 @@ const DELIBERATELY_UNLOCALISED: Record<string, string> = {
         + 'and refused for the right reason — it gives an `en` recipient an English heading over '
         + 'Bulgarian advice, which reads as a defect rather than a limitation. So this is a '
         + 'decision, not debt: do NOT "finish" it by keying the title.',
-    'src/app-layer/automation/action-executor.ts':
-        'Writes `rule.name` and `cfg.title ?? rule.name` — strings the TENANT authored in '
-        + 'their own rule builder. A tenant\'s rule name must not be run through a catalogue, '
-        + 'and there is nothing to translate it TO: no catalogue has a key for a sentence a '
-        + 'farmer typed yesterday. The one producer here whose copy is correctly untranslated, '
-        + 'and recorded rather than swept so the distinction survives.',
 };
 
 /**
@@ -283,7 +277,12 @@ describe('notification copy is written in the recipient language', () => {
         // It was one producer and it DID resolve a recipient locale, so both
         // this floor and the localising one below drop by exactly one. Measured
         // on this branch, not derived from the other number.
-        expect(producers.length).toBeGreaterThanOrEqual(15);
+        // 13 since «Процеси» was retired (#3470): the automation action
+        // executor and the rule SLA monitor were both producers, and both went
+        // with the rule engine. Measured on this branch — the executor was the
+        // one DELIBERATELY unlocalised entry that also wrote notifications, so
+        // the two floors do NOT drop by the same amount.
+        expect(producers.length).toBeGreaterThanOrEqual(13);
         // At the MEASURED value, so it ratchets: localising one more producer
         // raises this line in the same diff, and losing one goes red. 11 → 12
         // with the lease sweep (#2592), 12 → 14 with the contract-delivery
@@ -291,7 +290,12 @@ describe('notification copy is written in the recipient language', () => {
         // 13, the other half of the same removal — see above. The RATIO is
         // what this guard is really about (13 of 15 localise, 2 deliberately
         // do not), and the removal did not change it.
-        expect(localisingProducers.length).toBeGreaterThanOrEqual(13);
+        // 12 of 13 since #3470, and the ratio IMPROVED: of the two producers
+        // «Процеси» took, one localised (the SLA monitor) and one was the
+        // deliberate exemption (the action executor, which wrote a tenant's own
+        // rule name — there was nothing to translate it to). So one
+        // deliberately-unlocalised producer remains, not two.
+        expect(localisingProducers.length).toBeGreaterThanOrEqual(12);
     });
 
     it.each(Object.keys({ ...DELIBERATELY_UNLOCALISED, ...STAGED_UNLOCALISED }))(

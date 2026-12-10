@@ -147,9 +147,9 @@ const SUSPECT = /hash|code|key|pin|otp|backup|secret|token|signature|nonce|dek|k
  */
 const NOT_A_CREDENTIAL: ReadonlyArray<[reason: string, columns: readonly string[]]> = [
     [
-        'A stable slug naming a catalogue row or a graph node — human-readable, chosen by the tenant, and the thing an operator needs the audit row to identify.',
-        ['key', 'nameKey', 'nodeKey', 'parentNodeKey', 'edgeKey', 'sourceKey', 'targetKey',
-         'pathKey', 'practiceKey', 'cohortKey', 'titleKey', 'weedKeys', 'storageKey', 'automationKey'],
+        'A stable slug naming a catalogue row — human-readable, chosen by the tenant, and the thing an operator needs the audit row to identify. It read "a catalogue row or a GRAPH NODE" until #3470 phase 3: the six graph columns (nodeKey, parentNodeKey, edgeKey, sourceKey, targetKey, practiceKey) were ProcessNode / ProcessEdge / ProcessEdgePractice, and those tables are dropped. This guard named all six itself — it derives the column set from the schema, so an excuse for a column that no longer exists IS the failure.',
+        ['key', 'nameKey', 'pathKey', 'cohortKey', 'titleKey', 'weedKeys', 'storageKey',
+         'automationKey'],
     ],
     [
         'A client-supplied request handle. It authenticates nothing, and tracing a retry or a duplicate is exactly what an operator reads the trail for.',

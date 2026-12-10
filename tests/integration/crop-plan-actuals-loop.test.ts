@@ -117,7 +117,6 @@ async function teardown() {
     await globalPrisma.taskLink.deleteMany({ where: { tenantId: TENANT_ID } });
     await globalPrisma.task.deleteMany({ where: { tenantId: TENANT_ID } });
     await globalPrisma.taskKeySequence.deleteMany({ where: { tenantId: TENANT_ID } });
-    await globalPrisma.automationExecution.deleteMany({ where: { tenantId: TENANT_ID } });
     await globalPrisma.notification.deleteMany({ where: { tenantId: TENANT_ID } });
     await globalPrisma.planting.deleteMany({ where: { tenantId: TENANT_ID } });
     await globalPrisma.cropPlan.deleteMany({ where: { tenantId: TENANT_ID } });

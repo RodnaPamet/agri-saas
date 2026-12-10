@@ -48,8 +48,6 @@ jest.mock('../../src/app-layer/repositories/WorkItemRepository', () => ({
 
 const logEvent = jest.fn();
 jest.mock('../../src/app-layer/events/audit', () => ({ logEvent: (...a: any[]) => logEvent(...a) }));
-const emitAutomationEvent = jest.fn();
-jest.mock('../../src/app-layer/automation', () => ({ emitAutomationEvent: (...a: any[]) => emitAutomationEvent(...a) }));
 jest.mock('@/lib/cache/list-cache', () => ({ bumpEntityCacheVersion: jest.fn(), cachedListRead: jest.fn() }));
 jest.mock('@/lib/security/sanitize', () => ({
     sanitizePlainText: (v: string) => v,
@@ -102,13 +100,12 @@ describe('setTaskStatus — an already-applied replay', () => {
         expect(Object.keys(out!)).not.toContain('_count');
     });
 
-    it('writes no second audit row and emits no second automation event', async () => {
+    it('writes no second audit row', async () => {
         const ctx = makeRequestContext('ADMIN', { userId: 'user-1' });
         await setTaskStatus(ctx, 't1', 'RESOLVED', 'sprayed and logged');
         // The whole point: the task row was never duplicated, the HISTORY was,
         // and the history is what an auditor reads.
         expect(logEvent).not.toHaveBeenCalled();
-        expect(emitAutomationEvent).not.toHaveBeenCalled();
         expect(setStatus).not.toHaveBeenCalled();
     });
 
@@ -128,7 +125,6 @@ describe('setTaskStatus — an already-applied replay', () => {
         await setTaskStatus(ctx, 't1', 'RESOLVED', 'sprayed and logged');
         expect(setStatus).toHaveBeenCalled();
         expect(logEvent).toHaveBeenCalled();
-        expect(emitAutomationEvent).toHaveBeenCalled();
     });
 
     // CONTROL — the arm is gated on the resolution too, so it cannot convert a

@@ -41,7 +41,6 @@ jest.mock('@/lib/db-context', () => ({
 }));
 const logEvent = jest.fn();
 jest.mock('../../src/app-layer/events/audit', () => ({ logEvent: (...a: any[]) => logEvent(...a) }));
-jest.mock('../../src/app-layer/automation', () => ({ emitAutomationEvent: jest.fn() }));
 jest.mock('@/app-layer/jobs/queue', () => ({ enqueue: jest.fn() }));
 // The success path continues into the inventory/journal side effects, which is
 // not what this file is about — but the CONTROL has to reach them, or "a normal

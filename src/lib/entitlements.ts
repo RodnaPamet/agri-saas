@@ -91,18 +91,20 @@ export function getAvailableFeatures(plan: BillingPlan | string): FeatureKey[] {
 //
 // Tiering follows the two personas: the agriculture CORE (journal /
 // inventory / crop planning) is FREE so a startup farmer on "simple mode"
-// gets the full working surface; the enterprise modules (certification,
-// automation, process maps) sit behind PRO; AI behind ENTERPRISE. A `null`
-// plan (self-hosted / billing-unconfigured) allows EVERYTHING — so on-prem
-// + dev are unaffected, and the tenant toggle is the only gate.
+// gets the full working surface; CERTIFICATION sits behind PRO; AI behind
+// ENTERPRISE. A `null` plan (self-hosted / billing-unconfigured) allows
+// EVERYTHING — so on-prem + dev are unaffected, and the tenant toggle is the
+// only gate.
+//
+// AUTOMATION and PROCESSES were the other two PRO modules and are gone with
+// «Процеси» (#3470). CERTIFICATION is now the only PRO entry, so this table
+// has exactly one module per tier above FREE.
 
 const MODULE_MIN_PLAN: Record<ModuleKey, BillingPlan> = {
     JOURNAL: 'FREE',
     INVENTORY: 'FREE',
     PLANNING: 'FREE',
     CERTIFICATION: 'PRO',
-    AUTOMATION: 'PRO',
-    PROCESSES: 'PRO',
     AI: 'ENTERPRISE',
     // Enterprise-grain — the large grain-producer surface (storage bins,
     // marketing contracts, yield records, per-activity cost accounting,
