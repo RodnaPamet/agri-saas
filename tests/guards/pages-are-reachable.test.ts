@@ -146,6 +146,20 @@ const DELIBERATELY_UNLINKED: Readonly<Record<string, string>> = {
         'A retired surface kept as a REDIRECT to `/grain/costs`, where payroll became a category. Unlinked on purpose — the sidebar and `GrainSectionNav` point at the category — and kept rather than deleted because the URL is in browser histories and bookmarks, and a farmer who followed one to a 404 would reasonably conclude their payroll data had been lost.',
     'tenant:/issues/[issueId]':
         'A legacy redirect to `/farm-tasks/[id]`, and being unlinked is the POINT: it exists to catch bookmarks and old links from before the rename, so a link to it from inside the product would send somebody the long way round. Deleting it instead would 404 those bookmarks — #1087 is what a silent route removal costs.',
+    // The other three `/issues/*` shims, and `/assets/new`. All four were
+    // held out of this map until #3483 by the FILE exclusions below rather
+    // than by a decision: `page-segregation.ts` classifies them and
+    // `BackAffordance.tsx` labels their section, and both counted as a link
+    // until that issue. They are the same shape as the two entries above and
+    // now say so out loud.
+    'tenant:/issues':
+        'A server-side `redirect()` to `/farm-tasks`, the list half of the rename `/issues/[issueId]` covers for a detail page. Unlinked is the POINT — the sidebar points at `/farm-tasks` — and the shim exists for the bookmark. Read the file before assuming it is dead: this one ships zero client JS, which is why it is a `page.tsx` with a `redirect()` rather than a client component.',
+    'tenant:/issues/new':
+        'A CLIENT redirect to `/farm-tasks` — `router.replace` in a mount effect, with a «Пренасочване…» line while it runs. It catches a bookmarked create link from before the rename; nothing in the product should send anybody through a spinner to reach a list.',
+    'tenant:/issues/dashboard':
+        'The same client redirect to `/farm-tasks`. There is no farm-tasks DASHBOARD to point it at, so the old path lands on the list, which is the honest destination rather than a 404. #1479 retired the `/api/t/{slug}/issues/**` API; these three pages are the client-side half that keeps an old link working.',
+    'tenant:/assets/new':
+        'A compatibility shim for a form that became a MODAL: it redirects to `/assets?create=1`, which `AssetsClient` detects and opens the modal for. Linking it would be wrong rather than merely redundant — the list page owns the modal, so an in-app link would navigate away and come back. Its docblock also records that E2E `page.goto(\'/assets/new\')` relies on it, so this is a live contract and not only a bookmark.',
     // ── the app root (#3037) ──────────────────────────────────────────────
     //
     // Only TWO root pages have no in-app link at all. The other nineteen are
@@ -422,6 +436,25 @@ describe('every page is reachable from inside the product (#2844, #3037)', () =>
     //     `src/middleware.ts` is deliberately KEPT for the opposite reason: a
     //     redirect IS a sender, and it is the only thing that links
     //     `/my-work` and `/no-tenant`.
+    //   * `src/lib/nav/page-segregation.ts` is the third CLASSIFIER, and the
+    //     largest: 61 route literals splitting every tenant route into MAIN or
+    //     SUBPAGE, plus `BACK_AFFORDANCE_EXEMPT_SUBPAGES`. Naming a route there
+    //     says what KIND of page it is — the `canonical-parents.ts` argument
+    //     exactly, one file over.
+    //   * `src/components/nav/BackAffordance.tsx` renders the "← parent" row,
+    //     and its `SECTION_LABELS` map keys section paths for DISPLAY. The
+    //     `href` it navigates to is resolved at runtime from the referrer or
+    //     `resolveCanonicalParent`, never from a literal in this file — and a
+    //     back link is a way OUT of a subpage rather than a way IN to the page
+    //     whose name it prints.
+    //
+    // Those last two were added by #3483, and what they were hiding is the
+    // reason this guard keeps earning its place: FIVE pages were held out of
+    // the map by them, four redirect shims and `/access-reviews` — a live,
+    // CERTIFICATION-gated screen that no sidebar section named, whose only
+    // real inbound reference was its own detail page's breadcrumb. It was
+    // retired in #3484 after the row count came back zero. The four shims are
+    // in the map above now, with the reasons that were implicit before.
     const NOT_A_WAY_IN = [
         'src/generated/',
         'src/lib/assistant/generated/page-routes.ts',
@@ -429,6 +462,8 @@ describe('every page is reachable from inside the product (#2844, #3037)', () =>
         'src/app/robots.ts',
         'src/app/sitemap.ts',
         'src/lib/auth/guard.ts',
+        'src/lib/nav/page-segregation.ts',
+        'src/components/nav/BackAffordance.tsx',
     ];
     const sources = collectSourceFiles({
         roots: ['src'],
