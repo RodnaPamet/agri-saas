@@ -87,6 +87,27 @@ export interface AcknowledgedBreakingChange {
  *         why: 'Polygon cannot occur: the column is geometry(MultiPolygon,4326) and ST_Multi wraps every write.',
  *     }
  */
+const MODULE_KEY_NARROWING_WHY =
+    '`ModuleKey` loses AUTOMATION and PROCESSES (#3470 phase 3). The surfaces '
+    + 'they gated are deleted \u2014 the «Процеси» page, 18 API routes, the rule '
+    + 'engine and the seven tables behind them \u2014 so leaving the values would '
+    + 'leave two toggles on the module-settings screen that an operator can flip '
+    + 'to no effect, and two rows in `MODULE_MIN_PLAN` pricing nothing.\n\n'
+    + 'It is breaking in BOTH directions and both are bounded. A client READING '
+    + 'the list can no longer receive either value, which is the point. A client '
+    + 'SENDING one now gets a 400 rather than storing it: `ModuleSettingsSchema` '
+    + 'parses the array against the enum, so an unknown member is rejected '
+    + 'outright rather than stripped. That is the stricter of the two shapes a '
+    + 'narrowing can take, and it is why this is acknowledged rather than '
+    + 'deprecated over a window \u2014 measured on agrent_production 2026-12-09, '
+    + '`TenantModuleSettings` holds ZERO rows, so no farm has ever saved a '
+    + 'restricted module list at all, let alone one naming these two.\n\n'
+    + 'The migration strips both values from any row that appears between that '
+    + 'measurement and the deploy, because dropping an enum value is a type '
+    + 'rewrite whose cast ABORTS on a row still carrying one. That strip is the '
+    + 'one effect the inverse script cannot undo, and it says so.\n\n'
+    + 'CERTIFICATION is now the only module above the FREE tier.';
+
 /**
  * The 40 schemas «Процеси» took with it (#3470).
  *
@@ -619,6 +640,56 @@ export const ACKNOWLEDGED_BREAKING_CHANGES: readonly AcknowledgedBreakingChange[
             + 'Prompted by the agrent-ios session asking whether a real treatment could carry a '
             + 'null here, because it was about to write a branch for the case. That is the cost '
             + 'of a nullable-but-never-null field, and the type is where the answer belongs.',
+    },
+    // ── #3470 phase 3 — two ModuleKey values dropped ──────────────────
+    //
+    // FIVE findings, one decision, and unlike the 40 below these are
+    // `enum-narrowed` on a LIVE schema rather than a schema that is gone: the
+    // module list is still served, with two fewer members.
+    {
+        kind: 'enum-narrowed',
+        schema: 'TenantModuleSettings',
+        property: 'enabledModules[]',
+        contractVersion: 3,
+        pr: 3470,
+        date: '2026-12-10',
+        why: MODULE_KEY_NARROWING_WHY,
+    },
+    {
+        kind: 'enum-narrowed',
+        schema: 'TenantModuleSettings',
+        property: 'allModules[]',
+        contractVersion: 3,
+        pr: 3470,
+        date: '2026-12-10',
+        why: MODULE_KEY_NARROWING_WHY,
+    },
+    {
+        kind: 'enum-narrowed',
+        schema: 'TenantModulesUpdateRequest',
+        property: 'enabledModules[]',
+        contractVersion: 3,
+        pr: 3470,
+        date: '2026-12-10',
+        why: MODULE_KEY_NARROWING_WHY,
+    },
+    {
+        kind: 'enum-narrowed',
+        schema: 'TenantModulesUpdated',
+        property: 'enabledModules[]',
+        contractVersion: 3,
+        pr: 3470,
+        date: '2026-12-10',
+        why: MODULE_KEY_NARROWING_WHY,
+    },
+    {
+        kind: 'enum-narrowed',
+        schema: 'AgDashboardPayload',
+        property: 'enabledModules[]',
+        contractVersion: 3,
+        pr: 3470,
+        date: '2026-12-10',
+        why: MODULE_KEY_NARROWING_WHY,
     },
     ...PROCESSES_RETIREMENT_SCHEMAS.map((schema) => ({
         kind: 'schema-removed',

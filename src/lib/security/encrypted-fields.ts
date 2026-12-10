@@ -544,24 +544,32 @@ export const DELIBERATELY_PLAINTEXT: Readonly<Record<string, string>> = {
 
     // ── Tenant-scoped, but zero ciphertext AND no sanitiser ───────────
     //
-    //  These four are tenant-scoped, so a per-tenant DEK WOULD work for them —
+    //  These TWO are tenant-scoped, so a per-tenant DEK WOULD work for them —
     //  unlike the four above, where encryption was incoherent on its face.
     //  They are plaintext for a different reason: production holds zero
     //  ciphertext for each, so declaring them would protect no existing row.
     //
-    //  This block also said "none of their write paths sanitises the field",
-    //  and that was FALSE for two of the four (#3273). Measured 2026-11-27:
-    //  `AssetMaintenance.description` and `AutomationRule.description` both
-    //  ARE sanitised at their usecase; `ProcessMap.description` and
-    //  `TenantCustomRole.description` are not. The per-entry notes below say
-    //  which is which.
+    //  THERE WERE FOUR until #3470 phase 3. `AutomationRule.description` and
+    //  `ProcessMap.description` were the other two; their models are dropped,
+    //  so the entries went with them rather than being kept as a claim about
+    //  tables that do not exist. The notes they carried are worth one
+    //  sentence each, because both were corrected once already (#3273): the
+    //  rule description WAS sanitised at its usecase, and the process-map one
+    //  genuinely was not.
     //
-    //  TWO OF THE FOUR NOW HAVE NO WRITE PATH AT ALL. `AutomationRule` and
-    //  `ProcessMap` lost theirs when «Процеси» was retired (#3470); their
-    //  MODELS are still in `automation.prisma`, which is dropped in its own
-    //  migration, so the entries stay until then. A declared-encrypted field
-    //  on an orphaned model would be worse than plaintext: nothing writes it,
-    //  and narrowing later is what makes an existing row unreadable.
+    //  This block also said "none of their write paths sanitises the field",
+    //  and that was FALSE for two of the four it then covered (#3273).
+    //  Measured 2026-11-27: `AssetMaintenance.description` ARE sanitised at
+    //  its usecase; `TenantCustomRole.description` is not. The per-entry
+    //  notes below say which is which.
+    //
+    //  The clause mattered because it was doing work in the argument. Since
+    //  declaring a field encrypted creates a sanitisation obligation, "no
+    //  sanitiser" is what made declaring cost a `KNOWN_UNCOVERED` entry on a
+    //  ratchet meant to trend to zero. Where a field already sanitises, that
+    //  cost is NOT there and the only remaining reason is the zero-row count
+    //  plus the configuration/farm-content split below — still sufficient,
+    //  and weaker than it read.
     //
     //  The clause mattered because it was doing work in the argument. Since
     //  declaring a field encrypted creates a sanitisation obligation, "no
@@ -575,7 +583,7 @@ export const DELIBERATELY_PLAINTEXT: Readonly<Record<string, string>> = {
     //  the worse pair, so it read as a risk somebody had weighed and accepted
     //  when it was a risk that did not exist.
     //
-    //  All four are configuration rather than farm content, which is what
+    //  Both are configuration rather than farm content, which is what
     //  makes that trade comfortable. If any later carries farmer free text,
     //  the correct move is to WIRE A SANITISER and declare it — in that order,
     //  and in its own change.
@@ -584,24 +592,6 @@ export const DELIBERATELY_PLAINTEXT: Readonly<Record<string, string>> = {
         + '`createAssetMaintenance` passes it through `sanitizePlainText` before the '
         + 'repository write, which is what `prisma/schema/assets.prisma` has always '
         + 'said. This entry claimed the opposite until #3273.',
-    'AutomationRule.description':
-        'Operator-authored rule label; configuration rather than farm content, 0 '
-        + 'encrypted rows. It HAS NO WRITER since «Процеси» was retired (#3470) — '
-        + '`automation-rules.ts` is deleted, so nothing creates or updates the row '
-        + 'at all. The entry survives because the MODEL does: `automation.prisma` '
-        + 'is dropped in its own migration with an inverse script, and until then '
-        + 'a `description` column on a live model must be declared here or '
-        + 'encrypted. It was SANITISED while it had a writer; the citation history '
-        + 'is worth keeping, because this entry has already named a file where the '
-        + 'field does not appear (#3273 corrected `automation-event-dispatch`).',
-    'ProcessMap.description':
-        'Process-map metadata, configuration, 0 encrypted rows. Like its '
-        + '`AutomationRule` sibling it HAS NO WRITER since #3470 — '
-        + '`ProcessMapRepository` and `usecases/process-map.ts` are both deleted, '
-        + 'which is also what settles the sanitiser question the entry used to '
-        + 'answer: it was GENUINELY UNSANITISED (#3273 verified zero sanitiser '
-        + 'references in both files) and there is now no path to sanitise. Kept '
-        + 'until the model goes with `automation.prisma` in phase 3.',
     'TenantCustomRole.description':
         'RBAC role description — configuration an admin types once, 0 encrypted rows, '
         + 'and it is read back into a permissions UI rather than a farm record. Also '

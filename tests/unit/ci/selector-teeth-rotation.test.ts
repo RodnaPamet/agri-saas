@@ -225,10 +225,35 @@ describe('the plan step routes each baseless event to the right branch', () => {
         // The shards must COVER the total, which is the step's own partition
         // invariant: a matrix green over a subset is the silent truncation
         // this job was rebuilt to remove.
+        //
+        // DISTINCT files, not occurrences. `total` is a distinct count, and
+        // since #3454 the packer SPLITS a file whose selector count exceeds
+        // the budget into `ceil(n / budget)` pieces, each in its own shard
+        // carrying its own `--only` list — so one path legitimately appears
+        // several times. Summing occurrences made this assertion a statement
+        // about whether any file happens to be over budget, which is a
+        // property of the guard tree rather than of the partition: measured
+        // here, 120 distinct files arrive as 123 occurrences because
+        // `dependency-policy-claims` splits three ways and
+        // `tooltip-touch-uniformity` two. That the pieces' `only` lists UNION
+        // back to the whole file is the packer's own invariant and is asserted
+        // in `selector-teeth-shards.test.ts`, against synthetic selector
+        // names, where it can be checked exactly.
         const shards = JSON.parse(r.out.match(/^shards=(.+)$/m)![1]) as { files: string }[];
         expect(shards.length).toBeGreaterThan(0);
-        const covered = shards.reduce((n, s) => n + s.files.split(' ').filter(Boolean).length, 0);
-        expect(covered).toBe(total);
+        const occurrences = shards.flatMap((s) => s.files.split(' ').filter(Boolean));
+        expect(new Set(occurrences).size).toBe(total);
+        // And a repeated path is a SPLIT rather than a duplicate: only a shard
+        // carrying an `--only` list may name a file another shard also names.
+        const byPath = new Map<string, { only?: string }[]>();
+        for (const sh of shards as { files: string; only?: string }[]) {
+            for (const f of sh.files.split(' ').filter(Boolean)) {
+                byPath.set(f, [...(byPath.get(f) ?? []), sh]);
+            }
+        }
+        expect([...byPath.entries()]
+            .filter(([, hits]) => hits.length > 1 && hits.some((h) => !h.only))
+            .map(([f]) => f)).toEqual([]);
 
         // And every selected path is a guard file that EXISTS — a rotation
         // over stale paths would die in `auditFile` on ENOENT.

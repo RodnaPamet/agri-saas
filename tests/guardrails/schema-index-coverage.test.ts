@@ -180,9 +180,6 @@ const FK_INDEX_EXEMPT: Record<string, string> = {
     'Evidence.fileRecordId': R_ONE_TO_ONE,
     'FileRecord.uploadedByUserId': R_ACTOR,
     'EvidenceReview.reviewerId': R_ACTOR,
-    'ProcessMap.createdByUserId': R_ACTOR,
-    'ProcessMap.deletedByUserId': R_ACTOR,
-    'ProcessMapSnapshot.createdByUserId': R_ACTOR,
 
     // ─── Agriculture (Feature 1 — spray-prescription map) ───
     // Actor FKs — same R_ACTOR rationale as every createdBy/owner/

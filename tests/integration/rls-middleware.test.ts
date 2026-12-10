@@ -58,7 +58,7 @@ describeFn('RLS middleware — live PostgreSQL enforcement', () => {
     let prisma: PrismaClient;
     let tenantA: string;
     let tenantB: string;
-    let ruleAId: string;
+    let connectionAId: string;
     let reviewerUserId: string;
     let evidenceAId: string;
     let evidenceReviewId: string;
@@ -84,17 +84,14 @@ describeFn('RLS middleware — live PostgreSQL enforcement', () => {
 
         // Seed with raw prisma (superuser bypass) so the fixture is
         // reliably in place regardless of RLS.
-        const rule = await prisma.automationRule.create({
+        const connection = await prisma.integrationConnection.create({
             data: {
                 tenantId: tenantA,
-                name: `mw-rule-${SUFFIX}`,
-                triggerEvent: 'TASK_CREATED',
-                actionType: 'NOTIFY_USER',
-                actionConfigJson: {},
-                status: 'ENABLED',
+                provider: 'mw',
+                name: `mw-conn-${SUFFIX}`,
             },
         });
-        ruleAId = rule.id;
+        connectionAId = connection.id;
 
         const reviewer = await prisma.user.create({
             data: { email: `reviewer-${SUFFIX}@example.test`, name: 'MW Reviewer' },
@@ -124,7 +121,7 @@ describeFn('RLS middleware — live PostgreSQL enforcement', () => {
     afterAll(async () => {
         try {
             await prisma.evidenceReview.deleteMany({ where: { tenantId: { in: [tenantA, tenantB] } } });
-            await prisma.automationRule.deleteMany({ where: { tenantId: { in: [tenantA, tenantB] } } });
+            await prisma.integrationConnection.deleteMany({ where: { tenantId: { in: [tenantA, tenantB] } } });
             await prisma.evidence.deleteMany({ where: { tenantId: { in: [tenantA, tenantB] } } });
             await prisma.integrationWebhookEvent.deleteMany({
                 where: { provider: { startsWith: `mw-${SUFFIX}` } },
@@ -140,8 +137,8 @@ describeFn('RLS middleware — live PostgreSQL enforcement', () => {
     describe('Direct tenantId — Class A (AutomationRule)', () => {
         test('tenant-A context sees its own rule', async () => {
             const rows = await runInTenantContext(makeCtx(tenantA), async (db) => {
-                return db.automationRule.findMany({
-                    where: { id: ruleAId },
+                return db.integrationConnection.findMany({
+                    where: { id: connectionAId },
                 });
             });
             expect(rows).toHaveLength(1);
@@ -150,8 +147,8 @@ describeFn('RLS middleware — live PostgreSQL enforcement', () => {
 
         test('tenant-B context sees ZERO rows (cross-tenant blocked)', async () => {
             const rows = await runInTenantContext(makeCtx(tenantB), async (db) => {
-                return db.automationRule.findMany({
-                    where: { id: ruleAId },
+                return db.integrationConnection.findMany({
+                    where: { id: connectionAId },
                 });
             });
             expect(rows).toHaveLength(0);
@@ -162,13 +159,11 @@ describeFn('RLS middleware — live PostgreSQL enforcement', () => {
             // reject a row whose tenantId mismatches the session var.
             await expect(
                 runInTenantContext(makeCtx(tenantB), async (db) => {
-                    return db.automationRule.create({
+                    return db.integrationConnection.create({
                         data: {
                             tenantId: tenantA, // forged!
+                            provider: 'mw',
                             name: `forge-${SUFFIX}`,
-                            triggerEvent: 'TASK_CREATED',
-                            actionType: 'NOTIFY_USER',
-                            actionConfigJson: {},
                         },
                     });
                 })
@@ -179,8 +174,8 @@ describeFn('RLS middleware — live PostgreSQL enforcement', () => {
             // Row is visible only via postgres bypass; under app_user
             // the tenantB session can't even see the row to update.
             const result = await runInTenantContext(makeCtx(tenantB), async (db) => {
-                return db.automationRule.updateMany({
-                    where: { id: ruleAId },
+                return db.integrationConnection.updateMany({
+                    where: { id: connectionAId },
                     data: { name: `hijack-${SUFFIX}` },
                 });
             });
@@ -192,11 +187,11 @@ describeFn('RLS middleware — live PostgreSQL enforcement', () => {
         test('sequential transactions do not leak tenant context', async () => {
             // First: tenantA — sees its rule.
             const first = await runInTenantContext(makeCtx(tenantA), async (db) => {
-                return db.automationRule.count({ where: { id: ruleAId } });
+                return db.integrationConnection.count({ where: { id: connectionAId } });
             });
             // Second: tenantB — sees 0 (session var reset between txns).
             const second = await runInTenantContext(makeCtx(tenantB), async (db) => {
-                return db.automationRule.count({ where: { id: ruleAId } });
+                return db.integrationConnection.count({ where: { id: connectionAId } });
             });
             expect(first).toBe(1);
             expect(second).toBe(0);
@@ -205,10 +200,10 @@ describeFn('RLS middleware — live PostgreSQL enforcement', () => {
         test('concurrent transactions do not share tenant context', async () => {
             const [a, b] = await Promise.all([
                 runInTenantContext(makeCtx(tenantA), async (db) =>
-                    db.automationRule.count({ where: { id: ruleAId } })
+                    db.integrationConnection.count({ where: { id: connectionAId } })
                 ),
                 runInTenantContext(makeCtx(tenantB), async (db) =>
-                    db.automationRule.count({ where: { id: ruleAId } })
+                    db.integrationConnection.count({ where: { id: connectionAId } })
                 ),
             ]);
             expect(a).toBe(1);
@@ -221,8 +216,8 @@ describeFn('RLS middleware — live PostgreSQL enforcement', () => {
             const rows = await runWithoutRls(
                 { reason: 'test' },
                 async (db) => {
-                    return db.automationRule.findMany({
-                        where: { id: ruleAId },
+                    return db.integrationConnection.findMany({
+                        where: { id: connectionAId },
                     });
                 }
             );
@@ -234,13 +229,11 @@ describeFn('RLS middleware — live PostgreSQL enforcement', () => {
             const created = await runWithoutRls(
                 { reason: 'test' },
                 async (db) => {
-                    return db.automationRule.create({
+                    return db.integrationConnection.create({
                         data: {
                             tenantId: tenantB,
+                            provider: 'mw',
                             name: `bypass-create-${SUFFIX}`,
-                            triggerEvent: 'TASK_CREATED',
-                            actionType: 'NOTIFY_USER',
-                            actionConfigJson: {},
                         },
                     });
                 }
@@ -283,13 +276,11 @@ describeFn('RLS middleware — live PostgreSQL enforcement', () => {
                 }) as never);
             try {
                 await runWithoutRls({ reason: 'test' }, async (db) => {
-                    await db.automationRule.create({
+                    await db.integrationConnection.create({
                         data: {
                             tenantId: tenantB,
+                            provider: 'mw',
                             name: `declared-bypass-${SUFFIX}`,
-                            triggerEvent: 'TASK_CREATED',
-                            actionType: 'NOTIFY_USER',
-                            actionConfigJson: {},
                         },
                     });
                 });

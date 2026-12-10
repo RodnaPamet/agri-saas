@@ -1632,8 +1632,6 @@ exports[`API contract — per-schema snapshots schema: AgDashboardPayload 1`] = 
           "INVENTORY",
           "PLANNING",
           "CERTIFICATION",
-          "AUTOMATION",
-          "PROCESSES",
           "AI",
           "GRAIN",
           "EXCHANGE"
@@ -29830,8 +29828,6 @@ exports[`API contract — per-schema snapshots schema: TenantModuleSettings 1`] 
           "INVENTORY",
           "PLANNING",
           "CERTIFICATION",
-          "AUTOMATION",
-          "PROCESSES",
           "AI",
           "GRAIN",
           "EXCHANGE"
@@ -29852,8 +29848,6 @@ exports[`API contract — per-schema snapshots schema: TenantModuleSettings 1`] 
           "INVENTORY",
           "PLANNING",
           "CERTIFICATION",
-          "AUTOMATION",
-          "PROCESSES",
           "AI",
           "GRAIN",
           "EXCHANGE"
@@ -29883,8 +29877,6 @@ exports[`API contract — per-schema snapshots schema: TenantModulesUpdateReques
           "INVENTORY",
           "PLANNING",
           "CERTIFICATION",
-          "AUTOMATION",
-          "PROCESSES",
           "AI",
           "GRAIN",
           "EXCHANGE"
@@ -29912,8 +29904,6 @@ exports[`API contract — per-schema snapshots schema: TenantModulesUpdated 1`] 
           "INVENTORY",
           "PLANNING",
           "CERTIFICATION",
-          "AUTOMATION",
-          "PROCESSES",
           "AI",
           "GRAIN",
           "EXCHANGE"
