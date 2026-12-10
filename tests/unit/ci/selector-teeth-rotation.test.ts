@@ -227,7 +227,11 @@ describe('the plan step routes each baseless event to the right branch', () => {
         // this job was rebuilt to remove.
         const shards = JSON.parse(r.out.match(/^shards=(.+)$/m)![1]) as { files: string }[];
         expect(shards.length).toBeGreaterThan(0);
-        const covered = shards.reduce((n, s) => n + s.files.split(' ').filter(Boolean).length, 0);
+        // UNIQUE files, as the step counts them (`... | unique | length`):
+        // since #3456 a dense guard file is split across shards by selector,
+        // so one file may appear in two of them. Summing per shard overcounted
+        // exactly when a week's slice held such a file (122 files read as 125).
+        const covered = new Set(shards.flatMap((s) => s.files.split(' ').filter(Boolean))).size;
         expect(covered).toBe(total);
 
         // And every selected path is a guard file that EXISTS — a rotation
