@@ -5542,6 +5542,26 @@
         },
         "security": {
             "title": "Account security",
+            "passkeys": {
+                "title": "Passkeys",
+                "intro": "Sign in with Face ID, Touch ID or your device PIN instead of a password or code. A passkey added on an iPhone works here too.",
+                "loading": "Loading…",
+                "loadFailed": "The list could not be loaded.",
+                "addFailed": "The passkey was not added. Try again.",
+                "removeFailed": "The passkey was not removed. Try again.",
+                "emptyTitle": "No passkeys yet",
+                "emptyBody": "Add one and sign in without a password.",
+                "unnamed": "Passkey",
+                "added": "Added {when}",
+                "lastUsed": "Last used {when}",
+                "neverUsed": "Not used yet",
+                "remove": "Remove",
+                "add": "Add a passkey",
+                "unsupported": "This browser does not support passkeys.",
+                "confirmTitle": "Remove this passkey?",
+                "confirmBody": "“{name}” will no longer be able to sign in to your account.",
+                "confirmAction": "Remove passkey"
+            },
             "devices": {
                 "title": "My devices",
                 "intro": "Where you are signed in. Signing out one device leaves the others alone.",
