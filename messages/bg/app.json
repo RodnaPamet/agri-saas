@@ -7079,6 +7079,14 @@
         }
     },
     "errors": {
+        "PASSKEYS_UNAVAILABLE": "Входът с passkey не е наличен в момента.",
+        "PASSKEY_ALREADY_ADDED": "Този passkey вече е добавен към профил.",
+        "PASSKEY_CHALLENGE_INVALID": "Заявката за passkey изтече. Опитайте отново.",
+        "PASSKEY_LIMIT": "Профилът вече има най-много 20 passkey ключа.",
+        "PASSKEY_NOT_FOUND": "Няма такъв passkey.",
+        "PASSKEY_NOT_VERIFIED": "Passkey не може да бъде потвърден. Опитайте отново.",
+        "PASSKEY_RESPONSE_INVALID": "Отговорът от passkey не може да бъде прочетен.",
+        "USER_NOT_FOUND": "Профилът не съществува.",
         "CADASTRAL_ID_INVALID": "Това не е кадастрален номер на парцел.",
         "ACCESS_KEY_INVALID": "Този ключ не е валиден. Проверете го или поискайте нов.",
         "ACCESS_KEY_REQUIRED": "Нужен е ключ за достъп.",

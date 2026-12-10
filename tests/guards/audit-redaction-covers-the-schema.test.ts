@@ -170,6 +170,11 @@ const NOT_A_CREDENTIAL: ReadonlyArray<[reason: string, columns: readonly string[
         ['nightKey'],
     ],
     [
+        // #3478. Two columns that look like key material and are not secrets.
+        'PASSKEY MATERIAL THAT IS PUBLIC BY DESIGN (#3478). `PasskeyCredential.publicKey` is the PUBLIC half of a WebAuthn key pair \u2014 the private half never leaves the person\'s device, and a public key signs nobody in. `PasskeyChallenge.challenge` is a random nonce the server already sent to the client in the clear, single-use and consumed by DELETE within five minutes, so an audit row holding it can replay nothing.',
+        ['publicKey', 'challenge'],
+    ],
+    [
         'NOT a key of any kind (#3457): `keyPoints` is the list of "key points" a model wrote about a public МЗХ document for farmers, and `keyPointsAt` is when — the word "key" is English for "main". Public text about a public document, the same on every farm, so an audit row holding it discloses nothing a farmer cannot already read on the «МЗХ» page.',
         ['keyPoints', 'keyPointsAt'],
     ],

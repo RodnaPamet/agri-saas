@@ -2266,6 +2266,37 @@ export const RevokeOwnSessionSchema = z.object({
     sessionId: z.string().min(1).max(200),
 });
 
+/**
+ * A WebAuthn response as the browser's `@simplewebauthn/browser` or iOS's
+ * AuthenticationServices produced it (#3478). Only the envelope is checked
+ * here — `id` and `response` present, sizes bounded; SimpleWebAuthn verifies
+ * the contents, and anything it cannot read is a refusal there.
+ */
+const WebAuthnResponseSchema = z
+    .object({
+        id: z.string().min(1).max(1024),
+        rawId: z.string().min(1).max(1024),
+        type: z.literal('public-key'),
+        response: z.record(z.string(), z.unknown()),
+        clientExtensionResults: z.record(z.string(), z.unknown()).optional().default({}),
+        authenticatorAttachment: z.string().max(32).optional(),
+    })
+    .passthrough();
+
+/** `POST /api/auth/native/passkey` and the web provider's payload (#3478). */
+export const NativePasskeySignInSchema = z.object({
+    challengeId: z.string().min(1).max(200),
+    response: WebAuthnResponseSchema,
+});
+
+/** `POST /api/account/passkeys` — save the passkey just made (#3478). */
+export const FinishPasskeyRegistrationSchema = z.object({
+    challengeId: z.string().min(1).max(200),
+    response: WebAuthnResponseSchema,
+    /** «iPhone», «Chrome on the laptop» — what the person's list shows. */
+    name: z.string().max(60).nullish(),
+});
+
 /** «Решено» — P9.3b (#2937). Asker only; the usecase enforces that. */
 export const SetChannelQuestionResolvedSchema = z.object({
     resolved: z.boolean(),

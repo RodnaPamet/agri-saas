@@ -62,6 +62,7 @@ export const NATIVE_HANDOFF_LEGS = [
     '/api/auth/native/apple',
     '/api/auth/native/exchange',
     '/api/auth/native/mfa',
+    '/api/auth/native/passkey',
     '/api/auth/native/revoke',
 ] as const;
 

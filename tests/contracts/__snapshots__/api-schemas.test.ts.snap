@@ -24756,6 +24756,307 @@ exports[`API contract — per-schema snapshots schema: ParcelsByCrop 1`] = `
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: Passkey 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "description": "Our row id — what \`DELETE\` takes. Not the authenticator's credential id."
+    },
+    "name": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "What the person called it, or null."
+    },
+    "deviceType": {
+      "type": "string",
+      "description": "\`singleDevice\`, or \`multiDevice\` for a synced passkey (iCloud Keychain, Google Password Manager)."
+    },
+    "backedUp": {
+      "type": "boolean"
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "lastUsedAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "id",
+    "name",
+    "deviceType",
+    "backedUp",
+    "createdAt",
+    "lastUsedAt"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: PasskeyAdded 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "passkey": {
+      "$ref": "#/components/schemas/Passkey"
+    }
+  },
+  "required": [
+    "passkey"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: PasskeyList 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "passkeys": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/Passkey"
+      }
+    }
+  },
+  "required": [
+    "passkeys"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: PasskeyRegistrationOptions 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "challengeId": {
+      "type": "string"
+    },
+    "options": {
+      "type": "object",
+      "properties": {
+        "challenge": {
+          "type": "string",
+          "description": "Base64url, single-use."
+        },
+        "rp": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "name"
+          ],
+          "description": "The app's host — the same on the phone and the web."
+        },
+        "user": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "displayName": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "name",
+            "displayName"
+          ]
+        },
+        "pubKeyCredParams": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "public-key"
+                ]
+              },
+              "alg": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "type",
+              "alg"
+            ]
+          }
+        },
+        "timeout": {
+          "type": "integer"
+        },
+        "excludeCredentials": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "public-key"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "type"
+            ],
+            "additionalProperties": {}
+          }
+        },
+        "authenticatorSelection": {
+          "type": "object",
+          "properties": {
+            "residentKey": {
+              "type": "string"
+            },
+            "userVerification": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "residentKey",
+            "userVerification"
+          ],
+          "additionalProperties": {},
+          "description": "Always \`residentKey: required\`, \`userVerification: required\`."
+        },
+        "attestation": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "challenge",
+        "rp",
+        "user",
+        "pubKeyCredParams",
+        "excludeCredentials",
+        "authenticatorSelection"
+      ],
+      "additionalProperties": {},
+      "description": "\`PublicKeyCredentialCreationOptionsJSON\` — hand it to the platform's passkey API as is."
+    }
+  },
+  "required": [
+    "challengeId",
+    "options"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: PasskeyRemoved 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "removed": {
+      "type": "boolean",
+      "enum": [
+        true
+      ]
+    }
+  },
+  "required": [
+    "removed"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: PasskeySignInOptions 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "challengeId": {
+      "type": "string"
+    },
+    "options": {
+      "type": "object",
+      "properties": {
+        "challenge": {
+          "type": "string",
+          "description": "Base64url, single-use."
+        },
+        "rpId": {
+          "type": "string",
+          "description": "The app's host."
+        },
+        "timeout": {
+          "type": "integer"
+        },
+        "userVerification": {
+          "type": "string",
+          "description": "Always \`required\`."
+        },
+        "allowCredentials": {
+          "type": "array",
+          "items": {},
+          "description": "Empty: the passkey is discoverable."
+        }
+      },
+      "required": [
+        "challenge",
+        "rpId",
+        "userVerification"
+      ],
+      "additionalProperties": {},
+      "description": "\`PublicKeyCredentialRequestOptionsJSON\` — hand it to the platform's passkey API as is."
+    }
+  },
+  "required": [
+    "challengeId",
+    "options"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: PasskeySignInTokens 1`] = `
+"{
+  "allOf": [
+    {
+      "$ref": "#/components/schemas/NativeTokenPair"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "termsPending": {
+          "type": "boolean"
+        },
+        "accessPending": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "termsPending",
+        "accessPending"
+      ]
+    }
+  ],
+  "description": "expiresIn is a DURATION in seconds for the access token; refreshExpiresAt is an ISO INSTANT for the refresh token. The two are deliberately different kinds — do not treat expiresIn as a timestamp."
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: PastConversation 1`] = `
 "{
   "type": "object",
