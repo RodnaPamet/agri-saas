@@ -73,6 +73,9 @@ const OwnBlockSchema = z
     .object({
         blockedUserId: z.string(),
         createdAt: z.string().datetime({ offset: true }),
+        name: z.string().nullable().openapi({
+            description: 'The blocked person\'s PUBLISHED name, or null — never a name they did not publish.',
+        }),
     })
     .openapi('OwnBlock', {
         description:

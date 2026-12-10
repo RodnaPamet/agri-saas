@@ -22974,11 +22974,19 @@ exports[`API contract — per-schema snapshots schema: OwnBlock 1`] = `
     "createdAt": {
       "type": "string",
       "format": "date-time"
+    },
+    "name": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The blocked person's PUBLISHED name, or null — never a name they did not publish."
     }
   },
   "required": [
     "blockedUserId",
-    "createdAt"
+    "createdAt",
+    "name"
   ],
   "description": "A block the caller MADE. Blocks made AGAINST the caller are never returned, even though the database policy admits both sides of the row — it must, because enforcement runs in the blocked party's context and a row they cannot see cannot refuse them. Hiding them here is what makes a block silent."
 }"
