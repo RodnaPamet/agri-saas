@@ -225,14 +225,42 @@ describe('the plan step routes each baseless event to the right branch', () => {
         // The shards must COVER the total, which is the step's own partition
         // invariant: a matrix green over a subset is the silent truncation
         // this job was rebuilt to remove.
+        //
+        // Summing occurrences made it a statement about whether any file
+        // happens to be over budget — a property of the guard tree rather
+        // than of the partition. Measured on this branch: 120 distinct files
+        // arrive as 123 occurrences, because `dependency-policy-claims`
+        // splits three ways and `tooltip-touch-uniformity` two. That the
+        // pieces' `only` lists UNION back to the whole file is the packer's
+        // own invariant, asserted in `selector-teeth-shards.test.ts` against
+        // synthetic selector names where it can be checked exactly.
         const shards = JSON.parse(r.out.match(/^shards=(.+)$/m)![1]) as { files: string }[];
         expect(shards.length).toBeGreaterThan(0);
         // UNIQUE files, as the step counts them (`... | unique | length`):
         // since #3456 a dense guard file is split across shards by selector,
         // so one file may appear in two of them. Summing per shard overcounted
         // exactly when a week's slice held such a file (122 files read as 125).
+        //
+        // #3481 and #3470 found this independently, hours apart, from opposite
+        // directions — a week's rotation happening to include a dense file,
+        // and a 150-file deletion changing which files the slice holds. Same
+        // fix; the second half below is the part only one of them carried.
         const covered = new Set(shards.flatMap((s) => s.files.split(' ').filter(Boolean))).size;
         expect(covered).toBe(total);
+        // And a repeated path must be a SPLIT rather than a duplicate: only a
+        // shard carrying an `--only` list may name a file another shard also
+        // names. Without this, `unique` makes the count right while hiding a
+        // packer that emitted the same whole file twice — which would audit it
+        // twice and leave another file out, with the total still agreeing.
+        const byPath = new Map<string, { only?: string }[]>();
+        for (const sh of shards as { files: string; only?: string }[]) {
+            for (const f of sh.files.split(' ').filter(Boolean)) {
+                byPath.set(f, [...(byPath.get(f) ?? []), sh]);
+            }
+        }
+        expect([...byPath.entries()]
+            .filter(([, hits]) => hits.length > 1 && hits.some((h) => !h.only))
+            .map(([f]) => f)).toEqual([]);
 
         // And every selected path is a guard file that EXISTS — a rotation
         // over stale paths would die in `auditFile` on ENOENT.

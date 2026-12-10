@@ -19,7 +19,6 @@ import { createItem } from './catalog';
 import { traceAgUsecase } from '@/lib/observability';
 import { logger } from '@/lib/observability/logger';
 import { trace } from '@opentelemetry/api';
-import { emitAutomationEvent } from '../automation';
 import { enqueue } from '@/app-layer/jobs/queue';
 import { sanitizePlainText } from '@/lib/security/sanitize';
 import type { FieldOperationType } from '@prisma/client';
@@ -780,25 +779,6 @@ export async function createFieldOperation(
         return input.parcelIds.length;
     });
 
-    // Field-workflow automation trigger (Epic 60 bus) — fires AFTER the
-    // tx commits so a rule never acts on a rolled-back job. Mirrors the
-    // SPRAY_JOB_STARTED audit action one-to-one.
-    await emitAutomationEvent(ctx, {
-        event: 'SPRAY_JOB_STARTED',
-        entityType: 'Task',
-        entityId: task.id,
-        actorUserId: ctx.userId,
-        stableKey: task.id,
-        data: {
-            taskId: task.id,
-            taskKey: task.key,
-            locationId,
-            operationType: opType,
-            parcelCount,
-            productItemId: itemId,
-            assigneeUserId: input.assigneeUserId,
-        },
-    });
 
     return { taskId: task.id, taskKey: task.key, locationId, parcelCount };
 }
@@ -1285,9 +1265,9 @@ async function markOperationParcelImpl(
                 // Review gate (#6): completing the last parcel sends the job
                 // to PENDING_REVIEW (not straight to RESOLVED). A reviewer
                 // (ADMIN) approves → RESOLVED, or requests changes → IN_PROGRESS
-                // (see reviewFieldOperation). The ДНЕВНИК register + automation
-                // signal still fire here — the field work IS done; review gates
-                // only the task's finalisation.
+                // (see reviewFieldOperation). The ДНЕВНИК register still
+                // fires here — the field work IS done; review gates only the
+                // task's finalisation.
                 await WorkItemRepository.setStatus(db, ctx, taskId, 'PENDING_REVIEW', null);
                 await logEvent(db, ctx, {
                     action: 'TASK_STATUS_CHANGED',
@@ -1308,23 +1288,6 @@ async function markOperationParcelImpl(
 
         trace.getActiveSpan()?.setAttribute('ag.jobResolved', resolved);
 
-        // Field-workflow automation trigger (Epic 60 bus) — emitted at the
-        // tail of the tenant tx, once `resolved` is known. Mirrors the
-        // OPERATION_PARCEL_MARKED audit action.
-        await emitAutomationEvent(ctx, {
-            event: 'OPERATION_PARCEL_MARKED',
-            entityType: 'OperationParcel',
-            entityId: lineId,
-            actorUserId: ctx.userId,
-            stableKey: `${lineId}:${status}`,
-            data: {
-                taskId,
-                operationParcelId: lineId,
-                parcelId: line.parcelId,
-                status,
-                jobResolved: resolved,
-            },
-        });
 
         // БАБХ farm-record — when the job auto-resolves, regenerate the
         // location's current-season ДНЕВНИК into its Farm-records register.

@@ -36,7 +36,7 @@
 import {
     checkWebhookUrl,
     assertPublicAddress,
-} from '@/app-layer/automation/webhook-safety';
+} from './webhook-safety';
 
 /** Refusal by the SSRF policy — distinct from a transport or HTTP error. */
 export class BlockedRequestError extends Error {

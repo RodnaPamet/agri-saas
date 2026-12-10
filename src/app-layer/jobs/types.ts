@@ -591,40 +591,6 @@ export interface ComplianceSnapshotPayload {
     date?: string;
 }
 
-/** Automation Epic 5 — SLA breach sweep over RUNNING executions. */
-export interface SlaMonitorPayload {
-    /** Limit the sweep to one tenant (default: all). */
-    tenantId?: string;
-}
-
-/** Automation Epic 7 — fire the next rule in a chain. */
-export interface RuleChainDispatchPayload {
-    tenantId: string;
-    /** The next rule to run. */
-    ruleId: string;
-    /** The execution that triggered this chain step (lineage). */
-    parentExecutionId: string;
-    triggerEvent: string;
-    data: Record<string, unknown>;
-    /** Chain depth — a runtime cycle backstop (capped in the job). */
-    depth: number;
-}
-
-/** VR-7 — sub-flow invocation: run a sub-flow group's entry rule, linked to
- * the invoking execution via parentExecutionId. */
-export interface SubflowDispatchPayload {
-    tenantId: string;
-    /** The enclosing sub-flow group's ProcessNode.nodeKey (rules carry it as subFlowGroupId). */
-    targetGroupId: string;
-    /** The execution that invoked the sub-flow (lineage). */
-    parentExecutionId: string;
-    triggerEvent: string;
-    data: Record<string, unknown>;
-}
-
-/** PR-E — global cron sweep that fires SCHEDULE rules whose target entity is
- * due. No payload (scans every tenant's enabled SCHEDULE rules). */
-export type ScheduleTriggerSweepPayload = Record<string, never>;
 
 /**
  * Epic B.3 — Master-KEK rotation, per-tenant scope.
@@ -678,47 +644,6 @@ export interface TenantDekRotationPayload {
     requestId?: string;
     /** Override SELECT batch size per (model, field). Default 500. */
     batchSize?: number;
-}
-
-/**
- * Automation event dispatch — one job per emitted domain event.
- *
- * The bus stamps `tenantId` and `emittedAt` on the event; the
- * dispatcher serializes the event through this payload to Redis.
- * Dates are ISO strings because BullMQ payloads are JSON-only.
- *
- * The worker (see `jobs/automation-event-dispatch.ts`):
- *   1. Loads enabled rules for `event.tenantId + event.event`.
- *   2. For each rule whose filter matches `event.data`, inserts a
- *      PENDING `AutomationExecution` row. The unique
- *      (tenantId, idempotencyKey) index is the dedupe lock — retries
- *      that compute the same key collide and the runner skips.
- *   3. Advances each claimed execution through RUNNING →
- *      SUCCEEDED / FAILED. Action handlers are out of scope for
- *      Epic 60 foundation; the outcome records what *would* have
- *      fired so the next epic can plug handlers in.
- */
-export interface AutomationEventDispatchPayload {
-    /** Required for tenant-safe rule lookup and RLS set_config. */
-    tenantId: string;
-    event: {
-        event: string;
-        tenantId: string;
-        entityType: string;
-        entityId: string;
-        actorUserId: string | null;
-        /** ISO string — bus Date serialized for Redis. */
-        emittedAt: string;
-        stableKey?: string;
-        data: Record<string, unknown>;
-    };
-    /**
-     * Epic 6 — manual re-trigger of a SINGLE rule. When set, only this rule
-     * is considered (instead of every rule matching the event), and the
-     * execution row records the given `triggeredBy` (default 'event').
-     */
-    targetRuleId?: string;
-    triggeredBy?: string;
 }
 
 /**
@@ -1207,11 +1132,6 @@ export interface JobPayloadMap {
     'notice-triage-alert': NoticeTriageAlertPayload;
     'sync-pull': SyncPullPayload;
     'compliance-snapshot': ComplianceSnapshotPayload;
-    'sla-monitor': SlaMonitorPayload;
-    'rule-chain-dispatch': RuleChainDispatchPayload;
-    'subflow-dispatch': SubflowDispatchPayload;
-    'schedule-trigger-sweep': ScheduleTriggerSweepPayload;
-    'automation-event-dispatch': AutomationEventDispatchPayload;
     'key-rotation': KeyRotationPayload;
     'tenant-dek-rotation': TenantDekRotationPayload;
     'evidence-import': EvidenceImportPayload;
@@ -1291,30 +1211,6 @@ export const JOB_DEFAULTS: Record<JobName, {
         // on the next lifecycle transition — modest retry budget.
         attempts: 2,
         backoff: { type: 'exponential', delay: 5000 },
-        removeOnComplete: 200,
-        removeOnFail: 500,
-    },
-    'sla-monitor': {
-        attempts: 2,
-        backoff: { type: 'exponential', delay: 5000 },
-        removeOnComplete: 200,
-        removeOnFail: 500,
-    },
-    'rule-chain-dispatch': {
-        attempts: 3,
-        backoff: { type: 'exponential', delay: 5000 },
-        removeOnComplete: 500,
-        removeOnFail: 1000,
-    },
-    'subflow-dispatch': {
-        attempts: 3,
-        backoff: { type: 'exponential', delay: 5000 },
-        removeOnComplete: 500,
-        removeOnFail: 1000,
-    },
-    'schedule-trigger-sweep': {
-        attempts: 2,
-        backoff: { type: 'exponential', delay: 10000 },
         removeOnComplete: 200,
         removeOnFail: 500,
     },
@@ -1890,16 +1786,6 @@ export const JOB_DEFAULTS: Record<JobName, {
         backoff: { type: 'exponential', delay: 10000 },
         removeOnComplete: 200,
         removeOnFail: 500,
-    },
-    'automation-event-dispatch': {
-        // Fire-and-forget per event: a failed dispatch tries a couple
-        // of times (transient DB/Redis blips) before landing on the
-        // dead-letter list. Aggressive removeOnComplete keeps the
-        // queue from filling up under event-heavy tenants.
-        attempts: 3,
-        backoff: { type: 'exponential', delay: 2000 },
-        removeOnComplete: 1000,
-        removeOnFail: 2000,
     },
     'key-rotation': {
         // Do NOT auto-retry: a partial rotation needs operator review.

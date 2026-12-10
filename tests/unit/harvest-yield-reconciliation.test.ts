@@ -47,7 +47,6 @@ jest.mock('@/lib/observability', () => ({
     logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
 }));
 
-jest.mock('@/app-layer/automation', () => ({ emitAutomationEvent: jest.fn() }));
 
 import { recordYieldFromHarvest } from '@/app-layer/usecases/yield-record';
 import { makeRequestContext } from '../helpers/make-context';

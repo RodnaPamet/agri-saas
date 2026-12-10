@@ -76,18 +76,12 @@ export async function register() {
         // (verification, password reset, notifications, invites) is ever
         // delivered in production. No-op (console sink) when SMTP is unset.
         const { initMailerFromEnv } = await import('@/lib/mailer');
-        const { installAutomationBusDispatcher } = await import(
-            '@/app-layer/automation/bus-bootstrap'
-        );
         const { installRlsTripwire } = await import('@/lib/db/rls-middleware');
         const { prisma } = await import('@/lib/prisma');
         const { installShutdownHandlers } = await import('@/lib/observability/shutdown');
         await initTelemetry();
         initSentry();
         initMailerFromEnv();
-        // Wire the automation bus to the BullMQ queue so domain
-        // events emitted from usecases enqueue dispatch jobs.
-        installAutomationBusDispatcher();
         // Install the RLS observability tripwire. Idempotent — safe
         // under HMR. Installed here (not in `prisma.ts`) to avoid a
         // circular import with `db/rls-middleware.ts`.

@@ -44,7 +44,6 @@ jest.mock('../../src/app-layer/policies/common', () => ({
 }));
 const logEvent = jest.fn();
 jest.mock('../../src/app-layer/events/audit', () => ({ logEvent: (...a: any[]) => logEvent(...a) }));
-jest.mock('../../src/app-layer/automation', () => ({ emitAutomationEvent: jest.fn() }));
 jest.mock('@/app-layer/jobs/queue', () => ({ enqueue: jest.fn() }));
 jest.mock('../../src/app-layer/repositories/ParcelRepository', () => ({
     ParcelRepository: { validIdsForLocation: jest.fn(async (_d: any, _c: any, _l: any, ids: string[]) => new Set(ids)) },

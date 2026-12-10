@@ -257,7 +257,13 @@ describe('Infrastructure Regression Guards', () => {
             // 43 -> 44: `insurance-lead-retention` (owner, 2026-11-20) deletes
             // insurance quote requests 24 months after the request, which is
             // the period the privacy notice now states.
-            expect(SCHEDULED_JOBS).toHaveLength(44);
+            // 44 -> 42: the two rule-engine sweeps went with «Процеси»
+            // (#3470). Both existed only to drive automation RULES — one swept
+            // RUNNING executions for an SLA breach, the other fired
+            // SCHEDULE-triggered rules — and production held 0 AutomationRule
+            // rows, so each ran every few minutes over an empty query for the
+            // whole life of the surface.
+            expect(SCHEDULED_JOBS).toHaveLength(42);
         });
 
         test('scheduled job names match expected set', () => {
@@ -387,16 +393,10 @@ describe('Infrastructure Regression Guards', () => {
                 'retention-sweep',
                 // RQ-2 — daily cross-tenant risk-appetite breach monitor.
                 // RQ-9 — daily cross-tenant risk + portfolio snapshot.
-                // PR-E — daily sweep firing SCHEDULE automation rules whose
-                // target entity is N days from its due date.
-                'schedule-trigger-sweep',
                 // SP-3 — every-4-hour fan-out: a delta sync per enabled
                 // SharePoint connection (auto-import changed evidence files).
                 'sharepoint-delta-sync-dispatch',
                 // SP-4 — daily renewal of policy Graph change subscriptions.
-                // Automation Epic 5 — every-5-min SLA breach sweep over
-                // RUNNING automation executions.
-                'sla-monitor',
                 // #3146 — daily, hashes the 13 documents the agro calendar
                 // CITES and flags one whose bytes changed. The baseline hash
                 // is never overwritten by a flag, so the record of what a

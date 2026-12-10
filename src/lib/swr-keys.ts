@@ -169,28 +169,6 @@ export const CACHE_KEYS = {
         interests: () => '/me/interests' as const,
     },
 
-    // ─── Workflow automation (Automation Epics 1–10) ─────────────
-    automation: {
-        rules: {
-            list: () => '/automation/rules' as const,
-            detail: (id: string) => `/automation/rules/${id}` as const,
-            executions: (id: string) => `/automation/rules/${id}/executions` as const,
-        },
-        templates: () => '/automation/templates' as const,
-        analytics: () => '/automation/analytics' as const,
-        executions: {
-            live: () => '/automation/executions/live' as const,
-        },
-        // VR-9 — AI rule suggestions (Practice-page right rail).
-        suggestions: () => '/ai/automation-suggestions' as const,
-    },
-
-    // ─── Processes / canvas (R25+ · Visual Rule Editor) ──────────
-    processes: {
-        // VR-10 — cross-map governance meta-graph.
-        governanceGraph: () => '/processes/governance-graph' as const,
-    },
-
     // ─── Audit lifecycle ────────────────────────────────────────
     audits: {
         ...makeResource('audits'),

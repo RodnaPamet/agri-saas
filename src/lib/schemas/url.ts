@@ -36,7 +36,7 @@
  * then treats `path` as the **hostname** (`getaddrinfo EAI_AGAIN path`). It
  * also accepts `https://192.168.1.1/x`, so **this helper is not an SSRF
  * guard**. Server-side fetch targets need a host policy on top; the one this
- * repo has is `checkWebhookUrl` in `@/app-layer/automation/webhook-safety`.
+ * repo has is `checkWebhookUrl` in `@/lib/security/webhook-safety`.
  *
  * @module lib/schemas/url
  */

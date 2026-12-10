@@ -514,10 +514,12 @@ export function registerIdentityAdminPaths(registry: OpenAPIRegistry): void {
              * client would have no null branch at all.
              *
              * The union keeps both arms, so the ref is still reused and the null
-             * is stated. Note the sibling `AutomationRuleSchema.nullable()` in
-             * `automation.paths.ts` DID survive as an `allOf` — so this is not a
-             * reliable property of `.nullable()` either way, and the only thing
-             * that settles it is reading the generated spec.
+             * is stated. The counter-example was a sibling
+             * `AutomationRuleSchema.nullable()` that DID survive as an `allOf`
+             * — so this is not a reliable property of `.nullable()` either way,
+             * and the only thing that settles it is reading the generated spec.
+             * That schema went with «Процеси» (#3470); the measurement stands,
+             * and there is no longer a live case to compare against.
              */
             schema: z
                 .union([EntraProviderSchema, z.null()])

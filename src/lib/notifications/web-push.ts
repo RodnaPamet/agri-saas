@@ -28,7 +28,7 @@ import { runInTenantContext } from '@/lib/db-context';
 import { runWithoutRls } from '@/lib/db/rls-middleware';
 import { logger } from '@/lib/observability/logger';
 import { TransportOutcome, noSend } from './transport-outcome';
-import { checkPushEndpoint, assertPublicAddress } from '@/app-layer/automation/webhook-safety';
+import { checkPushEndpoint, assertPublicAddress } from '@/lib/security/webhook-safety';
 import { env } from '@/env';
 import type { RequestContext } from '@/app-layer/types';
 

@@ -561,36 +561,6 @@ enum ConflictStrategy {
   MANUAL
 }
 
-enum AutomationRuleStatus {
-  DRAFT
-  ENABLED
-  DISABLED
-  ARCHIVED
-}
-
-enum AutomationExecutionStatus {
-  PENDING
-  RUNNING
-  SUCCEEDED
-  FAILED
-  SKIPPED
-}
-
-/// Closed enum of supported side-effect classes. Extend via migration
-/// when a genuinely new class of side-effect lands — not for every new
-/// webhook target or notifier. The per-action payload in
-/// `AutomationRule.actionConfigJson` absorbs config variants within
-/// a class without schema churn.
-enum AutomationActionType {
-  NOTIFY_USER
-  CREATE_TASK
-  UPDATE_STATUS
-  WEBHOOK
-  // VR-7 — invoke a sub-flow (a self-contained automation group's trigger
-  // rule), linking child executions to the parent via parentExecutionId.
-  INVOKE_SUBFLOW
-}
-
 /// Epic G-4 — Access Review Campaigns (SOC 2 CC6.2).
 ///
 /// `scope` decides which TenantMemberships get snapshotted into
@@ -622,27 +592,6 @@ enum AccessReviewDecisionType {
   CONFIRM
   REVOKE
   MODIFY
-}
-
-/// Roadmap-26 PR-A — Process Map lifecycle.
-///
-///   DRAFT    — being authored, not yet published. Default for
-///              every new map.
-///   ACTIVE   — published / canonical. The map represents the
-///              current understanding of the process.
-///   ARCHIVED — historical / superseded. Hidden from default
-///              list views; still readable for audit context.
-enum ProcessMapStatus {
-  DRAFT
-  ACTIVE
-  ARCHIVED
-}
-
-// VR-2 — canvas surface mode. DOCUMENT = process-map flowcharts (existing);
-// AUTOMATION = the visual rule editor (AutomationRule nodes on canvas).
-enum ProcessCanvasMode {
-  DOCUMENT
-  AUTOMATION
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -754,12 +703,13 @@ enum ModuleKey {
   INVENTORY
   PLANNING
   CERTIFICATION
-  AUTOMATION
-  PROCESSES
   AI
   GRAIN
   EXCHANGE
-  // VENDORS dropped in phase 3. CERTIFICATION is LIVE - it gates /processes + /access-reviews.
+  // VENDORS dropped in the GRC teardown's phase 3; AUTOMATION and PROCESSES in
+  // the «Процеси» retirement (#3470), where the surfaces they gated were
+  // deleted. CERTIFICATION is LIVE and now gates ONE route
+  // (/api/t/{tenantSlug}/access-reviews) plus the ag-dashboard.
 }
 
 // ─── Exchange domain (exchange.prisma) ───────────────────────────────

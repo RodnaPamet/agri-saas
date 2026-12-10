@@ -43,7 +43,6 @@ jest.mock('../../src/app-layer/policies/common', () => ({
 }));
 const logEvent = jest.fn();
 jest.mock('../../src/app-layer/events/audit', () => ({ logEvent: (...a: any[]) => logEvent(...a) }));
-jest.mock('../../src/app-layer/automation', () => ({ emitAutomationEvent: jest.fn() }));
 jest.mock('../../src/app-layer/usecases/inventory', () => ({ recordHarvestLot: jest.fn() }));
 jest.mock('../../src/app-layer/usecases/yield-record', () => ({ recordYieldFromHarvest: jest.fn() }));
 jest.mock('../../src/app-layer/usecases/crop-planning', () => ({ advancePlantingStatusForLinks: jest.fn() }));

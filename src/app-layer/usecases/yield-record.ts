@@ -10,7 +10,6 @@ import { codedBadRequest, codedNotFound } from '@/lib/errors/types';
 import { sanitizePlainText } from '@/lib/security/sanitize';
 import { traceAgUsecase } from '@/lib/observability';
 import { trace } from '@opentelemetry/api';
-import { emitAutomationEvent } from '../automation';
 import { ModuleSettingsRepository } from '../repositories/ModuleSettingsRepository';
 import { resolveEnabledModules } from '@/lib/modules';
 import type {
@@ -394,24 +393,6 @@ async function createYieldRecordImpl(
         'ag.plantingId': input.plantingId ?? '',
     });
 
-    // Field-workflow automation trigger (Epic 60 bus) — fires AFTER the
-    // tx commits. Mirrors the HARVEST_YIELD_RECORDED audit action.
-    await emitAutomationEvent(ctx, {
-        event: 'HARVEST_YIELD_RECORDED',
-        entityType: 'YieldRecord',
-        entityId: row.id,
-        actorUserId: ctx.userId,
-        stableKey: row.id,
-        data: {
-            yieldRecordId: row.id,
-            commodity,
-            grossTonnes: input.grossTonnes ?? null,
-            areaHa: input.areaHa ?? null,
-            plantingId: input.plantingId ?? null,
-            seasonId: input.seasonId ?? null,
-        },
-    });
-
     return toDto(row);
 }
 
@@ -683,31 +664,10 @@ export async function updateYieldRecord(ctx: RequestContext, id: string, input: 
         return record;
     });
 
-    // A CORRECTED tonnage is news to a rule watching production — arguably
-    // more than the original was, since it means a figure someone may have
-    // acted on has moved. Only create emitted before, so a correction was
-    // invisible to automation.
     trace.getActiveSpan()?.setAttributes({
         'ag.yieldRecordId': row.id,
         'ag.grossTonnes': dec(row.grossTonnes) ?? 0,
         'ag.areaHa': dec(row.areaHa) ?? 0,
-    });
-    await emitAutomationEvent(ctx, {
-        event: 'HARVEST_YIELD_RECORDED',
-        entityType: 'YieldRecord',
-        entityId: row.id,
-        actorUserId: ctx.userId,
-        // Distinct from the create event's key so a rule sees the revision
-        // rather than deduping it against the original.
-        stableKey: `${row.id}:${row.updatedAt.toISOString()}`,
-        data: {
-            yieldRecordId: row.id,
-            commodity: row.commodity,
-            grossTonnes: dec(row.grossTonnes),
-            areaHa: dec(row.areaHa),
-            plantingId: row.plantingId,
-            seasonId: row.seasonId,
-        },
     });
 
     return toDto(row);
@@ -746,23 +706,6 @@ export async function deleteYieldRecord(ctx: RequestContext, id: string) {
     // A RETRACTED tonnage matters to a rule for the same reason a corrected
     // one does: production the farm no longer claims.
     trace.getActiveSpan()?.setAttributes({ 'ag.yieldRecordId': id, 'ag.deleted': true });
-    await emitAutomationEvent(ctx, {
-        event: 'HARVEST_YIELD_RECORDED',
-        entityType: 'YieldRecord',
-        entityId: id,
-        actorUserId: ctx.userId,
-        stableKey: `${id}:deleted`,
-        data: {
-            yieldRecordId: id,
-            commodity: result.commodity,
-            // Retracted: the record no longer claims any tonnage.
-            grossTonnes: null,
-            areaHa: null,
-            plantingId: null,
-            seasonId: null,
-            retracted: true,
-        },
-    });
 
     return { id: result.id, deleted: true };
 }

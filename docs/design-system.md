@@ -155,7 +155,7 @@ carries per-epic deep dives:
 - `docs/date-picker.md` — Date pickers (Epic 58)
 - `docs/destructive-actions.md` — Undo-toast convention (Epic 67)
 - `docs/list-virtualization.md` — Virtualization (Epic 68)
-- `docs/automation-events.md` — Automation backbone (Epic 60)
+- `docs/automation-events.md` — Automation backbone (Epic 60). **RETIRED #3470** — kept as history; the subsystem it documents no longer exists.
 - `docs/filters.md` — Filter system (Epic 53)
 - `docs/token-cheatsheet.md` — Colour token cheat sheet
 - `docs/layout-shells.md` — List/Detail/Dashboard shell decision tree

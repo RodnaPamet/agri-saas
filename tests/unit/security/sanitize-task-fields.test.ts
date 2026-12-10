@@ -59,7 +59,6 @@ jest.mock('@/lib/db-context', () => ({
 }));
 
 jest.mock('@/app-layer/events/audit', () => ({ logEvent: jest.fn(async () => undefined) }));
-jest.mock('@/app-layer/automation', () => ({ emitAutomationEvent: jest.fn(async () => undefined) }));
 jest.mock('@/app-layer/notifications/enqueue', () => ({ enqueueEmail: jest.fn() }));
 jest.mock('@/app-layer/notifications/task-due', () => ({ createTaskDueNotification: jest.fn() }));
 jest.mock('@/app-layer/notifications/assignment', () => ({ createAssignmentNotification: jest.fn() }));
