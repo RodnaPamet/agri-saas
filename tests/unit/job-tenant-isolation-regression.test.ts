@@ -191,7 +191,7 @@ describe('Executor Registry — structural tenant-scope guards', () => {
     // is also a PLATFORM duty rather than a per-farm setting, so iterating
     // tenants would silently omit any farm the loop forgot — the one failure
     // mode a promise about deleting employee location data cannot afford.
-    const EXEMPT_JOBS = ['usage-event-retention', 'machine-position-sweep', 'health-check', 'sync-pull', 'schedule-trigger-sweep', 'sharepoint-delta-sync-dispatch', 'sharepoint-subscription-renew', 'risk-appetite-monitor', 'risk-snapshot', 'report-delivery', 'exchange-expiry-sweep', 'market-prices-pull', 'market-prices-barchart', 'market-news-pull', 'news-event-extraction', 'support-scheme-extraction',
+    const EXEMPT_JOBS = ['usage-event-retention', 'machine-position-sweep', 'health-check', 'sync-pull', 'sharepoint-delta-sync-dispatch', 'sharepoint-subscription-renew', 'risk-appetite-monitor', 'risk-snapshot', 'report-delivery', 'exchange-expiry-sweep', 'market-prices-pull', 'market-prices-barchart', 'market-news-pull', 'news-event-extraction', 'support-scheme-extraction',
         'unverified-account-sweep',
         // mail-canary (P3.10) sends ONE message to an operator address to
         // prove the mail send path works. There is no farm it belongs to — it

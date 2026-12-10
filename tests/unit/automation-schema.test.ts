@@ -1,24 +1,31 @@
 /**
- * Epic 60 — Automation schema integrity.
+ * Epic 60 — Automation schema integrity. **ORPHANED BY #3470, kept until the
+ * models are dropped.**
  *
- * The persistence foundation is load-bearing for every future
- * automation-builder feature. This suite pins the parts that can
- * silently drift between schema edits and migrations:
+ * «Процеси» and the rule engine were retired on 2026-12-09, so there is no
+ * dispatcher, no app layer and no catalogue any more — what this suite now
+ * pins is a set of DATABASE OBJECTS with no reader. It is kept rather than
+ * deleted with the rest because those objects are still there: the rows are
+ * still queryable, and `automation.prisma` is dropped in its own migration
+ * with an inverse script (phase 3), which is the change that should delete
+ * this file.
  *
- *   1. **Enum membership.** The Prisma enums, the TypeScript union
- *      types in `automation/types.ts`, and the runtime catalogue
- *      in `automation/events.ts` must all agree.
- *   2. **Unique constraints + FK behaviour.** `(tenantId, name)`
- *      on rules and `(tenantId, idempotencyKey)` on executions
- *      are the dedupe primitives the dispatcher depends on. FK
- *      RESTRICT on Tenant + Rule protects execution history from
- *      accidental cascade deletion.
- *   3. **JSON column shape + defaults.** `status = DRAFT`,
- *      `triggeredBy = 'event'`, `deletedAt` nullable — these
- *      defaults are why the app layer is thin.
+ * Read the three axes with that in mind:
  *
- * DB-backed checks use the live Postgres via `prismaTestClient()`.
- * The enum-vs-catalogue checks are pure TypeScript and always run.
+ *   1. **Enum membership.** The docblock said the Prisma enums, the
+ *      TypeScript unions in `automation/types.ts` and the runtime catalogue
+ *      in `automation/events.ts` "must all agree". Two of those three are
+ *      gone, and the tests below never imported them — they compare each
+ *      Prisma enum to a hand-written list, which is what still runs.
+ *   2. **Unique constraints + FK behaviour.** `(tenantId, name)` on rules and
+ *      `(tenantId, idempotencyKey)` on executions were the dispatcher's
+ *      dedupe primitives; nothing dedupes now. FK RESTRICT is still worth
+ *      pinning for the phase-3 drop, which has to remove the children first.
+ *   3. **JSON column shape + defaults.** Column defaults, still true of the
+ *      table.
+ *
+ * DB-backed checks use the live Postgres via `prismaTestClient()`. The enum
+ * checks are pure TypeScript and always run.
  */
 
 import {

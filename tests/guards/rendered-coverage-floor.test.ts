@@ -392,7 +392,12 @@ const ROOT = path.resolve(__dirname, '../..');
 // traded. And the thousands-comma parse, where blind stripping would read a
 // European decimal comma as a HUNDREDFOLD larger price, silently, in a figure
 // the grain calculator uses.
-const RENDERED_TEST_FLOOR = 281;
+// Lowered 281 → 280: `automation-suggestions-rail.test.tsx` went with
+// «Процеси» (#3470). A LOSS, recorded as one — the component it rendered has
+// been mounted nowhere since phase 1 deleted the page, so the suite was
+// asserting about a component no route could reach, but it is still one fewer
+// rendered test and the floor says so rather than keeping slack.
+const RENDERED_TEST_FLOOR = 280;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,

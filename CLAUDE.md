@@ -587,7 +587,7 @@ src/app-layer/usecases/→ Business logic orchestration (thin: validate → call
 src/app-layer/policies/→ Authorization checks (assertCanRead/Write/Admin/Audit) — always called before data access
 src/app-layer/repositories/ → All Prisma queries (every query must filter by tenantId)
 src/app-layer/jobs/    → BullMQ job definitions (background tasks)
-src/app-layer/services/→ Cross-cutting domain services (canvas↔AutomationRule sync, draft/publish lifecycle, governance graph, SLA computation)
+src/app-layer/services/→ Cross-cutting domain services (draft/publish lifecycle, SLA computation). The canvas↔AutomationRule sync and the governance graph lived here until #3470 retired «Процеси».
 src/app-layer/events/  → Audit event writers (immutable, hash-chained audit trail)
 src/lib/               → Shared infrastructure (auth, observability, storage, rate-limiting, permissions)
 src/components/        → React components
@@ -5815,28 +5815,49 @@ or `<input type="number">` stepper — reach for the shared primitive. See
 `docs/epic-60-shared-hooks-and-polish.md` and the ratchet
 `tests/guards/epic60-ratchet.test.ts`.
 
-### Epic 60 — Automation Events & Dispatch (backend)
+### Epic 60 — Automation Events & Dispatch (backend) — RETIRED (#3470)
 
-The event-driven backbone the rule-builder epic will stand on.
-Import everything from `@/app-layer/automation` (single barrel).
-Emit via `emitAutomationEvent(ctx, input)` — never construct
-`AutomationExecution` rows directly from a usecase. When adding a
-new event: add to `events.ts`, add the typed variant to
-`event-contracts.ts`, emit from the usecase (or audit emitter), and
-write a wiring test. **The "emit from the usecase" half is
-now enforced**: `tests/guards/automation-catalog-emitter-coverage.test.ts`
-fails if any `AUTOMATION_EVENTS` entry has no producer. It exists because
-nine events (`TEST_PLAN_*` / `TEST_RUN_*` / `TEST_EVIDENCE_*`) outlived the
-models they described — the rule builder went on OFFERING them as triggers
-and the suggestions rail went on RECOMMENDING one at 0.82 confidence, so a
-tenant could build a rule that could never fire. Nothing caught it because
-`automation-templates.test.ts` validates templates against the CATALOGUE,
-and the catalogue was the thing that was wrong. **A trigger / filter-field
-catalogue is a claim about the schema: when a model dies, grep the
-catalogues for it BY MODEL NAME.** Action handlers, rule-builder UI, and filter
-DSL evolution all plug into clearly-marked seams — don't bypass
-them. See `docs/automation-events.md` for the full contributor
-guide and the decision-tree for extensions.
+**There is no automation bus, no rule engine and no `@/app-layer/automation`.**
+Owner ruling 2026-12-08: retire «Процеси» whole, backend included. Phase 1 took
+the page, phase 2 the server — the bus, the action executor, the filter DSL, the
+event catalogue, both repositories, seven usecases, 18 API routes and five jobs
+(`automation-event-dispatch`, `sla-monitor`, `rule-chain-dispatch`,
+`subflow-dispatch`, `schedule-trigger-sweep`). `emitAutomationEvent` had 14 live
+call sites and none remain. Do not reintroduce an emit; there is nothing to
+receive it.
+
+Measured on `agrent_production` before any of it was deleted: **0
+AutomationRule, 0 AutomationExecution, 0 ProcessMap, 0 ProcessNode, 0
+ProcessEdge**. The engine ran for every farm and fired for none, because no farm
+ever authored a rule.
+
+Three things survive deliberately, and the first two read like the engine:
+
+  - **`src/lib/security/webhook-safety.ts`** — MOVED out of the automation
+    module rather than deleted. The rule engine's webhook action was one caller;
+    integration webhooks and Web Push are the others, and they are live.
+  - **`src/app-layer/usecases/onboarding-automation.ts`** — the wizard's step
+    actions. The name is the collision; it has never touched a rule.
+  - **`ModuleKey.AUTOMATION` / `.PROCESSES`**, their plan tiers in
+    `MODULE_MIN_PLAN` and their `MODULE_LABELS` entries, which stay until
+    `automation.prisma` is dropped (that enum is Prisma's, and the labels map is
+    typed `Record<ModuleKey, string>`). They gate nothing today.
+
+**What the episode is worth keeping for.** The nine dead events
+(`TEST_PLAN_*` / `TEST_RUN_*` / `TEST_EVIDENCE_*`) outlived the models they
+described, the rule builder went on OFFERING them as triggers and the
+suggestions rail went on RECOMMENDING one at 0.82 confidence — so a tenant could
+build a rule that could never fire. Nothing caught it because the template test
+validated templates against the CATALOGUE, and the catalogue was the thing that
+was wrong. **A trigger / filter-field catalogue is a claim about the schema: when
+a model dies, grep the catalogues for it BY MODEL NAME.** That rule is general
+and outlives the subsystem that taught it.
+
+`docs/automation-events.md` and the `docs/implementation-notes/` files for Epic
+60 and the VR epics describe code that no longer exists; they are kept as
+history and carry a banner saying so. The models themselves are dropped in phase
+3, in their own migration with an inverse script per
+`deploy/rollback/README.md`.
 
 ### Epic 67 — Destructive-action undo-toast convention
 

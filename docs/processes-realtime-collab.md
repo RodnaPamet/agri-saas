@@ -1,5 +1,15 @@
 # Real-Time Collaboration — Process Canvas
 
+> **RETIRED — this describes a surface that no longer exists (#3470).**
+> «Процеси» was retired on 2026-12-09 by owner ruling ("Retire the whole page,
+> backend included"): the page and its components went in phase 1, and the 18
+> API routes, the rule engine, `ProcessMapRepository` and the canvas PDF export
+> went in phase 2. Production held 0 ProcessMap, 0 ProcessNode and 0
+> ProcessEdge rows when it was removed.
+>
+> Kept as HISTORY. Nothing here is a live instruction, and the `@xyflow/react`
+> dependency it stands on is no longer installed.
+
 **Status:** Design + foundation only (Epic P6-PR-C). Full multi-
 user node-mutation merging deferred to a future workstream.
 

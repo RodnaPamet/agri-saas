@@ -58,9 +58,7 @@ describe('Executor Registry — tenantId propagation audit', () => {
 
             // Skip jobs that don't need tenantId in the executor: health-check,
             // sync-pull, and the global cron sweeps that scan every tenant and
-            // scope each query by the row's own tenantId internally (PR-E's
-            // schedule-trigger-sweep scopes by rule.tenantId in its runner +
-            // the per-(rule,entity) dispatch it enqueues).
+            // scope each query by the row's own tenantId internally.
             // sharepoint-delta-sync-dispatch is a global fan-out (SP-3): it scans
             // every enabled connection across tenants and enqueues a per-connection
             // (tenant-scoped) sharepoint-delta-sync job that does reference tenantId.
@@ -229,7 +227,7 @@ describe('Executor Registry — tenantId propagation audit', () => {
             // folder sits in the same public portal — `CadastreSettlementFolder`
             // and `CadastreFolderMap` are global for the same reason, and the
             // payload is empty: the walk covers the whole country.
-            if (['cadastre-lookup-index', 'cadastre-folder-map', 'person-push-send', 'person-push-summary', 'channel-cards', 'channel-digest', 'zarnoborsa-pull', 'mzh-prices-pull', 'source-document-watch', 'source-document-discovery', 'channel-auto-hide', 'usage-event-retention', 'machine-position-sweep', 'health-check', 'sync-pull', 'schedule-trigger-sweep', 'sharepoint-delta-sync-dispatch', 'sharepoint-subscription-renew', 'risk-appetite-monitor', 'risk-snapshot', 'report-delivery', 'exchange-expiry-sweep', 'market-prices-pull', 'market-prices-barchart', 'market-news-pull', 'news-event-extraction', 'support-scheme-extraction', 'promotion-lead-retention', 'insurance-lead-retention', 'process-outbox', 'zero-success-route-check', 'unverified-account-sweep', 'mail-canary', 'statement-dispatch', 'notice-score', 'account-erasure-sweep', 'notice-triage-alert', 'document-retention-sweep', 'document-drive-copy-sweep', 'memory-extract'].includes(jobName)) continue;
+            if (['cadastre-lookup-index', 'cadastre-folder-map', 'person-push-send', 'person-push-summary', 'channel-cards', 'channel-digest', 'zarnoborsa-pull', 'mzh-prices-pull', 'source-document-watch', 'source-document-discovery', 'channel-auto-hide', 'usage-event-retention', 'machine-position-sweep', 'health-check', 'sync-pull', 'sharepoint-delta-sync-dispatch', 'sharepoint-subscription-renew', 'risk-appetite-monitor', 'risk-snapshot', 'report-delivery', 'exchange-expiry-sweep', 'market-prices-pull', 'market-prices-barchart', 'market-news-pull', 'news-event-extraction', 'support-scheme-extraction', 'promotion-lead-retention', 'insurance-lead-retention', 'process-outbox', 'zero-success-route-check', 'unverified-account-sweep', 'mail-canary', 'statement-dispatch', 'notice-score', 'account-erasure-sweep', 'notice-triage-alert', 'document-retention-sweep', 'document-drive-copy-sweep', 'memory-extract'].includes(jobName)) continue;
 
             // If the parameter is named _payload, it means tenantId is being ignored
             if (paramName.startsWith('_')) {

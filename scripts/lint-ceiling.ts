@@ -222,7 +222,16 @@ export const LIMITS: Limits = {
     // directive beside them claiming otherwise" to "suppressed, with a reason
     // that is actually in force". `unjustified` is UNMOVED at 403, because
     // every one of the four carries a `--` reason.
-    suppressionCeiling: 1527,
+    //
+    // 1527 -> 1453 (#3470): «Процеси» was retired and 74 suppressions went
+    // with the files that carried them — the canvas components in phase 1, the
+    // rule engine and the process-map usecases in phase 2. The slack check is
+    // what forced this line: the ceiling alone passed at 1527 against a live
+    // 1453, which is 74 free slots for a new suppression to arrive in
+    // unnoticed. Nothing was JUSTIFIED here and nothing was fixed; the debt
+    // was deleted along with its code, and the ceiling records where the debt
+    // now actually sits.
+    suppressionCeiling: 1453,
     /**
      * `eslint-disable` directives that suppress nothing. ZERO, and it stays.
      *
