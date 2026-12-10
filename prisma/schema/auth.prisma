@@ -892,6 +892,9 @@ model User {
   accessKeyUsed                 AccessKey?                   @relation("AccessKeyUsedBy")
   /// The access keys this person generated as the platform superuser.
   accessKeysCreated             AccessKey[]                  @relation("AccessKeyCreatedBy")
+  /// #3478 — passkeys this person signs in with, and their pending ceremonies.
+  passkeys                      PasskeyCredential[]
+  passkeyChallenges             PasskeyChallenge[]
   assignedTasks                 Task[]                       @relation("TaskAssignee")
   createdTasks                  Task[]                       @relation("TaskCreator")
   reviewingTasks                Task[]                       @relation("TaskReviewer")
@@ -1559,4 +1562,56 @@ model AccessKey {
 
   @@index([createdAt])
   @@index([createdById])
+}
+
+/// A passkey — a WebAuthn credential — a person added to sign in with
+/// (#3478, owner 2026-12-10): on the phone and the web, for an EXISTING
+/// account only, and it counts as the second factor.
+///
+/// Deployment-wide like `AccessKey`: a sign-in happens before there is a
+/// farm to scope by, so there is no tenant. Read and written only by
+/// `usecases/passkeys.ts` on the global client, always keyed on the person.
+/// Nothing here is secret — `publicKey` is the PUBLIC half; the private key
+/// never leaves the person's device.
+model PasskeyCredential {
+  id           String    @id @default(cuid())
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// The authenticator's credential id, base64url — what a sign-in names.
+  credentialId String    @unique
+  /// COSE public key bytes, as the authenticator returned them.
+  publicKey    Bytes
+  /// The signature counter. A synced passkey (iCloud, Google) sends 0 every
+  /// time; a hardware key counts up, and a counter that goes BACKWARDS is a
+  /// cloned key, which SimpleWebAuthn refuses.
+  counter      BigInt    @default(0)
+  transports   String[]
+  /// `singleDevice` or `multiDevice` (synced).
+  deviceType   String
+  backedUp     Boolean   @default(false)
+  /// What the person sees in their list: the device or browser it was made on.
+  name         String?
+  createdAt    DateTime  @default(now())
+  lastUsedAt   DateTime?
+
+  @@index([userId])
+}
+
+/// One WebAuthn ceremony's challenge, single-use and five minutes long
+/// (#3478). A row rather than a cookie because the phone has no cookie on
+/// the sign-in call, and rather than Redis because the tests have none.
+/// Consumed by DELETE, so a replayed response finds nothing.
+model PasskeyChallenge {
+  id        String   @id @default(cuid())
+  challenge String
+  /// `REGISTER` (a signed-in person adding a passkey) or `AUTHENTICATE`.
+  purpose   String
+  /// Set for `REGISTER`; null for a sign-in, where nobody is known yet.
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
 }

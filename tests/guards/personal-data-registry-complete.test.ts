@@ -280,7 +280,13 @@ describe('§5 every ERASE entry says HOW, and no RETAIN entry pretends to', () =
             // which leaves an anonymous reaction nobody can remove and the
             // counterparty cannot read.
             'MessageReaction',
-            'OrgMembership', 'PasswordResetToken',
+            'OrgMembership',
+            // #3478 — a passkey and the challenge for adding one. Both are the
+            // person's own credential artefacts, like PasswordResetToken next
+            // to them: nobody else owns them, and a pseudonymised passkey
+            // would be a working sign-in attached to nobody.
+            'PasskeyChallenge', 'PasskeyCredential',
+            'PasswordResetToken',
             // P6.1 — a person's own public identity. It passes this test's own
             // criterion exactly: nobody else owns it, so deleting it destroys
             // no one else's record. The alternative is worse than useless here

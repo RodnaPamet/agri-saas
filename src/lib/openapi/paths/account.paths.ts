@@ -30,7 +30,7 @@ import {
     AccountSessionsResponseSchema,
     RevokeOwnSessionResponseSchema,
 } from '@/lib/dto/account-sessions.dto';
-import { RevokeOwnSessionSchema } from '@/lib/schemas';
+import { FinishPasskeyRegistrationSchema, RevokeOwnSessionSchema } from '@/lib/schemas';
 import {
     ChangePasswordSchema,
     EditRememberedPointSchema,
@@ -1393,6 +1393,120 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
             status: 200,
             description: 'Deleted.',
             schema: z.object({ ok: z.literal(true) }).openapi('DeleteConversationResult'),
+        },
+    });
+
+    // ── Passkeys (#3478) ──────────────────────────────────────────────
+    const PasskeyViewSchema = z
+        .object({
+            id: z.string().openapi({ description: 'Our row id — what `DELETE` takes. Not the authenticator\'s credential id.' }),
+            name: z.string().nullable().openapi({ description: 'What the person called it, or null.' }),
+            deviceType: z.string().openapi({ description: '`singleDevice`, or `multiDevice` for a synced passkey (iCloud Keychain, Google Password Manager).' }),
+            backedUp: z.boolean(),
+            createdAt: z.string().datetime({ offset: true }),
+            lastUsedAt: z.string().datetime({ offset: true }).nullable(),
+        })
+        .openapi('Passkey');
+
+    op(registry, {
+        method: 'get',
+        path: '/api/account/passkeys',
+        operationId: 'listOwnPasskeys',
+        summary: "The caller's passkeys",
+        description:
+            'The passkeys this person signs in with (#3478), newest first. Person-scoped across every '
+            + 'farm, like the account. `no-store`.',
+        tags: ['Account'],
+        success: {
+            status: 200,
+            description: 'The passkeys.',
+            schema: z.object({ passkeys: z.array(PasskeyViewSchema) }).openapi('PasskeyList'),
+        },
+    });
+
+    op(registry, {
+        method: 'post',
+        path: '/api/account/passkeys/options',
+        operationId: 'startPasskeyRegistration',
+        summary: 'Options for adding a passkey',
+        description:
+            'WebAuthn creation options for the signed-in person (#3478), and the `challengeId` to send '
+            + 'back with the result. Pass `options` to `navigator.credentials.create` (via '
+            + '`@simplewebauthn/browser`) or `ASAuthorizationPlatformPublicKeyCredentialProvider`. The '
+            + 'challenge is single-use and lasts five minutes. Resident key and user verification are '
+            + 'REQUIRED: a passkey made without Face ID or a PIN would be one factor, and a passkey '
+            + 'sign-in counts as two (owner ruling 2026-12-10).'
+            + '\n\nRefusal codes: `PASSKEY_LIMIT` (400) — the account holds 20 already; '
+            + '`PASSKEYS_UNAVAILABLE` (400) — the server has no base URL to name its relying party; '
+            + '`USER_NOT_FOUND` (404) — the session\'s account no longer exists.',
+        tags: ['Account'],
+        success: {
+            status: 200,
+            description: 'The challenge and the options.',
+            schema: z
+                .object({
+                    challengeId: z.string(),
+                    options: z
+                        .object({
+                            challenge: z.string().openapi({ description: 'Base64url, single-use.' }),
+                            rp: z.object({ id: z.string(), name: z.string() }).openapi({ description: 'The app\'s host — the same on the phone and the web.' }),
+                            user: z.object({ id: z.string(), name: z.string(), displayName: z.string() }),
+                            pubKeyCredParams: z.array(z.object({ type: z.literal('public-key'), alg: z.number().int() })),
+                            timeout: z.number().int().optional(),
+                            excludeCredentials: z.array(z.object({ id: z.string(), type: z.literal('public-key') }).passthrough()),
+                            authenticatorSelection: z.object({
+                                residentKey: z.string(),
+                                userVerification: z.string(),
+                            }).passthrough().openapi({ description: 'Always `residentKey: required`, `userVerification: required`.' }),
+                            attestation: z.string().optional(),
+                        })
+                        .passthrough()
+                        .openapi({ description: '`PublicKeyCredentialCreationOptionsJSON` — hand it to the platform\'s passkey API as is.' }),
+                })
+                .openapi('PasskeyRegistrationOptions'),
+        },
+    });
+
+    op(registry, {
+        method: 'post',
+        path: '/api/account/passkeys',
+        operationId: 'addPasskey',
+        summary: 'Save the passkey just made',
+        description:
+            'Verifies the authenticator\'s response against the challenge from '
+            + '`POST /api/account/passkeys/options` and saves the passkey (#3478). The challenge is '
+            + 'spent by this call whatever the outcome.'
+            + '\n\nRefusal codes (400): `PASSKEY_RESPONSE_INVALID` — the body is not a WebAuthn '
+            + 'response; `PASSKEY_CHALLENGE_INVALID` — the challenge is unknown, spent, expired or '
+            + 'not this person\'s; `PASSKEY_NOT_VERIFIED` — the response failed verification; '
+            + '`PASSKEY_ALREADY_ADDED` — that passkey is already on an account.',
+        tags: ['Account'],
+        body: FinishPasskeyRegistrationSchema,
+        success: {
+            status: 201,
+            description: 'The saved passkey.',
+            schema: z.object({ passkey: PasskeyViewSchema }).openapi('PasskeyAdded'),
+        },
+    });
+
+    op(registry, {
+        method: 'delete',
+        path: '/api/account/passkeys/{passkeyId}',
+        operationId: 'removePasskey',
+        summary: 'Remove one passkey',
+        description:
+            'Removes one of the caller\'s passkeys (#3478); that device can no longer sign in with '
+            + 'it. Sessions it already opened are untouched — «Моите устройства» signs a device out.'
+            + '\n\nRefusal code: `PASSKEY_NOT_FOUND` (404) — no such passkey, or not the caller\'s; '
+            + 'the two answer alike.',
+        tags: ['Account'],
+        params: z.object({
+            passkeyId: z.string().openapi({ param: { name: 'passkeyId', in: 'path' }, description: 'From `GET /api/account/passkeys`.' }),
+        }),
+        success: {
+            status: 200,
+            description: 'Removed.',
+            schema: z.object({ removed: z.literal(true) }).openapi('PasskeyRemoved'),
         },
     });
 }

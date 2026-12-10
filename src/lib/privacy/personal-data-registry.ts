@@ -433,6 +433,25 @@ export const PERSONAL_DATA_REGISTRY: readonly PersonalDataEntry[] = [
             + 'credential artefact.',
     },
     {
+        model: 'PasskeyCredential',
+        columns: ['userId'],
+        disposition: 'ERASE_ONLY',
+        action: 'DELETE_ROW',
+        reason:
+            'A passkey this person signs in with (#3478). Deleted at erasure so no '
+            + 'sign-in survives it. Not exported: a credential artefact, and the '
+            + 'person sees their passkeys on their own security page.',
+    },
+    {
+        model: 'PasskeyChallenge',
+        columns: ['userId'],
+        disposition: 'ERASE_ONLY',
+        action: 'DELETE_ROW',
+        reason:
+            'A five-minute challenge for adding a passkey (#3478). Deleted with '
+            + 'the account; never exported — it is a transient credential artefact.',
+    },
+    {
         model: 'PlatformAuditLog',
         columns: ['actorUserId'],
         disposition: 'RETAIN_ONLY',

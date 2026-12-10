@@ -692,6 +692,10 @@ describe('CI Guard: No direct prisma in tenant-scoped code', () => {
         // rls-coverage; its writers are the platform-tenant console and the
         // person's own `/api/auth/access-key`, neither in a tenant context.
         'access-keys.ts',
+        // #3478 — `PasskeyCredential` / `PasskeyChallenge` are deployment-wide
+        // like `AccessKey`: a sign-in happens before any farm. Classified in
+        // rls-coverage; every read is keyed on the person or the credential id.
+        'passkeys.ts',
         // Trends (feat/trends-data-backbone) — `MarketPriceSeries` /
         // `MarketPricePoint` are GLOBAL market-price cache tables (no tenantId
         // / no RLS, like SoilSample / CadastreArchive / Framework), shared
