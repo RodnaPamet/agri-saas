@@ -34,10 +34,29 @@ const ESM_TRANSFORM_ALLOW_LIST =
     'sanitize-html|htmlparser2|domelementtype|domhandler|domutils|dom-serializer|entities|' +
     // web-push 4 is ESM-only ("type": "module", no default export), and so
     // is the https-proxy-agent 9 line it imports, with that package's own
-    // two dependencies. Node 22 can `require` ESM but jest's CommonJS
-    // runtime cannot (it needs Node 24.9+), so every suite that loads the
-    // REAL module — the person-push integration suites, not the unit test,
-    // which mocks it — failed with "Must use import to load ES Module".
+    // two dependencies. jest's CommonJS runtime cannot `require` an ESM
+    // package, so the suite that loads the REAL module fails with "Must use
+    // import to load ES Module".
+    //
+    // THIS IS NOT VERSION-GATED, and the comment said it was until #3268's
+    // measurement (2026-12-11). It read "Node 22 can require ESM but jest's
+    // CommonJS runtime cannot (it needs Node 24.9+)", which made retiring
+    // these four the concrete payoff of a Node major. Measured on 24.14.1:
+    // the same suite fails with the identical error, because jest does not
+    // use Node's `require` — it has its own CJS module registry, and the Node
+    // version is irrelevant to it. Plain `node -e "require('web-push')"`
+    // works on 22 AND 24. What would retire this entry is jest's own ESM
+    // support or `--experimental-vm-modules`, not a platform bump.
+    //
+    // The failing suite is `tests/unit/web-push.test.ts`, a UNIT test. The
+    // comment named "the person-push integration suites, not the unit test,
+    // which mocks it" — backwards: those suites DO mock the package and pass
+    // either way, which is why a probe aimed at them has no discriminating
+    // power.
+    //
+    // If you trim this list, keep the alternation NON-EMPTY: an empty one
+    // leaves `node_modules/(?!()/)`, which passes everything and reads as
+    // "the entry was unnecessary".
     'web-push|https-proxy-agent|agent-base|proxy-agent-negotiate';
 
 // ─── Coverage thresholds ─────────────────────────────────────────────
