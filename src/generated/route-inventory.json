@@ -85,6 +85,21 @@
       "documented": true
     },
     {
+      "path": "/api/account/passkeys",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/account/passkeys/options",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/account/passkeys/{passkeyId}",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/account/profile",
       "status": "live",
       "documented": true
@@ -310,12 +325,22 @@
       "documented": true
     },
     {
+      "path": "/api/auth/native/passkey",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/auth/native/revoke",
       "status": "live",
       "documented": true
     },
     {
       "path": "/api/auth/native/start",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/auth/passkey/options",
       "status": "live",
       "documented": true
     },

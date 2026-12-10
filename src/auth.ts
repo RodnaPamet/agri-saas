@@ -58,6 +58,18 @@ import { secureCookiesEnabled } from '@/lib/auth/secure-cookies';
 import { redeemPendingInvites } from '@/lib/auth/invite-redemption';
 import { markEmailVerifiedByIdp } from '@/lib/auth/email-verified-by-idp';
 import { isAccessPending } from '@/lib/auth/access-pending';
+import { verifyPasskeySignIn } from '@/app-layer/usecases/passkeys';
+
+/**
+ * The two providers that are OURS rather than an identity provider's:
+ * a password and a passkey (#3478). Everywhere this file asks "did an IdP
+ * vouch for this sign-in" — account linking by email, `emailVerifiedByIdp`,
+ * marking the email verified — a passkey is the same answer as a password:
+ * no. Spelled as a set so a third first-party method cannot be forgotten at
+ * one of the five sites and treated as an OAuth provider at it.
+ */
+const FIRST_PARTY_PROVIDERS = new Set(['credentials', 'passkey']);
+const isIdpProvider = (provider: string) => !FIRST_PARTY_PROVIDERS.has(provider);
 
 // ─── Type augmentation ──────────────────────────────────────────────
 //
@@ -166,6 +178,12 @@ declare module 'next-auth/jwt' {
         mfaPending?: boolean;
         /** Tenant IDs owing a second factor this session has not presented. */
         mfaPendingTenantIds?: string[];
+        /**
+         * #3478 — signed in with a passkey, which counts as the second factor
+         * (owner ruling 2026-12-10). Set once at sign-in; every later pass
+         * reads it instead of re-deriving MFA from the farms' policies.
+         */
+        mfaByPasskey?: boolean;
         /** P3.1 — no recorded terms acceptance; the Edge holds at /accept-terms. */
         termsPending?: boolean;
         /** #3463 — a new account not yet let in; the Edge holds at /access-key. */
@@ -451,6 +469,44 @@ const providers: NextAuthOptions['providers'] = [
             };
         },
     }),
+    // ── Passkey (#3478) ──
+    //
+    // A WebAuthn assertion the browser produced against a challenge from
+    // `POST /api/auth/passkey/options`. Every failure is the same `null` —
+    // unknown passkey, bad signature, spent challenge — so the page learns
+    // nothing about which accounts exist. Existing accounts only: nothing
+    // here creates a user, because a passkey is added by a signed-in person.
+    Credentials({
+        id: 'passkey',
+        name: 'Passkey',
+        credentials: {
+            challengeId: { label: 'Challenge', type: 'text' },
+            response: { label: 'Response', type: 'text' },
+        },
+        async authorize(credentials) {
+            const challengeId = credentials?.challengeId;
+            const raw = credentials?.response;
+            if (typeof challengeId !== 'string' || typeof raw !== 'string') return null;
+            let response: unknown;
+            try {
+                response = JSON.parse(raw);
+            } catch {
+                return null;
+            }
+            if (typeof response !== 'object' || response === null) return null;
+            const who = await verifyPasskeySignIn({
+                challengeId,
+                response,
+            });
+            if (!who) return null;
+            const user = await prisma.user.findUnique({
+                where: { id: who.userId },
+                select: { id: true, email: true, name: true },
+            });
+            if (!user?.email) return null;
+            return { id: user.id, email: user.email, name: user.name };
+        },
+    }),
 ];
 
 // ─── Sign in with Apple — web flow (P4.2) ───────────────────────────
@@ -642,7 +698,7 @@ export const authOptions: NextAuthOptions = {
 
             // R-3: defensive email-verified check for OAuth.
             if (
-                account.provider !== 'credentials' &&
+                isIdpProvider(account.provider) &&
                 profile &&
                 'email_verified' in profile &&
                 profile.email_verified === false
@@ -673,7 +729,7 @@ export const authOptions: NextAuthOptions = {
             // that interpolation — `?error=Callback`, which
             // `lib/auth/redirect-error-codes.ts` maps to the generic copy.
             // The real error keeps its detail in our logs.
-            if (account.provider !== 'credentials' && user.email) {
+            if (isIdpProvider(account.provider) && user.email) {
                 try {
                     const existingUser = await prisma.user.findFirst({
                         where: { emailHash: { in: hashForLookupCandidates(user.email) } },
@@ -754,20 +810,20 @@ export const authOptions: NextAuthOptions = {
                         // invite by address alone; signIn above has
                         // already rejected any provider reporting
                         // email_verified === false.
-                        emailVerifiedByIdp: account.provider !== 'credentials',
+                        emailVerifiedByIdp: isIdpProvider(account.provider),
                     });
                 }
 
                 // An OAuth sign-in confirms the address (#3178). Before the
                 // claims are read, so this very session carries the timestamp
                 // and is not held in slow mode for the age of its token.
-                if (account.provider !== 'credentials') {
+                if (isIdpProvider(account.provider)) {
                     await markEmailVerifiedByIdp(user.id);
                 }
 
                 await applyMembershipClaims(token, user.id);
 
-                if (account.provider !== 'credentials') {
+                if (isIdpProvider(account.provider)) {
                     // The provider only. It names which identity minted this
                     // session, is not a credential, and costs a short string.
                     // The three token fields that stood here left with the
@@ -924,6 +980,17 @@ export const authOptions: NextAuthOptions = {
                     }
                 }
 
+                // #3478 — a passkey IS the second factor (owner ruling
+                // 2026-12-10): user verification is required at both
+                // ceremonies, so it is a device plus Face ID or its PIN.
+                if (account.provider === 'passkey') {
+                    token.mfaByPasskey = true;
+                    token.mfaPending = false;
+                    // Only the MFA lookup's own failure is moot; any other
+                    // error stays.
+                    if (token.error === 'MfaDependencyFailure') delete token.error;
+                }
+
                 // ── Epic C.3 — record operational session row ──
                 try {
                     const { recordNewSession } = await import(
@@ -1046,7 +1113,7 @@ export const authOptions: NextAuthOptions = {
             }
 
             // MFA challenge completion check.
-            if (token.mfaPending === true && token.userId && token.tenantId) {
+            if (token.mfaByPasskey !== true && token.mfaPending === true && token.userId && token.tenantId) {
                 try {
                     const enrollment = await prisma.userMfaEnrollment.findUnique({
                         where: {
@@ -1093,7 +1160,10 @@ export const authOptions: NextAuthOptions = {
             // TWO queries regardless of how many farms: one for the settings,
             // one for the enrolments of only the farms whose policy can oblige
             // anything. A farm with MFA off — the common case — costs nothing.
-            if (token.userId) {
+            if (token.mfaByPasskey === true) {
+                // Every farm's factor was presented at sign-in (#3478).
+                token.mfaPendingTenantIds = [];
+            } else if (token.userId) {
                 const membershipTenantIds = (token.memberships ?? [])
                     .map((m) => m.tenantId)
                     .filter((id): id is string => typeof id === 'string' && id.length > 0);
@@ -1267,6 +1337,12 @@ export const authOptions: NextAuthOptions = {
  *       absence is what hid this, and a present `false` says a decision was
  *       made.
  *
+ *   'passkey'
+ *       A fresh sign-in WITH a passkey (#3478). A passkey is the second
+ *       factor by owner ruling (2026-12-10) — user verification is required —
+ *       so the claim is written FALSE as for 'inherit-satisfied'; its own
+ *       name so the reason is visible at the call site.
+ *
  *   'evaluate'
  *       A fresh sign-in with no prior proof — the SSO callbacks, which mint a
  *       cookie session without going through the `jwt` callback at all. The
@@ -1280,7 +1356,7 @@ export const authOptions: NextAuthOptions = {
  * produce a claim that can never clear — every refresh re-challenging, which
  * is a lockout rather than a gate and the reverse of the bug being fixed.
  */
-export type MfaClaimSource = 'inherit-satisfied' | 'evaluate';
+export type MfaClaimSource = 'inherit-satisfied' | 'passkey' | 'evaluate';
 
 export async function buildSessionClaims(input: {
     userId: string;

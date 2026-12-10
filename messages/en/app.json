@@ -5474,6 +5474,26 @@
         },
         "security": {
             "title": "Account security",
+            "passkeys": {
+                "title": "Passkeys",
+                "intro": "Sign in with Face ID, Touch ID or your device PIN instead of a password or code. A passkey added on an iPhone works here too.",
+                "loading": "Loading…",
+                "loadFailed": "The list could not be loaded.",
+                "addFailed": "The passkey was not added. Try again.",
+                "removeFailed": "The passkey was not removed. Try again.",
+                "emptyTitle": "No passkeys yet",
+                "emptyBody": "Add one and sign in without a password.",
+                "unnamed": "Passkey",
+                "added": "Added {when}",
+                "lastUsed": "Last used {when}",
+                "neverUsed": "Not used yet",
+                "remove": "Remove",
+                "add": "Add a passkey",
+                "unsupported": "This browser does not support passkeys.",
+                "confirmTitle": "Remove this passkey?",
+                "confirmBody": "“{name}” will no longer be able to sign in to your account.",
+                "confirmAction": "Remove passkey"
+            },
             "devices": {
                 "title": "My devices",
                 "intro": "Where you are signed in. Signing out one device leaves the others alone.",
@@ -6966,6 +6986,14 @@
         }
     },
     "errors": {
+        "PASSKEYS_UNAVAILABLE": "Signing in with a passkey is not available right now.",
+        "PASSKEY_ALREADY_ADDED": "This passkey is already on an account.",
+        "PASSKEY_CHALLENGE_INVALID": "That passkey request expired. Try again.",
+        "PASSKEY_LIMIT": "This account already has the maximum of 20 passkeys.",
+        "PASSKEY_NOT_FOUND": "That passkey does not exist.",
+        "PASSKEY_NOT_VERIFIED": "The passkey could not be verified. Try again.",
+        "PASSKEY_RESPONSE_INVALID": "The passkey response could not be read.",
+        "USER_NOT_FOUND": "That account does not exist.",
         "CADASTRAL_ID_INVALID": "That is not a cadastral parcel number.",
         "ACCESS_KEY_INVALID": "This key is not valid. Check it, or ask for a new one.",
         "ACCESS_KEY_REQUIRED": "An access key is required.",

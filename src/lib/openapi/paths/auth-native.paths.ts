@@ -55,6 +55,7 @@
  * credential is gone, restart at step 1.
  */
 import { z } from '@/lib/openapi/zod';
+import { NativePasskeySignInSchema } from '@/lib/schemas';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { op, rawErrorResponses, codedErrorResponses } from './helpers';
 
@@ -483,6 +484,70 @@ export function registerAuthNativePaths(registry: OpenAPIRegistry): void {
             description:
                 'Acknowledged. `{ "revoked": true }` regardless of whether a token matched — see the description.',
             schema: z.object({ revoked: z.literal(true) }).openapi('NativeRevokeResponse'),
+        },
+    });
+
+    // ── Passkeys (#3478) ──────────────────────────────────────────────
+    op(registry, {
+        method: 'post',
+        path: '/api/auth/passkey/options',
+        operationId: 'startPasskeySignIn',
+        summary: 'A passkey sign-in challenge',
+        description:
+            'WebAuthn request options for signing in with a passkey (#3478), shared by the web login '
+            + 'page and the phone. Names no account: the passkey is DISCOVERABLE, so the device offers '
+            + 'the ones it holds for this host, and this call reveals nothing about which accounts '
+            + 'exist. Single-use challenge, five minutes. Anonymous, on the login rate limit.',
+        tags: ['Auth'],
+        security: NO_AUTH,
+        success: {
+            status: 200,
+            description: 'The challenge and the options.',
+            schema: z
+                .object({
+                    challengeId: z.string(),
+                    options: z
+                        .object({
+                            challenge: z.string().openapi({ description: 'Base64url, single-use.' }),
+                            rpId: z.string().openapi({ description: 'The app\'s host.' }),
+                            timeout: z.number().int().optional(),
+                            userVerification: z.string().openapi({ description: 'Always `required`.' }),
+                            allowCredentials: z.array(z.unknown()).optional().openapi({ description: 'Empty: the passkey is discoverable.' }),
+                        })
+                        .passthrough()
+                        .openapi({ description: '`PublicKeyCredentialRequestOptionsJSON` — hand it to the platform\'s passkey API as is.' }),
+                })
+                .openapi('PasskeySignInOptions'),
+        },
+    });
+
+    op(registry, {
+        method: 'post',
+        path: '/api/auth/native/passkey',
+        operationId: 'signInWithPasskey',
+        summary: 'Sign in with a passkey — assertion to token pair',
+        description:
+            'The phone exchanges a passkey assertion for the token pair every native sign-in returns '
+            + '(#3478). Existing accounts only: it never creates one. **A passkey is the second '
+            + 'factor** (owner ruling 2026-12-10) — user verification is required — so there is no '
+            + '`202` ticket here and the session is MFA-satisfied.'
+            + '\n\n**Every failure is `400 { "error": "invalid_grant" }`** — an unknown passkey, a '
+            + 'bad signature and a spent or expired challenge are indistinguishable on purpose. Ask '
+            + 'for a fresh challenge and try again. `termsPending` and `accessPending` mean what they '
+            + 'mean on `POST /api/auth/native/apple`.',
+        tags: ['Auth'],
+        security: NO_AUTH,
+        body: NativePasskeySignInSchema,
+        extraResponses: rawErrorResponses({
+            400: '`invalid_grant` — a BARE body. Covers every way the assertion can fail, deliberately indistinguishable.',
+        }),
+        success: {
+            status: 200,
+            description: 'The token pair.',
+            schema: NativeTokenPair.extend({
+                termsPending: z.boolean(),
+                accessPending: z.boolean(),
+            }).openapi('PasskeySignInTokens'),
         },
     });
 }

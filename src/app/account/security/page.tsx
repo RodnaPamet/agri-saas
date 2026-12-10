@@ -6,6 +6,7 @@ import { Heading } from '@/components/ui/typography';
 
 import { ChangePasswordForm } from './ChangePasswordForm';
 import { DeviceList } from './DeviceList';
+import { PasskeyList } from './PasskeyList';
 
 export default async function AccountSecurityPage() {
     const session = await auth();
@@ -28,6 +29,9 @@ export default async function AccountSecurityPage() {
                     the native client: the only remedy a person had was «sign
                     out everywhere», and a capability nothing mounts is
                     unreachable. */}
+                {/* «Passkey» (#3478): add one here, then sign in with it on
+                    the web or the phone. */}
+                <PasskeyList />
                 <DeviceList />
             </div>
         </div>

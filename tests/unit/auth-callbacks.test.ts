@@ -667,6 +667,23 @@ describe('jwt callback — MFA enforcement at sign-in', () => {
         expect(result.mfaPending).toBe(true);
     });
 
+    // #3478 (owner 2026-12-10): a passkey IS the second factor. The same
+    // REQUIRED farm as above — so the only difference is the provider, and
+    // the test above is this one's control.
+    it('does not challenge a PASSKEY sign-in on a REQUIRED farm, and marks the session', async () => {
+        secSettingsFindUnique.mockResolvedValue({
+            mfaPolicy: 'REQUIRED',
+            mfaFailClosed: false,
+        });
+
+        const result = await signIn({ account: { provider: 'passkey' } });
+
+        expect(result.mfaPending).toBe(false);
+        expect(result.mfaByPasskey).toBe(true);
+        expect(result.mfaPendingTenantIds ?? []).toEqual([]);
+    });
+
+
     it('challenges an enrolled user when the policy is OPTIONAL', async () => {
         // Break: not challenging someone who opted in silently
         // downgrades their account security.
@@ -793,6 +810,16 @@ describe('jwt callback — MFA enforcement at sign-in', () => {
         // Ordered before the claim read, so THIS session's token carries it.
         expect(userUpdateMany.mock.invocationCallOrder[0]).toBeLessThan(
             userFindUnique.mock.invocationCallOrder[0],
+        );
+    });
+
+    it('#3478: a PASSKEY sign-in never marks the address verified — it is ours, not an IdP\'s', async () => {
+        // The google case above is this one's control.
+        secSettingsFindUnique.mockResolvedValue(null);
+        userUpdateMany.mockClear();
+        await signIn({ account: { provider: 'passkey' } });
+        expect(userUpdateMany).not.toHaveBeenCalledWith(
+            expect.objectContaining({ data: { emailVerified: expect.any(Date) } }),
         );
     });
 

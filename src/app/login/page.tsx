@@ -3,6 +3,7 @@ import { useEffect, useState, Suspense } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { getProviders, signIn } from 'next-auth/react';
+import { browserSupportsWebAuthn, startAuthentication } from '@simplewebauthn/browser';
 import { useTranslations, useLocale } from 'next-intl';
 
 import { messageKeyForErrorParam } from '@/lib/auth/redirect-error-codes';
@@ -91,6 +92,8 @@ function LoginForm() {
      * remain either way.
      */
     const [appleAvailable, setAppleAvailable] = useState(false);
+    /** #3478 — the server offers passkeys AND this browser can make one. */
+    const [passkeyAvailable, setPasskeyAvailable] = useState(false);
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [name, setName] = useState('');
@@ -143,6 +146,9 @@ function LoginForm() {
             // the return would hide the Apple button on exactly the
             // deployment where sign-in is OAuth-only (#1673).
             setAppleAvailable(Boolean(providers?.apple));
+            // Before the early return too, for the same reason: passkeys are
+            // for exactly the OAuth-only deployment that hides the form.
+            setPasskeyAvailable(Boolean(providers?.passkey) && browserSupportsWebAuthn());
 
             if (uiConfig?.credentialsFormHidden === true) {
                 setCredentialsEnabled(false);
@@ -209,6 +215,34 @@ function LoginForm() {
             // for some emails and not others.
         }
         setResendState('sent');
+    };
+
+    /**
+     * «Вход с passkey» (#3478): a challenge from the server, the browser's own
+     * passkey sheet, then the `passkey` provider verifies. Closing the sheet
+     * is the person changing their mind, so it says nothing; every other
+     * failure says the same thing, like a wrong password does.
+     */
+    const handlePasskeySignIn = async () => {
+        setError('');
+        setLoading(true);
+        try {
+            const optionsRes = await fetch('/api/auth/passkey/options', { method: 'POST' });
+            if (!optionsRes.ok) throw new Error('options');
+            const { challengeId, options } = await optionsRes.json();
+            const response = await startAuthentication({ optionsJSON: options });
+            const result = await signIn('passkey', {
+                challengeId,
+                response: JSON.stringify(response),
+                redirect: false,
+                callbackUrl,
+            });
+            if (result?.error) throw new Error('signin');
+            window.location.href = callbackUrl;
+        } catch (err) {
+            if ((err as { name?: string })?.name !== 'NotAllowedError') setError(t('passkeyFailed'));
+            setLoading(false);
+        }
     };
 
     const handleOAuthSignIn = async (provider: string) => {
@@ -379,6 +413,20 @@ function LoginForm() {
                                     <svg className="w-5 h-5" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
                                         <path d="M17.05 12.73c-.02-2.2 1.8-3.26 1.88-3.31-1.02-1.5-2.61-1.7-3.18-1.73-1.35-.14-2.64.79-3.33.79-.69 0-1.75-.77-2.87-.75-1.48.02-2.84.86-3.6 2.18-1.54 2.66-.39 6.6 1.1 8.76.73 1.06 1.6 2.25 2.74 2.21 1.1-.05 1.52-.71 2.85-.71 1.33 0 1.7.71 2.86.69 1.18-.02 1.93-1.08 2.65-2.14.84-1.23 1.18-2.42 1.2-2.48-.03-.01-2.3-.88-2.32-3.51zM14.88 5.9c.61-.74 1.02-1.77.91-2.8-.88.04-1.94.59-2.57 1.32-.56.65-1.05 1.7-.92 2.7.98.08 1.98-.5 2.58-1.22z" />
                                     </svg>
+                                </Button>
+                            ) : null}
+                            {/* «Вход с passkey» (#3478). Existing accounts only —
+                                a passkey is added on the security page after
+                                signing in the usual way. */}
+                            {passkeyAvailable ? (
+                                <Button
+                                    type="button"
+                                    variant="secondary"
+                                    onClick={handlePasskeySignIn}
+                                    disabled={loading}
+                                    className="w-full"
+                                >
+                                    {t('continueWithPasskey')}
                                 </Button>
                             ) : null}
                         </div>

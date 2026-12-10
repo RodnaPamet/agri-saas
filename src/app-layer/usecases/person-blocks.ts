@@ -34,6 +34,13 @@ import { logger } from '@/lib/observability/logger';
 export interface PersonBlock {
     blockedUserId: string;
     createdAt: Date;
+    /**
+     * The blocked person's PUBLISHED name, or null (agrent-ios #755): what
+     * the phone's «Блокирани потребители» shows beside «Отблокирай». The same
+     * rule a channel post's author follows — only a name they chose to
+     * publish, never `User.name`.
+     */
+    name: string | null;
 }
 
 /**
@@ -133,8 +140,43 @@ export async function listOwnBlocks(ctx: UserContext): Promise<PersonBlock[]> {
             take: 500,
             select: { blockedUserId: true, createdAt: true },
         });
-        return rows;
+        // `PersonProfile` has RLS disabled, so `published: true` is the
+        // only thing withholding an unpublished name — asserted in the suite.
+        const profiles = rows.length
+            ? await db.personProfile.findMany({
+                  where: { userId: { in: rows.map((r) => r.blockedUserId) }, published: true },
+                  select: { userId: true, displayName: true },
+              })
+            : [];
+        const names = new Map(
+            profiles
+                .map((p) => [p.userId, p.displayName?.trim() ?? ''] as const)
+                .filter(([, n]) => n.length > 0),
+        );
+        return rows.map((r) => ({ ...r, name: names.get(r.blockedUserId) ?? null }));
     });
+}
+
+/**
+ * The people `userId` has blocked — the authors a channel read leaves out of
+ * that person's own feed, thread and search (agrent-ios #755, owner
+ * 2026-12-10, App Store guideline 1.2).
+ *
+ * ONE direction on purpose. A block hides the blocked person's posts from the
+ * BLOCKER; the blocked person keeps seeing channel posts, which are public, so
+ * nothing they can observe changes — the silence P5.2b promises. Takes the
+ * caller's transaction: a person-context read, where `user_block_select`
+ * admits the blocker's own rows.
+ */
+export async function blockedByMe(db: PrismaTx, userId: string): Promise<string[]> {
+    const rows = await db.userBlock.findMany({
+        where: { blockerUserId: userId },
+        // The same bound as `listOwnBlocks`: a person who has blocked more
+        // than 500 people has a problem a feed filter will not solve.
+        take: 500,
+        select: { blockedUserId: true },
+    });
+    return rows.map((r) => r.blockedUserId);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

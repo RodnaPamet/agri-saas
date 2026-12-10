@@ -72,7 +72,7 @@ import { publishChannelActivityEvent } from '@/lib/notifications/notification-bu
 import { enqueue } from '@/app-layer/jobs/queue';
 import { resolveRecipientLocale } from '@/lib/email/recipient-locale';
 import { translateFor } from '@/lib/i18n/server-messages';
-import { blockedAmong } from '@/app-layer/usecases/person-blocks';
+import { blockedAmong, blockedByMe } from '@/app-layer/usecases/person-blocks';
 import { logger } from '@/lib/observability/logger';
 import { sanitizePlainText } from '@/lib/security/sanitize';
 import type { UserContext } from '@/app-layer/types';
@@ -1200,10 +1200,13 @@ export async function searchChannelPosts(
     );
 
     const inner = await runInUserContext(ctx, async (tx) => {
+        const hidden = await blockedByMe(tx, ctx.userId);
         const rows = await tx.channelPost.findMany({
             where: {
                 AND: [
                     ...beforeClause(opts.before, opts.beforeId),
+                    // People I blocked: their posts are not found either.
+                    ...(hidden.length > 0 ? [{ authorUserId: { notIn: hidden } }] : []),
                     // The needle. `mode: 'insensitive'` so «ПШЕНИЦА» finds
                     // «пшеница» — Bulgarian is the product's language and a
                     // case-sensitive search would be useless in it.
@@ -1338,11 +1341,15 @@ export async function readChannelFeed(
         if (!channel) {
             throw codedNotFound('CHANNEL_NOT_FOUND', 'That channel does not exist.');
         }
+        // People I blocked are left out IN the query, never after it — the
+        // `limit + 1` probe below would otherwise miscount (P8.5).
+        const hidden = await blockedByMe(tx, ctx.userId);
         const rows = await tx.channelPost.findMany({
             where: {
                 channelId,
                 parentPostId: null,
                 AND: beforeClause(opts?.before, opts?.beforeId),
+                ...(hidden.length > 0 ? { authorUserId: { notIn: hidden } } : {}),
             },
             orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
             // `limit + 1` is the hasMore probe. Nothing is filtered AFTER this
@@ -1602,9 +1609,12 @@ export async function readPostReplies(
                 'That post is itself a reply, and a thread is only one level deep.',
             );
         }
+        const hidden = await blockedByMe(tx, ctx.userId);
         const rows = await tx.channelPost.findMany({
             where: {
                 parentPostId: postId,
+                // People I blocked, in the query for the hasMore probe's sake.
+                ...(hidden.length > 0 ? { authorUserId: { notIn: hidden } } : {}),
                 // (createdAt, id) keyset, matching the order below. AND, never
                 // a sibling `OR` key — P8.5 records that a second `OR` in the
                 // same object silently replaces the first.

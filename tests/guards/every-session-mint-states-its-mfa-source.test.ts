@@ -25,6 +25,7 @@ import path from 'node:path';
 
 import { blankNonCode } from '../helpers/blank-non-code';
 import { collectSourceFiles, REPO_ROOT } from '../helpers/collect-files';
+import type { MfaClaimSource } from '@/auth';
 
 /**
  * Every call site, and the proof each one relies on.
@@ -34,7 +35,7 @@ import { collectSourceFiles, REPO_ROOT } from '../helpers/collect-files';
  * site, because "it inherits" is the claim that needs checking when one of
  * these is edited.
  */
-const EXPECTED: Record<string, 'inherit-satisfied' | 'evaluate'> = {
+const EXPECTED: Record<string, MfaClaimSource> = {
     // Holds an auth code, issued by `native/complete` only once the cookie
     // session's `mfaPending` is false.
     'src/app/api/auth/native/exchange/route.ts': 'inherit-satisfied',
@@ -53,6 +54,9 @@ const EXPECTED: Record<string, 'inherit-satisfied' | 'evaluate'> = {
     // was just presented and verified, two statements above the mint. Apple
     // sign-in has no browser sheet, so this is where the code is collected.
     'src/app/api/auth/native/mfa/route.ts': 'inherit-satisfied',
+    // #3478 — a FRESH sign-in whose credential IS the second factor (owner
+    // ruling 2026-12-10): user verification is required at the ceremony.
+    'src/app/api/auth/native/passkey/route.ts': 'passkey',
 };
 
 const read = (rel: string): string =>
