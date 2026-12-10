@@ -293,21 +293,19 @@ export const ENCRYPTED_FIELDS: Readonly<Record<string, readonly string[]>> = {
 
     // ─── Compliance audits (model: Audit, not AuditLog) ────
 
-    // ─── Epic G-4 access review campaigns ──────────────
-    //  Both columns can carry sensitive reviewer rationale that
-    //  should be encrypted at rest:
-    //  - AccessReview.description: campaign narrative ("Q1 2026
-    //    SOC 2 access review — focus on engineering admin access").
-    //  - AccessReviewDecision.notes: per-user justification for
-    //    REVOKE / MODIFY ("Removed because user left engineering
-    //    on 2026-04-15").
-    //  Adding these to the manifest is also necessary because the
-    //  fan-out write path encrypts any field NAMED `notes` (it
-    //  appears on four other models). Without an explicit entry
-    //  the read path wouldn't know to decrypt, returning the v2:
-    //  ciphertext to callers.
-    AccessReview: ['description'],
-    AccessReviewDecision: ['notes'],
+    // ─── Epic G-4 access review campaigns — GONE (#3484) ───
+    //  `AccessReview.description` and `AccessReviewDecision.notes` were here,
+    //  and both models are dropped: 0 rows in production, and no sidebar ever
+    //  offered the page. No ciphertext existed to strand, so this removal is
+    //  the safe direction of the ordering rule below — the dangerous one is
+    //  narrowing a field that HAS stored ciphertext.
+    //
+    //  The reason the entries existed is worth keeping, because it is about
+    //  the fan-out rather than about these models: `notes` appears on four
+    //  other models, so the write path would have encrypted the column
+    //  whatever this manifest said, and without an explicit entry the READ
+    //  path would not have known to decrypt it. A model that carries a field
+    //  name another model declares is not optional here.
 
     // ─── Enterprise-grain — marketing contracts + yield ────
     //  The NEGOTIATED free text on a grain contract is the most
@@ -330,8 +328,8 @@ export const ENCRYPTED_FIELDS: Readonly<Record<string, readonly string[]>> = {
     //  terms, what a payment covered, and (on a PAYROLL-category row) who
     //  was paid for what. That is personal as well as commercial detail,
     //  so it is encrypted at rest. `description` is a field name shared
-    //  with several other models (Finding, Vendor, VendorEvidenceBundle,
-    //  AccessReview) — this entry is what makes the middleware treat
+    //  with several other models (Finding, Vendor, VendorEvidenceBundle —
+    //  and AccessReview until #3484) — this entry is what makes the middleware treat
     //  CostEntry.description as encrypted; every other model's
     //  `description` is unaffected.
     //
@@ -356,8 +354,10 @@ export const ENCRYPTED_FIELDS: Readonly<Record<string, readonly string[]>> = {
     //  model absent from this file got a column encrypted because some
     //  unrelated model declared a field of the same name. Measured: 18
     //  (model, field) pairs, and `ExchangeListing.description` was encrypted
-    //  because `Task`, `AccessReview` and `CostEntry` each declare a
+    //  because `Task`, `AccessReview` and `CostEntry` each declared a
     //  `description` — three unrelated models deciding a fourth model's fate.
+    //  (`AccessReview` went in #3484; the measurement is what it was at the
+    //  time, and the mechanism is unchanged.)
     //
     //  The fan-out is narrowed in the same change, which is why these have to
     //  be here: narrowing stops the middleware DECRYPTING a non-manifest

@@ -215,26 +215,29 @@ function decryptOnRead(
  * entry cannot linger either: `inviter`, `invitedByUser` and `creator` were
  * all mapped here and none of the three exists in the schema at all.
  *
+ * It fired again on the other axis when #3484 retired the access-review
+ * surface — `closedBy`, `deletedBy`, `subjectUser`, `decidedBy` and
+ * `executedBy` were ALL that surface's relation keys and no surviving model
+ * declares any of them, so all five went. Five dead entries from one deleted
+ * feature is what the derived check buys over the instruction it replaced:
+ * nobody would have thought to look here.
+ *
  * Exported for that guard.
  */
 export const RELATION_KEY_TO_MODEL: Record<string, string> = {
     // --- User ---
     actor: 'User',
     assignee: 'User',
-    closedBy: 'User',
     completedBy: 'User',
     createdBy: 'User',
     // #3463 — `AccessKey.usedBy`, the account that spent a key.
     usedBy: 'User',
-    decidedBy: 'User',
-    deletedBy: 'User',
     // #2948 — `MachineTracker.driversInformedBy`, the person who recorded
     // that the drivers were told before a tracker started reporting. That
     // record exists to be AUDITABLE, so it is read back with the tracker and
     // shown; without this key the include renders the envelope verbatim and
     // the one field proving the obligation was met reads as ciphertext.
     driversInformedBy: 'User',
-    executedBy: 'User',
     invitedBy: 'User',
     owner: 'User',
     ownerUser: 'User',
@@ -243,7 +246,6 @@ export const RELATION_KEY_TO_MODEL: Record<string, string> = {
     // renders the envelope verbatim.
     purgedBy: 'User',
     reviewer: 'User',
-    subjectUser: 'User',
     target: 'User',
     uploadedBy: 'User',
     user: 'User',

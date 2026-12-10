@@ -377,23 +377,7 @@ export interface DataLifecyclePayload {
 }
 
 /** Policy review reminder */
-export interface AccessReviewReminderPayload {
-    /** Optional: scope the scan to a single tenant. Omit for the
-     *  system-wide nightly scan. */
-    tenantId?: string;
-}
-
 export interface PolicyReviewReminderPayload {
-    tenantId?: string;
-}
-
-/**
- * Audit Coherence S7 (2026-05-24) — access review overdue
- * escalation. Sister job to `access-review-reminder` — same payload
- * shape (tenant-scope opt-in), separate job because the fan-out
- * recipients are tenant admins, not the campaign reviewer.
- */
-export interface AccessReviewOverdueEscalationPayload {
     tenantId?: string;
 }
 
@@ -1135,8 +1119,6 @@ export interface JobPayloadMap {
     'key-rotation': KeyRotationPayload;
     'tenant-dek-rotation': TenantDekRotationPayload;
     'evidence-import': EvidenceImportPayload;
-    'access-review-reminder': AccessReviewReminderPayload;
-    'access-review-overdue-escalation': AccessReviewOverdueEscalationPayload;
     'task-due-notification': TaskDueNotificationPayload;
     'sharepoint-delta-sync': SharePointDeltaSyncPayload;
     'sharepoint-delta-sync-dispatch': SharePointDeltaSyncDispatchPayload;
@@ -1413,18 +1395,6 @@ export const JOB_DEFAULTS: Record<JobName, {
     'data-lifecycle': {
         attempts: 2,
         backoff: { type: 'exponential', delay: 10000 },
-        removeOnComplete: 200,
-        removeOnFail: 500,
-    },
-    'access-review-reminder': {
-        attempts: 2,
-        backoff: { type: 'exponential', delay: 5000 },
-        removeOnComplete: 200,
-        removeOnFail: 500,
-    },
-    'access-review-overdue-escalation': {
-        attempts: 2,
-        backoff: { type: 'exponential', delay: 5000 },
         removeOnComplete: 200,
         removeOnFail: 500,
     },

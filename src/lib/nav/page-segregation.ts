@@ -48,7 +48,6 @@ export const BACK_AFFORDANCE_EXEMPT_SUBPAGES: readonly string[] = [
  * than from anyone remembering to update this list.
  */
 export const MAIN_PAGES: readonly string[] = [
-    '/access-reviews',
     '/admin',
     '/assets',
     '/calendar',
@@ -75,7 +74,6 @@ export const MAIN_PAGES: readonly string[] = [
  */
 export const SUBPAGES: readonly string[] = [
     // Access reviews
-    '/access-reviews/[reviewId]',
 
     // Admin subpages
     '/admin/api-keys',

@@ -48,10 +48,10 @@ const ADOPTED_PAGES: ReadonlyArray<Adopter> = [
   // Certification scheme detail (schemes roadmap PR2) — a NEW detail page;
   // /schemes previously had no [schemeKey] route at all. Registered against
   // the CLIENT, which is where the shell is mounted; the server page only
-  // fetches (same shape as the grain-bin and access-review entries).
+  // fetches (same shape as the grain-bin entry).
   // Grain bins roadmap PR2 — new detail pages adopt the shell at creation.
-  // Registered against the CLIENT, which is where the shell is mounted (same
-  // shape as the access-review entry below) — the server page only fetches.
+  // Registered against the CLIENT, which is where the shell is mounted (the same
+  // shape) — the server page only fetches.
   { page: "src/app/t/[tenantSlug]/(app)/grain/bins/[binId]/BinDetailClient.tsx", entity: "Grain bin" },
   // Exchange messaging — a NEW detail page (a conversation on a listing),
   // adopting the shell at creation as this ratchet requires. Registered
@@ -60,7 +60,6 @@ const ADOPTED_PAGES: ReadonlyArray<Adopter> = [
   { page: "src/app/t/[tenantSlug]/(app)/exchange/threads/[threadId]/ThreadClient.tsx", entity: "Exchange thread" },
   // Wave 1 (PR-4)
   { page: "src/app/t/[tenantSlug]/(app)/assets/[id]/page.tsx", entity: "Asset" },
-  { page: "src/app/t/[tenantSlug]/(app)/access-reviews/[reviewId]/AccessReviewDetailClient.tsx", entity: "Access review" },
   // Wave 2 (PR-4b)
   { page: "src/app/t/[tenantSlug]/(app)/farm-tasks/[taskId]/FarmTaskDetailClient.tsx", entity: "Farm task" },
   // Agriculture (Feature 1) — spray-prescription map.

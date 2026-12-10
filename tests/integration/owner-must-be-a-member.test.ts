@@ -8,6 +8,12 @@
  * and used to address an assignment notice — and stayed unchecked. Executed
  * against real rows, through the real usecases, so the check runs on the
  * caller's own transaction the way production does.
+ *
+ * A fifth case covered the access-review REVIEWER and went with that surface
+ * (#3484). The remaining four are the owner shape; the reviewer one was the
+ * only `*UserId` here that named a person to DO something rather than to own
+ * something, so if a future surface takes an assignee id from a body, this
+ * file is where its case belongs.
  */
 import { randomUUID } from 'crypto';
 
@@ -17,7 +23,6 @@ import { makeRequestContext } from '../helpers/make-context';
 import { createLocation } from '@/app-layer/usecases/location';
 import { createEvidence } from '@/app-layer/usecases/evidence';
 import { createAsset } from '@/app-layer/usecases/asset';
-import { createAccessReview } from '@/app-layer/usecases/access-review';
 
 const describeFn = DB_AVAILABLE ? describe : describe.skip;
 
@@ -68,12 +73,6 @@ describeFn('a named owner must be an ACTIVE member of this farm (#3208)', () => 
 
     it('an asset cannot be assigned to an outsider', async () => {
         await expect(createAsset(ctx, { name: `${TAG} трактор`, type: 'TRACTOR', ownerUserId: outsiderId }))
-            .rejects.toMatchObject({ code: 'TARGET_USER_NOT_IN_TENANT' });
-    });
-
-    it('an access review cannot be assigned to a reviewer from another farm', async () => {
-        const adminCtx = makeRequestContext('ADMIN', { tenantId: FARM, tenantSlug: FARM, userId: editorId });
-        await expect(createAccessReview(adminCtx, { name: `${TAG} преглед`, scope: 'ALL_USERS', reviewerUserId: outsiderId }))
             .rejects.toMatchObject({ code: 'TARGET_USER_NOT_IN_TENANT' });
     });
 

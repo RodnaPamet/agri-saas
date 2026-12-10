@@ -66,11 +66,6 @@ const DETAIL_PAGES: DetailPageEntry[] = [
         adopted: true,
         note: "Assets detail — uses <MetaStrip> for classification / owner / lifecycle / criticality.",
     },
-    {
-        file: "src/app/t/[tenantSlug]/(app)/access-reviews/[reviewId]/AccessReviewDetailClient.tsx",
-        adopted: true,
-        note: "Access review detail — uses <MetaStrip> in the Client component (page.tsx is a server shell).",
-    },
 ];
 
 describe("MetaStrip detail-page coverage", () => {
@@ -130,7 +125,11 @@ describe("MetaStrip detail-page coverage", () => {
         // 9 → 8: the risk detail page went with the register.
         // 8 → 3 (GRC teardown phase 2): the practice / policy / vendor /
         // audit / finding detail pages went with the inherited surface.
-        expect(DETAIL_PAGES.length).toBeGreaterThanOrEqual(3);
+        // 3 → 2 (#3484): the access-review detail page, the last of the
+        // inherited GRC detail pages, went with its surface. Two is thin for a
+        // drift detector, and that is the honest reading: this registry now
+        // covers the journal and asset detail pages and nothing else.
+        expect(DETAIL_PAGES.length).toBeGreaterThanOrEqual(2);
     });
 
     it("MetadataBar (the deprecated sibling primitive) has zero production adopters", () => {

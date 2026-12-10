@@ -397,7 +397,11 @@ const ROOT = path.resolve(__dirname, '../..');
 // been mounted nowhere since phase 1 deleted the page, so the suite was
 // asserting about a component no route could reach, but it is still one fewer
 // rendered test and the floor says so rather than keeping slack.
-const RENDERED_TEST_FLOOR = 280;
+// 280 → 278 (#3484): `access-reviews-list` and `access-review-detail` went
+// with the access-review surface. Also a loss, and a sharper one — both were
+// REAL rendered tests of a page a person could open, unlike the rail. They
+// are gone because the page is, which is the only reason this floor may fall.
+const RENDERED_TEST_FLOOR = 278;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,

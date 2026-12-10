@@ -28,7 +28,6 @@
  * than sliding into a two-slot allowance nothing occupies. Everything
  * else had already migrated:
  *   - PrescriptionPanel, VersionDiff, WidgetPicker → Combobox/RadioGroup.
- *   - access-reviews decision picker → ToggleGroup; its modal target-role
  *     picker → Combobox.
  *   - admin/members row-action menu → Popover (never a native select).
  */
@@ -282,8 +281,6 @@ describe('Epic 55 — migrated surfaces must not regress to native <select>', ()
         'admin/roles/page.tsx',
         'admin/api-keys/page.tsx',
         'admin/integrations/page.tsx',
-        // Dropdown-unification pass — access-reviews decision + target-role
-        'access-reviews/[reviewId]/AccessReviewDetailClient.tsx',
     ].map((rel) => `app/t/[tenantSlug]/(app)/${rel}`);
 
     // Shared components migrated when the scan scope was widened to

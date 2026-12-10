@@ -88,8 +88,13 @@ const SWITCHERS = [
  *
  * 81 — measured 2026-10-22, #2134. Set to the live count, not above it, so
  * the ceiling has no slack to absorb the next addition silently.
+ *
+ * 81 → 76 (#3470, the «Процеси» page) → 75 (#3484, the access-review detail
+ * and list suites). Both are DELETIONS: no suite learned to say which device
+ * it means, the suites that could not say it are gone. Banked anyway, because
+ * the slack check below is what makes this line mean anything.
  */
-const UNSPECIFIED_CEILING = 76;
+const UNSPECIFIED_CEILING = 75;
 
 /** Resolve an import specifier to a file on disk, or null if not ours. */
 function resolveSpec(from: string, spec: string): string | null {

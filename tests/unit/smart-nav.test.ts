@@ -28,7 +28,6 @@ describe('page-segregation', () => {
     it('classifies drilled-in routes as subpages', () => {
         expect(classifyRoute('/t/acme/locations/loc-123')).toBe('subpage');
         expect(classifyRoute('/t/acme/assets/a1')).toBe('subpage');
-        expect(classifyRoute('/t/acme/access-reviews/r1')).toBe('subpage');
     });
 
     it('returns unknown for unclassified / non-tenant paths', () => {
@@ -39,9 +38,11 @@ describe('page-segregation', () => {
     it('normalises a runtime path to its [param] pattern', () => {
         expect(normalizePathname('/t/acme/locations/abc-123')).toBe('/locations/[locationId]');
         expect(normalizePathname('/t/acme/dashboard')).toBe('/dashboard');
-        expect(normalizePathname('/t/acme/access-reviews/r1')).toBe(
-            '/access-reviews/[reviewId]',
-        );
+        // A two-segment dynamic subpage, which is the case the single-segment
+        // examples above cannot exercise. It read `/access-reviews/r1` until
+        // #3484 retired that route; `/assets/a1` is the same shape and is
+        // still classified, so the normaliser is still covered on both axes.
+        expect(normalizePathname('/t/acme/assets/a1')).toBe('/assets/[id]');
     });
 
     it('has no route listed in BOTH main and subpage lists', () => {
@@ -95,8 +96,8 @@ describe('canonical-parents', () => {
 
     it('leaves a static parent href untouched — the shape every real route has today', () => {
         expect(
-            expandDynamicSegments('/access-reviews', '/access-reviews/[reviewId]', '/t/acme/access-reviews/r1'),
-        ).toBe('/access-reviews');
+            expandDynamicSegments('/assets', '/assets/[id]', '/t/acme/assets/a1'),
+        ).toBe('/assets');
     });
 
     it('substitutes only segments present in BOTH child pattern and parent href', () => {

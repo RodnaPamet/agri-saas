@@ -231,7 +231,13 @@ export const LIMITS: Limits = {
     // unnoticed. Nothing was JUSTIFIED here and nothing was fixed; the debt
     // was deleted along with its code, and the ceiling records where the debt
     // now actually sits.
-    suppressionCeiling: 1453,
+    //
+    // 1453 -> 1444 (#3484): the access-review surface, the same shape again.
+    // The `unjustifiedCeiling` moved too (376 -> 359), which its own slack
+    // check caught separately — nine suppressions and seventeen unjustified
+    // ones left with two retirements in two days, and neither number would
+    // have moved if the deletion had been the only thing recorded.
+    suppressionCeiling: 1444,
     /**
      * `eslint-disable` directives that suppress nothing. ZERO, and it stays.
      *
@@ -278,7 +284,12 @@ export const LIMITS: Limits = {
     // Exactly 17, which is the useful part — the `refs` batch moved 18 from
     // 14 directives because some cover two findings on a line, and this one
     // moving 1:1 says each of these governs a single `useEffect` call.
-    unjustifiedCeiling: 376,
+    //
+    // LOWERED 376 -> 359 (#3484), and this one is NOT a conversion: seventeen
+    // undocumented disables went with the access-review surface. The number
+    // matching #1730's seventeen is a coincidence worth flagging so nobody
+    // reads it as that batch being repeated.
+    unjustifiedCeiling: 359,
     // The 13 error-severity mutes that exist today. `no-explicit-any` is
     // escalated to `error` for the security surface by the override at
     // `eslint.config.mjs:116`, so those mutes turn the repo's STRICTEST scoping

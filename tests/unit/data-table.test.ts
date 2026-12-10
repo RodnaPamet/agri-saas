@@ -1629,12 +1629,15 @@ describe('Architecture compliance — no ad-hoc tables on list pages', () => {
   // its models — both entries dropped rather than kept as dangling
   // exclusions, since the "excluded pages still exist" check below would
   // otherwise assert on files that are gone on purpose)
-  // AccessReviewDetailClient: list-of-decisions inside a campaign
-  // detail page; per-row inline decision dropdown + decision dialog
-  // sit on the row itself — a list inside a parent record, not a list page.
-  const EXCLUDED_PAGES = [
-    'AccessReviewDetailClient.tsx',
-  ];
+  // EMPTY since #3484. `AccessReviewDetailClient` was the last entry — a
+  // list-of-decisions inside a campaign detail page, with a per-row inline
+  // dropdown and a decision dialog on the row itself, which is a list inside
+  // a parent record rather than a list page. Both exemptions this list has
+  // ever held were that same shape (the audit surface was the other), so the
+  // SHAPE is what to recognise if it returns rather than either file name.
+  // The `excluded pages still exist` check below now iterates nothing, which
+  // is why the population print above matters more than it did.
+  const EXCLUDED_PAGES: string[] = [];
 
   // Discover all *Client.tsx files in the app directory
   function findClientFiles(dir: string): string[] {

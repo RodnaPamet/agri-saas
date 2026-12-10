@@ -812,33 +812,39 @@
     },
     {
       "path": "/api/t/{tenantSlug}/access-reviews",
-      "status": "live",
-      "documented": true
+      "status": "retired",
+      "documented": true,
+      "reason": "Retired 2026-12-10 (#3484). Owner ruling the same day — \"Retire it — nobody uses it\" — on the measure-then-remove option, with the row counts in the question. Measured on agrent_production first: 0 AccessReview, 0 AccessReviewDecision, 0 audit rows carrying `accessReviewId`, 0 `ACCESS_REVIEW_*` outbox rows. No campaign was ever created. The campaign list + create. Found by #3483: tightening `pages-are-reachable`’s exclusions showed that NO sidebar section named the screen these routes served, so the only way a person reached it was typing the URL — the #2844 shape, and the third instance that guard has caught. This retired the whole `access-reviews` PATH FAMILY, so it left `SCOPABLE_FAMILIES` too and an API key can no longer name an `access-reviews:*` scope — the same consequence #3470 had for `ai`. The ledger is append-only and this entry is why: a client that still builds the path can see that it is gone and when (#1087). The two tables are dropped in the same change, with an inverse script per deploy/rollback/README.md."
     },
     {
       "path": "/api/t/{tenantSlug}/access-reviews/{reviewId}",
-      "status": "live",
-      "documented": true
+      "status": "retired",
+      "documented": true,
+      "reason": "Retired 2026-12-10 (#3484). Owner ruling the same day — \"Retire it — nobody uses it\" — on the measure-then-remove option, with the row counts in the question. Measured on agrent_production first: 0 AccessReview, 0 AccessReviewDecision, 0 audit rows carrying `accessReviewId`, 0 `ACCESS_REVIEW_*` outbox rows. No campaign was ever created. One campaign with its decision rows. This retired the whole `access-reviews` PATH FAMILY, so it left `SCOPABLE_FAMILIES` too and an API key can no longer name an `access-reviews:*` scope — the same consequence #3470 had for `ai`. The ledger is append-only and this entry is why: a client that still builds the path can see that it is gone and when (#1087). The two tables are dropped in the same change, with an inverse script per deploy/rollback/README.md."
     },
     {
       "path": "/api/t/{tenantSlug}/access-reviews/{reviewId}/close",
-      "status": "live",
-      "documented": true
+      "status": "retired",
+      "documented": true,
+      "reason": "Retired 2026-12-10 (#3484). Owner ruling the same day — \"Retire it — nobody uses it\" — on the measure-then-remove option, with the row counts in the question. Measured on agrent_production first: 0 AccessReview, 0 AccessReviewDecision, 0 audit rows carrying `accessReviewId`, 0 `ACCESS_REVIEW_*` outbox rows. No campaign was ever created. Closed a campaign and froze its decisions. The close-out wrote the five count fields on `StatusChangeSchema` (`total`, `counts`, `confirmed`, `executed`, `skipped`), which are KEPT — they are generic sweep vocabulary and that schema is `.strict()`. This retired the whole `access-reviews` PATH FAMILY, so it left `SCOPABLE_FAMILIES` too and an API key can no longer name an `access-reviews:*` scope — the same consequence #3470 had for `ai`. The ledger is append-only and this entry is why: a client that still builds the path can see that it is gone and when (#1087). The two tables are dropped in the same change, with an inverse script per deploy/rollback/README.md."
     },
     {
       "path": "/api/t/{tenantSlug}/access-reviews/{reviewId}/decisions/{decisionId}",
-      "status": "live",
-      "documented": true
+      "status": "retired",
+      "documented": true,
+      "reason": "Retired 2026-12-10 (#3484). Owner ruling the same day — \"Retire it — nobody uses it\" — on the measure-then-remove option, with the row counts in the question. Measured on agrent_production first: 0 AccessReview, 0 AccessReviewDecision, 0 audit rows carrying `accessReviewId`, 0 `ACCESS_REVIEW_*` outbox rows. No campaign was ever created. Recorded a reviewer’s verdict (CONFIRM / REVOKE / MODIFY). Its audit verb, `review_decision_submitted`, went with it. This retired the whole `access-reviews` PATH FAMILY, so it left `SCOPABLE_FAMILIES` too and an API key can no longer name an `access-reviews:*` scope — the same consequence #3470 had for `ai`. The ledger is append-only and this entry is why: a client that still builds the path can see that it is gone and when (#1087). The two tables are dropped in the same change, with an inverse script per deploy/rollback/README.md."
     },
     {
       "path": "/api/t/{tenantSlug}/access-reviews/{reviewId}/decisions/{decisionId}/revoke",
-      "status": "live",
-      "documented": true
+      "status": "retired",
+      "documented": true,
+      "reason": "Retired 2026-12-10 (#3484). Owner ruling the same day — \"Retire it — nobody uses it\" — on the measure-then-remove option, with the row counts in the question. Measured on agrent_production first: 0 AccessReview, 0 AccessReviewDecision, 0 audit rows carrying `accessReviewId`, 0 `ACCESS_REVIEW_*` outbox rows. No campaign was ever created. Executed a REVOKE decision against the membership. The only route on this surface that changed a permission rather than recording an opinion, which is why #1793 gave it its own reachability test — that test is deleted with it. This retired the whole `access-reviews` PATH FAMILY, so it left `SCOPABLE_FAMILIES` too and an API key can no longer name an `access-reviews:*` scope — the same consequence #3470 had for `ai`. The ledger is append-only and this entry is why: a client that still builds the path can see that it is gone and when (#1087). The two tables are dropped in the same change, with an inverse script per deploy/rollback/README.md."
     },
     {
       "path": "/api/t/{tenantSlug}/access-reviews/{reviewId}/evidence",
-      "status": "live",
-      "documented": true
+      "status": "retired",
+      "documented": true,
+      "reason": "Retired 2026-12-10 (#3484). Owner ruling the same day — \"Retire it — nobody uses it\" — on the measure-then-remove option, with the row counts in the question. Measured on agrent_production first: 0 AccessReview, 0 AccessReviewDecision, 0 audit rows carrying `accessReviewId`, 0 `ACCESS_REVIEW_*` outbox rows. No campaign was ever created. Rendered the campaign’s PDF evidence artefact for an auditor. `Evidence` and `FileRecord` are untouched: only the `AccessReviewEvidence` relation goes, not anything it pointed at. This retired the whole `access-reviews` PATH FAMILY, so it left `SCOPABLE_FAMILIES` too and an API key can no longer name an `access-reviews:*` scope — the same consequence #3470 had for `ai`. The ledger is append-only and this entry is why: a client that still builds the path can see that it is gone and when (#1087). The two tables are dropped in the same change, with an inverse script per deploy/rollback/README.md."
     },
     {
       "path": "/api/t/{tenantSlug}/admin/access-keys",

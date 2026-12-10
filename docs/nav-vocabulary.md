@@ -102,8 +102,10 @@ measurement went the other way and is the reason the ruling stands rather than
 being a close call: **six catalogue values contain «канал», five of them P9.3's
 own refusals** — `CHANNEL_ARCHIVED` («Този канал е затворен»),
 `CHANNEL_BANNED`, `CHANNEL_NOT_A_MEMBER`, `CHANNEL_NOT_FOUND`,
-`CHANNEL_SLOW_MODE` — and the sixth is «по друг канал» in an access-review
-email, the communication sense. The irrigation sense appears nowhere.
+`CHANNEL_SLOW_MODE` — and the sixth was «по друг канал» in an access-review
+email, the communication sense (that email went with #3484, so the count is
+five today and the measurement is what it was). The irrigation sense appears
+nowhere.
 
 So the word already ships as this product's name for this concept, and
 renaming the surface would have left five refusals using a noun the nav did
