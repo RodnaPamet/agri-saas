@@ -1,4 +1,9 @@
-/* eslint-disable react-hooks/exhaustive-deps -- Various useEffect/useMemo dep arrays in this file deliberately omit identity-unstable callbacks (handlers recreated each render) or use selector functions whose change-detection happens elsewhere. Adding the deps would either trigger unnecessary re-runs OR cause infinite render loops; the proper structural fix is to wrap parent-level callbacks in useCallback. Tracked in #2927. */
+/* eslint-disable react-hooks/exhaustive-deps -- TWO findings, neither a parent
+   callback in the sense this header used to claim: a `useMemo` omitting `minY`
+   (a plain value) and a `useLayoutEffect` omitting `setLeftAxisMargin` and
+   `tickFormat`. The layout effect measures and reports axis width upward, so
+   including the setter risks a measure/report loop — that one is PERMANENT, not
+   deferred. `minY` is a decision (#2927). */
 import { AxisLeft } from "@visx/axis";
 import { Group } from "@visx/group";
 import { Line } from "@visx/shape";

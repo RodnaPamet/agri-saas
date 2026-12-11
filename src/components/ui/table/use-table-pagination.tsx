@@ -3,7 +3,11 @@
  * carries an inline disable directive; collectively they should
  * migrate to useTenantSWR (Epic 69 shape) so the rule can lift. */
 
-/* eslint-disable react-hooks/exhaustive-deps -- Various useEffect/useMemo dep arrays in this file deliberately omit identity-unstable callbacks (handlers recreated each render) or use selector functions whose change-detection happens elsewhere. Adding the deps would either trigger unnecessary re-runs OR cause infinite render loops; the proper structural fix is to wrap parent-level callbacks in useCallback. Tracked in #2927. */
+/* eslint-disable react-hooks/exhaustive-deps -- ONE finding: a `useEffect`
+   omitting `onPageChange`, a parent callback it CALLS. Including it would re-run
+   the effect whenever the caller re-renders, and the effect's job is to notify
+   that same caller — the loop shape. Permanent unless the call sites wrap it
+   (#2927). */
 import { PaginationState } from "@tanstack/react-table";
 import { useEffect, useState } from "react";
 

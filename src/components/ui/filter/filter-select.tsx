@@ -5,7 +5,12 @@
  * carries an inline disable directive; collectively they should
  * migrate to useTenantSWR (Epic 69 shape) so the rule can lift. */
 
-/* eslint-disable react-hooks/exhaustive-deps -- Various useEffect/useMemo dep arrays in this file deliberately omit identity-unstable callbacks (handlers recreated each render) or use selector functions whose change-detection happens elsewhere. Adding the deps would either trigger unnecessary re-runs OR cause infinite render loops; the proper structural fix is to wrap parent-level callbacks in useCallback. Tracked in #2927. */
+/* eslint-disable react-hooks/exhaustive-deps -- THREE findings, all parent
+   callbacks: `reset`, `onSearchChange`, `onSelectedFilterChange`. This is the
+   file the old header described accurately. Each is recreated per render by its
+   caller, so including it would re-run the effect on every parent render — and
+   two of these effects notify the parent, which is the loop shape. The remedy
+   is at the CALL SITES, not here (#2927). */
 import { cn } from "@/lib/cn";
 import { truncate } from "@/lib/text-utils";
 import { useTranslations } from "next-intl";

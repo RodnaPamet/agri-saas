@@ -233,11 +233,17 @@ export const LIMITS: Limits = {
     // now actually sits.
     //
     // 1453 -> 1444 (#3484): the access-review surface, the same shape again.
+    // 1444 -> 1443 (#2927): `funnel-chart.tsx` lost its file-level
+    // `exhaustive-deps` disable, because its ONE suppressed finding was an
+    // excess `steps` dependency on a memo over a module-level function — fixed,
+    // so the disable became inert and this gate said so. A deletion is not
+    // progress in general, but this one is: one fewer blanket over a file, and
+    // the eight that remain now describe what they actually suppress.
     // The `unjustifiedCeiling` moved too (376 -> 359), which its own slack
     // check caught separately — nine suppressions and seventeen unjustified
     // ones left with two retirements in two days, and neither number would
     // have moved if the deletion had been the only thing recorded.
-    suppressionCeiling: 1444,
+    suppressionCeiling: 1443,
     /**
      * `eslint-disable` directives that suppress nothing. ZERO, and it stays.
      *
