@@ -512,7 +512,22 @@ describe('InventoryClient — product modal', () => {
         );
         await u.click(screen.getByRole('button', { name: 'Cancel' }));
 
-        await u.click(screen.getAllByRole('button', { name: 'New product' })[0]);
+        // `findAll`, not `getAll` — the only query in this test that runs
+        // immediately after a dialog CLOSES. `getAll*` throws on an empty
+        // match, so this line asserted that Radix had unmounted the edit
+        // sheet by the time the click dispatched, which is a statement about
+        // the library's teardown timing and not about this test's subject
+        // (that `openNewProduct` resets the form). The Radix patch bump in
+        // this PR defers that unmount by a frame and the line threw
+        // `Unable to find an accessible element` with the sheet still open in
+        // the printed DOM.
+        //
+        // Waiting is also the honest experiment: if the sheet genuinely never
+        // closed, this still fails — a timeout rather than an immediate
+        // throw — so the change tells "slower" apart from "broken" instead of
+        // papering over either.
+        const [newProduct] = await screen.findAllByRole('button', { name: 'New product' });
+        await u.click(newProduct);
         await waitFor(() =>
             expect(screen.getByPlaceholderText('e.g. Roundup PowerMAX')).toHaveValue(''),
         );
