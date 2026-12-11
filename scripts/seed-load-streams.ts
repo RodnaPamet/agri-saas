@@ -162,7 +162,34 @@ async function seed(): Promise<void> {
     // hashing per user would spend five minutes computing the same digest —
     // and `prisma/seed.ts` already shares one hash for the same reason.
     const passwordHash = await bcrypt.hash(password, 12);
-    const consent = { acceptedTermsAt: new Date(), acceptedTermsVersion: TERMS_VERSION };
+    /**
+     * Every gate a signed-in person passes before a route will answer them.
+     *
+     * `accessGrantedAt` joined this object after #3463 held every new account
+     * at `/access-key`, and the load test is what found the omission — the
+     * hard way. The streams scenario failed on its schedule for days with
+     * `stream_rejected` at 70,341 and no status recorded anywhere, and the
+     * answer turned out to be one line: `403 ACCESS_KEY_REQUIRED` from the
+     * middleware, for every account this script creates.
+     *
+     * #3463 updated `prisma/seed.ts` and `scripts/seed-demo.ts` and missed
+     * this one, which is the shape worth naming rather than the bug: a gate
+     * that holds every NEW account has to be satisfied by every script that
+     * makes one, and the population is "seeds that create a User" — not "the
+     * seeds somebody remembered". `seed-gates-are-satisfied` derives that
+     * population now.
+     *
+     * Grouped into one object on purpose. Both are set on CREATE **and on
+     * UPDATE**, because re-seeding has to REPAIR: an account made before a
+     * terms bump — or before access keys existed — would otherwise sit at
+     * `/accept-terms` or `/access-key` for ever and never reach the stream,
+     * reported as a load failure rather than as stale seed data.
+     */
+    const gates = {
+        acceptedTermsAt: new Date(),
+        acceptedTermsVersion: TERMS_VERSION,
+        accessGrantedAt: new Date(),
+    };
 
     let created = 0;
     /** Email → id, so the pair loop below needs no second lookup per account. */
@@ -173,16 +200,17 @@ async function seed(): Promise<void> {
         // `emailHash` nor return the ids the memberships need.
         const user = await prisma.user.upsert({
             where: { emailHash: hashForLookup(email) },
-            // Re-seeding REPAIRS: an account seeded before a terms bump would
-            // otherwise sit at /accept-terms and never reach the stream.
-            update: { passwordHash, ...consent },
+            // Re-seeding REPAIRS: an account seeded before a terms bump — or
+            // before #3463's access-key gate existed — would otherwise sit at
+            // /accept-terms or /access-key and never reach the stream.
+            update: { passwordHash, ...gates },
             create: {
                 email,
                 emailHash: hashForLookup(email),
                 passwordHash,
                 name: `Load Stream ${i}`,
                 uiLanguage: 'bg',
-                ...consent,
+                ...gates,
             },
         });
         await prisma.tenantMembership.upsert({

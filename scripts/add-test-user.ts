@@ -28,7 +28,15 @@ async function main() {
         let user = await prisma.user.findUnique({ where: { emailHash: hashForLookup(u.email) } });
         if (!user) {
             user = await prisma.user.create({
-                data: { email: u.email, name: u.name, passwordHash },
+                // #3463 holds every new account at `/access-key` until a key
+                // is spent or an invitation accepted, so a test user created
+                // without this cannot open a single page.
+                data: {
+                    email: u.email,
+                    name: u.name,
+                    passwordHash,
+                    accessGrantedAt: new Date(),
+                },
             });
         }
 

@@ -79,7 +79,21 @@ const VUS = Number(__ENV.VUS || 1000);
 /** RFC 2606 reserved TLD — matches `scripts/seed-load-streams.ts`. */
 const EMAIL_DOMAIN = 'load.invalid';
 
-/** A stream the server refused with something other than 204 — a real failure. */
+/**
+ * A stream the server refused with something other than 204 — a real failure.
+ *
+ * TAGGED BY STATUS, and the tag is the point (#2914). This counter was bare,
+ * and the scheduled run has failed on it for a MONTH — 37 recorded failures,
+ * the latest `stream_rejected: 70341` at 705/s — without once saying WHAT the
+ * server answered. A count with no status is a probe with no discriminating
+ * power: 70,341 of anything looks the same, so a reader can tell that every
+ * stream was refused and nothing about why, and the issue accumulated
+ * comments instead of a diagnosis.
+ *
+ * With the tag, the summary prints a line per status
+ * (`{ status:401 }`, `{ status:500 }`, …) and the first reader of the next
+ * failure knows whether it is auth, a crash, or a limiter.
+ */
 const rejected = new Counter('stream_rejected');
 /**
  * A 204. Three causes, all of which invalidate the run rather than failing one
@@ -226,7 +240,30 @@ export default function (data) {
         refused204.add(1);
         return;
     }
-    rejected.add(1);
+
+    rejected.add(1, { status: String(res.status) });
+
+    // ONE line, from ONE VU, on its FIRST iteration — the body as well as the
+    // status, truncated.
+    //
+    // The status tag above makes the SUMMARY diagnosable; this makes the LOG
+    // diagnosable, which is a different need: a coded refusal carries its
+    // reason in the body, and k6's summary cannot show a body at all. A 401
+    // and a 500 are both "every stream refused" in the metrics and completely
+    // different problems here.
+    //
+    // Guarded this tightly because the failing run did 70,341 iterations: an
+    // unguarded log would be 70,341 lines, and `--log-failed` would then show
+    // the teardown rather than the cause, which is how the month of failures
+    // read. `iterationInTest === 0 && vu.idInTest === 1` is at most one line
+    // per run, and `iterationInTest` is the property `realtime-delivery.js`
+    // already uses — a second spelling of "which iteration is this" is how two
+    // scripts in one directory come to disagree.
+    if (exec.vu.idInTest === 1 && exec.scenario.iterationInTest === 0) {
+        console.error(
+            `stream REJECTED status=${res.status} body=${String(res.body).slice(0, 300)}`,
+        );
+    }
 }
 
 export function handleSummary(data) {

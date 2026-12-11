@@ -37,12 +37,20 @@ async function main(): Promise<void> {
 
         const user = await prisma.user.upsert({
             where: { emailHash: hashForLookup(email) },
-            update: { name },
+            // `accessGrantedAt` on UPDATE as well as create, so re-running
+            // this REPAIRS an account made before #3463's access-key gate
+            // existed rather than leaving it held at `/access-key`.
+            update: { name, accessGrantedAt: new Date() },
             create: {
                 email,
                 emailHash: hashForLookup(email),
                 name,
                 emailVerified: new Date(),
+                // #3463 holds every new account at `/access-key` until a key
+                // is spent or an invitation accepted. A dev helper that makes
+                // an OWNER has to let them in too, or the account it creates
+                // cannot open a single page.
+                accessGrantedAt: new Date(),
             },
         });
 
