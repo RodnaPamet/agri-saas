@@ -234,23 +234,58 @@ test.describe('Asset Edit Modal', () => {
         await safeGoto(page, `/t/${tenantSlug}/assets`);
         await page.waitForSelector('h1', { timeout: 15000 });
 
-        // Premise: read-only session (no write affordance on the list).
-        const canWrite = await page
-            .locator('#new-asset-btn')
-            .isVisible({ timeout: 3000 })
+        // The list has to have SETTLED before either premise probe below can
+        // mean anything (#3493).
+        //
+        // Both probes were `isVisible({ timeout: 3000 })`, and that option is
+        // documented as ignored: `isVisible()` samples one instant and never
+        // waits. So a probe fired before first paint read "no write access"
+        // and "no rows" — and the second one then `test.skip()`s, which is
+        // indistinguishable from a pass. This test is an AUTHORIZATION
+        // assertion, so that is the worst available failure direction: it
+        // could silently not run, and nothing in the log separated "the
+        // premise genuinely did not hold on the shared tenant" from "the page
+        // had not painted yet".
+        //
+        // The first probe failed the other way, which is subtler: a
+        // late-painting `#new-asset-btn` read as NO write access, so the test
+        // proceeded on a premise it had not verified — and then asserted the
+        // absence of an Edit button that a reader would correctly lack and a
+        // writer's page simply had not drawn yet.
+        //
+        // So: wait for the list to resolve to something POSITIVE — a row link
+        // or the empty state — and keep "I could not find out" as its own
+        // outcome with its own reason. A skip now means the premise, not the
+        // timing.
+        const firstLink = page
+            .getByRole('main')
+            .locator('a[id^="asset-link-"]')
+            .first();
+        const emptyState = page
+            .getByRole('main')
+            .locator('text=/no .+ found|no .+ yet|no .+ match/i')
+            .first();
+        const listSettled = await firstLink
+            .or(emptyState)
+            .first()
+            .waitFor({ state: 'visible', timeout: 15_000 })
+            .then(() => true)
             .catch(() => false);
+        test.skip(
+            !listSettled,
+            'assets list did not render within 15s — the read-only premise is UNVERIFIABLE here, '
+                + 'which is not the same as unmet; skipping rather than asserting on an unpainted page',
+        );
+
+        // Premise: read-only session (no write affordance on the list). A bare
+        // `isVisible()` is correct now — the state is decided.
+        const canWrite = await page.locator('#new-asset-btn').isVisible();
         test.skip(
             canWrite,
             'session has write access on the shared tenant — read-only gate premise not met',
         );
 
-        const firstLink = page
-            .getByRole('main')
-            .locator('a[id^="asset-link-"]')
-            .first();
-        const hasAsset = await firstLink
-            .isVisible({ timeout: 3000 })
-            .catch(() => false);
+        const hasAsset = await firstLink.isVisible();
         test.skip(!hasAsset, 'no asset row to open on the shared tenant');
 
         // Navigate by URL (full load, retried) instead of clicking the

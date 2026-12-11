@@ -66,25 +66,52 @@ test.describe('DataTable Platform — Cross-page regression', () => {
             ? page.locator(`[data-testid="${opts.testId}"] table`)
             : page.locator('table').first();
 
-        // Table might be empty — that's fine, but the structure should exist
-        // unless there's genuinely no data (empty state shown instead).
-        // Bumped from 5s → 15s: admin audit-log occasionally takes
-        // longer than 5s on the first load (the audit-log API hits a
-        // hash-chain integrity check before returning), and the
-        // 5s budget produced a flake under load.
-        const tableVisible = await tableLocator.isVisible({ timeout: 15000 }).catch(() => false);
+        // The table, or the empty state when there is genuinely no data — ONE
+        // auto-waiting wait for whichever arrives (#3493).
+        //
+        // This was two `isVisible({ timeout })` probes, nominally 15s and 3s,
+        // and **both budgets were fiction**. The installed playwright-core
+        // types say so in terms: `@deprecated This option is ignored.` /
+        // "does not wait for the element to become visible and returns
+        // immediately". So the helper sampled the DOM at one instant, and any
+        // load that delayed first paint past it failed all three attempts
+        // together.
+        //
+        // It reddened main at `cb78bb056`. The artifact is what settles the
+        // diagnosis rather than fitting it: the failing attempt's
+        // `error-context.md` carries a page snapshot with the table PRESENT,
+        // because the snapshot is taken after the assertion — which lost a
+        // race, on a page that was fine. `Assets row double-click navigates to
+        // detail`, same page and same data, passed eleven seconds later.
+        //
+        // The comment this replaces recorded a careful 5s → 15s bump "because
+        // the 5s budget produced a flake under load". That bump changed
+        // nothing — the option was ignored before and after — and the flake it
+        // was written to fix is the one that reddened main. The skeleton check
+        // below has used the auto-waiting matcher all along, with a comment
+        // explaining this exact distinction; the lesson was learnt in one block
+        // and not applied in this one.
+        //
+        // `.or()` is the idiomatic either/or wait (Playwright ≥1.33; this repo
+        // is on 1.65.2) and is what makes ONE budget cover both outcomes. The
+        // old shape could not: a slow EMPTY page had to lose the table race
+        // first before its own probe even started.
+        const emptyState = page
+            .locator('text=/no .+ found|no .+ yet|no .+ match/i')
+            .first();
+        await expect(tableLocator.or(emptyState).first()).toBeVisible({
+            // Admin audit-log takes longer than most on a first load: the
+            // audit-log API runs a hash-chain integrity check before it
+            // returns. This is the budget that bump MEANT to give.
+            timeout: 15_000,
+        });
 
-        if (tableVisible) {
-            // If table is visible, verify it has headers
+        // Now a bare `isVisible()` is meaningful — the race above is settled,
+        // so this reads a decided state rather than sampling an undecided one.
+        if (await tableLocator.isVisible()) {
             const headerCount = await tableLocator.locator('thead th').count();
             const minHeaders = opts?.minHeaders ?? 2;
             expect(headerCount).toBeGreaterThanOrEqual(minHeaders);
-        } else {
-            // Empty state should be visible when table has no data
-            // DataTable renders <TableEmptyState> or custom emptyState prop
-            const emptyVisible = await page.locator('text=/no .+ found|no .+ yet|no .+ match/i').isVisible({ timeout: 3000 }).catch(() => false);
-            // Either table or empty state must be present
-            expect(tableVisible || emptyVisible).toBe(true);
         }
 
         // No legacy skeleton rows once the table has loaded. This was a
