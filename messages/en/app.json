@@ -1393,6 +1393,12 @@
             "nameIdFormatPlaceholder": "urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress"
         },
         "members": {
+            "invitePending": "Awaiting acceptance",
+            "inviteRefusedEmailMismatch": "Refused — signed in with another email",
+            "inviteRefused": "Refused",
+            "inviteBounced": "Email did not arrive",
+            "inviteComplained": "Marked as spam",
+            "inviteDeliveryUnknown": "Delivery problem",
             "loadFailed": "Failed to load members",
             "invitationSingular": "invitation",
             "invitationPlural": "invitations",
@@ -5588,6 +5594,8 @@
         }
     },
     "invite": {
+        "useThisDomain": "Sign in with your address at {domain} — this invite only works for that mailbox.",
+        "hideMyEmailWarning": "If you sign in with Apple, choose «Share My Email» rather than «Hide My Email» — a hidden address can never match the invite.",
         "notAvailableTitle": "Invite not available",
         "notAvailableBody": "This invite link has expired, been revoked, or already been used. Ask your admin to send a new invite.",
         "invitedTitle": "You have been invited",

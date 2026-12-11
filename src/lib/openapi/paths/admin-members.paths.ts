@@ -40,17 +40,25 @@
  * instead: `ACTIVE` only, no session counts, and readable by any signed-in
  * member rather than admins alone.
  *
- * ── 3. An expired invite VANISHES rather than expiring ──
+ * ── 3. An expired invite VANISHES. A REFUSED one does not, since #3464 ──
  *
- * `listPendingInvites` filters `acceptedAt: null`, `revokedAt: null` AND
- * `expiresAt > now`. So an invite leaves the list for THREE different reasons
- * and all three present identically: as absence. "Never invited", "invite
- * expired" and "invite withdrawn" are indistinguishable from this endpoint.
+ * `listPendingInvites` returns `acceptedAt: null AND expiresAt > now`, OR
+ * `refusedAt != null`. So an invite still leaves the list for two reasons that
+ * present identically as absence — "never invited" and "invite expired" are
+ * indistinguishable from this endpoint, as is "withdrawn" — but a REFUSED one
+ * now comes back with `status: 'REFUSED'` instead of disappearing.
+ *
+ * That asymmetry is deliberate rather than an inconsistency to tidy up. An
+ * expired invite merely ran out of time and nothing was taken from anybody; a
+ * refusal means a real person followed a real link and was turned away, and
+ * the invite is BURNT, so the admin has something to do about it. Before
+ * #3464 that row vanished — the inviter saw no pending invite and no new
+ * member, and nothing anywhere said why.
  *
  * Worth stating because the obvious client behaviour — offer to re-invite when
- * absent — is right for all three, while the obvious client COPY ("no pending
- * invites") is misleading for the expired case. There is no `expired` state to
- * render; if one is wanted it is a server change.
+ * absent — is right for the vanishing cases, while the obvious client COPY
+ * ("no pending invites") is misleading for the expired one. There is still no
+ * `expired` state to render; if one is wanted it is a server change.
  *
  * ── 4. `bulk/delete` DEACTIVATES. `bulk/remove` removes. ──
  *
@@ -183,10 +191,21 @@ const PendingInviteSchema = z
         inviteDeliveryAt: z.string().datetime().nullable().openapi({
             description: 'When the failure was learned, not when the invite was sent.',
         }),
+        status: z.enum(['PENDING', 'REFUSED']).openapi({
+            description:
+                'Whether this invite can still be redeemed (#3464). `REFUSED` means somebody opened the link while signed in with a DIFFERENT address: `redeemInvite` claims the invite before it checks the address, so the attempt BURNT it — the row is terminal and the admin must send a new one. **Derived server-side on purpose**: do not infer it from `refusedAt`, because two clients read this list and an inference duplicated in both is how they come to disagree about what a row means.',
+        }),
+        refusedAt: z.string().datetime().nullable().openapi({
+            description: 'When the refusal happened, or `null` for a pending invite.',
+        }),
+        refusedReason: z.string().nullable().openapi({
+            description:
+                'Why it was refused. `EMAIL_MISMATCH` is the only value today and the set is CLOSED and ours — a string rather than an enum so a second reason costs a catalogue entry rather than a migration, which `invite-refusal-reasons-are-mapped` enforces. **Never an email address**: the copy a client shows is keyed on this token, and naming either mailbox here would put two people\u2019s addresses in a response an admin screen logs.',
+        }),
     })
     .openapi('PendingInvite', {
         description:
-            'A pending invite. Deliberately carries NO acceptance token: the token is a bearer credential and belongs only in the `url` the create response returns (#1450).',
+            'An invite the admin screen must show: PENDING, or REFUSED by a mismatched redemption (#3464). Deliberately carries NO acceptance token: the token is a bearer credential and belongs only in the `url` the create response returns (#1450).',
     });
 
 const InviteCreatedSchema = z

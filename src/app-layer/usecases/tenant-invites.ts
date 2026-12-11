@@ -23,6 +23,7 @@ import {
     assertCanViewAdminSettings,
 } from '../policies/admin.policies';
 import { logEvent } from '../events/audit';
+import { logger } from '@/lib/observability';
 import { appendAuditEntry } from '@/lib/audit';
 import { runInTenantContext } from '@/lib/db-context';
 import { assertWithinLimit } from '@/lib/billing/entitlements';
@@ -259,8 +260,27 @@ export async function bulkRevokeInvite(
 // ─── listPendingInvites ──────────────────────────────────────────────
 
 /**
- * List pending (non-expired, non-revoked, non-accepted) invites for
- * the calling tenant.
+ * Invites the admin screen must show: the PENDING ones, plus the ones a
+ * mismatched redemption BURNT (#3464).
+ *
+ * The name is now half right, and kept: it is the only consumer-visible name
+ * for this list and renaming it would churn the route, the spec and the iOS
+ * client for a word. What changed is the second clause of the `where`.
+ *
+ * A refused invite is `acceptedAt != null`, so the old filter dropped it —
+ * and that was the defect: the row left the screen, the inviter saw no
+ * pending invite and no new member, and nothing said why. It is NOT pending
+ * (nobody can redeem it; the token is burnt), so it comes back with
+ * `status: 'REFUSED'` rather than being silently mixed in, and the client
+ * renders it as a terminal state with «Изпрати отново» rather than as
+ * something still in flight.
+ *
+ * Expiry is deliberately NOT widened the same way. An expired invite is a
+ * thing that merely ran out of time, it is still `acceptedAt: null`, and
+ * nothing was taken away from anybody — whereas a refusal means a real person
+ * followed a real link and was turned away. If the screen should also show
+ * expired invites that is a separate product question, not a side effect of
+ * this one.
  */
 export async function listPendingInvites(ctx: RequestContext) {
     assertCanViewAdminSettings(ctx);
@@ -269,9 +289,17 @@ export async function listPendingInvites(ctx: RequestContext) {
         db.tenantInvite.findMany({
             where: {
                 tenantId: ctx.tenantId,
-                acceptedAt: null,
                 revokedAt: null,
-                expiresAt: { gt: new Date() },
+                OR: [
+                    // Pending: nobody has used it and it has not run out.
+                    { acceptedAt: null, expiresAt: { gt: new Date() } },
+                    // Refused: burnt by a mismatched redemption. No expiry
+                    // clause — the invite is dead either way, and hiding the
+                    // refusal after seven days would take the explanation
+                    // away exactly when somebody comes back to ask why their
+                    // colleague never got in.
+                    { refusedAt: { not: null } },
+                ],
             },
             // An explicit SELECT, not an `include`. A bare `findMany` returns
             // every scalar, and one of this model's scalars is `token` — the
@@ -300,6 +328,8 @@ export async function listPendingInvites(ctx: RequestContext) {
                 invitedBy: { select: { id: true, name: true } },
                 deliveryFailureKind: true,
                 deliveryFailedAt: true,
+                refusedAt: true,
+                refusedReason: true,
             },
             orderBy: { createdAt: 'desc' },
         })
@@ -321,8 +351,20 @@ export async function listPendingInvites(ctx: RequestContext) {
     // "something came back that we cannot name". Collapsing the two would make
     // an unknown provider event render as "still pending", which is the exact
     // bug this field exists to fix.
-    return rows.map(({ deliveryFailureKind, deliveryFailedAt, ...rest }) => ({
+    // `status` is DERIVED and explicit rather than left to the client to infer
+    // from `refusedAt != null`. Two clients read this list (#1769 added
+    // `inviteDelivery` at agrent-ios's request), and an inference duplicated
+    // in two places is how they come to disagree about what a row means.
+    //
+    // `refusedReason` is passed through as well as the status: the status says
+    // the invite is dead, the reason says what to tell the admin, and the
+    // copy for it lives in the catalogues rather than here — the
+    // `no-server-authored-user-copy` rule.
+    return rows.map(({ deliveryFailureKind, deliveryFailedAt, refusedAt, refusedReason, ...rest }) => ({
         ...rest,
+        status: refusedAt ? ('REFUSED' as const) : ('PENDING' as const),
+        refusedAt,
+        refusedReason,
         inviteDelivery: inviteDeliveryToken(deliveryFailureKind),
         inviteDeliveryAt: deliveryFailedAt,
     }));
@@ -366,6 +408,20 @@ export interface InvitePreview {
     expiresAt: Date;
     /** True iff the signed-in user's email matches the invite email. */
     matchesSession: boolean;
+    /**
+     * The DOMAIN of the invited address — `'icloud.com'` — and never the
+     * address itself (owner ruling 2026-12-11, #3464).
+     *
+     * This page is PUBLIC: anyone holding the token sees it, and a token gets
+     * forwarded. The full address would tell a stranger who was invited; the
+     * domain is enough for the reader to recognise which of their mailboxes
+     * was meant, and a leak discloses a provider rather than a person. It is
+     * the same line the refusal's audit row draws.
+     *
+     * Null when the address has no `@` — not expected, and a preview must not
+     * throw on a malformed stored value.
+     */
+    invitedDomain: string | null;
 }
 
 /**
@@ -404,6 +460,9 @@ export async function previewInviteByToken(
         role: invite.role,
         expiresAt: invite.expiresAt,
         matchesSession,
+        invitedDomain: invite.email.includes('@')
+            ? invite.email.slice(invite.email.lastIndexOf('@') + 1).toLowerCase()
+            : null,
     };
 }
 
@@ -523,6 +582,70 @@ export async function redeemInvite(input: {
         invite.email.toLowerCase().trim() !==
         input.userEmail.toLowerCase().trim()
     ) {
+        // ── Record the refusal BEFORE throwing (#3464) ────────────────
+        //
+        // The invite is burnt by now and `listPendingInvites` filters
+        // `acceptedAt: null`, so without these two columns the row simply
+        // LEFT the admin screen: the inviter saw no pending invite and no new
+        // member, and nothing anywhere said why. Writing the state is what
+        // makes the «Отказана» row and the «Изпрати отново» button possible.
+        //
+        // Best-effort, and deliberately so. The refusal is the security
+        // outcome and must not become conditional on a bookkeeping write — if
+        // this update fails, the caller still gets the 403 and the invite is
+        // still burnt, which is the safe direction. The same reasoning
+        // `logEvent` applies to an audit row, one layer down.
+        try {
+            await prisma.tenantInvite.update({
+                where: { id: invite.id },
+                data: { refusedAt: new Date(), refusedReason: 'EMAIL_MISMATCH' },
+            });
+        } catch (err) {
+            logger.warn('invite.refusal_not_recorded', {
+                inviteId: invite.id,
+                tenantId: invite.tenantId,
+                reason: 'EMAIL_MISMATCH',
+                error: err instanceof Error ? err.message : String(err),
+            });
+        }
+
+        // And an AUDIT row, which the farm's chain had nothing of. A burnt
+        // invite is a membership-adjacent refusal: somebody holding a valid
+        // link for this farm tried to use it and was turned away. That is
+        // exactly what an `access` row is for, and the absence meant the one
+        // durable record of the event was a 403 in a response nobody keeps.
+        //
+        // NO EMAIL ADDRESSES in `detailsJson`. The audit stream drops the
+        // free-text `details` field and ships the structured payload (C.4),
+        // and `actorUserId` is already an opaque id — putting either address
+        // here would put two people's emails into a SIEM for a refusal.
+        // `expectedDomain` carries the part an admin needs to diagnose the
+        // common case (an invite to @icloud.com opened with a Hide My Email
+        // or Google address) without naming either mailbox.
+        try {
+            await appendAuditEntry({
+                tenantId: invite.tenantId,
+                userId: input.userId,
+                actorType: 'USER',
+                entity: 'TenantInvite',
+                entityId: invite.id,
+                action: 'MEMBER_INVITE_REFUSED',
+                detailsJson: {
+                    category: 'access',
+                    operation: 'permission_changed',
+                    entityName: 'TenantInvite',
+                    summary: 'Invite refused: signed in with a different email',
+                    detail: `expected domain ${invite.email.split('@')[1] ?? '—'}`,
+                },
+            });
+        } catch (err) {
+            logger.warn('invite.refusal_not_audited', {
+                inviteId: invite.id,
+                tenantId: invite.tenantId,
+                error: err instanceof Error ? err.message : String(err),
+            });
+        }
+
         // Coded for the reason the 410s above are (#3348), and it matters
         // more here: the comment above records that the invite IS NOW BURNT,
         // so this refusal is terminal and the page has to be able to say so

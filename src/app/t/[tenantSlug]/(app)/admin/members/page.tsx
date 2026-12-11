@@ -92,14 +92,8 @@ interface MemberSession {
     lastActiveAt: string;
 }
 
-interface Invite {
-    id: string;
-    email: string;
-    role: string;
-    expiresAt: string;
-    createdAt: string;
-    invitedBy: { id: string; name: string | null } | null;
-}
+
+import { inviteStatusBadge, type Invite } from './invite-status';
 
 const ROLES = ['ADMIN', 'EDITOR', 'AUDITOR', 'READER', 'MECHANISATOR'] as const;
 const ROLE_VARIANT: Record<string, 'error' | 'info' | 'warning' | 'neutral'> = {
@@ -900,6 +894,33 @@ export default function MembersAdminPage() {
                 cell: ({ row }) => (
                     <span className="text-content-subtle">{formatDate(row.original.expiresAt)}</span>
                 ),
+            },
+            {
+                // The column this table never had (#3464). A burnt invite used
+                // to leave the list entirely and a bounced one looked exactly
+                // like an unopened one, so the two states the admin most needs
+                // — "it was refused" and "it never arrived" — were both
+                // invisible on this screen.
+                id: 'inviteStatus',
+                header: t('colStatus'),
+                accessorFn: (i) => i.status ?? 'PENDING',
+                cell: ({ row }) => {
+                    // ONE badge, variant and label derived — not three
+                    // returns. `badge-density` caps a file at four
+                    // `StatusBadge` uses and says why: "premium products lean
+                    // on ONE loud badge per row". Three branches each
+                    // rendering their own took this file to five, and the
+                    // budget was the right objection rather than a number to
+                    // raise — a single element reads the same on screen and
+                    // puts the three states beside each other where a reader
+                    // can see that they are exclusive.
+                    const { variant, key } = inviteStatusBadge(row.original);
+                    return (
+                        <StatusBadge variant={variant} icon={null}>
+                            {t(key)}
+                        </StatusBadge>
+                    );
+                },
             },
         ]),
         [formatDate, t],

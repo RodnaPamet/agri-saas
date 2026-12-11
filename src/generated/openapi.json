@@ -21891,6 +21891,29 @@
             ],
             "format": "date-time",
             "description": "When the failure was learned, not when the invite was sent."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "REFUSED"
+            ],
+            "description": "Whether this invite can still be redeemed (#3464). `REFUSED` means somebody opened the link while signed in with a DIFFERENT address: `redeemInvite` claims the invite before it checks the address, so the attempt BURNT it — the row is terminal and the admin must send a new one. **Derived server-side on purpose**: do not infer it from `refusedAt`, because two clients read this list and an inference duplicated in both is how they come to disagree about what a row means."
+          },
+          "refusedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the refusal happened, or `null` for a pending invite."
+          },
+          "refusedReason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it was refused. `EMAIL_MISMATCH` is the only value today and the set is CLOSED and ours — a string rather than an enum so a second reason costs a catalogue entry rather than a migration, which `invite-refusal-reasons-are-mapped` enforces. **Never an email address**: the copy a client shows is keyed on this token, and naming either mailbox here would put two people’s addresses in a response an admin screen logs."
           }
         },
         "required": [
@@ -21903,9 +21926,12 @@
           "updatedAt",
           "invitedBy",
           "inviteDelivery",
-          "inviteDeliveryAt"
+          "inviteDeliveryAt",
+          "status",
+          "refusedAt",
+          "refusedReason"
         ],
-        "description": "A pending invite. Deliberately carries NO acceptance token: the token is a bearer credential and belongs only in the `url` the create response returns (#1450)."
+        "description": "An invite the admin screen must show: PENDING, or REFUSED by a mismatched redemption (#3464). Deliberately carries NO acceptance token: the token is a bearer credential and belongs only in the `url` the create response returns (#1450)."
       },
       "PersonBlock": {
         "type": "object",
