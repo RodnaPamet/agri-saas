@@ -160,6 +160,38 @@ export default async function InvitePage({ params, searchParams }: InvitePagePro
                         })}
                     </p>
                 )}
+
+                {/*
+                  * WHICH mailbox, and the Apple trap — #3464.
+                  *
+                  * `mismatchBody` above already names the reader's OWN address
+                  * when they are signed in as somebody else, and that was the
+                  * whole of the guidance. Two gaps remained, and both are the
+                  * expensive ones: it said nothing about which address WOULD
+                  * work, and it rendered only for a signed-IN reader — the
+                  * person arriving from an email with no session, who is one
+                  * click away from burning the invite with the wrong account,
+                  * saw nothing at all.
+                  *
+                  * The DOMAIN, never the address (owner ruling 2026-12-11).
+                  * This page is public and a token gets forwarded, so printing
+                  * the invited address would tell a stranger who was invited;
+                  * the domain is enough to recognise which of your own
+                  * mailboxes was meant. Same line the refusal's audit row
+                  * draws.
+                  *
+                  * Shown whenever the accept control is NOT ready, which
+                  * covers both the signed-out reader and the signed-in-as-
+                  * somebody-else one. `redeemInvite` claims the invite before
+                  * it checks the address, so a wrong-account click is terminal
+                  * — this notice is the only thing standing before that.
+                  */}
+                {!isReady && preview.invitedDomain && (
+                    <div className="mt-4 text-xs text-content-muted text-center space-y-tight">
+                        <p>{t('useThisDomain', { domain: preview.invitedDomain })}</p>
+                        <p>{t('hideMyEmailWarning')}</p>
+                    </div>
+                )}
             </div>
         </main>
     );

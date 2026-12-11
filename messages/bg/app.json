@@ -1393,6 +1393,12 @@
             "nameIdFormatPlaceholder": "urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress"
         },
         "members": {
+            "invitePending": "Чака приемане",
+            "inviteRefusedEmailMismatch": "Отказана — влезли с друг имейл",
+            "inviteRefused": "Отказана",
+            "inviteBounced": "Имейлът не е достигнал",
+            "inviteComplained": "Отбелязан като спам",
+            "inviteDeliveryUnknown": "Проблем с доставката",
             "loadFailed": "Неуспешно зареждане на членовете",
             "invitationSingular": "покана",
             "invitationPlural": "покани",
@@ -5588,6 +5594,8 @@
         }
     },
     "invite": {
+        "useThisDomain": "Влезте с Вашия адрес в {domain} — тази покана работи само за тази поща.",
+        "hideMyEmailWarning": "Ако влизате с Apple, изберете «Споделяне на имейла» вместо «Скриване на имейла» — скрит адрес никога не може да съвпадне с поканата.",
         "notAvailableTitle": "Поканата не е налична",
         "notAvailableBody": "Тази връзка за покана е изтекла, отменена е или вече е използвана. Помолете вашия администратор да изпрати нова покана.",
         "invitedTitle": "Получихте покана",

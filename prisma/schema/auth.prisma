@@ -1354,6 +1354,30 @@ model TenantInvite {
   /// older ones from.
   deliveryFailureKind String?
   deliveryFailedAt    DateTime?
+  /// Set when a redemption was REFUSED after the invite had already been
+  /// claimed (#3464). `redeemInvite` claims `acceptedAt` FIRST — deliberately,
+  /// so a leaked link cannot be recycled — and only then checks that the
+  /// signed-in address matches. A mismatch therefore leaves a BURNT invite
+  /// that reads as accepted with no membership behind it, and
+  /// `listPendingInvites` filters `acceptedAt: null`, so the row vanished from
+  /// the admin screen entirely: the inviter saw no invite and no member.
+  ///
+  /// The same shape as `deliveryFailureKind` one line up, and for the same
+  /// reason that column exists — "a bounced invite and an unopened one were
+  /// the same row, so the admin screen's main question was answered wrongly".
+  /// Here the question is "did my invitee get in?", and a burnt invite
+  /// answered it by disappearing.
+  ///
+  /// A plain string rather than an enum, matching its sibling, but NOT for the
+  /// sibling's reason: that column holds a PROVIDER's vocabulary, so an enum
+  /// would put a third party's release behind a migration. This set is OURS
+  /// and closed — `EMAIL_MISMATCH` is the only value any code writes today,
+  /// from one place. It stays a string so a second reason costs a catalogue
+  /// entry and a mapping rather than a migration, and
+  /// `invite-refusal-reasons-are-mapped` fails when a written reason has no
+  /// copy in either locale.
+  refusedAt           DateTime?
+  refusedReason       String?
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
   invitedBy           User      @relation(fields: [invitedById], references: [id])

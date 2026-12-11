@@ -19,6 +19,7 @@ import {
     createInviteToken,
     revokeInvite,
     redeemInvite,
+    listPendingInvites,
 } from '@/app-layer/usecases/tenant-invites';
 import { createTenantWithOwner } from '@/app-layer/usecases/tenant-lifecycle';
 import { verifyAuditChain } from '@/lib/audit/audit-writer';
@@ -160,6 +161,42 @@ describeFn('invite-redemption usecases', () => {
         // Invite must be burnt (acceptedAt set) so it cannot be recycled.
         const inv = await prisma.tenantInvite.findUnique({ where: { id: invite.id } });
         expect(inv?.acceptedAt).not.toBeNull();
+
+        // ── #3464: and the refusal must be RECORDED ───────────────────
+        //
+        // Burning it is deliberate; disappearing is not. `listPendingInvites`
+        // filters `acceptedAt: null`, so before these two columns the row left
+        // the admin screen entirely and the inviter saw no pending invite and
+        // no new member. Asserting `acceptedAt` alone passed throughout that,
+        // which is why this half is here rather than in a separate file: the
+        // two facts are one outcome.
+        expect(inv?.refusedAt).not.toBeNull();
+        expect(inv?.refusedReason).toBe('EMAIL_MISMATCH');
+
+        // And it must come BACK from the list the admin screen reads, with a
+        // terminal status. A refused invite is `acceptedAt != null`, so this
+        // is the assertion the old `where` could never satisfy.
+        const listed = await listPendingInvites(ownerCtx);
+        const row = listed.find((r) => r.id === invite.id);
+        expect(row).toBeDefined();
+        expect(row?.status).toBe('REFUSED');
+        expect(row?.refusedReason).toBe('EMAIL_MISMATCH');
+        // No address in the row's own refusal fields — the email column is
+        // returned for the admin's own invite, but the REASON must stay a
+        // token so the copy lives in the catalogues (#3464's audit row draws
+        // the same line, and carries a domain rather than an address).
+        expect(row?.refusedReason).not.toContain('@');
+
+        // CONTROL: a PENDING invite in the same farm still comes back, and as
+        // PENDING. Without this, a `where` that returned only refused rows —
+        // or a `status` hardcoded to 'REFUSED' — would satisfy everything
+        // above.
+        const { invite: pending } = await createInviteToken(ownerCtx, {
+            email: emailFor('still-pending-mismatch'),
+            role: 'READER',
+        });
+        const listed2 = await listPendingInvites(ownerCtx);
+        expect(listed2.find((r) => r.id === pending.id)?.status).toBe('PENDING');
     });
 
     it('3. expired invite → 410 Gone on redeem', async () => {
