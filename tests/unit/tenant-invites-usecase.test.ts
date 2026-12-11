@@ -173,14 +173,49 @@ describe('createInviteToken', () => {
 // ─── listPendingInvites ────────────────────────────────────────────
 
 describe('listPendingInvites', () => {
-    it('queries only acceptedAt null, revokedAt null, future expiresAt', async () => {
+    it('queries pending OR refused, never revoked', async () => {
+        // This asserted a FLAT `where` — `acceptedAt: null`, `revokedAt: null`,
+        // `expiresAt: { gt }` — until #3464, and the flat shape was the defect:
+        // a refused invite is `acceptedAt != null`, so it was filtered out and
+        // the row left the admin screen entirely. The inviter saw no pending
+        // invite and no new member.
+        //
+        // `revokedAt: null` stays at the TOP level deliberately, outside the
+        // `OR`: a revoked invite is gone whichever branch would otherwise
+        // match it, and putting it inside would make a refused-then-revoked
+        // row come back.
         (mockTenantDb.tenantInvite.findMany as jest.Mock).mockResolvedValue([{ id: 'inv-1' }]);
         await listPendingInvites(adminCtx);
 
         const args = (mockTenantDb.tenantInvite.findMany as jest.Mock).mock.calls[0][0];
-        expect(args.where.acceptedAt).toBeNull();
         expect(args.where.revokedAt).toBeNull();
-        expect(args.where.expiresAt).toMatchObject({ gt: expect.any(Date) });
+        expect(args.where.OR).toHaveLength(2);
+        // Branch 1: still pending — nobody has used it and it has not lapsed.
+        expect(args.where.OR[0].acceptedAt).toBeNull();
+        expect(args.where.OR[0].expiresAt).toMatchObject({ gt: expect.any(Date) });
+        // Branch 2: refused. NO expiry clause — the invite is dead either way,
+        // and hiding the refusal after seven days would take the explanation
+        // away exactly when somebody asks why their colleague never got in.
+        expect(args.where.OR[1]).toEqual({ refusedAt: { not: null } });
+        expect(args.where.OR[1].expiresAt).toBeUndefined();
+        // And the flat form must NOT come back: an `acceptedAt: null` beside
+        // the `OR` would AND with both branches and re-hide every refusal,
+        // which is the regression this whole change is about.
+        expect(args.where.acceptedAt).toBeUndefined();
+    });
+
+    it('selects the refusal columns, or the derived status is a guess', async () => {
+        // `status` is mapped from `refusedAt` after the query. Dropping either
+        // column from the `select` would make every row read as PENDING —
+        // green here, and the admin screen back to showing nothing.
+        (mockTenantDb.tenantInvite.findMany as jest.Mock).mockResolvedValue([]);
+        await listPendingInvites(adminCtx);
+        const args = (mockTenantDb.tenantInvite.findMany as jest.Mock).mock.calls[0][0];
+        expect(args.select.refusedAt).toBe(true);
+        expect(args.select.refusedReason).toBe(true);
+        // Still no `token`, which is the #1450 property this file already
+        // guards one test down: the acceptance credential must not ride along.
+        expect(args.select.token).toBeUndefined();
     });
 
     it('orders by createdAt desc + selects invitedBy', async () => {
