@@ -29,6 +29,8 @@ import { runInTenantContext } from '@/lib/db-context';
 import { assertWithinLimit } from '@/lib/billing/entitlements';
 import { badRequest, codedForbidden, codedGone, codedNotFound, forbidden, gone, internal, notFound } from '@/lib/errors/types';
 import { prisma } from '@/lib/prisma';
+import { invitedDomainOf } from '@/lib/invites/invited-domain';
+import { inviteDeliveryToken } from '@/lib/invites/delivery-token';
 import { hashForLookup, hashForLookupCandidates } from '@/lib/security/encryption';
 
 // ─── Constants ──────────────────────────────────────────────────────
@@ -370,34 +372,6 @@ export async function listPendingInvites(ctx: RequestContext) {
     }));
 }
 
-/**
- * 'email.bounced' -> 'BOUNCED'. Null stays null, and only null.
- *
- * The suffix after the last dot, upper-cased, with anything outside
- * `[A-Z0-9_]` folded to `_` — so an event type nobody has seen yet still
- * produces a stable token a client can display as "undeliverable" rather than
- * crashing or reading as delivered.
- */
-function inviteDeliveryToken(kind: string | null): string | null {
-    if (!kind) return null;
-    const suffix = kind.includes('.') ? kind.slice(kind.lastIndexOf('.') + 1) : kind;
-    const token = suffix.toUpperCase();
-    // VALIDATED, not stripped, and the guard that caught the first version was
-    // right to.
-    //
-    // This began as `replace(/[^A-Z0-9_]/g, '_')`, which
-    // `slug-derivation-is-converged` fails: that expression DELETES a
-    // Bulgarian name rather than sanitising it — measured at seven sites,
-    // «ЗК Победа» becoming `-m2x3k9`. A provider event type is never a name,
-    // so it could not have mangled anything here, but the guard cannot know
-    // that and this would have been the eighth site growing the expression.
-    //
-    // Testing is also the better logic. A mangled `SOME__FAILURE` was never a
-    // useful token, so an event type that is not already a clean one is simply
-    // unknown — including the empty string a punctuation-only kind produces,
-    // which would otherwise read as "no failure" at every truthiness check.
-    return /^[A-Z0-9_]+$/.test(token) ? token : 'UNKNOWN';
-}
 
 // ─── previewInviteByToken ────────────────────────────────────────────
 
@@ -410,16 +384,9 @@ export interface InvitePreview {
     matchesSession: boolean;
     /**
      * The DOMAIN of the invited address — `'icloud.com'` — and never the
-     * address itself (owner ruling 2026-12-11, #3464).
-     *
-     * This page is PUBLIC: anyone holding the token sees it, and a token gets
-     * forwarded. The full address would tell a stranger who was invited; the
-     * domain is enough for the reader to recognise which of their mailboxes
-     * was meant, and a leak discloses a provider rather than a person. It is
-     * the same line the refusal's audit row draws.
-     *
-     * Null when the address has no `@` — not expected, and a preview must not
-     * throw on a malformed stored value.
+     * address itself (owner ruling 2026-12-11, #3464). The reasoning, and why
+     * it is one shared derivation rather than one per invite kind, is in
+     * `invitedDomainOf`.
      */
     invitedDomain: string | null;
 }
@@ -460,9 +427,7 @@ export async function previewInviteByToken(
         role: invite.role,
         expiresAt: invite.expiresAt,
         matchesSession,
-        invitedDomain: invite.email.includes('@')
-            ? invite.email.slice(invite.email.lastIndexOf('@') + 1).toLowerCase()
-            : null,
+        invitedDomain: invitedDomainOf(invite.email),
     };
 }
 
@@ -635,7 +600,7 @@ export async function redeemInvite(input: {
                     operation: 'permission_changed',
                     entityName: 'TenantInvite',
                     summary: 'Invite refused: signed in with a different email',
-                    detail: `expected domain ${invite.email.split('@')[1] ?? '—'}`,
+                    detail: `expected domain ${invitedDomainOf(invite.email) ?? '—'}`,
                 },
             });
         } catch (err) {

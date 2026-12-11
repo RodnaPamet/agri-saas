@@ -316,6 +316,24 @@ model OrgInvite {
   /// rather than taking a second one.
   deliveryFailureKind String?
   deliveryFailedAt    DateTime?
+  /// As `TenantInvite` above (#3464), and for the same reason its twin needed
+  /// them: `redeemOrgInvite` claims `acceptedAt` FIRST so a leaked link cannot
+  /// be recycled, then checks the signed-in address — so a mismatch leaves a
+  /// BURNT invite reading as accepted, and the old `acceptedAt: null` filter
+  /// dropped it from the members page. The inviter saw no pending invite, no
+  /// new member, and nothing saying why.
+  ///
+  /// The org twin was filed separately (#3490) rather than fixed in #3464's
+  /// change, and the reason is worth keeping: splitting it kept that PR to one
+  /// surface, and the note is what stopped the two spellings of this rule
+  /// drifting — which is #1664's shape, and the shape #1450 left here when it
+  /// fixed the tenant list's credential leak and not this one.
+  ///
+  /// `EMAIL_MISMATCH` is the only value written today, from one place, and
+  /// `invite-refusal-reasons-are-mapped` fails when a written reason has no
+  /// copy in either locale.
+  refusedAt           DateTime?
+  refusedReason       String?
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
 

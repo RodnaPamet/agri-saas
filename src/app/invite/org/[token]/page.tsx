@@ -138,6 +138,39 @@ export default async function OrgInvitePage({ params, searchParams }: InvitePage
                         })}
                     </p>
                 )}
+
+                {/*
+                  * WHICH mailbox, and the Apple trap — #3490, the org twin of
+                  * #3464's farm invite.
+                  *
+                  * `mismatchBody` above already names the reader's OWN address
+                  * when they are signed in as somebody else, and that was the
+                  * whole of the guidance. Two gaps remained, and both are the
+                  * expensive ones: it said nothing about which address WOULD
+                  * work, and it rendered only for a signed-IN reader — the
+                  * person arriving from an email with no session, who is one
+                  * click away from burning the invite with the wrong account,
+                  * saw nothing at all.
+                  *
+                  * The DOMAIN, never the address (owner ruling 2026-12-11).
+                  * This page is public and a token gets forwarded, so printing
+                  * the invited address would tell a stranger who was invited;
+                  * `invitedDomainOf` holds that reasoning for both invite
+                  * kinds, and the refusal's org audit row draws the same line.
+                  *
+                  * Shown whenever the accept control is NOT ready, which
+                  * covers both the signed-out reader and the signed-in-as-
+                  * somebody-else one. `redeemOrgInvite` claims the invite in
+                  * Step 1 before Step 3 checks the address, so a wrong-account
+                  * click is terminal — this notice is the only thing standing
+                  * before that.
+                  */}
+                {!isReady && preview.invitedDomain && (
+                    <div className="mt-4 text-xs text-content-muted text-center space-y-tight">
+                        <p>{t('useThisDomain', { domain: preview.invitedDomain })}</p>
+                        <p>{t('hideMyEmailWarning')}</p>
+                    </div>
+                )}
             </div>
         </main>
     );

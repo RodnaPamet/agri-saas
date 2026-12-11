@@ -5240,6 +5240,8 @@
     },
     "org": {
         "invite": {
+            "useThisDomain": "Sign in with your address at {domain} — this invite only works for that mailbox.",
+            "hideMyEmailWarning": "If you sign in with Apple, choose «Share My Email» rather than «Hide My Email» — a hidden address can never match the invite.",
             "notAvailableTitle": "Invite not available",
             "notAvailableBody": "This invite link has expired, been revoked, or already been used. Ask your admin to send a new invite.",
             "roleAdmin": "Org admin",
@@ -5309,6 +5311,13 @@
             "summaryFanout": "{count, plural, one {# tenant} other {# tenants}} ({role})"
         },
         "members": {
+            "colStatus": "Status",
+            "invitePending": "Awaiting acceptance",
+            "inviteRefusedEmailMismatch": "Refused — signed in with another email",
+            "inviteRefused": "Refused",
+            "inviteBounced": "Email did not arrive",
+            "inviteComplained": "Marked as spam",
+            "inviteDeliveryUnknown": "Delivery problem",
             "roleAdmin": "Org admin",
             "roleReader": "Org reader",
             "colMember": "Member",

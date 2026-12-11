@@ -31,6 +31,8 @@ import { OrgAuditAction } from '@prisma/client';
 import type { OrgContext } from '@/app-layer/types';
 import { logger } from '@/lib/observability/logger';
 import { prisma } from '@/lib/prisma';
+import { invitedDomainOf } from '@/lib/invites/invited-domain';
+import { inviteDeliveryToken } from '@/lib/invites/delivery-token';
 import { hashForLookup, hashForLookupCandidates } from '@/lib/security/encryption';
 import { appendOrgAuditEntry } from '@/lib/audit/org-audit-writer';
 import { provisionOrgAdminToTenants, type ProvisionResult } from './org-provisioning';
@@ -59,6 +61,13 @@ export interface OrgInvitePreview {
     expiresAt: Date;
     /** True iff the signed-in user's email matches the invite email. */
     matchesSession: boolean;
+    /**
+     * The DOMAIN of the invited address — `'icloud.com'` — and never the
+     * address itself (owner ruling 2026-12-11, #3490). The reasoning, and why
+     * it is one shared derivation rather than one per invite kind, is in
+     * `invitedDomainOf`.
+     */
+    invitedDomain: string | null;
 }
 
 export interface RedeemOrgInviteResult {
@@ -241,22 +250,88 @@ export async function revokeOrgInvite(
 // ─── listPendingOrgInvites ──────────────────────────────────────────
 
 /**
- * Pending (non-expired, non-revoked, non-accepted) invites for the
- * org. Used by the members-page Pending Invites section.
+ * Invites the org members page must show: the PENDING ones, plus the ones a
+ * mismatched redemption BURNT (#3490).
+ *
+ * ## An explicit SELECT, not an `include` — and this one shipped a credential
+ *
+ * This is #1450's finding in the org twin, which that PR fixed for
+ * `TenantInvite` and did not reach here. A bare `include` returns every
+ * scalar, and one of this model's scalars is `token` — the bearer credential
+ * `/invite/org/[token]` accepts, live until `expiresAt`.
+ *
+ * It was WORSE than the tenant case in the way that matters. There are two
+ * consumers: `/api/org/[orgSlug]/invites` maps rows into a six-field DTO, so
+ * the token never left there — but `members/page.tsx` does
+ * `JSON.parse(JSON.stringify(invites))` and hands the whole row to
+ * `<MembersTable>`, a client component. So every pending invite's live token
+ * was serialised into the RSC payload of a page: in the browser's memory, in
+ * any HAR, in any screenshot of the page source.
+ *
+ * And `PendingInviteRow` in that client component declares six fields and no
+ * `token`, which is what made it invisible — the type looks like it prevents
+ * this. It does not: the `JSON.parse` boundary is `any`, so the declaration
+ * describes what the component READS and says nothing about what crosses the
+ * wire.
+ *
+ * Not an escalation — `canManageMembers` is ORG_ADMIN, and such a caller can
+ * mint an invite at any role and read its `url`. The cost is blast radius: N
+ * live credentials instead of zero.
+ *
+ * ## Why a refused invite is in this list
+ *
+ * `redeemOrgInvite` claims `acceptedAt` before it checks the signed-in
+ * address, so a mismatch leaves the invite BURNT and reading as accepted —
+ * and the old `acceptedAt: null` filter then dropped the row, so the inviter
+ * saw no pending invite and no new member and nothing said why. Expiry is
+ * deliberately NOT widened the same way: an expired invite merely ran out of
+ * time, while a refusal means a real person followed a real link and was
+ * turned away. The tenant twin carries the same reasoning.
  */
 export async function listPendingOrgInvites(ctx: OrgContext) {
-    return prisma.orgInvite.findMany({
+    const rows = await prisma.orgInvite.findMany({
         where: {
             organizationId: ctx.organizationId,
-            acceptedAt: null,
             revokedAt: null,
-            expiresAt: { gt: new Date() },
+            OR: [
+                { acceptedAt: null, expiresAt: { gt: new Date() } },
+                { refusedAt: { not: null } },
+            ],
         },
-        include: {
+        select: {
+            id: true,
+            organizationId: true,
+            email: true,
+            role: true,
+            expiresAt: true,
+            createdAt: true,
+            updatedAt: true,
+            refusedAt: true,
+            refusedReason: true,
+            deliveryFailureKind: true,
+            deliveryFailedAt: true,
             invitedBy: { select: { id: true, name: true, email: true } },
         },
         orderBy: { createdAt: 'desc' },
     });
+
+    // `status` is DERIVED server-side, like the tenant twin's: two consumers
+    // read this list and an inference duplicated in both is how they come to
+    // disagree about what a row means.
+    //
+    // `deliveryFailureKind` is MAPPED rather than passed through, through the
+    // same `inviteDeliveryToken` the farm list uses (#1769, shared by #3490).
+    // The column holds the PROVIDER's event type, and the raw kind staying
+    // server-side is what keeps a provider change from being a client change —
+    // the org members table used to derive the token itself, in the browser,
+    // which was a second answer to "what does an unrecognised event mean".
+    return rows.map(({ refusedAt, deliveryFailureKind, deliveryFailedAt, ...rest }) => ({
+        ...rest,
+        status: refusedAt ? ('REFUSED' as const) : ('PENDING' as const),
+        refusedAt,
+        inviteDelivery: inviteDeliveryToken(deliveryFailureKind),
+        inviteDeliveryAt: deliveryFailedAt,
+    }));
 }
 
 // ─── previewOrgInviteByToken ────────────────────────────────────────
@@ -296,6 +371,7 @@ export async function previewOrgInviteByToken(
         role: invite.role,
         expiresAt: invite.expiresAt,
         matchesSession,
+        invitedDomain: invitedDomainOf(invite.email),
     };
 }
 
@@ -408,6 +484,50 @@ export async function redeemOrgInvite(input: {
         invite.email.toLowerCase().trim() !==
         input.userEmail.toLowerCase().trim()
     ) {
+        // ── Record the refusal BEFORE throwing (#3490) ────────────────
+        //
+        // The twin of #3464, and the same two writes. Without them the burnt
+        // invite simply LEFT the members page — `listPendingOrgInvites`
+        // filtered `acceptedAt: null` — so the inviter saw no pending invite
+        // and no new member.
+        //
+        // Best-effort, deliberately: the refusal is the security outcome and
+        // must not become conditional on a bookkeeping write. A failed update
+        // logs and the 403 still happens, which is the safe direction.
+        try {
+            await prisma.orgInvite.update({
+                where: { id: invite.id },
+                data: { refusedAt: new Date(), refusedReason: 'EMAIL_MISMATCH' },
+            });
+        } catch (err) {
+            logger.warn('org-invites.refusal_not_recorded', {
+                component: 'org-invites',
+                inviteId: invite.id,
+                organizationId: invite.organizationId,
+                reason: 'EMAIL_MISMATCH',
+                error: err instanceof Error ? err.message : String(err),
+            });
+        }
+
+        // And the ORG ledger, which had nothing of it. `safeOrgAudit` is this
+        // file's own best-effort wrapper, so the same argument covers it.
+        //
+        // NO EMAIL ADDRESSES in `detailsJson`: `expectedDomain` carries the
+        // part an admin needs to diagnose the common case — an invite to one
+        // provider opened with an account at another, or with Apple's «Hide
+        // My Email» — without naming either mailbox. The tenant twin draws
+        // the same line.
+        await safeOrgAudit({
+            organizationId: invite.organizationId,
+            actorUserId: input.userId,
+            action: 'ORG_INVITE_REFUSED',
+            targetUserId: input.userId,
+            detailsJson: {
+                reason: 'EMAIL_MISMATCH',
+                expectedDomain: invitedDomainOf(invite.email),
+            },
+        });
+
         // Coded for the same reason as the 410s above (#3348). The token is
         // already burnt at this point, which the comment above records — so
         // this refusal is terminal and the page must be able to say so in the
