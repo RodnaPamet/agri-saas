@@ -133,6 +133,22 @@ interface Scenario {
      */
     flakyJobs?: string;
     /**
+     * How many FAILURE-level check-run annotations each failed job carries
+     * (#3494) — the discriminator between a spec that exhausted its retries
+     * and one that recovered on a later attempt.
+     *
+     * Defaults to ZERO, so every pre-existing suppression case keeps meaning
+     * "a recovered flake" and keeps asserting the branch it was written for.
+     * A scenario that wants a hard failure inside a flaky job asks for it.
+     */
+    failureAnnotations?: number;
+    /** Makes the ANNOTATION probe exit non-zero, i.e. that API read failed. */
+    annotationProbeFails?: boolean;
+    /** Overrides the annotation count with a verbatim, malformed answer. */
+    rawAnnotationProbe?: string;
+    /** Overrides the failed-job ID probe with a verbatim answer. */
+    rawFailedIdProbe?: string;
+    /**
      * Overrides `FIXED_SUBJECT_WORKFLOWS` (#2884). Left unset by default, so
      * every other case runs against the production list — which is what makes
      * "an ordinary workflow still closes" a real assertion rather than one
@@ -195,6 +211,31 @@ case "$1 $2" in
             s.failedProbeFails
                 ? `exit 1`
                 : `printf '%s' ${JSON.stringify(failedJobs.join(', '))}`
+        }
+        ;;
+      *'@csv'*)
+        # The #3494 failed-job ID probe. It shares the same
+        # select(.conclusion == "failure") filter as the two above, which is
+        # why it asks with @csv and is matched on that — three probes behind
+        # one filter is how a stub answers one with another's shape.
+        ${
+            s.failedProbeFails
+                ? `exit 1`
+                : s.rawFailedIdProbe !== undefined
+                  ? `printf '%s' ${JSON.stringify(s.rawFailedIdProbe)}`
+                  : `printf '%s' ${JSON.stringify(
+                        failedJobs.map((_, i) => `"${900 + i}"`).join(','),
+                    )}`
+        }
+        ;;
+      *'check-runs'*)
+        # The #3494 annotation probe, one call per failed job id.
+        ${
+            s.annotationProbeFails
+                ? `exit 1`
+                : s.rawAnnotationProbe !== undefined
+                  ? `printf '%s' ${JSON.stringify(s.rawAnnotationProbe)}`
+                  : `printf '%s' '${s.failureAnnotations ?? 0}'`
         }
         ;;
       *'select(.conclusion == "failure")'*)
@@ -810,6 +851,112 @@ describe('flaky-only failures are not reported, and nothing else is silenced', (
         // an unread queue for one that cannot be audited at all.
         expect(out).toContain('every failed job is in FLAKY_JOBS');
         expect(out).toContain('400');
+    });
+
+    // ── #3494: a flaky JOB is not the same as a recovered flake ──────────
+
+    it('a flaky job whose spec EXHAUSTED its retries is reported', () => {
+        // The case #1472's suppression could not express and today's red main
+        // was. `data-table-platform.spec.ts › Assets page renders DataTable`
+        // failed 3 of 3 attempts on `cb78bb056`; the job is called
+        // `E2E (shard 1/2)`, so name-matching suppressed it and nobody was
+        // told. The shard's own check-run annotations said otherwise — three
+        // at `failure` level naming the spec.
+        const { calls, out } = run({
+            conclusion: 'failure',
+            runId: '430',
+            failedJobs: ['E2E (shard 1/2)'],
+            failureAnnotations: 3,
+        });
+
+        expect(created(calls)).toBe(true);
+        expect(out).toContain('exhausted its retries');
+        // And it must say WHY it overrode the suppression, or the next person
+        // reading this log sees a filed issue for a job on the flaky list and
+        // concludes the list stopped working.
+        expect(out).toContain('#3494');
+    });
+
+    it('a flaky job that RECOVERED on retry still files nothing', () => {
+        // The other half, and the half #1472 is about: a spec that failed an
+        // attempt and passed a later one carries only `warning` / `notice`
+        // annotations, so the count of failure-level ones is zero. Without
+        // this assertion the change above would be indistinguishable from
+        // reverting #1472 — which was taken on a measurement and must survive.
+        const { calls, out } = run({
+            conclusion: 'failure',
+            runId: '431',
+            failedJobs: ['E2E (shard 2/2)'],
+            failureAnnotations: 0,
+        });
+
+        expect(created(calls)).toBe(false);
+        expect(commented(calls)).toBe(false);
+        expect(out).toContain('every failed job is in FLAKY_JOBS');
+    });
+
+    it('an UNREADABLE annotation probe reports rather than suppressing', () => {
+        // Fail closed, the rule the two older probes in this function already
+        // follow: suppression must never be what happens when a read fails.
+        // Here the quiet direction also loses a red main, which is the outcome
+        // this whole file exists to prevent.
+        const { calls, out } = run({
+            conclusion: 'failure',
+            runId: '432',
+            failedJobs: ['E2E (shard 1/2)'],
+            annotationProbeFails: true,
+        });
+
+        expect(created(calls)).toBe(true);
+        expect(out).toContain('could not read annotations');
+    });
+
+    it('a MALFORMED annotation count reports rather than suppressing', () => {
+        // `[ "$hits" -eq "$hits" ]` is the guard, and without it a non-numeric
+        // answer makes `-gt 0` a shell error whose non-zero status reads as
+        // "no hard failure" — suppression by way of a broken probe.
+        const { calls, out } = run({
+            conclusion: 'failure',
+            runId: '433',
+            failedJobs: ['E2E (shard 1/2)'],
+            rawAnnotationProbe: 'not-a-number',
+        });
+
+        expect(created(calls)).toBe(true);
+        expect(out).toContain('no usable answer');
+    });
+
+    it('failed-job NAMES without IDs is a contradiction, and reports', () => {
+        // The name probe found failures and the id probe found none. Two reads
+        // of one run disagreeing is not a state to suppress on — and an empty
+        // id list would otherwise skip the loop entirely and return "no hard
+        // failure", which is the vacuous-window shape.
+        const { calls, out } = run({
+            conclusion: 'failure',
+            runId: '434',
+            failedJobs: ['E2E (shard 1/2)'],
+            rawFailedIdProbe: '',
+        });
+
+        expect(created(calls)).toBe(true);
+        expect(out).toContain('no failed-job ids');
+    });
+
+    it('EVERY shard is probed, so a hard failure on the second one is not missed', () => {
+        // The annotation probe loops over ids, and a loop that stopped at the
+        // first clean job would suppress a run whose shard 1 merely flaked and
+        // whose shard 2 genuinely failed. The stub answers the same count for
+        // every job, so this asserts the CALL COUNT: one `check-runs` probe
+        // per failed job.
+        const { calls } = run({
+            conclusion: 'failure',
+            runId: '435',
+            failedJobs: ['E2E (shard 1/2)', 'E2E (shard 2/2)'],
+            failureAnnotations: 0,
+        });
+
+        const probes = calls.filter((c) => c.includes('check-runs'));
+        expect(probes).toHaveLength(2);
     });
 
     it('the sharded names are matched, not just the bare rollup', () => {
