@@ -53,6 +53,13 @@ SUPERSEDED_ONLY="${SUPERSEDED_ONLY:-Publish image to GHCR}"
 # were verified against live runs on 2026-10-09 (filed 05:49 on a failure, held
 # through an older success, closed by a newer one).
 #
+# NARROWED BY #3494, and the narrowing is what makes the list honest. Matching a
+# job NAME suppresses every failure in that job, while what #1472's measurement
+# licensed was suppressing a RECOVERED FLAKE — the two agree on all 20 issues
+# that were measured and disagree on a spec that exhausts its retries. See
+# `flaky_job_has_a_hard_failure` below: a job on this list is a flake only while
+# it carries no failure-level check-run annotation.
+#
 # A `|`-separated list of job BASE names. Each entry matches a job called
 # exactly that, or one called `<entry> (…)` — which is how this repo names
 # shards (`E2E (shard 1/2)`). Written as a prefix rule rather than a glob
@@ -149,7 +156,84 @@ all_failed_jobs_are_flaky() {
     for name in ${names}; do
         is_flaky_job "${name}" || return 1
     done
+    # Every failed job is ON the list. That is NOT yet "this was a flake"
+    # (#3494) — see below.
+    if flaky_job_has_a_hard_failure; then
+        return 1
+    fi
     return 0
+}
+
+# ── a job on FLAKY_JOBS still REPORTS when a spec exhausted its retries ──
+#
+# #1472 licensed suppressing the E2E flake, on a measurement where every one of
+# the 20 suppressed issues self-closed on the next green merge. What it got was
+# suppression by JOB NAME, and those two agree on every case that was measured
+# and disagree on the one that matters: a spec that fails all three attempts is
+# a reproducible failure, and it was being silenced exactly like a recovered
+# flake.
+#
+# Measured 2026-12-11: main went red at `cb78bb056` on
+# `data-table-platform.spec.ts › Assets page renders DataTable`, failing 3 of 3
+# attempts, and this script printed "every failed job is in FLAKY_JOBS (E2E) —
+# not reporting" and filed nothing. The defect (#3493) was found by reading CI
+# by hand.
+#
+# The discriminator already exists one job over and was being thrown away.
+# `ci.yml`'s "Name the failing specs" step is built on exactly this distinction
+# — "the outcome decides what a ✘ MEANS: a failure when the shard did not
+# succeed, a flake when it did" — and publishes it as check-run ANNOTATIONS:
+# `failure` level for a spec that exhausted its retries, `warning` for a
+# recovered flake (ledgered or not), `notice` for housekeeping. On that run the
+# shard carried three `failure` annotations naming the spec and one `warning`
+# naming a new flake.
+#
+# So the rule is: a failed job on the list is a flake only while it carries NO
+# failure-level annotation.
+#
+# FAIL CLOSED, the same rule the two probes above already follow: an unreadable
+# answer REPORTS. A notifier that goes quiet when its own probe breaks is the
+# defect this entire file exists to prevent — and here the quiet direction is
+# also the one that loses a red main.
+#
+# Returns 0 (true) when a hard failure is present or cannot be ruled out.
+flaky_job_has_a_hard_failure() {
+    # IFS is dynamically scoped in bash, and the caller sets `local IFS='|'`
+    # to split job names. Without this line `for id in ${ids}` would not split
+    # on spaces, so a multi-shard run would probe one mangled id, fail to read
+    # it, and report — safe, but for the wrong reason and untestably.
+    local IFS=$' \t\n'
+    local ids id hits
+    # `@csv` rather than another `join`, so this probe is distinguishable from
+    # the two that already select failed jobs. Three probes sharing one filter
+    # is how a stub answers one with another's shape.
+    if ! ids="$("$GH" api "repos/${REPO}/actions/runs/${RUN_ID}/jobs?per_page=100" \
+        --jq '[.jobs[] | select(.conclusion == "failure") | .id] | @csv')"; then
+        echo "::error::could not read failed-job ids for run ${RUN_ID} — cannot tell a recovered flake from a spec that exhausted its retries, so reporting it"
+        return 0
+    fi
+    ids="${ids//\"/}"
+    ids="${ids//,/ }"
+    if [ -z "${ids// /}" ]; then
+        echo "::error::no failed-job ids for run ${RUN_ID} though the name probe found some — reporting it rather than suppressing on a contradiction"
+        return 0
+    fi
+    for id in ${ids}; do
+        if ! hits="$("$GH" api "repos/${REPO}/check-runs/${id}/annotations" \
+            --jq '[.[] | select(.annotation_level == "failure")] | length')"; then
+            echo "::error::could not read annotations for job ${id} — reporting rather than suppressing on an unreadable probe"
+            return 0
+        fi
+        if ! [ "${hits}" -eq "${hits}" ] 2>/dev/null; then
+            echo "::error::annotation probe for job ${id} returned no usable answer: '${hits}' — reporting it"
+            return 0
+        fi
+        if [ "${hits}" -gt 0 ]; then
+            echo "run ${RUN_ID}: job ${id} carries ${hits} failure-level annotation(s), so this is a spec that exhausted its retries rather than a recovered flake — reporting it (#3494)"
+            return 0
+        fi
+    done
+    return 1
 }
 
 # ── what failed, recorded so a retired issue still says it (#2714) ──

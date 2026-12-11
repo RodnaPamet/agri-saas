@@ -36,6 +36,14 @@
 #  success branch closes the issue on the next green run, so a fixed
 #  problem stops occupying the queue without anyone tidying up.
 #
+#  A run whose only failed jobs are known-flaky files nothing at all
+#  (#1472) — but since #3494 "known-flaky" means the job carries no
+#  FAILURE-level check-run annotation, not merely that its name is on
+#  the list. A spec that exhausted its retries is a reproducible
+#  failure and is reported. That distinction is already computed by
+#  `ci.yml`'s "Name the failing specs" step; this workflow reads it
+#  instead of discarding it, and fails CLOSED when it cannot.
+#
 #  ## Two things the first version got wrong, both caught in production
 #
 #  Within two minutes of #676 merging, this filed an issue for a
