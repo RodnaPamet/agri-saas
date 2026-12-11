@@ -257,7 +257,10 @@ describe('Epic B — org audit coverage guardrail', () => {
                         `Fix:`,
                         `  1. Import: import { appendOrgAuditEntry } from '@/lib/audit/org-audit-writer';`,
                         `  2. Emit ORG_INVITE_CREATED / ORG_INVITE_REDEEMED /`,
-                        `     ORG_INVITE_REVOKED matching the operation.`,
+                        `     ORG_INVITE_REVOKED / ORG_INVITE_REFUSED matching the`,
+                        `     operation. A REFUSED redemption is not a flavour of`,
+                        `     REDEEMED: the invite was burnt and nobody was let in`,
+                        `     (#3490).`,
                     ].join('\n'),
                 );
             }

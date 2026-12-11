@@ -43,7 +43,41 @@ export interface PendingInviteRow {
     expiresAt: string;
     createdAt: string;
     invitedBy: { id: string; name: string | null; email: string | null } | null;
+    /**
+     * Derived server-side (#3490): `'PENDING'` or `'REFUSED'`. Not inferred
+     * here from `refusedAt` — two consumers read that list and an inference
+     * duplicated in both is how they come to disagree about what a row means.
+     */
+    status?: 'PENDING' | 'REFUSED';
+    refusedAt?: string | null;
+    refusedReason?: string | null;
+    /**
+     * #1769's delivery token (`'BOUNCED'`, `'COMPLAINED'`, `'UNKNOWN'`, or
+     * null for "nothing has come back"). Recorded for org invites since then
+     * and rendered NOWHERE — the same gap the tenant members page had until
+     * #3464, so this screen could not answer "has my invite gone out?"
+     * either. The status column below reads it.
+     *
+     * The TOKEN, not the provider's event type: `listPendingOrgInvites` maps
+     * it through `inviteDeliveryToken`, so a Resend vocabulary change is not a
+     * change to this component.
+     */
+    inviteDelivery?: string | null;
 }
+
+/**
+ * Re-exported, not reimplemented (#3490).
+ *
+ * This screen had its own copy of the three-state priority order for about a
+ * day. The rule is the deliverable — REFUSED is terminal and wins over a
+ * delivery failure, and both can be true at once — so it lives in
+ * `@/lib/invites/status-badge` with the farm screen's, where one assertion
+ * covers both. The two screens still differ in the catalogue namespace that
+ * renders the key, which is why it returns a key rather than a sentence.
+ */
+import { inviteStatusBadge } from '@/lib/invites/status-badge';
+
+export { inviteStatusBadge as orgInviteStatusBadge };
 
 const ROLE_VARIANT: Record<MemberRow['role'], 'error' | 'info'> = {
     ORG_ADMIN: 'error',
@@ -1154,6 +1188,24 @@ function PendingInvitesSection({ orgSlug, invites, onMutate }: PendingInvitesSec
                         </span>
                     ),
                     meta: { mobileCard: { slot: 'meta', label: t('colExpires') } },
+                },
+                {
+                    // The column this table never had — #3490, the org twin of
+                    // #3464. A burnt invite used to leave the list entirely
+                    // and a bounced one looked exactly like an unopened one,
+                    // so the two states an admin most needs were both
+                    // invisible here.
+                    id: 'inviteStatus',
+                    header: t('colStatus'),
+                    cell: ({ row }) => {
+                        const { variant, key } = inviteStatusBadge(row.original);
+                        return (
+                            <StatusBadge variant={variant} icon={null}>
+                                {t(key)}
+                            </StatusBadge>
+                        );
+                    },
+                    meta: { mobileCard: { slot: 'meta', label: t('colStatus') } },
                 },
                 {
                     id: 'actions',

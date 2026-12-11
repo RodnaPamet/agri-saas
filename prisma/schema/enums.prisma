@@ -74,6 +74,13 @@ enum OrgAuditAction {
   ORG_INVITE_CREATED
   ORG_INVITE_REDEEMED
   ORG_INVITE_REVOKED
+  /// #3490 — a redemption REFUSED because the person signed in with a
+  /// different address. Not a flavour of `ORG_INVITE_REDEEMED`: the invite
+  /// was burnt and nobody was let in, so recording it as redeemed would put
+  /// a false fact in the ledger an org admin reads to answer "did my invitee
+  /// get in?". The tenant twin writes a plain string (`AuditLog.action` is
+  /// not an enum there), which is why only this side needs a migration.
+  ORG_INVITE_REFUSED
 }
 
 enum MembershipStatus {

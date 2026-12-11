@@ -4981,6 +4981,23 @@ mechanism.
   **`maxRedirects: 0` for any request whose BODY carries a credential**: the
   OIDC token exchange POSTs `client_secret`, and following a redirect would
   re-send it to a host the responder named (#708).
+- **An invite rule lives in `src/lib/invites/`, once.** There are TWO invite
+  kinds — `TenantInvite` and `OrgInvite` — with two usecases, two members
+  screens, two public acceptance pages and two catalogue subtrees
+  (`admin.members`, `org.members`). Three rules are therefore shared rather
+  than spelled per kind, and each was a PAIR before #3490 converged it:
+  `invitedDomainOf` (the invited DOMAIN and never the address — owner ruling
+  2026-12-11, because both pages are public and a token gets forwarded; it had
+  THREE spellings, two of them in audit rows), `inviteDeliveryToken`
+  (#1769's provider event type → this API's token, mapped server-side so a
+  Resend change is not a client change) and `inviteStatusBadge` (the priority
+  order: REFUSED is terminal and beats a delivery failure, and both can be true
+  at once). A third invite kind adds a call site, never a copy — a disclosure
+  rule with two spellings is #1664's shape, where the divergence is a
+  disclosure instead of a wrong sentence. **Both lists use an explicit
+  `select`**: `token` is a bearer credential, a bare `include` returns it, and
+  the org list served it into a page's RSC payload for as long as #1450's fix
+  covered only the farm one.
 - **Audit trail**: Call `logEvent()` from `src/app-layer/events/audit.ts` after mutating state. Entries are hash-chained — never write directly to the `AuditLog` table.
 - **Audit verbs: domain verbs are the deliberate majority, not a wart.**
   `AuditEventPayload.action` is a bare `string` with no enum, no registry

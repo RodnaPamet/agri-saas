@@ -43,51 +43,12 @@ export interface Invite {
 }
 
 /**
- * The invite row's single status badge — #3464.
+ * Re-exported, not reimplemented (#3490).
  *
- * Three EXCLUSIVE states, in priority order, and the order is the design:
- *
- *   1. REFUSED — terminal. Somebody opened the link signed in as somebody
- *      else, which BURNT the invite (`redeemInvite` claims it before it checks
- *      the address). Nothing else about the row matters once this is true.
- *   2. A delivery failure — #1769 has served `inviteDelivery` since then and
- *      this screen rendered it NOWHERE, so "has my invite actually gone out?"
- *      went unanswered on the web while the iOS client could answer it.
- *   3. Pending.
- *
- * An unrecognised delivery token maps to the generic problem label rather than
- * to "pending", which is the rule that field's own docblock states: an unknown
- * provider event rendering as "still pending" is the exact bug it exists to
- * fix.
- *
- * EXPORTED for its test, the way P8.3 exports `buildTimelineRows` — "so the
- * grouping and divider rules, the actual deliverable, are asserted on the row
- * shape rather than inferred from the DOM". There is no rendered test for this
- * page (it is a client component behind three fetches), and the deliverable
- * here is the priority order, which a DOM assertion would only reach one
- * branch of at a time.
+ * The farm screen owned this helper until the org members screen needed the
+ * same three states in the same priority order. The rule moved to
+ * `@/lib/invites/status-badge`; this module keeps its name and its `Invite`
+ * type, so the page and the unit test asserting the priority order are
+ * unchanged, and the ORG screen cannot be served by a second copy.
  */
-export function inviteStatusBadge(inv: Invite): {
-    variant: 'error' | 'warning' | 'neutral';
-    key: string;
-} {
-    if (inv.status === 'REFUSED') {
-        return {
-            variant: 'error',
-            key: inv.refusedReason === 'EMAIL_MISMATCH'
-                ? 'inviteRefusedEmailMismatch'
-                : 'inviteRefused',
-        };
-    }
-    if (inv.inviteDelivery) {
-        return {
-            variant: 'warning',
-            key: inv.inviteDelivery === 'BOUNCED'
-                ? 'inviteBounced'
-                : inv.inviteDelivery === 'COMPLAINED'
-                    ? 'inviteComplained'
-                    : 'inviteDeliveryUnknown',
-        };
-    }
-    return { variant: 'neutral', key: 'invitePending' };
-}
+export { inviteStatusBadge } from '@/lib/invites/status-badge';

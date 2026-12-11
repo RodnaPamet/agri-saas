@@ -115469,7 +115469,7 @@
       "get": {
         "operationId": "listOrgInvites",
         "summary": "Pending invites",
-        "description": "PENDING only — non-expired, non-revoked, non-accepted. An invite that has been accepted or has lapsed simply stops appearing, so this list cannot be used to audit invitation history; `/audit-log` is where membership changes are recorded.",
+        "description": "PENDING — non-expired, non-revoked, non-accepted — **plus every invite a mismatched redemption REFUSED** (#3490). An invite that was accepted or has lapsed still simply stops appearing, so this list cannot be used to audit invitation history; `/audit-log` is where membership changes are recorded.\n\nThat asymmetry is deliberate. An expired invite merely ran out of time and nothing was taken from anybody; a refusal means a real person followed a real link and was turned away, and the invite is BURNT, so an administrator has something to do about it. Before #3490 that row vanished from both this endpoint and the members screen — the inviter saw no pending invite and no new member, and nothing anywhere said why.",
         "tags": [
           "Organizations"
         ],
@@ -115495,7 +115495,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Pending invites.",
+            "description": "Pending invites, plus the ones a mismatched redemption BURNT.",
             "content": {
               "application/json": {
                 "schema": {
@@ -115538,10 +115538,53 @@
                                   "name",
                                   "email"
                                 ]
+                              },
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "PENDING",
+                                  "REFUSED"
+                                ],
+                                "description": "Whether this invite can still be redeemed (#3490). `REFUSED` means somebody opened the link while signed in with a DIFFERENT address: `redeemOrgInvite` claims the invite in Step 1 before Step 3 checks the address, so the attempt BURNT it — the row is terminal and an administrator must send a new one. **Derived server-side on purpose**: do not infer it from `refusedAt`, because two consumers read this list and an inference duplicated in both is how they come to disagree about what a row means."
+                              },
+                              "refusedAt": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "format": "date-time",
+                                "description": "When the refusal happened, or `null` for a pending invite."
+                              },
+                              "refusedReason": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "description": "Why it was refused. `EMAIL_MISMATCH` is the only value today and the set is CLOSED and ours — a string rather than an enum so a second reason costs a catalogue entry rather than a migration, which `invite-refusal-reasons-are-mapped` enforces. **Never an email address**: the copy a client shows is keyed on this token, and naming either mailbox here would put two people’s addresses in a response an administrative screen logs."
+                              },
+                              "inviteDelivery": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "description": "#1769’s delivery outcome, mapped to this API’s vocabulary: `BOUNCED`, `COMPLAINED`, or `UNKNOWN` for a provider event we cannot name. `null` means nothing has come back — materially different from `UNKNOWN`, because rendering an unrecognised event as \"still pending\" is the bug the field exists to fix. Recorded for org invites since #1769 and served by this endpoint only since #3490."
+                              },
+                              "inviteDeliveryAt": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "format": "date-time",
+                                "description": "When the failure was learned, not when the invite was sent."
                               }
                             },
                             "required": [
-                              "invitedBy"
+                              "invitedBy",
+                              "status",
+                              "refusedAt",
+                              "refusedReason",
+                              "inviteDelivery",
+                              "inviteDeliveryAt"
                             ]
                           }
                         ]

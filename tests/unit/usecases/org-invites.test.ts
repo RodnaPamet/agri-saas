@@ -26,7 +26,9 @@
  *     - audit failure swallowed
  *
  *   listPendingOrgInvites:
- *     - active filter shape (non-expired, non-revoked, non-accepted)
+ *     - pending-OR-refused filter shape, revoked excluded at the top level
+ *     - an explicit SELECT with no `token` (#1450's finding in the org twin)
+ *     - a derived `status` and a MAPPED delivery token
  *
  *   previewOrgInviteByToken (5 outcome branches):
  *     - invite not found → null
@@ -45,6 +47,8 @@
  *     - claim fails + race (no specific reason) → internal
  *     - Step 2 invariant: re-fetch returns null → internal
  *     - Step 3 email mismatch → forbidden (token already burnt)
+ *     - Step 3 records `refusedAt`/`refusedReason` and audits the DOMAIN only
+ *     - Step 3 still refuses when that bookkeeping write fails
  *     - Step 4 organization missing → internal
  *     - Step 5 provision triggers for ORG_ADMIN (not ORG_READER)
  *     - Step 6 audits fire for INVITE_REDEEMED + MEMBER_ADDED
@@ -278,15 +282,99 @@ describe('revokeOrgInvite', () => {
 // listPendingOrgInvites
 // ──────────────────────────────────────────────────────────────────────
 describe('listPendingOrgInvites', () => {
-    it('filters by (org, acceptedAt=null, revokedAt=null, not-expired) — non-leaking shape', async () => {
+    it('queries pending OR refused, never revoked', async () => {
+        // This asserted a FLAT `where` — `acceptedAt: null`, `revokedAt: null`,
+        // `expiresAt: { gt }` — until #3490, and the flat shape WAS the defect
+        // rather than a description of it: a refused invite is
+        // `acceptedAt != null`, so it was filtered out and the row left the
+        // members screen entirely. The inviter saw no pending invite and no new
+        // member. The tenant twin's test pinned the identical bug (#3464).
+        //
+        // `organizationId` and `revokedAt: null` stay at the TOP level,
+        // outside the `OR`. For the org id that is isolation and nothing may
+        // move it; for `revokedAt` it is deliberate — a revoked invite is gone
+        // whichever branch would otherwise match it, and putting it inside
+        // would make a refused-then-revoked row come back.
         mockPrisma.orgInvite.findMany.mockResolvedValueOnce([]);
         await listPendingOrgInvites(orgCtx);
 
         const where = mockPrisma.orgInvite.findMany.mock.calls[0][0].where;
         expect(where.organizationId).toBe('org-1');
-        expect(where.acceptedAt).toBeNull();
         expect(where.revokedAt).toBeNull();
-        expect(where.expiresAt).toEqual({ gt: expect.any(Date) });
+        expect(where.OR).toHaveLength(2);
+        // Branch 1: still pending — nobody has used it and it has not lapsed.
+        expect(where.OR[0].acceptedAt).toBeNull();
+        expect(where.OR[0].expiresAt).toEqual({ gt: expect.any(Date) });
+        // Branch 2: refused. NO expiry clause — the invite is dead either way,
+        // and hiding the refusal after seven days would take the explanation
+        // away exactly when somebody asks why their colleague never got in.
+        expect(where.OR[1]).toEqual({ refusedAt: { not: null } });
+        // And the flat form must NOT come back: an `acceptedAt: null` beside
+        // the `OR` would AND with both branches and re-hide every refusal,
+        // which is the regression this whole change is about.
+        expect(where.acceptedAt).toBeUndefined();
+    });
+
+    it('SELECTS rather than includes, and the token is not among the columns', async () => {
+        // #1450's finding in the org twin, which that PR fixed for
+        // `TenantInvite` and never reached here. A bare `include` returns every
+        // scalar, and one of this model's scalars is `token` — the bearer
+        // credential `/invite/org/[token]` accepts, live until `expiresAt`.
+        //
+        // Worse than the tenant case in the way that matters: `members/page.tsx`
+        // does `JSON.parse(JSON.stringify(invites))` and hands the whole row to
+        // a CLIENT component, so every pending invite's live token was
+        // serialised into the RSC payload of a page. `PendingInviteRow` there
+        // declares no `token`, which is what made it invisible — the type looks
+        // like it prevents this, and the `JSON.parse` boundary is `any`.
+        mockPrisma.orgInvite.findMany.mockResolvedValueOnce([]);
+        await listPendingOrgInvites(orgCtx);
+
+        const args = mockPrisma.orgInvite.findMany.mock.calls[0][0];
+        expect(args.include).toBeUndefined();
+        expect(args.select).toBeDefined();
+        expect(args.select.token).toBeUndefined();
+        // The refusal columns, or the derived status is a guess: dropping
+        // either would make every row read as PENDING — green on the shape
+        // assertion above, and the members screen back to showing nothing.
+        expect(args.select.refusedAt).toBe(true);
+        expect(args.select.refusedReason).toBe(true);
+    });
+
+    it('derives status and MAPS the delivery kind, never passing the provider token through', async () => {
+        // Two things a client must not be made to infer. `status` is derived
+        // here because two consumers read this list — the page and
+        // `GET /api/org/{orgSlug}/invites` — and an inference duplicated in
+        // both is how they come to disagree about what a row means.
+        //
+        // `deliveryFailureKind` holds Resend's vocabulary (`'email.bounced'`),
+        // which is not this API's. The org members table used to derive the
+        // token itself, in the browser, which was a second answer to "what
+        // does an unrecognised provider event mean" — the question
+        // `inviteDeliveryToken`'s UNKNOWN arm exists to settle once.
+        mockPrisma.orgInvite.findMany.mockResolvedValueOnce([
+            {
+                id: 'inv-pending', email: 'a@b.c', role: 'ORG_READER',
+                refusedAt: null, refusedReason: null,
+                deliveryFailureKind: null, deliveryFailedAt: null,
+            },
+            {
+                id: 'inv-refused', email: 'd@e.f', role: 'ORG_READER',
+                refusedAt: new Date('2026-12-11T09:00:00Z'),
+                refusedReason: 'EMAIL_MISMATCH',
+                deliveryFailureKind: 'email.bounced',
+                deliveryFailedAt: new Date('2026-12-10T09:00:00Z'),
+            },
+        ]);
+        const rows = await listPendingOrgInvites(orgCtx);
+
+        expect(rows.map((r) => r.status)).toEqual(['PENDING', 'REFUSED']);
+        expect(rows[0].inviteDelivery).toBeNull();
+        expect(rows[1].inviteDelivery).toBe('BOUNCED');
+        expect(rows[1].refusedReason).toBe('EMAIL_MISMATCH');
+        // The raw provider kind stays server-side, so a provider change is not
+        // a client change.
+        expect(rows[1]).not.toHaveProperty('deliveryFailureKind');
     });
 });
 
@@ -343,6 +431,41 @@ describe('previewOrgInviteByToken', () => {
         expect(result?.matchesSession).toBe(true);
         expect(result?.organizationName).toBe('Acme');
         expect(result?.role).toBe('ORG_ADMIN');
+    });
+
+    it('carries the invited DOMAIN and never the address (#3490)', async () => {
+        // This page is PUBLIC — anyone holding the token sees it, and a token
+        // gets forwarded — so the full address would tell a stranger who was
+        // invited. The domain is enough for the reader to recognise which of
+        // their own mailboxes was meant, and a leak discloses a provider
+        // rather than a person.
+        mockPrisma.orgInvite.findUnique.mockResolvedValueOnce({
+            email: 'Bob@Example.COM', revokedAt: null, acceptedAt: null,
+            expiresAt: new Date(Date.now() + 1_000_000),
+            role: 'ORG_READER',
+            organization: { name: 'Acme', slug: 'acme' },
+        });
+
+        const result = await previewOrgInviteByToken('tok', null);
+
+        expect(result?.invitedDomain).toBe('example.com');
+        expect(JSON.stringify(result)).not.toContain('Bob');
+    });
+
+    it('invitedDomain is null for a malformed stored address, never a throw', async () => {
+        // Not expected, and a preview must not throw on it: the page would 500
+        // for a reader whose only fault is holding a valid link.
+        mockPrisma.orgInvite.findUnique.mockResolvedValueOnce({
+            email: 'not-an-address', revokedAt: null, acceptedAt: null,
+            expiresAt: new Date(Date.now() + 1_000_000),
+            role: 'ORG_READER',
+            organization: { name: 'Acme', slug: 'acme' },
+        });
+
+        const result = await previewOrgInviteByToken('tok', null);
+
+        expect(result?.invitedDomain).toBeNull();
+        expect(result?.organizationName).toBe('Acme');
     });
 
     it('matchesSession=false when sessionEmail is null', async () => {
@@ -469,6 +592,68 @@ describe('redeemOrgInvite', () => {
             redeemOrgInvite({ ...redeemInput, userEmail: 'bob@example.com' }),
         ).rejects.toThrow(/email does not match/i);
         // No membership write attempted on the email-mismatch branch.
+        expect(mockPrisma.orgMembership.upsert).not.toHaveBeenCalled();
+    });
+
+    it('Step-3 EMAIL MISMATCH: records the refusal and audits it, naming the DOMAIN only', async () => {
+        // #3490, and the reason the row had to be recorded at all: the burn
+        // leaves the invite reading as accepted, so before this it left the
+        // members screen entirely — the inviter saw no pending invite, no new
+        // member, and nothing anywhere said why. The only durable trace was a
+        // 403 in a response nobody keeps.
+        mockPrisma.orgInvite.updateMany.mockResolvedValueOnce({ count: 1 });
+        mockPrisma.orgInvite.findUnique.mockResolvedValueOnce({
+            id: 'inv-1',
+            organizationId: 'org-1',
+            email: 'alice@icloud.com',
+            role: 'ORG_READER',
+            invitedById: 'u-admin',
+        });
+
+        await expect(
+            redeemOrgInvite({ ...redeemInput, userEmail: 'bob@example.com' }),
+        ).rejects.toThrow(/email does not match/i);
+
+        expect(mockPrisma.orgInvite.update).toHaveBeenCalledWith({
+            where: { id: 'inv-1' },
+            data: { refusedAt: expect.any(Date), refusedReason: 'EMAIL_MISMATCH' },
+        });
+
+        const refusal = auditCalls.find((c) => c.action === 'ORG_INVITE_REFUSED');
+        expect(refusal).toBeDefined();
+        // The DOMAIN, and NEVER either address (owner ruling 2026-12-11). The
+        // stream drops free-text `details` and ships the structured payload,
+        // so naming a mailbox here would put two people's addresses into a
+        // SIEM for a refusal. The domain is the part an admin needs to
+        // diagnose the common case: an invite to one provider opened with an
+        // account at another, or with Apple's «Hide My Email».
+        expect(refusal.detailsJson).toEqual({
+            reason: 'EMAIL_MISMATCH',
+            expectedDomain: 'icloud.com',
+        });
+        const serialised = JSON.stringify(refusal);
+        expect(serialised).not.toContain('alice@icloud.com');
+        expect(serialised).not.toContain('bob@example.com');
+    });
+
+    it('Step-3 EMAIL MISMATCH: a failed bookkeeping write still refuses', async () => {
+        // Best-effort on purpose: the refusal is the SECURITY outcome and must
+        // not become conditional on recording it. A failed update logs and the
+        // 403 still happens, which is the safe direction — the opposite would
+        // let a database hiccup admit somebody holding the wrong account.
+        mockPrisma.orgInvite.updateMany.mockResolvedValueOnce({ count: 1 });
+        mockPrisma.orgInvite.findUnique.mockResolvedValueOnce({
+            id: 'inv-1',
+            organizationId: 'org-1',
+            email: 'alice@example.com',
+            role: 'ORG_READER',
+            invitedById: 'u-admin',
+        });
+        mockPrisma.orgInvite.update.mockRejectedValueOnce(new Error('write failed'));
+
+        await expect(
+            redeemOrgInvite({ ...redeemInput, userEmail: 'bob@example.com' }),
+        ).rejects.toThrow(/email does not match/i);
         expect(mockPrisma.orgMembership.upsert).not.toHaveBeenCalled();
     });
 
