@@ -16,6 +16,8 @@
 interface Row {
     id: string;
     url: string;
+    hashBasis: string;
+    changeCount: number;
     citation: string;
     publisher: string;
     series: string | null;
@@ -51,6 +53,11 @@ jest.mock('@/lib/prisma', () => ({
                     changedAt: null,
                     changedSha256: null,
                     changedBytes: null,
+                    // The COLUMN defaults, so a row minted here matches one
+                    // minted by the migration against existing data — which is
+                    // the state the re-baseline branch has to handle (#3500).
+                    hashBasis: 'bytes',
+                    changeCount: 0,
                     ...data,
                 } as Row;
                 store.set(row.url, row);
@@ -60,7 +67,20 @@ jest.mock('@/lib/prisma', () => ({
                 updates.push({ id: where.id, data });
                 const row = [...store.values()].find((r) => r.id === where.id);
                 if (!row) throw new Error(`no row ${where.id}`);
-                Object.assign(row, data);
+                // `{ increment: n }` is Prisma's atomic update, and a double
+                // that assigned the object verbatim would store `{increment:1}`
+                // where a number belongs — then every assertion about the
+                // counter would be about the wrong type and pass or fail for
+                // the wrong reason.
+                for (const [k, v] of Object.entries(data)) {
+                    if (v && typeof v === 'object' && 'increment' in (v as object)) {
+                        const by = (v as { increment: number }).increment;
+                        (row as unknown as Record<string, number>)[k] =
+                            ((row as unknown as Record<string, number>)[k] ?? 0) + by;
+                    } else {
+                        (row as unknown as Record<string, unknown>)[k] = v;
+                    }
+                }
                 return row;
             },
             count: async ({ where }: { where: { changedAt: { not: null } } }) => {
@@ -97,7 +117,7 @@ const TK = { key: 'mzh-tk-wine-2026', publisher: 'МЗХ', url: 'https://www.mzh
 const KWS = { key: 'kws-rapeseed-2024', publisher: 'KWS', url: 'https://mediamaster.kws.com/r.pdf' };
 
 /** Serve named bodies per URL; a URL mapped to `null` is unreachable. */
-function bodies(map: Record<string, string | null>) {
+function bodies(map: Record<string, string | null>, contentType = 'application/pdf') {
     return {
         fetchImpl: (async (url: string) => {
             const body = map[String(url)];
@@ -106,7 +126,7 @@ function bodies(map: Record<string, string | null>) {
             return {
                 ok: true,
                 status: 200,
-                headers: new Headers({ 'content-type': 'application/pdf' }),
+                headers: new Headers({ 'content-type': contentType }),
                 arrayBuffer: async () => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength),
             } as unknown as Response;
         }) as never,
@@ -227,6 +247,98 @@ describe('runSourceDocumentWatch', () => {
 
         expect(r).toMatchObject({ verdict: 'clean', alreadyFlagged: 1, changed: 0, flaggedTotal: 1 });
         expect(store.get(OA.url)!.changedAt!.getTime()).toBe(firstFlaggedAt.getTime());
+    });
+
+    // ── the hash basis, and the re-baseline it exists for (#3500) ─────────
+
+    it('a row whose basis differs is RE-BASELINED, not reported as changed', async () => {
+        // The deploy case. Every pre-existing row was hashed over BYTES; a
+        // page now hashes over TEXT, so the stored hash cannot be compared
+        // with the new one. Reporting that as a revision would have flagged
+        // all nineteen cited documents on the first run after this shipped —
+        // and the ABSENCE of exactly that artefact is what let the 0-of-14
+        // PDFs against 5-of-5 HTML pages be read as a real signal.
+        cited.mockReturnValue([OA]);
+        await runSourceDocumentWatch(bodies({ [OA.url]: '<p>a</p>' }));
+        // Force the pre-migration state: a byte-basis row, as the column
+        // default gives every row that existed before this change.
+        const row = store.get(OA.url)!;
+        row.hashBasis = 'bytes';
+        row.sha256 = sha('<p>a</p>');
+        updates.length = 0;
+
+        const r = await runSourceDocumentWatch(bodies({ [OA.url]: '<p>a</p>' }, 'text/html'));
+
+        expect(r).toMatchObject({ rebaselined: 1, changed: 0 });
+        const after = store.get(OA.url)!;
+        expect(after.hashBasis).toBe('text');
+        // The baseline MOVED, which is the one branch that is allowed to move
+        // it: the old hash answers a question nobody is asking any more.
+        expect(after.sha256).not.toBe(sha('<p>a</p>'));
+        expect(after.lastStatus).toBe('rebaselined');
+        // And the counter is untouched: nothing about the document changed,
+        // only the question being asked of it.
+        expect(after.changeCount).toBe(0);
+    });
+
+    it('a re-baseline CLEARS a flag computed on the old basis', async () => {
+        // A standing flag was a byte-hash verdict. Under the new basis it says
+        // nothing about the document, and leaving it set would hand a reviewer
+        // an incident whose evidence is incomparable.
+        cited.mockReturnValue([OA]);
+        await runSourceDocumentWatch(bodies({ [OA.url]: '<p>a</p>' }));
+        await runSourceDocumentWatch(bodies({ [OA.url]: '<p>revised</p>' }));
+        expect(store.get(OA.url)!.changedAt).toBeInstanceOf(Date);
+        store.get(OA.url)!.hashBasis = 'bytes';
+
+        const r = await runSourceDocumentWatch(bodies({ [OA.url]: '<p>revised</p>' }, 'text/html'));
+
+        expect(r).toMatchObject({ rebaselined: 1 });
+        expect(store.get(OA.url)!.changedAt).toBeNull();
+        expect(store.get(OA.url)!.changedSha256).toBeNull();
+    });
+
+    it('a basis change happens ONCE, then the row compares normally', async () => {
+        // A persistently non-zero `rebaselined` would mean the basis is being
+        // recomputed differently run to run, which is its own defect — so the
+        // second run must be an ordinary `unchanged`.
+        cited.mockReturnValue([OA]);
+        await runSourceDocumentWatch(bodies({ [OA.url]: '<p>a</p>' }));
+        store.get(OA.url)!.hashBasis = 'bytes';
+        await runSourceDocumentWatch(bodies({ [OA.url]: '<p>a</p>' }, 'text/html'));
+
+        const r = await runSourceDocumentWatch(bodies({ [OA.url]: '<p>a</p>' }, 'text/html'));
+
+        expect(r).toMatchObject({ rebaselined: 0, unchanged: 1, changed: 0 });
+    });
+
+    it('`changeCount` counts repeat revisions, which `changedAt` deliberately cannot', async () => {
+        // `changedAt` holds the FIRST change and is not re-stamped for a
+        // change already flagged — right, and it is why a document changing on
+        // every run looked identical in the table to one that changed once.
+        // #3500 took three `curl`s to establish what this counter shows.
+        cited.mockReturnValue([OA]);
+        await runSourceDocumentWatch(bodies({ [OA.url]: 'a' }));
+        await runSourceDocumentWatch(bodies({ [OA.url]: 'r1' }));
+        await runSourceDocumentWatch(bodies({ [OA.url]: 'r2' }));
+        await runSourceDocumentWatch(bodies({ [OA.url]: 'r3' }));
+
+        expect(store.get(OA.url)!.changeCount).toBe(3);
+        // A number, not Prisma's `{ increment: 1 }` object — the double honours
+        // the atomic form, so this also asserts the double is faithful.
+        expect(typeof store.get(OA.url)!.changeCount).toBe('number');
+    });
+
+    it('a repeat of an ALREADY-flagged change does not advance the counter', async () => {
+        // Otherwise the counter measures runs rather than revisions, which is
+        // the same conflation `changedAt` avoids.
+        cited.mockReturnValue([OA]);
+        await runSourceDocumentWatch(bodies({ [OA.url]: 'a' }));
+        await runSourceDocumentWatch(bodies({ [OA.url]: 'revised' }));
+        await runSourceDocumentWatch(bodies({ [OA.url]: 'revised' }));
+        await runSourceDocumentWatch(bodies({ [OA.url]: 'revised' }));
+
+        expect(store.get(OA.url)!.changeCount).toBe(1);
     });
 
     it('a SECOND distinct revision moves the flag forward', async () => {
