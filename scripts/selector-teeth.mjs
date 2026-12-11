@@ -259,8 +259,34 @@ for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
 }
 process.on('uncaughtException', (e) => { restoreActive(); throw e; });
 
-/** Constants to gut a function body with. First one that TYPECHECKS is used. */
-const GUTS = ['[]', "''", '0', 'null', 'undefined', 'false', 'new Set()', 'new Map()', '{}'];
+/**
+ * Constants to gut a function body with. First one that TYPECHECKS is used.
+ *
+ * EXPORTED, like `MARKER_BASENAME`, because
+ * `tests/guards/selector-teeth-no-stray-mutations.test.ts` needs the same list
+ * to recognise a gut left in the tree (#3441). A second copy there is the thing
+ * that goes stale: a gut added here would be invisible to that detector while
+ * every check stayed green — and the detector exists precisely for the state
+ * where every other control over this tool has been destroyed.
+ */
+export const GUTS = ['[]', "''", '0', 'null', 'undefined', 'false', 'new Set()', 'new Map()', '{}'];
+
+/**
+ * The exact text spliced over a selector's body for one gut.
+ *
+ * Exported and shared with the stray detector for the reason `GUTS` is (#3441):
+ * the SHAPE is as much a duplicated constant as the list. A guard that
+ * recognised a gut by rebuilding `{ return ${gut}; }` itself would stop
+ * recognising one the day this formatting changed, and the change would look
+ * harmless.
+ *
+ * Parenthesised for the expression case: `() => {}` parses as an empty BLOCK,
+ * not an object literal, so a bare `{}` gut would silently become a no-op body
+ * instead of a return value.
+ */
+export function gutBodyFor(kind, gut) {
+    return kind === 'block' ? `{ return ${gut}; }` : `(${gut})`;
+}
 
 /**
  * Every module-level function-valued declaration, with its body extent.
@@ -543,10 +569,10 @@ export function auditFile(file, opts = {}) {
             let skipped = 0;
             let cause = null;
             for (const gut of GUTS) {
-                // Parenthesised for the expression case: `() => {}` parses as
-                // an empty BLOCK, not an object literal, so a bare `{}` gut
-                // would silently become a no-op body instead of a return value.
-                const replacement = sel.kind === 'block' ? `{ return ${gut}; }` : `(${gut})`;
+                // Through the shared formatter, so the stray detector in
+                // `selector-teeth-no-stray-mutations` recognises exactly what
+                // this writes (#3441).
+                const replacement = gutBodyFor(sel.kind, gut);
                 const mutated =
                     original.slice(0, sel.bodyStart) + replacement + original.slice(sel.bodyEnd);
                 // Announce BEFORE the write, so there is no instant where the

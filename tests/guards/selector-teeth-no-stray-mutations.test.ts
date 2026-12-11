@@ -31,12 +31,49 @@
  *
  * So this no longer instructs. It compares both sides against `HEAD` and says
  * which way to go, or refuses to advise when it cannot tell.
+ *
+ * ## A gutted file with NO backup beside it — #3441
+ *
+ * Everything above keys on the BACKUP: the script's `[recovered]` path needs a
+ * `.teeth-bak[.pid]` to restore from, and the scan below selects files by
+ * `BACKUP_SUFFIX`. So every control over this tool keyed on an artefact the
+ * failure can destroy — and a run that is killed after writing the mutation but
+ * before (or while) writing its backup, or whose backup is removed by anything
+ * at all, leaves a gutted source that LOOKS like a clean tree.
+ *
+ * #3375 closed the one way that state was known to arise (two concurrent
+ * sweeps sharing one fixed backup path, now pid-unique and adopted only from a
+ * dead owner). It did not make the state detectable, and #3375's own third
+ * proposal is the detector that would: compare each audited file against
+ * `HEAD` and report one whose selector body has become a gut.
+ *
+ * That is `guttedSelectors` below, and it reads the SOURCE — something a
+ * killed or clobbered run cannot touch — rather than an artefact beside it.
+ *
+ * ### The cut, and why it does not block ordinary work
+ *
+ * `{ return []; }` is legal code somebody may genuinely write, and this repo's
+ * pre-commit hook runs this guard. So the rule is not "a body that looks like a
+ * gut": it is **a selector `HEAD` defines with a DIFFERENT body whose body is
+ * now exactly what the mutator writes**. Measured on six synthetic cases before
+ * a line of it shipped —
+ *
+ *   caught: a block selector gutted to `{ return []; }`; an expression selector
+ *           gutted to `([])`;
+ *   quiet:  a clean tree; a NEW stub somebody is writing that returns `[]`; a
+ *           body committed as `([])`; an ordinary edit to a selector.
+ *
+ * A new stub cannot be a mutation OF `HEAD`, which is what keeps the honest
+ * case out of the way.
  */
 import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
+import { pathToFileURL } from 'node:url';
+
 const ROOT = path.resolve(__dirname, '..', '..');
+const TOOL = path.join(ROOT, 'scripts/selector-teeth.mjs');
 
 /**
  * `<file>.teeth-bak` (pre-#3375) or `<file>.teeth-bak.<pid>` (current).
@@ -226,5 +263,222 @@ describe('selector-teeth leaves no mutation behind', () => {
         });
 
         expect(diagnosis).toEqual([]);
+    });
+
+    // ── the mutation with no backup beside it (#3441) ─────────────────────
+
+    interface GutHit { name: string; line: number; body: string }
+
+    /**
+     * Selectors whose body is exactly a gut, and which `head` defines with
+     * something else — computed by the MUTATOR's own `GUTS`, `gutBodyFor` and
+     * `selectorsIn`, inside a real node process.
+     *
+     * A direct import cannot work: ts-jest compiles this file to CJS and a
+     * `.mjs` is not requireable from there — `Must use import to load ES
+     * Module`, which is what the first draft of this got. Spawning node runs
+     * the ACTUAL module the CLI runs, which is the point: a reimplementation
+     * of the rule here would pass while the tool spliced something else.
+     * `selector-teeth-reports-its-denominator` reaches the same exports the
+     * same way and its comment records the same reason.
+     *
+     * ONE process for the whole batch. Per-file spawning would pay node's
+     * startup 300+ times, and a guard slow enough to be moved out of the
+     * default population protects nothing.
+     *
+     * The payload travels as base64 on STDIN — not argv, which has a length
+     * limit this would exceed, and not a temp file, which is the
+     * `js/insecure-temporary-file` shape CodeQL correctly flagged on this
+     * guard's neighbour.
+     *
+     * Both halves of the rule are load-bearing. Without the gut-body match it
+     * reports every edited selector; without the `head` comparison it reports
+     * a stub somebody is writing.
+     */
+    function guttedSelectorsBatch(
+        inputs: { key: string; src: string; head: string }[],
+    ): Record<string, GutHit[]> {
+        if (inputs.length === 0) return {};
+        const script =
+            `import { GUTS, gutBodyFor, selectorsIn } from ${JSON.stringify(pathToFileURL(TOOL).href)};`
+            + `const chunks = []; for await (const c of process.stdin) chunks.push(c);`
+            + `const inputs = JSON.parse(Buffer.concat(chunks).toString('utf8'));`
+            + `const gutBodies = new Set([...GUTS.map((g) => gutBodyFor('block', g)),`
+            + ` ...GUTS.map((g) => gutBodyFor('expr', g))]);`
+            + `const out = {};`
+            + `for (const { key, src, head } of inputs) {`
+            + `  const headByName = new Map(selectorsIn(head).map((x) => [x.name, x]));`
+            + `  const hits = [];`
+            + `  for (const sel of selectorsIn(src)) {`
+            + `    const body = src.slice(sel.bodyStart, sel.bodyEnd);`
+            + `    if (!gutBodies.has(body)) continue;`
+            + `    const inHead = headByName.get(sel.name);`
+            + `    if (!inHead) continue;`
+            + `    if (head.slice(inHead.bodyStart, inHead.bodyEnd) === body) continue;`
+            + `    hits.push({ name: sel.name, line: sel.line, body });`
+            + `  }`
+            + `  out[key] = hits;`
+            + `}`
+            + `process.stdout.write(JSON.stringify(out));`;
+        const out = execFileSync('node', ['--input-type=module', '-e', script], {
+            cwd: ROOT,
+            encoding: 'utf-8',
+            input: JSON.stringify(inputs),
+            maxBuffer: 256 * 1024 * 1024,
+        });
+        return JSON.parse(out.trim()) as Record<string, GutHit[]>;
+    }
+
+    /** The single-input convenience the controls below read better with. */
+    function guttedSelectors(src: string, head: string): GutHit[] {
+        return guttedSelectorsBatch([{ key: 'one', src, head }]).one ?? [];
+    }
+
+    /** `GUTS` and `gutBodyFor`, read from the tool once. */
+    function toolGutShapes(): { guts: string[]; block: Record<string, string>; expr: Record<string, string> } {
+        const script =
+            `import { GUTS, gutBodyFor } from ${JSON.stringify(pathToFileURL(TOOL).href)};`
+            + `const block = {}, expr = {};`
+            + `for (const g of GUTS) { block[g] = gutBodyFor('block', g); expr[g] = gutBodyFor('expr', g); }`
+            + `process.stdout.write(JSON.stringify({ guts: GUTS, block, expr }));`;
+        const out = execFileSync('node', ['--input-type=module', '-e', script], {
+            cwd: ROOT,
+            encoding: 'utf-8',
+        });
+        return JSON.parse(out.trim());
+    }
+
+    const SHAPES = toolGutShapes();
+    const gutsFromTool = (): string[] => SHAPES.guts;
+    const blockGut = (g: string): string => SHAPES.block[g];
+    const exprGut = (g: string): string => SHAPES.expr[g];
+
+    describe('the gut detector, on synthetic trees — the controls', () => {
+        // The live count is ZERO, so without these the assertion below is a
+        // statement about an empty set, and a detector that stopped matching
+        // would read exactly like a clean tree.
+        const HEAD_SRC = [
+            'export function pick(files) {',
+            "    return files.filter((f) => f.endsWith('.ts'));",
+            '}',
+            'export const other = (x) => x.map((y) => y + 1);',
+            '',
+        ].join('\n');
+
+        it('catches a BLOCK selector gutted in place', () => {
+            const mutated = HEAD_SRC.replace(
+                "{\n    return files.filter((f) => f.endsWith('.ts'));\n}",
+                blockGut('[]'),
+            );
+            expect(guttedSelectors(mutated, HEAD_SRC).map((h) => h.name)).toEqual(['pick']);
+        });
+
+        it('catches an EXPRESSION selector gutted in place', () => {
+            // The shape a bare `{}` gut would get wrong if it were not
+            // parenthesised, which is why the formatter is shared.
+            const mutated = HEAD_SRC.replace('x.map((y) => y + 1)', exprGut('[]'));
+            expect(guttedSelectors(mutated, HEAD_SRC).map((h) => h.name)).toEqual(['other']);
+        });
+
+        it('every gut in the mutator\'s list is recognised, in both kinds', () => {
+            // The list is shared, so this cannot drift — but a FORMATTER change
+            // that broke recognition for one kind would still be silent. 18
+            // cases, derived.
+            for (const gut of gutsFromTool()) {
+                const block = HEAD_SRC.replace(
+                    "{\n    return files.filter((f) => f.endsWith('.ts'));\n}",
+                    blockGut(gut),
+                );
+                expect({ gut, kind: 'block', hits: guttedSelectors(block, HEAD_SRC).map((h) => h.name) })
+                    .toEqual({ gut, kind: 'block', hits: ['pick'] });
+
+                const expr = HEAD_SRC.replace('x.map((y) => y + 1)', exprGut(gut));
+                expect({ gut, kind: 'expr', hits: guttedSelectors(expr, HEAD_SRC).map((h) => h.name) })
+                    .toEqual({ gut, kind: 'expr', hits: ['other'] });
+            }
+        });
+
+        it('a clean tree reports nothing', () => {
+            expect(guttedSelectors(HEAD_SRC, HEAD_SRC)).toEqual([]);
+        });
+
+        it('a NEW stub returning [] is not a mutation of HEAD', () => {
+            // The false positive that would block a commit. Somebody writing a
+            // selector that genuinely returns `[]` must not be stopped, and
+            // HEAD not defining it is what tells the two apart.
+            const added = `${HEAD_SRC}\nexport function fresh() ${blockGut('[]')}\n`;
+            expect(guttedSelectors(added, HEAD_SRC)).toEqual([]);
+        });
+
+        it('a body COMMITTED as a gut is not a mutation either', () => {
+            const committed = HEAD_SRC.replace('x.map((y) => y + 1)', exprGut('[]'));
+            expect(guttedSelectors(committed, committed)).toEqual([]);
+        });
+
+        it('an ordinary edit to a selector reports nothing', () => {
+            const edited = HEAD_SRC.replace("f.endsWith('.ts')", "f.endsWith('.tsx')");
+            expect(guttedSelectors(edited, HEAD_SRC)).toEqual([]);
+        });
+    });
+
+    it('no audited file has a selector gutted, backup or not', () => {
+        // The population is what `selector-teeth` audits: `tests/guards` and
+        // `tests/guardrails`. Untracked files are skipped — nothing in HEAD to
+        // compare against, so nothing can be a mutation of it — and that is the
+        // one state this detector cannot speak to, which the stray-backup scan
+        // above still covers.
+        const audited = files.filter(
+            (f) =>
+                (f.includes(`${path.sep}guards${path.sep}`) || f.includes(`${path.sep}guardrails${path.sep}`))
+                && f.endsWith('.ts')
+                && !BACKUP_SUFFIX.test(f),
+        );
+        expect(audited.length).toBeGreaterThan(300);
+
+        // Only the files that DIFFER from HEAD can hold a mutation of it, and
+        // one `git diff` answers that for the whole tree. Reading every audited
+        // file and `git show`-ing its blob cost 9.6s — a guard slow enough to
+        // be moved out of the default population protects nothing, and this
+        // one runs on every commit.
+        //
+        // Untracked files are absent from this list by construction, which is
+        // the right exclusion: nothing in HEAD to compare against, so nothing
+        // can be a mutation OF it. That is the one state this detector cannot
+        // speak to, and the stray-backup scan above still covers it.
+        const auditedRel = new Set(audited.map((f) => path.relative(ROOT, f)));
+        const changed = execFileSync(
+            'git',
+            ['diff', '--name-only', 'HEAD', '--', 'tests/guards', 'tests/guardrails'],
+            { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
+        )
+            .split('\n')
+            .map((l) => l.trim())
+            .filter((l) => l.length > 0 && auditedRel.has(l));
+
+        const batch: { key: string; src: string; head: string }[] = [];
+        for (const rel of changed) {
+            const head = headBlob(rel);
+            if (head === null) continue;
+            const abs = path.join(ROOT, rel);
+            if (!fs.existsSync(abs)) continue;
+            const src = fs.readFileSync(abs, 'utf8');
+            if (src === head) continue;
+            batch.push({ key: rel, src, head });
+        }
+
+        const hits = guttedSelectorsBatch(batch);
+        const gutted: string[] = [];
+        for (const [rel, fileHits] of Object.entries(hits)) {
+            for (const hit of fileHits) {
+                gutted.push(
+                    `${rel}:${hit.line} — selector \`${hit.name}\` has the body \`${hit.body}\`, `
+                        + 'which is what selector-teeth writes. A killed run left this mutation '
+                        + 'behind with no .teeth-bak to restore from: '
+                        + `recover it with \`git checkout HEAD -- ${rel}\` unless you have other `
+                        + 'uncommitted work in that file, in which case restore the body by hand.',
+                );
+            }
+        }
+        expect(gutted).toEqual([]);
     });
 });
