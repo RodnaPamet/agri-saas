@@ -18,6 +18,7 @@ interface Row {
     url: string;
     hashBasis: string;
     changeCount: number;
+    notifiedAt: Date | null;
     citation: string;
     publisher: string;
     series: string | null;
@@ -37,14 +38,73 @@ const store = new Map<string, Row>();
 const updates: { id: string; data: Record<string, unknown> }[] = [];
 let nextId = 0;
 
+/** The address the alert goes to; per-test, via the Proxy below. */
+let notifyEmail: string | undefined = 'watch@inflect.bg';
+/** Every `sendEmail` call, so a send can be asserted and made to fail. */
+// Untyped on purpose: the mock factory forwards with a spread, and a
+// single-parameter signature here fails `tsc` with TS2556 even though
+// jest runs it happily — the project typecheck is what caught it.
+const sendEmail = jest.fn();
+
+jest.mock('@/lib/mailer', () => ({ sendEmail: (...a: unknown[]) => sendEmail(...a) }));
+
+jest.mock('@/env', () => {
+    // A PROXY over the real env, never a spread: `@t3-oss/env-nextjs` is a
+    // Proxy with ZERO own keys, so `{ ...actual.env, X }` produces an EMPTY
+    // env — every variable reads `undefined` and Prisma falls back to port
+    // 5432. Measured in p5-8-triage-alert and recorded in CLAUDE.md.
+    const actual = jest.requireActual('@/env') as { env: Record<string, unknown> };
+    return {
+        ...actual,
+        env: new Proxy(actual.env, {
+            get(target, prop, receiver) {
+                if (prop === 'MZH_WATCH_NOTIFY_EMAIL') return notifyEmail;
+                return Reflect.get(target, prop, receiver);
+            },
+        }),
+    };
+});
+
 jest.mock('@/lib/prisma', () => ({
     prisma: {
         sourceDocumentWatch: {
-            findMany: async ({ where, take }: { where: { url: { in: string[] } }; take?: number }) => {
+            findMany: async ({
+                where,
+                take,
+            }: {
+                where: { url?: { in: string[] }; changedAt?: unknown; notifiedAt?: null };
+                take?: number;
+            }) => {
                 // `take` is asserted rather than ignored: a bound nothing
                 // checks is a bound that can be deleted without a test failing.
                 expect(typeof take).toBe('number');
-                return [...store.values()].filter((r) => where.url.in.includes(r.url));
+                // TWO queries reach this double and they are told apart by
+                // their SHAPE, never guessed at: the per-run read of the cited
+                // URLs, and #3500's send queue (flagged AND never announced).
+                // Answering one with the other's rows is how a branch ends up
+                // tested by accident — the same trap the notifier's `gh` stub
+                // records for three probes behind one filter.
+                if (where.url) {
+                    return [...store.values()].filter((r) => where.url!.in.includes(r.url));
+                }
+                expect(where.changedAt).toEqual({ not: null });
+                expect(where.notifiedAt).toBeNull();
+                return [...store.values()].filter((r) => r.changedAt !== null && r.notifiedAt == null);
+            },
+            updateMany: async ({
+                where,
+                data,
+            }: {
+                where: { id: { in: string[] } };
+                data: Record<string, unknown>;
+            }) => {
+                let count = 0;
+                for (const row of store.values()) {
+                    if (!where.id.in.includes(row.id)) continue;
+                    Object.assign(row, data);
+                    count += 1;
+                }
+                return { count };
             },
             create: async ({ data }: { data: Partial<Row> }) => {
                 const row = {
@@ -58,6 +118,7 @@ jest.mock('@/lib/prisma', () => ({
                     // the state the re-baseline branch has to handle (#3500).
                     hashBasis: 'bytes',
                     changeCount: 0,
+                    notifiedAt: null,
                     ...data,
                 } as Row;
                 store.set(row.url, row);
@@ -97,9 +158,18 @@ jest.mock('@/lib/agro/calendar/load', () => ({
 }));
 
 const warn = jest.fn();
+const error = jest.fn();
 const info = jest.fn();
 jest.mock('@/lib/observability/logger', () => ({
-    logger: { warn: (...a: unknown[]) => warn(...a), info: (...a: unknown[]) => info(...a) },
+    logger: {
+        warn: (...a: unknown[]) => warn(...a),
+        info: (...a: unknown[]) => info(...a),
+        // `error` was absent until #3500 and the first failed-send test died
+        // on `logger.error is not a function` rather than on its assertion. An
+        // incomplete double is a double that cannot express the path it is
+        // mocking.
+        error: (...a: unknown[]) => error(...a),
+    },
 }));
 
 import { createHash } from 'node:crypto';
@@ -140,6 +210,13 @@ beforeEach(() => {
     cited.mockReset();
     warn.mockReset();
     info.mockReset();
+    error.mockReset();
+    // `mockReset`, not `clearAllMocks`: a test that installs a REJECTING
+    // implementation would otherwise poison every later test in the file,
+    // because clearing calls does not clear implementations.
+    sendEmail.mockReset();
+    sendEmail.mockResolvedValue(undefined);
+    notifyEmail = 'watch@inflect.bg';
 });
 
 describe('seriesForCitation', () => {
@@ -454,6 +531,147 @@ describe('runSourceDocumentWatch', () => {
         );
     });
 
+    // ── the revision reaches a person (#3500) ─────────────────────────────
+
+    it('EMAILS a newly flagged revision — the defect this closes', async () => {
+        // For 23 days five documents were flagged as revised and nobody was
+        // told. The row noticed; nothing read it.
+        cited.mockReturnValue([OA]);
+        await runSourceDocumentWatch(bodies({ [OA.url]: 'a' }));
+
+        const r = await runSourceDocumentWatch(bodies({ [OA.url]: 'revised' }));
+
+        expect(r).toMatchObject({ changed: 1, notified: 1, mail: 'sent' });
+        expect(sendEmail).toHaveBeenCalledTimes(1);
+        const msg = sendEmail.mock.calls[0]![0] as { to: string; text: string; purpose: string };
+        expect(msg.to).toBe('watch@inflect.bg');
+        // Its OWN purpose, not the discovery job's: a new publication is news,
+        // a revised citation means a published figure may no longer be
+        // supported. One purpose for both would make them indistinguishable in
+        // the outbound log.
+        expect(msg.purpose).toBe('mzh-watch');
+        // The URL has to be IN the mail — an alert that says "something
+        // changed" sends the reader back to the database.
+        expect(msg.text).toContain(OA.url);
+    });
+
+    it('a flag is announced ONCE, not every day it stands', async () => {
+        // The `alreadyFlagged` branch keeps the flag from being re-stamped;
+        // this keeps it from being re-sent. Otherwise the alert becomes daily
+        // noise about one revision — the cry-wolf ending, and the reason this
+        // was built after the hash fix rather than before it.
+        cited.mockReturnValue([OA]);
+        await runSourceDocumentWatch(bodies({ [OA.url]: 'a' }));
+        await runSourceDocumentWatch(bodies({ [OA.url]: 'revised' }));
+        sendEmail.mockClear();
+
+        const r = await runSourceDocumentWatch(bodies({ [OA.url]: 'revised' }));
+
+        expect(r).toMatchObject({ alreadyFlagged: 1, notified: 0, mail: 'none' });
+        expect(sendEmail).not.toHaveBeenCalled();
+    });
+
+    it('a FAILED send is retried on the next run, and nothing is stamped', async () => {
+        // The whole reason `notifiedAt` exists. The `alreadyFlagged` branch
+        // does not re-flag a standing change, so without a notification mark a
+        // failed send would never be attempted again — and the revision would
+        // sit flagged and silent, which is the defect this alert closes,
+        // reintroduced one layer up.
+        cited.mockReturnValue([OA]);
+        await runSourceDocumentWatch(bodies({ [OA.url]: 'a' }));
+        sendEmail.mockRejectedValueOnce(new Error('SMTP 421'));
+
+        const first = await runSourceDocumentWatch(bodies({ [OA.url]: 'revised' }));
+        expect(first).toMatchObject({ changed: 1, notified: 0, mail: 'failed' });
+        expect(store.get(OA.url)!.notifiedAt).toBeNull();
+        // And it is LOUD. A send that fails silently is the same silence this
+        // alert exists to end, one layer out.
+        expect(error).toHaveBeenCalledWith(
+            'source-document-watch.send_failed',
+            expect.objectContaining({ unannounced: 1 }),
+        );
+
+        // The next run finds it in the queue even though it was not flagged
+        // again — the flag is standing, the notification is not.
+        const second = await runSourceDocumentWatch(bodies({ [OA.url]: 'revised' }));
+        expect(second).toMatchObject({ alreadyFlagged: 1, notified: 1, mail: 'sent' });
+        expect(store.get(OA.url)!.notifiedAt).toBeInstanceOf(Date);
+    });
+
+    it('an UNSET address stamps nothing, and says `unconfigured` not `none`', async () => {
+        // P5.8's rule. If the unconfigured branch marked rows notified, then
+        // configuring the address correctly would silently skip every revision
+        // that had accumulated beforehand.
+        //
+        // And the two verdicts must stay distinct: `unconfigured` is an
+        // operator action outstanding, `none` is a healthy quiet day, and
+        // collapsing them is how a missing address reads as "nothing to
+        // report" for weeks.
+        cited.mockReturnValue([OA]);
+        await runSourceDocumentWatch(bodies({ [OA.url]: 'a' }));
+        notifyEmail = undefined;
+
+        const r = await runSourceDocumentWatch(bodies({ [OA.url]: 'revised' }));
+
+        expect(r).toMatchObject({ changed: 1, notified: 0, mail: 'unconfigured' });
+        expect(sendEmail).not.toHaveBeenCalled();
+        expect(store.get(OA.url)!.notifiedAt).toBeNull();
+
+        // Configuring it later announces the revision that accumulated.
+        notifyEmail = 'watch@inflect.bg';
+        const later = await runSourceDocumentWatch(bodies({ [OA.url]: 'revised' }));
+        expect(later).toMatchObject({ notified: 1, mail: 'sent' });
+    });
+
+    it('a quiet run reports `none`, which is NOT the same as unconfigured', async () => {
+        cited.mockReturnValue([OA]);
+        await runSourceDocumentWatch(bodies({ [OA.url]: 'a' }));
+        sendEmail.mockClear();
+
+        const r = await runSourceDocumentWatch(bodies({ [OA.url]: 'a' }));
+
+        expect(r).toMatchObject({ unchanged: 1, notified: 0, mail: 'none' });
+        expect(sendEmail).not.toHaveBeenCalled();
+    });
+
+    it('a REVERTED document is announced again if it changes a second time', async () => {
+        // `notifiedAt` is cleared with the flag, so a later revision of the
+        // same document is news again rather than being treated as already
+        // told. Without that clear, a document that was revised, reverted and
+        // revised again would be announced once in its lifetime.
+        cited.mockReturnValue([OA]);
+        await runSourceDocumentWatch(bodies({ [OA.url]: 'a' }));
+        await runSourceDocumentWatch(bodies({ [OA.url]: 'revised' }));
+        await runSourceDocumentWatch(bodies({ [OA.url]: 'a' }));       // reverted
+        expect(store.get(OA.url)!.notifiedAt).toBeNull();
+        sendEmail.mockClear();
+
+        const r = await runSourceDocumentWatch(bodies({ [OA.url]: 'revised-again' }));
+
+        expect(r).toMatchObject({ changed: 1, notified: 1, mail: 'sent' });
+        expect(sendEmail).toHaveBeenCalledTimes(1);
+    });
+
+    it('the mail names the publisher and the change COUNT, in Bulgarian', async () => {
+        // The owner's language — `RECIPIENT_FALLBACK_LOCALE`, not
+        // `DEFAULT_LOCALE`, which is `en` and documented for unauthenticated
+        // surfaces. And the count is there because a document revised every
+        // run reads very differently from one revised once.
+        cited.mockReturnValue([OA]);
+        await runSourceDocumentWatch(bodies({ [OA.url]: 'a' }));
+        await runSourceDocumentWatch(bodies({ [OA.url]: 'r1' }));
+        await runSourceDocumentWatch(bodies({ [OA.url]: 'r2' }));
+
+        const last = sendEmail.mock.calls.at(-1)![0] as { subject: string; text: string };
+        expect(last.text).toContain(OA.publisher);
+        // Bulgarian copy, not a key path: `translateFor` returns the KEY when
+        // it is missing, which is #2958's class — an Art 17 statement
+        // delivered reading `statementOfReasons.action.CONTENT_AUTO_HIDDEN`.
+        expect(last.subject).not.toContain('mzhWatch.');
+        expect(last.text).not.toContain('mzhWatch.');
+        expect(last.text).toMatch(/[\u0400-\u04FF]/);
+    });
+
     it('reads every baseline in ONE query, not one per document', async () => {
         // The D1 N+1 the query-shape guardrail refuses. Thirteen round trips
         // for one indexed lookup is the shape this asserts against.
@@ -464,10 +682,25 @@ describe('runSourceDocumentWatch', () => {
         );
         await runSourceDocumentWatch(bodies({ [OA.url]: 'a', [TK.url]: 'b', [KWS.url]: 'c' }));
 
-        expect(findMany).toHaveBeenCalledTimes(1);
-        expect(findMany.mock.calls[0]![0]).toMatchObject({
+        // Counted BY SHAPE, not in total. #3500 added a second `findMany` —
+        // the send queue, which asks a different question once per run — and
+        // relaxing this to `toHaveBeenCalledTimes(2)` would admit an N+1 over
+        // two documents, which is the thing being forbidden. So: exactly ONE
+        // query selects baselines by URL, however many other queries the job
+        // makes.
+        const byUrl = findMany.mock.calls.filter(
+            (c) => (c[0] as { where?: { url?: unknown } } | undefined)?.where?.url !== undefined,
+        );
+        expect(byUrl).toHaveLength(1);
+        expect(byUrl[0]![0]).toMatchObject({
             where: { url: { in: [OA.url, TK.url, KWS.url] } },
         });
+        // And the send queue is asked ONCE per run, not per document — the
+        // same N+1 property, on the query this change introduced.
+        const queueReads = findMany.mock.calls.filter(
+            (c) => (c[0] as { where?: { notifiedAt?: unknown } } | undefined)?.where?.notifiedAt !== undefined,
+        );
+        expect(queueReads).toHaveLength(1);
         findMany.mockRestore();
     });
 });

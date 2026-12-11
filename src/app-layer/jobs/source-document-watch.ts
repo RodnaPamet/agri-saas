@@ -46,6 +46,10 @@
  * its denominator next to it.
  */
 import { citedSourceUrls } from '@/lib/agro/calendar/load';
+import { RECIPIENT_FALLBACK_LOCALE } from '@/lib/email/recipient-locale';
+import { translateFor } from '@/lib/i18n/server-messages';
+import { sendEmail } from '@/lib/mailer';
+import { env } from '@/env';
 import { logger } from '@/lib/observability/logger';
 import { prisma } from '@/lib/prisma';
 import { measureDocument, type DocumentFetchOptions } from '@/lib/sources/document-fetch';
@@ -100,6 +104,17 @@ export interface WatchFailure {
     detail: string;
 }
 
+/**
+ * Flagged rows named in one email.
+ *
+ * A bound, because an unbounded `findMany` is what `query-shape-guardrails`
+ * D2 refuses — and because an email naming two hundred documents is one
+ * nobody reads. Nineteen documents are watched today, so this cannot bind in
+ * practice; it binds the pathological case where the hash basis breaks and
+ * everything flags at once, which is exactly when a readable email matters.
+ */
+const ANNOUNCE_LIMIT = 50;
+
 export interface SourceDocumentWatchResult {
     verdict: WatchVerdict;
     /** The DENOMINATOR: how many citations the calendar offered this run. */
@@ -130,6 +145,23 @@ export interface SourceDocumentWatchResult {
     unclassified: string[];
     /** Total rows carrying an un-promoted flag, including older ones. */
     flaggedTotal: number;
+    /**
+     * Flagged rows EMAILED this run, which is the whole point of the job
+     * (#3500). Counted apart from `changed` because the send queue is every
+     * flagged row nobody has been told about — including one whose send
+     * failed on an earlier run, which is why a retry exists at all.
+     */
+    notified: number;
+    /**
+     * What happened to the email: `sent`, `failed`, `unconfigured`, or `none`
+     * when there was nothing to announce.
+     *
+     * Four values and not a boolean. `unconfigured` and `none` both send no
+     * mail and mean opposite things — one is an operator action outstanding,
+     * the other is a healthy quiet day — and collapsing them is how a missing
+     * address reads as "nothing to report" for weeks.
+     */
+    mail: 'sent' | 'failed' | 'unconfigured' | 'none';
 }
 
 /**
@@ -152,6 +184,8 @@ export async function runSourceDocumentWatch(
         changed: 0,
         alreadyFlagged: 0,
         rebaselined: 0,
+        notified: 0,
+        mail: 'none' as const,
         failures: [],
         unclassified: [],
         flaggedTotal: 0,
@@ -253,6 +287,7 @@ export async function runSourceDocumentWatch(
                     changedAt: null,
                     changedSha256: null,
                     changedBytes: null,
+                    notifiedAt: null,
                 },
             });
             result.rebaselined += 1;
@@ -272,6 +307,10 @@ export async function runSourceDocumentWatch(
                     changedAt: null,
                     changedSha256: null,
                     changedBytes: null,
+                    // Cleared with the flag, so a LATER revision of this
+                    // document is announced again instead of being treated as
+                    // already told.
+                    notifiedAt: null,
                 },
             });
             result.unchanged += 1;
@@ -309,6 +348,86 @@ export async function runSourceDocumentWatch(
             },
         });
         result.changed += 1;
+    }
+
+    // ── announce the flagged revisions (#3500) ───────────────────────────
+    //
+    // The queue is every flagged row NOBODY HAS BEEN TOLD ABOUT, not the rows
+    // flagged on this run. Those differ, and the difference is the retry: the
+    // `alreadyFlagged` branch above deliberately does not re-flag a standing
+    // change, so a send that failed yesterday would otherwise never be
+    // attempted again and the revision would sit flagged and silent — the
+    // exact defect this alert exists to close, one layer up.
+    //
+    // Read AFTER the loop so a revision found this run is included, and
+    // bounded for the same reason every repository read here is (D2).
+    const unannounced = await prisma.sourceDocumentWatch.findMany({
+        where: { changedAt: { not: null }, notifiedAt: null },
+        select: {
+            id: true,
+            url: true,
+            publisher: true,
+            series: true,
+            changedAt: true,
+            changeCount: true,
+        },
+        orderBy: { changedAt: 'asc' },
+        take: ANNOUNCE_LIMIT,
+    });
+
+    if (unannounced.length === 0) {
+        result.mail = 'none';
+    } else if (!env.MZH_WATCH_NOTIFY_EMAIL) {
+        // NOTHING is stamped while the address is unset. P5.8's rule: if the
+        // unconfigured branch marked rows as notified, then configuring the
+        // address correctly would silently skip every revision that had
+        // accumulated beforehand.
+        result.mail = 'unconfigured';
+        logger.warn('source-document-watch.notify_unconfigured', {
+            component: 'source-document-watch',
+            unannounced: unannounced.length,
+        });
+    } else {
+        // The owner's own language. `RECIPIENT_FALLBACK_LOCALE` and not
+        // `DEFAULT_LOCALE`, which is `en` and documented for UNAUTHENTICATED
+        // surfaces — the same choice every other outbound email here makes.
+        const locale = RECIPIENT_FALLBACK_LOCALE;
+        const lines: string[] = [];
+        for (const row of unannounced) {
+            lines.push(
+                await translateFor(locale, 'mzhWatch.line', {
+                    publisher: row.publisher,
+                    series: row.series ?? (await translateFor(locale, 'mzhWatch.noSeries', {})),
+                    url: row.url,
+                    changedAt: row.changedAt ? row.changedAt.toISOString().slice(0, 10) : '',
+                    count: row.changeCount,
+                }),
+                '',
+            );
+        }
+        try {
+            await sendEmail({
+                to: env.MZH_WATCH_NOTIFY_EMAIL,
+                subject: await translateFor(locale, 'mzhWatch.subject', { count: unannounced.length }),
+                text: [await translateFor(locale, 'mzhWatch.intro', {}), '', ...lines].join('\n'),
+                purpose: 'mzh-watch',
+            });
+            // Stamped only after the send RESOLVED — the discovery job's rule,
+            // and the reason a failure is retried rather than lost.
+            const stamped = await prisma.sourceDocumentWatch.updateMany({
+                where: { id: { in: unannounced.map((r) => r.id) } },
+                data: { notifiedAt: new Date() },
+            });
+            result.notified = stamped.count;
+            result.mail = 'sent';
+        } catch (err) {
+            result.mail = 'failed';
+            logger.error('source-document-watch.send_failed', {
+                component: 'source-document-watch',
+                unannounced: unannounced.length,
+                error: err instanceof Error ? err.message : String(err),
+            });
+        }
     }
 
     const read =
