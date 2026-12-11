@@ -253,8 +253,30 @@ model SourceDocumentWatch {
   /// null when it does not, because guessing is what #3136 measured as
   /// unreliable for this publisher.
   series        String?
-  /// sha256 (hex) of the bytes last accepted as the baseline.
+  /// sha256 (hex) of whatever `hashBasis` names, last accepted as the baseline.
   sha256        String
+  /// What `sha256` was taken over: `bytes` or `text` (#3500). An HTML page's
+  /// BYTES are not watchable — `naas.government.bg` emits a fresh CSRF token
+  /// per request, so three fetches seconds apart gave three hashes while the
+  /// extracted text gave one. Five such pages re-flagged every day for 23
+  /// days; the fourteen PDFs flagged zero times.
+  ///
+  /// Stored rather than derived, and that is the load-bearing part: when a
+  /// row's basis differs from what the current code computes, the row is
+  /// RE-BASELINED instead of reported as changed. Without it the deploy that
+  /// introduced text hashing would have flagged all nineteen documents at
+  /// once — the global-rebaseline artefact whose ABSENCE is what let the
+  /// format split be read as a real signal in the first place.
+  hashBasis     String    @default("bytes")
+  /// How many times a check has found a hash differing from both the baseline
+  /// and any standing flag.
+  ///
+  /// `changedAt` deliberately records the FIRST change and is not re-stamped
+  /// for a change already flagged, which is right — and it means a document
+  /// changing on every run is indistinguishable in the table from one that
+  /// changed once. That is exactly what hid #3500 for 23 days: it took three
+  /// `curl`s to establish what this counter would have shown.
+  changeCount   Int       @default(0)
   /// Byte length of the baseline, MEASURED from the body — never taken from
   /// `Content-Length`, which is the #3147 lesson one layer out.
   bytes         Int

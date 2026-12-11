@@ -116,6 +116,14 @@ export interface SourceDocumentWatchResult {
      * a fresh incident every day.
      */
     alreadyFlagged: number;
+    /**
+     * Rows whose stored hash was taken over a different basis and so was
+     * re-accepted rather than compared (#3500). Expected to be non-zero
+     * exactly once per document after a basis change, and zero every run
+     * after that — a persistently non-zero count means the basis is being
+     * recomputed differently run to run, which is its own defect.
+     */
+    rebaselined: number;
     /** Could not be read. Named, because which one matters. */
     failures: WatchFailure[];
     /** Citations whose series prefix is unrecognised — never guessed. */
@@ -143,6 +151,7 @@ export async function runSourceDocumentWatch(
         unchanged: 0,
         changed: 0,
         alreadyFlagged: 0,
+        rebaselined: 0,
         failures: [],
         unclassified: [],
         flaggedTotal: 0,
@@ -205,6 +214,7 @@ export async function runSourceDocumentWatch(
                     publisher: source.publisher,
                     series,
                     sha256: measured.sha256,
+                    hashBasis: measured.basis,
                     bytes: measured.bytes,
                     contentType: measured.contentType,
                     lastCheckedAt: new Date(),
@@ -212,6 +222,40 @@ export async function runSourceDocumentWatch(
                 },
             });
             result.firstSeen += 1;
+            continue;
+        }
+
+        if (row.hashBasis !== measured.basis) {
+            // The stored hash was taken over something else, so it CANNOT be
+            // compared with this one (#3500). Re-baseline: accept the new
+            // hash, record the new basis, and clear any standing flag, which
+            // was computed on the old basis and says nothing about the
+            // document under the new one.
+            //
+            // This branch is why the basis is stored. Without it the deploy
+            // that introduced text hashing would have reported all nineteen
+            // documents as revised on its first run — and that artefact is
+            // precisely what its ABSENCE ruled out when the 0-of-14 PDFs
+            // against 5-of-5 HTML pages was read as a real signal.
+            //
+            // It is NOT counted as a change, and `changeCount` is untouched:
+            // nothing about the document moved, only the question being asked
+            // of it.
+            await prisma.sourceDocumentWatch.update({
+                where: { id: row.id },
+                data: {
+                    lastCheckedAt: new Date(),
+                    lastStatus: 'rebaselined',
+                    sha256: measured.sha256,
+                    hashBasis: measured.basis,
+                    bytes: measured.bytes,
+                    contentType: measured.contentType,
+                    changedAt: null,
+                    changedSha256: null,
+                    changedBytes: null,
+                },
+            });
+            result.rebaselined += 1;
             continue;
         }
 
@@ -257,12 +301,18 @@ export async function runSourceDocumentWatch(
                 changedAt: new Date(),
                 changedSha256: measured.sha256,
                 changedBytes: measured.bytes,
+                // Counted even though `changedAt` holds the FIRST change, so a
+                // document changing on every run is distinguishable in the
+                // table from one that changed once. #3500 took three `curl`s
+                // to establish what this counter shows.
+                changeCount: { increment: 1 },
             },
         });
         result.changed += 1;
     }
 
-    const read = result.firstSeen + result.unchanged + result.changed + result.alreadyFlagged;
+    const read =
+        result.firstSeen + result.unchanged + result.changed + result.alreadyFlagged + result.rebaselined;
     result.verdict =
         result.changed > 0
             ? 'changed'
@@ -291,6 +341,7 @@ export async function runSourceDocumentWatch(
         // population is not the same answer as `0 changed` over thirteen.
         watched: result.watched,
         firstSeen: result.firstSeen,
+        rebaselined: result.rebaselined,
         unchanged: result.unchanged,
         changed: result.changed,
         alreadyFlagged: result.alreadyFlagged,

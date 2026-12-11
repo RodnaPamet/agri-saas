@@ -27,6 +27,7 @@
 import { createHash } from 'node:crypto';
 
 import { BlockedRequestError, fetchPublicUrl } from '@/lib/security/safe-fetch';
+import { htmlToText } from '@/lib/sources/mzh-document-text';
 
 /**
  * 25 MB. The largest document in today's population is a ~350 KB bulletin and
@@ -54,9 +55,35 @@ export type DocumentFetchFailure =
     /** Reached, 2xx, and zero bytes — which is not a document. */
     | 'empty';
 
+/**
+ * What `sha256` was computed over.
+ *
+ * `bytes` for anything whose bytes ARE the document — a PDF, a spreadsheet.
+ * `text` for an HTML page, whose bytes are not watchable (#3500).
+ *
+ * Measured 2026-12-11 on `naas.government.bg/kalendar/2011g/mart/p1933`,
+ * fetched three times seconds apart:
+ *
+ *     over the bytes   48236 / 48231 / 48247  -> three different hashes
+ *     over the text     3555 /  3555 /  3555  -> ONE hash
+ *
+ * The whole difference between consecutive fetches was a per-request CSRF
+ * token in a hidden input's attribute; the page's content never moved. A
+ * byte-hash over that URL therefore reports a revision on every run, and it
+ * did: five such pages re-flagged daily for 23 days while twelve МЗХ PDFs and
+ * one KWS PDF flagged ZERO times.
+ *
+ * The basis is RECORDED because a hash means nothing without knowing what it
+ * was taken over — and a stored hash on an older basis must be re-baselined
+ * rather than reported as a change.
+ */
+export type DocumentHashBasis = 'bytes' | 'text';
+
 export interface DocumentMeasurement {
     ok: true;
     sha256: string;
+    /** What the hash was taken over. Never inferred by the caller. */
+    basis: DocumentHashBasis;
     /** MEASURED byte length of the body, never a header value. */
     bytes: number;
     /** Verbatim `Content-Type`, or null when the server sent none. */
@@ -151,10 +178,25 @@ export async function measureDocument(
         return { ok: false, failure: 'empty', detail: '0 bytes' };
     }
 
+    const contentType = response.headers.get('content-type');
+    // The CONTENT TYPE decides the basis, never the URL's extension. A link
+    // ending `.pdf` that has started serving an HTML error page is exactly
+    // what `contentType` is kept on the row to catch, and hashing that page's
+    // bytes would report a revision every run instead of once.
+    const basis: DocumentHashBasis = /\bhtml\b/i.test(contentType ?? '') ? 'text' : 'bytes';
+    // `htmlToText` is the SHARED extractor the discovery job and «Обобщи»
+    // already read pages with. A second normaliser here is how two parts of
+    // this product come to disagree about what a page says.
+    const subject = basis === 'text' ? htmlToText(buffer.toString('utf8')) : buffer;
+
     return {
         ok: true,
-        sha256: createHash('sha256').update(buffer).digest('hex'),
+        sha256: createHash('sha256').update(subject).digest('hex'),
+        basis,
+        // The BYTE length either way: it measures what the server sent, and
+        // swapping in a text length across a basis change would compare two
+        // different quantities.
         bytes: buffer.byteLength,
-        contentType: response.headers.get('content-type'),
+        contentType,
     };
 }

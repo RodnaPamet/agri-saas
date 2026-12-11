@@ -67,9 +67,100 @@ describe('measureDocument', () => {
         expect(r).toEqual({
             ok: true,
             sha256: BODY_SHA,
+            basis: 'bytes',
             bytes: BODY.byteLength,
             contentType: 'application/pdf',
         });
+    });
+
+    // ── the basis, and why an HTML page cannot be hashed by its bytes ──────
+
+    it('an HTML page is hashed over its TEXT, so a per-request token does not move it', () => {
+        // #3500, and this is the whole defect in one assertion. Measured on
+        // `naas.government.bg/kalendar/2011g/mart/p1933`: three fetches
+        // seconds apart differed only in a hidden input's CSRF token value,
+        // and gave three byte-hashes and ONE text-hash. Five such cited pages
+        // re-flagged as revised EVERY DAY for 23 days while fourteen PDFs
+        // flagged zero times.
+        const page = (token: string) =>
+            Buffer.from(
+                `<html><head><style>b{}</style></head><body><h1>Април</h1>`
+                    + `<form><input type="hidden" name="abc" value="${token}" /></form>`
+                    + `<p>Сеитба на слънчоглед.</p></body></html>`,
+            );
+
+        return (async () => {
+            const first = await measure(
+                fetcher(reply(page('a186a5ed'), { headers: { 'content-type': 'text/html; charset=utf-8' } })),
+                'https://www.naas.government.bg/kalendar/2011g/mart/p1933',
+            );
+            const second = await measure(
+                fetcher(reply(page('c5101708'), { headers: { 'content-type': 'text/html; charset=utf-8' } })),
+                'https://www.naas.government.bg/kalendar/2011g/mart/p1933',
+            );
+
+            expect(first.ok && first.basis).toBe('text');
+            expect(second.ok && second.basis).toBe('text');
+            // The hash does not move...
+            expect(first.ok && second.ok && first.sha256).toBe(second.ok ? second.sha256 : '');
+            // ...while the BYTES do, which is what makes this a real test and
+            // not two identical inputs agreeing.
+            //
+            // Compared by HASH, not by length. The first draft asserted
+            // `first.bytes !== second.bytes` and failed: both fixture tokens
+            // are eight characters, so the lengths match while the content
+            // differs — and a length comparison would have called two
+            // genuinely different pages identical. The real page's lengths
+            // differed only incidentally, through whitespace.
+            const byteHash = (token: string) =>
+                createHash('sha256').update(page(token)).digest('hex');
+            expect(byteHash('a186a5ed')).not.toBe(byteHash('c5101708'));
+        })();
+    });
+
+    it('CONTROL: the same two pages DO differ by bytes, so the fixture is not inert', async () => {
+        // Without this, a fixture whose token happened not to reach the body
+        // would make the assertion above pass over two identical inputs.
+        const a = Buffer.from('<p>x</p><input value="one" />');
+        const b = Buffer.from('<p>x</p><input value="two" />');
+        expect(createHash('sha256').update(a).digest('hex')).not.toBe(
+            createHash('sha256').update(b).digest('hex'),
+        );
+    });
+
+    it('the CONTENT TYPE decides the basis, not the URL extension', async () => {
+        // A `.pdf` link that has started serving an HTML error page is exactly
+        // what `contentType` is kept for, and hashing that page's bytes would
+        // report a revision every run instead of once. So the URL must not get
+        // a vote.
+        const r = await measure(
+            fetcher(reply(Buffer.from('<html><body>404</body></html>'), {
+                headers: { 'content-type': 'text/html' },
+            })),
+            'https://www.mzh.government.bg/looks-like-a.pdf',
+        );
+        expect(r.ok && r.basis).toBe('text');
+    });
+
+    it('a document with NO content-type is hashed over its bytes', async () => {
+        // Fail toward the basis that is always defined. Guessing `text` for an
+        // unknown type would normalise a PDF's bytes through an HTML stripper,
+        // which would hash almost nothing and be stable for the wrong reason —
+        // a detector that cannot fail.
+        const r = await measure(fetcher(reply(BODY)));
+        expect(r.ok && r.basis).toBe('bytes');
+        expect(r.ok && r.sha256).toBe(BODY_SHA);
+    });
+
+    it('bytes are the MEASURED body length under either basis', async () => {
+        // Not the text length: the two are different quantities, and swapping
+        // them at a basis change would make the stored number incomparable
+        // across the change.
+        const html = Buffer.from('<html><body><p>кратко</p></body></html>');
+        const r = await measure(
+            fetcher(reply(html, { headers: { 'content-type': 'text/html' } })),
+        );
+        expect(r.ok && r.bytes).toBe(html.byteLength);
     });
 
     it('measures bytes when the server sends NO Content-Length', async () => {
