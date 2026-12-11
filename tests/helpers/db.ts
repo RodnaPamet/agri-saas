@@ -403,10 +403,37 @@ export function prismaTestClient(): any {
  *   - "only nine tables are cleared, so adding one is cheap" — adding a table
  *     adds its whole FK subtree.
  *
- * 110 models carry a `tenantId`; 54 are in the closure, so **60 tenant-scoped
- * models genuinely survive a reset**. That 60 is the population any
- * completeness check would have to range over (#2930) — not the 101 that
- * "tenant-scoped and unlisted" suggests.
+ * So the population any completeness check has to range over is the CLOSURE's
+ * complement among tenant-scoped models — not "tenant-scoped and unlisted",
+ * which over-counts by the whole cascade.
+ *
+ * **That check exists now: `tests/guards/reset-database-covers-the-tenant-surface.test.ts`**
+ * (#2930). It holds the surviving set as a committed ledger, in BOTH
+ * directions — an unledgered survivor is the exchange defect again, and a
+ * ledger entry that no longer survives would reserve a name for whatever is
+ * created next. It needs no database, so it runs in every shard.
+ *
+ * ## Two instruments, two numbers, and neither is wrong
+ *
+ * The figures in this docblock were measured against
+ * `agri_saas_test_c1a111b87` — 183 tables, 293 FK constraints — which is
+ * ANOTHER CHECKOUT's database. This checkout's is `agri_saas_test_cde5cee23`:
+ * 178 tables, 268 constraints, closure **52**, 101 tenant-scoped models, **53
+ * surviving**. Both readings are correct about the schema they were taken on;
+ * the per-checkout hash is why they differ, and `agri_saas_test` itself — what
+ * `.env.test` configures — holds ZERO tables, so a raw `pg` read of the
+ * configured URL answers about nothing at all.
+ *
+ * Do not re-derive any of these numbers from this comment. The guard prints
+ * its own on every run, as `[reset-database-coverage]`.
+ *
+ * The guard derives the closure from the SCHEMA TEXT (every
+ * `@relation(fields: […])`, which is the side holding the FK) and that was
+ * cross-checked against the live `pg_constraint` graph rather than assumed:
+ * identical sets, same 52 names. Prisma's DMMF cannot do it — measured
+ * 2026-12-11, `relationFromFields` and `isList` are `undefined` on EVERY
+ * relation field under Prisma 7, so a DMMF closure returns the seeds unchanged
+ * whatever it is asked.
  *
  * `tests/integration/reset-database-clears-the-exchange.test.ts` is the first
  * thing that ever EXECUTED this function with an assertion about what it
