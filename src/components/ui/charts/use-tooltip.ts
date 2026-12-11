@@ -1,4 +1,10 @@
-/* eslint-disable react-hooks/exhaustive-deps -- Various useEffect/useMemo dep arrays in this file deliberately omit identity-unstable callbacks (handlers recreated each render) or use selector functions whose change-detection happens elsewhere. Adding the deps would either trigger unnecessary re-runs OR cause infinite render loops; the proper structural fix is to wrap parent-level callbacks in useCallback. Tracked in #2927. */
+/* eslint-disable react-hooks/exhaustive-deps -- THREE findings, and this is the
+   one file where the parent-callback story is mostly true: the omitted names are
+   `onHoverDateChange`, `scheduleTooltipUpdate`, `snapToX`, `snapToY`,
+   `tooltipSyncContext` and `visxTooltip`, which are identity-unstable per
+   render. Adding them would re-subscribe the pointer handlers on every parent
+   render. `data`, `series` and `seriesId` are plain values in the same array and
+   would not. Deliberate; see #2927 for the per-site decisions. */
 import { localPoint } from "@visx/event";
 import {
   TooltipWithBounds,

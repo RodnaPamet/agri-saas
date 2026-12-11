@@ -1,4 +1,8 @@
-/* eslint-disable react-hooks/exhaustive-deps -- Various useEffect/useMemo dep arrays in this file deliberately omit identity-unstable callbacks (handlers recreated each render) or use selector functions whose change-detection happens elsewhere. Adding the deps would either trigger unnecessary re-runs OR cause infinite render loops; the proper structural fix is to wrap parent-level callbacks in useCallback. Tracked in #2927. */
+/* eslint-disable react-hooks/exhaustive-deps -- ONE finding: a `useMemo` whose
+   array omits `padding`, a plain VALUE and not a callback. Adding it is a
+   behaviour change to when the chart's geometry recomputes, so it is a decision
+   rather than a tidy-up, and it is NOT the "wrap the parent callback" remedy
+   this header used to claim — there is no callback involved (#2927). */
 "use client";
 
 import { useTranslations } from "next-intl";

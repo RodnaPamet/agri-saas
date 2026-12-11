@@ -4,7 +4,14 @@
  * carries an inline disable directive; collectively they should
  * migrate to useTenantSWR (Epic 69 shape) so the rule can lift. */
 
-/* eslint-disable react-hooks/exhaustive-deps -- Various useMemo dep arrays in this file deliberately omit identity-unstable callbacks (handlers/derived arrays recreated each render). The proper structural fix is wrapping parent-level callbacks in useCallback. Tracked in #2927; existing per-line eslint-disable-next-line markers preserved. */
+/* eslint-disable react-hooks/exhaustive-deps -- THREE findings, and the most
+   interesting is a dependency the rule calls UNNECESSARY and which is
+   load-bearing: `useMemo(() => new Date(), [open])` reads nothing from `open`
+   and uses it as a RECOMPUTE TRIGGER, so "now" is re-materialised each time the
+   popover opens. Dropping it on the rule's advice would freeze "Today" for the
+   component's lifetime — the midnight bug the comment at that site describes.
+   The rule cannot express a dep used as a trigger. The other two omit
+   `committed` (a value) and `formatDateRange` (a callback) (#2927). */
 /**
  * Epic 58 — canonical date-range picker.
  *
@@ -191,6 +198,12 @@ export function DateRangePicker({
     // ref for "now" keeps the boundaries stable while the popover is
     // open — otherwise "Today" could change definition at midnight
     // while the user is mid-selection.
+    // `open` is a RECOMPUTE TRIGGER, not a value this memo reads, which is why
+    // `exhaustive-deps` calls it an unnecessary dependency. It is load-bearing:
+    // dropping it on the rule's advice would compute "now" once for the
+    // component's lifetime and freeze the preset boundaries, which is the
+    // midnight bug the comment above describes. The rule has no way to express
+    // a dependency used as a trigger (#2927).
     const openNow = useMemo(() => new Date(), [open]);
     const materialisedPresets = useMemo<DateRangePreset[]>(() => {
         if (!presets) return [];

@@ -1,5 +1,3 @@
-/* eslint-disable react-hooks/exhaustive-deps -- Various useEffect/useMemo dep arrays in this file deliberately omit identity-unstable callbacks (handlers recreated each render) or use selector functions whose change-detection happens elsewhere. Adding the deps would either trigger unnecessary re-runs OR cause infinite render loops; the proper structural fix is to wrap parent-level callbacks in useCallback. Tracked in #2927. */
-
 /**
  * Roadmap-21 PR-D — Funnel polish on R16 chart-tokens.
  *
@@ -156,7 +154,12 @@ function FunnelChartInner({
     );
   }, [steps]);
 
-  const zeroData = useMemo(() => interpolate(0, 0), [steps]);
+  // `interpolate` is module-level (bottom of this file), so `interpolate(0, 0)`
+  // is a constant and this memo has nothing to depend on. It carried `steps`,
+  // which it does not read, so it recomputed on every data change to produce
+  // the same value — the one finding in this file, and the only one of the 22
+  // across these nine files that was safe to simply fix (#2927).
+  const zeroData = useMemo(() => interpolate(0, 0), []);
 
   const maxValue = useMemo(
     () => Math.max(...steps.map((step) => step.value)),

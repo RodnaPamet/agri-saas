@@ -1,6 +1,13 @@
 'use client';
 
-/* eslint-disable react-hooks/exhaustive-deps -- Various useEffect/useMemo dep arrays in this file deliberately omit identity-unstable callbacks (handlers recreated each render) or use selector functions whose change-detection happens elsewhere. Adding the deps would either trigger unnecessary re-runs OR cause infinite render loops; the proper structural fix is to wrap parent-level callbacks in useCallback. Tracked in #2927. */
+/* eslint-disable react-hooks/exhaustive-deps -- FIVE findings, the most in any
+   of these files, and only one is a callback. Two `useEffect`s omit `props` —
+   which the rule itself notes "will change when ANY prop changes" — and `table`;
+   two omit `rowSelection` and `columnVisibility`, the very state those effects
+   report upward, so including them is the classic notify/re-render loop; one
+   `useMemo` omits `getRowId` and `t`. The `props` and report-upward ones are
+   PERMANENT. See #2927 — this file is why "wrap the parent callback" was never
+   the whole remedy. */
 /* eslint-disable @typescript-eslint/no-explicit-any --
  * Tanstack-react-table primitive wrapper. Remaining `any` usages are
  * structural — `getValue<T>()`, generic `T extends any` bounds, and the

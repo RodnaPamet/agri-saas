@@ -4,7 +4,12 @@
  * carries an inline disable directive; collectively they should
  * migrate to useTenantSWR (Epic 69 shape) so the rule can lift. */
 
-/* eslint-disable react-hooks/exhaustive-deps -- Various useEffect/useMemo dep arrays in this file deliberately omit identity-unstable callbacks (handlers recreated each render) or use selector functions whose change-detection happens elsewhere. Adding the deps would either trigger unnecessary re-runs OR cause infinite render loops; the proper structural fix is to wrap parent-level callbacks in useCallback. Tracked in #2927. */
+/* eslint-disable react-hooks/exhaustive-deps -- THREE findings, and two are
+   STRUCTURAL rather than a missing name: `selected` is a conditional whose
+   identity changes every render and which the rule wants wrapped in its own
+   `useMemo`, and one `useEffect` holds a complex expression in its array that
+   cannot be statically verified. The third omits `onSearchChange`, a parent
+   callback. Only the third is the remedy this header used to describe (#2927). */
 /**
  * Epic 55 — shared <Combobox> platform.
  *
