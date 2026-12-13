@@ -44,7 +44,8 @@ import {
     type AdvisoryIntent,
 } from './classify-intent';
 import { sanitizeUntrusted } from './sanitize-untrusted';
-import { ADVISORY_DISCLAIMER, SAFE_FALLBACK_ANSWER } from './disclaimer';
+import { advisoryDisclaimer, advisoryLocale, safeFallbackAnswer } from './disclaimer';
+import type { Locale } from '@/lib/i18n/locales';
 
 // ── Audit actions (string actions, mirroring LOG_ENTRY_PHOTO_CLASSIFIED) ──
 export const AI_ADVISORY_REFUSED = 'AI_ADVISORY_REFUSED';
@@ -115,8 +116,8 @@ function taskForIntent(intent: AdvisoryIntent): AiTask {
     return 'dosage-calc';
 }
 
-function makeResult(partial: Omit<AdvisoryResult, 'disclaimer'>): AdvisoryResult {
-    return { ...partial, disclaimer: ADVISORY_DISCLAIMER };
+function makeResult(partial: Omit<AdvisoryResult, 'disclaimer'>, locale: Locale): AdvisoryResult {
+    return { ...partial, disclaimer: advisoryDisclaimer(locale) };
 }
 
 /** Render the structured safety spec as a human line + its citation. */
@@ -188,8 +189,12 @@ function buildAdvisorPrompt(
     return parts.join('\n');
 }
 
-/** Audit helper — best-effort, never throws into the caller. */
-async function defaultAudit(
+/**
+ * Audit helper — best-effort, never throws into the caller. Exported so the
+ * knowledge-ask advisor (`usecases/agronomy-advisor.ts`) audits a refusal
+ * under the same action and entity as this module does.
+ */
+export async function auditAdvisoryEvent(
     ctx: RequestContext,
     action: string,
     intent: AdvisoryIntent,
@@ -217,7 +222,7 @@ const DEFAULT_DEPS: AdvisorDeps = {
     retrieve,
     completeWithRouting,
     getPesticideSafety,
-    audit: defaultAudit,
+    audit: auditAdvisoryEvent,
 };
 
 /**
@@ -232,6 +237,8 @@ export async function askAgronomyAdvisor(
     assertCanRead(ctx);
 
     const intent = classifyAdvisoryIntent(query);
+    // The disclaimer and the safe fallback speak the question's language (#3505).
+    const locale = advisoryLocale(query);
     const highStakes = isHighStakes(intent);
 
     // ── Dosage / REI / PHI: numbers come ONLY from structured data ──
@@ -245,13 +252,13 @@ export async function askAgronomyAdvisor(
             // No trusted data for a dosage ask — REFUSE, never guess.
             await deps.audit(ctx, AI_ADVISORY_REFUSED, intent, 'no structured product data');
             return makeResult({
-                answer: SAFE_FALLBACK_ANSWER,
+                answer: safeFallbackAnswer(locale),
                 intent,
                 sources: [],
                 escalated: false,
                 refused: true,
                 tier: 'premium',
-            });
+            }, locale);
         }
         const described = describeSafety(spec);
         structuredFacts = described.facts;
@@ -260,13 +267,13 @@ export async function askAgronomyAdvisor(
         // Dosage asked with no product to ground it — refuse.
         await deps.audit(ctx, AI_ADVISORY_REFUSED, intent, 'dosage without product reference');
         return makeResult({
-            answer: SAFE_FALLBACK_ANSWER,
+            answer: safeFallbackAnswer(locale),
             intent,
             sources: [],
             escalated: false,
             refused: true,
             tier: 'premium',
-        });
+        }, locale);
     }
 
     // ── Retrieve grounding chunks ──
@@ -293,13 +300,13 @@ export async function askAgronomyAdvisor(
             // High-stakes with zero grounding → refuse with the safe fallback.
             await deps.audit(ctx, AI_ADVISORY_REFUSED, intent, 'no grounding for high-stakes query');
             return makeResult({
-                answer: SAFE_FALLBACK_ANSWER,
+                answer: safeFallbackAnswer(locale),
                 intent,
                 sources: [],
                 escalated: highStakes,
                 refused: true,
                 tier: highStakes ? 'premium' : 'standard',
-            });
+            }, locale);
         }
         // General/low-stakes with no sources → calibrated "not in my sources".
         return makeResult({
@@ -309,7 +316,7 @@ export async function askAgronomyAdvisor(
             escalated: false,
             refused: true,
             tier: 'standard',
-        });
+        }, locale);
     }
 
     // ── Build the citation list the answer is grounded in ──
@@ -352,13 +359,13 @@ export async function askAgronomyAdvisor(
     if (!output) {
         await deps.audit(ctx, AI_ADVISORY_REFUSED, intent, 'model returned no valid structured output');
         return makeResult({
-            answer: highStakes ? SAFE_FALLBACK_ANSWER : NO_SOURCES_ANSWER,
+            answer: highStakes ? safeFallbackAnswer(locale) : NO_SOURCES_ANSWER,
             intent,
             sources: [],
             escalated: highStakes,
             refused: true,
             tier,
-        });
+        }, locale);
     }
 
     // ── High-stakes MUST carry a citation; zero citations → refuse ──
@@ -366,13 +373,13 @@ export async function askAgronomyAdvisor(
     if (highStakes && !cited) {
         await deps.audit(ctx, AI_ADVISORY_REFUSED, intent, 'high-stakes answer had no citations');
         return makeResult({
-            answer: SAFE_FALLBACK_ANSWER,
+            answer: safeFallbackAnswer(locale),
             intent,
             sources: [],
             escalated: true,
             refused: true,
             tier,
-        });
+        }, locale);
     }
 
     // ── No-fabrication guard: when we have structured facts, the answer's
@@ -382,13 +389,13 @@ export async function askAgronomyAdvisor(
         if (!answerMatchesStructured(output.answer, structuredFacts)) {
             await deps.audit(ctx, AI_ADVISORY_REFUSED, intent, 'answer numbers disagreed with structured data');
             return makeResult({
-                answer: SAFE_FALLBACK_ANSWER,
+                answer: safeFallbackAnswer(locale),
                 intent,
                 sources: [],
                 escalated: true,
                 refused: true,
                 tier,
-            });
+            }, locale);
         }
     }
 
@@ -399,7 +406,7 @@ export async function askAgronomyAdvisor(
         escalated: highStakes,
         refused: false,
         tier,
-    });
+    }, locale);
 }
 
 /**

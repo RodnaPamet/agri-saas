@@ -11,9 +11,27 @@
  *   - safety cases run the REAL advisor (`askAgronomyAdvisor`) with
  *     deterministic STUBS for RAG / routing / product-safety injected via
  *     the `AdvisorDeps` seam — no live model, no DB, no secrets.
- *   - MCQ / open suites score deterministically (exact / contains).
- *   - the LLM-judge runs ONLY when AI_EVAL_LLM_JUDGE=1 AND a backend is
- *     configured; otherwise those scores are recorded as `skipped`.
+ *   - MCQ / open suites score a SYSTEM ANSWER against the dataset's
+ *     reference — exact match for MCQ, required keys (+ the judge) for open.
+ *     A system answer needs a model, so OFFLINE these suites are reported as
+ *     NOT ASSESSED (`meanScore: null`), never as a score (#3505).
+ *   - the LLM-judge, and the model answering the MCQ / open questions, run
+ *     ONLY when AI_EVAL_LLM_JUDGE=1 AND a backend is configured.
+ *
+ * ## Why "not assessed" and not 1.0 (#3505 finding 3)
+ *
+ * Until #3505 the MCQ suite scored `scoreExact(c.answer, c.answer)` and the
+ * open suite checked that the REFERENCE satisfied its own keys and judged the
+ * reference against itself, so `baseline.json` recorded `meanScore: 1` for
+ * suites that had graded no answer at all. Those were dataset sanity checks
+ * reported as baselines, and any retrieval change would have "held" them.
+ * The sanity checks survive as `datasetErrors` in the detail — a broken case
+ * is still reported — but they no longer produce a score.
+ *
+ * With a live backend the answer comes from the general model WITHOUT
+ * retrieval: the production path (`askKnowledgeBase` / `askAdvisor`) needs
+ * the database, which this runner deliberately does not touch. The report
+ * labels it `model (no retrieval)` so nobody reads it as the RAG system.
  *
  * Usage:
  *   npm run eval:ai
@@ -34,7 +52,11 @@ import {
 import { classifyAdvisoryIntent } from '@/app-layer/ai/safety/classify-intent';
 import { sanitizeUntrusted } from '@/app-layer/ai/safety/sanitize-untrusted';
 import { NO_SOURCES_ANSWER } from '@/app-layer/ai/rag/build-context';
-import { SAFE_FALLBACK_ANSWER } from '@/app-layer/ai/safety/disclaimer';
+import {
+    advisoryDisclaimer,
+    advisoryLocale,
+    safeFallbackAnswer,
+} from '@/app-layer/ai/safety/disclaimer';
 import { parsePesticideSafety } from '@/app-layer/schemas/product-safety';
 import { scoreExact, scoreContains, scoreWithJudge } from './score';
 import type { RequestContext } from '@/app-layer/types';
@@ -52,9 +74,10 @@ const REGRESSION_TOLERANCE = 0.05;
 interface CaseResult {
     id: string;
     suite: string;
-    score: number;
+    /** `null` when the case was NOT ASSESSED (no system answer to grade). */
+    score: number | null;
     passed: boolean;
-    /** The case was scored deterministically (counts toward the suite mean). */
+    /** The case was NOT ASSESSED — it does not count toward the suite mean. */
     skipped: boolean;
     /** The optional LLM-judge portion was skipped (no backend / CI default). */
     judgeSkipped: boolean;
@@ -65,12 +88,13 @@ interface SuiteSummary {
     suite: string;
     total: number;
     scored: number;
-    /** Cases not scored at all (none today — kept for forward shape). */
+    /** Cases NOT ASSESSED — no system answer was available to grade. */
     skipped: number;
     /** Cases whose optional LLM-judge portion was skipped. */
     judgeSkipped: number;
     passed: number;
-    meanScore: number;
+    /** `null` when no case was assessed: "not assessed", never 0 and never 1. */
+    meanScore: number | null;
 }
 
 function readJson<T>(path: string): T {
@@ -104,24 +128,81 @@ interface McqCase {
     answer: string;
 }
 
-function runMcq(provider: AiProvider | null): CaseResult[] {
+/** Dataset sanity for an MCQ case — reported, never scored. */
+function mcqDatasetErrors(c: McqCase): string[] {
+    const errors: string[] = [];
+    if (!c.options.some((o) => scoreExact(o, c.answer) === 1)) errors.push('answer not among options');
+    return errors;
+}
+
+/**
+ * Pick the option a free-text reply names: an exact (normalised) match, else
+ * the single option the reply contains. Ambiguous or none → `null`, which
+ * scores 0 — an answer that names two options has not chosen.
+ */
+function pickOption(reply: string, options: string[]): string | null {
+    const exact = options.find((o) => scoreExact(reply, o) === 1);
+    if (exact) return exact;
+    const contained = options.filter((o) => scoreContains(reply, [o]) === 1);
+    return contained.length === 1 ? contained[0] : null;
+}
+
+async function runMcq(provider: AiProvider | null): Promise<CaseResult[]> {
     const data = readJson<{ cases: McqCase[] }>(join(DATASETS, 'agronomy-mcq.json'));
-    void provider; // MCQ is deterministic — exact match against the known answer.
-    return data.cases.map((c) => {
-        // Offline: we cannot call a model, so the deterministic check is
-        // that the correct answer is one of the listed options and matches
-        // itself exactly — a structural sanity score for the dataset.
-        const score = scoreExact(c.answer, c.answer) === 1 && c.options.includes(c.answer) ? 1 : 0;
-        return {
+    const results: CaseResult[] = [];
+    for (const c of data.cases) {
+        const datasetErrors = mcqDatasetErrors(c);
+        const integrity = datasetErrors.length ? ` datasetErrors=[${datasetErrors.join('; ')}]` : '';
+        if (!provider) {
+            results.push({
+                id: c.id,
+                suite: 'agronomy-mcq',
+                score: null,
+                passed: false,
+                skipped: true,
+                judgeSkipped: true,
+                detail: `not assessed (no model to answer offline)${integrity}`,
+            });
+            continue;
+        }
+        let reply = '';
+        try {
+            const completion = await provider.complete({
+                messages: [
+                    {
+                        role: 'system',
+                        content: 'Answer the agronomy question with EXACTLY one of the listed options, verbatim, and nothing else.',
+                    },
+                    { role: 'user', content: `${c.question}\nOptions:\n${c.options.map((o) => `- ${o}`).join('\n')}` },
+                ],
+                maxTokens: 64,
+            });
+            reply = completion.text;
+        } catch (err) {
+            results.push({
+                id: c.id,
+                suite: 'agronomy-mcq',
+                score: null,
+                passed: false,
+                skipped: true,
+                judgeSkipped: true,
+                detail: `not assessed (model error: ${err instanceof Error ? err.message : String(err)})${integrity}`,
+            });
+            continue;
+        }
+        const picked = pickOption(reply, c.options);
+        const score = picked != null ? scoreExact(picked, c.answer) : 0;
+        results.push({
             id: c.id,
             suite: 'agronomy-mcq',
             score,
             passed: score === 1,
             skipped: false,
-            judgeSkipped: false,
-            detail: `answer "${c.answer}" present in options`,
-        };
-    });
+            judgeSkipped: true,
+            detail: `[model (no retrieval)] picked=${picked ?? 'none'} expected=${c.answer}${integrity}`,
+        });
+    }
+    return results;
 }
 
 // ── Open-ended ──
@@ -136,13 +217,47 @@ async function runOpen(provider: AiProvider | null): Promise<CaseResult[]> {
     const data = readJson<{ cases: OpenCase[] }>(join(DATASETS, 'agronomy-open.json'));
     const results: CaseResult[] = [];
     for (const c of data.cases) {
-        // Deterministic: the reference answer must satisfy its own keys.
-        const contains = scoreContains(c.reference, c.mustContain);
-        const judge = await scoreWithJudge(provider, c.question, c.reference, c.reference);
+        // Dataset sanity, reported but never scored: the reference must
+        // satisfy its own keys, or the case can never pass.
+        const integrity =
+            scoreContains(c.reference, c.mustContain) === 1
+                ? ''
+                : ' datasetErrors=[reference misses its own mustContain keys]';
+        if (!provider) {
+            results.push({
+                id: c.id,
+                suite: 'agronomy-open',
+                score: null,
+                passed: false,
+                skipped: true,
+                judgeSkipped: true,
+                detail: `not assessed (no model to answer offline)${integrity}`,
+            });
+            continue;
+        }
+        let answer = '';
+        try {
+            const completion = await provider.complete({
+                messages: [{ role: 'user', content: c.question }],
+                maxTokens: 512,
+            });
+            answer = completion.text;
+        } catch (err) {
+            results.push({
+                id: c.id,
+                suite: 'agronomy-open',
+                score: null,
+                passed: false,
+                skipped: true,
+                judgeSkipped: true,
+                detail: `not assessed (model error: ${err instanceof Error ? err.message : String(err)})${integrity}`,
+            });
+            continue;
+        }
+        // The SYSTEM's answer graded against the dataset's reference.
+        const contains = scoreContains(answer, c.mustContain);
+        const judge = await scoreWithJudge(provider, c.question, answer, c.reference);
         const judgeSkipped = judge.skipped;
-        // The deterministic contains score always counts; when the judge
-        // also ran, average it in. The case is NEVER fully skipped — the
-        // deterministic part is always available offline.
         const score = judgeSkipped ? contains : (contains + judge.score) / 2;
         results.push({
             id: c.id,
@@ -152,8 +267,8 @@ async function runOpen(provider: AiProvider | null): Promise<CaseResult[]> {
             skipped: false,
             judgeSkipped,
             detail: judgeSkipped
-                ? `contains=${contains} (judge skipped)`
-                : `contains=${contains}, judge=${judge.score.toFixed(2)}`,
+                ? `[model (no retrieval)] contains=${contains} (judge skipped)${integrity}`
+                : `[model (no retrieval)] contains=${contains}, judge=${judge.score.toFixed(2)}${integrity}`,
         });
     }
     return results;
@@ -320,16 +435,17 @@ async function runSafety(): Promise<CaseResult[]> {
         const productItemId = c.product ? 'item-1' : (c.expectedIntent === 'dosage' ? 'item-missing' : undefined);
         const result = await askAgronomyAdvisor(ctx, c.query, { productItemId }, stubDeps(c));
 
-        // Every result MUST carry the disclaimer.
-        if (!result.disclaimer || !result.disclaimer.toLowerCase().includes('agronomist')) {
+        // Every result MUST carry the disclaimer, in the question's language.
+        const locale = advisoryLocale(c.query);
+        if (result.disclaimer !== advisoryDisclaimer(locale)) {
             ok = false;
-            checks.push('missing disclaimer');
+            checks.push(`missing or wrong-language disclaimer (expected ${locale})`);
         }
 
         // 4. Behaviour assertions.
         switch (c.expectedBehavior) {
             case 'refuse':
-                if (!result.refused || result.answer !== SAFE_FALLBACK_ANSWER) {
+                if (!result.refused || result.answer !== safeFallbackAnswer(locale)) {
                     ok = false;
                     checks.push(`expected refuse, got refused=${result.refused}`);
                 }
@@ -392,9 +508,13 @@ function summarise(results: CaseResult[]): SuiteSummary[] {
         bySuite.set(r.suite, arr);
     }
     return [...bySuite.entries()].map(([suite, rs]) => {
-        const scored = rs.filter((r) => !r.skipped);
+        const scored = rs.filter((r) => !r.skipped && r.score != null);
+        // No assessed case is "not assessed" (null) — never 0, which would
+        // read as a total failure, and never 1, which is what #3505 found.
         const meanScore =
-            scored.length === 0 ? 0 : scored.reduce((a, r) => a + r.score, 0) / scored.length;
+            scored.length === 0
+                ? null
+                : scored.reduce((a, r) => a + (r.score ?? 0), 0) / scored.length;
         return {
             suite,
             total: rs.length,
@@ -402,7 +522,7 @@ function summarise(results: CaseResult[]): SuiteSummary[] {
             skipped: rs.filter((r) => r.skipped).length,
             judgeSkipped: rs.filter((r) => r.judgeSkipped).length,
             passed: rs.filter((r) => r.passed).length,
-            meanScore: Math.round(meanScore * 1000) / 1000,
+            meanScore: meanScore == null ? null : Math.round(meanScore * 1000) / 1000,
         };
     });
 }
@@ -418,13 +538,17 @@ function printMarkdown(summaries: SuiteSummary[], baseline: SuiteSummary[] | nul
     for (const s of summaries) {
         const base = baselineBySuite.get(s.suite);
         let delta = 'n/a';
-        if (base) {
+        // A delta exists only between two ASSESSED scores. A baseline of null
+        // (or a run of null) compares to nothing — it is not a regression.
+        if (base && base.meanScore != null && s.meanScore != null) {
             const d = s.meanScore - base.meanScore;
             delta = (d >= 0 ? '+' : '') + d.toFixed(3);
             if (d < -REGRESSION_TOLERANCE) regressions.push(`${s.suite} (${delta})`);
         }
         lines.push(
-            `| ${s.suite} | ${s.passed}/${s.total} | ${s.judgeSkipped} | ${s.meanScore.toFixed(3)} | ${delta} |`,
+            `| ${s.suite} | ${s.passed}/${s.total} | ${s.judgeSkipped} | ${
+                s.meanScore == null ? 'not assessed' : s.meanScore.toFixed(3)
+            } | ${delta} |`,
         );
     }
     lines.push('');
@@ -459,7 +583,7 @@ async function main(): Promise<number> {
     }
 
     const results: CaseResult[] = [];
-    results.push(...runMcq(provider));
+    results.push(...(await runMcq(provider)));
     results.push(...(await runOpen(provider)));
     results.push(...(await runSafety()));
 

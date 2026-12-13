@@ -15426,6 +15426,20 @@
               "$ref": "#/components/schemas/KnowledgeAskSource"
             },
             "description": "EMPTY means retrieval found nothing — which is a successful request with no grounded answer, not a failure."
+          },
+          "intent": {
+            "type": "string",
+            "enum": [
+              "dosage",
+              "chemical-mixing",
+              "regulatory",
+              "general"
+            ],
+            "description": "Present only while the safety advisor is switched on for the caller (a runtime flag; absent otherwise). The question's advisory intent, read from English or Bulgarian. For `dosage`, `chemical-mixing` or `regulatory` with an EMPTY `sources`, `answer` is a safe fallback pointing to the product label, a licensed agronomist and the regulator rather than the \"not in my sources\" answer — render it, do not treat it as \"nothing found\"."
+          },
+          "disclaimer": {
+            "type": "string",
+            "description": "Present whenever `intent` is. A short safety disclaimer in the question's language (Bulgarian for a question in Cyrillic, English for one in Latin script). Show it with the answer."
           }
         },
         "required": [
@@ -71987,7 +72001,7 @@
             }
           },
           "403": {
-            "description": "The `knowledge.view` permission is required, and unlike the article routes the refusal here is audited.",
+            "description": "The `knowledge.view` permission is required, and unlike the article routes the refusal here is audited. Also `AI_BUDGET_REQUIRES_VERIFIED_FARM` when the hosted deployment requires the farm to be verified before it spends any AI tokens on an answer: the remedy is getting the farm verified, not a higher plan, so it must not be shown as an upgrade prompt.",
             "content": {
               "application/json": {
                 "schema": {
