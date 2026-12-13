@@ -169,8 +169,8 @@ const DORMANT_FLOORS: DormantFloor[] = [
 //               change that moved six of them.
 //
 //   2026-12-11  somebody has to decide something first: archaeology on
-//               what a floor was originally added for (`find-my-way`,
-//               `nanoid`, `deepmerge-ts`), or a smoke test against a
+//               what a floor was originally added for
+//               (`nanoid`, `deepmerge-ts`), or a smoke test against a
 //               real service (`mysql2`, `postcss`). A date that arrives
 //               before its question can be answered is a date that gets
 //               bumped, and a bumped date teaches the list is soft.
@@ -197,32 +197,21 @@ const WAIVERS: Waiver[] = [
     // ── B: overrides that cannot act ─────────────────────────────────────
 
     // ── C: floors that exclude nothing ───────────────────────────────────
-    {
-        check: 'C',
-        target: 'find-my-way',
-        reason:
-            '@prisma/dev is the only requester and it pins find-my-way@9.7.0 EXACTLY, so a ' +
-            '^9.7.0 override excludes no version that edge could ever have resolved. It is a ' +
-            'no-op that reads as protection. Decide on review: delete it, or raise it to the ' +
-            'range that actually excludes whatever it was added for and record that in ' +
-            'docs/dependency-policy.md, which carries no row for this entry.',
-        review: '2026-12-11',
-    },
 
     // ── D: silent widening ───────────────────────────────────────────────
     {
         check: 'D',
         target: 'postcss',
         reason:
-            'next@16.3.4 pins postcss@8.5.23 exactly; the override is `$postcss`, which ' +
-            'resolves to the root devDependency range ^8.5.28 and excludes that pin. The ' +
+            'next pins postcss exactly (8.5.23 in next@16.5.0); the override is `$postcss`, which ' +
+            'resolves to the root devDependency range ^8.5.34 and excludes that pin. The ' +
             '`$name` form is REQUIRED here by ' +
             'tests/guards/overrides-no-direct-dep-conflict.test.ts (a literal range on a ' +
             'direct dependency aborted an entire Dependabot run), so this is a deliberate ' +
-            'trade, not a defect — but it does take next off the postcss build it pins and ' +
-            'tests, and until now nothing said so anywhere. On review: confirm the current ' +
-            'next release still builds on the root postcss line.',
-        review: '2026-12-11',
+            'trade, not a defect — it takes next off the postcss build it pins and tests. ' +
+            'Reviewed 2026-12-13: next@16.5.0 builds and passes E2E on postcss 8.5.34 (the Build ' +
+            'and E2E jobs of #3506). On review: re-confirm against the next release then current.',
+        review: '2027-03-13',
     },
     {
         check: 'D',
