@@ -1,0 +1,61 @@
+# Agrent · lot-trace completeness roadmap (reviewed)
+
+Reviewed adversarially on 13 December 2026 against `a7ddddc376` (the revision the plan was written against).
+Supersedes the unreviewed "Tensor Logic implementation roadmap". Findings: [REVIEW.md](REVIEW.md), section "Agrent".
+
+## Current state
+
+- **Trace.** `traceLot` (`src/app-layer/usecases/inventory.ts:1008-1110`) walks upward and downward breadth-first,
+  one batched `LotLink` query per level per direction, separate visited sets, `TRACE_MAX_DEPTH = 12`. At the bound it
+  **stops silently**. Each level query takes at most **500 links with no `orderBy`**
+  (`src/app-layer/repositories/InventoryRepository.ts:256,266`) — a second silent, nondeterministic cap.
+- **Response** `{ root, ancestors[], descendants[], edges[] }`, documented as `TraceLotResult`
+  (`src/lib/openapi/paths/inventory.paths.ts:304-338`); no depth, no completeness. The web inventory view reads it;
+  whether an iOS build does is not knowable from this repository.
+- **Edges.** `LotLink` is directed, unique per pair, append-only; DERIVATION (harvest) and MERGE (blend) are written,
+  SPLIT has no writer. Current writers cannot create a cycle.
+- **Parcels are not graph nodes.** They are derived from the ledger and an unindexed JSON key.
+  `findInputLotsConsumedOnParcel` (`InventoryRepository.ts:300-311`) has no season window, so every past input on a
+  field becomes a parent of every later harvest there.
+- **Advice.** `askAdvisor` is not routed (`/knowledge/ask` uses `askKnowledgeBase`); its classifier and disclaimer are
+  English-only; `scripts/ai/eval/run.ts` suites score answers against themselves (baseline 1.0); no Bulgarian
+  question, no source labels; ~22 Bulgarian corpus documents.
+
+## Plan
+
+### Design
+
+Additive, optional completeness on the trace response: per direction `COMPLETE` or `TRUNCATED` with a reason
+(`DEPTH` — a frontier was still unexplored at the bound; `WIDTH` — a level read hit its cap), a `depth` on every node,
+and deterministic one-past reads so a cap is observed rather than assumed. `COMPLETE` means "every recorded,
+in-scope link reachable from the root was read", nothing more. Older payloads without the field read as unknown.
+
+The reusable operations under test: frontier-minus-visited reachability with per-node distance, and a bounded read with
+deterministic order, a one-past probe and a named truncation reason.
+
+### A0′ · Freeze cut fixtures (first decision)
+
+In the existing batching test's mock: a depth-13 chain, a chain ending exactly at 12, a level of 501 links, a diamond
+(two paths to one harvest), a MERGE chain. Assert today's behaviour: the cut graphs come back indistinguishable from
+whole ones, and the current query counts.
+
+### A1′ · Report a cut (first decision)
+
+Depth and width truncation per direction; at most one extra probe per direction and only at a bound; deterministic
+`orderBy` on the level reads; OpenAPI regenerated; the web view shows a "trace incomplete" note (bg and en).
+
+**Measured, counted** · false-complete rate on the cut fixtures 100% → 0%; query counts identical on uncut graphs;
+the breaking-change contract test green; prevalence noted as unknown (no recorded genealogies exist).
+
+**Rollback** · revert the additive fields; the traversal and ledger are untouched.
+
+### Next, each its own decision
+
+- **Fix the parcel over-match** (season window on input-to-harvest derivation) before any multi-hop explanation is
+  shown to farm teams — otherwise A2's witnesses explain links that should not exist.
+- **A2 · witness paths** for review, one stable shortest path per lot from parent pointers.
+- **A3 · trace evidence view**, read-only, with explicit partial-evidence labels.
+- **A4 · retrieval, rewritten.** First decide which path is live (`askKnowledgeBase` or `askAdvisor`). Then a
+  retrieval-only recall@k over the existing corpus: one or two labelled Bulgarian questions per document, an offline
+  embedding fixture, reported beside the existing suites. Answer grading and an 80-question holdout come after that.
+- **A5 · release each feature independently.**
