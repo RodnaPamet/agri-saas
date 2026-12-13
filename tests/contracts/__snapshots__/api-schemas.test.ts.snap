@@ -29914,6 +29914,9 @@ exports[`API contract — per-schema snapshots schema: TraceLotNode 1`] = `
       "type": "integer",
       "minimum": 0,
       "description": "Levels from the traced lot at first visit, counted in this node’s own direction: the root is 0, a direct parent or child 1. Where two paths reach one lot it is the shorter. Absent from servers that predate it."
+    },
+    "witness": {
+      "$ref": "#/components/schemas/TraceLotWitness"
     }
   },
   "required": [
@@ -29993,6 +29996,66 @@ exports[`API contract — per-schema snapshots schema: TraceLotResult 1`] = `
     "edges"
   ],
   "description": "A lot’s provenance in both directions. ancestors and descendants are flat arrays; \`edges\` is what makes them a graph."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: TraceLotWitness 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "lotIds": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "steps": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/TraceWitnessStep"
+      }
+    }
+  },
+  "required": [
+    "lotIds",
+    "steps"
+  ],
+  "description": "One path from the traced lot to this one. Sent on every ancestor and descendant; absent on the root, and from servers that predate it."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: TraceWitnessStep 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "linkId": {
+      "type": "string"
+    },
+    "type": {
+      "type": "string"
+    },
+    "parentLotId": {
+      "type": "string"
+    },
+    "childLotId": {
+      "type": "string"
+    },
+    "seasonBounded": {
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "description": "For a \`DERIVATION\` step: \`true\` when the harvest (child) lot was recorded under the season window, so its parents are only the inputs consumed on its field since that field’s previous harvest; \`false\` when the harvest predates the window, so its parents may include inputs from earlier seasons. \`null\` for a \`MERGE\` or \`SPLIT\` step, where no season applies."
+    }
+  },
+  "required": [
+    "linkId",
+    "type",
+    "parentLotId",
+    "childLotId",
+    "seasonBounded"
+  ],
+  "description": "One link on a witness path, in the order the path runs from the root."
 }"
 `;
 

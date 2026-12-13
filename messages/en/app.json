@@ -4668,6 +4668,15 @@
         "traceIncompleteDownstream": "Incomplete — not every lot produced from this one was read.",
         "traceCutDepth": "The chain is longer than the trace follows.",
         "traceCutWidth": "One step has more links than the trace reads.",
+        "traceShowPath": "How it got here",
+        "traceHidePath": "Hide path",
+        "tracePathLabel": "Path from this lot to {code}",
+        "traceLinkType": {
+            "DERIVATION": "Derivation",
+            "MERGE": "Blend",
+            "SPLIT": "Split"
+        },
+        "traceNotSeasonBounded": "Harvest {code}: its source lots are not limited to its season, because it was recorded before that rule existed.",
         "fields": "Fields: {fields}",
         "reorderLevel": "Reorder level",
         "reorderLevelHint": "When on-hand falls below this, the lot shows a Low badge and a daily reorder alert is sent.",

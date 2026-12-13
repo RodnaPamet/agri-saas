@@ -74,6 +74,21 @@ interface TraceLotNode {
     quantityOnHand: number;
     fields: { id: string; name: string }[];
     depth?: number;
+    /** One path from the traced lot to this one. Absent on the root and from servers that predate it. */
+    witness?: TraceLotWitness;
+}
+interface TraceWitnessStep {
+    linkId: string;
+    type: string;
+    parentLotId: string;
+    childLotId: string;
+    /** DERIVATION: was the harvest (child) recorded under the season window? null for MERGE / SPLIT. */
+    seasonBounded: boolean | null;
+}
+interface TraceLotWitness {
+    /** The traced lot first, this lot last; steps[i] joins lotIds[i] and lotIds[i + 1]. */
+    lotIds: string[];
+    steps: TraceWitnessStep[];
 }
 interface TraceDirectionCompleteness {
     status: 'COMPLETE' | 'TRUNCATED';
@@ -330,6 +345,14 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
     const { data: trace, isLoading: traceLoading } = useTenantSWR<TraceLotResult>(
         showTrace && activeLotId ? `/inventory/lots/${activeLotId}/trace` : null,
     );
+    // Every lot a witness path names is a node of the same trace, so a path's
+    // ids resolve to codes without another read.
+    const traceLotCodes = useMemo(() => {
+        const codes = new Map<string, string>();
+        if (!trace) return codes;
+        for (const n of [trace.root, ...trace.ancestors, ...trace.descendants]) codes.set(n.id, n.lotCode);
+        return codes;
+    }, [trace]);
 
     // FLAG 6 — humanize raw enums for the UI. Static `t()` calls (no
     // dynamic template-literal keys) so next-intl's key typing holds; the
@@ -942,10 +965,10 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
                                         <p className="text-sm text-content-subtle">{t('genealogyEmpty')}</p>
                                     ) : (
                                         <div className="space-y-default">
-                                            <TraceGroup title={t('derivedFrom')} tone="muted" nodes={trace.ancestors} />
+                                            <TraceGroup title={t('derivedFrom')} tone="muted" nodes={trace.ancestors} lotCodeById={traceLotCodes} />
                                             <TraceCutNote direction="upstream" completeness={trace.completeness?.upstream} />
-                                            <TraceGroup title={t('thisLot')} tone="emphasis" nodes={[trace.root]} />
-                                            <TraceGroup title={t('produced')} tone="muted" nodes={trace.descendants} />
+                                            <TraceGroup title={t('thisLot')} tone="emphasis" nodes={[trace.root]} lotCodeById={traceLotCodes} />
+                                            <TraceGroup title={t('produced')} tone="muted" nodes={trace.descendants} lotCodeById={traceLotCodes} />
                                             <TraceCutNote direction="downstream" completeness={trace.completeness?.downstream} />
                                         </div>
                                     )
@@ -1011,12 +1034,22 @@ function TraceGroup({
     title,
     tone,
     nodes,
+    lotCodeById,
 }: {
     title: string;
     tone: 'muted' | 'emphasis';
     nodes: TraceLotNode[];
+    lotCodeById: Map<string, string>;
 }) {
     const t = useTranslations('inventory');
+    const [openPaths, setOpenPaths] = useState<Set<string>>(() => new Set());
+    const togglePath = (id: string) =>
+        setOpenPaths((prev) => {
+            const next = new Set(prev);
+            if (next.has(id)) next.delete(id);
+            else next.add(id);
+            return next;
+        });
     // FLAG 6 — own category label map (this sub-component has its own `t`).
     const categoryLabels = useMemo<Record<string, string>>(
         () => ({
@@ -1058,10 +1091,88 @@ function TraceGroup({
                                     {t('fields', { fields: n.fields.map((f) => f.name).join(', ') })}
                                 </p>
                             )}
+                            {n.witness && n.witness.steps.length > 0 && (
+                                <div className="mt-1">
+                                    <Button
+                                        variant="ghost"
+                                        size="sm"
+                                        type="button"
+                                        onClick={() => togglePath(n.id)}
+                                        aria-expanded={openPaths.has(n.id)}
+                                        aria-controls={`trace-path-${n.id}`}
+                                    >
+                                        {openPaths.has(n.id) ? t('traceHidePath') : t('traceShowPath')}
+                                    </Button>
+                                    {openPaths.has(n.id) && (
+                                        <WitnessPath
+                                            id={`trace-path-${n.id}`}
+                                            lotCode={n.lotCode}
+                                            witness={n.witness}
+                                            lotCodeById={lotCodeById}
+                                        />
+                                    )}
+                                </div>
+                            )}
                         </li>
                     ))}
                 </ul>
             )}
         </section>
+    );
+}
+
+/**
+ * One witness path — how the trace reached a lot, from the traced lot to it:
+ * each lot's code, and between two lots the kind of link that joins them. It
+ * is ONE path, not every path (`edges` holds those). A DERIVATION step whose
+ * harvest predates the season window gets a note: that harvest's source lots
+ * may include inputs from earlier seasons.
+ */
+function WitnessPath({
+    id,
+    lotCode,
+    witness,
+    lotCodeById,
+}: {
+    id: string;
+    lotCode: string;
+    witness: TraceLotWitness;
+    lotCodeById: Map<string, string>;
+}) {
+    const t = useTranslations('inventory');
+    const linkLabels = useMemo<Record<string, string>>(
+        () => ({
+            DERIVATION: t('traceLinkType.DERIVATION'),
+            MERGE: t('traceLinkType.MERGE'),
+            SPLIT: t('traceLinkType.SPLIT'),
+        }),
+        [t],
+    );
+    const codeOf = (lotId: string) => lotCodeById.get(lotId) ?? lotId;
+    const unbounded = witness.steps.filter((s) => s.type === 'DERIVATION' && s.seasonBounded === false);
+    return (
+        <div id={id} className="mt-1 space-y-tight rounded-lg border border-border-subtle px-3 py-2">
+            <ol aria-label={t('tracePathLabel', { code: lotCode })} className="space-y-tight text-sm">
+                {witness.lotIds.map((lotId, i) => {
+                    const step = i > 0 ? witness.steps[i - 1] : null;
+                    return (
+                        <li key={`${lotId}-${i}`} className="space-y-tight">
+                            {step && (
+                                <p className="text-xs text-content-subtle">
+                                    <span aria-hidden>{step.parentLotId === lotId ? '↑ ' : '↓ '}</span>
+                                    {linkLabels[step.type] ?? step.type}
+                                </p>
+                            )}
+                            <p className="font-medium text-content-emphasis">{codeOf(lotId)}</p>
+                        </li>
+                    );
+                })}
+            </ol>
+            {unbounded.map((s) => (
+                <p key={s.linkId} role="note" className="text-xs text-content-warning">
+                    {t('traceNotSeasonBounded', { code: codeOf(s.childLotId) })}
+                </p>
+            ))}
+        </div>
     );
 }
