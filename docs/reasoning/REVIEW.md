@@ -132,3 +132,15 @@ A repository has shown a measurable benefit from a reusable operation when an op
 outputs, completeness semantics) changed a counted metric against a frozen baseline on frozen fixtures, with every
 existing test unchanged. When two repositories meet it for the same contract, compare the code. Extract only what passes
 both fixture suites unchanged, in the form D6 allows.
+
+## Correction found while executing A0′ (13 December 2026)
+
+Finding C4's Agrent row, and A1 below it, say the 500-link level read has **no `orderBy`, so a width cut keeps an
+arbitrary subset**. The source does declare no order, but the SQL Prisma 7 generates for it does: logged at
+`a7ddddc376`, `findMany({ where, select, take: 500 })` on `LotLink` is sent as
+`… ORDER BY "LotLink"."id" ASC LIMIT $3 OFFSET $4`. Prisma adds the primary-key order to a `take` read that declares
+none. So the width cut was **deterministic but silent** — the first 500 links by id, every time — and the defect that
+remains is the silence, which is what A1′ fixes. The same holds for `findInputLotsConsumedOnParcel`, with a twist:
+because it also uses `distinct`, Prisma sends it with no `LIMIT` at all and applies `take: 500` in memory (#3504).
+The cross-repository claim in C4 should be re-checked against generated SQL, not source, in the other two codebases
+before it is counted as evidence there.

@@ -8,7 +8,9 @@ Supersedes the unreviewed "Tensor Logic implementation roadmap". Findings: [REVI
 - **Trace.** `traceLot` (`src/app-layer/usecases/inventory.ts:1008-1110`) walks upward and downward breadth-first,
   one batched `LotLink` query per level per direction, separate visited sets, `TRACE_MAX_DEPTH = 12`. At the bound it
   **stops silently**. Each level query takes at most **500 links with no `orderBy`**
-  (`src/app-layer/repositories/InventoryRepository.ts:256,266`) — a second silent, nondeterministic cap.
+  (`src/app-layer/repositories/InventoryRepository.ts:256,266`) — a second silent cap. *Corrected while executing
+  A0′:* Prisma 7 adds `ORDER BY id ASC` to a `take` read that declares no order, so this cap was deterministic, not
+  arbitrary; only the silence was real (see the correction at the end of [REVIEW.md](REVIEW.md)).
 - **Response** `{ root, ancestors[], descendants[], edges[] }`, documented as `TraceLotResult`
   (`src/lib/openapi/paths/inventory.paths.ts:304-338`); no depth, no completeness. The web inventory view reads it;
   whether an iOS build does is not knowable from this repository.

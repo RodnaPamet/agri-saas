@@ -73,12 +73,19 @@ interface TraceLotNode {
     unitSymbol: string;
     quantityOnHand: number;
     fields: { id: string; name: string }[];
+    depth?: number;
+}
+interface TraceDirectionCompleteness {
+    status: 'COMPLETE' | 'TRUNCATED';
+    reasons: ('DEPTH' | 'WIDTH')[];
 }
 interface TraceLotResult {
     root: TraceLotNode;
     ancestors: TraceLotNode[];
     descendants: TraceLotNode[];
     edges: { parentLotId: string; childLotId: string; type: string }[];
+    /** Absent from servers that predate it — unknown, so no note either way. */
+    completeness?: { upstream: TraceDirectionCompleteness; downstream: TraceDirectionCompleteness };
 }
 
 // Full editable item shape — GET /items/{itemId} (edit-product prefill).
@@ -936,8 +943,10 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
                                     ) : (
                                         <div className="space-y-default">
                                             <TraceGroup title={t('derivedFrom')} tone="muted" nodes={trace.ancestors} />
+                                            <TraceCutNote direction="upstream" completeness={trace.completeness?.upstream} />
                                             <TraceGroup title={t('thisLot')} tone="emphasis" nodes={[trace.root]} />
                                             <TraceGroup title={t('produced')} tone="muted" nodes={trace.descendants} />
+                                            <TraceCutNote direction="downstream" completeness={trace.completeness?.downstream} />
                                         </div>
                                     )
                                 ) : (
@@ -966,6 +975,30 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
                 icon={<Plus aria-hidden className="h-6 w-6" />}
             />
         </ListPageShell>
+    );
+}
+
+/**
+ * Says that one direction of the trace was cut, and by which bound. A cut
+ * trace is a partial recall: presenting it like a whole one is the failure
+ * this note exists to prevent. Renders nothing when the direction is
+ * complete or the server did not say (older servers send no completeness).
+ */
+function TraceCutNote({
+    direction,
+    completeness,
+}: {
+    direction: 'upstream' | 'downstream';
+    completeness: TraceDirectionCompleteness | undefined;
+}) {
+    const t = useTranslations('inventory');
+    if (!completeness || completeness.status !== 'TRUNCATED') return null;
+    return (
+        <p role="note" className="text-sm text-content-warning">
+            {direction === 'upstream' ? t('traceIncompleteUpstream') : t('traceIncompleteDownstream')}
+            {completeness.reasons.includes('DEPTH') ? ` ${t('traceCutDepth')}` : ''}
+            {completeness.reasons.includes('WIDTH') ? ` ${t('traceCutWidth')}` : ''}
+        </p>
     );
 }
 
