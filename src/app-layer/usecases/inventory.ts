@@ -888,8 +888,17 @@ export interface HarvestLotInput {
     locationId?: string | null;
     expiresAt?: string | null;
     /** The field harvested — drives both the recorded provenance and the
-     *  DERIVATION genealogy (input lots consumed on this parcel). */
+     *  DERIVATION genealogy (input lots consumed on this parcel since its
+     *  previous harvest). */
     parcelId?: string | null;
+    /**
+     * When the harvest HAPPENED — the journal entry's `occurredAt`. Bounds the
+     * genealogy window from above, and is what the NEXT harvest on the field
+     * bounds its own window by (#3504). Required rather than defaulted to now:
+     * a backdated harvest defaulting to the moment it was typed would claim
+     * inputs from the season after it.
+     */
+    harvestedAt: Date;
     /** Extra explicit parent lots to link (seed lots not auto-discovered). */
     sourceLotIds?: string[];
     costAmount?: number | null;
@@ -901,6 +910,9 @@ export interface HarvestLotResult {
     lotCode: string | null;
     /** How many DERIVATION genealogy edges were recorded. */
     derivedFrom: number;
+    /** The field's consumed lots in the window exceeded the cap, so some were
+     *  not linked (#3504). Absent when nothing was cut. */
+    derivationTruncated?: true;
     note?: 'inventory_disabled' | 'item_not_found' | 'zero_quantity';
 }
 
@@ -910,9 +922,13 @@ export interface HarvestLotResult {
  * caller's tenant transaction (`db`) — called from `journal.createLogEntry`
  * when a HARVEST entry carries a `harvest` payload. INVENTORY-module
  * gated: with inventory off the journal entry still stands, no lot is
- * minted. Genealogy: every input lot CONSUMED on `parcelId` (plus any
- * explicit `sourceLotIds`) becomes a DERIVATION parent of the harvest
- * lot, so the traceability walk threads seed-lot → field → harvest-lot.
+ * minted. Genealogy: every input lot CONSUMED on `parcelId` since the
+ * field's previous harvest and at or before this one (plus any explicit
+ * `sourceLotIds`) becomes a DERIVATION parent of the harvest lot, so the
+ * traceability walk threads seed-lot → field → harvest-lot without reaching
+ * across seasons (#3504; the window is defined on
+ * `InventoryRepository.findInputLotsConsumedOnParcel`). Links already written
+ * before #3504 are append-only and stay as they are.
  */
 export async function recordHarvestLot(
     db: PrismaTx,
@@ -968,11 +984,27 @@ export async function recordHarvestLot(
         actorUserId: ctx.userId ?? null,
     });
 
-    // Genealogy — input lots consumed on the field + any explicit sources.
+    // Genealogy — input lots consumed on the field this season (since its
+    // previous harvest) + any explicit sources.
     const parentIds = new Set<string>(input.sourceLotIds ?? []);
+    let derivationTruncated = false;
     if (input.parcelId) {
-        for (const id of await InventoryRepository.findInputLotsConsumedOnParcel(db, ctx, input.parcelId)) {
-            parentIds.add(id);
+        const consumed = await InventoryRepository.findInputLotsConsumedOnParcel(db, ctx, {
+            parcelId: input.parcelId,
+            harvestedAt: input.harvestedAt,
+            logEntryId: input.logEntryId,
+        });
+        for (const id of consumed.lotIds) parentIds.add(id);
+        if (consumed.truncated) {
+            derivationTruncated = true;
+            logger.warn('harvest genealogy cut at the parent cap — some consumed lots not linked', {
+                component: 'usecase',
+                operation: 'inventory.recordHarvestLot',
+                tenantId: ctx.tenantId,
+                lotId: lot.id,
+                parcelId: input.parcelId,
+                linked: consumed.lotIds.length,
+            });
         }
     }
     parentIds.delete(lot.id); // never self-derive
@@ -996,12 +1028,23 @@ export async function recordHarvestLot(
             category: 'entity_lifecycle',
             entityName: 'InventoryLot',
             operation: 'created',
-            after: { itemId: item.id, lotCode: lot.lotCode, quantity: input.quantity, derivedFrom },
+            after: {
+                itemId: item.id,
+                lotCode: lot.lotCode,
+                quantity: input.quantity,
+                derivedFrom,
+                ...(derivationTruncated ? { derivationTruncated: true } : {}),
+            },
             summary: `Harvest lot ${lot.lotCode} created from ${derivedFrom} input lot(s)`,
         },
     });
 
-    return { lotId: lot.id, lotCode: lot.lotCode, derivedFrom };
+    return {
+        lotId: lot.id,
+        lotCode: lot.lotCode,
+        derivedFrom,
+        ...(derivationTruncated ? { derivationTruncated: true as const } : {}),
+    };
 }
 
 // ─── Traceability walk (seed-lot → field → harvest-lot) ────────────

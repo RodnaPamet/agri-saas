@@ -17,8 +17,11 @@ Supersedes the unreviewed "Tensor Logic implementation roadmap". Findings: [REVI
 - **Edges.** `LotLink` is directed, unique per pair, append-only; DERIVATION (harvest) and MERGE (blend) are written,
   SPLIT has no writer. Current writers cannot create a cycle.
 - **Parcels are not graph nodes.** They are derived from the ledger and an unindexed JSON key.
-  `findInputLotsConsumedOnParcel` (`InventoryRepository.ts:300-311`) has no season window, so every past input on a
-  field becomes a parent of every later harvest there.
+  `findInputLotsConsumedOnParcel` had no season window, so every past input on a field became a parent of every
+  later harvest there. *Fixed for harvests recorded from 13 December 2026 on (#3504, owner decision "since the
+  field's last harvest"):* a harvest now derives only from inputs consumed on the field after its previous harvest
+  and at or before this one, by the journal entries' `occurredAt`. `LotLink` rows written before are append-only and
+  were not rewritten, so genealogies recorded earlier keep the over-match.
 - **Advice.** `askAdvisor` is not routed (`/knowledge/ask` uses `askKnowledgeBase`); its classifier and disclaimer are
   English-only; `scripts/ai/eval/run.ts` suites score answers against themselves (baseline 1.0); no Bulgarian
   question, no source labels; ~22 Bulgarian corpus documents.
@@ -53,8 +56,9 @@ the breaking-change contract test green; prevalence noted as unknown (no recorde
 
 ### Next, each its own decision
 
-- **Fix the parcel over-match** (season window on input-to-harvest derivation) before any multi-hop explanation is
-  shown to farm teams — otherwise A2's witnesses explain links that should not exist.
+- ~~**Fix the parcel over-match**~~ — done for harvests recorded from 13 December 2026 on (#3504). Links recorded
+  before that still carry the over-match, so A2's witnesses must not present an older harvest's parents as
+  season-bounded.
 - **A2 · witness paths** for review, one stable shortest path per lot from parent pointers.
 - **A3 · trace evidence view**, read-only, with explicit partial-evidence labels.
 - **A4 · retrieval, rewritten.** First decide which path is live (`askKnowledgeBase` or `askAdvisor`). Then a
