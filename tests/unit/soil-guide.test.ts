@@ -176,7 +176,7 @@ describe('GET /knowledge/soil-guide, the phone\'s read', () => {
         jest.doMock('@/app-layer/context', () => ({ getTenantCtx: (...a: unknown[]) => getTenantCtx(...a) }));
     });
 
-    async function get(query: string): Promise<{ status: number; body: { sections: Array<{ id: string; title: string }> } }> {
+    async function get(query: string): Promise<{ status: number; body: { sections: Array<{ id: string; title: string }>; groups: Array<{ sectionIds: string[] }> } }> {
         getTenantCtx.mockResolvedValue(reader);
         const { GET } = await import('@/app/api/t/[tenantSlug]/knowledge/soil-guide/route');
         const { NextRequest } = await import('next/server');
@@ -193,7 +193,7 @@ describe('GET /knowledge/soil-guide, the phone\'s read', () => {
         // The groups ride beside the flat list, which stays complete for a
         // client that predates them (#3478's sibling: the phone decodes only
         // `sections` until its update).
-        expect(bg.body.groups.flatMap((g: { sectionIds: string[] }) => g.sectionIds)).toEqual([...SOIL_SECTION_IDS]);
+        expect(bg.body.groups.flatMap((g) => g.sectionIds)).toEqual([...SOIL_SECTION_IDS]);
         const en = await get('?lang=en');
         expect(en.body.sections[0].title).toBe(soilSection(SOIL_SECTION_IDS[0], 'en').title);
         expect(getTenantCtx).toHaveBeenCalledWith({ tenantSlug: 'acme' }, expect.anything());
