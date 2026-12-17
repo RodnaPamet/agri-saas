@@ -116,6 +116,17 @@ const FILE_ALLOWLIST: { pattern: RegExp; reason: string }[] = [
             + 'citation or one topic across two catalogues and a module.',
     },
     {
+        pattern: /^src\/lib\/regulatory\/bg-land-rules\.ts$/,
+        reason:
+            'CITATIONS — the soil guide\'s kind, without the bilingual half. Every '
+            + 'hit is the `title:` of a source in `LEGAL_SOURCES`: the official '
+            + 'Bulgarian name of a ministerial order («Заповед № РД 09-786/20.07.2023 '
+            + 'г. …»), quoted verbatim because it is how a farmer or an inspector '
+            + 'finds the order. A translation would cite a document that does not '
+            + 'exist. The file holds no other copy — any sentence a compliance card '
+            + 'shows belongs in `messages/`, and would fail here (#3522).',
+    },
+    {
         pattern: /^src\/lib\/agriculture\/weed-options\.ts$/,
         reason:
             'NOT LANGUAGE — these are IDENTIFIERS. `Sorghum halepense`, '

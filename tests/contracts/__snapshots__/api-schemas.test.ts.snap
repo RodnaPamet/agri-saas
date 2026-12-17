@@ -27798,6 +27798,7 @@ exports[`API contract — per-schema snapshots schema: SoilSource 1`] = `
         "nitrates-rules",
         "ziu-guide",
         "dzes-handbook",
+        "dzes-orders",
         "ordinance-9",
         "earthworms",
         "organic-handbook",

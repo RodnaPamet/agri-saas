@@ -118,8 +118,13 @@ describe('the soil guide content', () => {
         expect(water).toContain('5 м');
         expect(water).toContain('50 м при наклон над 10%');
         const cover = soilSection('erosion-cover', 'bg').points.join(' ');
-        expect(cover).toContain('1 юни до 31 октомври');
-        expect(cover).toContain('1 ноември до 15 февруари');
+        // ДЗЕС 6 as amended by РД 09-874/2024: one period, no slope split. The
+        // 2023 text (1 June–31 Oct / 1 Nov–15 Feb by slope) is superseded.
+        expect(cover).toContain('от 1 юни до 30 септември');
+        expect(cover).not.toContain('1 ноември до 15 февруари');
+        // РД 09-566/2026: organic farms count as meeting ДЗЕС 1, 3–7; rotation from 30 ha.
+        expect(cover).toContain('биологичните стопанства се смятат за изпълнили ДЗЕС 1, 3, 4, 5, 6 и 7');
+        expect(soilSection('organic-matter', 'bg').points.join(' ')).toContain('над 30 ха обработваема земя');
     });
 
     it('reads any locale as one of its two languages, Bulgarian by default', () => {
