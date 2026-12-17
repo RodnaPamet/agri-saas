@@ -30033,8 +30033,6 @@ exports[`API contract — per-schema snapshots schema: TenantModulesUpdateReques
           "INVENTORY",
           "PLANNING",
           "CERTIFICATION",
-          "AUTOMATION",
-          "PROCESSES",
           "AI",
           "GRAIN",
           "EXCHANGE"
