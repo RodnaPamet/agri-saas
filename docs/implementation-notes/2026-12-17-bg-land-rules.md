@@ -58,3 +58,17 @@ the orders showed it was out of date.
 - **Not yet read:** the control methodology, ПДЗП, the nitrate-zone order
   РД-900/2024 and its zone list, and the ЕКОИ threshold orders. They are on
   #3522.
+
+## Correction — the 2025 amendment (same day)
+
+An outside review caught what the first pass missed: joint order
+РД 09-564/06.06.2025 and РД-266/17.04.2025 amends programme point I.1.1. The
+southern dates are unchanged (1 November–20 February), but Southern Bulgaria
+grows from 8 provinces to 14: Кърджали, Кюстендил, Перник, Смолян, София and
+София-град are added. With the 2024 list those six provinces matched no winter
+ban at all. The halves are now region codes rather than names, because a bare
+«София» cannot say which province it means, and a test requires them to cover
+all 28 provinces exactly once — the property whose absence hid the gap.
+
+The same review found the zone boundary is downloadable from МОСВ, which the
+first pass reported as unavailable. That work is on #3525.

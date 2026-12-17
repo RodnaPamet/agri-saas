@@ -64,6 +64,14 @@ export const LEGAL_SOURCES = {
         date: '2024-07-25',
         url: 'https://www.mzh.government.bg/media/filer_public/2024/08/21/programa_2024-2027.pdf',
     },
+    nvzAmendment2025: {
+        id: 'nvz-programme-2025',
+        title:
+            'Заповед № РД 09-564/06.06.2025 и № РД-266/17.04.2025 за изменение на Програмата от мерки '
+            + 'в уязвимите зони (т. I.1.1 — Южна България)',
+        date: '2025-06-06',
+        url: 'https://www.mzh.government.bg/media/filer_public/2025/10/08/rd09-zapoved-za-deynostta-na-m_rd09-56406_06_2025_1.pdf',
+    },
 } as const satisfies Record<string, LegalSource>;
 
 /** The newest order these rules reflect. Bump it, and re-read, when one lands. */
@@ -199,14 +207,34 @@ export const NVZ_WINTER_BANS: readonly SeasonalBan[] = [
     { id: 'new-orchards', from: '11-15', to: '02-25' },
 ];
 
-/** The provinces the programme names for each half of the country (I.1.1–1.2). */
+/**
+ * The provinces in each half of the country for the winter ban (I.1.1–1.2),
+ * as region codes from `@/lib/geo/bulgaria-regions` — a bare «София» cannot
+ * say which of the two Sofia provinces it means.
+ *
+ * SOUTH is as amended by РД 09-564/РД-266 (2025), which added Кърджали,
+ * Кюстендил, Перник, Смолян, София and София-град to the programme's eight.
+ * Without them a zone parcel in those six provinces matched NO ban (#3524 shipped
+ * the 2024 list). The two halves now cover all 28 provinces exactly once.
+ */
 export const NVZ_SOUTH_PROVINCES = [
-    'Благоевград', 'Бургас', 'Пазарджик', 'Пловдив', 'Сливен', 'Стара Загора', 'Хасково', 'Ямбол',
+    'BG-01', 'BG-02', 'BG-09', 'BG-10', 'BG-13', 'BG-14', 'BG-16', 'BG-20', 'BG-21', 'BG-22', 'BG-23',
+    'BG-24', 'BG-26', 'BG-28',
 ] as const;
 export const NVZ_NORTH_PROVINCES = [
-    'Варна', 'Враца', 'Велико Търново', 'Видин', 'Габрово', 'Добрич', 'Ловеч', 'Монтана', 'Плевен',
-    'Разград', 'Русе', 'Силистра', 'Търговище', 'Шумен',
+    'BG-03', 'BG-04', 'BG-05', 'BG-06', 'BG-07', 'BG-08', 'BG-11', 'BG-12', 'BG-15', 'BG-17', 'BG-18',
+    'BG-19', 'BG-25', 'BG-27',
 ] as const;
+
+/** Which winter ban applies to a province, or null for a code that is not a province. */
+export function nvzWinterBanFor(regionCode: string): SeasonalBan | null {
+    const half = (NVZ_SOUTH_PROVINCES as readonly string[]).includes(regionCode)
+        ? 'south'
+        : (NVZ_NORTH_PROVINCES as readonly string[]).includes(regionCode)
+          ? 'north'
+          : null;
+    return half ? (NVZ_WINTER_BANS.find((b) => b.id === half) ?? null) : null;
+}
 
 /** The programme's annual nitrogen ceiling, organic and mineral together (I.5a). */
 export const NVZ_N_CEILING_KG_PER_DECARE = 17;
