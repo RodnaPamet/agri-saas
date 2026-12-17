@@ -27,6 +27,11 @@ describe('generated secret patterns (#2578)', () => {
         const out = execFileSync('npx', ['tsx', 'scripts/generate-secret-patterns.ts', '--check'], {
             cwd: REPO_ROOT,
             encoding: 'utf8',
+            // stderr PIPED, never relayed — this child emits ::error:: and
+            // execFileSync forwards a child's stderr to the parent by default,
+            // which annotates a PASSING test as a failure. See
+            // tests/guards/exec-stderr-is-not-relayed.test.ts (#3532).
+            stdio: ['ignore', 'pipe', 'pipe'],
         });
         console.log(`[secret-patterns] ${out.trim()}`);
         expect(out).toContain('in sync');
@@ -163,6 +168,11 @@ describe('generated secret patterns (#2578)', () => {
                 execFileSync('npx', ['tsx', 'scripts/generate-secret-patterns.ts'], {
                     cwd: REPO_ROOT,
                     encoding: 'utf8',
+                    // stderr PIPED, never relayed — this child emits ::error:: and
+                    // execFileSync forwards a child's stderr to the parent by default,
+                    // which annotates a PASSING test as a failure. See
+                    // tests/guards/exec-stderr-is-not-relayed.test.ts (#3532).
+                    stdio: ['ignore', 'pipe', 'pipe'],
                     env: {
                         ...process.env,
                         SECRET_PATTERNS_FILE: bad,

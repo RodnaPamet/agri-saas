@@ -264,6 +264,11 @@ exit 0
 
         const out = execFileSync('bash', [SCRIPT], {
             encoding: 'utf8',
+            // stderr PIPED, never relayed — this child emits ::error:: and
+            // execFileSync forwards a child's stderr to the parent by default,
+            // which annotates a PASSING test as a failure. See
+            // tests/guards/exec-stderr-is-not-relayed.test.ts (#3532).
+            stdio: ['ignore', 'pipe', 'pipe'],
             env: {
                 ...process.env,
                 GH: bin,
