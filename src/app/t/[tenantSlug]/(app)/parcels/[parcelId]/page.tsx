@@ -38,6 +38,7 @@ import { weedLabel, localizedWeedOptions } from '@/lib/agriculture/weed-options'
 import { MetaStrip } from '@/components/ui/meta-strip';
 import { AddCropSeasonModal } from './AddCropSeasonModal';
 import { AddWeedObservationModal } from './AddWeedObservationModal';
+import { NitrateZoneCard } from './NitrateZoneCard';
 
 interface CropSeason {
     id: string;
@@ -212,6 +213,9 @@ export default function ParcelHistoryPage() {
             }
         >
             <div className="space-y-section">
+                {/* ── Nitrate vulnerable zone (#3525) ── */}
+                <NitrateZoneCard parcelId={parcelId} />
+
                 {/* ── Crops by year ── */}
                 <section className="space-y-default">
                     <div className="flex items-center justify-between gap-tight">

@@ -488,6 +488,14 @@ model Parcel {
   /// or that the location has never been imported into, which is the same
   /// thing from a client's point of view: nothing to warn about.
   absentFromImportAt   DateTime?
+  /// The farmer's own statement that this parcel IS (true) or IS NOT (false)
+  /// in a nitrate vulnerable zone (#3525). Read ONLY when the zone coverage
+  /// cannot be computed — no usable outline, or no zone data loaded — and then
+  /// shown as the farmer's statement, never as a computed result. When the
+  /// outline and the official map can answer, the map wins and this is ignored.
+  /// Null means "not stated". Who stated it is in the audit trail.
+  nvzDeclaredInZone    Boolean?
+  nvzDeclaredAt        DateTime?
   /// The window of acquisition dates this parcel's stored satellite readings
   /// have actually been ASKED about — not the window they have readings FOR.
   ///
@@ -1006,6 +1014,53 @@ model CadastreParcelPrivateOwners {
 /// one transaction with its `CadastreLookupSettlement` marker. Only geometry,
 /// identifier and land-use code are kept — the archive's address and
 /// ownership-type columns never reach this table.
+/// One official designation of nitrate vulnerable zones (#3525): the order
+/// that designated them, the file the boundary came from, and how long the
+/// designation runs. GLOBAL (no tenantId, no RLS), like the cadastre index —
+/// the boundary is public open data and the same for every farm.
+///
+/// Exactly one row is `current` (a partial unique index enforces it). A new
+/// designation is loaded beside the old one and the flag flips in one short
+/// transaction, so coverage never reads a half-loaded boundary.
+model NitrateZoneDesignation {
+  id          String            @id @default(cuid())
+  /// The designating order, e.g. «РД-900/21.10.2024». One load per order.
+  orderRef    String            @unique
+  /// Where the boundary file was downloaded from.
+  sourceUrl   String
+  /// SHA-256 of the file as loaded, so a reload of the same file is a no-op
+  /// and a changed file is visible.
+  fileSha256  String
+  validFrom   DateTime
+  /// The order designates zones for four years. Past this date the coverage
+  /// still answers, but says the designation has expired.
+  validUntil  DateTime
+  current     Boolean           @default(false)
+  partCount   Int               @default(0)
+  areaKm2     Float             @default(0)
+  loadedAt    DateTime          @default(now())
+  parts       NitrateZonePart[]
+}
+
+/// A piece of a nitrate vulnerable zone (#3525). The official zones are three
+/// country-sized multipolygons of about a million points; each is stored
+/// SUBDIVIDED (at most 256 vertices a piece) and GIST-indexed, so a parcel's
+/// coverage intersects a handful of small pieces rather than a whole zone.
+/// Pieces of one designation do not overlap each other.
+model NitrateZonePart {
+  id            String                                @id @default(cuid())
+  designationId String
+  /// The zone's name in the source file («Северна зона», …), for display.
+  zoneName      String
+  /// Optional only because a REQUIRED `Unsupported` column removes `create`
+  /// from this model's client, which breaks the typing of every `$allModels`
+  /// query extension. Never null in practice: the loader writes only pieces.
+  geometry      Unsupported("geometry(Polygon, 4326)")?
+  designation   NitrateZoneDesignation                @relation(fields: [designationId], references: [id], onDelete: Cascade)
+
+  @@index([designationId])
+}
+
 model CadastreLookupParcel {
   id          String   @id @default(cuid())
   /// Normalised `ЕКАТТЕ.масив.имот` — matched EXACTLY against a lookup's

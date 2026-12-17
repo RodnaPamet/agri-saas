@@ -9575,6 +9575,23 @@ exports[`API contract — per-schema snapshots schema: DataStreamReading 1`] = `
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: DeclareNitrateZone 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "inZone": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "inZone"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: DeleteAllConversationsResult 1`] = `
 "{
   "type": "object",
@@ -19597,6 +19614,170 @@ exports[`API contract — per-schema snapshots schema: NewsTagCatalogue 1`] = `
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: NitrateZoneCoverage 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "parcelId": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "inside",
+        "outside",
+        "partial",
+        "unknown"
+      ],
+      "description": "\`inside\` / \`outside\` / \`partial\` are COMPUTED from the parcel outline against the official boundary. **\`outside\` is not a compliance pass** — ДЗЕС still applies; it says only that the nitrate programme's zone rules do not. **\`unknown\` is never outside** — say that the answer is not known and why (\`unknownReason\`)."
+    },
+    "unknownReason": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "no-outline",
+        "invalid-outline",
+        "no-zone-data",
+        null
+      ]
+    },
+    "nearBoundary": {
+      "type": "boolean",
+      "description": "The parcel touches the zone line by a sliver (under 100 m² AND under 1% of the parcel), which drawing differences alone produce. The side is decided and \`insideGeometry\` is sent so the overlap can still be drawn."
+    },
+    "outlineRepaired": {
+      "type": "boolean",
+      "description": "The outline was invalid and was repaired for this measurement only; nothing was written."
+    },
+    "parcelAreaHa": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "insideAreaHa": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "insideShare": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 1
+    },
+    "zoneNames": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "insideGeometry": {
+      "$ref": "#/components/schemas/NitrateZoneInsideGeometry"
+    },
+    "designation": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "orderRef": {
+          "type": "string"
+        },
+        "sourceUrl": {
+          "type": "string"
+        },
+        "validFrom": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "validUntil": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "expired": {
+          "type": "boolean",
+          "description": "Past \`validUntil\`: the answer comes from a designation that has run out."
+        }
+      },
+      "required": [
+        "orderRef",
+        "sourceUrl",
+        "validFrom",
+        "validUntil",
+        "expired"
+      ]
+    },
+    "declaration": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "inZone": {
+          "type": "boolean"
+        },
+        "declaredAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "inZone",
+        "declaredAt"
+      ],
+      "description": "What the farmer SAID. Show it as their statement, never as a computed result, and only where \`status\` is \`unknown\` — when the map can answer, the map wins."
+    }
+  },
+  "required": [
+    "parcelId",
+    "status",
+    "unknownReason",
+    "nearBoundary",
+    "outlineRepaired",
+    "parcelAreaHa",
+    "insideAreaHa",
+    "insideShare",
+    "zoneNames",
+    "insideGeometry",
+    "designation",
+    "declaration"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: NitrateZoneInsideGeometry 1`] = `
+"{
+  "type": [
+    "object",
+    "null"
+  ],
+  "properties": {
+    "type": {
+      "type": "string",
+      "enum": [
+        "Polygon",
+        "MultiPolygon"
+      ]
+    },
+    "coordinates": {
+      "type": "array",
+      "items": {}
+    }
+  },
+  "required": [
+    "type",
+    "coordinates"
+  ],
+  "description": "Sent for \`partial\` and near-boundary answers only; null otherwise."
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: Notification 1`] = `
 "{
   "type": "object",
@@ -27490,6 +27671,80 @@ exports[`API contract — per-schema snapshots schema: SharePointTestResult 1`] 
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: SoilGroup 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "enum": [
+        "basics",
+        "composition",
+        "chemistry",
+        "physics",
+        "fertility",
+        "bulgarian-soils",
+        "protection",
+        "valuation"
+      ],
+      "description": "Stable id, also \`group-{id}\` as the anchor on the web page. Show a group you do not know rather than dropping it."
+    },
+    "title": {
+      "type": "string"
+    },
+    "intro": {
+      "type": "string",
+      "description": "One line saying what the group covers."
+    },
+    "sectionIds": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "formation",
+          "profile",
+          "humus",
+          "texture",
+          "soil-life",
+          "exchange-capacity",
+          "ph-liming",
+          "alkalinity-gypsum",
+          "structure",
+          "compaction-tillage",
+          "water",
+          "air-heat",
+          "fertility",
+          "analysis",
+          "nitrogen",
+          "manure",
+          "organic-matter",
+          "bg-soil-groups",
+          "chernozems",
+          "smolnitsi",
+          "cinnamonic",
+          "grey-forest",
+          "planosols",
+          "alluvial",
+          "saline",
+          "erosion-cover",
+          "slopes-water",
+          "erosion-bulgaria",
+          "contamination",
+          "bonitet"
+        ]
+      },
+      "description": "Its topics, in display order. Every topic is in exactly one group."
+    }
+  },
+  "required": [
+    "id",
+    "title",
+    "intro",
+    "sectionIds"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: SoilGuide 1`] = `
 "{
   "type": "object",
@@ -27499,10 +27754,17 @@ exports[`API contract — per-schema snapshots schema: SoilGuide 1`] = `
       "items": {
         "$ref": "#/components/schemas/SoilSection"
       }
+    },
+    "groups": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/SoilGroup"
+      }
     }
   },
   "required": [
-    "sections"
+    "sections",
+    "groups"
   ]
 }"
 `;
@@ -27641,15 +27903,52 @@ exports[`API contract — per-schema snapshots schema: SoilSection 1`] = `
     "id": {
       "type": "string",
       "enum": [
-        "nitrogen",
-        "slopes-water",
-        "manure",
+        "formation",
+        "profile",
+        "humus",
+        "texture",
+        "soil-life",
+        "exchange-capacity",
+        "ph-liming",
+        "alkalinity-gypsum",
+        "structure",
+        "compaction-tillage",
+        "water",
+        "air-heat",
+        "fertility",
         "analysis",
-        "erosion-cover",
+        "nitrogen",
+        "manure",
         "organic-matter",
-        "soil-life"
+        "bg-soil-groups",
+        "chernozems",
+        "smolnitsi",
+        "cinnamonic",
+        "grey-forest",
+        "planosols",
+        "alluvial",
+        "saline",
+        "erosion-cover",
+        "slopes-water",
+        "erosion-bulgaria",
+        "contamination",
+        "bonitet"
       ],
       "description": "Stable id, also the anchor on the web page. Show a topic you do not know rather than dropping it: the list grows."
+    },
+    "group": {
+      "type": "string",
+      "enum": [
+        "basics",
+        "composition",
+        "chemistry",
+        "physics",
+        "fertility",
+        "bulgarian-soils",
+        "protection",
+        "valuation"
+      ],
+      "description": "The subject group this topic is browsed under — one of \`groups[].id\`."
     },
     "title": {
       "type": "string"
@@ -27675,6 +27974,7 @@ exports[`API contract — per-schema snapshots schema: SoilSection 1`] = `
   },
   "required": [
     "id",
+    "group",
     "title",
     "summary",
     "points",
@@ -27693,9 +27993,11 @@ exports[`API contract — per-schema snapshots schema: SoilSource 1`] = `
         "nitrates-rules",
         "ziu-guide",
         "dzes-handbook",
+        "dzes-orders",
         "ordinance-9",
         "earthworms",
-        "organic-handbook"
+        "organic-handbook",
+        "pochvoznanie"
       ],
       "description": "Stable id. Treat one you do not know as an ordinary source: the list grows."
     },
@@ -27712,15 +28014,16 @@ exports[`API contract — per-schema snapshots schema: SoilSource 1`] = `
     },
     "url": {
       "type": "string",
-      "description": "Where the document can be read in full."
+      "description": "Where the document can be read in full — for a \`textbook\`, the book's catalogue page."
     },
     "kind": {
       "type": "string",
       "enum": [
         "official",
-        "free-guide"
+        "free-guide",
+        "textbook"
       ],
-      "description": "\`official\` is a Bulgarian normative act or ministry document; \`free-guide\` is a freely published guide. Every topic is written in Agrent's own words either way — this says what kind of document to go and check."
+      "description": "\`official\` is a Bulgarian normative act or ministry document; \`free-guide\` is a freely published guide; \`textbook\` is a copyrighted book, not freely online. Every topic is written in Agrent's own words either way — this says what kind of document to go and check. Treat a kind you do not know as an ordinary source."
     }
   },
   "required": [
