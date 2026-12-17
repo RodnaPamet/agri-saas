@@ -512,6 +512,29 @@ describe('InventoryClient — product modal', () => {
         );
         await u.click(screen.getByRole('button', { name: 'Cancel' }));
 
+        // Close the LOT modal before reaching for a page-level control.
+        //
+        // This test used to click «New product» with the lot modal still open,
+        // and it passed on @radix-ui/react-dialog 1.3.1 only because that
+        // version UN-HID the page when the nested product modal closed — even
+        // though the lot modal was still open and should have kept it hidden.
+        // 1.3.2+ keeps it hidden, which is correct, and the query then finds
+        // nothing: measured on the whole Radix group at 1.3.4, the roles dump
+        // contains ONLY the open lot dialog.
+        //
+        // So the old shape asserted against an over-restore, and the fix is to
+        // model what a person actually does — the page's «New product» button
+        // is unreachable behind a modal for a screen-reader user too.
+        //
+        // Through the modal's own «Close» control, scoped to the dialog.
+        // `{Escape}` was the first attempt and does NOT close it at 1.3.4 —
+        // the dialog stays `data-state="open"` — while the footer «Close»
+        // button is right there in the DOM on the phone branch these tests
+        // render. (`<Modal>`'s FLOATING close button is the desktop-only one;
+        // this is not that.)
+        await u.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }));
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
         await u.click(screen.getAllByRole('button', { name: 'New product' })[0]);
         await waitFor(() =>
             expect(screen.getByPlaceholderText('e.g. Roundup PowerMAX')).toHaveValue(''),
