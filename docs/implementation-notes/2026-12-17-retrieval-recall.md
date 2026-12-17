@@ -1,6 +1,6 @@
 # 2026-12-17 — Retrieval-only recall@k over the GLOBAL corpus (roadmap A4)
 
-**Commit:** see the `claude/agri-retrieval-recall` branch (stacks on `claude/agri-advisor-live`, #3509). Refs #3505.
+**Commit:** see the `claude/agri-retrieval-recall` branch (based on main after #3509 merged). Refs #3505.
 
 ## Design
 
