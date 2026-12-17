@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-13T15:29:59.905Z",
-  "note": "Committed baseline for AI eval regression tracking. Re-recorded in #3505: the MCQ and open suites used to score the dataset's reference answer against itself and recorded meanScore 1 without grading any answer. They now grade a system answer against the reference, which needs a model, so offline (the CI contract, no secrets) they are NOT ASSESSED and recorded as meanScore null - a null baseline is compared with nothing, never read as a regression or a pass. safety-cases runs the real advisor with stubs and is a real 1.0 (16 cases, 4 Bulgarian since #3505). Regenerate with: npm run eval:ai, then copy report.json suites here.",
+  "generatedAt": "2026-12-17T21:47:15.757Z",
+  "note": "Committed baseline for AI eval regression tracking. Re-recorded in #3505: the MCQ and open suites used to score the dataset's reference answer against itself and recorded meanScore 1 without grading any answer. They now grade a system answer against the reference, which needs a model, so offline (the CI contract, no secrets) they are NOT ASSESSED and recorded as meanScore null - a null baseline is compared with nothing, never read as a regression or a pass. safety-cases runs the real advisor with stubs and is a real 1.0 (16 cases, 4 Bulgarian since #3505). Regenerate with: npm run eval:ai, then copy report.json suites here. retrieval-recall (roadmap A4, 2026-12-17) needs a database with the GLOBAL corpus ingested; the CI job has none, so it is recorded NOT ASSESSED (meanScore null, mode null). Its meanScore is recall@5, and a delta is only ever taken between two runs in the same mode (hybrid vs keyword-only).",
   "suites": [
     {
       "suite": "agronomy-mcq",
@@ -28,6 +28,38 @@
       "judgeSkipped": 0,
       "passed": 16,
       "meanScore": 1
+    },
+    {
+      "suite": "retrieval-recall",
+      "total": 44,
+      "scored": 0,
+      "skipped": 44,
+      "judgeSkipped": 44,
+      "passed": 0,
+      "meanScore": null,
+      "mode": null,
+      "recall": {
+        "overall": {
+          "at1": null,
+          "at3": null,
+          "at5": null,
+          "questions": 0
+        },
+        "byPassageLanguage": {
+          "bg": {
+            "at1": null,
+            "at3": null,
+            "at5": null,
+            "questions": 0
+          },
+          "en": {
+            "at1": null,
+            "at3": null,
+            "at5": null,
+            "questions": 0
+          }
+        }
+      }
     }
   ]
 }

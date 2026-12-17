@@ -875,6 +875,8 @@ jobs:
   #  LLM-judge stays skipped unless AI_EVAL_LLM_JUDGE=1 + a backend is
   #  configured. `continue-on-error: true` keeps it advisory: it reports
   #  (artifact + job summary) and never fails the build.
+  #  The retrieval-recall suite (roadmap A4) needs a database with the
+  #  GLOBAL corpus ingested; this job has none, so it reports NOT ASSESSED.
   # ═══════════════════════════════════════════════════════════════
   ai-evals:
     name: AI evals (non-blocking)

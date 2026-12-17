@@ -99,3 +99,42 @@ export async function scoreWithJudge(
         };
     }
 }
+
+// ── Retrieval recall@k (roadmap A4) ──
+
+/** One labelled retrieval: the refs that answer it, and what came back, best first. */
+export interface RankedRetrieval {
+    /** Every sourceRef that answers the question. */
+    relevant: readonly string[];
+    /** The sourceRefs retrieval returned, best first (unknown chunks may be any string). */
+    ranked: readonly string[];
+}
+
+/**
+ * recall@k: the share of questions with at least one relevant ref in the top
+ * `k` results. A question with NO relevant ref is left out of the population,
+ * since it cannot be hit or missed; an empty population is `null` — "not
+ * assessed", never 0 (which would read as total failure) and never 1.
+ */
+export function recallAtK(cases: readonly RankedRetrieval[], k: number): number | null {
+    if (!Number.isInteger(k) || k < 1) throw new Error(`recall@k needs a positive integer k, got ${k}`);
+    const population = cases.filter((c) => c.relevant.length > 0);
+    if (population.length === 0) return null;
+    const hits = population.filter((c) => {
+        const top = c.ranked.slice(0, k);
+        return c.relevant.some((ref) => top.includes(ref));
+    }).length;
+    return hits / population.length;
+}
+
+/**
+ * The same cases, keeping only the relevant refs `keep` accepts — e.g. only
+ * the Bulgarian passages — so recall can be split by passage language. A case
+ * left with no relevant ref drops out of that split's population.
+ */
+export function restrictRelevant(
+    cases: readonly RankedRetrieval[],
+    keep: (ref: string) => boolean,
+): RankedRetrieval[] {
+    return cases.map((c) => ({ relevant: c.relevant.filter(keep), ranked: c.ranked }));
+}

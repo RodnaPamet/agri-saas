@@ -1,0 +1,511 @@
+{
+  "version": 1,
+  "description": "Retrieval-only recall@k over the GLOBAL corpus (scripts/rag/corpus.ts). Each case is a question a farmer would ask, written in Bulgarian, labelled with every corpus passage (sourceRef) that answers it. The bg passage and its en translation are both labelled: either is a correct retrieval, and the report splits recall by passage language. Questions paraphrase their passage rather than quoting it, so a lexical match does not win by construction.",
+  "labelledBy": "claude",
+  "reviewStatus": "draft — written by Claude (2026-12-17), not yet reviewed by the owner. A case becomes reviewed by setting its reviewStatus to \"reviewed\".",
+  "cases": [
+    {
+      "id": "wheat-bbch-01",
+      "question": "Как да позная, че пшеницата е на фаза 39 – какво трябва да се вижда по растението?",
+      "language": "bg",
+      "relevantRefs": [
+        "bg-wheat-bbch",
+        "en-wheat-bbch"
+      ],
+      "labelledBy": "claude",
+      "reviewStatus": "draft"
+    },
+    {
+      "id": "wheat-bbch-02",
+      "question": "Как се казва фазата, когато класът на пшеницата започва да излиза от листното влагалище?",
+      "language": "bg",
+      "relevantRefs": [
+        "bg-wheat-bbch",
+        "en-wheat-bbch"
+      ],
+      "labelledBy": "claude",
+      "reviewStatus": "draft"
+    },
+    {
+      "id": "wheat-scouting-01",
+      "question": "При колко листни въшки на клас си струва да се пръска пшеницата?",
+      "language": "bg",
+      "relevantRefs": [
+        "bg-wheat-scouting",
+        "en-wheat-scouting"
+      ],
+      "labelledBy": "claude",
+      "reviewStatus": "draft"
+    },
+    {
+      "id": "wheat-scouting-02",
+      "question": "Кой лист да оглеждам за ръжда по пшеницата и защо точно него?",
+      "language": "bg",
+      "relevantRefs": [
+        "bg-wheat-scouting",
+        "en-wheat-scouting"
+      ],
+      "labelledBy": "claude",
+      "reviewStatus": "draft"
+    },
+    {
+      "id": "wheat-cultural-01",
+      "question": "Мога ли да сея пшеница на една и съща нива няколко години подред?",
+      "language": "bg",
+      "relevantRefs": [
+        "bg-wheat-cultural",
+        "en-wheat-cultural"
+      ],
+      "labelledBy": "claude",
+      "reviewStatus": "draft"
+    },
+    {
+      "id": "wheat-cultural-02",
+      "question": "На колко пъти да разделя азота за пшеницата и в кои моменти да подхранвам?",
+      "language": "bg",
+      "relevantRefs": [
+        "bg-wheat-cultural",
+        "en-wheat-cultural"
+      ],
+      "labelledBy": "claude",
+      "reviewStatus": "draft"
+    },
+    {
+      "id": "wheat-harvest-01",
+      "question": "При каква влажност на зърното да започна жътвата на пшеницата?",
+      "language": "bg",
+      "relevantRefs": [
+        "bg-wheat-harvest",
+        "en-wheat-harvest"
+      ],
+      "labelledBy": "claude",
+      "reviewStatus": "draft"
+    },
+    {
+      "id": "wheat-harvest-02",
+      "question": "Как да пазя пшеницата в склада, за да не мухляса и да не я нападнат вредители?",
+      "language": "bg",
+      "relevantRefs": [
+        "bg-wheat-harvest",
+        "en-wheat-harvest"
+      ],
+      "labelledBy": "claude",
+      "reviewStatus": "draft"
+    },
+    {
+      "id": "barley-bbch-01",
+      "question": "Ечемикът с колко по-рано узрява от пшеницата?",
+      "language": "bg",
+      "relevantRefs": [
+        "bg-barley-bbch",
+        "en-barley-bbch",
+        "bg-barley-harvest",
+        "en-barley-harvest"
+      ],
+      "note": "Both the BBCH passage (1–2 weeks earlier) and the harvest passage (ripens and dries faster) answer it.",
+      "labelledBy": "claude",
+      "reviewStatus": "draft"
+    },
+    {
+      "id": "barley-bbch-02",
+      "question": "Вярно ли е, че ечемикът цъфти още преди класът да е излязъл докрай?",
+      "language": "bg",
+      "relevantRefs": [
+        "bg-barley-bbch",
+        "en-barley-bbch"
+      ],
+      "labelledBy": "claude",
+      "reviewStatus": "draft"
+    },
+    {
+      "id": "barley-scouting-01",
+      "question": "Какви са тези кафяви петна като мрежичка по листата на ечемика?",
+      "language": "bg",
+      "relevantRefs": [
+        "bg-barley-scouting",
+        "en-barley-scouting"
+      ],
+      "labelledBy": "claude",
+      "reviewStatus": "draft"
+    },
+    {
+      "id": "barley-scouting-02",
+      "question": "Кога ечемикът е най-застрашен да полегне и кога да го обикалям?",
+      "language": "bg",
+      "relevantRefs": [
+        "bg-barley-scouting",
+        "en-barley-scouting",
+        "bg-barley-cultural",
+        "en-barley-cultural"
+      ],
+      "note": "Scouting covers lodging monitoring; the cultural passage gives the dense-stand cause.",
+      "labelledBy": "claude",
+      "reviewStatus": "draft"
+    },
+    {
+      "id": "barley-cultural-01",
+      "question": "Каква е разликата в отглеждането на пивоварен и фуражен ечемик?",
+      "language": "bg",
+      "relevantRefs": [
+        "bg-barley-cultural",
+        "en-barley-cultural"
+      ],
+      "labelledBy": "claude",
+      "reviewStatus": "draft"
+    },
+    {
+      "id": "barley-cultural-02",
+      "question": "Трябва ли ечемикът да се сее по-рядко от пшеницата?",
+      "language": "bg",
+      "relevantRefs": [
+        "bg-barley-cultural",
+        "en-barley-cultural"
+      ],
+      "labelledBy": "claude",
+      "reviewStatus": "draft"
+    },
+    {
+      "id": "barley-harvest-01",
+      "question": "Защо не бива да се бавя с жътвата на ечемика?",
+      "language": "bg",
+      "relevantRefs": [
+        "bg-barley-harvest",
+        "en-barley-harvest"
+      ],
+      "labelledBy": "claude",
+      "reviewStatus": "draft"
+    },
+    {
+      "id": "barley-harvest-02",
+      "question": "Как да съхранявам ечемик за малц, за да не загуби кълняемостта си?",
+      "language": "bg",
+      "relevantRefs": [
+        "bg-barley-harvest",
+        "en-barley-harvest"
+      ],
+      "labelledBy": "claude",
+      "reviewStatus": "draft"
+    },
+    {
+      "id": "maize-bbch-01",
+      "question": "Кога при царевицата се решава колко реда зърна ще има кочанът?",
+      "language": "bg",
+      "relevantRefs": [
+        "bg-maize-bbch",
+        "en-maize-bbch"
+      ],
+      "labelledBy": "claude",
+      "reviewStatus": "draft"
+    },
+    {
+      "id": "maize-bbch-02",
+      "question": "Кое започва първо при царевицата – прашенето на метлицата или копринките?",
+      "language": "bg",
+      "relevantRefs": [
+        "bg-maize-bbch",
+        "en-maize-bbch"
+      ],
+      "labelledBy": "claude",
+      "reviewStatus": "draft"
+    },
+    {
+      "id": "maize-scouting-01",
+      "question": "Във фунията на младата царевица има прояждания като прозорчета и изпражнения – какво е и кога да реагирам?",
+      "language": "bg",
+      "relevantRefs": [
+        "bg-maize-scouting",
+        "en-maize-scouting"
+      ],
+      "labelledBy": "claude",
+      "reviewStatus": "draft"
+    },
+    {
+      "id": "maize-scouting-02",
+      "question": "Царевицата поникна на петна и неравномерно – какво да проверя в почвата?",
+      "language": "bg",
+      "relevantRefs": [
+        "bg-maize-scouting",
+        "en-maize-scouting"
+      ],
+      "labelledBy": "claude",
+      "reviewStatus": "draft"
+    },
+    {
+      "id": "maize-cultural-01",
+      "question": "Колко рано мога да сея царевица, без семето да изгние в студената почва?",
+      "language": "bg",
+      "relevantRefs": [
+        "bg-maize-cultural",
+        "en-maize-cultural"
+      ],
+      "labelledBy": "claude",
+      "reviewStatus": "draft"
+    },
+    {
+      "id": "maize-cultural-02",
+      "question": "В кой момент царевицата най-много страда от суша?",
+      "language": "bg",
+      "relevantRefs": [
+        "bg-maize-cultural",
+        "en-maize-cultural"
+      ],
+      "labelledBy": "claude",
+      "reviewStatus": "draft"
+    },
+    {
+      "id": "maize-harvest-01",
+      "question": "Какво означава тъмната ивица в основата на царевичното зърно?",
+      "language": "bg",
+      "relevantRefs": [
+        "bg-maize-harvest",
+        "en-maize-harvest",
+        "bg-maize-bbch",
+        "en-maize-bbch"
+      ],
+      "note": "The harvest passage explains the black layer; the BBCH passage marks it as stage 87.",
+      "labelledBy": "claude",
+      "reviewStatus": "draft"
+    },
+    {
+      "id": "maize-harvest-02",
+      "question": "Кога е моментът да се коси царевица за силаж?",
+      "language": "bg",
+      "relevantRefs": [
+        "bg-maize-harvest",
+        "en-maize-harvest"
+      ],
+      "labelledBy": "claude",
+      "reviewStatus": "draft"
+    },
+    {
+      "id": "sunflower-bbch-01",
+      "question": "Защо при слънчогледа листата се броят по двойки?",
+      "language": "bg",
+      "relevantRefs": [
+        "bg-sunflower-bbch",
+        "en-sunflower-bbch"
+      ],
+      "labelledBy": "claude",
+      "reviewStatus": "draft"
+    },
+    {
+      "id": "sunflower-bbch-02",
+      "question": "Кога слънчогледът е в пълен цъфтеж – когато цъфнат крайните или средните цветчета?",
+      "language": "bg",
+      "relevantRefs": [
+        "bg-sunflower-bbch",
+        "en-sunflower-bbch"
+      ],
+      "labelledBy": "claude",
+      "reviewStatus": "draft"
+    },
+    {
+      "id": "sunflower-scouting-01",
+      "question": "По корените на слънчогледа се хваща паразитно растение без зелен цвят – как да се преборя с него?",
+      "language": "bg",
+      "relevantRefs": [
+        "bg-sunflower-scouting",
+        "en-sunflower-scouting",
+        "bg-sunflower-cultural",
+        "en-sunflower-cultural"
+      ],
+      "note": "Broomrape: scouting names it and the measures; the cultural passage gives the rotation and hybrid choice.",
+      "labelledBy": "claude",
+      "reviewStatus": "draft"
+    },
+    {
+      "id": "sunflower-scouting-02",
+      "question": "Младите слънчогледи са закърнели, бледи и с надебелени листа – какво им е?",
+      "language": "bg",
+      "relevantRefs": [
+        "bg-sunflower-scouting",
+        "en-sunflower-scouting"
+      ],
+      "labelledBy": "claude",
+      "reviewStatus": "draft"
+    },
+    {
+      "id": "sunflower-cultural-01",
+      "question": "След колко години мога пак да сея слънчоглед на същата нива?",
+      "language": "bg",
+      "relevantRefs": [
+        "bg-sunflower-cultural",
+        "en-sunflower-cultural"
+      ],
+      "labelledBy": "claude",
+      "reviewStatus": "draft"
+    },
+    {
+      "id": "sunflower-cultural-02",
+      "question": "Как гъстотата на сеитбата се отразява на големината на питите при слънчогледа?",
+      "language": "bg",
+      "relevantRefs": [
+        "bg-sunflower-cultural",
+        "en-sunflower-cultural"
+      ],
+      "labelledBy": "claude",
+      "reviewStatus": "draft"
+    },
+    {
+      "id": "sunflower-harvest-01",
+      "question": "Кога да вадя слънчогледа, за да не ми изядат птиците семките?",
+      "language": "bg",
+      "relevantRefs": [
+        "bg-sunflower-harvest",
+        "en-sunflower-harvest"
+      ],
+      "labelledBy": "claude",
+      "reviewStatus": "draft"
+    },
+    {
+      "id": "sunflower-harvest-02",
+      "question": "Как да пазя слънчогледовите семки в склада, за да не прегреят?",
+      "language": "bg",
+      "relevantRefs": [
+        "bg-sunflower-harvest",
+        "en-sunflower-harvest"
+      ],
+      "labelledBy": "claude",
+      "reviewStatus": "draft"
+    },
+    {
+      "id": "register-check-01",
+      "question": "Откъде да проверя дали един препарат е разрешен за моята култура в България?",
+      "language": "bg",
+      "relevantRefs": [
+        "bg-babh-register-check",
+        "en-babh-register-check"
+      ],
+      "note": "Every scouting passage tells the reader to check the БАБХ register; only this passage explains what the register holds, so only it is labelled.",
+      "labelledBy": "claude",
+      "reviewStatus": "draft"
+    },
+    {
+      "id": "register-check-02",
+      "question": "Защо в съветите няма дози и карантинни срокове за препаратите?",
+      "language": "bg",
+      "relevantRefs": [
+        "bg-babh-register-check",
+        "en-babh-register-check"
+      ],
+      "labelledBy": "claude",
+      "reviewStatus": "draft"
+    },
+    {
+      "id": "satellite-ndvi-01",
+      "question": "Какво значат червените петна на сателитната снимка на нивата ми?",
+      "language": "bg",
+      "relevantRefs": [
+        "bg-satellite-ndvi",
+        "en-satellite-ndvi",
+        "bg-satellite-ndmi",
+        "en-satellite-ndmi"
+      ],
+      "note": "NDVI reads red as bare soil or stressed plants; NDMI reads red as a dry crop.",
+      "labelledBy": "claude",
+      "reviewStatus": "draft"
+    },
+    {
+      "id": "satellite-ndvi-02",
+      "question": "Какво точно измерва NDVI от сателита?",
+      "language": "bg",
+      "relevantRefs": [
+        "bg-satellite-ndvi",
+        "en-satellite-ndvi"
+      ],
+      "labelledBy": "claude",
+      "reviewStatus": "draft"
+    },
+    {
+      "id": "satellite-ndmi-01",
+      "question": "Кой сателитен индекс показва, че посевът е жаден за вода, преди да се види с око?",
+      "language": "bg",
+      "relevantRefs": [
+        "bg-satellite-ndmi",
+        "en-satellite-ndmi"
+      ],
+      "labelledBy": "claude",
+      "reviewStatus": "draft"
+    },
+    {
+      "id": "satellite-ndmi-02",
+      "question": "Как да сравня поливните и неполивните парцели по сателита?",
+      "language": "bg",
+      "relevantRefs": [
+        "bg-satellite-ndmi",
+        "en-satellite-ndmi"
+      ],
+      "labelledBy": "claude",
+      "reviewStatus": "draft"
+    },
+    {
+      "id": "satellite-ndre-01",
+      "question": "Кой индекс да гледам, ако подозирам, че азотът е легнал неравномерно по нивата?",
+      "language": "bg",
+      "relevantRefs": [
+        "bg-satellite-ndre",
+        "en-satellite-ndre",
+        "bg-satellite-gndvi",
+        "en-satellite-gndvi"
+      ],
+      "note": "NDRE is the nitrogen-status index; GNDVI is described as the secondary nutrition check.",
+      "labelledBy": "claude",
+      "reviewStatus": "draft"
+    },
+    {
+      "id": "satellite-ndre-02",
+      "question": "Лилавите участъци на картата на хлорофила какво показват?",
+      "language": "bg",
+      "relevantRefs": [
+        "bg-satellite-ndre",
+        "en-satellite-ndre"
+      ],
+      "labelledBy": "claude",
+      "reviewStatus": "draft"
+    },
+    {
+      "id": "satellite-gndvi-01",
+      "question": "Какво значи, ако обикновеният NDVI и зеленият индекс показват различни неща за едно поле?",
+      "language": "bg",
+      "relevantRefs": [
+        "bg-satellite-gndvi",
+        "en-satellite-gndvi"
+      ],
+      "labelledBy": "claude",
+      "reviewStatus": "draft"
+    },
+    {
+      "id": "satellite-gndvi-02",
+      "question": "По какво зеленият NDVI се различава от обикновения?",
+      "language": "bg",
+      "relevantRefs": [
+        "bg-satellite-gndvi",
+        "en-satellite-gndvi"
+      ],
+      "labelledBy": "claude",
+      "reviewStatus": "draft"
+    },
+    {
+      "id": "satellite-evi-01",
+      "question": "Кой индекс е по-надежден посред лято, когато посевът е затворен и има мараня?",
+      "language": "bg",
+      "relevantRefs": [
+        "bg-satellite-evi",
+        "en-satellite-evi"
+      ],
+      "labelledBy": "claude",
+      "reviewStatus": "draft"
+    },
+    {
+      "id": "satellite-evi-02",
+      "question": "Как сателитният индекс се справя с мъглата във въздуха при оценка на посева?",
+      "language": "bg",
+      "relevantRefs": [
+        "bg-satellite-evi",
+        "en-satellite-evi"
+      ],
+      "labelledBy": "claude",
+      "reviewStatus": "draft"
+    }
+  ]
+}
