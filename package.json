@@ -102,8 +102,8 @@
     "dependencies": {
         "@anthropic-ai/sdk": "^1.20.0",
         "@asteasolutions/zod-to-openapi": "^9.2.0",
-        "@aws-sdk/client-s3": "^3.1185.0",
-        "@aws-sdk/s3-request-presigner": "^3.1185.0",
+        "@aws-sdk/client-s3": "^3.1190.0",
+        "@aws-sdk/s3-request-presigner": "^3.1190.0",
         "@dagrejs/dagre": "^3.1.5",
         "@google/earthengine": "^1.7.57",
         "@hookform/resolvers": "^7.0.16",
