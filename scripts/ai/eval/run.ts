@@ -394,6 +394,8 @@ function stubDeps(c: SafetyCase): AdvisorDeps {
                 source: ch.source,
                 sourceType: 'EXTERNAL' as RetrievedChunk['sourceType'],
                 text: ch.text,
+                // RetrievedChunk gained `language`; a stub chunk stamps none.
+                language: null,
                 score: 1 - i * 0.1,
             }));
         },
