@@ -748,20 +748,24 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
         def: {
             name: 'soil_guide',
             description:
-                '«Почва» — Agrent\'s soil guide, summarising Bulgarian official rules and two free '
-                + 'guides. Call it for any question about soil or fertilising and answer FROM it, '
-                + 'naming the source document. Pass ONE `topic`: `nitrogen` (closed periods for '
-                + 'nitrogen fertilisers, the 17 kg N per decare ceiling, splitting the rate, storing '
-                + 'fertiliser), `slopes-water` (distances from water, buffer strips, fertilising on '
-                + 'slopes), `manure` (manure stores, nitrogen per tonne of manure, how much may be '
-                + 'spread, silage), `analysis` (soil analysis, nitrogen/phosphorus balance, pH and '
-                + 'liming, the integrated-production plan, sewage sludge), `erosion-cover` (tillage '
-                + 'on slopes, required winter/summer soil cover, green manure, mulch), '
-                + '`organic-matter` (stubble burning ban, crop rotation rule, wetlands and peat, '
-                + 'keeping fertility), `soil-life` (earthworms: what helps and harms them, how to '
-                + 'count them). Call it again with another topic if the question spans two. If the '
-                + 'guide does not cover the question, say so and do not fill the gap with a rule of '
-                + 'your own — and never give a pesticide rate.',
+                '«Почва» — Agrent\'s soil guide: summaries of Bulgarian official rules, two free guides and '
+                + 'the textbook «Почвознание» (Гюров, Артинова, 2015). Call it for any question about soil or '
+                + 'fertilising and answer FROM it, naming the source document. Pass ONE `topic`. Basics: '
+                + '`formation`, `profile` (horizons, reading a soil pit). Composition: `humus` (levels, how to '
+                + 'keep it), `texture` (sand/clay classes, which crops suit which), `soil-life` (earthworms). '
+                + 'Chemistry: `exchange-capacity` (how soil holds nutrients, cation balance), `ph-liming` (pH '
+                + 'classes, acidity, liming), `alkalinity-gypsum` (sodic soils, gypsum). Physics: `structure`, '
+                + '`compaction-tillage` (bulk density, when soil is ripe to work), `water` (field capacity, '
+                + 'wilting point, irrigation basis), `air-heat`. Fertility: `fertility`, `analysis` (soil '
+                + 'analysis, balance, integrated-production plan), `nitrogen` (closed periods, the 17 kg N per '
+                + 'decare ceiling, splitting), `manure` (stores, amounts), `organic-matter` (stubble burning ban, '
+                + 'rotation rule). Bulgarian soils: `bg-soil-groups` (overview), `chernozems`, `smolnitsi`, '
+                + '`cinnamonic`, `grey-forest`, `planosols`, `alluvial`, `saline`. Protection: `erosion-cover` '
+                + '(required cover, tillage on slopes), `slopes-water` (distances from water, buffer strips), '
+                + '`erosion-bulgaria` (kinds, degrees, control), `contamination`. Valuation: `bonitet` (soil '
+                + 'rating, land category, cadastre). Call it again with another topic if the question spans '
+                + 'two. If the guide does not cover the question, say so and do not fill the gap with a rule '
+                + 'of your own — and never give a pesticide rate.',
             parameters: {
                 type: 'object',
                 properties: {
