@@ -89,6 +89,11 @@ const EXEMPTIONS: Record<string, string> = {
         '(a) sub-component — crop-plan succession board (Gantt + plan-vs-actual table); EntityDetailLayout owns chrome, fixed columns.',
 
     // ─── (b) Multi-table / multi-section pages ─────────────────────
+    // A3 — a lot's trace evidence page: ancestors and descendants stacked,
+    // every column load-bearing for a recall (the path column carries the
+    // season label), so nothing belongs behind a gear.
+    'inventory/lots/[lotId]/trace/TraceEvidenceClient.tsx':
+        '(b) multi-table page — ancestors + descendants stacked; every column carries recall evidence, nothing optional to hide.',
     'admin/api-keys/page.tsx':
         '(b) multi-table page — active + revoked stacked tables; a per-table gear would noise the chrome.',
     'admin/members/page.tsx':

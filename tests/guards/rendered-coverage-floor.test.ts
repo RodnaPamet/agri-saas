@@ -401,7 +401,8 @@ const ROOT = path.resolve(__dirname, '../..');
 // with the access-review surface. Also a loss, and a sharper one — both were
 // REAL rendered tests of a page a person could open, unlike the rail. They
 // are gone because the page is, which is the only reason this floor may fall.
-const RENDERED_TEST_FLOOR = 278;
+// 278 → 279 (A3): `inventory-trace-evidence.test.tsx`, the lot trace evidence page.
+const RENDERED_TEST_FLOOR = 279;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,
@@ -493,7 +494,10 @@ const RENDERED_TEST_FLOOR = 278;
 // test can show this — jsdom has no paint.
 //
 // Raised because this PR ADDS a spec. Nothing here lowers a floor to go green.
-const E2E_SPEC_FLOOR = 65;
+//
+// 65 → 66 (A3): `ag-inventory-trace-evidence.spec.ts` — opens a lot's trace
+// page from the modal and checks its evidence labels in a real browser.
+const E2E_SPEC_FLOOR = 66;
 const REGISTRY_FLOOR = 5;
 
 /** Max a live count may exceed its floor before the floor must rise. */
