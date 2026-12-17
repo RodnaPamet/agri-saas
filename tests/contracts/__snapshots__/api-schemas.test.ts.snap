@@ -9575,6 +9575,23 @@ exports[`API contract — per-schema snapshots schema: DataStreamReading 1`] = `
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: DeclareNitrateZone 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "inZone": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "inZone"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: DeleteAllConversationsResult 1`] = `
 "{
   "type": "object",
@@ -19580,6 +19597,170 @@ exports[`API contract — per-schema snapshots schema: NewsTagCatalogue 1`] = `
   "required": [
     "groups"
   ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: NitrateZoneCoverage 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "parcelId": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "inside",
+        "outside",
+        "partial",
+        "unknown"
+      ],
+      "description": "\`inside\` / \`outside\` / \`partial\` are COMPUTED from the parcel outline against the official boundary. **\`outside\` is not a compliance pass** — ДЗЕС still applies; it says only that the nitrate programme's zone rules do not. **\`unknown\` is never outside** — say that the answer is not known and why (\`unknownReason\`)."
+    },
+    "unknownReason": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "no-outline",
+        "invalid-outline",
+        "no-zone-data",
+        null
+      ]
+    },
+    "nearBoundary": {
+      "type": "boolean",
+      "description": "The parcel touches the zone line by a sliver (under 100 m² AND under 1% of the parcel), which drawing differences alone produce. The side is decided and \`insideGeometry\` is sent so the overlap can still be drawn."
+    },
+    "outlineRepaired": {
+      "type": "boolean",
+      "description": "The outline was invalid and was repaired for this measurement only; nothing was written."
+    },
+    "parcelAreaHa": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "insideAreaHa": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "insideShare": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 1
+    },
+    "zoneNames": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "insideGeometry": {
+      "$ref": "#/components/schemas/NitrateZoneInsideGeometry"
+    },
+    "designation": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "orderRef": {
+          "type": "string"
+        },
+        "sourceUrl": {
+          "type": "string"
+        },
+        "validFrom": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "validUntil": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "expired": {
+          "type": "boolean",
+          "description": "Past \`validUntil\`: the answer comes from a designation that has run out."
+        }
+      },
+      "required": [
+        "orderRef",
+        "sourceUrl",
+        "validFrom",
+        "validUntil",
+        "expired"
+      ]
+    },
+    "declaration": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "inZone": {
+          "type": "boolean"
+        },
+        "declaredAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "inZone",
+        "declaredAt"
+      ],
+      "description": "What the farmer SAID. Show it as their statement, never as a computed result, and only where \`status\` is \`unknown\` — when the map can answer, the map wins."
+    }
+  },
+  "required": [
+    "parcelId",
+    "status",
+    "unknownReason",
+    "nearBoundary",
+    "outlineRepaired",
+    "parcelAreaHa",
+    "insideAreaHa",
+    "insideShare",
+    "zoneNames",
+    "insideGeometry",
+    "designation",
+    "declaration"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: NitrateZoneInsideGeometry 1`] = `
+"{
+  "type": [
+    "object",
+    "null"
+  ],
+  "properties": {
+    "type": {
+      "type": "string",
+      "enum": [
+        "Polygon",
+        "MultiPolygon"
+      ]
+    },
+    "coordinates": {
+      "type": "array",
+      "items": {}
+    }
+  },
+  "required": [
+    "type",
+    "coordinates"
+  ],
+  "description": "Sent for \`partial\` and near-boundary answers only; null otherwise."
 }"
 `;
 

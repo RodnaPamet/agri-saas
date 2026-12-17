@@ -1242,6 +1242,11 @@
       "documented": true
     },
     {
+      "path": "/api/t/{tenantSlug}/agro/parcels/{parcelId}/nitrate-zone",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/agro/parcels/{parcelId}/tasks",
       "status": "live",
       "documented": true
