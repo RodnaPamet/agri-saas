@@ -112,6 +112,7 @@ export const SOIL_SOURCE_IDS = [
     'ordinance-9',
     'earthworms',
     'organic-handbook',
+    'eip-nutrient-recycling',
     'pochvoznanie',
 ] as const;
 export type SoilSourceId = (typeof SOIL_SOURCE_IDS)[number];
@@ -233,6 +234,14 @@ export const SOIL_SOURCES: Readonly<Record<SoilSourceId, SoilSource>> = {
         },
         year: 2012,
         url: 'https://arci-ngo.org/wp-content/uploads/2016/02/19_Manual_organic_farming_vanya.pdf',
+        kind: 'free-guide',
+    },
+    'eip-nutrient-recycling': {
+        id: 'eip-nutrient-recycling',
+        title: 'Подобряване на рециклирането на хранителни вещества в селското стопанство (информационен лист на ЕПИ-АГРИ)',
+        publisher: { bg: 'Европейска комисия, ЕПИ-АГРИ', en: 'European Commission, EIP-AGRI' },
+        year: 2017,
+        url: 'https://eu-cap-network.ec.europa.eu/sites/default/files/publication/2023-05/eip-agri_factsheet_nutrient_recycling_2017_bg.pdf',
         kind: 'free-guide',
     },
     pochvoznanie: {
@@ -404,6 +413,13 @@ const OFFICIAL_SECTIONS: readonly SoilSectionData[] = [
                 'През годината растенията усвояват само част от азота в оборския тор — около 20–35% при '
                     + 'твърд говежди тор срещу 100% при минерален тор. Това се отчита, когато се смята колко '
                     + 'минерален азот да се добави.',
+                'Торовете от рециклирани хранителни вещества — оборски тор, дигестат, компост — освобождават '
+                    + 'азота и фосфора по-бавно и по-трудно предвидимо от минералните. Затова съставът им '
+                    + '(например съотношението между азот и фосфор) се проверява с анализ, преди да се смята '
+                    + 'нормата, а при внасяне се ползват техники с ниски емисии на амоняк.',
+                'Освен хранителни вещества те внасят и органично вещество, което минералният тор не дава. '
+                    + 'Затова се отличава „подобрител на почвата“ (повече органично вещество спрямо азота и '
+                    + 'фосфора) от „тор“ (повече хранителни вещества).',
                 'На ливади и пасища количеството се намалява с тора, оставен от животните по време на паша.',
                 'В биологичното производство общото количество оборски тор е до 170 кг азот на хектар '
                     + 'годишно — същите 17 кг на декар.',
@@ -427,6 +443,13 @@ const OFFICIAL_SECTIONS: readonly SoilSectionData[] = [
                 'Within a year crops take up only part of the nitrogen in manure — about 20–35% for solid '
                     + 'cattle manure against 100% for mineral fertiliser. This is counted when working out '
                     + 'how much mineral nitrogen to add.',
+                'Fertilisers from recycled nutrients — manure, digestate, compost — release nitrogen and '
+                    + 'phosphorus more slowly and less predictably than mineral ones. So their make-up (the '
+                    + 'ratio of nitrogen to phosphorus, for instance) is checked by analysis before the rate '
+                    + 'is worked out, and they are spread with low-ammonia-emission techniques.',
+                'Besides nutrients they bring organic matter, which mineral fertiliser does not. Hence the '
+                    + 'distinction between a "soil improver" (more organic matter relative to nitrogen and '
+                    + 'phosphorus) and a "fertiliser" (more nutrients).',
                 'On meadows and pastures the amount is reduced by the manure the animals leave while grazing.',
                 'In organic production total manure is capped at 170 kg of nitrogen per hectare a year — '
                     + 'the same 17 kg per decare.',
@@ -434,7 +457,7 @@ const OFFICIAL_SECTIONS: readonly SoilSectionData[] = [
                     + 'from water, and spoiled silage is scraped up with 5 cm of soil and composted.',
             ],
         },
-        sources: ['nitrates-rules', 'ziu-guide', 'organic-handbook'],
+        sources: ['nitrates-rules', 'ziu-guide', 'organic-handbook', 'eip-nutrient-recycling'],
     },
     {
         id: 'analysis',

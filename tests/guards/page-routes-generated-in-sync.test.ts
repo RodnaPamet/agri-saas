@@ -57,6 +57,11 @@ describe('generated page routes (#2578)', () => {
         const out = execFileSync('npx', ['tsx', GENERATOR, '--check'], {
             cwd: ROOT,
             encoding: 'utf8',
+            // stderr PIPED, never relayed — this child emits ::error:: and
+            // execFileSync forwards a child's stderr to the parent by default,
+            // which annotates a PASSING test as a failure. See
+            // tests/guards/exec-stderr-is-not-relayed.test.ts (#3532).
+            stdio: ['ignore', 'pipe', 'pipe'],
         });
         console.log(`[page-routes] ${out.trim()}`);
         expect(out).toContain('in sync');
@@ -181,6 +186,11 @@ describe('generated page routes (#2578)', () => {
                 execFileSync('npx', ['tsx', GENERATOR], {
                     cwd: ROOT,
                     encoding: 'utf8',
+                    // stderr PIPED, never relayed — this child emits ::error:: and
+                    // execFileSync forwards a child's stderr to the parent by default,
+                    // which annotates a PASSING test as a failure. See
+                    // tests/guards/exec-stderr-is-not-relayed.test.ts (#3532).
+                    stdio: ['ignore', 'pipe', 'pipe'],
                     env: { ...process.env, PAGE_ROUTES_TARGET: path.join(dir, 'out.ts') },
                 });
             } catch (e) {

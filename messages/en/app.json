@@ -2883,6 +2883,7 @@
                 "source": "Boundary: Ministry of Environment, order {order}, valid until {date}.",
                 "expired": "The zones were designated until {date}. Check whether a new order exists.",
                 "outlineRepaired": "The outline has errors. This was worked out after repairing it.",
+                "mapLegend": "The amber area on the map is the part in the zone.",
                 "loading": "Checking…",
                 "loadFailed": "We could not check the zone.",
                 "saveFailed": "We could not save the answer."

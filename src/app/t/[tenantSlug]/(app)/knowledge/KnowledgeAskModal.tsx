@@ -52,6 +52,23 @@ interface AskSource {
 interface AskResponse {
     answer: string;
     sources: AskSource[];
+    /**
+     * Present only while the safety advisor is on for this caller (#3505,
+     * the `ai.advisor-routing` flag). `disclaimer` is already in the
+     * question's language, so it is rendered as given.
+     */
+    intent?: 'dosage' | 'chemical-mixing' | 'regulatory' | 'general';
+    disclaimer?: string;
+}
+
+/**
+ * A high-stakes question with no sources gets the advisor's SAFE FALLBACK as
+ * its answer — where the authoritative answer is (label, agronomist, БАБХ).
+ * That is guidance, not "nothing found", so it is shown beside the empty
+ * state rather than hidden by it.
+ */
+function isSafeFallback(result: AskResponse): boolean {
+    return result.sources.length === 0 && result.intent !== undefined && result.intent !== 'general';
 }
 
 const MAX_QUERY_LENGTH = 500;
@@ -170,6 +187,14 @@ export function KnowledgeAskModal({ trigger }: KnowledgeAskModalProps) {
                                     description={t('noResultsDescription')}
                                     data-testid="knowledge-ask-no-results"
                                 />
+                                {isSafeFallback(result) && (
+                                    <p
+                                        id="knowledge-ask-safe-fallback"
+                                        className="mt-4 whitespace-pre-wrap text-sm text-content-default"
+                                    >
+                                        {result.answer}
+                                    </p>
+                                )}
                             </div>
                         )}
 
@@ -192,6 +217,16 @@ export function KnowledgeAskModal({ trigger }: KnowledgeAskModalProps) {
                                     </ul>
                                 </div>
                             </div>
+                        )}
+
+                        {/* The advisor's disclaimer, whenever it rode on the answer. */}
+                        {result?.disclaimer && (
+                            <p
+                                id="knowledge-ask-disclaimer"
+                                className="mt-4 text-xs text-content-subtle"
+                            >
+                                {result.disclaimer}
+                            </p>
                         )}
                     </Modal.Body>
                     <Modal.Actions>

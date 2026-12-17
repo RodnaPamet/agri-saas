@@ -75,7 +75,16 @@ the breaking-change contract test green; prevalence noted as unknown (no recorde
   a cut direction says lots past the bound were not reached, each unbounded DERIVATION step is labelled «not
   season-bounded», and a line says a witness is one path, not the only one. On a phone the tables become cards
   that keep every one of those labels.
-- **A4 · retrieval, rewritten.** First decide which path is live (`askKnowledgeBase` or `askAdvisor`). Then a
-  retrieval-only recall@k over the existing corpus: one or two labelled Bulgarian questions per document, an offline
-  embedding fixture, reported beside the existing suites. Answer grading and an 80-question holdout come after that.
+- **A4 · retrieval, rewritten.** The first decision is TAKEN (owner, 2026-12-13, #3505): advice goes through the
+  safety advisor. `/knowledge/ask` calls `askAdvisor` while the runtime flag `ai.advisor-routing` is on, and
+  `askKnowledgeBase` while it is off (the default until the owner flips the row). `askAdvisor` runs the knowledge
+  base's own retrieval and answer — it calls `askKnowledgeBase` — and adds the question's intent (the classifier reads
+  Bulgarian), the safe fallback for a high-stakes question with no sources, and the disclaimer in the question's
+  language. So once the flag is on, the retrieval an A4 evaluation measures IS the live retrieval, under either
+  setting. `askAgronomyAdvisor` (structured product data, premium tier) stays unrouted and is exercised only by the
+  eval runner. The MCQ and open eval suites no longer score the reference against itself: offline they report
+  "not assessed", and `baseline.json` records `null` for them. Still open: a retrieval-only recall@k over the existing
+  corpus (one or two labelled Bulgarian questions per document, an offline embedding fixture) reported beside the
+  existing suites; answer grading and an 80-question holdout come after that. See
+  `docs/implementation-notes/2026-12-13-advisor-routing.md`.
 - **A5 · release each feature independently.**

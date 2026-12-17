@@ -214,6 +214,31 @@ export function registerKnowledgePaths(registry: OpenAPIRegistry): void {
                                 + 'successful request with no grounded answer, not a '
                                 + 'failure.',
                         }),
+                    intent: z
+                        .enum(['dosage', 'chemical-mixing', 'regulatory', 'general'])
+                        .optional()
+                        .openapi({
+                            description:
+                                'Present only while the safety advisor is switched on for '
+                                + 'the caller (a runtime flag; absent otherwise). The '
+                                + 'question\'s advisory intent, read from English or '
+                                + 'Bulgarian. For `dosage`, `chemical-mixing` or '
+                                + '`regulatory` with an EMPTY `sources`, `answer` is a '
+                                + 'safe fallback pointing to the product label, a '
+                                + 'licensed agronomist and the regulator rather than the '
+                                + '"not in my sources" answer — render it, do not treat '
+                                + 'it as "nothing found".',
+                        }),
+                    disclaimer: z
+                        .string()
+                        .optional()
+                        .openapi({
+                            description:
+                                'Present whenever `intent` is. A short safety disclaimer in '
+                                + 'the question\'s language (Bulgarian for a question in '
+                                + 'Cyrillic, English for one in Latin script). Show it '
+                                + 'with the answer.',
+                        }),
                 })
                 .openapi('KnowledgeAskResult'),
         },
@@ -221,7 +246,10 @@ export function registerKnowledgePaths(registry: OpenAPIRegistry): void {
             400: 'Missing, empty-after-trim, or over-500-character `query`; or a body that '
                 + 'is not parseable JSON. Uncoded — the message is the schema\'s own.',
             403: 'The `knowledge.view` permission is required, and unlike the article '
-                + 'routes the refusal here is audited.',
+                + 'routes the refusal here is audited. Also `AI_BUDGET_REQUIRES_VERIFIED_FARM` '
+                + 'when the hosted deployment requires the farm to be verified before it '
+                + 'spends any AI tokens on an answer: the remedy is getting the farm '
+                + 'verified, not a higher plan, so it must not be shown as an upgrade prompt.',
             429: 'Over 10 requests per minute for this IP and user.',
         }),
     });

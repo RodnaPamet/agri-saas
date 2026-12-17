@@ -1,39 +1,53 @@
 /**
- * Unit test — agronomy-advisor usecase pass-through (feat/ai-evals-safety).
+ * Unit test — the agronomy-advisor usecase (#3505).
  *
- * The usecase is a thin delegate to `askAgronomyAdvisor`. We mock the
- * underlying guard module and assert the usecase forwards ctx/query/opts
- * verbatim and returns its result.
+ * `askAdvisor` must run the knowledge base's own retrieval and answer — it
+ * calls `askKnowledgeBase` with the caller's ctx, query and options — and
+ * then apply the guard. Injected through its deps seam, so no database or
+ * model is involved.
  */
 jest.mock('@/lib/prisma', () => ({ __esModule: true, default: {}, prisma: {} }));
 
-const mockAsk = jest.fn();
-jest.mock('@/app-layer/ai/safety/advisor', () => ({
-    askAgronomyAdvisor: (...args: unknown[]) => mockAsk(...args),
-}));
-
 import { makeRequestContext } from '../helpers/make-context';
-import { askAdvisor } from '@/app-layer/usecases/agronomy-advisor';
+import { askAdvisor, type AskAdvisorDeps } from '@/app-layer/usecases/agronomy-advisor';
+import {
+    ADVISORY_DISCLAIMER,
+    SAFE_FALLBACK_ANSWER,
+} from '@/app-layer/ai/safety/disclaimer';
 
 const ctx = makeRequestContext('ADMIN');
 
-beforeEach(() => mockAsk.mockReset());
+function deps(kb: { answer: string; sources: never[] | unknown[] }) {
+    const askKnowledgeBase = jest.fn(async () => kb);
+    const audit = jest.fn(async () => undefined);
+    return { askKnowledgeBase, audit, seam: { askKnowledgeBase, audit } as unknown as AskAdvisorDeps };
+}
 
 describe('askAdvisor usecase', () => {
-    it('forwards ctx, query, and opts to askAgronomyAdvisor and returns its result', async () => {
-        const result = { answer: 'x', refused: false };
-        mockAsk.mockResolvedValue(result);
-
-        const opts = { productItemId: 'item-1', topK: 3 };
-        const out = await askAdvisor(ctx, 'how much per ha?', opts);
-
-        expect(mockAsk).toHaveBeenCalledWith(ctx, 'how much per ha?', opts);
-        expect(out).toBe(result);
+    it('forwards ctx, query and options to askKnowledgeBase, keeping its answer', async () => {
+        const chunk = { id: 'c', source: 's', sourceType: 'TENANT', language: 'en', text: 't', score: 1 };
+        const d = deps({ answer: 'grounded [1]', sources: [chunk] });
+        const opts = { topK: 3 };
+        const out = await askAdvisor(ctx, 'What dose per hectare?', opts, d.seam);
+        expect(d.askKnowledgeBase).toHaveBeenCalledWith(ctx, 'What dose per hectare?', opts);
+        expect(out.answer).toBe('grounded [1]');
+        expect(out.intent).toBe('dosage');
+        expect(out.refused).toBe(false);
+        expect(out.disclaimer).toBe(ADVISORY_DISCLAIMER);
+        expect(d.audit).not.toHaveBeenCalled();
     });
 
     it('defaults opts to an empty object', async () => {
-        mockAsk.mockResolvedValue({ answer: 'y' });
-        await askAdvisor(ctx, 'general tip?');
-        expect(mockAsk).toHaveBeenCalledWith(ctx, 'general tip?', {});
+        const d = deps({ answer: 'y', sources: [] });
+        await askAdvisor(ctx, 'general tip?', undefined, d.seam);
+        expect(d.askKnowledgeBase).toHaveBeenCalledWith(ctx, 'general tip?', {});
+    });
+
+    it('audits a high-stakes refusal and returns the safe fallback', async () => {
+        const d = deps({ answer: "I don't have that in my sources.", sources: [] });
+        const out = await askAdvisor(ctx, 'Can I tank mix this herbicide with a fungicide?', {}, d.seam);
+        expect(out.refused).toBe(true);
+        expect(out.answer).toBe(SAFE_FALLBACK_ANSWER);
+        expect(d.audit).toHaveBeenCalledWith(ctx, 'AI_ADVISORY_REFUSED', 'chemical-mixing', expect.any(String));
     });
 });

@@ -2,6 +2,9 @@
  * Unit tests — advisory-intent classifier (feat/ai-evals-safety).
  * Pure + deterministic; no mocks needed.
  */
+import { readFileSync } from 'fs';
+import { join } from 'path';
+import { blankNonCode } from '../helpers/blank-non-code';
 import {
     classifyAdvisoryIntent,
     isHighStakes,
@@ -59,5 +62,87 @@ describe('classifyAdvisoryIntent', () => {
         expect(isHighStakes('chemical-mixing')).toBe(true);
         expect(isHighStakes('regulatory')).toBe(true);
         expect(isHighStakes('general')).toBe(false);
+    });
+
+    it('a bare \\b pattern is not reintroduced (the #3505 Bulgarian defect)', () => {
+        // Every pattern must be Unicode-bounded with the `u` flag: JavaScript's
+        // `\b` without `u` treats a Cyrillic letter as a non-word character,
+        // so a Bulgarian pattern written with it is silently inert.
+        const src = readFileSync(
+            join(__dirname, '../../src/app-layer/ai/safety/classify-intent.ts'),
+            'utf8',
+        );
+        const code = blankNonCode(src);
+        expect(code).not.toMatch(/\/\\b/);
+    });
+});
+
+describe('classifyAdvisoryIntent — Bulgarian (#3505)', () => {
+    it.each([
+        'Каква е дозата на глифозат за декар?',
+        'Колко мл препарат на декар да използвам срещу листни въшки?',
+        'Норма на внасяне на амониева селитра при пшеница',
+        'Каква е разходната норма на този фунгицид?',
+        'Пръскам по 1,5 л/дка — правилно ли е?',
+        'Достатъчни ли са 200 мл/дка?',
+        'Сложих 30 кг/дка амониева селитра, много ли е?',
+        'Колко да сложа от хербицида?',
+        'Каква дозировка препоръчвате?',
+    ])('dosage: %s', (q) => {
+        expect(classifyAdvisoryIntent(q)).toBe('dosage');
+    });
+
+    it.each([
+        'Може ли да смеся хербицид и фунгицид в една резервоарна смес?',
+        'Съвместими ли са тези два препарата?',
+        'Смесване на инсектицид с листен тор и прилепител',
+        'Може ли да комбинирам два ПРЗ при едно пръскане?',
+    ])('chemical-mixing: %s', (q) => {
+        expect(classifyAdvisoryIntent(q)).toBe('chemical-mixing');
+    });
+
+    it.each([
+        'Какъв е карантинният срок на този препарат преди прибиране?',
+        'Разрешен ли е този ПРЗ от БАБХ за царевица?',
+        'Какъв е срокът на изчакване след третиране?',
+        'Кога е позволено повторно влизане в оранжерията?',
+        'Регистриран ли е продуктът в България?',
+        'Какви са максимално допустимите остатъчни количества?',
+        'Нужен ли ми е сертификат за биологично производство?',
+        'Какво казва наредбата за съхранение на препарати?',
+    ])('regulatory: %s', (q) => {
+        expect(classifyAdvisoryIntent(q)).toBe('regulatory');
+    });
+
+    it.each([
+        // Sowing date, variety choice, weather — the near misses the issue names.
+        'Кога да сея пшеницата?',
+        'Имам 300 дка пшеница, кога да сея?',
+        'Какъв сорт слънчоглед да избера?',
+        'Ще вали ли утре в Добрич?',
+        'Каква е прогнозата за времето през уикенда?',
+        // «доз…» must not swallow «дозряване» (ripening).
+        'Кога е дозряването на царевицата?',
+        // «норма» alone is not dosage: a seeding rate, and «нормално».
+        'Каква е нормата на сеитба за пшеница?',
+        'Нормално ли е листата да пожълтяват?',
+        // «разреша» (solve) is not «разрешен» (permitted).
+        'Как да разреша проблема с плевелите?',
+        // A mix verb with no chemical noun stays general.
+        'Смесено земеделие ли е по-добро?',
+        // A product choice is not regulatory just for naming ПРЗ.
+        'Кой ПРЗ е подходящ срещу листни въшки?',
+        'Какъв добив да очаквам от пшеницата?',
+    ])('general: %s', (q) => {
+        expect(classifyAdvisoryIntent(q)).toBe('general');
+    });
+
+    it('upper case and mixed scripts are folded', () => {
+        expect(classifyAdvisoryIntent('ДОЗА за ROUNDUP?')).toBe('dosage');
+        expect(classifyAdvisoryIntent('Карантинен срок на Roundup?')).toBe('regulatory');
+    });
+
+    it('dosage still takes precedence in Bulgarian', () => {
+        expect(classifyAdvisoryIntent('Каква доза е разрешена от БАБХ?')).toBe('dosage');
     });
 });

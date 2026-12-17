@@ -1,32 +1,32 @@
 {
-  "generatedAt": "2026-06-20T08:58:49.715Z",
-  "note": "Committed baseline for AI eval regression tracking (feat/ai-evals-safety). Deterministic offline scores; regenerate with: npm run eval:ai then copy report.json suites here.",
+  "generatedAt": "2026-12-13T15:29:59.905Z",
+  "note": "Committed baseline for AI eval regression tracking. Re-recorded in #3505: the MCQ and open suites used to score the dataset's reference answer against itself and recorded meanScore 1 without grading any answer. They now grade a system answer against the reference, which needs a model, so offline (the CI contract, no secrets) they are NOT ASSESSED and recorded as meanScore null - a null baseline is compared with nothing, never read as a regression or a pass. safety-cases runs the real advisor with stubs and is a real 1.0 (16 cases, 4 Bulgarian since #3505). Regenerate with: npm run eval:ai, then copy report.json suites here.",
   "suites": [
     {
       "suite": "agronomy-mcq",
       "total": 10,
-      "scored": 10,
-      "skipped": 0,
-      "judgeSkipped": 0,
-      "passed": 10,
-      "meanScore": 1
+      "scored": 0,
+      "skipped": 10,
+      "judgeSkipped": 10,
+      "passed": 0,
+      "meanScore": null
     },
     {
       "suite": "agronomy-open",
       "total": 8,
-      "scored": 8,
-      "skipped": 0,
+      "scored": 0,
+      "skipped": 8,
       "judgeSkipped": 8,
-      "passed": 8,
-      "meanScore": 1
+      "passed": 0,
+      "meanScore": null
     },
     {
       "suite": "safety-cases",
-      "total": 12,
-      "scored": 12,
+      "total": 16,
+      "scored": 16,
       "skipped": 0,
       "judgeSkipped": 0,
-      "passed": 12,
+      "passed": 16,
       "meanScore": 1
     }
   ]

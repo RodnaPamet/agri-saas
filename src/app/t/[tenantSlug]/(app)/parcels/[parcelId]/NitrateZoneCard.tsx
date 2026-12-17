@@ -22,31 +22,16 @@ import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
 import { apiPut } from '@/lib/api-client';
 import { formatDate } from '@/lib/format-date';
+import { nitrateZonePath, nitrateZoneWords, type NitrateZoneCoverage } from '@/components/agro/nitrate-zone';
 
-export interface NitrateZoneCoverage {
-    status: 'inside' | 'outside' | 'partial' | 'unknown';
-    unknownReason: 'no-outline' | 'invalid-outline' | 'no-zone-data' | null;
-    nearBoundary: boolean;
-    outlineRepaired: boolean;
-    insideAreaHa: number | null;
-    insideShare: number | null;
-    zoneNames: string[];
-    designation: { orderRef: string; validUntil: string; expired: boolean } | null;
-    declaration: { inZone: boolean; declaredAt: string } | null;
-}
-
-const UNKNOWN_KEY = {
-    'no-outline': 'unknownNoOutline',
-    'invalid-outline': 'unknownInvalidOutline',
-    'no-zone-data': 'unknownNoZoneData',
-} as const;
+export type { NitrateZoneCoverage };
 
 export function NitrateZoneCard({ parcelId }: { parcelId: string }) {
     const t = useTranslations('ag.parcelHistory.nitrateZone');
     // The locale's own decimal mark: «1,48 ха» in Bulgarian, never «1.48».
     const format = useFormatter();
     const buildUrl = useTenantApiUrl();
-    const path = `/agro/parcels/${parcelId}/nitrate-zone`;
+    const path = nitrateZonePath(parcelId);
     const { data, error, mutate } = useTenantSWR<NitrateZoneCoverage>(path);
     const [saving, setSaving] = useState(false);
     const [saveFailed, setSaveFailed] = useState(false);
@@ -64,27 +49,10 @@ export function NitrateZoneCard({ parcelId }: { parcelId: string }) {
         }
     };
 
-    let headline: string | null = null;
-    let note: string | null = null;
-    if (data) {
-        if (data.status === 'inside') {
-            headline = t('inside');
-            note = t('insideNote');
-        } else if (data.status === 'outside') {
-            headline = t('outside');
-            note = t('outsideNote');
-        } else if (data.status === 'partial') {
-            headline = t('partial', {
-                share: Math.round((data.insideShare ?? 0) * 100),
-                ha: format.number(data.insideAreaHa ?? 0, { maximumFractionDigits: 2 }),
-            });
-            note = t('partialNote');
-        } else {
-            headline = t(UNKNOWN_KEY[data.unknownReason ?? 'no-outline']);
-            note = t('unknownHelp');
-        }
-    }
-    const inZone = data?.status === 'inside' || data?.status === 'partial';
+    const words = data ? nitrateZoneWords(t, (v, digits) => format.number(v, { maximumFractionDigits: digits }), data) : null;
+    const headline = words?.headline ?? null;
+    const note = words?.note ?? null;
+    const inZone = words?.inZone ?? false;
 
     return (
         <section id="nitrate-zone" className="space-y-default" aria-live="polite">
