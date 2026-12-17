@@ -26,7 +26,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import { useTranslations } from 'next-intl';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Map, { Layer, Marker, Source, type MapLayerMouseEvent, type MapRef } from 'react-map-gl/maplibre';
-import type { Feature, FeatureCollection, Geometry, LineString, Polygon } from 'geojson';
+import type { Feature, FeatureCollection, Geometry, LineString, MultiPolygon, Polygon } from 'geojson';
 import { validatePolygonGeometry, type PolygonValidity } from '@/lib/geo/polygon-validity';
 import { SOIL_TILE_MAX_ZOOM } from '@/lib/geo/soil-tiles';
 import bbox from '@turf/bbox';
@@ -149,6 +149,14 @@ export interface MapCanvasProps {
      * overlay when its env is configured.
      */
     cadastreParcels?: { url: string } | null;
+    /**
+     * The part of one parcel that lies in a nitrate vulnerable zone (#3529),
+     * as the parcel's `nitrate-zone` route sends it for a partial or
+     * near-boundary answer. Drawn as an amber fill ABOVE the parcels so it
+     * reads as "this part", and never on its own: a host passes it only for
+     * the parcel whose sheet is open.
+     */
+    zoneOverlay?: Polygon | MultiPolygon | null;
     /**
      * On-map thumb practices (zoom ±, find-my-field). Opt-in so the read-only
      * operator/prescription paths are unchanged unless they ask for it.
@@ -298,6 +306,7 @@ export function MapCanvas({
     indexOverlay = null,
     cadastreOverlay = null,
     cadastreParcels = null,
+    zoneOverlay = null,
     showPractices = false,
     practicesBottomInset = 12,
     liveTracking = false,
@@ -1092,6 +1101,24 @@ export function MapCanvas({
                                 'line-color': '#475569',
                                 'line-width': 1.5,
                             }}
+                        />
+                    </Source>
+                )}
+
+                {/* The part of the open parcel inside a nitrate vulnerable zone
+                    (#3529) — over the parcel fills, under the labels. Amber is
+                    the warning hue; a zone is a caution, never a pass. */}
+                {zoneOverlay && (
+                    <Source id="nitrate-zone-inside" type="geojson" data={{ type: 'Feature', properties: {}, geometry: zoneOverlay }}>
+                        <Layer
+                            id="nitrate-zone-inside-fill"
+                            type="fill"
+                            paint={{ 'fill-color': '#f59e0b', 'fill-opacity': 0.45 }}
+                        />
+                        <Layer
+                            id="nitrate-zone-inside-line"
+                            type="line"
+                            paint={{ 'line-color': '#b45309', 'line-width': 2, 'line-dasharray': [2, 1] }}
                         />
                     </Source>
                 )}
