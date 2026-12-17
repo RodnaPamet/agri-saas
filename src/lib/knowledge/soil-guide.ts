@@ -1,9 +1,12 @@
 /**
- * «Почва» — the soil section of the knowledge base (owner, 2026-11-26).
+ * «Почва» — the soil section of the knowledge base (owner, 2026-11-26;
+ * the textbook topics and the subject groups, owner 2026-12-17).
  *
- * Seven topics, each a short Agrent-written summary of what Bulgarian
- * official documents and two freely published guides say, with the source
- * named on every topic. It is ORIGINAL WORDING throughout: the owner asked
+ * Thirty topics in eight subject groups, each a short Agrent-written
+ * summary with its source named: seven from Bulgarian official documents and
+ * two freely published guides, twenty-three from the textbook «Почвознание»
+ * (`soil-guide-textbook.ts`, which says why it is a separate file and how
+ * that copyright is respected). It is ORIGINAL WORDING throughout: the owner asked
  * for the knowledge "organised into sections" from these books, and this
  * repository is public, so nothing here is copied from a source — the facts
  * (dates, distances, limits, figures) are stated in our own sentences and
@@ -37,16 +40,69 @@
  * which the test asserts per language.
  */
 
+import { TEXTBOOK_SECTIONS } from './soil-guide-textbook';
+
+/**
+ * Every topic, in DISPLAY order — group by group, as `SOIL_GROUPS` lists
+ * them. `tests/unit/soil-guide.test.ts` holds the two in step.
+ */
 export const SOIL_SECTION_IDS = [
-    'nitrogen',
-    'slopes-water',
-    'manure',
-    'analysis',
-    'erosion-cover',
-    'organic-matter',
+    // Какво е почвата
+    'formation',
+    'profile',
+    // Състав и почвен живот
+    'humus',
+    'texture',
     'soil-life',
+    // Химични свойства
+    'exchange-capacity',
+    'ph-liming',
+    'alkalinity-gypsum',
+    // Физични свойства
+    'structure',
+    'compaction-tillage',
+    'water',
+    'air-heat',
+    // Плодородие и торене
+    'fertility',
+    'analysis',
+    'nitrogen',
+    'manure',
+    'organic-matter',
+    // Почвите на България
+    'bg-soil-groups',
+    'chernozems',
+    'smolnitsi',
+    'cinnamonic',
+    'grey-forest',
+    'planosols',
+    'alluvial',
+    'saline',
+    // Опазване
+    'erosion-cover',
+    'slopes-water',
+    'erosion-bulgaria',
+    'contamination',
+    // Оценка на земята
+    'bonitet',
 ] as const;
 export type SoilSectionId = (typeof SOIL_SECTION_IDS)[number];
+
+/**
+ * The subject groups the page is browsed by (owner, 2026-12-17: "make the
+ * whole page easily browsable into sections of subject matter").
+ */
+export const SOIL_GROUP_IDS = [
+    'basics',
+    'composition',
+    'chemistry',
+    'physics',
+    'fertility',
+    'bulgarian-soils',
+    'protection',
+    'valuation',
+] as const;
+export type SoilGroupId = (typeof SOIL_GROUP_IDS)[number];
 
 export const SOIL_SOURCE_IDS = [
     'nitrates-rules',
@@ -55,6 +111,7 @@ export const SOIL_SOURCE_IDS = [
     'ordinance-9',
     'earthworms',
     'organic-handbook',
+    'pochvoznanie',
 ] as const;
 export type SoilSourceId = (typeof SOIL_SOURCE_IDS)[number];
 
@@ -75,13 +132,17 @@ export interface SoilSource {
     /**
      * `official`: a Bulgarian normative act or ministry document, free to read
      * and to restate. `free-guide`: freely downloadable, still somebody's
-     * copyright — summarised in our words, never quoted.
+     * copyright — summarised in our words, never quoted. `textbook`: a
+     * copyrighted book, not free to read — summarised in our words, never
+     * quoted, and its `url` is the book's catalogue page, not a copy.
      */
-    readonly kind: 'official' | 'free-guide';
+    readonly kind: 'official' | 'free-guide' | 'textbook';
 }
 
-interface SoilSectionData {
+/** A topic as written, both languages — exported for `soil-guide-textbook.ts`. */
+export interface SoilSectionData {
     readonly id: SoilSectionId;
+    readonly group: SoilGroupId;
     readonly title: Localised;
     readonly summary: Localised;
     readonly points: { readonly bg: readonly string[]; readonly en: readonly string[] };
@@ -91,6 +152,7 @@ interface SoilSectionData {
 /** A topic as one reader sees it, in one language. */
 export interface SoilSectionView {
     readonly id: SoilSectionId;
+    readonly group: SoilGroupId;
     readonly title: string;
     readonly summary: string;
     readonly points: readonly string[];
@@ -162,11 +224,25 @@ export const SOIL_SOURCES: Readonly<Record<SoilSourceId, SoilSource>> = {
         url: 'https://arci-ngo.org/wp-content/uploads/2016/02/19_Manual_organic_farming_vanya.pdf',
         kind: 'free-guide',
     },
+    pochvoznanie: {
+        id: 'pochvoznanie',
+        title: 'Почвознание',
+        publisher: {
+            bg: 'Г. Гюров, Н. Артинова; Интелексперт-94, Пловдив (второ преработено издание)',
+            en: 'G. Gyurov, N. Artinova; Intelexpert-94, Plovdiv (second revised edition)',
+        },
+        year: 2015,
+        // The book's catalogue page by ISBN 978-619-7220-01-8 — NOT a copy.
+        // The book is not freely online; a farmer who wants it buys it.
+        url: 'https://books.google.com/books?vid=ISBN9786197220018',
+        kind: 'textbook',
+    },
 };
 
-const SECTIONS: readonly SoilSectionData[] = [
+const OFFICIAL_SECTIONS: readonly SoilSectionData[] = [
     {
         id: 'nitrogen',
+        group: 'fertility',
         title: { bg: 'Азотни торове: кога и колко', en: 'Nitrogen fertilisers: when and how much' },
         summary: {
             bg: 'Забранените периоди, годишният таван и разделянето на нормата. Задължително в нитратно '
@@ -238,6 +314,7 @@ const SECTIONS: readonly SoilSectionData[] = [
     },
     {
         id: 'slopes-water',
+        group: 'protection',
         title: { bg: 'Склонове и води', en: 'Slopes and water' },
         summary: {
             bg: 'Колко далеч от реки и канали и при какъв наклон може да се тори, и буферните ивици по ДЗЕС 4.',
@@ -292,6 +369,7 @@ const SECTIONS: readonly SoilSectionData[] = [
     },
     {
         id: 'manure',
+        group: 'fertility',
         title: { bg: 'Оборски тор: съхранение и количество', en: 'Manure: storage and amount' },
         summary: {
             bg: 'Торища, отстояния и капацитет, колко азот носи тонът тор и как се смята годишното количество.',
@@ -349,6 +427,7 @@ const SECTIONS: readonly SoilSectionData[] = [
     },
     {
         id: 'analysis',
+        group: 'fertility',
         title: { bg: 'Почвен анализ и балансирано торене', en: 'Soil analysis and balanced fertilising' },
         summary: {
             bg: 'Защо нормата идва от анализа, какво да се записва, фосфор и pH, планът при интегрирано производство и утайките.',
@@ -409,6 +488,7 @@ const SECTIONS: readonly SoilSectionData[] = [
     },
     {
         id: 'erosion-cover',
+        group: 'protection',
         title: { bg: 'Ерозия и почвена покривка', en: 'Erosion and soil cover' },
         summary: {
             bg: 'Обработка на склонове по ДЗЕС 5, задължителната покривка по ДЗЕС 6, зелено торене и мулч.',
@@ -467,6 +547,7 @@ const SECTIONS: readonly SoilSectionData[] = [
     },
     {
         id: 'organic-matter',
+        group: 'fertility',
         title: { bg: 'Органично вещество и сеитбооборот', en: 'Organic matter and crop rotation' },
         summary: {
             bg: 'Забраната за палене на стърнища, сеитбооборотът по ДЗЕС 7, влажните зони и как се поддържа плодородието.',
@@ -527,6 +608,7 @@ const SECTIONS: readonly SoilSectionData[] = [
     },
     {
         id: 'soil-life',
+        group: 'composition',
         title: { bg: 'Почвен живот: земните червеи', en: 'Soil life: earthworms' },
         summary: {
             bg: 'Какво правят червеите за почвата, кое им вреди и как да ги преброите сами.',
@@ -583,6 +665,93 @@ const SECTIONS: readonly SoilSectionData[] = [
     },
 ];
 
+/**
+ * Every topic, in `SOIL_SECTION_IDS` order. A missing or extra id throws at
+ * load, which is the first thing any test, build or request touching this
+ * module does — so the two cannot drift silently.
+ */
+const SECTIONS: readonly SoilSectionData[] = (() => {
+    const byId = new Map([...OFFICIAL_SECTIONS, ...TEXTBOOK_SECTIONS].map((s) => [s.id, s]));
+    if (byId.size !== SOIL_SECTION_IDS.length) {
+        throw new Error(`soil-guide: ${byId.size} topics written, ${SOIL_SECTION_IDS.length} declared`);
+    }
+    return SOIL_SECTION_IDS.map((id) => {
+        const section = byId.get(id);
+        if (!section) throw new Error(`soil-guide: no topic written for ${id}`);
+        return section;
+    });
+})();
+
+interface SoilGroupData {
+    readonly id: SoilGroupId;
+    readonly title: Localised;
+    readonly intro: Localised;
+}
+
+/** The subject groups, in display order, with a one-line intro each. */
+const SOIL_GROUPS: readonly SoilGroupData[] = [
+    {
+        id: 'basics',
+        title: { bg: 'Какво е почвата', en: 'What soil is' },
+        intro: { bg: 'Как се образува и как се чете разрезът.', en: 'How it forms and how to read a soil pit.' },
+    },
+    {
+        id: 'composition',
+        title: { bg: 'Състав и почвен живот', en: 'Composition and soil life' },
+        intro: { bg: 'Хумус, пясък и глина, червеи.', en: 'Humus, sand and clay, earthworms.' },
+    },
+    {
+        id: 'chemistry',
+        title: { bg: 'Химични свойства', en: 'Chemical properties' },
+        intro: {
+            bg: 'Как почвата пази храната, киселинност, варуване и гипсуване.',
+            en: 'How soil holds nutrients, acidity, lime and gypsum.',
+        },
+    },
+    {
+        id: 'physics',
+        title: { bg: 'Физични свойства', en: 'Physical properties' },
+        intro: {
+            bg: 'Структура, уплътняване, вода, въздух и топлина.',
+            en: 'Structure, compaction, water, air and warmth.',
+        },
+    },
+    {
+        id: 'fertility',
+        title: { bg: 'Плодородие и торене', en: 'Fertility and fertilising' },
+        intro: {
+            bg: 'Какво прави почвата плодородна и правилата за торене.',
+            en: 'What makes soil fertile, and the fertilising rules.',
+        },
+    },
+    {
+        id: 'bulgarian-soils',
+        title: { bg: 'Почвите на България', en: 'Bulgaria\'s soils' },
+        intro: {
+            bg: 'Главните почви у нас, къде са и как се стопанисват.',
+            en: 'The main soils in Bulgaria, where they are and how to farm them.',
+        },
+    },
+    {
+        id: 'protection',
+        title: { bg: 'Опазване', en: 'Protection' },
+        intro: { bg: 'Ерозия, склонове и води, замърсяване.', en: 'Erosion, slopes and water, contamination.' },
+    },
+    {
+        id: 'valuation',
+        title: { bg: 'Оценка на земята', en: 'Land valuation' },
+        intro: { bg: 'Бонитет, категория и кадастър.', en: 'Soil rating, land category and cadastre.' },
+    },
+];
+
+/** A subject group as one reader sees it: its topics' ids, in order. */
+export interface SoilGroupView {
+    readonly id: SoilGroupId;
+    readonly title: string;
+    readonly intro: string;
+    readonly sectionIds: readonly SoilSectionId[];
+}
+
 function sourceView(id: SoilSourceId, language: SoilLanguage): SoilSourceView {
     const s = SOIL_SOURCES[id];
     return { id: s.id, title: s.title, publisher: s.publisher[language], year: s.year, url: s.url, kind: s.kind };
@@ -591,6 +760,7 @@ function sourceView(id: SoilSourceId, language: SoilLanguage): SoilSourceView {
 function sectionView(section: SoilSectionData, language: SoilLanguage): SoilSectionView {
     return {
         id: section.id,
+        group: section.group,
         title: section.title[language],
         summary: section.summary[language],
         points: section.points[language],
@@ -615,4 +785,14 @@ export function soilSection(id: SoilSectionId, language: SoilLanguage): SoilSect
     // same order, by tests/unit/soil-guide.test.ts — so this cannot miss.
     if (!section) throw new Error(`soil-guide: no section ${id}`);
     return sectionView(section, language);
+}
+
+/** The subject groups, in order, each with its topics' ids in display order. */
+export function soilGuideGroups(language: SoilLanguage): readonly SoilGroupView[] {
+    return SOIL_GROUPS.map((g) => ({
+        id: g.id,
+        title: g.title[language],
+        intro: g.intro[language],
+        sectionIds: SECTIONS.filter((s) => s.group === g.id).map((s) => s.id),
+    }));
 }

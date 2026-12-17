@@ -25904,6 +25904,77 @@
           "message"
         ]
       },
+      "SoilGroup": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "enum": [
+              "basics",
+              "composition",
+              "chemistry",
+              "physics",
+              "fertility",
+              "bulgarian-soils",
+              "protection",
+              "valuation"
+            ],
+            "description": "Stable id, also `group-{id}` as the anchor on the web page. Show a group you do not know rather than dropping it."
+          },
+          "title": {
+            "type": "string"
+          },
+          "intro": {
+            "type": "string",
+            "description": "One line saying what the group covers."
+          },
+          "sectionIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "formation",
+                "profile",
+                "humus",
+                "texture",
+                "soil-life",
+                "exchange-capacity",
+                "ph-liming",
+                "alkalinity-gypsum",
+                "structure",
+                "compaction-tillage",
+                "water",
+                "air-heat",
+                "fertility",
+                "analysis",
+                "nitrogen",
+                "manure",
+                "organic-matter",
+                "bg-soil-groups",
+                "chernozems",
+                "smolnitsi",
+                "cinnamonic",
+                "grey-forest",
+                "planosols",
+                "alluvial",
+                "saline",
+                "erosion-cover",
+                "slopes-water",
+                "erosion-bulgaria",
+                "contamination",
+                "bonitet"
+              ]
+            },
+            "description": "Its topics, in display order. Every topic is in exactly one group."
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "intro",
+          "sectionIds"
+        ]
+      },
       "SoilGuide": {
         "type": "object",
         "properties": {
@@ -25912,10 +25983,17 @@
             "items": {
               "$ref": "#/components/schemas/SoilSection"
             }
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SoilGroup"
+            }
           }
         },
         "required": [
-          "sections"
+          "sections",
+          "groups"
         ]
       },
       "SoilProfile": {
@@ -26045,15 +26123,52 @@
           "id": {
             "type": "string",
             "enum": [
-              "nitrogen",
-              "slopes-water",
-              "manure",
+              "formation",
+              "profile",
+              "humus",
+              "texture",
+              "soil-life",
+              "exchange-capacity",
+              "ph-liming",
+              "alkalinity-gypsum",
+              "structure",
+              "compaction-tillage",
+              "water",
+              "air-heat",
+              "fertility",
               "analysis",
-              "erosion-cover",
+              "nitrogen",
+              "manure",
               "organic-matter",
-              "soil-life"
+              "bg-soil-groups",
+              "chernozems",
+              "smolnitsi",
+              "cinnamonic",
+              "grey-forest",
+              "planosols",
+              "alluvial",
+              "saline",
+              "erosion-cover",
+              "slopes-water",
+              "erosion-bulgaria",
+              "contamination",
+              "bonitet"
             ],
             "description": "Stable id, also the anchor on the web page. Show a topic you do not know rather than dropping it: the list grows."
+          },
+          "group": {
+            "type": "string",
+            "enum": [
+              "basics",
+              "composition",
+              "chemistry",
+              "physics",
+              "fertility",
+              "bulgarian-soils",
+              "protection",
+              "valuation"
+            ],
+            "description": "The subject group this topic is browsed under — one of `groups[].id`."
           },
           "title": {
             "type": "string"
@@ -26079,6 +26194,7 @@
         },
         "required": [
           "id",
+          "group",
           "title",
           "summary",
           "points",
@@ -26096,7 +26212,8 @@
               "dzes-handbook",
               "ordinance-9",
               "earthworms",
-              "organic-handbook"
+              "organic-handbook",
+              "pochvoznanie"
             ],
             "description": "Stable id. Treat one you do not know as an ordinary source: the list grows."
           },
@@ -26113,15 +26230,16 @@
           },
           "url": {
             "type": "string",
-            "description": "Where the document can be read in full."
+            "description": "Where the document can be read in full — for a `textbook`, the book's catalogue page."
           },
           "kind": {
             "type": "string",
             "enum": [
               "official",
-              "free-guide"
+              "free-guide",
+              "textbook"
             ],
-            "description": "`official` is a Bulgarian normative act or ministry document; `free-guide` is a freely published guide. Every topic is written in Agrent's own words either way — this says what kind of document to go and check."
+            "description": "`official` is a Bulgarian normative act or ministry document; `free-guide` is a freely published guide; `textbook` is a copyrighted book, not freely online. Every topic is written in Agrent's own words either way — this says what kind of document to go and check. Treat a kind you do not know as an ordinary source."
           }
         },
         "required": [
@@ -71574,7 +71692,7 @@
       "get": {
         "operationId": "getSoilGuide",
         "summary": "The «Почва» soil guide",
-        "description": "Seven topics on fertilising rules, slopes and water, manure, soil analysis, erosion and cover, organic matter and rotation, and soil life — Agrent's summaries of Bulgarian official documents and two free guides, each naming its sources.\n\nThe same for every farm: the tenant in the path authenticates the caller and selects nothing. The web page and the assistant's `soil_guide` tool read the same content, so the three cannot disagree.",
+        "description": "Thirty topics in eight subject groups — how soil forms, composition, chemical and physical properties, fertility and fertilising, Bulgaria's main soils, protection, and land valuation. Agrent's own summaries of Bulgarian official documents, two free guides and the textbook «Почвознание» (Гюров, Артинова, 2015), each naming its sources.\n\nThe same for every farm: the tenant in the path authenticates the caller and selects nothing. The web page and the assistant's `soil_guide` tool read the same content, so the three cannot disagree.",
         "tags": [
           "Knowledge"
         ],
@@ -71610,7 +71728,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Every topic, in display order.",
+            "description": "Every topic, in display order, and the subject groups to browse them by. `sections` stays complete on its own, so a client that ignores `groups` still shows everything.",
             "content": {
               "application/json": {
                 "schema": {

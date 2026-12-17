@@ -14,7 +14,9 @@ import {
     SOIL_SECTION_IDS,
     SOIL_SOURCE_IDS,
     SOIL_SOURCES,
+    SOIL_GROUP_IDS,
     soilGuide,
+    soilGuideGroups,
     soilLanguage,
     soilSection,
     type SoilLanguage,
@@ -45,6 +47,36 @@ describe('the soil guide content', () => {
             // A Bulgarian point written in English would pass the count above.
             expect(bg.points.every((p) => /[А-Яа-я]/.test(p))).toBe(true);
         }
+    });
+
+    // Owner, 2026-12-17: the page is browsed by subject. Every topic sits in
+    // exactly one group, the groups read in the declared order, and none is
+    // empty — an empty heading on the page would read as a broken section.
+    it('puts every topic in exactly one non-empty subject group, in display order', () => {
+        for (const lang of LANGS) {
+            const groups = soilGuideGroups(lang);
+            expect(groups.map((g) => g.id)).toEqual([...SOIL_GROUP_IDS]);
+            for (const g of groups) {
+                expect(g.sectionIds.length).toBeGreaterThan(0);
+                expect(g.title.trim()).not.toBe('');
+                expect(g.intro.trim()).not.toBe('');
+            }
+            expect(groups.flatMap((g) => g.sectionIds)).toEqual([...SOIL_SECTION_IDS]);
+            for (const section of soilGuide(lang)) {
+                expect(groups.find((g) => g.id === section.group)?.sectionIds).toContain(section.id);
+            }
+        }
+    });
+
+    // The textbook is copyrighted and not freely online (owner ruling: own
+    // summaries, credited). Its link must be the book's catalogue page, never
+    // a copy, and it is marked as a textbook so no reader takes it for a
+    // free document.
+    it('credits the textbook by its catalogue page, as a textbook', () => {
+        const book = SOIL_SOURCES.pochvoznanie;
+        expect(book.kind).toBe('textbook');
+        expect(book.url).toBe('https://books.google.com/books?vid=ISBN9786197220018');
+        expect(book.year).toBe(2015);
     });
 
     it('names at least one real source per topic, and every source is used', () => {
@@ -144,7 +176,7 @@ describe('GET /knowledge/soil-guide, the phone\'s read', () => {
         jest.doMock('@/app-layer/context', () => ({ getTenantCtx: (...a: unknown[]) => getTenantCtx(...a) }));
     });
 
-    async function get(query: string): Promise<{ status: number; body: { sections: Array<{ id: string; title: string }> } }> {
+    async function get(query: string): Promise<{ status: number; body: { sections: Array<{ id: string; title: string }>; groups: Array<{ sectionIds: string[] }> } }> {
         getTenantCtx.mockResolvedValue(reader);
         const { GET } = await import('@/app/api/t/[tenantSlug]/knowledge/soil-guide/route');
         const { NextRequest } = await import('next/server');
@@ -157,9 +189,13 @@ describe('GET /knowledge/soil-guide, the phone\'s read', () => {
         const bg = await get('');
         expect(bg.status).toBe(200);
         expect(bg.body.sections.map((s) => s.id)).toEqual([...SOIL_SECTION_IDS]);
-        expect(bg.body.sections[0].title).toBe(soilSection('nitrogen', 'bg').title);
+        expect(bg.body.sections[0].title).toBe(soilSection(SOIL_SECTION_IDS[0], 'bg').title);
+        // The groups ride beside the flat list, which stays complete for a
+        // client that predates them (#3478's sibling: the phone decodes only
+        // `sections` until its update).
+        expect(bg.body.groups.flatMap((g) => g.sectionIds)).toEqual([...SOIL_SECTION_IDS]);
         const en = await get('?lang=en');
-        expect(en.body.sections[0].title).toBe(soilSection('nitrogen', 'en').title);
+        expect(en.body.sections[0].title).toBe(soilSection(SOIL_SECTION_IDS[0], 'en').title);
         expect(getTenantCtx).toHaveBeenCalledWith({ tenantSlug: 'acme' }, expect.anything());
     });
 });
