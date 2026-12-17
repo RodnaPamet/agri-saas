@@ -93,7 +93,6 @@ this list without deleting the override fails the guard.
 - `valibot`
 - `postcss`
 - `@grpc/grpc-js`
-- `find-my-way`
 - `sharp`
 - `fast-uri`
 - `brace-expansion@^5`
