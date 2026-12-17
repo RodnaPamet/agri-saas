@@ -705,7 +705,17 @@ jobs:
     # step retries up to 3x at 150s each, so the worst case is ~8 min of
     # install") applied to the jobs that never got it. A runaway backstop, not
     # a performance budget.
-    timeout-minutes: 12
+    #
+    # 12 -> 20 for #2993. `npm run lint` now builds a TypeScript program for
+    # `src/**` and `tests/**` (type-aware rules — see the last block of
+    # `eslint.config.mjs`), measured at 511s against ~120s before. The bound is
+    # therefore 480s install + 511s lint + ~60s checkout/setup/tokens = 1051s,
+    # so 20 minutes keeps the same style of derivation with headroom rather
+    # than a sample. The job is no longer negligible against the critical path:
+    # typical is ~12 min against E2E's ~16-20, so it is close to becoming the
+    # long pole and the next person to add a scope here should say what it
+    # costs.
+    timeout-minutes: 20
 
     steps:
       - uses: actions/checkout@v7
@@ -716,6 +726,13 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
 
       - name: Run ESLint
+        # Type-aware linting (#2993) builds one TypeScript program over
+        # `src/**` + `tests/**`. With Node's default heap the run dies
+        # `Aborted (core dumped)` after ~6 minutes having written NOTHING —
+        # measured locally — which reads as a crashed job rather than a lint
+        # failure. Same figure as the test jobs' heap in CLAUDE.md.
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192
         run: npm run lint
 
       # P2.3 — design/tokens.json is the single source for the web CSS and
