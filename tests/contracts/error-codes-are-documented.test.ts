@@ -590,37 +590,20 @@ const UNDOCUMENTED_BASELINE: readonly string[] = [
     'ASSET_EVIDENCE_NOT_FOUND',
 
     'MAINTENANCE_RECORD_NOT_FOUND',
-    // `AI_BUDGET_REQUIRES_VERIFIED_FARM` is on this list as of #1645 and for
-    // the `COMPANY_NAME_TAKEN` reason above, not because the code is unclear:
-    // its only emission path is `assertAiBudget` → `completeWithRouting`, and
-    // no route that reaches it is in the spec. Naming it would mean documenting
-    // the AI surface, which is larger than the change that made the code
-    // visible.
+    // 'AI_BUDGET_REQUIRES_VERIFIED_FARM' removed with the advisor routing
+    // (#3505). It sat here from #1645 under a comment arguing that no route
+    // reaching its gate (`assertAiBudget` → `completeWithRouting`) was in the
+    // spec — "BOTH routes that reach the gate sit in
+    // `openapi-undocumented-baseline.json`" — and naming the second route as
+    // "`/knowledge/ask` — route → `askAgronomyAdvisor` → `safety/advisor.ts`".
     //
-    // That used to read "whose sole route is `/api/t/{tenantSlug}/ai/copilot`",
-    // which was already wrong when it was written and is now wrong twice over.
-    // `completeWithRouting` is also reached by `/api/t/{tenantSlug}/knowledge/
-    // ask` — route → `askAgronomyAdvisor` → `safety/advisor.ts`, which imports
-    // and calls it — so the gate was never confined to one route. And the route
-    // it did name was RETIRED on 2026-10-31 (#2578) for having no caller on
-    // either client, so a reader chasing the citation would now find nothing
-    // and could reasonably conclude the exemption had expired.
-    //
-    // It has not. The conclusion survives the correction, which is why this is
-    // a reworded comment and not a removed entry: BOTH routes that reach the
-    // gate sit in `openapi-undocumented-baseline.json`, and the spec carries no
-    // `/ai/` path at all — so there is still no documented route for the code to
-    // be documented on. Stated as a property of the population rather than of
-    // one path, so retiring or adding a route cannot silently falsify it again.
-    //
-    // It was not "new" in any other sense. It has been thrown since the AI
-    // budget gate landed, as `forbidden('AI_BUDGET_REQUIRES_VERIFIED_FARM')` —
-    // a code in the MESSAGE field, which this test's population does not
-    // collect, so it was never required to be documented and never appeared
-    // here. Its three siblings from the same #1645 sweep are documented
-    // instead: `MFA_REQUIRED` already was, and `API_KEY_NOT_PERSON_SCOPED`,
-    // `OPERATOR_SCOPE` and `FARM_PROFILE_EIK_NOT_EDITABLE` are now.
-    'AI_BUDGET_REQUIRES_VERIFIED_FARM',
+    // Both halves of that were false, measured: `/knowledge/ask` called
+    // `askKnowledgeBase` (`usecases/rag.ts`), never `askAgronomyAdvisor`,
+    // which had no production caller at all; and `/knowledge/ask` is NOT on
+    // the undocumented baseline — `knowledge.paths.ts` registers it. So a
+    // documented route reached the gate the whole time, and the premise of
+    // the exemption never held. The code is now named on that route's 403,
+    // which is where a client meets it, and the entry goes.
     // «Асистент» (#2578), and for the SAME reason as the entry above rather
     // than a new one: the route that emits them —
     // `/api/t/{tenantSlug}/assistant/stream` — is itself on

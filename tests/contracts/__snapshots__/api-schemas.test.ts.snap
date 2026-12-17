@@ -16335,6 +16335,20 @@ exports[`API contract — per-schema snapshots schema: KnowledgeAskResult 1`] = 
         "$ref": "#/components/schemas/KnowledgeAskSource"
       },
       "description": "EMPTY means retrieval found nothing — which is a successful request with no grounded answer, not a failure."
+    },
+    "intent": {
+      "type": "string",
+      "enum": [
+        "dosage",
+        "chemical-mixing",
+        "regulatory",
+        "general"
+      ],
+      "description": "Present only while the safety advisor is switched on for the caller (a runtime flag; absent otherwise). The question's advisory intent, read from English or Bulgarian. For \`dosage\`, \`chemical-mixing\` or \`regulatory\` with an EMPTY \`sources\`, \`answer\` is a safe fallback pointing to the product label, a licensed agronomist and the regulator rather than the \\"not in my sources\\" answer — render it, do not treat it as \\"nothing found\\"."
+    },
+    "disclaimer": {
+      "type": "string",
+      "description": "Present whenever \`intent\` is. A short safety disclaimer in the question's language (Bulgarian for a question in Cyrillic, English for one in Latin script). Show it with the answer."
     }
   },
   "required": [
