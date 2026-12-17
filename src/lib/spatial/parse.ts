@@ -677,7 +677,7 @@ const SHAPEFILE_ENTRY_RE = /\.(shp|dbf|json|prj|cpg)$/i;
  * amount against a real risk of parsing an archive differently from the
  * library that has always parsed it.
  */
-async function assertShapefileUnpacksWithinCap(
+export async function assertShapefileUnpacksWithinCap(
     zip: JSZip,
     cap: number,
 ): Promise<{ prjWkt: string | null }> {
@@ -726,7 +726,7 @@ async function stripPrjFromZip(zip: JSZip): Promise<Buffer> {
 type ShpFn = (b: ArrayBuffer | Buffer) => Promise<unknown>;
 
 /** shpjs, loaded on first use. */
-async function loadShpjs(): Promise<ShpFn> {
+export async function loadShpjs(): Promise<ShpFn> {
     // shpjs is a browser-oriented bundle that references the `self`
     // global; polyfill it before loading so it runs server-side. Dynamic
     // import (after the polyfill) avoids static-hoisting the reference.

@@ -401,8 +401,11 @@ const ROOT = path.resolve(__dirname, '../..');
 // with the access-review surface. Also a loss, and a sharper one — both were
 // REAL rendered tests of a page a person could open, unlike the rail. They
 // are gone because the page is, which is the only reason this floor may fall.
-// 278 → 279 (A3): `inventory-trace-evidence.test.tsx`, the lot trace evidence page.
-const RENDERED_TEST_FLOOR = 279;
+// 278 → 279 (#3525): `nitrate-zone-card.test.tsx` — the parcel's nitrate-zone
+// card, banked for the two things it must never do: draw `outside` as a pass,
+// and show the farmer's own statement where the map has answered.
+// 279 → 280 (A3): `inventory-trace-evidence.test.tsx`, the lot trace evidence page.
+const RENDERED_TEST_FLOOR = 280;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,

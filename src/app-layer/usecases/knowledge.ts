@@ -9,7 +9,15 @@ import { runInTenantContext } from '@/lib/db-context';
 import { sanitizePlainText, sanitizeRichTextHtml } from '@/lib/security/sanitize';
 import { enqueue } from '../jobs/queue';
 import { logger } from '@/lib/observability/logger';
-import { soilGuide, soilSection, type SoilLanguage, type SoilSectionId, type SoilSectionView } from '@/lib/knowledge/soil-guide';
+import {
+    soilGuide,
+    soilSection,
+    type SoilLanguage,
+    type SoilSectionId,
+    type SoilSectionView,
+    soilGuideGroups,
+    type SoilGroupView,
+} from '@/lib/knowledge/soil-guide';
 
 /**
  * Knowledge Base usecases — versioned SOPs + growing guides, repurposing
@@ -630,6 +638,12 @@ export async function getSatelliteGuideArticles(ctx: RequestContext, language: s
 export function getSoilGuide(ctx: RequestContext, language: SoilLanguage): readonly SoilSectionView[] {
     assertCanRead(ctx);
     return soilGuide(language);
+}
+
+/** The guide's subject groups, each naming its topics in display order. */
+export function getSoilGuideGroups(ctx: RequestContext, language: SoilLanguage): readonly SoilGroupView[] {
+    assertCanRead(ctx);
+    return soilGuideGroups(language);
 }
 
 /** One soil topic — the assistant's tool reads one at a time to fit its budget. */

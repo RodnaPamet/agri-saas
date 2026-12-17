@@ -21,6 +21,7 @@ import { registerTaskPaths } from './tasks.paths';
 import { registerAccountPaths } from './account.paths';
 import { registerFarmRiskPaths } from './farm-risk.paths';
 import { registerParcelHistoryPaths } from './parcel-history.paths';
+import { registerNitrateZonePaths } from './nitrate-zone.paths';
 import { registerDashboardPaths } from './dashboard.paths';
 import { registerExchangeMessagingPaths } from './exchange-messaging.paths';
 import { registerTrendsPaths } from './trends.paths';
@@ -103,6 +104,7 @@ export function registerAllPaths(registry: OpenAPIRegistry): void {
     // The Farm Risk screen the native client is porting.
     registerFarmRiskPaths(registry);
     registerParcelHistoryPaths(registry);
+    registerNitrateZonePaths(registry);
     registerDashboardPaths(registry);
     registerExchangeMessagingPaths(registry);
     registerTrendsPaths(registry);
