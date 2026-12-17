@@ -108,6 +108,7 @@ export const SOIL_SOURCE_IDS = [
     'nitrates-rules',
     'ziu-guide',
     'dzes-handbook',
+    'dzes-orders',
     'ordinance-9',
     'earthworms',
     'organic-handbook',
@@ -195,6 +196,16 @@ export const SOIL_SOURCES: Readonly<Record<SoilSourceId, SoilSource>> = {
         publisher: { bg: 'Министерство на земеделието и храните', en: 'Ministry of Agriculture and Food' },
         year: 2023,
         url: 'https://www.mzh.government.bg/media/filer_public/2024/03/15/narchnik_dzes.pdf',
+        kind: 'official',
+    },
+    'dzes-orders': {
+        id: 'dzes-orders',
+        title:
+            'Заповед № РД 09-786/20.07.2023 г. за стандартите за ДЗЕС, изменена със заповеди '
+            + 'РД 09-874/08.08.2024, РД 09-769/16.07.2025 и РД 09-566/26.05.2026',
+        publisher: { bg: 'Министър на земеделието и храните', en: 'Minister of Agriculture and Food' },
+        year: 2026,
+        url: 'https://www.mzh.government.bg/bg/sektori/rastenievadstvo/dobri-zemedelski-i-ekologichni-usloviya/',
         kind: 'official',
     },
     'ordinance-9': {
@@ -365,7 +376,7 @@ const OFFICIAL_SECTIONS: readonly SoilSectionData[] = [
                     + 'the State Fund Agriculture e-services profile, under «Справки».',
             ],
         },
-        sources: ['nitrates-rules', 'dzes-handbook'],
+        sources: ['nitrates-rules', 'dzes-handbook', 'dzes-orders'],
     },
     {
         id: 'manure',
@@ -500,14 +511,18 @@ const OFFICIAL_SECTIONS: readonly SoilSectionData[] = [
                     + 'склона, по хоризонталите или с обработки без обръщане на пласта (минимални, ивични, '
                     + 'нулеви); трайните насаждения — напречно на склона, с тераси или противоерозионни ивици.',
                 'В цялото стопанство не се работи с машини върху наводнена или преовлажнена почва.',
-                'ДЗЕС 6: на поне 80% от обработваемата земя почвата е покрита в чувствителния период — от '
-                    + '1 юни до 31 октомври за парцели с наклон до 10% и от 1 ноември до 15 февруари за '
-                    + 'парцели над 10%. Не се изисква, ако следващата култура се засее до 2 седмици.',
+                'ДЗЕС 6 (от 2024 г.): от 1 юни до 30 септември на поне 80% от обработваемата земя на '
+                    + 'стопанството почвата е покрита — с култура, втора или покривна култура, растителни '
+                    + 'остатъци или мулч. Може следващата култура да се засее до 2 седмици след прибирането (до 3 '
+                    + 'седмици преди рапица).',
                 'Покривка са есенниците и фуражните култури, стърнището (необработено или с вертикална '
                     + 'обработка без обръщане), самосевките, покривните и междинните култури и мулчът. '
                     + 'Черната угар не е покривка.',
                 'В трайните насаждения поне половината площ има затревени или засети с покривни култури '
-                    + 'междуредия от 1 ноември до 15 февруари.',
+                    + 'междуредия от 1 юни до 30 септември.',
+                'Стопанства до 10 ха са освободени от проверки и санкции по ДЗЕС. От 2026 г. изцяло '
+                    + 'биологичните стопанства се смятат за изпълнили ДЗЕС 1, 3, 4, 5, 6 и 7, но спазват ДЗЕС 2, 8 '
+                    + 'и 9 — и правилата в нитратно уязвимите зони.',
                 'Препоръчани мерки: противоерозионни сеитбообращения — повече житни със слята повърхност и '
                     + 'многогодишни треви, по-тесни парцели, без окопни култури на най-рисковите места; '
                     + 'обработки, които оставят 30–100% от растителните остатъци; полезащитни пояси, тераси, синори.',
@@ -516,21 +531,24 @@ const OFFICIAL_SECTIONS: readonly SoilSectionData[] = [
                 'Мулч: почвата се разрохква първо; сухият мулч, например слама, се слага на 2–10 см и се '
                     + 'овлажнява; материалът е без семена от плевели.',
                 'Около 76,5% от обработваемите земи в България са от II до IV клас по пригодност и имат '
-                    + 'нужда от противоерозионни мерки. ЕС опрости част от ДЗЕС през 2024 г. — проверете '
-                    + 'изискванията за текущата година в ДФЗ или МЗХ.',
+                    + 'нужда от противоерозионни мерки. Условията за ДЗЕС се променят със заповед на министъра — '
+                    + 'проверете актуалната в МЗХ или ДФЗ.',
             ],
             en: [
                 'GAEC 5: on parcels with a slope of 10% or more, arable land is tilled across the slope, '
                     + 'along the contours or without turning the soil (minimum, strip or zero tillage); '
                     + 'permanent crops across the slope, on terraces or with anti-erosion strips.',
                 'Nowhere on the farm is machinery worked on flooded or waterlogged soil.',
-                'GAEC 6: at least 80% of arable land stays covered in the sensitive period — 1 June to '
-                    + '31 October for parcels up to 10% slope, 1 November to 15 February for steeper ones. '
-                    + 'Not required if the next crop is sown within 2 weeks.',
+                'GAEC 6 (since 2024): from 1 June to 30 September at least 80% of the farm\'s arable land '
+                    + 'stays covered — by a crop, a second or cover crop, residues or mulch. The next crop may '
+                    + 'instead be sown within 2 weeks of harvest (3 weeks before rapeseed).',
                 'Cover means autumn-sown and forage crops, stubble (untilled or with non-inversion '
                     + 'tillage), volunteer plants, cover and catch crops, and mulch. Bare fallow is not cover.',
                 'In permanent crops at least half the area has grassed or cover-cropped inter-rows from '
-                    + '1 November to 15 February.',
+                    + '1 June to 30 September.',
+                'Farms of up to 10 ha are exempt from GAEC checks and penalties. From 2026 wholly organic '
+                    + 'farms count as meeting GAEC 1, 3, 4, 5, 6 and 7, but keep GAEC 2, 8 and 9 — and the rules '
+                    + 'in nitrate vulnerable zones.',
                 'Recommended: anti-erosion rotations — more close-sown cereals and perennial grasses, '
                     + 'narrower plots, no row crops on the riskiest ground; tillage that keeps 30–100% of '
                     + 'residues on the surface; shelter belts, terraces, field margins.',
@@ -539,11 +557,11 @@ const OFFICIAL_SECTIONS: readonly SoilSectionData[] = [
                 'Mulch: loosen the soil first; dry mulch such as straw goes on 2–10 cm deep and is '
                     + 'moistened; the material must be free of weed seed.',
                 'About 76.5% of Bulgaria\'s arable land is in suitability classes II to IV and needs '
-                    + 'anti-erosion measures. The EU simplified parts of GAEC in 2024 — check the current '
-                    + 'year\'s requirements with State Fund Agriculture or the ministry.',
+                    + 'anti-erosion measures. GAEC conditions change by ministerial order — check the current '
+                    + 'one with the ministry or State Fund Agriculture.',
             ],
         },
-        sources: ['dzes-handbook'],
+        sources: ['dzes-handbook', 'dzes-orders'],
     },
     {
         id: 'organic-matter',
@@ -561,11 +579,12 @@ const OFFICIAL_SECTIONS: readonly SoilSectionData[] = [
                     + 'слънчоглед, царевица и други пролетни култури.',
                 'Остатъците се надробяват с мулчер или сечка и се заорават или остават като мулч; могат да '
                     + 'станат фураж, постеля, компост, пелети или суровина за биогаз.',
-                'ДЗЕС 7: стопанство с над 10 ха обработваема земя сменя културата всяка година на поне 35% '
-                    + 'от нея. Втора култура, засята веднага след прибирането и останала до подготовката за '
+                'ДЗЕС 7 (от 2026 г.): стопанство с над 30 ха обработваема земя сменя културата всяка година на '
+                    + 'поне 35% от нея — или разнообразява културите: поне три, като главната е до 75%, а двете '
+                    + 'главни заедно до 95% от площта. Втора култура, засята веднага след прибирането и останала до подготовката за '
                     + 'следващата, се брои за смяна. След третата година всички парцели трябва да са '
                     + 'сменили културата спрямо 2023 г.',
-                'Освободени са стопанствата до 10 ха и тези, в които над 75% от обработваемата земя е под '
+                'Освободени са стопанствата до 30 ха и тези, в които над 75% от обработваемата земя е под '
                     + 'треви, фуражи, бобови или угар; сертифицираните биологични стопанства се смятат за '
                     + 'изпълнили изискването. Угарта не се брои за смяна.',
                 'Сеитбооборотът обикновено се планира за 3–4 години — толкова е нужно повечето почвени '
@@ -576,7 +595,8 @@ const OFFICIAL_SECTIONS: readonly SoilSectionData[] = [
                 'ДЗЕС 2 (от 2025 г.): във влажни зони и торфища са забранени оранта и дълбокото '
                     + 'разрохкване, пресушаването и дренирането, разораването на постоянно затревени площи, '
                     + 'паленето на растителност, азотните торове и продуктите за растителна защита.',
-                'ЕС опрости част от ДЗЕС през 2024 г. — проверете изискванията за текущата година в ДФЗ или МЗХ.',
+                'Условията за ДЗЕС се променят със заповед на министъра (последно РД 09-566 от 26.05.2026) — '
+                    + 'проверете актуалната в МЗХ или ДФЗ.',
             ],
             en: [
                 'GAEC 3: cereal stubble is not burned, except for plant-health reasons with a document '
@@ -585,11 +605,12 @@ const OFFICIAL_SECTIONS: readonly SoilSectionData[] = [
                     + 'crop residues too.',
                 'Chop residues with a mulcher or flail and plough them in or leave them as mulch; they can '
                     + 'also become feed, bedding, compost, pellets or biogas feedstock.',
-                'GAEC 7: a farm with more than 10 ha of arable land changes the crop every year on at '
-                    + 'least 35% of it. A second crop sown straight after harvest and kept until the next '
+                'GAEC 7 (from 2026): a farm with more than 30 ha of arable land changes the crop every year '
+                    + 'on at least 35% of it — or diversifies: at least three crops, the main one at most 75% and '
+                    + 'the two main ones together at most 95% of the area. A second crop sown straight after harvest and kept until the next '
                     + 'seedbed counts as a change. After the third year every parcel must have changed '
                     + 'crop compared with 2023.',
-                'Exempt: farms up to 10 ha and farms where more than 75% of arable land is grass, forage, '
+                'Exempt: farms up to 30 ha and farms where more than 75% of arable land is grass, forage, '
                     + 'legumes or fallow; certified organic farms count as compliant. Fallow does not count '
                     + 'as a change.',
                 'A rotation is usually planned over 3–4 years — the time most soil-borne diseases and '
@@ -600,11 +621,11 @@ const OFFICIAL_SECTIONS: readonly SoilSectionData[] = [
                 'GAEC 2 (from 2025): in wetlands and peatland, ploughing and deep loosening, drying and '
                     + 'draining, ploughing up permanent grassland, burning vegetation, nitrogen fertilisers '
                     + 'and plant protection products are banned.',
-                'The EU simplified parts of GAEC in 2024 — check the current year\'s requirements with '
-                    + 'State Fund Agriculture or the ministry.',
+                'GAEC conditions change by ministerial order (most recently РД 09-566 of 26.05.2026) — '
+                    + 'check the current one with the ministry or State Fund Agriculture.',
             ],
         },
-        sources: ['dzes-handbook', 'organic-handbook'],
+        sources: ['dzes-handbook', 'dzes-orders', 'organic-handbook'],
     },
     {
         id: 'soil-life',
