@@ -2,6 +2,7 @@
  * The land rules read from the orders (#3522). Each case names the clause it
  * pins, so a failure says which rule moved rather than which number.
  */
+import { BULGARIA_REGIONS } from '@/lib/geo/bulgaria-regions';
 import {
     DZES6,
     DZES8_FEATURES,
@@ -14,6 +15,7 @@ import {
     RULES_AS_OF,
     degToPct,
     nitrogenSlopeRule,
+    nvzWinterBanFor,
     pctToDeg,
     slopeBand,
     waterBuffer,
@@ -103,10 +105,19 @@ describe('the numbers the orders state', () => {
         expect(ban('autumn-crops')).toMatchObject({ to: '02-05' });
         expect(ban('new-orchards')).toMatchObject({ from: '11-15' });
         expect(NVZ_N_CEILING_KG_PER_DECARE).toBe(17);
-        expect(NVZ_SOUTH_PROVINCES).toHaveLength(8);
-        expect(NVZ_NORTH_PROVINCES).toHaveLength(14);
         const both = NVZ_SOUTH_PROVINCES.filter((p) => (NVZ_NORTH_PROVINCES as readonly string[]).includes(p));
         expect(both).toEqual([]);
+    });
+
+    it('the 2025 amendment: every province falls in exactly one half', () => {
+        const all = BULGARIA_REGIONS.map((r) => r.code).sort();
+        expect([...NVZ_SOUTH_PROVINCES, ...NVZ_NORTH_PROVINCES].sort()).toEqual(all);
+        // The six РД 09-564/РД-266 added to the south.
+        for (const code of ['BG-09', 'BG-10', 'BG-14', 'BG-21', 'BG-22', 'BG-23']) {
+            expect(nvzWinterBanFor(code)).toMatchObject({ id: 'south', to: '02-20' });
+        }
+        expect(nvzWinterBanFor('BG-03')).toMatchObject({ id: 'north', to: '02-25' });
+        expect(nvzWinterBanFor('BG-99')).toBeNull();
     });
 
     it('ДЗЕС 6 is one period since 2024, with no slope split', () => {
