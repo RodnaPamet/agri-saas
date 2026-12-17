@@ -1052,6 +1052,38 @@ model OsmWaterFeature {
   @@index([loadId])
 }
 
+/// One 1°×1° tile of the Copernicus GLO-30 elevation model (roadmap step 3,
+/// #3521; owner 2026-12-18: our own database, not Earth Engine). GLOBAL —
+/// open data, the same for every farm. Loaded only where farms have fields,
+/// by `seed.mjs dem-tiles`. Attribution owed wherever a slope is shown:
+/// «© DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018,
+/// provided under COPERNICUS by the European Union and ESA».
+model DemTile {
+  id         String      @id @default(cuid())
+  /// `N43_E024` — the tile's south-west corner, as Copernicus names it.
+  tileKey    String      @unique
+  sourceUrl  String
+  fileSha256 String?
+  /// The source has no tile here (open sea): recorded so it is not fetched again.
+  absent     Boolean     @default(false)
+  pieces     Int         @default(0)
+  loadedAt   DateTime    @default(now())
+  rasters    DemRaster[]
+}
+
+/// A 256×256 piece of a `DemTile`, elevation in metres, WGS84. Pieces are
+/// GIST-indexed on their footprint, so a parcel's slope reads only the few
+/// pieces under it.
+model DemRaster {
+  id      String                  @id @default(cuid())
+  tileId  String
+  /// Optional only for the `Unsupported` reason `NitrateZonePart` records.
+  rast    Unsupported("raster")?
+  tile    DemTile                 @relation(fields: [tileId], references: [id], onDelete: Cascade)
+
+  @@index([tileId])
+}
+
 /// One official designation of nitrate vulnerable zones (#3525): the order
 /// that designated them, the file the boundary came from, and how long the
 /// designation runs. GLOBAL (no tenantId, no RLS), like the cadastre index —
