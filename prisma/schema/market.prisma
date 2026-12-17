@@ -301,12 +301,26 @@ model SourceDocumentWatch {
   changedSha256 String?
   /// Byte length of the changed document, measured the same way as `bytes`.
   changedBytes  Int?
+  /// When the standing flag was EMAILED, or null while it has not been
+  /// (#3500). The flagged-and-unnotified set is the send queue.
+  ///
+  /// This column is what makes the alert exactly-once AND retried. The
+  /// `alreadyFlagged` branch deliberately does not re-flag a standing change,
+  /// so without a notification mark a send that failed would never be
+  /// retried — the change would sit flagged and silent for ever, which is the
+  /// defect this alert exists to fix, reintroduced one layer up.
+  ///
+  /// Cleared whenever the flag is cleared (a revert, or a re-baseline), so a
+  /// LATER revision of the same document is announced again rather than being
+  /// treated as already told.
+  notifiedAt    DateTime?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   /// The flagged set is the query a review surface runs, and it is a tiny
-  /// fraction of the table, so it gets its own index.
+  /// fraction of the table, so it gets its own index. The send queue is the
+  /// same rows narrowed by `notifiedAt`, which this index already serves.
   @@index([changedAt])
   @@index([series])
 }

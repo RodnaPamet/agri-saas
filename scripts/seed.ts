@@ -58,8 +58,10 @@ import {
     publishLibraryBook,
     unpublishLibraryBook,
 } from './library/seed-library';
+import { readFileSync } from 'node:fs';
+import { loadNitrateZones } from '../src/lib/regulatory/nitrate-zone-load';
 
-const SUBCOMMANDS = ['knowledge', 'satellite', 'corpus', 'channels', 'library', 'all'] as const;
+const SUBCOMMANDS = ['knowledge', 'satellite', 'corpus', 'channels', 'library', 'nitrate-zones', 'all'] as const;
 type Subcommand = (typeof SUBCOMMANDS)[number];
 
 function isSubcommand(v: string | undefined): v is Subcommand {
@@ -89,6 +91,10 @@ function printUsage(): void {
             '                       --unpublish <slug>   take it back out of the library',
             '              Exactly one of the three. NOT part of `all`: there is no file to',
             '              default to, so including it would fail every `all` run.',
+            '  nitrate-zones  Load the official nitrate vulnerable zone boundary (#3525) from',
+            "              МОСВ's zipped shapefile, downloaded by hand from its nitrate-zone page.",
+            '              Options: --file <path.zip>. Idempotent: the same file is a no-op. The',
+            '              new boundary becomes current only once fully written. NOT part of `all`.',
             '  all         Run knowledge, then satellite, then corpus, then channels. Each step is',
             "              reported independently — one step's failure does not skip the others.",
             '              Exits non-zero if any step failed.',
@@ -115,6 +121,31 @@ function describeError(err: unknown): string {
 function readTenantSlugArg(): string | undefined {
     const idx = process.argv.indexOf('--tenant');
     return idx >= 0 ? process.argv[idx + 1] : undefined;
+}
+
+/**
+ * The nitrate-zone step (#3525). The file is supplied, never fetched: the
+ * boundary is a legal fact an operator downloads deliberately, and a server
+ * that re-fetched it would change every farm's answer without anybody looking.
+ */
+async function runNitrateZones(prisma: PrismaClient): Promise<StepResult> {
+    const file = readArg('--file');
+    if (!file) return { name: 'nitrate-zones', ok: false, detail: 'pass --file <path to the МОСВ zip>' };
+    try {
+        const res = await loadNitrateZones(prisma, readFileSync(file), undefined, (done, total) =>
+            console.log(`[nitrate-zones] ${done}/${total} polygons`),
+        );
+        return {
+            name: 'nitrate-zones',
+            ok: true,
+            detail: res.skipped
+                ? `${res.orderRef}: this file is already current (${res.pieces} pieces) — nothing to do.`
+                : `${res.orderRef}: ${res.zones} zones, ${res.polygons} polygons (${res.repaired} repaired), `
+                  + `${res.pieces} pieces, ${res.areaKm2} km² — now current.`,
+        };
+    } catch (err) {
+        return { name: 'nitrate-zones', ok: false, detail: describeError(err) };
+    }
 }
 
 function readArg(flag: string): string | undefined {
@@ -268,7 +299,9 @@ async function main(): Promise<number> {
                       ? [await runChannels(prisma)]
                       : cmd === 'library'
                         ? [await runLibrary(prisma)]
-                        : [
+                        : cmd === 'nitrate-zones'
+                          ? [await runNitrateZones(prisma)]
+                          : [
                               await runKnowledge(prisma),
                               await runSatellite(prisma),
                               await runCorpus(prisma),

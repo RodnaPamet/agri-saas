@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { getTenantCtx } from '@/app-layer/context';
-import { getSoilGuide } from '@/app-layer/usecases/knowledge';
+import { getSoilGuide, getSoilGuideGroups } from '@/app-layer/usecases/knowledge';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { jsonResponse } from '@/lib/api-response';
 import { soilLanguage } from '@/lib/knowledge/soil-guide';
@@ -21,7 +21,12 @@ export const GET = withApiErrorHandling(
         const params = await paramsPromise;
         const ctx = await getTenantCtx(params, req);
         const lang = req.nextUrl.searchParams.get('lang') ?? resolveRequestLocale();
-        const sections = getSoilGuide(ctx, soilLanguage(lang));
-        return jsonResponse({ sections });
+        const language = soilLanguage(lang);
+        // `sections` stays flat and complete, so a client that predates the
+        // groups keeps working; `groups` says how to browse them.
+        return jsonResponse({
+            sections: getSoilGuide(ctx, language),
+            groups: getSoilGuideGroups(ctx, language),
+        });
     },
 );

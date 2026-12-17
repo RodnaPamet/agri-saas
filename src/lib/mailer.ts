@@ -45,7 +45,17 @@ export type OutboundPurpose =
     | 'notification-outbox'
     | 'mail-canary'
     /** New МЗХ publications, to the owner (agri-saas#3146). */
-    | 'mzh-discovery';
+    | 'mzh-discovery'
+    /**
+     * A cited document whose CONTENT has changed, to the owner (#3500).
+     *
+     * Distinct from `mzh-discovery` and not folded into it: a new publication
+     * is news, while a revised citation means a figure the agro calendar
+     * already PUBLISHES may no longer be supported by the page it names. The
+     * two want different reading and different urgency, and one purpose for
+     * both would make them indistinguishable in the outbound log.
+     */
+    | 'mzh-watch';
 
 export interface EmailMessage {
     to: string;
