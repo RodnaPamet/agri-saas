@@ -33,8 +33,15 @@ const mockHistory = {
     error: undefined as unknown,
     isLoading: false,
 };
+// By PATH: the page reads its history, and its nitrate-zone card (#3525)
+// reads its own route. Answering both with the history payload hands the card
+// a shape it was never sent; the card is covered in nitrate-zone-card.test.tsx,
+// so here it stays quietly loading.
 jest.mock('@/lib/hooks/use-tenant-swr', () => ({
-    useTenantSWR: () => ({ ...mockHistory, mutate: jest.fn() }),
+    useTenantSWR: (path: string) =>
+        path.endsWith('/nitrate-zone')
+            ? { data: undefined, error: undefined, isLoading: true, mutate: jest.fn() }
+            : { ...mockHistory, mutate: jest.fn() },
 }));
 jest.mock('@/lib/api-client', () => ({
     apiPost: jest.fn().mockResolvedValue({ id: 'new' }),
