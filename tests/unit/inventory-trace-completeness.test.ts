@@ -1,0 +1,286 @@
+/**
+ * Lot-trace completeness — the cut fixtures (A0′ of
+ * docs/reasoning/ROADMAP.md).
+ *
+ * `traceLot` walks the genealogy breadth-first with two bounds: a depth
+ * of 12 levels and a 500-link read per level. This file builds the graphs
+ * that sit on and past those bounds, through a FAKE genealogy store that
+ * plays the repository's role over an in-memory link list, and records
+ * what the trace reports about them.
+ *
+ * BASELINE (measured at a7ddddc376, the revision before completeness was
+ * reported, and recorded in docs/implementation-notes/
+ * 2026-12-13-lot-trace-completeness.md): a cut graph came back
+ * indistinguishable from a whole one — a 13-deep chain read exactly as a
+ * 12-deep one, 501 parents as 500, and the response carried no
+ * completeness field, so the false-complete rate on the four cut fixtures
+ * was 100%. These tests assert what replaced it: each direction says
+ * COMPLETE or TRUNCATED with its reason, at the same level-read counts,
+ * plus at most one probe per direction and only at the depth bound.
+ */
+import { makeRequestContext } from '../helpers/make-context';
+
+const fakeDb = { parcel: { findMany: jest.fn().mockResolvedValue([]) } };
+jest.mock('@/lib/db-context', () => ({
+    runInTenantContext: (_ctx: unknown, fn: (db: unknown) => unknown) => fn(fakeDb),
+}));
+
+const getLotsByIds = jest.fn();
+const listParentLinks = jest.fn();
+const listChildLinks = jest.fn();
+const findConsumptionParcels = jest.fn();
+const hasUnvisitedParent = jest.fn();
+const hasUnvisitedChild = jest.fn();
+jest.mock('@/app-layer/repositories/InventoryRepository', () => ({
+    InventoryRepository: {
+        getLotsByIds,
+        listParentLinks,
+        listChildLinks,
+        findConsumptionParcels,
+        hasUnvisitedParent,
+        hasUnvisitedChild,
+    },
+}));
+
+import { traceLot } from '@/app-layer/usecases/inventory';
+
+// ─── The fake genealogy store ─────────────────────────────────────────
+
+type Link = { id: string; parentLotId: string; childLotId: string; type: string };
+
+/** The repository's default per-level read cap. */
+const REPO_TAKE = 500;
+
+function lot(id: string) {
+    return {
+        id,
+        lotCode: id.toUpperCase(),
+        quantityOnHand: 0,
+        attributesJson: null,
+        receivedAt: null,
+        item: { id: `item-${id}`, name: `Item ${id}`, category: 'SEED' },
+        unit: { id: 'u', symbol: 'kg' },
+    };
+}
+
+/**
+ * Install a genealogy. Each level read returns the matching links in link-id
+ * order (the repository's `orderBy: { id: 'asc' }`), capped at the `take`
+ * the caller passed. The probes answer the repository's question exactly:
+ * does any frontier lot have a neighbour outside the visited set?
+ */
+function installGraph(links: Link[]) {
+    const ordered = [...links].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    listParentLinks.mockImplementation((_db: unknown, _ctx: unknown, childIds: string[], take = REPO_TAKE) => {
+        const want = new Set(childIds);
+        return Promise.resolve(ordered.filter((l) => want.has(l.childLotId)).slice(0, take));
+    });
+    listChildLinks.mockImplementation((_db: unknown, _ctx: unknown, parentIds: string[], take = REPO_TAKE) => {
+        const want = new Set(parentIds);
+        return Promise.resolve(ordered.filter((l) => want.has(l.parentLotId)).slice(0, take));
+    });
+    hasUnvisitedParent.mockImplementation((_db: unknown, _ctx: unknown, childIds: string[], visited: string[]) => {
+        const want = new Set(childIds);
+        const seen = new Set(visited);
+        return Promise.resolve(ordered.some((l) => want.has(l.childLotId) && !seen.has(l.parentLotId)));
+    });
+    hasUnvisitedChild.mockImplementation((_db: unknown, _ctx: unknown, parentIds: string[], visited: string[]) => {
+        const want = new Set(parentIds);
+        const seen = new Set(visited);
+        return Promise.resolve(ordered.some((l) => want.has(l.parentLotId) && !seen.has(l.childLotId)));
+    });
+}
+
+let seq = 0;
+const link = (parent: string, child: string, type = 'DERIVATION'): Link => ({
+    id: `l${String(seq++).padStart(6, '0')}`,
+    parentLotId: parent,
+    childLotId: child,
+    type,
+});
+
+/** R ← u1 ← u2 ← … ← un : `n` ancestors, upward chain. */
+const upChain = (n: number) => Array.from({ length: n }, (_, i) => link(`u${i + 1}`, i === 0 ? 'R' : `u${i}`));
+/** R → d1 → d2 → … → dn : `n` descendants, downward chain. */
+const downChain = (n: number) => Array.from({ length: n }, (_, i) => link(i === 0 ? 'R' : `d${i}`, `d${i + 1}`));
+/** `n` parents of R at one level. */
+const upFan = (n: number) => Array.from({ length: n }, (_, i) => link(`p${i}`, 'R'));
+/** `n` children of R at one level. */
+const downFan = (n: number) => Array.from({ length: n }, (_, i) => link('R', `c${i}`));
+
+const ctx = makeRequestContext('EDITOR', { userId: 'u1', tenantId: 't1', tenantSlug: 'acme' });
+
+beforeEach(() => {
+    jest.clearAllMocks();
+    seq = 0;
+    fakeDb.parcel.findMany.mockResolvedValue([]);
+    getLotsByIds.mockImplementation((_db: unknown, _ctx: unknown, ids: string[]) => ids.map(lot));
+    findConsumptionParcels.mockResolvedValue([]);
+});
+
+const complete = { status: 'COMPLETE', reasons: [] };
+const truncated = (...reasons: string[]) => ({ status: 'TRUNCATED', reasons });
+/** Every repository read the walk made, by kind. */
+const reads = () => ({
+    parentLevels: listParentLinks.mock.calls.length,
+    childLevels: listChildLinks.mock.calls.length,
+    parentProbes: hasUnvisitedParent.mock.calls.length,
+    childProbes: hasUnvisitedChild.mock.calls.length,
+});
+
+describe('traceLot completeness — depth', () => {
+    it('a chain ending exactly at depth 12 is COMPLETE (the probe finds nothing past it)', async () => {
+        installGraph(upChain(12));
+        const r = await traceLot(ctx, 'R');
+        expect(r.ancestors).toHaveLength(12);
+        expect(r.completeness.upstream).toEqual(complete);
+        // Same 12 level reads as before, plus exactly one probe at the bound.
+        expect(reads()).toEqual({ parentLevels: 12, childLevels: 1, parentProbes: 1, childProbes: 0 });
+    });
+
+    it('a 13-deep upward chain is TRUNCATED by DEPTH, at the same 12 level reads', async () => {
+        installGraph(upChain(13));
+        const r = await traceLot(ctx, 'R');
+        expect(r.ancestors).toHaveLength(12);
+        expect(r.completeness.upstream).toEqual(truncated('DEPTH'));
+        expect(r.completeness.downstream).toEqual(complete);
+        expect(reads()).toEqual({ parentLevels: 12, childLevels: 1, parentProbes: 1, childProbes: 0 });
+    });
+
+    it('a 13-deep downward chain is TRUNCATED by DEPTH', async () => {
+        installGraph(downChain(13));
+        const r = await traceLot(ctx, 'R');
+        expect(r.descendants).toHaveLength(12);
+        expect(r.completeness.downstream).toEqual(truncated('DEPTH'));
+        expect(r.completeness.upstream).toEqual(complete);
+        expect(reads()).toEqual({ parentLevels: 1, childLevels: 12, parentProbes: 0, childProbes: 1 });
+    });
+
+    it('chains of 11 issue no probe — the frontier empties before the bound', async () => {
+        installGraph([...upChain(11), ...downChain(11)]);
+        const r = await traceLot(ctx, 'R');
+        expect(r.completeness).toEqual({ upstream: complete, downstream: complete });
+        expect(reads()).toEqual({ parentLevels: 12, childLevels: 12, parentProbes: 0, childProbes: 0 });
+    });
+
+    it('a last level whose parents were all visited is COMPLETE, not a hidden continuation', async () => {
+        // X → R directly, and X → u12 → … → u1 → R: at the bound u12's only
+        // parent is X, visited at depth 1.
+        installGraph([...upChain(12), link('X', 'R'), link('X', 'u12')]);
+        const r = await traceLot(ctx, 'R');
+        expect(r.completeness.upstream).toEqual(complete);
+        expect(reads().parentProbes).toBe(1);
+    });
+
+    it('a cycle closing at depth 12 is COMPLETE (writers cannot make one; the walk still must not lie)', async () => {
+        installGraph([...upChain(12), link('R', 'u12')]);
+        const r = await traceLot(ctx, 'R');
+        expect(r.completeness.upstream).toEqual(complete);
+        expect(r.ancestors.map((a) => a.id)).not.toContain('R');
+    });
+});
+
+describe('traceLot completeness — width', () => {
+    it('501 parents at one level: 500 used, TRUNCATED by WIDTH, same 2 level reads, no probe', async () => {
+        installGraph(upFan(501));
+        const r = await traceLot(ctx, 'R');
+        expect(r.ancestors).toHaveLength(500);
+        expect(r.edges).toHaveLength(500);
+        expect(r.completeness.upstream).toEqual(truncated('WIDTH'));
+        expect(reads()).toEqual({ parentLevels: 2, childLevels: 1, parentProbes: 0, childProbes: 0 });
+        // The one-past read: 501 asked for, so a cap is observed, not assumed.
+        expect(listParentLinks.mock.calls[0][3]).toBe(501);
+    });
+
+    it('the 500 used are the first 500 by link id — the same ones every read', async () => {
+        installGraph(upFan(501));
+        const r = await traceLot(ctx, 'R');
+        expect(r.ancestors.map((a) => a.id)).toEqual(Array.from({ length: 500 }, (_, i) => `p${i}`));
+    });
+
+    it('exactly 500 parents is COMPLETE — the cap is not reached', async () => {
+        installGraph(upFan(500));
+        const r = await traceLot(ctx, 'R');
+        expect(r.ancestors).toHaveLength(500);
+        expect(r.completeness.upstream).toEqual(complete);
+    });
+
+    it('501 children at one level is TRUNCATED by WIDTH', async () => {
+        installGraph(downFan(501));
+        const r = await traceLot(ctx, 'R');
+        expect(r.descendants).toHaveLength(500);
+        expect(r.completeness.downstream).toEqual(truncated('WIDTH'));
+    });
+
+    it('a graph cut both ways names both bounds, DEPTH before WIDTH', async () => {
+        installGraph([...upChain(13), ...Array.from({ length: 501 }, (_, i) => link(`w${i}`, 'u3'))]);
+        const r = await traceLot(ctx, 'R');
+        expect(r.completeness.upstream).toEqual(truncated('DEPTH', 'WIDTH'));
+    });
+});
+
+describe('traceLot completeness — the measured rates', () => {
+    it('false-complete rate on the four cut fixtures is 0% (was 100%)', async () => {
+        const cutFixtures = [upChain(13), downChain(13), upFan(501), downFan(501)];
+        let falseComplete = 0;
+        for (const links of cutFixtures) {
+            installGraph(links);
+            const r = await traceLot(ctx, 'R');
+            if (r.completeness.upstream.status === 'COMPLETE' && r.completeness.downstream.status === 'COMPLETE') {
+                falseComplete += 1;
+            }
+        }
+        expect(falseComplete / cutFixtures.length).toBe(0);
+    });
+
+    it('no whole fixture is reported cut (false-truncated rate 0%)', async () => {
+        const wholeFixtures = [
+            upChain(12),
+            downChain(12),
+            upFan(500),
+            downFan(500),
+            [link('S', 'A'), link('S', 'B'), link('A', 'R'), link('B', 'R')],
+            [link('L1', 'B1', 'MERGE'), link('L2', 'B1', 'MERGE'), link('B1', 'R', 'MERGE')],
+        ];
+        for (const links of wholeFixtures) {
+            installGraph(links);
+            const r = await traceLot(ctx, 'R');
+            expect(r.completeness).toEqual({ upstream: complete, downstream: complete });
+        }
+    });
+});
+
+describe('traceLot — the traversal itself is unchanged', () => {
+    it('a diamond yields one distinct node with two edges into it, at its shorter depth', async () => {
+        // Upward: S → A → R and S → B → R.
+        installGraph([link('S', 'A'), link('S', 'B'), link('A', 'R'), link('B', 'R')]);
+        const up = await traceLot(ctx, 'R');
+        expect(up.ancestors.map((a) => a.id).sort()).toEqual(['A', 'B', 'S']);
+        expect(up.edges.filter((e) => e.parentLotId === 'S')).toHaveLength(2);
+        expect(Object.fromEntries(up.ancestors.map((a) => [a.id, a.depth]))).toEqual({ A: 1, B: 1, S: 2 });
+        expect(up.root.depth).toBe(0);
+    });
+
+    it('a diamond downward: two paths to one harvest give one harvest node and two edges into it', async () => {
+        installGraph([link('R', 'A'), link('R', 'B'), link('A', 'H'), link('B', 'H')]);
+        const down = await traceLot(ctx, 'R');
+        expect(down.descendants.map((d) => d.id).sort()).toEqual(['A', 'B', 'H']);
+        expect(down.edges.filter((e) => e.childLotId === 'H')).toHaveLength(2);
+        expect(down.descendants.find((d) => d.id === 'H')!.depth).toBe(2);
+    });
+
+    it('a MERGE chain is walked and keeps its edge type, in the same 3 level reads', async () => {
+        installGraph([link('L1', 'B1', 'MERGE'), link('L2', 'B1', 'MERGE'), link('B1', 'R', 'MERGE'), link('L3', 'R', 'MERGE')]);
+        const up = await traceLot(ctx, 'R');
+        expect(up.ancestors.map((a) => a.id).sort()).toEqual(['B1', 'L1', 'L2', 'L3']);
+        expect(new Set(up.edges.map((e) => e.type))).toEqual(new Set(['MERGE']));
+        expect(reads()).toEqual({ parentLevels: 3, childLevels: 1, parentProbes: 0, childProbes: 0 });
+    });
+
+    it('the downward walk goes past one hop, one read per level, with per-node depth', async () => {
+        installGraph(downChain(3));
+        const down = await traceLot(ctx, 'R');
+        expect(down.descendants.map((d) => [d.id, d.depth])).toEqual([['d1', 1], ['d2', 2], ['d3', 3]]);
+        expect(reads()).toEqual({ parentLevels: 1, childLevels: 4, parentProbes: 0, childProbes: 0 });
+    });
+});

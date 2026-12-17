@@ -3,6 +3,7 @@ import { PrismaTx } from '@/lib/db-context';
 import { RequestContext } from '../types';
 import { buildCursorWhere, CURSOR_ORDER_BY, computePageInfo, clampLimit } from '@/lib/pagination';
 import type { PaginatedResponse } from '@/lib/dto/pagination';
+import { TRACE_LEVEL_LINK_CAP } from '@/lib/inventory/trace-walk';
 
 /** Shared include for the lot list projections (list + paginated). */
 const LOT_LIST_INCLUDE = {
@@ -233,7 +234,7 @@ export class InventoryRepository {
      */
     static async getLotsByIds(db: PrismaTx, ctx: RequestContext, ids: string[]) {
         if (ids.length === 0) return [];
-        return db.inventoryLot.findMany({ // guardrail-allow: unbounded — bounded by the id:{in} BFS frontier (≤ TRACE_MAX_DEPTH × 500)
+        return db.inventoryLot.findMany({ // guardrail-allow: unbounded — bounded by the id:{in} BFS frontier (≤ TRACE_MAX_DEPTH × TRACE_LEVEL_LINK_CAP)
             where: { tenantId: ctx.tenantId, id: { in: ids } },
             select: {
                 id: true,
@@ -247,24 +248,89 @@ export class InventoryRepository {
         });
     }
 
-    /** Genealogy edges INTO a set of child lots (one BFS level up). */
-    static async listParentLinks(db: PrismaTx, ctx: RequestContext, childLotIds: string[]) {
+    /**
+     * Genealogy edges INTO a set of child lots (one BFS level up).
+     *
+     * Ordered by link id, so a read cut at `take` keeps the same links every
+     * time. Prisma 7 already adds `ORDER BY id ASC` to a `take` read that
+     * declares no order (measured in the generated SQL); the order is spelled
+     * out so the walk's determinism does not rest on that implicit behaviour.
+     * The caller passes one more than it will use, so a cap is a fact it
+     * observes (a row past the cap came back) rather than one it cannot tell
+     * from a graph that happens to be exactly that wide.
+     */
+    static async listParentLinks(
+        db: PrismaTx,
+        ctx: RequestContext,
+        childLotIds: string[],
+        take: number = TRACE_LEVEL_LINK_CAP,
+    ) {
         if (childLotIds.length === 0) return [];
         return db.lotLink.findMany({
             where: { tenantId: ctx.tenantId, childLotId: { in: childLotIds } },
             select: { parentLotId: true, childLotId: true, type: true, logEntryId: true },
-            take: 500,
+            orderBy: { id: 'asc' },
+            take,
         });
     }
 
-    /** Genealogy edges OUT of a set of parent lots (one BFS level down). */
-    static async listChildLinks(db: PrismaTx, ctx: RequestContext, parentLotIds: string[]) {
+    /** Genealogy edges OUT of a set of parent lots (one BFS level down). Same order and cap as `listParentLinks`. */
+    static async listChildLinks(
+        db: PrismaTx,
+        ctx: RequestContext,
+        parentLotIds: string[],
+        take: number = TRACE_LEVEL_LINK_CAP,
+    ) {
         if (parentLotIds.length === 0) return [];
         return db.lotLink.findMany({
             where: { tenantId: ctx.tenantId, parentLotId: { in: parentLotIds } },
             select: { parentLotId: true, childLotId: true, type: true, logEntryId: true },
-            take: 500,
+            orderBy: { id: 'asc' },
+            take,
         });
+    }
+
+    /**
+     * Does any lot in `childLotIds` have a parent OUTSIDE `visitedLotIds`?
+     * The depth-bound probe of the trace walk: one batched existence read
+     * over the whole final frontier, never one per lot. A frontier whose
+     * parents were all visited already is not a hidden continuation.
+     */
+    static async hasUnvisitedParent(
+        db: PrismaTx,
+        ctx: RequestContext,
+        childLotIds: string[],
+        visitedLotIds: string[],
+    ): Promise<boolean> {
+        if (childLotIds.length === 0) return false;
+        const row = await db.lotLink.findFirst({
+            where: {
+                tenantId: ctx.tenantId,
+                childLotId: { in: childLotIds },
+                parentLotId: { notIn: visitedLotIds },
+            },
+            select: { id: true },
+        });
+        return row !== null;
+    }
+
+    /** `hasUnvisitedParent`, downward: any child of `parentLotIds` outside `visitedLotIds`? */
+    static async hasUnvisitedChild(
+        db: PrismaTx,
+        ctx: RequestContext,
+        parentLotIds: string[],
+        visitedLotIds: string[],
+    ): Promise<boolean> {
+        if (parentLotIds.length === 0) return false;
+        const row = await db.lotLink.findFirst({
+            where: {
+                tenantId: ctx.tenantId,
+                parentLotId: { in: parentLotIds },
+                childLotId: { notIn: visitedLotIds },
+            },
+            select: { id: true },
+        });
+        return row !== null;
     }
 
     /**

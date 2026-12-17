@@ -156,6 +156,21 @@ const MovementAckSchema = z
             'What receive and adjust answer with: the resulting balance and the new chain head. Not the lot and not the ledger entry.',
     });
 
+const TraceDirectionCompletenessSchema = z
+    .object({
+        status: z.enum(['COMPLETE', 'TRUNCATED']),
+        reasons: z.array(z.enum(['DEPTH', 'WIDTH'])),
+    })
+    .openapi('TraceDirectionCompleteness', {
+        description:
+            'Whether one direction of the walk read every lot reachable from the root through recorded links. '
+            + '`COMPLETE` is a statement about LOTS and carries no reasons. `TRUNCATED` names each bound that cut the walk, at most once each: '
+            + '`DEPTH` — the walk stopped at its 12-level bound and at least one lot on its last level has a further parent (upstream) or child (downstream) it never visited; '
+            + '`WIDTH` — one level read more links than the 500 the walk uses, so only the first 500 by link id were followed. '
+            + 'A last level whose neighbours were all visited already is COMPLETE, not cut. '
+            + 'At the depth bound the links between that last level and lots already visited are not read, so `edges` lists exactly the links the walk read.',
+    });
+
 const TraceNodeSchema = z
     .object({
         id: z.string(),
@@ -165,6 +180,10 @@ const TraceNodeSchema = z
         quantityOnHand: z.number(),
         /** Parcels this lot was consumed on, plus a harvest lot's source field. */
         fields: z.array(z.object({ id: z.string(), name: z.string() })),
+        depth: z.number().int().min(0).optional().openapi({
+            description:
+                'Levels from the traced lot at first visit, counted in this node’s own direction: the root is 0, a direct parent or child 1. Where two paths reach one lot it is the shorter. Absent from servers that predate it.',
+        }),
     })
     .openapi('TraceLotNode', {
         description: 'One lot in the genealogy graph, annotated with the fields it touched.',
@@ -309,6 +328,7 @@ export function registerInventoryPaths(registry: OpenAPIRegistry): void {
         description:
             'The FOOD-SAFETY RECALL query. Walks the genealogy graph up to the seed and input lots this one derives from, and down to the harvest lots derived from it, annotating every node with the fields it touched. ' +
             '\n\n"Given this seed lot, which fields and which harvest lots are implicated?" — and its inverse, "given this harvest, what went into it?". `edges` carries the parent/child links so a client can draw the graph rather than infer it from the arrays.' +
+            '\n\nThe walk is BOUNDED — 12 levels and 500 links a level in each direction — and says when a bound cut it: `completeness.upstream` / `completeness.downstream` are `COMPLETE` or `TRUNCATED` with the reason (`DEPTH`, `WIDTH`). A cut trace is a partial recall, and a client must not present it as the whole one.' +
             '\n\nRefusal code: `LOT_NOT_FOUND` (404).',
         tags: ['Inventory'],
         params: LotParams,
@@ -329,6 +349,16 @@ export function registerInventoryPaths(registry: OpenAPIRegistry): void {
                             type: z.string(),
                         }),
                     ),
+                    completeness: z
+                        .object({
+                            upstream: TraceDirectionCompletenessSchema,
+                            downstream: TraceDirectionCompletenessSchema,
+                        })
+                        .optional()
+                        .openapi({
+                            description:
+                                'Per direction, whether the walk read every reachable lot. Always sent by this server; ABSENT from servers that predate it, which a client must read as UNKNOWN — never as complete.',
+                        }),
                 })
                 .openapi('TraceLotResult', {
                     description:

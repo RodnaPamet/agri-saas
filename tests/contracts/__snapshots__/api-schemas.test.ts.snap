@@ -30130,6 +30130,36 @@ exports[`API contract — per-schema snapshots schema: TermsInfo 1`] = `
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: TraceDirectionCompleteness 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "status": {
+      "type": "string",
+      "enum": [
+        "COMPLETE",
+        "TRUNCATED"
+      ]
+    },
+    "reasons": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "DEPTH",
+          "WIDTH"
+        ]
+      }
+    }
+  },
+  "required": [
+    "status",
+    "reasons"
+  ],
+  "description": "Whether one direction of the walk read every lot reachable from the root through recorded links. \`COMPLETE\` is a statement about LOTS and carries no reasons. \`TRUNCATED\` names each bound that cut the walk, at most once each: \`DEPTH\` — the walk stopped at its 12-level bound and at least one lot on its last level has a further parent (upstream) or child (downstream) it never visited; \`WIDTH\` — one level read more links than the 500 the walk uses, so only the first 500 by link id were followed. A last level whose neighbours were all visited already is COMPLETE, not cut. At the depth bound the links between that last level and lots already visited are not read, so \`edges\` lists exactly the links the walk read."
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: TraceLotNode 1`] = `
 "{
   "type": "object",
@@ -30182,6 +30212,11 @@ exports[`API contract — per-schema snapshots schema: TraceLotNode 1`] = `
           "name"
         ]
       }
+    },
+    "depth": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Levels from the traced lot at first visit, counted in this node’s own direction: the root is 0, a direct parent or child 1. Where two paths reach one lot it is the shorter. Absent from servers that predate it."
     }
   },
   "required": [
@@ -30236,6 +30271,22 @@ exports[`API contract — per-schema snapshots schema: TraceLotResult 1`] = `
           "type"
         ]
       }
+    },
+    "completeness": {
+      "type": "object",
+      "properties": {
+        "upstream": {
+          "$ref": "#/components/schemas/TraceDirectionCompleteness"
+        },
+        "downstream": {
+          "$ref": "#/components/schemas/TraceDirectionCompleteness"
+        }
+      },
+      "required": [
+        "upstream",
+        "downstream"
+      ],
+      "description": "Per direction, whether the walk read every reachable lot. Always sent by this server; ABSENT from servers that predate it, which a client must read as UNKNOWN — never as complete."
     }
   },
   "required": [

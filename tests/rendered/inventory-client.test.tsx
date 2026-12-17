@@ -909,6 +909,65 @@ describe('InventoryClient — lot genealogy', () => {
         ).toBeInTheDocument();
     });
 
+    it('says which direction of a cut trace is incomplete, and why', async () => {
+        // Break: a cut recall drawn like a whole one — the operator reads
+        // "these are all the lots" when the walk stopped at a bound.
+        const u = user();
+        traceData = {
+            root: node({ id: 'n-root', lotCode: 'BATCH-A' }),
+            ancestors: [node({ id: 'n-anc', lotCode: 'SEED-1' })],
+            descendants: [node({ id: 'n-desc', lotCode: 'FLOUR-1' })],
+            edges: [],
+            completeness: {
+                upstream: { status: 'TRUNCATED', reasons: ['DEPTH'] },
+                downstream: { status: 'COMPLETE', reasons: [] },
+            },
+        };
+        renderPage();
+        await openLot(u, 'BATCH-A');
+        await u.click(screen.getByRole('button', { name: 'Show genealogy' }));
+
+        const notes = await screen.findAllByRole('note');
+        expect(notes).toHaveLength(1);
+        expect(notes[0]).toHaveTextContent(
+            'Incomplete — not every lot this one derives from was read. The chain is longer than the trace follows.',
+        );
+        expect(screen.queryByText(/not every lot produced from this one/)).toBeNull();
+    });
+
+    it('names WIDTH on the downstream note, and nothing when the server sends no completeness', async () => {
+        const u = user();
+        traceData = {
+            root: node({ id: 'n-root', lotCode: 'BATCH-A' }),
+            ancestors: [],
+            descendants: [node({ id: 'n-desc', lotCode: 'FLOUR-1' })],
+            edges: [],
+            completeness: {
+                upstream: { status: 'COMPLETE', reasons: [] },
+                downstream: { status: 'TRUNCATED', reasons: ['WIDTH'] },
+            },
+        };
+        const { unmount } = renderPage();
+        await openLot(u, 'BATCH-A');
+        await u.click(screen.getByRole('button', { name: 'Show genealogy' }));
+        expect(await screen.findByRole('note')).toHaveTextContent(
+            'Incomplete — not every lot produced from this one was read. One step has more links than the trace reads.',
+        );
+        unmount();
+
+        // An older server: no completeness field. Unknown, so no claim either way.
+        traceData = {
+            root: node({ id: 'n-root', lotCode: 'BATCH-A' }),
+            ancestors: [node({ id: 'n-anc', lotCode: 'SEED-1' })],
+            descendants: [],
+        };
+        renderPage();
+        await openLot(u, 'BATCH-A');
+        await u.click(screen.getByRole('button', { name: 'Show genealogy' }));
+        expect(await screen.findByText('SEED-1')).toBeInTheDocument();
+        expect(screen.queryByRole('note')).toBeNull();
+    });
+
     it('shows a loading line while the genealogy is in flight', async () => {
         const u = user();
         traceData = undefined;
