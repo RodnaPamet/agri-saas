@@ -1,0 +1,18 @@
+-- #3500: a flagged revision has to reach a person, exactly once, and be
+-- retried if the send failed.
+--
+-- `notifiedAt` null means "flagged and not yet told". The flagged-and-null set
+-- IS the send queue, which is what makes the alert both exactly-once and
+-- retryable: the job's `alreadyFlagged` branch deliberately does not re-flag a
+-- standing change, so without this column a failed send would never be
+-- retried and the change would sit flagged and silent for ever — the defect
+-- the alert exists to fix, one layer up.
+--
+-- Additive and nullable, so the previous image ignores it and no inverse
+-- script is needed (deploy/rollback/README.md).
+--
+-- NOT back-filled. Every row is either unflagged (where the column is
+-- meaningless) or carries a flag nobody was ever told about — which is the
+-- whole finding. Stamping those as notified would silence the first real
+-- delivery this feature ever makes.
+ALTER TABLE "SourceDocumentWatch" ADD COLUMN "notifiedAt" TIMESTAMP(3);

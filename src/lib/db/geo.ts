@@ -935,3 +935,103 @@ export function machineAreaVerdictSql(args: {
         FROM latest l CROSS JOIN area a
     `;
 }
+
+// ── Nitrate vulnerable zones (#3525) ──────────────────────────────────────
+
+/**
+ * Write ONE polygon of a zone: reproject from the source SRID, repair only
+ * when invalid, and store it SUBDIVIDED (≤256 vertices a piece).
+ *
+ * One polygon per statement is the point. The official file is three
+ * multipolygons of about a million points; `ST_MakeValid` over a whole zone
+ * was OOM-killed on a test database, and production shares a small host with
+ * two other products. A polygon at a time keeps every statement small.
+ *
+ * Returns `{ repaired, pieces }`: whether `ST_MakeValid` was needed, and how
+ * many pieces were written.
+ */
+export function insertNitrateZonePolygonSql(args: {
+    designationId: string;
+    zoneName: string;
+    polygon: Polygon;
+    sourceSrid: number;
+}): Prisma.Sql {
+    const json = JSON.stringify(args.polygon);
+    return Prisma.sql`
+        WITH src AS (
+            SELECT ST_Transform(ST_SetSRID(ST_GeomFromGeoJSON(${json}), ${args.sourceSrid}::int), 4326) AS g
+        ), fixed AS (
+            -- 'method=structure', not the default 'linework': measured on the
+            -- largest real polygon (351k points, 1,820 holes, self-intersecting),
+            -- linework peaked at 635 MB of backend memory and structure at 205
+            -- MB — the same as merely parsing it. Structure is also the right
+            -- meaning for an AREA: outer rings unioned, holes subtracted.
+            SELECT CASE WHEN ST_IsValid(g) THEN g
+                        ELSE ST_CollectionExtract(ST_MakeValid(g, 'method=structure'), 3) END AS g,
+                   NOT ST_IsValid(g) AS repaired
+            FROM src
+        ), ins AS (
+            INSERT INTO "NitrateZonePart" ("id", "designationId", "zoneName", "geometry")
+            SELECT gen_random_uuid()::text, ${args.designationId}, ${args.zoneName}, piece.geom
+            FROM fixed, LATERAL ST_Subdivide(fixed.g, 256) AS sub(geom), LATERAL ST_Dump(sub.geom) AS piece
+            WHERE NOT ST_IsEmpty(piece.geom) AND GeometryType(piece.geom) = 'POLYGON'
+            RETURNING 1
+        )
+        SELECT (SELECT repaired FROM fixed) AS repaired, (SELECT count(*)::int FROM ins) AS pieces`;
+}
+
+/** Piece count and total area (km², on the spheroid) of one designation. */
+export function nitrateZoneDesignationStatsSql(designationId: string): Prisma.Sql {
+    return Prisma.sql`
+        SELECT count(*)::int AS "partCount",
+               coalesce(sum(ST_Area("geometry"::geography)), 0) / 1e6 AS "areaKm2"
+        FROM "NitrateZonePart"
+        WHERE "designationId" = ${designationId}`;
+}
+
+/**
+ * How much of one parcel lies inside one designation's zones.
+ *
+ * Tenant-scoped by equality, as `fieldParcelKeySql` is; at most one row, and
+ * none for a parcel that is not the tenant's or is deleted. Areas are on the
+ * spheroid (`::geography`), in m². An invalid outline is repaired for the
+ * measurement only — nothing is written — and reported, because a farmer's
+ * self-intersecting field is still a field.
+ *
+ * The overlap comes back as GeoJSON so a partial or near-boundary result can
+ * be drawn; the pieces are unioned, so it is one shape and never the
+ * subdivision's seams.
+ */
+export function nitrateZoneCoverageSql(tenantId: string, parcelId: string, designationId: string): Prisma.Sql {
+    return Prisma.sql`
+        WITH p AS (
+            SELECT "geometry" AS g
+            FROM "Parcel"
+            WHERE "id" = ${parcelId} AND "tenantId" = ${tenantId} AND "deletedAt" IS NULL
+        ), pv AS (
+            SELECT CASE
+                       WHEN g IS NULL THEN NULL
+                       WHEN ST_IsValid(g) THEN g
+                       ELSE ST_CollectionExtract(ST_MakeValid(g), 3)
+                   END AS g,
+                   g IS NOT NULL AS "hasOutline",
+                   g IS NOT NULL AND NOT ST_IsValid(g) AS "repaired"
+            FROM p
+        ), hit AS (
+            SELECT ST_Union(ST_Intersection(z."geometry", pv.g)) AS i,
+                   array_agg(DISTINCT z."zoneName") AS names
+            FROM pv
+            JOIN "NitrateZonePart" z
+              ON z."designationId" = ${designationId}
+             AND z."geometry" && pv.g
+             AND ST_Intersects(z."geometry", pv.g)
+        )
+        SELECT pv."hasOutline",
+               pv."repaired",
+               CASE WHEN pv.g IS NULL OR ST_IsEmpty(pv.g) THEN NULL ELSE ST_Area(pv.g::geography) END AS "parcelM2",
+               CASE WHEN hit.i IS NULL THEN 0 ELSE ST_Area(ST_CollectionExtract(hit.i, 3)::geography) END AS "insideM2",
+               coalesce(hit.names, ARRAY[]::text[]) AS "zoneNames",
+               CASE WHEN hit.i IS NULL OR ST_IsEmpty(ST_CollectionExtract(hit.i, 3)) THEN NULL
+                    ELSE ST_AsGeoJSON(ST_CollectionExtract(hit.i, 3), 7) END AS "insideGeoJson"
+        FROM pv CROSS JOIN hit`;
+}
