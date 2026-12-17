@@ -1014,6 +1014,44 @@ model CadastreParcelPrivateOwners {
 /// one transaction with its `CadastreLookupSettlement` marker. Only geometry,
 /// identifier and land-use code are kept — the archive's address and
 /// ownership-type columns never reach this table.
+/// One load of OpenStreetMap surface water (roadmap step 2, #3521): the
+/// Geofabrik extract it came from and when. GLOBAL, like the zone tables —
+/// open data, the same for every farm. OSM is the SECOND source: the
+/// cadastre's own water parcels come first and are read from the cadastre
+/// index, never copied here. ODbL: anything shown from these rows carries
+/// «© OpenStreetMap contributors».
+///
+/// Exactly one load is `current` (partial unique index), swapped in only once
+/// fully written, as the zone designation is.
+model OsmWaterLoad {
+  id           String            @id @default(cuid())
+  /// The extract's own "data as of" timestamp, from its README.
+  dataAsOf     DateTime?
+  fileSha256   String
+  current      Boolean           @default(false)
+  featureCount Int               @default(0)
+  loadedAt     DateTime          @default(now())
+  features     OsmWaterFeature[]
+}
+
+/// One OSM water feature: a line (stream, river, canal, drain) or an area
+/// (lake, reservoir, riverbank, wetland). Lines and areas share the column,
+/// because a strip is a buffer around either.
+model OsmWaterFeature {
+  id       String                                 @id @default(cuid())
+  loadId   String
+  /// The OSM id, as text — the attribution a reader can follow back.
+  osmId    String
+  /// Geofabrik's `fclass`: stream, river, drain, canal, water, reservoir, …
+  kind     String
+  name     String?
+  /// Optional only for the `Unsupported` reason `NitrateZonePart` records.
+  geometry Unsupported("geometry(Geometry, 4326)")?
+  load     OsmWaterLoad                           @relation(fields: [loadId], references: [id], onDelete: Cascade)
+
+  @@index([loadId])
+}
+
 /// One official designation of nitrate vulnerable zones (#3525): the order
 /// that designated them, the file the boundary came from, and how long the
 /// designation runs. GLOBAL (no tenantId, no RLS), like the cadastre index —

@@ -42,17 +42,20 @@ function bbox(points: Array<[number, number]>): [number, number, number, number]
     return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
 }
 
-function shp(features: TinyFeature[]): Buffer {
+/** 5 = polygon, 3 = polyline: the same record layout, parts of points. */
+type ShapeType = 3 | 5;
+
+function shp(features: Array<{ parts: Array<Array<[number, number]>> }>, shapeType: ShapeType = 5): Buffer {
     const records: Buffer[] = [];
     const all: Array<[number, number]> = [];
     features.forEach((f, i) => {
         // Shapefile polygons: outer rings CLOCKWISE, holes counter-clockwise.
         // Callers pass rings already wound; the writer does not reorder them.
-        const rings = f.polygons.flat();
+        const rings = f.parts;
         const points = rings.flat();
         all.push(...points);
         const content = Buffer.alloc(44 + 4 * rings.length + 16 * points.length);
-        content.writeInt32LE(5, 0);
+        content.writeInt32LE(shapeType, 0);
         bbox(points).forEach((v, k) => content.writeDoubleLE(v, 4 + 8 * k));
         content.writeInt32LE(rings.length, 36);
         content.writeInt32LE(points.length, 40);
@@ -77,37 +80,60 @@ function shp(features: TinyFeature[]): Buffer {
     head.writeInt32BE(9994, 0);
     head.writeInt32BE((100 + body.length) / 2, 24);
     head.writeInt32LE(1000, 28);
-    head.writeInt32LE(5, 32);
+    head.writeInt32LE(shapeType, 32);
     bbox(all).forEach((v, k) => head.writeDoubleLE(v, 36 + 8 * k));
     return Buffer.concat([head, body]);
 }
 
-function dbf(features: TinyFeature[]): Buffer {
+function dbf(
+    fieldNames: string[],
+    records: Array<Record<string, string>>,
+    encode: (text: string) => Buffer = cp1251,
+): Buffer {
     const width = 50;
-    const header = Buffer.alloc(32 + 32 + 1);
+    const header = Buffer.alloc(32 + 32 * fieldNames.length + 1);
     header.writeUInt8(0x03, 0);
     header.writeUInt8(124, 1);
     header.writeUInt8(1, 2);
     header.writeUInt8(1, 3);
-    header.writeUInt32LE(features.length, 4);
+    header.writeUInt32LE(records.length, 4);
     header.writeUInt16LE(header.length, 8);
-    header.writeUInt16LE(1 + width, 10);
-    header.write('NAME', 32, 'ascii');
-    header.write('C', 32 + 11, 'ascii');
-    header.writeUInt8(width, 32 + 16);
-    header.writeUInt8(0x0d, 64);
-    const rows = features.map((f) => {
-        const row = Buffer.alloc(1 + width, 0x20);
-        cp1251(f.name).copy(row, 1);
+    header.writeUInt16LE(1 + width * fieldNames.length, 10);
+    fieldNames.forEach((name, k) => {
+        header.write(name, 32 + 32 * k, 'ascii');
+        header.write('C', 32 + 32 * k + 11, 'ascii');
+        header.writeUInt8(width, 32 + 32 * k + 16);
+    });
+    header.writeUInt8(0x0d, 32 + 32 * fieldNames.length);
+    const rows = records.map((r) => {
+        const row = Buffer.alloc(1 + width * fieldNames.length, 0x20);
+        fieldNames.forEach((name, k) => encode(r[name] ?? '').copy(row, 1 + width * k));
         return row;
     });
     return Buffer.concat([header, ...rows, Buffer.from([0x1a])]);
 }
 
+/**
+ * One layer's files, for a zip holding several (the OSM extract): any shape
+ * type, any text fields, UTF-8 with a `.cpg` saying so.
+ */
+export function tinyLayer(
+    zip: JSZip,
+    base: string,
+    shapeType: ShapeType,
+    records: Array<{ fields: Record<string, string>; parts: Array<Array<[number, number]>> }>,
+): void {
+    const fieldNames = [...new Set(records.flatMap((r) => Object.keys(r.fields)))];
+    zip.file(`${base}.shp`, shp(records, shapeType));
+    zip.file(`${base}.dbf`, dbf(fieldNames, records.map((r) => r.fields), (t) => Buffer.from(t, 'utf8')));
+    zip.file(`${base}.cpg`, 'UTF-8');
+    zip.file(`${base}.prj`, 'GEOGCS["GCS_WGS_1984",DATUM["D_WGS_1984",SPHEROID["WGS_1984",6378137.0,298.257223563]],PRIMEM["Greenwich",0.0],UNIT["Degree",0.0174532925199433]]');
+}
+
 export async function tinyShapefileZip(features: TinyFeature[], opts: { prj?: string | null } = {}): Promise<Buffer> {
     const zip = new JSZip();
-    zip.file('zones.shp', shp(features));
-    zip.file('zones.dbf', dbf(features));
+    zip.file('zones.shp', shp(features.map((f) => ({ parts: f.polygons.flat() }))));
+    zip.file('zones.dbf', dbf(['NAME'], features.map((f) => ({ NAME: f.name }))));
     const prj = opts.prj === undefined ? UTM35N_PRJ : opts.prj;
     if (prj !== null) zip.file('zones.prj', prj);
     return zip.generateAsync({ type: 'nodebuffer' });

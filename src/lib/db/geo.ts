@@ -1035,3 +1035,92 @@ export function nitrateZoneCoverageSql(tenantId: string, parcelId: string, desig
                     ELSE ST_AsGeoJSON(ST_CollectionExtract(hit.i, 3), 7) END AS "insideGeoJson"
         FROM pv CROSS JOIN hit`;
 }
+
+// ── Surface water and the no-fertiliser strips (roadmap step 2, #3521) ──
+
+/**
+ * Write a batch of OSM water features, already in WGS84 (Geofabrik ships
+ * EPSG:4326). One JSON array per statement — a few hundred features — so
+ * the 55k-feature load is a hundred-odd small statements, never one large
+ * one (the zone load's lesson). An invalid shape is repaired, not dropped:
+ * a stream drawn with a self-touching bend is still a stream.
+ */
+export function insertOsmWaterFeaturesSql(
+    loadId: string,
+    features: ReadonlyArray<{ osmId: string; kind: string; name: string | null; geometry: Geometry }>,
+): Prisma.Sql {
+    const json = JSON.stringify(features);
+    return Prisma.sql`
+        INSERT INTO "OsmWaterFeature" ("id", "loadId", "osmId", "kind", "name", "geometry")
+        SELECT gen_random_uuid()::text, ${loadId}, e->>'osmId', e->>'kind', NULLIF(e->>'name', ''),
+               CASE WHEN ST_IsValid(s.g) THEN s.g ELSE ST_MakeValid(s.g) END
+        FROM jsonb_array_elements(${json}::jsonb) AS e,
+             LATERAL (SELECT ST_SetSRID(ST_GeomFromGeoJSON((e->'geometry')::text), 4326) AS g) AS s
+        WHERE NOT ST_IsEmpty(s.g)`;
+}
+
+/**
+ * The surface water near one parcel and how much of the parcel lies within
+ * 5, 10 and 50 m of it — from the cadastre's water parcels AND the current OSM
+ * load together.
+ *
+ * Tenant-scoped by equality, like `nitrateZoneCoverageSql`; no row for a
+ * parcel that is not the tenant's, is deleted or has no outline. Candidates
+ * are found by box first (~0.001°, comfortably over 50 m at Bulgaria's
+ * latitudes): the cadastre rows by their four derived bbox columns — their
+ * outline is JSONB with no spatial index — and the OSM rows by GIST. Only
+ * then is any distance measured, on the spheroid.
+ *
+ * `nearest` is the five closest features within 50 m, nearest first. The
+ * strip areas are of the PARCEL inside each buffer, in m².
+ */
+export function waterStripsSql(args: {
+    tenantId: string;
+    parcelId: string;
+    kkkrCodes: readonly string[];
+    osmLoadId: string | null;
+}): Prisma.Sql {
+    const codes = [...args.kkkrCodes];
+    return Prisma.sql`
+        WITH p AS (
+            SELECT CASE WHEN ST_IsValid("geometry") THEN "geometry"
+                        ELSE ST_CollectionExtract(ST_MakeValid("geometry"), 3) END AS g,
+                   NOT ST_IsValid("geometry") AS repaired
+            FROM "Parcel"
+            WHERE "id" = ${args.parcelId} AND "tenantId" = ${args.tenantId}
+              AND "deletedAt" IS NULL AND "geometry" IS NOT NULL
+        ), box AS (
+            SELECT ST_Expand(g, 0.001) AS b FROM p
+        ), kk AS (
+            SELECT 'kkkr'::text AS source, c."cadastralId" AS ref, c."nusetype" AS raw, NULL::text AS name,
+                   ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON(c."geometry"::text), 4326)) AS w
+            FROM "CadastreLookupParcel" c, box
+            WHERE c."nusetype" = ANY(${codes}::text[]) AND c."geometry" IS NOT NULL
+              AND c."maxLon" >= ST_XMin(box.b) AND c."minLon" <= ST_XMax(box.b)
+              AND c."maxLat" >= ST_YMin(box.b) AND c."minLat" <= ST_YMax(box.b)
+        ), os AS (
+            SELECT 'osm'::text, f."osmId", f."kind", f."name", f."geometry"
+            FROM "OsmWaterFeature" f, box
+            WHERE f."loadId" = ${args.osmLoadId ?? ''} AND f."geometry" && box.b
+        ), near AS (
+            SELECT w.source, w.ref, w.raw, w.name, w.w, ST_Distance(w.w::geography, p.g::geography) AS d
+            FROM (SELECT * FROM kk UNION ALL SELECT * FROM os) AS w, p
+        ), within AS (
+            SELECT * FROM near WHERE d <= 50
+        ), u AS (
+            SELECT ST_Union(w) AS uw FROM within
+        )
+        SELECT p.repaired,
+               ST_Area(p.g::geography) AS "parcelM2",
+               (SELECT coalesce(json_agg(json_build_object(
+                           'source', x.source, 'ref', x.ref, 'raw', x.raw, 'name', x.name, 'distanceM', x.d)
+                           ORDER BY x.d), '[]'::json)
+                  FROM (SELECT * FROM within ORDER BY d LIMIT 5) AS x) AS nearest,
+               CASE WHEN u.uw IS NULL THEN 0
+                    ELSE ST_Area(ST_Intersection(p.g, ST_Buffer(u.uw::geography, 5)::geometry)::geography) END AS "m2Within5",
+               CASE WHEN u.uw IS NULL THEN 0
+                    ELSE ST_Area(ST_Intersection(p.g, ST_Buffer(u.uw::geography, 10)::geometry)::geography) END AS "m2Within10",
+               CASE WHEN u.uw IS NULL THEN 0
+                    ELSE ST_Area(ST_Intersection(p.g, ST_Buffer(u.uw::geography, 50)::geometry)::geography) END AS "m2Within50"
+        FROM p LEFT JOIN u ON true`;
+}

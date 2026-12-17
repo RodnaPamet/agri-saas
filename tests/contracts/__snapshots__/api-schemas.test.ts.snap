@@ -31792,6 +31792,196 @@ exports[`API contract — per-schema snapshots schema: VerifyFarmClaimRequest 1`
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: WaterKind 1`] = `
+"{
+  "type": "string",
+  "enum": [
+    "river",
+    "stream",
+    "lake",
+    "reservoir",
+    "pond",
+    "fishpond",
+    "canal",
+    "irrigation-canal",
+    "drainage-canal",
+    "drain",
+    "swamp",
+    "wetland",
+    "spring",
+    "facility",
+    "ravine",
+    "other"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: WaterStrips 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "parcelId": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "measured",
+        "unknown"
+      ]
+    },
+    "unknownReason": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "no-outline",
+        "invalid-outline",
+        null
+      ]
+    },
+    "outlineRepaired": {
+      "type": "boolean"
+    },
+    "parcelAreaHa": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "nearest": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "kkkr",
+              "osm"
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/WaterKind"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "distanceM": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "source",
+          "kind",
+          "name",
+          "distanceM"
+        ]
+      },
+      "description": "Nearest first, within 50 m, at most five. Empty means none FOUND — read \`sources\` for what was looked at."
+    },
+    "strips": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "metres": {
+            "anyOf": [
+              {
+                "type": "number",
+                "enum": [
+                  5
+                ]
+              },
+              {
+                "type": "number",
+                "enum": [
+                  10
+                ]
+              },
+              {
+                "type": "number",
+                "enum": [
+                  50
+                ]
+              }
+            ]
+          },
+          "areaHa": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "metres",
+          "areaHa"
+        ]
+      },
+      "description": "The parcel area within each width of any counted water."
+    },
+    "widthPending": {
+      "type": "string",
+      "enum": [
+        "slope"
+      ],
+      "description": "Which width applies depends on the slope (ДЗЕС 4: 5 m up to 5%, 10 m up to 10%, 50 m beyond). Not decided here; never guess one."
+    },
+    "sources": {
+      "type": "object",
+      "properties": {
+        "cadastre": {
+          "type": "string",
+          "enum": [
+            "checked",
+            "not-indexed",
+            "no-settlement"
+          ],
+          "description": "\`checked\` covers the parcel's own settlement; water just over a settlement line is not in it."
+        },
+        "osm": {
+          "type": "string",
+          "enum": [
+            "checked",
+            "not-loaded"
+          ]
+        },
+        "osmDataAsOf": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "cadastre",
+        "osm",
+        "osmDataAsOf"
+      ]
+    },
+    "osmAttribution": {
+      "type": "boolean",
+      "description": "OSM rows contributed: show «© OpenStreetMap contributors»."
+    }
+  },
+  "required": [
+    "parcelId",
+    "status",
+    "unknownReason",
+    "outlineRepaired",
+    "parcelAreaHa",
+    "nearest",
+    "strips",
+    "widthPending",
+    "sources",
+    "osmAttribution"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: WebVitalBeacon 1`] = `
 "{
   "type": "object",
