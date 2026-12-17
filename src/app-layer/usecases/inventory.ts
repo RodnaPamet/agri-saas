@@ -13,6 +13,7 @@ import { ModuleSettingsRepository } from '../repositories/ModuleSettingsReposito
 import { AuditLogRepository } from '../repositories/AuditLogRepository';
 import { resolveEnabledModules } from '@/lib/modules';
 import { computeAppliedQuantity } from '@/lib/units/applied-quantity';
+import { walkBounded, type TraceDirectionCompleteness } from '@/lib/inventory/trace-walk';
 import {
     appendStockTransaction,
     appendLotLink,
@@ -1005,8 +1006,6 @@ export async function recordHarvestLot(
 
 // ─── Traceability walk (seed-lot → field → harvest-lot) ────────────
 
-const TRACE_MAX_DEPTH = 12;
-
 export interface TraceLotNode {
     id: string;
     lotCode: string;
@@ -1015,6 +1014,8 @@ export interface TraceLotNode {
     quantityOnHand: number;
     /** Fields this lot touched — consumed-on parcels + (harvest) source field. */
     fields: { id: string; name: string }[];
+    /** Levels from the root at first visit, in this lot's direction (the root is 0). */
+    depth: number;
 }
 
 export interface TraceLotEdge {
@@ -1030,6 +1031,11 @@ export interface TraceLotResult {
     /** Downstream harvest/output lots (BFS down). */
     descendants: TraceLotNode[];
     edges: TraceLotEdge[];
+    /**
+     * Whether each direction's walk read every reachable lot, or which bound
+     * cut it (`DEPTH`, `WIDTH`). See `@/lib/inventory/trace-walk`.
+     */
+    completeness: { upstream: TraceDirectionCompleteness; downstream: TraceDirectionCompleteness };
 }
 
 /**
@@ -1045,42 +1051,30 @@ export async function traceLot(ctx: RequestContext, rootLotId: string): Promise<
         const [root] = await InventoryRepository.getLotsByIds(db, ctx, [rootLotId]);
         if (!root) throw codedNotFound('LOT_NOT_FOUND', 'That lot was not found.');
 
-        const edges: TraceLotEdge[] = [];
-        const seen = new Set<string>([rootLotId]);
-
-        // BFS up (ancestors) and down (descendants), one query per level.
-        const ancestorIds = new Set<string>();
-        let frontier = [rootLotId];
-        for (let depth = 0; depth < TRACE_MAX_DEPTH && frontier.length; depth++) {
-            const links = await InventoryRepository.listParentLinks(db, ctx, frontier);
-            const next: string[] = [];
-            for (const l of links) {
-                edges.push({ parentLotId: l.parentLotId, childLotId: l.childLotId, type: l.type });
-                if (!seen.has(l.parentLotId)) {
-                    seen.add(l.parentLotId);
-                    ancestorIds.add(l.parentLotId);
-                    next.push(l.parentLotId);
-                }
-            }
-            frontier = next;
-        }
-
-        const descendantIds = new Set<string>();
-        frontier = [rootLotId];
-        const seenDown = new Set<string>([rootLotId]);
-        for (let depth = 0; depth < TRACE_MAX_DEPTH && frontier.length; depth++) {
-            const links = await InventoryRepository.listChildLinks(db, ctx, frontier);
-            const next: string[] = [];
-            for (const l of links) {
-                edges.push({ parentLotId: l.parentLotId, childLotId: l.childLotId, type: l.type });
-                if (!seenDown.has(l.childLotId)) {
-                    seenDown.add(l.childLotId);
-                    descendantIds.add(l.childLotId);
-                    next.push(l.childLotId);
-                }
-            }
-            frontier = next;
-        }
+        // BFS up (ancestors) and down (descendants), one batched query per
+        // level, each direction with its own visited set. Both bounds are
+        // observed and reported, never silent (`walkBounded`).
+        const up = await walkBounded({
+            rootId: rootLotId,
+            readLevel: (frontier, take) => InventoryRepository.listParentLinks(db, ctx, frontier, take),
+            neighbourOf: (l) => l.parentLotId,
+            hasUnvisitedNeighbour: (frontier, visited) =>
+                InventoryRepository.hasUnvisitedParent(db, ctx, frontier, visited),
+        });
+        const down = await walkBounded({
+            rootId: rootLotId,
+            readLevel: (frontier, take) => InventoryRepository.listChildLinks(db, ctx, frontier, take),
+            neighbourOf: (l) => l.childLotId,
+            hasUnvisitedNeighbour: (frontier, visited) =>
+                InventoryRepository.hasUnvisitedChild(db, ctx, frontier, visited),
+        });
+        const edges: TraceLotEdge[] = [...up.links, ...down.links].map((l) => ({
+            parentLotId: l.parentLotId,
+            childLotId: l.childLotId,
+            type: l.type,
+        }));
+        const ancestorIds = up.reached;
+        const descendantIds = down.reached;
 
         const allIds = [rootLotId, ...ancestorIds, ...descendantIds];
         const lots = await InventoryRepository.getLotsByIds(db, ctx, allIds);
@@ -1111,21 +1105,29 @@ export async function traceLot(ctx: RequestContext, rootLotId: string): Promise<
             for (const [lotId, pid] of harvestParcelIds) addField(lotId, pid, pname.get(pid));
         }
 
-        const toNode = (l: (typeof lots)[number]): TraceLotNode => ({
+        const toNode = (l: (typeof lots)[number], depth: number): TraceLotNode => ({
             id: l.id,
             lotCode: l.lotCode,
             item: { id: l.item.id, name: l.item.name, category: l.item.category },
             unitSymbol: l.unit.symbol,
             quantityOnHand: toNum(l.quantityOnHand),
             fields: [...(fieldsByLot.get(l.id) ?? new Map()).entries()].map(([id, name]) => ({ id, name })),
+            depth,
         });
         const byId = new Map(lots.map((l) => [l.id, l]));
 
         return {
-            root: toNode(byId.get(rootLotId)!),
-            ancestors: [...ancestorIds].map((id) => byId.get(id)).filter(Boolean).map((l) => toNode(l!)),
-            descendants: [...descendantIds].map((id) => byId.get(id)).filter(Boolean).map((l) => toNode(l!)),
+            root: toNode(byId.get(rootLotId)!, 0),
+            ancestors: ancestorIds
+                .map((id) => byId.get(id))
+                .filter(Boolean)
+                .map((l) => toNode(l!, up.depthById.get(l!.id)!)),
+            descendants: descendantIds
+                .map((id) => byId.get(id))
+                .filter(Boolean)
+                .map((l) => toNode(l!, down.depthById.get(l!.id)!)),
             edges,
+            completeness: { upstream: up.completeness, downstream: down.completeness },
         };
     });
 }
