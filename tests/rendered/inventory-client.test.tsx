@@ -968,6 +968,142 @@ describe('InventoryClient — lot genealogy', () => {
         expect(screen.queryByRole('note')).toBeNull();
     });
 
+    describe('witness path — how a lot got here', () => {
+        afterEach(restoreViewport);
+
+        // On a desktop the lot opens from its QR deep link: the row click is
+        // the table's, and this suite is about the modal, not the table.
+        async function openLotDesktop() {
+            searchParams = new URLSearchParams('lotId=lot-a');
+            renderPage();
+            await waitFor(() => expect(document.getElementById('movement-form')).not.toBeNull());
+        }
+
+        // R (the traced harvest) ← H1 (a harvest recorded before the season
+        // window, no marker) ← S1 (the seed it derived from), and R → BLEND
+        // through a MERGE.
+        const witnessTrace = () => ({
+            root: node({ id: 'n-root', lotCode: 'BATCH-A' }),
+            ancestors: [
+                node({
+                    id: 'n-h1',
+                    lotCode: 'HARV-OLD',
+                    depth: 1,
+                    witness: {
+                        lotIds: ['n-root', 'n-h1'],
+                        steps: [
+                            { linkId: 'l1', type: 'DERIVATION', parentLotId: 'n-h1', childLotId: 'n-root', seasonBounded: true },
+                        ],
+                    },
+                }),
+                node({
+                    id: 'n-s1',
+                    lotCode: 'SEED-1',
+                    depth: 2,
+                    witness: {
+                        lotIds: ['n-root', 'n-h1', 'n-s1'],
+                        steps: [
+                            { linkId: 'l1', type: 'DERIVATION', parentLotId: 'n-h1', childLotId: 'n-root', seasonBounded: true },
+                            { linkId: 'l2', type: 'DERIVATION', parentLotId: 'n-s1', childLotId: 'n-h1', seasonBounded: false },
+                        ],
+                    },
+                }),
+            ],
+            descendants: [
+                node({
+                    id: 'n-blend',
+                    lotCode: 'BLEND-1',
+                    depth: 1,
+                    witness: {
+                        lotIds: ['n-root', 'n-blend'],
+                        steps: [
+                            { linkId: 'l3', type: 'MERGE', parentLotId: 'n-root', childLotId: 'n-blend', seasonBounded: null },
+                        ],
+                    },
+                }),
+            ],
+            edges: [],
+            completeness: {
+                upstream: { status: 'COMPLETE', reasons: [] },
+                downstream: { status: 'COMPLETE', reasons: [] },
+            },
+        });
+
+        it('shows one ancestor\'s path lot by lot, and notes the harvest that is not season-bounded (desktop)', async () => {
+            // Break: the reviewer sees SEED-1 listed as an ancestor with no way
+            // to tell which harvest put it there — or that that harvest's
+            // parents were never limited to its season.
+            setViewport('desktop');
+            const u = user();
+            traceData = witnessTrace();
+            await openLotDesktop();
+            await u.click(screen.getByRole('button', { name: 'Show genealogy' }));
+            await screen.findByText('SEED-1');
+
+            // Collapsed by default: no path, no season note.
+            expect(screen.queryByRole('list', { name: 'Path from this lot to SEED-1' })).toBeNull();
+            expect(screen.queryByRole('note')).toBeNull();
+
+            const toggles = screen.getAllByRole('button', { name: 'How it got here' });
+            // One per ancestor and descendant; the root has no path.
+            expect(toggles).toHaveLength(3);
+            await u.click(toggles[1]); // SEED-1, the second ancestor
+
+            const path = await screen.findByRole('list', { name: 'Path from this lot to SEED-1' });
+            const steps = within(path).getAllByRole('listitem');
+            expect(steps.map((li) => li.textContent)).toEqual([
+                'BATCH-A',
+                '↑ DerivationHARV-OLD',
+                '↑ DerivationSEED-1',
+            ]);
+            expect(screen.getByRole('note')).toHaveTextContent(
+                "Harvest HARV-OLD: its source lots are not limited to its season, because it was recorded before that rule existed.",
+            );
+            expect(toggles[1]).toHaveAttribute('aria-expanded', 'true');
+
+            await u.click(screen.getByRole('button', { name: 'Hide path' }));
+            expect(screen.queryByRole('list', { name: 'Path from this lot to SEED-1' })).toBeNull();
+        });
+
+        it('adds no season note to a season-bounded harvest or a blend (phone)', async () => {
+            // Break: a note on every DERIVATION step — or on a MERGE, where no
+            // season applies — would make the one that matters unreadable.
+            setViewport('mobile');
+            const u = user();
+            traceData = witnessTrace();
+            renderPage();
+            await openLot(u, 'BATCH-A');
+            await u.click(screen.getByRole('button', { name: 'Show genealogy' }));
+            await screen.findByText('SEED-1');
+            const toggles = screen.getAllByRole('button', { name: 'How it got here' });
+
+            await u.click(toggles[0]); // HARV-OLD — reached through a bounded step
+            const path = await screen.findByRole('list', { name: 'Path from this lot to HARV-OLD' });
+            expect(within(path).getAllByRole('listitem')).toHaveLength(2);
+            await u.click(toggles[2]); // BLEND-1 — a MERGE
+            const blend = await screen.findByRole('list', { name: 'Path from this lot to BLEND-1' });
+            expect(within(blend).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+                'BATCH-A',
+                '↓ BlendBLEND-1',
+            ]);
+            expect(screen.queryByRole('note')).toBeNull();
+        });
+
+        it('offers no path for an older server that sends no witness', async () => {
+            setViewport('desktop');
+            const u = user();
+            traceData = {
+                root: node({ id: 'n-root', lotCode: 'BATCH-A' }),
+                ancestors: [node({ id: 'n-anc', lotCode: 'SEED-1' })],
+                descendants: [],
+            };
+            await openLotDesktop();
+            await u.click(screen.getByRole('button', { name: 'Show genealogy' }));
+            await screen.findByText('SEED-1');
+            expect(screen.queryByRole('button', { name: 'How it got here' })).toBeNull();
+        });
+    });
+
     it('shows a loading line while the genealogy is in flight', async () => {
         const u = user();
         traceData = undefined;

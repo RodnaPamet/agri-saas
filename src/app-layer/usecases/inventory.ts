@@ -917,6 +917,37 @@ export interface HarvestLotResult {
 }
 
 /**
+ * The marker a harvest lot carries in `attributesJson.derivationWindow` (A2):
+ * its DERIVATION parents were chosen under the season window of #3504, and
+ * `previousHarvestAt` is where that window began (`null` when the field had
+ * no earlier harvest, or the harvest named no field, so no consumption could
+ * be auto-linked at all). Lots minted before the marker existed do not carry
+ * it and are NOT backfilled: their links are append-only, and they genuinely
+ * were not season-bounded. Explicit `sourceLotIds` are the caller's choice
+ * and are linked as given under either rule. Not author text — an ISO
+ * instant the server computed — so it needs no sanitising, and
+ * `InventoryLot.attributesJson` is not in the encrypted-fields manifest.
+ */
+// A type alias, not an interface: an alias is assignable to Prisma's
+// `InputJsonObject` (it carries an implicit index signature), an interface is not.
+export type HarvestDerivationWindow = {
+    version: 1;
+    previousHarvestAt: string | null;
+};
+
+export function harvestDerivationWindow(previousHarvestAt: Date | null): HarvestDerivationWindow {
+    return { version: 1, previousHarvestAt: previousHarvestAt ? previousHarvestAt.toISOString() : null };
+}
+
+/** Does a lot's `attributesJson` carry a version-1 derivation-window marker? */
+export function hasDerivationWindowMarker(attributesJson: unknown): boolean {
+    if (!attributesJson || typeof attributesJson !== 'object' || Array.isArray(attributesJson)) return false;
+    const marker = (attributesJson as { derivationWindow?: unknown }).derivationWindow;
+    if (!marker || typeof marker !== 'object' || Array.isArray(marker)) return false;
+    return (marker as { version?: unknown }).version === 1;
+}
+
+/**
  * Mint the inventory lot a HARVEST journal entry produces, post its
  * HARVEST_IN ledger entry, and record lot genealogy. Runs INSIDE the
  * caller's tenant transaction (`db`) — called from `journal.createLogEntry`
@@ -952,6 +983,18 @@ export async function recordHarvestLot(
         sanitizePlainText((input.lotCode ?? '').trim()) ||
         `HARV-${new Date().toISOString().slice(0, 10)}-${input.logEntryId.slice(-6)}`;
 
+    // The season window is read BEFORE the lot exists, so the lot can carry
+    // the marker saying it was derived under it (A2, `derivationWindow`). The
+    // read excludes this harvest's own entry, so the order changes nothing it
+    // finds: this lot has no HARVEST_IN yet either way.
+    const seasonWindow: { lotIds: string[]; truncated: boolean; previousHarvestAt: Date | null } = input.parcelId
+        ? await InventoryRepository.findInputLotsConsumedOnParcel(db, ctx, {
+              parcelId: input.parcelId,
+              harvestedAt: input.harvestedAt,
+              logEntryId: input.logEntryId,
+          })
+        : { lotIds: [], truncated: false, previousHarvestAt: null };
+
     const lot = await InventoryRepository.createLot(db, ctx, {
         itemId: item.id,
         lotCode,
@@ -969,7 +1012,10 @@ export async function recordHarvestLot(
         // site. If one is added, validate at that door too.
         expiresAt: input.expiresAt ? new Date(input.expiresAt) : null,
         receivedAt: new Date(),
-        ...(input.parcelId ? { attributesJson: { harvestedFromParcelId: input.parcelId } } : {}),
+        attributesJson: {
+            ...(input.parcelId ? { harvestedFromParcelId: input.parcelId } : {}),
+            derivationWindow: harvestDerivationWindow(seasonWindow.previousHarvestAt),
+        },
     });
 
     // HARVEST_IN — the output stock, chained + linked to the journal entry.
@@ -989,11 +1035,7 @@ export async function recordHarvestLot(
     const parentIds = new Set<string>(input.sourceLotIds ?? []);
     let derivationTruncated = false;
     if (input.parcelId) {
-        const consumed = await InventoryRepository.findInputLotsConsumedOnParcel(db, ctx, {
-            parcelId: input.parcelId,
-            harvestedAt: input.harvestedAt,
-            logEntryId: input.logEntryId,
-        });
+        const consumed = seasonWindow;
         for (const id of consumed.lotIds) parentIds.add(id);
         if (consumed.truncated) {
             derivationTruncated = true;
@@ -1059,6 +1101,34 @@ export interface TraceLotNode {
     fields: { id: string; name: string }[];
     /** Levels from the root at first visit, in this lot's direction (the root is 0). */
     depth: number;
+    /**
+     * How the walk reached this lot: ONE shortest path back to the root, read
+     * off the walk's parent pointers (`walkBounded`). Present on every
+     * ancestor and descendant, absent on the root. It is a witness that the
+     * lot is reachable, never a claim that no other path exists.
+     */
+    witness?: TraceLotWitness;
+}
+
+export interface TraceWitnessStep {
+    linkId: string;
+    type: string;
+    parentLotId: string;
+    childLotId: string;
+    /**
+     * For a DERIVATION step: `true` when the harvest (child) lot carries the
+     * `derivationWindow` marker, so its parents were limited to its season;
+     * `false` when it does not (a harvest recorded before the window). `null`
+     * for a MERGE or SPLIT step, where no season applies.
+     */
+    seasonBounded: boolean | null;
+}
+
+export interface TraceLotWitness {
+    /** The root first, this lot last. */
+    lotIds: string[];
+    /** `steps[i]` is the link between `lotIds[i]` and `lotIds[i + 1]`. */
+    steps: TraceWitnessStep[];
 }
 
 export interface TraceLotEdge {
@@ -1148,6 +1218,42 @@ export async function traceLot(ctx: RequestContext, rootLotId: string): Promise<
             for (const [lotId, pid] of harvestParcelIds) addField(lotId, pid, pname.get(pid));
         }
 
+        const byId = new Map(lots.map((l) => [l.id, l]));
+        const withWitness = (node: TraceLotNode, witness: TraceLotWitness | undefined): TraceLotNode =>
+            witness ? { ...node, witness } : node;
+
+        // One path back to the root per lot, read off the parent pointers the
+        // walk already holds — no read. `back` is the lot one level nearer the
+        // root across a pointer link, in that direction.
+        const witnessOf = (
+            id: string,
+            pointers: Map<string, (typeof up.links)[number]>,
+            back: (l: (typeof up.links)[number]) => string,
+        ): TraceLotWitness | undefined => {
+            const lotIds = [id];
+            const reversed: TraceWitnessStep[] = [];
+            let at = id;
+            while (at !== rootLotId) {
+                const l = pointers.get(at);
+                // Every reached lot has a pointer; a missing one (never
+                // expected) leaves the node without a witness, not a wrong one.
+                if (!l || reversed.length > pointers.size) return undefined;
+                reversed.push({
+                    linkId: l.id,
+                    type: l.type,
+                    parentLotId: l.parentLotId,
+                    childLotId: l.childLotId,
+                    seasonBounded:
+                        l.type === 'DERIVATION'
+                            ? hasDerivationWindowMarker(byId.get(l.childLotId)?.attributesJson)
+                            : null,
+                });
+                at = back(l);
+                lotIds.push(at);
+            }
+            return { lotIds: lotIds.reverse(), steps: reversed.reverse() };
+        };
+
         const toNode = (l: (typeof lots)[number], depth: number): TraceLotNode => ({
             id: l.id,
             lotCode: l.lotCode,
@@ -1157,18 +1263,17 @@ export async function traceLot(ctx: RequestContext, rootLotId: string): Promise<
             fields: [...(fieldsByLot.get(l.id) ?? new Map()).entries()].map(([id, name]) => ({ id, name })),
             depth,
         });
-        const byId = new Map(lots.map((l) => [l.id, l]));
 
         return {
             root: toNode(byId.get(rootLotId)!, 0),
             ancestors: ancestorIds
                 .map((id) => byId.get(id))
                 .filter(Boolean)
-                .map((l) => toNode(l!, up.depthById.get(l!.id)!)),
+                .map((l) => withWitness(toNode(l!, up.depthById.get(l!.id)!), witnessOf(l!.id, up.parentLinkById, (k) => k.childLotId))),
             descendants: descendantIds
                 .map((id) => byId.get(id))
                 .filter(Boolean)
-                .map((l) => toNode(l!, down.depthById.get(l!.id)!)),
+                .map((l) => withWitness(toNode(l!, down.depthById.get(l!.id)!), witnessOf(l!.id, down.parentLinkById, (k) => k.parentLotId))),
             edges,
             completeness: { upstream: up.completeness, downstream: down.completeness },
         };

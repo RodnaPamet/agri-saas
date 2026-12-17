@@ -59,7 +59,14 @@ the breaking-change contract test green; prevalence noted as unknown (no recorde
 - ~~**Fix the parcel over-match**~~ — done for harvests recorded from 13 December 2026 on (#3504). Links recorded
   before that still carry the over-match, so A2's witnesses must not present an older harvest's parents as
   season-bounded.
-- **A2 · witness paths** for review, one stable shortest path per lot from parent pointers.
+- ~~**A2 · witness paths**~~ — done (`docs/implementation-notes/2026-12-13-trace-witness-paths.md`). Every
+  ancestor and descendant in `GET …/lots/{lotId}/trace` carries `witness`: one shortest path back to the traced
+  lot, read off the walk's parent pointers (lowest link id among the shortest, so it does not depend on read
+  order), at no extra query. Each DERIVATION step says `seasonBounded`: `true` when the harvest lot carries the
+  `attributesJson.derivationWindow` marker every harvest has been written with since this change, `false` for an
+  older harvest (not backfilled — its links really were not season-bounded), `null` for MERGE/SPLIT. The lot modal
+  shows the path ("How it got here") and notes a harvest that is not season-bounded. A witness is one path, not a
+  claim that no other path exists, and inherits the walk's depth and width bounds.
 - **A3 · trace evidence view**, read-only, with explicit partial-evidence labels.
 - **A4 · retrieval, rewritten.** The first decision is TAKEN (owner, 2026-12-13, #3505): advice goes through the
   safety advisor. `/knowledge/ask` calls `askAdvisor` while the runtime flag `ai.advisor-routing` is on, and

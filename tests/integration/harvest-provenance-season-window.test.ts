@@ -29,6 +29,7 @@ import { runInTenantContext } from '@/lib/db-context';
 import { appendStockTransaction } from '@/lib/inventory/stock-ledger';
 import { createLogEntry } from '@/app-layer/usecases/journal';
 import { createFieldOperation, markOperationParcel } from '@/app-layer/usecases/field-operation';
+import { traceLot } from '@/app-layer/usecases/inventory';
 
 const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: DB_URL }) });
 const describeFn = DB_AVAILABLE ? describe : describe.skip;
@@ -196,5 +197,75 @@ describeFn('harvest provenance is bounded by the field’s previous harvest (#35
         // that names a parcel id it does not own derives from nothing.
         expect(await harvest(other, foreignField, '2026-08-03T00:00:00.000Z', 'HX')).toEqual([foreignInput.lotId]);
         expect(await harvest(farm, foreignField, '2026-08-04T00:00:00.000Z', 'HY')).toEqual([]);
+    });
+});
+
+describeFn('the trace witness says which harvests were season-bounded (A2)', () => {
+    test('a harvest through the product carries the marker; a pre-window harvest does not, and the witness tells them apart', async () => {
+        const farm = await makeFarm('w');
+        const field = await makeParcel(farm, `FW-${TAG}`);
+        const seedNew = await makeInputLot(farm, 'WSEED');
+        const seedOld = await makeInputLot(farm, 'WOLD');
+
+        // ── Through the product path: the harvest carries the marker ─────
+        await consumeOn(farm, field, seedNew.itemId, '2025-04-01T08:00:00.000Z');
+        expect(await harvest(farm, field, '2025-08-01T00:00:00.000Z', 'WH1')).toEqual([seedNew.lotId]);
+        const wh1 = await prisma.inventoryLot.findFirst({
+            where: { tenantId: farm.tenantId, lotCode: `WH1-${farm.slug}` },
+            select: { id: true, attributesJson: true },
+        });
+        // The field's first harvest: its window began nowhere.
+        expect(wh1!.attributesJson).toEqual({
+            harvestedFromParcelId: field,
+            derivationWindow: { version: 1, previousHarvestAt: null },
+        });
+
+        // The next harvest's window begins at the first one's instant.
+        expect(await harvest(farm, field, '2026-08-01T00:00:00.000Z', 'WH2')).toEqual([]);
+        const wh2 = await prisma.inventoryLot.findFirst({
+            where: { tenantId: farm.tenantId, lotCode: `WH2-${farm.slug}` },
+            select: { attributesJson: true },
+        });
+        expect((wh2!.attributesJson as { derivationWindow: unknown }).derivationWindow).toEqual({
+            version: 1,
+            previousHarvestAt: '2025-08-01T00:00:00.000Z',
+        });
+
+        // ── A harvest recorded before the window: seeded directly ────────
+        // It stands for a pre-#3507 lot: its source field recorded, no marker,
+        // and a DERIVATION link the old rule wrote.
+        const old = await prisma.inventoryLot.create({
+            data: {
+                tenantId: farm.tenantId,
+                itemId: farm.produceItemId,
+                lotCode: `WOLDH-${farm.slug}`,
+                unitId: farm.unitLId,
+                quantityOnHand: 0,
+                attributesJson: { harvestedFromParcelId: field },
+            },
+        });
+        await prisma.lotLink.create({
+            data: { tenantId: farm.tenantId, parentLotId: seedOld.lotId, childLotId: old.id, type: 'DERIVATION' },
+        });
+
+        const ctx = ctxOf(farm);
+        const traceNew = await traceLot(ctx, wh1!.id);
+        const viaNew = traceNew.ancestors.find((a) => a.id === seedNew.lotId)!;
+        expect(viaNew.witness!.lotIds).toEqual([wh1!.id, seedNew.lotId]);
+        expect(viaNew.witness!.steps).toEqual([
+            expect.objectContaining({ type: 'DERIVATION', childLotId: wh1!.id, parentLotId: seedNew.lotId, seasonBounded: true }),
+        ]);
+
+        const traceOld = await traceLot(ctx, old.id);
+        const viaOld = traceOld.ancestors.find((a) => a.id === seedOld.lotId)!;
+        expect(viaOld.witness!.steps).toEqual([
+            expect.objectContaining({ type: 'DERIVATION', childLotId: old.id, parentLotId: seedOld.lotId, seasonBounded: false }),
+        ]);
+        // Downward from the old seed, the same step says the same thing.
+        const down = await traceLot(ctx, seedOld.lotId);
+        expect(down.descendants.find((d) => d.id === old.id)!.witness!.steps[0].seasonBounded).toBe(false);
+        // The link id on a witness is a real link.
+        const linkId = viaOld.witness!.steps[0].linkId;
+        expect(await prisma.lotLink.count({ where: { id: linkId, tenantId: farm.tenantId } })).toBe(1);
     });
 });
