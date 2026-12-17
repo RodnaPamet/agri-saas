@@ -38,6 +38,9 @@ page reachable (`pages-are-reachable`).
 | `src/lib/nav/page-segregation.ts`, `canonical-parents.ts` | The route is a SUBPAGE whose parent is `/inventory`. |
 | `tests/guards/list-page-shell-coverage.test.ts` | Exemption: a detail page with two sub-tables. |
 | `tests/guards/entity-detail-layout-coverage.test.ts`, `entity-detail-shell-coverage.test.ts` | Registered as adopted (the client mounts `<EntityDetailLayout>`; its `meta` is a `<MetaStrip>`). |
+| `tests/guards/filter-toolbar-coverage.test.ts`, `columns-dropdown-coverage.test.ts` | Exempt: fixed-scope recall sub-tables — a filter or a column gear would hide evidence. |
+| `tests/guards/rendered-coverage-floor.test.ts` | Rendered floor 278 → 279, E2E floor 65 → 66, for the suites this change adds. |
+| `src/lib/assistant/generated/page-routes.ts` | Regenerated (`npm run page-routes:generate`). |
 | `tests/rendered/inventory-trace-evidence.test.tsx` | Every label, on a desktop AND on a phone. |
 | `tests/e2e/ag-inventory-trace-evidence.spec.ts` | Seeds a genealogy, opens the page from the modal, checks the labels. |
 
