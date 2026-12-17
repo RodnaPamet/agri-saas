@@ -5,6 +5,9 @@ import { buildCursorWhere, CURSOR_ORDER_BY, computePageInfo, clampLimit } from '
 import type { PaginatedResponse } from '@/lib/dto/pagination';
 import { TRACE_LEVEL_LINK_CAP } from '@/lib/inventory/trace-walk';
 
+/** Most DERIVATION parents one harvest auto-links from its field (#3504). */
+export const HARVEST_DERIVATION_PARENT_CAP = 500;
+
 /** Shared include for the lot list projections (list + paginated). */
 const LOT_LIST_INCLUDE = {
     item: { select: { id: true, name: true, category: true, reorderLevel: true } },
@@ -359,21 +362,95 @@ export class InventoryRepository {
     }
 
     /**
-     * Distinct input lots that were CONSUMED on a given parcel (field) —
-     * the parents of a harvest recorded from that field. Used when wiring
-     * the DERIVATION genealogy on a HARVEST entry.
+     * The input lots a harvest from `parcelId` derives from — the DERIVATION
+     * parents `recordHarvestLot` links (#3504, owner decision 2026-12-13).
+     *
+     * A harvest derives from the lots CONSUMED on that field SINCE THE FIELD'S
+     * PREVIOUS HARVEST, not from every input the field ever received. Before
+     * this window existed, season 1's seed became a parent of season 2's
+     * grain, and of every harvest after it.
+     *
+     * Times are the journal entries' `occurredAt` — when the treatment and the
+     * harvest HAPPENED, which is what a season is. `StockTransaction.occurredAt`
+     * is the moment the movement was POSTED (neither the spray path nor the
+     * harvest path passes one), so a harvest typed in December for an August
+     * cut would otherwise claim October's sprays for the next crop. Every row
+     * this reads has an entry by construction: a consumption is matched to the
+     * field THROUGH its entry, and a harvest's `logEntryId` is required.
+     *
+     * Boundary, with H this harvest's instant and P the previous one's:
+     *   · previous harvest = the newest HARVEST_IN from this field whose entry
+     *     occurred STRICTLY before H, this harvest's own entry excluded (two
+     *     lots recorded from one cut at the same instant share their parents);
+     *   · a consumption belongs to this harvest when P < occurredAt <= H — one
+     *     at the same instant as H is this harvest's, one at exactly P is the
+     *     previous harvest's;
+     *   · no previous harvest: everything consumed on the field up to H.
+     *
+     * "From this field" for a HARVEST_IN is EITHER arm: the lot's
+     * `attributesJson.harvestedFromParcelId`, or the entry's operation line on
+     * the field. The first is the only place the product records a harvest's
+     * field today — `journal.createLogEntry` copies `operationParcelId` from
+     * the request, and neither the web journal modal nor the harvest payload
+     * sets it — so the indexed `operationParcel` arm alone would find no
+     * previous harvest and leave the window unbounded. The JSON arm is a
+     * filter on the joined lot of rows the `(tenantId, type, occurredAt)`
+     * index already narrowed to this farm's HARVEST_IN movements, one per
+     * harvest. A harvest recorded with the INVENTORY module off minted no
+     * HARVEST_IN and so bounds nothing.
+     *
+     * Two queries for the whole harvest, never one per lot. Bounded at
+     * `HARVEST_DERIVATION_PARENT_CAP` distinct lots, read one past it so a cut
+     * is a fact (`truncated`) rather than a silence. Prisma applies `take`
+     * after `distinct` in memory, so the `+ 1` counts distinct LOTS. The
+     * order keeps the lots consumed closest to the harvest.
      */
-    static async findInputLotsConsumedOnParcel(db: PrismaTx, ctx: RequestContext, parcelId: string) {
+    static async findInputLotsConsumedOnParcel(
+        db: PrismaTx,
+        ctx: RequestContext,
+        input: { parcelId: string; harvestedAt: Date; logEntryId: string },
+    ): Promise<{ lotIds: string[]; truncated: boolean; previousHarvestAt: Date | null }> {
+        const { parcelId, harvestedAt, logEntryId } = input;
+
+        const previous = await db.stockTransaction.findFirst({
+            where: {
+                tenantId: ctx.tenantId,
+                type: 'HARVEST_IN',
+                logEntryId: { not: logEntryId },
+                logEntry: { is: { occurredAt: { lt: harvestedAt } } },
+                OR: [
+                    { lot: { is: { attributesJson: { path: ['harvestedFromParcelId'], equals: parcelId } } } },
+                    { logEntry: { is: { operationParcel: { is: { parcelId } } } } },
+                ],
+            },
+            orderBy: [{ logEntry: { occurredAt: 'desc' } }, { id: 'desc' }],
+            select: { logEntry: { select: { occurredAt: true } } },
+        });
+        const previousHarvestAt = previous?.logEntry?.occurredAt ?? null;
+
         const rows = await db.stockTransaction.findMany({
             where: {
                 tenantId: ctx.tenantId,
                 type: 'CONSUMPTION',
-                logEntry: { is: { operationParcel: { is: { parcelId } } } },
+                logEntry: {
+                    is: {
+                        operationParcel: { is: { parcelId } },
+                        occurredAt: {
+                            lte: harvestedAt,
+                            ...(previousHarvestAt ? { gt: previousHarvestAt } : {}),
+                        },
+                    },
+                },
             },
             select: { lotId: true },
             distinct: ['lotId'],
-            take: 500,
+            orderBy: [{ logEntry: { occurredAt: 'desc' } }, { id: 'desc' }],
+            take: HARVEST_DERIVATION_PARENT_CAP + 1,
         });
-        return rows.map((r) => r.lotId);
+        return {
+            lotIds: rows.slice(0, HARVEST_DERIVATION_PARENT_CAP).map((r) => r.lotId),
+            truncated: rows.length > HARVEST_DERIVATION_PARENT_CAP,
+            previousHarvestAt,
+        };
     }
 }
