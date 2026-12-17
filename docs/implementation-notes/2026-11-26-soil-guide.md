@@ -30,13 +30,25 @@ Sources actually read for this (downloaded and extracted on 2026-11-26):
 | FiBL / Биоселена, «Земните червеи – архитекти на плодородната почва» (2017) | free guide |
 | «Наръчник за органичния фермер» (IPA BG–RS, 2012) | free guide |
 
-Four of the owner's listed sources were not used, so nothing here relies on
-them. The EIP-AGRI factsheet now redirects to `eu-cap-network.ec.europa.eu`.
-The AU Plovdiv page serves an incomplete TLS chain. The UNCCD atlas entry is
-only a catalogue record for a JRC map. DOAJ refuses automated reads. The
-journal «Почвознание, агрохимия и екология» is CC BY-NC-SA, and Agrent is
-commercial, so it would need the publisher's permission before it could be
-used at all.
+Four of the owner's listed sources were not used at first, so nothing in the
+first release relied on them. Where each stands:
+
+- **EIP-AGRI nutrient-recycling factsheet — added 2026-12-17.** It moved to
+  `eu-cap-network.ec.europa.eu`; the Bulgarian PDF is two pages, mostly a
+  research agenda. Two points from it joined the `manure` topic (recycled
+  nutrients release less predictably than mineral ones, so analyse first and
+  spread with low-ammonia techniques; they also bring organic matter, hence
+  "soil improver" versus "fertiliser"), and it is the topic's fourth source.
+- **AU Plovdiv fertilisation page — still out.** The site sends no
+  intermediate certificate, and the session's egress proxy verifies upstream
+  TLS itself, so no client-side trust change can reach it. It needs the page
+  text supplied by hand, or the university fixing its chain.
+- **UNCCD atlas / JRC soil map — not added, by decision.** The record is a
+  scanned 1956 map on ESDAC, whose firewall refuses automated requests, and a
+  map is not text to summarise. What it would contribute — Bulgaria's main
+  soil types — #3520 already covers from the «Почвознание» textbook.
+- **The journal «Почвознание, агрохимия и екология» — out.** CC BY-NC-SA, and
+  Agrent is commercial, so it needs the publisher's permission first.
 
 ## Files
 

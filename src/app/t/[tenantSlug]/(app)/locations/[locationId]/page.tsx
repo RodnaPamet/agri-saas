@@ -51,6 +51,7 @@ import { Tooltip } from '@/components/ui/tooltip';
 import { useOfflineSync } from '@/lib/offline/use-offline-sync';
 import { cn } from '@/lib/cn';
 import type { MapParcel } from '@/components/ui/map/MapCanvas';
+import { nitrateZoneOverlay, nitrateZonePath, type NitrateZoneCoverage } from '@/components/agro/nitrate-zone';
 import {
     VEGETATION_INDICES,
     vegetationIndexById,
@@ -464,6 +465,13 @@ function LocationDetailBody() {
             }
             : null;
     }, [parcels, sheetParcelId]);
+
+    // The open parcel's nitrate-zone answer (#3529): words in the sheet, and
+    // for a partial or near-boundary answer the part inside drawn on the map.
+    // Only for the open parcel — a zone fill on every parcel at once would be
+    // a second map nobody asked for.
+    const zoneQ = useTenantSWR<NitrateZoneCoverage>(sheetParcelId ? nitrateZonePath(sheetParcelId) : null);
+    const zoneOverlay = nitrateZoneOverlay(zoneQ.data);
 
     // Soil-view colouring: parcelId → class colour, plus the set of classes
     // present (for the legend) and whether any parcel is still "soil pending".
@@ -1000,6 +1008,7 @@ function LocationDetailBody() {
                             // Frame the parcel when the overview "view on map"
                             // button selects a single one (operator focus).
                             flyToOnSelect
+                            zoneOverlay={zoneOverlay}
                             // Phone-native: thumb-reachable zoom + find-my-field
                             // (with live-tracking), lifted clear of the fixed
                             // bottom-tab bar.
@@ -1233,6 +1242,7 @@ function LocationDetailBody() {
                 open={sheetParcelId !== null}
                 onOpenChange={(o) => { if (!o) setSheetParcelId(null); }}
                 parcel={sheetParcel}
+                nitrateZone={zoneQ.data ?? null}
                 locationId={locationId}
                 smartDefaults={smartQ.data}
                 onCreated={() => { setSheetParcelId(null); setTab('operations'); void opsQ.mutate(); }}

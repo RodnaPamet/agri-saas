@@ -322,6 +322,9 @@ async function createLogEntryImpl(
                 locationId: data.harvest.locationId ?? null,
                 expiresAt: data.harvest.expiresAt ?? null,
                 parcelId: data.harvest.parcelId ?? null,
+                // The entry's own instant, so a backdated harvest bounds its
+                // genealogy by when it happened, not when it was typed (#3504).
+                harvestedAt: entry.occurredAt,
                 sourceLotIds: data.harvest.sourceLotIds,
                 costAmount: data.harvest.costAmount ?? null,
                 costCurrency: data.harvest.costCurrency ?? null,

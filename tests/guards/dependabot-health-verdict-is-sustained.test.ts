@@ -68,6 +68,11 @@ function verdict(runs: Run[]): {
 } {
     const out = execFileSync('bash', [SCRIPT], {
         encoding: 'utf8',
+        // stderr PIPED, never relayed — this child emits ::error:: and
+        // execFileSync forwards a child's stderr to the parent by default,
+        // which annotates a PASSING test as a failure. See
+        // tests/guards/exec-stderr-is-not-relayed.test.ts (#3532).
+        stdio: ['ignore', 'pipe', 'pipe'],
         env: {
             ...process.env,
             HEALTH_VERDICT_ONLY: '1',
@@ -192,6 +197,11 @@ describe('the test seam cannot be tripped by accident', () => {
         try {
             execFileSync('bash', [SCRIPT], {
                 encoding: 'utf8',
+                // stderr PIPED, never relayed — this child emits ::error:: and
+                // execFileSync forwards a child's stderr to the parent by default,
+                // which annotates a PASSING test as a failure. See
+                // tests/guards/exec-stderr-is-not-relayed.test.ts (#3532).
+                stdio: ['ignore', 'pipe', 'pipe'],
                 env: { ...process.env, HEALTH_VERDICT_ONLY: '1', HEALTH_RUNS_JSON: '' },
             });
         } catch (e) {
@@ -209,6 +219,11 @@ describe('the test seam cannot be tripped by accident', () => {
         try {
             execFileSync('bash', [SCRIPT], {
                 encoding: 'utf8',
+                // stderr PIPED, never relayed — this child emits ::error:: and
+                // execFileSync forwards a child's stderr to the parent by default,
+                // which annotates a PASSING test as a failure. See
+                // tests/guards/exec-stderr-is-not-relayed.test.ts (#3532).
+                stdio: ['ignore', 'pipe', 'pipe'],
                 env: {
                     ...process.env,
                     GITHUB_REPOSITORY: '',
