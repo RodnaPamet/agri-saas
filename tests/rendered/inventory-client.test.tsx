@@ -839,6 +839,17 @@ describe('InventoryClient — lot genealogy', () => {
         expect(screen.queryByText('Derived from')).toBeNull();
     });
 
+    it('links the lot to its full trace page without fetching the trace', async () => {
+        // Break: the read-only trace evidence page (A3) is reachable only by
+        // typing its URL, so a recall is worked from the modal's summary.
+        const u = user();
+        renderPage();
+        await openLot(u, 'BATCH-A');
+        const link = screen.getByRole('link', { name: 'Open full trace' });
+        expect(link).toHaveAttribute('href', '/t/acme/inventory/lots/lot-a/trace');
+        expect(screen.getByRole('button', { name: 'Show genealogy' })).toHaveAttribute('aria-expanded', 'false');
+    });
+
     it('renders the three groups with the parcels each lot touched', async () => {
         // Break: collapsing ancestors and descendants into one list destroys
         // the direction of a recall — upstream and downstream are not the

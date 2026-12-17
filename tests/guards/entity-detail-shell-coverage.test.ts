@@ -58,6 +58,10 @@ const ADOPTED_PAGES: ReadonlyArray<Adopter> = [
   // against the CLIENT, where the shell is mounted; the server page only
   // resolves the tenant and gates on the EXCHANGE module.
   { page: "src/app/t/[tenantSlug]/(app)/exchange/threads/[threadId]/ThreadClient.tsx", entity: "Exchange thread" },
+  // A3 — a lot's trace evidence view, a NEW detail page adopting the shell at
+  // creation. Registered against the CLIENT, where the shell is mounted; the
+  // server page only resolves the tenant and gates on the INVENTORY module.
+  { page: "src/app/t/[tenantSlug]/(app)/inventory/lots/[lotId]/trace/TraceEvidenceClient.tsx", entity: "Lot trace" },
   // Wave 1 (PR-4)
   { page: "src/app/t/[tenantSlug]/(app)/assets/[id]/page.tsx", entity: "Asset" },
   // Wave 2 (PR-4b)

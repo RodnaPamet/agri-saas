@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
@@ -946,15 +947,27 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
                     <div className="mt-default border-t border-border-subtle pt-default">
                         <div className="flex items-center justify-between">
                             <Heading level={3}>{t('traceability')}</Heading>
-                            <Button
-                                variant="secondary"
-                                size="sm"
-                                type="button"
-                                onClick={() => setShowTrace((v) => !v)}
-                                aria-expanded={showTrace}
-                            >
-                                {showTrace ? t('hideGenealogy') : t('showGenealogy')}
-                            </Button>
+                            <div className="flex flex-wrap items-center justify-end gap-compact">
+                                {/* The same trace as a page of its own, read-only and
+                                    linkable, with every partial-evidence label stated
+                                    (A3) — the form a recall is worked from. */}
+                                <Link
+                                    id="lot-open-full-trace"
+                                    href={`/t/${tenantSlug}/inventory/lots/${activeLotId}/trace`}
+                                    className="text-sm font-medium text-content-emphasis underline underline-offset-2 hover:text-content-default"
+                                >
+                                    {t('openFullTrace')}
+                                </Link>
+                                <Button
+                                    variant="secondary"
+                                    size="sm"
+                                    type="button"
+                                    onClick={() => setShowTrace((v) => !v)}
+                                    aria-expanded={showTrace}
+                                >
+                                    {showTrace ? t('hideGenealogy') : t('showGenealogy')}
+                                </Button>
+                            </div>
                         </div>
                         {showTrace && (
                             <div className="mt-default">

@@ -28,6 +28,8 @@ const PARENT_MAP: Record<string, CanonicalParent> = {
     '/assets/new': { href: '/assets', label: 'assets' },
     '/locations/[locationId]': { href: '/locations', label: 'locations' },
     '/journal/[id]': { href: '/journal', label: 'journal' },
+    // A lot's trace evidence view hangs off the stock register it is opened from.
+    '/inventory/lots/[lotId]/trace': { href: '/inventory', label: 'inventory' },
     '/knowledge/[id]': { href: '/knowledge', label: 'knowledge' },
     '/planning/[cropPlanId]': { href: '/planning', label: 'planning' },
     '/planning/seasons': { href: '/planning', label: 'planning' },

@@ -61,6 +61,13 @@ const DETAIL_PAGES: DetailPageEntry[] = [
     },
 
     // ── Adopted via sibling Client file (R8-PR3 ratchet smarting) ──
+    {
+        file: "src/app/t/[tenantSlug]/(app)/inventory/lots/[lotId]/trace/page.tsx",
+        compositionFile:
+            "src/app/t/[tenantSlug]/(app)/inventory/lots/[lotId]/trace/TraceEvidenceClient.tsx",
+        adopted: true,
+        note: "A3 lot trace evidence view — server shell gates INVENTORY and delegates to TraceEvidenceClient, which mounts <EntityDetailLayout> with the completeness section and the two trace sub-tables.",
+    },
 
     // ── Pending migration ──
 ];

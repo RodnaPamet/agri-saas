@@ -138,6 +138,11 @@ const EXEMPTIONS: Record<string, string> = {
     // (EntityDetailLayout), not a list page.
     'locations/[locationId]/page.tsx':
         'detail page — DataTable is the inner parcels sub-table',
+    // A3 — a lot's trace evidence view: two read-only sub-tables (ancestors,
+    // descendants) under a completeness section. Clamping one table to the
+    // viewport would hide the other and the labels that qualify both.
+    'inventory/lots/[lotId]/trace/TraceEvidenceClient.tsx':
+        'detail page — DataTable is the two inner trace sub-tables (ancestors, descendants)',
 
     // Browse-and-install template picker — multi-section browser,
     // not a list page in the perf-complaint sense.

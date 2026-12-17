@@ -108,6 +108,9 @@ export const SUBPAGES: readonly string[] = [
     '/issues/dashboard',
     '/issues/new',
 
+    // Inventory — the read-only trace evidence view (A3), opened from a lot.
+    '/inventory/lots/[lotId]/trace',
+
     // Journal
     '/journal/[id]',
 
