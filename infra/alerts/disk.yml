@@ -1,0 +1,54 @@
+# Disk alert for the agrent VM — what is DEPLOYED, and why.
+#
+# Created 2026-12-18 in GCP Cloud Monitoring, as policy
+# `projects/hazel-design-419410/alertPolicies/15944345671274350030`, on the
+# same email channel as the uptime alert (external-uptime.yml).
+#
+# WHY: the VM's root filesystem was 82% full with NO alert. It was 54% on
+# 2026-10-24. The host is shared — agrent, playerz and other stacks — so
+# agrent's own container list explains a small part of it. Measured
+# 2026-12-18:
+#   - 18 GB of another project's rootless container storage under
+#     /opt/scanent-pilot — removed the same day at the owner's go-ahead
+#     (images, folder, its two users, Podman): 64% → 41%;
+#   - 11.8 GB of unused images and 5.6 GB of unused build cache, mostly playerz
+#     builds and a stray Playwright image. Pruned the same day: 80% → 64%.
+# agri-saas deploys are NOT the cause: Watchtower runs with --cleanup, so the
+# previous agri-saas image goes once the new one runs. Each deploy does need
+# ~3 GB free while the new image lands.
+#
+# The inflect VM has the same alert for the same reason (its disk reached 100%
+# on 2026-09-24 and Postgres crash-looped). A full disk shows up FIRST as a
+# database that cannot write WAL, and the uptime check sees it only then.
+#
+# UID 999 TRAP: the postgres and redis images run as uid 999, so `ps` on the
+# host shows agrent-db, playerz-db and both Redis containers under whatever
+# HOST user has uid 999 (it was `scanent-pilot`). Never stop "a user's
+# processes" here by name; check each PID's containerd-shim parent first.
+#
+# FIRST CHECKS when it fires:
+#   sudo docker system df                      reclaimable is usually the answer
+#   sudo docker images                         rollbacks, one-off images
+#   sudo du -xh --max-depth=1 / | sort -rh | head
+
+apiVersion: v1
+kind: DiskAlertContract
+metadata:
+  product: agri-saas
+  deployment: single GCE VM (agrent, europe-west1-b), shared with other stacks
+  provider: GCP Cloud Monitoring
+  verified: '2026-12-18'
+
+alert:
+  policy: 'agrent disk filling — act before postgres cannot write'
+  policy_id: '15944345671274350030'
+  metric: agent.googleapis.com/disk/percent_used   # Ops Agent, already on the VM
+  instance_id: '2896858038618184846'
+  device: /dev/sda1
+  conditions:
+    - name: root filesystem above 85%
+      threshold_percent: 85      # ~12 GB left of 79 GB: room to act, not to recover
+      for_seconds: 300
+    - name: disk reporting stopped — absence is not health
+      absent_for_seconds: 1800
+  notification: same email channel as agrent-readyz (one inbox, no rota — #981)

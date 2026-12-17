@@ -404,9 +404,18 @@ bijection for the one migration it names.
 > app** (owner, 2026-10-24): a separate product, live, and **not this
 > repo's to touch** — the same rule as the `inflect-compliance` block above,
 > except that here the co-tenancy is on the same two vCPUs rather than a
-> separate machine. Nothing is wrong today (4 of 15 GiB used, disk 54%); the
+> separate machine. Nothing was wrong on 2026-10-24 (4 of 15 GiB used, disk 54%); the
 > point is that reasoning about this host's capacity from agrent's own
 > container list undercounts by roughly two thirds.
+>
+> **The disk is the thing that fills, and it has an alert since 2026-12-18.**
+> It reached 82% with none: another project's 18 GB under `/opt/scanent-pilot`
+> (removed the same day), plus unused images and playerz build cache — 41%
+> after both. On this host `ps` shows the postgres and redis CONTAINERS under
+> whatever host user has uid 999, so never stop a user's processes by name
+> without checking each PID's containerd-shim parent. `infra/alerts/disk.yml` records the policy (85% for 5
+> minutes, or reporting stopped). Each agri-saas deploy needs ~3 GB free while
+> the new image lands.
 >
 > Three places that reasoning actually bites:
 >
