@@ -7635,6 +7635,12 @@
             "services": "Services"
         }
     },
+    "mzhWatch": {
+        "subject": "Agrent: {count} cited document(s) revised",
+        "intro": "The agro calendar cites these documents, and their content has changed since we last checked. A figure the calendar publishes may no longer be supported by the page it names. Each needs reading before the citation is trusted again.",
+        "line": "{publisher} — {series}\n{url}\nfirst changed: {changedAt}; times changed since we began watching: {count}",
+        "noSeries": "unclassified series"
+    },
     "mzhDiscovery": {
         "subject": "MZH: new documents ({count})",
         "intro": "MZH published new documents ({count}) in the watched series:",
