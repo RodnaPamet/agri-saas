@@ -404,7 +404,9 @@ const ROOT = path.resolve(__dirname, '../..');
 // 278 → 279 (#3525): `nitrate-zone-card.test.tsx` — the parcel's nitrate-zone
 // card, banked for the two things it must never do: draw `outside` as a pass,
 // and show the farmer's own statement where the map has answered.
-const RENDERED_TEST_FLOOR = 279;
+// 279 → 280 (#3529): `nitrate-zone-sheet-line.test.tsx` — the map sheet's
+// zone line, banked for the legend appearing ONLY when the map draws a part.
+const RENDERED_TEST_FLOOR = 280;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,
