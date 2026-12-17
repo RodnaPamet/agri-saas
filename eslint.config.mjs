@@ -260,6 +260,24 @@ const config = [
      */
     {
         files: ['src/**/*.ts', 'src/**/*.tsx', 'tests/**/*.ts', 'tests/**/*.tsx'],
+        /**
+         * `projectService` can only type a file that EXISTS in a program, and
+         * `tests/guards/lint-gate-can-fail.test.ts` lints through
+         * `eslint --stdin --stdin-filename` at a synthetic path chosen so the
+         * config cascade resolves the way it does in CI. Under the type-aware
+         * block that path has no program, and the failure is not a parse error
+         * but an OOM: measured, one such invocation exhausts the 4GB default
+         * heap building a program for a file that is not on disk.
+         *
+         * So the one synthetic path is ignored here. It is named exactly, not
+         * matched by a `__*__` pattern — `src/components/ui/hooks/__tests__`
+         * and its siblings are REAL directories holding real files, and a
+         * pattern wide enough to cover the probe would quietly drop them from
+         * type-aware linting. `type-aware-linting-covers-its-scope` asserts
+         * every entry here resolves to no file on disk, so an ignore that
+         * starts hiding real source fails.
+         */
+        ignores: ['src/components/__lint_gate_probe__.tsx'],
         languageOptions: {
             // `tseslint.parser`, never a direct `@typescript-eslint/parser`
             // import — the same single-reference reasoning the plugin import

@@ -44,6 +44,7 @@ const WORKFLOW = path.join(ROOT, '.github/workflows/ci.yml');
 
 interface Block {
     files: string[];
+    ignores: string[];
     projectService: unknown;
     rules: string[];
 }
@@ -59,6 +60,7 @@ function typeAwareBlocks(): Block[] {
             if (po.projectService === undefined && po.project === undefined) continue;
             out.push({
                 files: b.files ?? [],
+                ignores: b.ignores ?? [],
                 projectService: po.projectService ?? null,
                 rules: Object.keys(b.rules ?? {}),
             });
@@ -128,6 +130,33 @@ describe('type-aware linting covers its scope (#2993)', () => {
 
         // And it still contains an unawaited call, which is the whole point.
         expect(src).toMatch(/\n\s{4}assertFixtureThing\(/);
+    });
+
+    it('every ignored path is SYNTHETIC — an ignore may not hide real source', () => {
+        // The block ignores one path, because `eslint --stdin --stdin-filename`
+        // names a file that is not on disk and `projectService` cannot build a
+        // program for it (measured: it OOMs rather than erroring). That is a
+        // sound exemption precisely because nothing is there.
+        //
+        // The same key is how the scope gets quietly reduced: adding
+        // `src/lib/**` here would drop a real subtree from type-aware linting
+        // while every other assertion in this file still passes. So each entry
+        // must resolve to NOTHING.
+        const ignores = blocks.flatMap((b) => b.ignores);
+        const realFiles = ignores.filter((g) => {
+            // Only literal paths can be checked this way; a glob that matched
+            // real files would be caught by the second assertion instead.
+            if (/[*?[\]]/.test(g)) return false;
+            return fs.existsSync(path.join(ROOT, g));
+        });
+        expect(realFiles).toEqual([]);
+
+        // And no globs at all, for the reason above: a pattern wide enough to
+        // cover the probe (`**/__*__.*`) also covers
+        // `src/components/ui/hooks/__tests__`, which holds real source.
+        expect(ignores.filter((g) => /[*?[\]]/.test(g))).toEqual([]);
+
+        console.log(`[type-aware-scope] ignores: ${ignores.join(', ') || 'none'}`);
     });
 
     it('the Lint job raises the heap and the timeout to match', () => {
