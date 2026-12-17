@@ -168,9 +168,23 @@ const DORMANT_FLOORS: DormantFloor[] = [
 //               resolved version does not get a later date than the
 //               change that moved six of them.
 //
+//   2026-12-17  THE FIRST THREE REVIEWS CAME DUE AND WERE PERFORMED, which is
+//               the distinction this note exists to protect: a date moved
+//               WITH a recorded answer is a review, a date moved without one
+//               is the bump that teaches the list is soft.
+//
+//               `find-my-way` was DELETED — @prisma/dev is still its only
+//               requester and still pins 9.7.0 exactly, so the ^9.7.0 floor
+//               excluded nothing and no row in docs/dependency-policy.md
+//               ever justified it. The override went with the waiver.
+//
+//               `postcss` and `@prisma/config > effect` were both CONFIRMED
+//               still necessary, with what was measured written into their
+//               reasons, and carry later dates on that basis.
+//
 //   2026-12-11  somebody has to decide something first: archaeology on
-//               what a floor was originally added for
-//               (`nanoid`, `deepmerge-ts`), or a smoke test against a
+//               what a floor was originally added for (`find-my-way`,
+//               `nanoid`, `deepmerge-ts`), or a smoke test against a
 //               real service (`mysql2`, `postcss`). A date that arrives
 //               before its question can be answered is a date that gets
 //               bumped, and a bumped date teaches the list is soft.
@@ -197,21 +211,26 @@ const WAIVERS: Waiver[] = [
     // ── B: overrides that cannot act ─────────────────────────────────────
 
     // ── C: floors that exclude nothing ───────────────────────────────────
-
     // ── D: silent widening ───────────────────────────────────────────────
     {
         check: 'D',
         target: 'postcss',
         reason:
-            'next pins postcss exactly (8.5.23 in next@16.5.0); the override is `$postcss`, which ' +
-            'resolves to the root devDependency range ^8.5.34 and excludes that pin. The ' +
+            'next@16.3.4 pins postcss@8.5.23 exactly; the override is `$postcss`, which ' +
+            'resolves to the root devDependency range ^8.5.28 and excludes that pin. The ' +
             '`$name` form is REQUIRED here by ' +
             'tests/guards/overrides-no-direct-dep-conflict.test.ts (a literal range on a ' +
             'direct dependency aborted an entire Dependabot run), so this is a deliberate ' +
-            'trade, not a defect — it takes next off the postcss build it pins and tests. ' +
-            'Reviewed 2026-12-13: next@16.5.0 builds and passes E2E on postcss 8.5.34 (the Build ' +
-            'and E2E jobs of #3506). On review: re-confirm against the next release then current.',
-        review: '2027-03-13',
+            'trade, not a defect — but it does take next off the postcss build it pins and ' +
+            'tests, and until now nothing said so anywhere. On review: confirm the current ' +
+            'next release still builds on the root postcss line. ' +
+            'REVIEWED 2026-12-17: next@16.5.0 pins postcss@8.5.23 exactly, the root line is ' +
+            '^8.5.34, and the tree resolves ONE copy at 8.5.34 — so the override is acting ' +
+            'and next is building off its pinned version. It builds: every green `Build` on ' +
+            'main runs exactly that combination, most recently a7ddddc37. Kept. The question ' +
+            're-arises when next moves, which is why this carries a date at all; CI answers ' +
+            'it continuously in between.',
+        review: '2027-03-17',
     },
     {
         check: 'D',
@@ -223,8 +242,13 @@ const WAIVERS: Waiver[] = [
             '`npm audit --omit=dev` failed the Security gate on main without it. The override ' +
             'stays inside the major Prisma declared and 3.22.5 carries the same two ' +
             'dependencies as 3.20.0. Recorded in docs/dependency-policy.md. On review: delete ' +
-            'the override once a Prisma release declares effect >= 3.22.1.',
-        review: '2026-12-19',
+            'the override once a Prisma release declares effect >= 3.22.1. ' +
+            'REVIEWED 2026-12-17: not yet. `@prisma/config@latest` is still 7.10.1 and still ' +
+            'declares effect as the EXACT version 3.20.0, so no range bump here reaches the ' +
+            'fix and the advisory still covers what Prisma pins. The tree resolves 3.22.5 ' +
+            'nested under @prisma/config, i.e. the override is doing the work it says. Kept ' +
+            '— deleting it reddens the Security gate, which is how it got here.',
+        review: '2027-02-17',
     },
 ];
 

@@ -1,9 +1,12 @@
 /**
- * «Почва» — the soil section of the knowledge base (owner, 2026-11-26).
+ * «Почва» — the soil section of the knowledge base (owner, 2026-11-26;
+ * the textbook topics and the subject groups, owner 2026-12-17).
  *
- * Seven topics, each a short Agrent-written summary of what Bulgarian
- * official documents and two freely published guides say, with the source
- * named on every topic. It is ORIGINAL WORDING throughout: the owner asked
+ * Thirty topics in eight subject groups, each a short Agrent-written
+ * summary with its source named: seven from Bulgarian official documents and
+ * two freely published guides, twenty-three from the textbook «Почвознание»
+ * (`soil-guide-textbook.ts`, which says why it is a separate file and how
+ * that copyright is respected). It is ORIGINAL WORDING throughout: the owner asked
  * for the knowledge "organised into sections" from these books, and this
  * repository is public, so nothing here is copied from a source — the facts
  * (dates, distances, limits, figures) are stated in our own sentences and
@@ -37,24 +40,79 @@
  * which the test asserts per language.
  */
 
+import { TEXTBOOK_SECTIONS } from './soil-guide-textbook';
+
+/**
+ * Every topic, in DISPLAY order — group by group, as `SOIL_GROUPS` lists
+ * them. `tests/unit/soil-guide.test.ts` holds the two in step.
+ */
 export const SOIL_SECTION_IDS = [
-    'nitrogen',
-    'slopes-water',
-    'manure',
-    'analysis',
-    'erosion-cover',
-    'organic-matter',
+    // Какво е почвата
+    'formation',
+    'profile',
+    // Състав и почвен живот
+    'humus',
+    'texture',
     'soil-life',
+    // Химични свойства
+    'exchange-capacity',
+    'ph-liming',
+    'alkalinity-gypsum',
+    // Физични свойства
+    'structure',
+    'compaction-tillage',
+    'water',
+    'air-heat',
+    // Плодородие и торене
+    'fertility',
+    'analysis',
+    'nitrogen',
+    'manure',
+    'organic-matter',
+    // Почвите на България
+    'bg-soil-groups',
+    'chernozems',
+    'smolnitsi',
+    'cinnamonic',
+    'grey-forest',
+    'planosols',
+    'alluvial',
+    'saline',
+    // Опазване
+    'erosion-cover',
+    'slopes-water',
+    'erosion-bulgaria',
+    'contamination',
+    // Оценка на земята
+    'bonitet',
 ] as const;
 export type SoilSectionId = (typeof SOIL_SECTION_IDS)[number];
+
+/**
+ * The subject groups the page is browsed by (owner, 2026-12-17: "make the
+ * whole page easily browsable into sections of subject matter").
+ */
+export const SOIL_GROUP_IDS = [
+    'basics',
+    'composition',
+    'chemistry',
+    'physics',
+    'fertility',
+    'bulgarian-soils',
+    'protection',
+    'valuation',
+] as const;
+export type SoilGroupId = (typeof SOIL_GROUP_IDS)[number];
 
 export const SOIL_SOURCE_IDS = [
     'nitrates-rules',
     'ziu-guide',
     'dzes-handbook',
+    'dzes-orders',
     'ordinance-9',
     'earthworms',
     'organic-handbook',
+    'pochvoznanie',
 ] as const;
 export type SoilSourceId = (typeof SOIL_SOURCE_IDS)[number];
 
@@ -75,13 +133,17 @@ export interface SoilSource {
     /**
      * `official`: a Bulgarian normative act or ministry document, free to read
      * and to restate. `free-guide`: freely downloadable, still somebody's
-     * copyright — summarised in our words, never quoted.
+     * copyright — summarised in our words, never quoted. `textbook`: a
+     * copyrighted book, not free to read — summarised in our words, never
+     * quoted, and its `url` is the book's catalogue page, not a copy.
      */
-    readonly kind: 'official' | 'free-guide';
+    readonly kind: 'official' | 'free-guide' | 'textbook';
 }
 
-interface SoilSectionData {
+/** A topic as written, both languages — exported for `soil-guide-textbook.ts`. */
+export interface SoilSectionData {
     readonly id: SoilSectionId;
+    readonly group: SoilGroupId;
     readonly title: Localised;
     readonly summary: Localised;
     readonly points: { readonly bg: readonly string[]; readonly en: readonly string[] };
@@ -91,6 +153,7 @@ interface SoilSectionData {
 /** A topic as one reader sees it, in one language. */
 export interface SoilSectionView {
     readonly id: SoilSectionId;
+    readonly group: SoilGroupId;
     readonly title: string;
     readonly summary: string;
     readonly points: readonly string[];
@@ -135,6 +198,16 @@ export const SOIL_SOURCES: Readonly<Record<SoilSourceId, SoilSource>> = {
         url: 'https://www.mzh.government.bg/media/filer_public/2024/03/15/narchnik_dzes.pdf',
         kind: 'official',
     },
+    'dzes-orders': {
+        id: 'dzes-orders',
+        title:
+            'Заповед № РД 09-786/20.07.2023 г. за стандартите за ДЗЕС, изменена със заповеди '
+            + 'РД 09-874/08.08.2024, РД 09-769/16.07.2025 и РД 09-566/26.05.2026',
+        publisher: { bg: 'Министър на земеделието и храните', en: 'Minister of Agriculture and Food' },
+        year: 2026,
+        url: 'https://www.mzh.government.bg/bg/sektori/rastenievadstvo/dobri-zemedelski-i-ekologichni-usloviya/',
+        kind: 'official',
+    },
     'ordinance-9': {
         id: 'ordinance-9',
         title: 'Наредба № 9 от 26.02.2021 г. за интегрирано производство на растения и растителни продукти',
@@ -162,11 +235,25 @@ export const SOIL_SOURCES: Readonly<Record<SoilSourceId, SoilSource>> = {
         url: 'https://arci-ngo.org/wp-content/uploads/2016/02/19_Manual_organic_farming_vanya.pdf',
         kind: 'free-guide',
     },
+    pochvoznanie: {
+        id: 'pochvoznanie',
+        title: 'Почвознание',
+        publisher: {
+            bg: 'Г. Гюров, Н. Артинова; Интелексперт-94, Пловдив (второ преработено издание)',
+            en: 'G. Gyurov, N. Artinova; Intelexpert-94, Plovdiv (second revised edition)',
+        },
+        year: 2015,
+        // The book's catalogue page by ISBN 978-619-7220-01-8 — NOT a copy.
+        // The book is not freely online; a farmer who wants it buys it.
+        url: 'https://books.google.com/books?vid=ISBN9786197220018',
+        kind: 'textbook',
+    },
 };
 
-const SECTIONS: readonly SoilSectionData[] = [
+const OFFICIAL_SECTIONS: readonly SoilSectionData[] = [
     {
         id: 'nitrogen',
+        group: 'fertility',
         title: { bg: 'Азотни торове: кога и колко', en: 'Nitrogen fertilisers: when and how much' },
         summary: {
             bg: 'Забранените периоди, годишният таван и разделянето на нормата. Задължително в нитратно '
@@ -238,6 +325,7 @@ const SECTIONS: readonly SoilSectionData[] = [
     },
     {
         id: 'slopes-water',
+        group: 'protection',
         title: { bg: 'Склонове и води', en: 'Slopes and water' },
         summary: {
             bg: 'Колко далеч от реки и канали и при какъв наклон може да се тори, и буферните ивици по ДЗЕС 4.',
@@ -288,10 +376,11 @@ const SECTIONS: readonly SoilSectionData[] = [
                     + 'the State Fund Agriculture e-services profile, under «Справки».',
             ],
         },
-        sources: ['nitrates-rules', 'dzes-handbook'],
+        sources: ['nitrates-rules', 'dzes-handbook', 'dzes-orders'],
     },
     {
         id: 'manure',
+        group: 'fertility',
         title: { bg: 'Оборски тор: съхранение и количество', en: 'Manure: storage and amount' },
         summary: {
             bg: 'Торища, отстояния и капацитет, колко азот носи тонът тор и как се смята годишното количество.',
@@ -349,6 +438,7 @@ const SECTIONS: readonly SoilSectionData[] = [
     },
     {
         id: 'analysis',
+        group: 'fertility',
         title: { bg: 'Почвен анализ и балансирано торене', en: 'Soil analysis and balanced fertilising' },
         summary: {
             bg: 'Защо нормата идва от анализа, какво да се записва, фосфор и pH, планът при интегрирано производство и утайките.',
@@ -409,6 +499,7 @@ const SECTIONS: readonly SoilSectionData[] = [
     },
     {
         id: 'erosion-cover',
+        group: 'protection',
         title: { bg: 'Ерозия и почвена покривка', en: 'Erosion and soil cover' },
         summary: {
             bg: 'Обработка на склонове по ДЗЕС 5, задължителната покривка по ДЗЕС 6, зелено торене и мулч.',
@@ -420,14 +511,18 @@ const SECTIONS: readonly SoilSectionData[] = [
                     + 'склона, по хоризонталите или с обработки без обръщане на пласта (минимални, ивични, '
                     + 'нулеви); трайните насаждения — напречно на склона, с тераси или противоерозионни ивици.',
                 'В цялото стопанство не се работи с машини върху наводнена или преовлажнена почва.',
-                'ДЗЕС 6: на поне 80% от обработваемата земя почвата е покрита в чувствителния период — от '
-                    + '1 юни до 31 октомври за парцели с наклон до 10% и от 1 ноември до 15 февруари за '
-                    + 'парцели над 10%. Не се изисква, ако следващата култура се засее до 2 седмици.',
+                'ДЗЕС 6 (от 2024 г.): от 1 юни до 30 септември на поне 80% от обработваемата земя на '
+                    + 'стопанството почвата е покрита — с култура, втора или покривна култура, растителни '
+                    + 'остатъци или мулч. Може следващата култура да се засее до 2 седмици след прибирането (до 3 '
+                    + 'седмици преди рапица).',
                 'Покривка са есенниците и фуражните култури, стърнището (необработено или с вертикална '
                     + 'обработка без обръщане), самосевките, покривните и междинните култури и мулчът. '
                     + 'Черната угар не е покривка.',
                 'В трайните насаждения поне половината площ има затревени или засети с покривни култури '
-                    + 'междуредия от 1 ноември до 15 февруари.',
+                    + 'междуредия от 1 юни до 30 септември.',
+                'Стопанства до 10 ха са освободени от проверки и санкции по ДЗЕС. От 2026 г. изцяло '
+                    + 'биологичните стопанства се смятат за изпълнили ДЗЕС 1, 3, 4, 5, 6 и 7, но спазват ДЗЕС 2, 8 '
+                    + 'и 9 — и правилата в нитратно уязвимите зони.',
                 'Препоръчани мерки: противоерозионни сеитбообращения — повече житни със слята повърхност и '
                     + 'многогодишни треви, по-тесни парцели, без окопни култури на най-рисковите места; '
                     + 'обработки, които оставят 30–100% от растителните остатъци; полезащитни пояси, тераси, синори.',
@@ -436,21 +531,24 @@ const SECTIONS: readonly SoilSectionData[] = [
                 'Мулч: почвата се разрохква първо; сухият мулч, например слама, се слага на 2–10 см и се '
                     + 'овлажнява; материалът е без семена от плевели.',
                 'Около 76,5% от обработваемите земи в България са от II до IV клас по пригодност и имат '
-                    + 'нужда от противоерозионни мерки. ЕС опрости част от ДЗЕС през 2024 г. — проверете '
-                    + 'изискванията за текущата година в ДФЗ или МЗХ.',
+                    + 'нужда от противоерозионни мерки. Условията за ДЗЕС се променят със заповед на министъра — '
+                    + 'проверете актуалната в МЗХ или ДФЗ.',
             ],
             en: [
                 'GAEC 5: on parcels with a slope of 10% or more, arable land is tilled across the slope, '
                     + 'along the contours or without turning the soil (minimum, strip or zero tillage); '
                     + 'permanent crops across the slope, on terraces or with anti-erosion strips.',
                 'Nowhere on the farm is machinery worked on flooded or waterlogged soil.',
-                'GAEC 6: at least 80% of arable land stays covered in the sensitive period — 1 June to '
-                    + '31 October for parcels up to 10% slope, 1 November to 15 February for steeper ones. '
-                    + 'Not required if the next crop is sown within 2 weeks.',
+                'GAEC 6 (since 2024): from 1 June to 30 September at least 80% of the farm\'s arable land '
+                    + 'stays covered — by a crop, a second or cover crop, residues or mulch. The next crop may '
+                    + 'instead be sown within 2 weeks of harvest (3 weeks before rapeseed).',
                 'Cover means autumn-sown and forage crops, stubble (untilled or with non-inversion '
                     + 'tillage), volunteer plants, cover and catch crops, and mulch. Bare fallow is not cover.',
                 'In permanent crops at least half the area has grassed or cover-cropped inter-rows from '
-                    + '1 November to 15 February.',
+                    + '1 June to 30 September.',
+                'Farms of up to 10 ha are exempt from GAEC checks and penalties. From 2026 wholly organic '
+                    + 'farms count as meeting GAEC 1, 3, 4, 5, 6 and 7, but keep GAEC 2, 8 and 9 — and the rules '
+                    + 'in nitrate vulnerable zones.',
                 'Recommended: anti-erosion rotations — more close-sown cereals and perennial grasses, '
                     + 'narrower plots, no row crops on the riskiest ground; tillage that keeps 30–100% of '
                     + 'residues on the surface; shelter belts, terraces, field margins.',
@@ -459,14 +557,15 @@ const SECTIONS: readonly SoilSectionData[] = [
                 'Mulch: loosen the soil first; dry mulch such as straw goes on 2–10 cm deep and is '
                     + 'moistened; the material must be free of weed seed.',
                 'About 76.5% of Bulgaria\'s arable land is in suitability classes II to IV and needs '
-                    + 'anti-erosion measures. The EU simplified parts of GAEC in 2024 — check the current '
-                    + 'year\'s requirements with State Fund Agriculture or the ministry.',
+                    + 'anti-erosion measures. GAEC conditions change by ministerial order — check the current '
+                    + 'one with the ministry or State Fund Agriculture.',
             ],
         },
-        sources: ['dzes-handbook'],
+        sources: ['dzes-handbook', 'dzes-orders'],
     },
     {
         id: 'organic-matter',
+        group: 'fertility',
         title: { bg: 'Органично вещество и сеитбооборот', en: 'Organic matter and crop rotation' },
         summary: {
             bg: 'Забраната за палене на стърнища, сеитбооборотът по ДЗЕС 7, влажните зони и как се поддържа плодородието.',
@@ -480,11 +579,12 @@ const SECTIONS: readonly SoilSectionData[] = [
                     + 'слънчоглед, царевица и други пролетни култури.',
                 'Остатъците се надробяват с мулчер или сечка и се заорават или остават като мулч; могат да '
                     + 'станат фураж, постеля, компост, пелети или суровина за биогаз.',
-                'ДЗЕС 7: стопанство с над 10 ха обработваема земя сменя културата всяка година на поне 35% '
-                    + 'от нея. Втора култура, засята веднага след прибирането и останала до подготовката за '
+                'ДЗЕС 7 (от 2026 г.): стопанство с над 30 ха обработваема земя сменя културата всяка година на '
+                    + 'поне 35% от нея — или разнообразява културите: поне три, като главната е до 75%, а двете '
+                    + 'главни заедно до 95% от площта. Втора култура, засята веднага след прибирането и останала до подготовката за '
                     + 'следващата, се брои за смяна. След третата година всички парцели трябва да са '
                     + 'сменили културата спрямо 2023 г.',
-                'Освободени са стопанствата до 10 ха и тези, в които над 75% от обработваемата земя е под '
+                'Освободени са стопанствата до 30 ха и тези, в които над 75% от обработваемата земя е под '
                     + 'треви, фуражи, бобови или угар; сертифицираните биологични стопанства се смятат за '
                     + 'изпълнили изискването. Угарта не се брои за смяна.',
                 'Сеитбооборотът обикновено се планира за 3–4 години — толкова е нужно повечето почвени '
@@ -495,7 +595,8 @@ const SECTIONS: readonly SoilSectionData[] = [
                 'ДЗЕС 2 (от 2025 г.): във влажни зони и торфища са забранени оранта и дълбокото '
                     + 'разрохкване, пресушаването и дренирането, разораването на постоянно затревени площи, '
                     + 'паленето на растителност, азотните торове и продуктите за растителна защита.',
-                'ЕС опрости част от ДЗЕС през 2024 г. — проверете изискванията за текущата година в ДФЗ или МЗХ.',
+                'Условията за ДЗЕС се променят със заповед на министъра (последно РД 09-566 от 26.05.2026) — '
+                    + 'проверете актуалната в МЗХ или ДФЗ.',
             ],
             en: [
                 'GAEC 3: cereal stubble is not burned, except for plant-health reasons with a document '
@@ -504,11 +605,12 @@ const SECTIONS: readonly SoilSectionData[] = [
                     + 'crop residues too.',
                 'Chop residues with a mulcher or flail and plough them in or leave them as mulch; they can '
                     + 'also become feed, bedding, compost, pellets or biogas feedstock.',
-                'GAEC 7: a farm with more than 10 ha of arable land changes the crop every year on at '
-                    + 'least 35% of it. A second crop sown straight after harvest and kept until the next '
+                'GAEC 7 (from 2026): a farm with more than 30 ha of arable land changes the crop every year '
+                    + 'on at least 35% of it — or diversifies: at least three crops, the main one at most 75% and '
+                    + 'the two main ones together at most 95% of the area. A second crop sown straight after harvest and kept until the next '
                     + 'seedbed counts as a change. After the third year every parcel must have changed '
                     + 'crop compared with 2023.',
-                'Exempt: farms up to 10 ha and farms where more than 75% of arable land is grass, forage, '
+                'Exempt: farms up to 30 ha and farms where more than 75% of arable land is grass, forage, '
                     + 'legumes or fallow; certified organic farms count as compliant. Fallow does not count '
                     + 'as a change.',
                 'A rotation is usually planned over 3–4 years — the time most soil-borne diseases and '
@@ -519,14 +621,15 @@ const SECTIONS: readonly SoilSectionData[] = [
                 'GAEC 2 (from 2025): in wetlands and peatland, ploughing and deep loosening, drying and '
                     + 'draining, ploughing up permanent grassland, burning vegetation, nitrogen fertilisers '
                     + 'and plant protection products are banned.',
-                'The EU simplified parts of GAEC in 2024 — check the current year\'s requirements with '
-                    + 'State Fund Agriculture or the ministry.',
+                'GAEC conditions change by ministerial order (most recently РД 09-566 of 26.05.2026) — '
+                    + 'check the current one with the ministry or State Fund Agriculture.',
             ],
         },
-        sources: ['dzes-handbook', 'organic-handbook'],
+        sources: ['dzes-handbook', 'dzes-orders', 'organic-handbook'],
     },
     {
         id: 'soil-life',
+        group: 'composition',
         title: { bg: 'Почвен живот: земните червеи', en: 'Soil life: earthworms' },
         summary: {
             bg: 'Какво правят червеите за почвата, кое им вреди и как да ги преброите сами.',
@@ -583,6 +686,93 @@ const SECTIONS: readonly SoilSectionData[] = [
     },
 ];
 
+/**
+ * Every topic, in `SOIL_SECTION_IDS` order. A missing or extra id throws at
+ * load, which is the first thing any test, build or request touching this
+ * module does — so the two cannot drift silently.
+ */
+const SECTIONS: readonly SoilSectionData[] = (() => {
+    const byId = new Map([...OFFICIAL_SECTIONS, ...TEXTBOOK_SECTIONS].map((s) => [s.id, s]));
+    if (byId.size !== SOIL_SECTION_IDS.length) {
+        throw new Error(`soil-guide: ${byId.size} topics written, ${SOIL_SECTION_IDS.length} declared`);
+    }
+    return SOIL_SECTION_IDS.map((id) => {
+        const section = byId.get(id);
+        if (!section) throw new Error(`soil-guide: no topic written for ${id}`);
+        return section;
+    });
+})();
+
+interface SoilGroupData {
+    readonly id: SoilGroupId;
+    readonly title: Localised;
+    readonly intro: Localised;
+}
+
+/** The subject groups, in display order, with a one-line intro each. */
+const SOIL_GROUPS: readonly SoilGroupData[] = [
+    {
+        id: 'basics',
+        title: { bg: 'Какво е почвата', en: 'What soil is' },
+        intro: { bg: 'Как се образува и как се чете разрезът.', en: 'How it forms and how to read a soil pit.' },
+    },
+    {
+        id: 'composition',
+        title: { bg: 'Състав и почвен живот', en: 'Composition and soil life' },
+        intro: { bg: 'Хумус, пясък и глина, червеи.', en: 'Humus, sand and clay, earthworms.' },
+    },
+    {
+        id: 'chemistry',
+        title: { bg: 'Химични свойства', en: 'Chemical properties' },
+        intro: {
+            bg: 'Как почвата пази храната, киселинност, варуване и гипсуване.',
+            en: 'How soil holds nutrients, acidity, lime and gypsum.',
+        },
+    },
+    {
+        id: 'physics',
+        title: { bg: 'Физични свойства', en: 'Physical properties' },
+        intro: {
+            bg: 'Структура, уплътняване, вода, въздух и топлина.',
+            en: 'Structure, compaction, water, air and warmth.',
+        },
+    },
+    {
+        id: 'fertility',
+        title: { bg: 'Плодородие и торене', en: 'Fertility and fertilising' },
+        intro: {
+            bg: 'Какво прави почвата плодородна и правилата за торене.',
+            en: 'What makes soil fertile, and the fertilising rules.',
+        },
+    },
+    {
+        id: 'bulgarian-soils',
+        title: { bg: 'Почвите на България', en: 'Bulgaria\'s soils' },
+        intro: {
+            bg: 'Главните почви у нас, къде са и как се стопанисват.',
+            en: 'The main soils in Bulgaria, where they are and how to farm them.',
+        },
+    },
+    {
+        id: 'protection',
+        title: { bg: 'Опазване', en: 'Protection' },
+        intro: { bg: 'Ерозия, склонове и води, замърсяване.', en: 'Erosion, slopes and water, contamination.' },
+    },
+    {
+        id: 'valuation',
+        title: { bg: 'Оценка на земята', en: 'Land valuation' },
+        intro: { bg: 'Бонитет, категория и кадастър.', en: 'Soil rating, land category and cadastre.' },
+    },
+];
+
+/** A subject group as one reader sees it: its topics' ids, in order. */
+export interface SoilGroupView {
+    readonly id: SoilGroupId;
+    readonly title: string;
+    readonly intro: string;
+    readonly sectionIds: readonly SoilSectionId[];
+}
+
 function sourceView(id: SoilSourceId, language: SoilLanguage): SoilSourceView {
     const s = SOIL_SOURCES[id];
     return { id: s.id, title: s.title, publisher: s.publisher[language], year: s.year, url: s.url, kind: s.kind };
@@ -591,6 +781,7 @@ function sourceView(id: SoilSourceId, language: SoilLanguage): SoilSourceView {
 function sectionView(section: SoilSectionData, language: SoilLanguage): SoilSectionView {
     return {
         id: section.id,
+        group: section.group,
         title: section.title[language],
         summary: section.summary[language],
         points: section.points[language],
@@ -615,4 +806,14 @@ export function soilSection(id: SoilSectionId, language: SoilLanguage): SoilSect
     // same order, by tests/unit/soil-guide.test.ts — so this cannot miss.
     if (!section) throw new Error(`soil-guide: no section ${id}`);
     return sectionView(section, language);
+}
+
+/** The subject groups, in order, each with its topics' ids in display order. */
+export function soilGuideGroups(language: SoilLanguage): readonly SoilGroupView[] {
+    return SOIL_GROUPS.map((g) => ({
+        id: g.id,
+        title: g.title[language],
+        intro: g.intro[language],
+        sectionIds: SECTIONS.filter((s) => s.group === g.id).map((s) => s.id),
+    }));
 }

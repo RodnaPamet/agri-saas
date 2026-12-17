@@ -2861,6 +2861,32 @@
             }
         },
         "parcelHistory": {
+            "nitrateZone": {
+                "title": "Nitrate vulnerable zone",
+                "inside": "This parcel is in a nitrate vulnerable zone.",
+                "insideNote": "Stricter rules for nitrogen fertiliser apply here.",
+                "outside": "This parcel is outside the nitrate vulnerable zones.",
+                "outsideNote": "GAEC rules still apply outside the zones.",
+                "partial": "{share}% of this parcel is in a nitrate vulnerable zone ({ha} ha).",
+                "partialNote": "The zone rules apply to the part inside it.",
+                "nearBoundary": "This parcel touches the zone. The overlap is under 100 m² and was not counted.",
+                "unknownNoOutline": "Not known. The parcel has no outline.",
+                "unknownInvalidOutline": "Not known. The parcel outline is broken.",
+                "unknownNoZoneData": "Not known. The zone map has not been loaded yet.",
+                "unknownHelp": "Add the parcel outline, or say yourself.",
+                "declaredIn": "You said this parcel is in a zone.",
+                "declaredOut": "You said this parcel is not in a zone.",
+                "declareIn": "It is in a zone",
+                "declareOut": "Not in a zone",
+                "declareClear": "Clear the answer",
+                "zones": "Zone: {zones}",
+                "source": "Boundary: Ministry of Environment, order {order}, valid until {date}.",
+                "expired": "The zones were designated until {date}. Check whether a new order exists.",
+                "outlineRepaired": "The outline has errors. This was worked out after repairing it.",
+                "loading": "Checking…",
+                "loadFailed": "We could not check the zone.",
+                "saveFailed": "We could not save the answer."
+            },
             "loadOlder": "Load older",
             "title": "History",
             "breadcrumbParcels": "Parcels",
@@ -7648,6 +7674,12 @@
             "services": "Services"
         }
     },
+    "mzhWatch": {
+        "subject": "Agrent: {count} cited document(s) revised",
+        "intro": "The agro calendar cites these documents, and their content has changed since we last checked. A figure the calendar publishes may no longer be supported by the page it names. Each needs reading before the citation is trusted again.",
+        "line": "{publisher} — {series}\n{url}\nfirst changed: {changedAt}; times changed since we began watching: {count}",
+        "noSeries": "unclassified series"
+    },
     "mzhDiscovery": {
         "subject": "MZH: new documents ({count})",
         "intro": "MZH published new documents ({count}) in the watched series:",
@@ -7686,10 +7718,11 @@
     "soilGuide": {
         "title": "Soil",
         "breadcrumbParent": "Knowledge",
-        "intro": "What the official rules and trusted guides say about fertilising, erosion, soil analysis and soil life — arranged by topic, with the source for each.",
+        "intro": "Soil by subject: how it forms, what it is made of, its properties, fertility and fertilising, Bulgaria's main soils, protection and land valuation. Summaries of the official rules, free guides and the textbook «Почвознание», with the source for each topic.",
         "disclaimer": "These are summaries written by Agrent. Before acting on a date, distance or rate, check the full document and the current year's requirements.",
-        "tocLabel": "Topics",
+        "tocLabel": "Sections",
         "sources": "Sources",
-        "sourceMeta": " — {publisher}, {year}"
+        "sourceMeta": " — {publisher}, {year}",
+        "backToIndex": "↑ Back to sections"
     }
 }

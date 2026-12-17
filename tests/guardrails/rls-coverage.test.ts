@@ -561,6 +561,17 @@ const GLOBAL_BY_DESIGN_MODELS: ReadonlyMap<string, string> = new Map([
             'count). Inherits that table\'s decision.',
     ],
     [
+        'NitrateZoneDesignation',
+        '#3525 — one official designation of nitrate vulnerable zones (МОСВ order, source, validity). ' +
+            'Public open data, the same for every farm; written only by the operator\'s ' +
+            '`seed.mjs nitrate-zones` load.',
+    ],
+    [
+        'NitrateZonePart',
+        '#3525 — the subdivided boundary pieces of a NitrateZoneDesignation. Inherits that table\'s ' +
+            'decision; read by every farm\'s parcel coverage, joined against the farm\'s own RLS-scoped parcel.',
+    ],
+    [
         'CadastreSettlementFolder',
         '#3333 — where each settlement\'s folder sits in the public КАИС OpenData tree (ЕКАТТЕ, ' +
             'name, path). Global for CadastreArchive\'s reason; written only by the cadastre-folder-map job.',
