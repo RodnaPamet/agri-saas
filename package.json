@@ -292,7 +292,6 @@
         "tmp": "^0.2.7",
         "postcss": "$postcss",
         "@grpc/grpc-js": "^1.14.4",
-        "find-my-way": "^9.7.0",
         "@prisma/config": {
             "effect": "^3.22.1"
         },
