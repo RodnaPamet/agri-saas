@@ -1215,3 +1215,184 @@ export function liveParcelBoxesSql(): Prisma.Sql {
                ST_XMax("geometry") AS east, ST_YMax("geometry") AS north
         FROM "Parcel" WHERE "deletedAt" IS NULL AND "geometry" IS NOT NULL`;
 }
+
+// ── Landscape features from canopy heights (#3575, roadmap step 5) ─────────
+
+/**
+ * What a parcel's canopy scan needs before it fetches anything: whether it
+ * has an outline, a hash of that outline (a changed outline is scanned again),
+ * and the box to read — the outline grown by `bufferM` metres (owner
+ * 2026-12-18: features up to 5 m outside count), in web mercator, the canopy
+ * map's own projection, plus its WGS84 corners to name the tile(s).
+ */
+export function landscapeScanAreaSql(tenantId: string, parcelId: string, bufferM: number): Prisma.Sql {
+    return Prisma.sql`
+        WITH p AS (
+            SELECT "geometry" AS raw,
+                   CASE WHEN ST_IsValid("geometry") THEN "geometry"
+                        ELSE ST_CollectionExtract(ST_MakeValid("geometry"), 3) END AS g
+            FROM "Parcel"
+            WHERE "id" = ${parcelId} AND "tenantId" = ${tenantId}
+              AND "deletedAt" IS NULL AND "geometry" IS NOT NULL
+        ), a AS (
+            SELECT ST_Transform(ST_Buffer(ST_Transform(p.g, 32635), ${bufferM}::float8), 3857) AS m FROM p
+        )
+        SELECT EXISTS (SELECT 1 FROM p) AS "hasOutline",
+               (SELECT md5(ST_AsBinary(raw)) FROM p) AS "outlineHash",
+               (SELECT ST_XMin(m) FROM a) AS "west", (SELECT ST_YMin(m) FROM a) AS "south",
+               (SELECT ST_XMax(m) FROM a) AS "east", (SELECT ST_YMax(m) FROM a) AS "north",
+               (SELECT ST_XMin(ST_Transform(m, 4326)) FROM a) AS "lonMin", (SELECT ST_YMin(ST_Transform(m, 4326)) FROM a) AS "latMin",
+               (SELECT ST_XMax(ST_Transform(m, 4326)) FROM a) AS "lonMax", (SELECT ST_YMax(ST_Transform(m, 4326)) FROM a) AS "latMax"`;
+}
+
+/**
+ * Woody patches in a canopy window (PostGIS raster WKB, hex, EPSG:3857):
+ * pixels of `minHeightM` or more, polygonised, crowns a pixel apart merged
+ * (a ~0.75 m closing — one crown is often two touching blobs), clipped to the
+ * outline grown by `bufferM`, one row per patch with what classifying it
+ * needs. `cluster` groups patches within `rowGapM` of each other — ДЗЕС 8's
+ * tree row allows crowns up to 5 m apart — with that group's envelope sides,
+ * so a row of separate crowns can be told from scattered trees.
+ *
+ * Measured in UTM 35N, the zone covering Bulgaria's fields.
+ */
+export function canopyPatchesSql(args: {
+    tenantId: string;
+    parcelId: string;
+    rasterHex: string;
+    minHeightM: number;
+    bufferM: number;
+    rowGapM: number;
+}): Prisma.Sql {
+    return Prisma.sql`
+        WITH p AS (
+            SELECT CASE WHEN ST_IsValid("geometry") THEN "geometry"
+                        ELSE ST_CollectionExtract(ST_MakeValid("geometry"), 3) END AS g
+            FROM "Parcel"
+            WHERE "id" = ${args.parcelId} AND "tenantId" = ${args.tenantId}
+              AND "deletedAt" IS NULL AND "geometry" IS NOT NULL
+        ), area AS (
+            SELECT ST_Buffer(ST_Transform(p.g, 32635), ${args.bufferM}::float8) AS a FROM p
+        ), r AS (
+            SELECT ${args.rasterHex}::raster AS rast
+        ), m AS (
+            SELECT ST_Reclass(r.rast, 1, ${`[0-${args.minHeightM}):0, [${args.minHeightM}-255]:1`}, '8BUI', 0) AS rast FROM r
+        ), px AS (
+            SELECT (ST_DumpAsPolygons(m.rast, 1, true)).geom AS g FROM m
+        ), u AS (
+            SELECT ST_Union(ST_Transform(px.g, 32635)) AS g FROM px
+        ), c AS (
+            SELECT ST_Buffer(ST_Buffer(u.g, 0.75), -0.75) AS g FROM u WHERE u.g IS NOT NULL
+        ), clipped AS (
+            SELECT ST_Intersection(c.g, area.a) AS g FROM c, area
+        ), parts AS (
+            SELECT (ST_Dump(clipped.g)).geom AS g FROM clipped
+        ), measured AS (
+            SELECT g, ST_Area(g) AS area, ST_OrientedEnvelope(g) AS env,
+                   ST_ClusterDBSCAN(g, eps := ${args.rowGapM}::float8, minpoints := 1) OVER () AS cluster
+            FROM parts WHERE ST_Area(g) > 0
+        ), clusters AS (
+            SELECT cluster, count(*) AS members, ST_OrientedEnvelope(ST_Collect(g)) AS env,
+                   ST_AsGeoJSON(ST_Multi(ST_Transform(ST_Union(g), 4326)), 7) AS geojson,
+                   sum(ST_Area(g)) AS area
+            FROM measured GROUP BY cluster
+        )
+        SELECT m.cluster,
+               ST_AsGeoJSON(ST_Multi(ST_Transform(m.g, 4326)), 7) AS geojson,
+               m.area AS "areaM2",
+               greatest(ST_Distance(ST_PointN(ST_ExteriorRing(m.env), 1), ST_PointN(ST_ExteriorRing(m.env), 2)),
+                        ST_Distance(ST_PointN(ST_ExteriorRing(m.env), 2), ST_PointN(ST_ExteriorRing(m.env), 3))) AS "lengthM",
+               least(ST_Distance(ST_PointN(ST_ExteriorRing(m.env), 1), ST_PointN(ST_ExteriorRing(m.env), 2)),
+                     ST_Distance(ST_PointN(ST_ExteriorRing(m.env), 2), ST_PointN(ST_ExteriorRing(m.env), 3))) AS "widthM",
+               (SELECT (ST_SummaryStats(ST_Clip(r.rast, ST_Transform(m.g, 3857)), 1, true)).max FROM r) AS "maxHeightM",
+               ST_X(ST_Transform(ST_PointOnSurface(m.g), 4326)) AS lon,
+               ST_Y(ST_Transform(ST_PointOnSurface(m.g), 4326)) AS lat,
+               cl.members AS "clusterMembers",
+               cl.geojson AS "clusterGeojson",
+               cl.area AS "clusterAreaM2",
+               greatest(ST_Distance(ST_PointN(ST_ExteriorRing(cl.env), 1), ST_PointN(ST_ExteriorRing(cl.env), 2)),
+                        ST_Distance(ST_PointN(ST_ExteriorRing(cl.env), 2), ST_PointN(ST_ExteriorRing(cl.env), 3))) AS "clusterLengthM",
+               least(ST_Distance(ST_PointN(ST_ExteriorRing(cl.env), 1), ST_PointN(ST_ExteriorRing(cl.env), 2)),
+                     ST_Distance(ST_PointN(ST_ExteriorRing(cl.env), 2), ST_PointN(ST_ExteriorRing(cl.env), 3))) AS "clusterWidthM"
+        FROM measured m JOIN clusters cl ON cl.cluster = m.cluster`;
+}
+
+/**
+ * Write one detected feature (GeoJSON, WGS84) as SUGGESTED — unless it
+ * overlaps one the farmer already decided on, which a rescan must not undo.
+ */
+export function insertLandscapeFeatureSql(f: {
+    id: string;
+    tenantId: string;
+    parcelId: string;
+    kind: string;
+    geojson: string;
+    areaM2: number;
+    lengthM: number;
+    widthM: number;
+    maxHeightM: number;
+    imageryDate: string | null;
+    source: string;
+}): Prisma.Sql {
+    return Prisma.sql`
+        INSERT INTO "LandscapeFeature"
+            ("id", "tenantId", "parcelId", "kind", "status", "geometry", "areaM2", "lengthM", "widthM",
+             "maxHeightM", "imageryDate", "source", "createdAt", "updatedAt")
+        SELECT ${f.id}, ${f.tenantId}, ${f.parcelId}, ${f.kind}::"LandscapeFeatureKind", 'SUGGESTED', n.g,
+               ${f.areaM2}, ${f.lengthM}, ${f.widthM}, ${f.maxHeightM}, ${f.imageryDate}::date, ${f.source}, now(), now()
+        FROM (SELECT ST_Multi(ST_SetSRID(ST_GeomFromGeoJSON(${f.geojson}), 4326)) AS g) n
+        -- A rescan never brings back what the farmer confirmed, redrew or deleted.
+        WHERE NOT EXISTS (
+            SELECT 1 FROM "LandscapeFeature" e
+            WHERE e."tenantId" = ${f.tenantId} AND e."parcelId" = ${f.parcelId}
+              AND e."status" <> 'SUGGESTED' AND ST_Intersects(e."geometry", n.g))`;
+}
+
+/** A parcel's features with their outlines as GeoJSON, newest decisions first. */
+export function landscapeFeaturesSql(tenantId: string, parcelId: string): Prisma.Sql {
+    return Prisma.sql`
+        SELECT "id", "kind"::text AS kind, "status"::text AS status, "areaM2", "lengthM", "widthM", "maxHeightM",
+               to_char("imageryDate", 'YYYY-MM-DD') AS "imageryDate", "source", "decidedAt",
+               ST_AsGeoJSON("geometry", 7) AS geojson
+        FROM "LandscapeFeature"
+        WHERE "tenantId" = ${tenantId} AND "parcelId" = ${parcelId} AND "status" <> 'DELETED'
+        ORDER BY "areaM2" DESC`;
+}
+
+/**
+ * Redraw a feature (web): the new outline replaces the detected one and its
+ * measurements are taken again; the source becomes the farmer.
+ */
+export function reshapeLandscapeFeatureSql(tenantId: string, id: string, geojson: string, userId: string): Prisma.Sql {
+    return Prisma.sql`
+        WITH g AS (SELECT ST_Multi(ST_CollectionExtract(ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON(${geojson}), 4326)), 3)) AS g),
+             u AS (SELECT g.g, ST_Transform(g.g, 32635) AS m, ST_OrientedEnvelope(ST_Transform(g.g, 32635)) AS env FROM g)
+        UPDATE "LandscapeFeature" f
+           SET "geometry" = u.g,
+               "areaM2" = ST_Area(u.m),
+               "lengthM" = greatest(ST_Distance(ST_PointN(ST_ExteriorRing(u.env), 1), ST_PointN(ST_ExteriorRing(u.env), 2)),
+                                    ST_Distance(ST_PointN(ST_ExteriorRing(u.env), 2), ST_PointN(ST_ExteriorRing(u.env), 3))),
+               "widthM" = least(ST_Distance(ST_PointN(ST_ExteriorRing(u.env), 1), ST_PointN(ST_ExteriorRing(u.env), 2)),
+                                ST_Distance(ST_PointN(ST_ExteriorRing(u.env), 2), ST_PointN(ST_ExteriorRing(u.env), 3))),
+               "source" = 'farmer', "status" = 'CONFIRMED', "decidedAt" = now(), "decidedById" = ${userId}, "updatedAt" = now()
+          FROM u
+         WHERE f."id" = ${id} AND f."tenantId" = ${tenantId} AND f."status" <> 'DELETED'
+           AND NOT ST_IsEmpty(u.g)
+        RETURNING f."id"`;
+}
+
+/**
+ * Parcels whose landscape scan is missing or was taken of a different outline
+ * — the nightly sweep's queue (#3575). Cross-tenant by design, so it is read
+ * through the privileged client; oldest outlines first.
+ */
+export function parcelsNeedingLandscapeScanSql(limit: number): Prisma.Sql {
+    return Prisma.sql`
+        SELECT p."tenantId", p."id" AS "parcelId"
+        FROM "Parcel" p
+        LEFT JOIN "LandscapeFeatureScan" s ON s."parcelId" = p."id"
+        WHERE p."deletedAt" IS NULL AND p."geometry" IS NOT NULL
+          AND (s."id" IS NULL OR s."outlineHash" <> md5(ST_AsBinary(p."geometry")))
+        ORDER BY p."updatedAt" ASC
+        LIMIT ${limit}`;
+}

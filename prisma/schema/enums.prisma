@@ -1058,3 +1058,20 @@ enum TelematicsProvider {
   /// AGCO — Fendt Connect, Massey Ferguson.
   AGCO
 }
+
+/// ДЗЕС 8б landscape features (#3575). Woodland over 0.3 ha is not one.
+enum LandscapeFeatureKind {
+  SINGLE_TREE
+  TREE_ROW
+  TREE_GROUP
+  HEDGEROW
+}
+
+/// A detected feature until the farmer decides; DELETED hides a suggestion,
+/// it does not record that the trees are gone.
+enum LandscapeFeatureStatus {
+  SUGGESTED
+  CONFIRMED
+  DELETED
+}
+

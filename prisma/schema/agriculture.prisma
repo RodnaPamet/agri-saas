@@ -541,6 +541,8 @@ model Parcel {
   costEntryAllocations CostEntryAllocationParcel[]
   costEntries          CostEntry[]
   workedParcels        WorkedParcel[]
+  landscapeFeatures    LandscapeFeature[]
+  landscapeScan        LandscapeFeatureScan?
 
   @@unique([id, tenantId])
   @@index([tenantId, locationId])
@@ -1557,3 +1559,66 @@ model PppRegisterEntry {
   @@index([importId, crop, productName])
   @@index([importId, pppRegistrationNo])
 }
+
+/// A landscape feature ДЗЕС 8б asks a farm to keep — a single tree, a tree
+/// row, a hedge or woody strip, a tree group — on or within 5 m of a parcel
+/// (#3575, roadmap step 5; owner 2026-12-18).
+///
+/// DETECTED, not surveyed: from Meta's 1 m canopy-height map, whose imagery is
+/// 2010–2020 depending on the patch, so every row carries its own
+/// `imageryDate`. A row starts SUGGESTED; the farmer confirms or deletes it
+/// (phone and web) and may redraw it (web). DELETED hides a suggestion — it
+/// does not record that the trees are gone, which is what the 12-month
+/// Sentinel check (step 6) is for.
+model LandscapeFeature {
+  id          String                 @id @default(cuid())
+  tenantId    String
+  parcelId    String
+  kind        LandscapeFeatureKind
+  status      LandscapeFeatureStatus @default(SUGGESTED)
+  /// Optional only for the `Unsupported` reason `NitrateZonePart` records.
+  geometry    Unsupported("geometry(MultiPolygon, 4326)")?
+  areaM2      Float
+  /// The long and short sides of its oriented envelope, metres.
+  lengthM     Float
+  widthM      Float
+  /// The tallest canopy pixel inside it, metres.
+  maxHeightM  Float
+  /// When the imagery under it was taken (Meta's per-patch `acq_date`).
+  imageryDate DateTime?              @db.Date
+  /// `meta-chm-v1`, or `farmer` once redrawn on the web.
+  source      String
+  decidedAt   DateTime?
+  decidedById String?
+  createdAt   DateTime               @default(now())
+  updatedAt   DateTime               @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  parcel Parcel @relation(fields: [parcelId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  @@index([tenantId, parcelId])
+  @@index([parcelId, status])
+}
+
+/// When a parcel was last scanned for landscape features, and for which
+/// outline: a changed outline is scanned again, an unchanged one is not.
+model LandscapeFeatureScan {
+  id          String   @id @default(cuid())
+  tenantId    String
+  parcelId    String   @unique
+  /// md5 of the outline's WKB at scan time.
+  outlineHash String
+  /// The canopy tile(s) read, e.g. `120322032`.
+  tileKeys    String[]
+  /// Features found, and woodland over 0.3 ha left out (not a ДЗЕС 8 feature).
+  features    Int
+  woodlandM2  Float
+  scannedAt   DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  parcel Parcel @relation(fields: [parcelId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  @@unique([parcelId, tenantId])
+  @@index([tenantId])
+}
+

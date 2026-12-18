@@ -1,0 +1,112 @@
+/**
+ * ДЗЕС 8б landscape features per parcel, detected from canopy heights (#3575,
+ * roadmap step 5).
+ */
+import { z } from '@/lib/openapi/zod';
+import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
+import { codedErrorResponses, op } from './helpers';
+import {
+    DecideLandscapeFeatureSchema,
+    ReshapeLandscapeFeatureSchema,
+} from '@/app-layer/schemas/landscape-features.schemas';
+
+const ParcelParams = z.object({
+    tenantSlug: z.string().openapi({ param: { name: 'tenantSlug', in: 'path' }, example: 'acme' }),
+    parcelId: z.string().openapi({ param: { name: 'parcelId', in: 'path' } }),
+});
+const FeatureParams = z.object({
+    tenantSlug: z.string().openapi({ param: { name: 'tenantSlug', in: 'path' }, example: 'acme' }),
+    featureId: z.string().openapi({ param: { name: 'featureId', in: 'path' } }),
+});
+
+const MultiPolygon = z
+    .object({ type: z.literal('MultiPolygon'), coordinates: z.array(z.array(z.array(z.array(z.number())))) })
+    .openapi({ description: 'GeoJSON MultiPolygon, WGS84.' });
+
+const Kind = z.enum(['SINGLE_TREE', 'TREE_ROW', 'TREE_GROUP', 'HEDGEROW']).openapi({
+    description:
+        'ДЗЕС 8б: a single tree (crown 4 m or more), a tree row (crowns at most 5 m apart), a tree group '
+        + '(up to 0.3 ha), a hedge or woody strip (1–15 m wide). Woodland over 0.3 ha is not one and is left out.',
+});
+
+export const LandscapeFeatureSchema = z
+    .object({
+        id: z.string(),
+        kind: Kind,
+        status: z.enum(['SUGGESTED', 'CONFIRMED']).openapi({
+            description: 'SUGGESTED until the farmer confirms it. Deleted features are not listed.',
+        }),
+        geometry: MultiPolygon,
+        areaM2: z.number(),
+        lengthM: z.number().openapi({ description: 'Long side of its oriented envelope.' }),
+        widthM: z.number().openapi({ description: 'Short side of its oriented envelope.' }),
+        maxHeightM: z.number().openapi({ description: 'Tallest canopy pixel inside it.' }),
+        imageryDate: z.string().nullable().openapi({
+            description: 'When the imagery under it was taken (YYYY-MM-DD). The map mixes 2010–2020 imagery; say how old it is.',
+        }),
+        source: z.string().openapi({ description: '`meta-chm-v1`, or `farmer` once redrawn.' }),
+    })
+    .openapi('LandscapeFeature');
+
+export const ParcelLandscapeFeaturesSchema = z
+    .object({
+        parcelId: z.string(),
+        scannedAt: z.string().datetime().nullable().openapi({ description: 'Null until the parcel has been scanned.' }),
+        scanPending: z.boolean().openapi({ description: 'A scan was queued by this read; ask again in a minute.' }),
+        features: z.array(LandscapeFeatureSchema),
+        woodlandM2: z.number().openapi({ description: 'Woodland over 0.3 ha within reach, left out: not a ДЗЕС 8 feature.' }),
+        noCutting: z
+            .object({ from: z.string(), to: z.string() })
+            .openapi({ description: 'ДЗЕС 8в: no cutting hedges or trees between these days (MM-DD).' }),
+        attribution: z.string().openapi({ description: 'The canopy map credit (CC BY 4.0) to show beside the features.' }),
+    })
+    .openapi('ParcelLandscapeFeatures');
+
+export function registerLandscapeFeaturePaths(registry: OpenAPIRegistry): void {
+    op(registry, {
+        method: 'get',
+        path: '/api/t/{tenantSlug}/agro/parcels/{parcelId}/landscape-features',
+        operationId: 'getParcelLandscapeFeatures',
+        summary: 'ДЗЕС 8б landscape features on and within 5 m of a parcel',
+        description:
+            'Detected from Meta\'s 1 m canopy-height map (CC BY 4.0): canopy of 2 m or more, classified by the '
+            + 'ДЗЕС 8 sizes. Suggestions until the farmer confirms them. Decision support, not a ДФЗ verdict.',
+        tags: ['Landscape features'],
+        params: ParcelParams,
+        extraResponses: codedErrorResponses({ 404: 'PARCEL_NOT_FOUND.' }),
+        success: { status: 200, description: 'The features.', schema: ParcelLandscapeFeaturesSchema },
+    });
+    op(registry, {
+        method: 'patch',
+        path: '/api/t/{tenantSlug}/agro/landscape-features/{featureId}',
+        operationId: 'decideLandscapeFeature',
+        summary: 'Confirm or delete a landscape feature',
+        description: 'DELETED hides the suggestion — it does not record that the trees are gone — and a rescan does not bring it back.',
+        tags: ['Landscape features'],
+        params: FeatureParams,
+        body: DecideLandscapeFeatureSchema,
+        extraResponses: codedErrorResponses({
+            404: 'LANDSCAPE_FEATURE_NOT_FOUND: not this farm\'s, or already deleted.',
+        }),
+        success: {
+            status: 200,
+            description: 'The decision.',
+            schema: z.object({ id: z.string(), status: z.enum(['CONFIRMED', 'DELETED']) }).openapi('LandscapeFeatureDecision'),
+        },
+    });
+    op(registry, {
+        method: 'put',
+        path: '/api/t/{tenantSlug}/agro/landscape-features/{featureId}/geometry',
+        operationId: 'reshapeLandscapeFeature',
+        summary: 'Redraw a landscape feature (web)',
+        description: 'The new outline replaces the detected one; the feature becomes the farmer\'s (`source: farmer`), confirmed, and is measured again.',
+        tags: ['Landscape features'],
+        params: FeatureParams,
+        body: ReshapeLandscapeFeatureSchema,
+        extraResponses: codedErrorResponses({
+            400: 'INVALID_JSON, INVALID_BODY, LANDSCAPE_FEATURE_GEOMETRY_INVALID (not a Polygon or MultiPolygon).',
+            404: 'LANDSCAPE_FEATURE_NOT_FOUND: not this farm\'s, already deleted, or the outline is empty.',
+        }),
+        success: { status: 200, description: 'Redrawn.', schema: z.object({ id: z.string() }).openapi('LandscapeFeatureReshaped') },
+    });
+}

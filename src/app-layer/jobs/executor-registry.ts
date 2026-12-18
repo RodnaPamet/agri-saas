@@ -977,6 +977,22 @@ executorRegistry.register('dem-tile-sync', async () => {
     );
 });
 
+// ── landscape-feature-scan (#3575) ───────────────────────────────────
+//
+// `{ tenantId, parcelId }` scans one parcel; `{}` is the nightly sweep.
+
+executorRegistry.register('landscape-feature-scan', async (payload) => {
+    const startedAt = new Date().toISOString();
+    const startMs = performance.now();
+    const { runLandscapeFeatureScan } = await import('./landscape-feature-scan');
+    const r = await runLandscapeFeatureScan({ tenantId: payload.tenantId, parcelId: payload.parcelId });
+    return makeResult(
+        'landscape-feature-scan', startedAt, startMs,
+        r.candidates, r.scanned, r.skipped,
+        { features: r.features },
+    );
+});
+
 // ── weather-pull (Agro-intel) ────────────────────────────────────────
 
 executorRegistry.register('weather-pull', async (payload) => {

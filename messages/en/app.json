@@ -7532,6 +7532,8 @@
         "PARCEL_COMMENT_TOO_LONG": "That note is too long.",
         "PARCEL_LOCATION_MISMATCH": "Parcel does not belong to the selected location",
         "PARCEL_NOT_FOUND": "That parcel was not found.",
+        "LANDSCAPE_FEATURE_GEOMETRY_INVALID": "A feature must be an area: a polygon.",
+        "LANDSCAPE_FEATURE_NOT_FOUND": "That landscape feature was not found.",
         "PARCEL_NOT_ON_TASK": "That parcel is not on this task.",
         "PAST_DUE_RESTRICTED": "Payment on this account has not been received.",
         "PAYROLL_BREAKDOWN_INCOMPLETE": "A salary breakdown needs both the number of people and the yearly salary per person, or neither.",

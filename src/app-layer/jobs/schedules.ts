@@ -520,6 +520,16 @@ export const ALL_SCHEDULES: ScheduleDefinition[] = [
         defaultPayload: {},
     },
     {
+        /*
+         * #3575 — find landscape features on fields never scanned, or redrawn
+         * since. 04:20 UTC, after the elevation sync; bounded per run.
+         */
+        name: 'landscape-feature-scan',
+        pattern: '20 4 * * *',
+        description: 'Detect ДЗЕС 8 landscape features on new or redrawn fields (#3575)',
+        defaultPayload: {},
+    },
+    {
         name: 'weather-pull',
         pattern: '0 6 * * *',     // daily at 06:00 UTC
         description: 'Pull daily weather (Open-Meteo) for every farm location, then evaluate spray-window, disease-risk and frost agro-signals',
