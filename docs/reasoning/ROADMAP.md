@@ -143,4 +143,13 @@ the breaking-change contract test green; prevalence noted as unknown (no recorde
   `docs/implementation-notes/2026-12-18-embedding-backends.md`,
   `docs/implementation-notes/2026-12-18-retrieval-recall-holdout.md` and
   `docs/implementation-notes/2026-12-18-holdout-review.md`.
+  Answer grading is BUILT (2026-12-18): every one of the 124 questions now carries a short Bulgarian reference
+  answer drawn only from its labelled passage, which Claude drafted and checked and the owner reviewed (3 ruled on
+  one by one, the rest approved together). `scripts/ai/eval/answer-grading.ts` runs the real answer path
+  (`askKnowledgeBase`) per question and grades each answer three ways: a judge model says whether it agrees with
+  the reference and whether every claim is supported by the sources it was given, and code says whether it cites a
+  labelled passage. NOT ASSESSED without reviewed references, a judge, the ingested corpus, or any judged case. It
+  is a one-off measurement (`answer-grading-run.ts`), run against production's corpus at prefixes 4 and 5 before the
+  owner decides the prefix; the figures are recorded here when measured. See
+  `docs/implementation-notes/2026-12-18-answer-grading.md`.
 - **A5 · release each feature independently.**

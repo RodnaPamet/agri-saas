@@ -274,14 +274,14 @@ function message(err: unknown): string {
     return err instanceof Error ? err.message : String(err);
 }
 
-interface StoredChunk {
+export interface StoredChunk {
     id: string;
     sourceRef: string;
     embedded: boolean;
 }
 
 /** Read the labelled passages' GLOBAL chunks, or say why they cannot be read. */
-async function readStoredChunks(
+export async function readStoredChunks(
     url: string,
     refs: string[],
 ): Promise<{ chunks: StoredChunk[] } | { reason: string }> {

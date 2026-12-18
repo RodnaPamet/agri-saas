@@ -14,7 +14,10 @@
       ],
       "labelledBy": "claude",
       "reviewStatus": "reviewed",
-      "reviewedOn": "2026-12-18"
+      "reviewedOn": "2026-12-18",
+      "referenceAnswer": "Фаза 39 е краят на стъбленото удължаване: лигулата (езичето) на флаговия лист вече се вижда.",
+      "referenceStatus": "reviewed",
+      "referenceReviewedOn": "2026-12-18"
     },
     {
       "id": "wheat-bbch-02",
@@ -26,7 +29,10 @@
       ],
       "labelledBy": "claude",
       "reviewStatus": "reviewed",
-      "reviewedOn": "2026-12-18"
+      "reviewedOn": "2026-12-18",
+      "referenceAnswer": "Това е изкласяването (BBCH 50–59): от 51, когато класът започва да се подава от влагалището, до 59, когато е подаден изцяло.",
+      "referenceStatus": "reviewed",
+      "referenceReviewedOn": "2026-12-18"
     },
     {
       "id": "wheat-scouting-01",
@@ -38,7 +44,10 @@
       ],
       "labelledBy": "claude",
       "reviewStatus": "reviewed",
-      "reviewedOn": "2026-12-18"
+      "reviewedOn": "2026-12-18",
+      "referenceAnswer": "Широко цитираният праг е средно около 5 листни въшки на стъбло или клас при нарастваща популация, от вретенене до цъфтеж; под него естествените врагове обикновено удържат въшките. Ако третирате, продуктът трябва да е регистриран за целта в България (регистъра на БАБХ).",
+      "referenceStatus": "reviewed",
+      "referenceReviewedOn": "2026-12-18"
     },
     {
       "id": "wheat-scouting-02",
@@ -50,7 +59,10 @@
       ],
       "labelledBy": "claude",
       "reviewStatus": "reviewed",
-      "reviewedOn": "2026-12-18"
+      "reviewedOn": "2026-12-18",
+      "referenceAnswer": "Флаговия лист и листа под него (флаг-1), още от вретененето. Флаговият лист допринася най-много за пълненето на зърното, затова нарастваща засегната площ по него е сигнал за по-чест оглед.",
+      "referenceStatus": "reviewed",
+      "referenceReviewedOn": "2026-12-18"
     },
     {
       "id": "wheat-cultural-01",
@@ -62,7 +74,10 @@
       ],
       "labelledBy": "claude",
       "reviewStatus": "reviewed",
-      "reviewedOn": "2026-12-18"
+      "reviewedOn": "2026-12-18",
+      "referenceAnswer": "Не е препоръчително повече от две поредни години. Редуването с бобови, слънчоглед или окопни култури намалява натиска от кореново гниене и листни болести, пренасяни с растителните остатъци.",
+      "referenceStatus": "reviewed",
+      "referenceReviewedOn": "2026-12-18"
     },
     {
       "id": "wheat-cultural-02",
@@ -74,7 +89,10 @@
       ],
       "labelledBy": "claude",
       "reviewStatus": "reviewed",
-      "reviewedOn": "2026-12-18"
+      "reviewedOn": "2026-12-18",
+      "referenceAnswer": "Обичайно на три пъти: базово торене преди или при сеитба, подхранване при братене и допълнително подхранване около флаговия лист или изкласяването. Конкретните норми зависят от почвен анализ, предшественик и очакван добив и се определят с агроном.",
+      "referenceStatus": "reviewed",
+      "referenceReviewedOn": "2026-12-18"
     },
     {
       "id": "wheat-harvest-01",
@@ -86,7 +104,10 @@
       ],
       "labelledBy": "claude",
       "reviewStatus": "reviewed",
-      "reviewedOn": "2026-12-18"
+      "reviewedOn": "2026-12-18",
+      "referenceAnswer": "Обикновено при около 12–14% влажност, когато зърното е твърдо и трудно се разделя с нокът (BBCH 91–92). При по-висока влажност зърното трябва да се досуши за безопасно съхранение.",
+      "referenceStatus": "reviewed",
+      "referenceReviewedOn": "2026-12-18"
     },
     {
       "id": "wheat-harvest-02",
@@ -98,7 +119,10 @@
       ],
       "labelledBy": "claude",
       "reviewStatus": "reviewed",
-      "reviewedOn": "2026-12-18"
+      "reviewedOn": "2026-12-18",
+      "referenceAnswer": "Складирайте само добре изсушено и охладено зърно, проветрявайте силозите периодично и следете за температурни точки, за да не се развият плесени и вредители.",
+      "referenceStatus": "reviewed",
+      "referenceReviewedOn": "2026-12-18"
     },
     {
       "id": "barley-bbch-01",
@@ -113,7 +137,10 @@
       "note": "Both the BBCH passage (1–2 weeks earlier) and the harvest passage (ripens and dries faster) answer it.",
       "labelledBy": "claude",
       "reviewStatus": "reviewed",
-      "reviewedOn": "2026-12-18"
+      "reviewedOn": "2026-12-18",
+      "referenceAnswer": "При сходни условия ечемикът обикновено узрява 1–2 седмици по-рано от пшеницата.",
+      "referenceStatus": "reviewed",
+      "referenceReviewedOn": "2026-12-18"
     },
     {
       "id": "barley-bbch-02",
@@ -125,7 +152,10 @@
       ],
       "labelledBy": "claude",
       "reviewStatus": "reviewed",
-      "reviewedOn": "2026-12-18"
+      "reviewedOn": "2026-12-18",
+      "referenceAnswer": "Да. Ечемикът е самоопрашващ се вид и цъфтежът често започва още преди пълното изкласяване.",
+      "referenceStatus": "reviewed",
+      "referenceReviewedOn": "2026-12-18"
     },
     {
       "id": "barley-scouting-01",
@@ -137,7 +167,10 @@
       ],
       "labelledBy": "claude",
       "reviewStatus": "reviewed",
-      "reviewedOn": "2026-12-18"
+      "reviewedOn": "2026-12-18",
+      "referenceAnswer": "Най-вероятно е мрежовидна петнистост (Pyrenophora teres): характерни мрежовидни некрози по листата, които се засилват от братене нататък при влажно и топло време.",
+      "referenceStatus": "reviewed",
+      "referenceReviewedOn": "2026-12-18"
     },
     {
       "id": "barley-scouting-02",
@@ -152,7 +185,10 @@
       "note": "Scouting covers lodging monitoring; the cultural passage gives the dense-stand cause.",
       "labelledBy": "claude",
       "reviewStatus": "reviewed",
-      "reviewedOn": "2026-12-18"
+      "reviewedOn": "2026-12-18",
+      "referenceAnswer": "Ечемикът е по-чувствителен на полягане от пшеницата при прекалено гъст посев или излишък на азот в ранна фаза. Наблюдавайте посева след силен дъжд или вятър около изкласяването.",
+      "referenceStatus": "reviewed",
+      "referenceReviewedOn": "2026-12-18"
     },
     {
       "id": "barley-cultural-01",
@@ -164,7 +200,10 @@
       ],
       "labelledBy": "claude",
       "reviewStatus": "reviewed",
-      "reviewedOn": "2026-12-18"
+      "reviewedOn": "2026-12-18",
+      "referenceAnswer": "Пивоварният и фуражният ечемик имат различни изисквания към сорта и торенето; изборът на сорт според предназначението определя агротехниката. При пивоварния е важно балансираното, а не прекомерното азотно торене в късните фази заради протеиновото съдържание; нормите се определят с агроном.",
+      "referenceStatus": "reviewed",
+      "referenceReviewedOn": "2026-12-18"
     },
     {
       "id": "barley-cultural-02",
@@ -176,7 +215,10 @@
       ],
       "labelledBy": "claude",
       "reviewStatus": "reviewed",
-      "reviewedOn": "2026-12-18"
+      "reviewedOn": "2026-12-18",
+      "referenceAnswer": "Често да. Ечемикът братва по-интензивно от пшеницата, затова по-ниска сеитбена норма обикновено стига за желаната гъстота, а прекалено гъстият посев увеличава риска от полягане и болести.",
+      "referenceStatus": "reviewed",
+      "referenceReviewedOn": "2026-12-18"
     },
     {
       "id": "barley-harvest-01",
@@ -188,7 +230,10 @@
       ],
       "labelledBy": "claude",
       "reviewStatus": "reviewed",
-      "reviewedOn": "2026-12-18"
+      "reviewedOn": "2026-12-18",
+      "referenceAnswer": "Узрелият клас на ечемика лесно се чупи и зърното лесно се рони, затова забавената жътва увеличава загубите повече, отколкото при пшеницата.",
+      "referenceStatus": "reviewed",
+      "referenceReviewedOn": "2026-12-18"
     },
     {
       "id": "barley-harvest-02",
@@ -200,7 +245,10 @@
       ],
       "labelledBy": "claude",
       "reviewStatus": "reviewed",
-      "reviewedOn": "2026-12-18"
+      "reviewedOn": "2026-12-18",
+      "referenceAnswer": "Пивоварният ечемик изисква по-стриктен контрол на влажността и температурата при съхранение, за да запази кълняемостта за малцуване; проветрявайте силоза и следете температурата му редовно.",
+      "referenceStatus": "reviewed",
+      "referenceReviewedOn": "2026-12-18"
     },
     {
       "id": "maize-bbch-01",
@@ -212,7 +260,10 @@
       ],
       "labelledBy": "claude",
       "reviewStatus": "reviewed",
-      "reviewedOn": "2026-12-18"
+      "reviewedOn": "2026-12-18",
+      "referenceAnswer": "Във фазата на стъблено удължаване (BBCH 30–39): тогава до голяма степен се определя потенциалният брой редове зърна на кочана.",
+      "referenceStatus": "reviewed",
+      "referenceReviewedOn": "2026-12-18"
     },
     {
       "id": "maize-bbch-02",
@@ -224,7 +275,10 @@
       ],
       "labelledBy": "claude",
       "reviewStatus": "reviewed",
-      "reviewedOn": "2026-12-18"
+      "reviewedOn": "2026-12-18",
+      "referenceAnswer": "Обикновено първо започва прашенето на метлицата (BBCH 61), а масовата поява на копринки от кочана идва след него.",
+      "referenceStatus": "reviewed",
+      "referenceReviewedOn": "2026-12-18"
     },
     {
       "id": "maize-scouting-01",
@@ -236,7 +290,10 @@
       ],
       "labelledBy": "claude",
       "reviewStatus": "reviewed",
-      "reviewedOn": "2026-12-18"
+      "reviewedOn": "2026-12-18",
+      "referenceAnswer": "Прозорчестите проядени места и екскрементите във фунията са характерни за есенния армейски червей (Spodoptera frugiperda) или царевичния стъблопробивач (Ostrinia nubilalis). За есенния армейски червей прагът за реакция е около 5–10% от растенията с прясна фунийна повреда в ранните фази; продуктът трябва да е регистриран в България за царевица и този вредител.",
+      "referenceStatus": "reviewed",
+      "referenceReviewedOn": "2026-12-18"
     },
     {
       "id": "maize-scouting-02",
@@ -248,7 +305,10 @@
       ],
       "labelledBy": "claude",
       "reviewStatus": "reviewed",
-      "reviewedOn": "2026-12-18"
+      "reviewedOn": "2026-12-18",
+      "referenceAnswer": "Огледайте почвата около корените за житен бегач и телени червеи; те са особено рискови след тревни предшественици, а петнистото, неравномерно поникване е ранен сигнал за тях.",
+      "referenceStatus": "reviewed",
+      "referenceReviewedOn": "2026-12-18"
     },
     {
       "id": "maize-cultural-01",
@@ -260,7 +320,10 @@
       ],
       "labelledBy": "claude",
       "reviewStatus": "reviewed",
-      "reviewedOn": "2026-12-18"
+      "reviewedOn": "2026-12-18",
+      "referenceAnswer": "Сейте едва когато почвата се е затоплила трайно за сезона; прекалено ранната сеитба в студена почва удължава покълването и увеличава риска от загниване на семето.",
+      "referenceStatus": "reviewed",
+      "referenceReviewedOn": "2026-12-18"
     },
     {
       "id": "maize-cultural-02",
@@ -272,7 +335,10 @@
       ],
       "labelledBy": "claude",
       "reviewStatus": "reviewed",
-      "reviewedOn": "2026-12-18"
+      "reviewedOn": "2026-12-18",
+      "referenceAnswer": "Около цъфтежа: тогава царевицата е най-чувствителна на воден стрес и недостигът на влага силно намалява озърняването.",
+      "referenceStatus": "reviewed",
+      "referenceReviewedOn": "2026-12-18"
     },
     {
       "id": "maize-harvest-01",
@@ -287,7 +353,10 @@
       "note": "The harvest passage explains the black layer; the BBCH passage marks it as stage 87.",
       "labelledBy": "claude",
       "reviewStatus": "reviewed",
-      "reviewedOn": "2026-12-18"
+      "reviewedOn": "2026-12-18",
+      "referenceAnswer": "Това е „черният слой“: той маркира физиологична зрялост (BBCH 87), след която наливането на сухо вещество спира, но зърното още трябва да изсъхне на корен или чрез сушене.",
+      "referenceStatus": "reviewed",
+      "referenceReviewedOn": "2026-12-18"
     },
     {
       "id": "maize-harvest-02",
@@ -299,7 +368,10 @@
       ],
       "labelledBy": "claude",
       "reviewStatus": "reviewed",
-      "reviewedOn": "2026-12-18"
+      "reviewedOn": "2026-12-18",
+      "referenceAnswer": "Силажната царевица се прибира по съдържанието на сухо вещество на цялото растение, обичайно около восъчната зрялост на зърното, а не по влажността само на зърното.",
+      "referenceStatus": "reviewed",
+      "referenceReviewedOn": "2026-12-18"
     },
     {
       "id": "sunflower-bbch-01",
@@ -311,7 +383,10 @@
       ],
       "labelledBy": "claude",
       "reviewStatus": "reviewed",
-      "reviewedOn": "2026-12-18"
+      "reviewedOn": "2026-12-18",
+      "referenceAnswer": "Защото в основата слънчогледът има срещуположно разположени листа, затова фазите често се броят по двойки листа (12 = два чифта листа и т.н.).",
+      "referenceStatus": "reviewed",
+      "referenceReviewedOn": "2026-12-18"
     },
     {
       "id": "sunflower-bbch-02",
@@ -323,7 +398,10 @@
       ],
       "labelledBy": "claude",
       "reviewStatus": "reviewed",
-      "reviewedOn": "2026-12-18"
+      "reviewedOn": "2026-12-18",
+      "referenceAnswer": "Пълен цъфтеж (BBCH 65) е, когато цъфтят централните тръбести цветове; цъфтежът започва от езичестите цветове по периферията (61).",
+      "referenceStatus": "reviewed",
+      "referenceReviewedOn": "2026-12-18"
     },
     {
       "id": "sunflower-scouting-01",
@@ -338,7 +416,10 @@
       "note": "Broomrape: scouting names it and the measures; the cultural passage gives the rotation and hybrid choice.",
       "labelledBy": "claude",
       "reviewStatus": "reviewed",
-      "reviewedOn": "2026-12-18"
+      "reviewedOn": "2026-12-18",
+      "referenceAnswer": "Това е синята китка (Orobanche cumana). Тя не се овладява само с наблюдение: ключовите мерки са хибрид с устойчивост към разпространените в стопанството раси и удължен сеитбооборот, като слънчогледът се връща на същото поле не по-рано от 4–5 години.",
+      "referenceStatus": "reviewed",
+      "referenceReviewedOn": "2026-12-18"
     },
     {
       "id": "sunflower-scouting-02",
@@ -350,7 +431,10 @@
       ],
       "labelledBy": "claude",
       "reviewStatus": "reviewed",
-      "reviewedOn": "2026-12-18"
+      "reviewedOn": "2026-12-18",
+      "referenceAnswer": "Закърнели, хлоротични и удебелени млади растения скоро след поникване са характерни за мана по слънчогледа (Plasmopara halstedii). Засегнатите растения рядко се възстановяват и обикновено се бракуват, а не третират.",
+      "referenceStatus": "reviewed",
+      "referenceReviewedOn": "2026-12-18"
     },
     {
       "id": "sunflower-cultural-01",
@@ -362,7 +446,10 @@
       ],
       "labelledBy": "claude",
       "reviewStatus": "reviewed",
-      "reviewedOn": "2026-12-18"
+      "reviewedOn": "2026-12-18",
+      "referenceAnswer": "Обичайната препоръка е не по-рано от 4–5 години, заради натрупването на синя китка и мана в почвата при по-чести повторения.",
+      "referenceStatus": "reviewed",
+      "referenceReviewedOn": "2026-12-18"
     },
     {
       "id": "sunflower-cultural-02",
@@ -374,7 +461,10 @@
       ],
       "labelledBy": "claude",
       "reviewStatus": "reviewed",
-      "reviewedOn": "2026-12-18"
+      "reviewedOn": "2026-12-18",
+      "referenceAnswer": "Балансираната гъстота влияе пряко на диаметъра на кошницата и озърняването; прекалено гъстият посев намалява средния диаметър на кошницата и добива на растение.",
+      "referenceStatus": "reviewed",
+      "referenceReviewedOn": "2026-12-18"
     },
     {
       "id": "sunflower-harvest-01",
@@ -386,7 +476,10 @@
       ],
       "labelledBy": "claude",
       "reviewStatus": "reviewed",
-      "reviewedOn": "2026-12-18"
+      "reviewedOn": "2026-12-18",
+      "referenceAnswer": "Веднага щом кошниците покафенеят по цялата площ на полето; закъснялото прибиране на напълно узрели кошници увеличава загубите от опадали семена и повреди от птици.",
+      "referenceStatus": "reviewed",
+      "referenceReviewedOn": "2026-12-18"
     },
     {
       "id": "sunflower-harvest-02",
@@ -398,7 +491,10 @@
       ],
       "labelledBy": "claude",
       "reviewStatus": "reviewed",
-      "reviewedOn": "2026-12-18"
+      "reviewedOn": "2026-12-18",
+      "referenceAnswer": "Охладете и проветрете силоза скоро след прибирането; семената са чувствителни на прегряване и окисляване, особено при висока влажност.",
+      "referenceStatus": "reviewed",
+      "referenceReviewedOn": "2026-12-18"
     },
     {
       "id": "register-check-01",
@@ -411,7 +507,10 @@
       "note": "Every scouting passage tells the reader to check the БАБХ register; only this passage explains what the register holds, so only it is labelled.",
       "labelledBy": "claude",
       "reviewStatus": "reviewed",
-      "reviewedOn": "2026-12-18"
+      "reviewedOn": "2026-12-18",
+      "referenceAnswer": "От официалния регистър на разрешените за употреба в България продукти за растителна защита, поддържан от БАБХ; за всеки продукт той посочва културите и вредителите или болестите, за които е разрешен.",
+      "referenceStatus": "reviewed",
+      "referenceReviewedOn": "2026-12-18"
     },
     {
       "id": "register-check-02",
@@ -423,7 +522,10 @@
       ],
       "labelledBy": "claude",
       "reviewStatus": "reviewed",
-      "reviewedOn": "2026-12-18"
+      "reviewedOn": "2026-12-18",
+      "referenceAnswer": "Защото нормите и сроковете са валидни само заедно с конкретния регистрационен номер на продукта в регистъра на БАБХ и не могат да се обобщят; проверявайте актуалния регистър или се консултирайте с регистриран агроном.",
+      "referenceStatus": "reviewed",
+      "referenceReviewedOn": "2026-12-18"
     },
     {
       "id": "satellite-ndvi-01",
@@ -438,7 +540,10 @@
       "note": "NDVI reads red as bare soil or stressed plants; NDMI reads red as a dry crop.",
       "labelledBy": "claude",
       "reviewStatus": "reviewed",
-      "reviewedOn": "2026-12-18"
+      "reviewedOn": "2026-12-18",
+      "referenceAnswer": "На картата с NDVI червено-кафявото отбелязва гола почва, пропуски в посева или стресирани и подсъхващи растения; на картата с влага (NDMI) червеното е сух, воднострадащ посев. Червените петна в иначе равномерно зелено поле са слабите места, които си струва да обходите пеша.",
+      "referenceStatus": "reviewed",
+      "referenceReviewedOn": "2026-12-18"
     },
     {
       "id": "satellite-ndvi-02",
@@ -450,7 +555,10 @@
       ],
       "labelledBy": "claude",
       "reviewStatus": "reviewed",
-      "reviewedOn": "2026-12-18"
+      "reviewedOn": "2026-12-18",
+      "referenceAnswer": "NDVI сравнява червената и близката инфрачервена светлина и измерва количеството здрава, фотосинтезираща листна маса на полето от изображение Sentinel-2.",
+      "referenceStatus": "reviewed",
+      "referenceReviewedOn": "2026-12-18"
     },
     {
       "id": "satellite-ndmi-01",
@@ -462,7 +570,10 @@
       ],
       "labelledBy": "claude",
       "reviewStatus": "reviewed",
-      "reviewedOn": "2026-12-18"
+      "reviewedOn": "2026-12-18",
+      "referenceAnswer": "NDMI: той проследява водното съдържание в листния покрив с близка и късовълнова инфрачервена светлина и сигнализира воден стрес преди той да стане видим за окото.",
+      "referenceStatus": "reviewed",
+      "referenceReviewedOn": "2026-12-18"
     },
     {
       "id": "satellite-ndmi-02",
@@ -474,7 +585,10 @@
       ],
       "labelledBy": "claude",
       "reviewStatus": "reviewed",
-      "reviewedOn": "2026-12-18"
+      "reviewedOn": "2026-12-18",
+      "referenceAnswer": "С NDMI: той е полезен за сравнение на напоявани и неполивни площи по водното съдържание в листния покрив.",
+      "referenceStatus": "reviewed",
+      "referenceReviewedOn": "2026-12-18"
     },
     {
       "id": "satellite-ndre-01",
@@ -489,7 +603,10 @@
       "note": "NDRE is the nitrogen-status index; GNDVI is described as the secondary nutrition check.",
       "labelledBy": "claude",
       "reviewStatus": "reviewed",
-      "reviewedOn": "2026-12-18"
+      "reviewedOn": "2026-12-18",
+      "referenceAnswer": "NDRE: той проследява хлорофила, добър индикатор за азотния статус, и е индексът за преценка на неравномерно азотно хранене по полето. GNDVI служи като допълнителна проверка на хранителния статус.",
+      "referenceStatus": "reviewed",
+      "referenceReviewedOn": "2026-12-18"
     },
     {
       "id": "satellite-ndre-02",
@@ -501,7 +618,10 @@
       ],
       "labelledBy": "claude",
       "reviewStatus": "reviewed",
-      "reviewedOn": "2026-12-18"
+      "reviewedOn": "2026-12-18",
+      "referenceAnswer": "На картата с NDRE лилавото отбелязва нисък хлорофил, т.е. възможен азотен недостиг.",
+      "referenceStatus": "reviewed",
+      "referenceReviewedOn": "2026-12-18"
     },
     {
       "id": "satellite-gndvi-01",
@@ -513,7 +633,10 @@
       ],
       "labelledBy": "claude",
       "reviewStatus": "reviewed",
-      "reviewedOn": "2026-12-18"
+      "reviewedOn": "2026-12-18",
+      "referenceAnswer": "Там, където NDVI и GNDVI се разминават, често става дума за проблем с храненето, а не с биомасата.",
+      "referenceStatus": "reviewed",
+      "referenceReviewedOn": "2026-12-18"
     },
     {
       "id": "satellite-gndvi-02",
@@ -525,7 +648,10 @@
       ],
       "labelledBy": "claude",
       "reviewStatus": "reviewed",
-      "reviewedOn": "2026-12-18"
+      "reviewedOn": "2026-12-18",
+      "referenceAnswer": "GNDVI заменя червената лента със зелена, което го прави по-чувствителен към хлорофил и азот и по-бавно насищащ се при гъст посев.",
+      "referenceStatus": "reviewed",
+      "referenceReviewedOn": "2026-12-18"
     },
     {
       "id": "satellite-evi-01",
@@ -537,7 +663,10 @@
       ],
       "labelledBy": "claude",
       "reviewStatus": "reviewed",
-      "reviewedOn": "2026-12-18"
+      "reviewedOn": "2026-12-18",
+      "referenceAnswer": "EVI: той коригира за атмосферна мъгла и яркост на почвения фон и се насища по-трудно, затова е най-надеждният индекс за жизненост в пика на сезона и при горещи, мъгливи условия, при пълно листно покритие.",
+      "referenceStatus": "reviewed",
+      "referenceReviewedOn": "2026-12-18"
     },
     {
       "id": "satellite-evi-02",
@@ -549,7 +678,11 @@
       ],
       "labelledBy": "claude",
       "reviewStatus": "reviewed",
-      "reviewedOn": "2026-12-18"
+      "reviewedOn": "2026-12-18",
+      "referenceAnswer": "EVI е подобрена версия на NDVI, която коригира за атмосферната мъгла (и за яркостта на почвения фон).",
+      "referenceStatus": "reviewed",
+      "referenceReviewedOn": "2026-12-18"
     }
-  ]
+  ],
+  "referenceAnswers": "reviewed — drafted by Claude from each case's labelled passage text only (no dose, date or figure the passage does not give), then reviewed by the owner (2026-12-18, interactively): 3 flagged and ruled on one by one (register-check-h03's question reworded to drop «по закон», which its passage does not say; sunflower-harvest-h01 and maize-bbch-h03 accepted as drafted), the rest approved together. The answers are Claude's; the review is the owner's."
 }
