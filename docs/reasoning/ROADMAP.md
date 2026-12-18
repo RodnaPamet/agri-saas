@@ -90,9 +90,17 @@ the breaking-change contract test green; prevalence noted as unknown (no recorde
   database with the corpus ingested, so in the CI job it is NOT ASSESSED with that reason. The offline embedding
   fixture is NOT built: the repository has no deterministic embedder and none was reachable, so the vector branch is
   assessed only against a real embedding backend. Measured once locally, keyword branch only: recall@5 = 0.000 — the
-  keyword branch is a whole-question substring match, which a natural question never satisfies, so without the vector
-  branch retrieval finds nothing for any of the 44. Still open: the hybrid figure (needs an embedder), the owner's
-  review of the labels, then answer grading and an 80-question holdout. See
-  `docs/implementation-notes/2026-12-13-advisor-routing.md` and
-  `docs/implementation-notes/2026-12-17-retrieval-recall.md`.
+  keyword branch was a whole-question substring match, which a natural question never satisfies, so without the vector
+  branch retrieval found nothing for any of the 44. The keyword branch is TOKENISED since 2026-12-18 (owner decision):
+  it matches a chunk holding any of the question's content words (letters and digits, three or more, Bulgarian and
+  English stop words dropped, at most eight, the longest kept, words over five letters cut to a five-letter prefix
+  so an inflected form still matches) and the database ranks by how many it holds. Keyword-only recall@1/3/5 over the
+  same 44 questions: 0.000 / 0.000 / 0.000 before, 0.659 / 0.955 / 1.000 after (all from the Bulgarian passages; an
+  English passage holds no Bulgarian word). That is the figure when the embedding call fails, which is when this branch
+  is the only result. Still open: the hybrid figure (needs an embedder), the owner's review of the labels, then answer
+  grading and an 80-question holdout — the prefix length was chosen on these same 44 questions, so the holdout is also
+  where it is checked. See
+  `docs/implementation-notes/2026-12-13-advisor-routing.md`,
+  `docs/implementation-notes/2026-12-17-retrieval-recall.md` and
+  `docs/implementation-notes/2026-12-18-rag-keyword-tokens.md`.
 - **A5 · release each feature independently.**

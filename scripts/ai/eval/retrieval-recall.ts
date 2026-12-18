@@ -28,11 +28,12 @@
  *   - it answers, and every labelled passage carries an embedding → `hybrid`;
  *   - otherwise → `keyword-only`, with the reason.
  *
- * The keyword branch is `text ILIKE '%<whole question>%'` — a natural
- * question is almost never a substring of a passage — so keyword-only recall
- * is expected to be near zero. That is a true statement about that branch,
- * and it is reported as such, labelled, never compared with a hybrid
- * baseline.
+ * The keyword branch matches a chunk holding ANY of the question's content
+ * words and ranks by how many it holds (`src/app-layer/ai/rag/keyword-terms.ts`,
+ * 2026-12-18). Until then it was `text ILIKE '%<whole question>%'`, which a
+ * natural question never is, and keyword-only recall was 0.000. Either way a
+ * keyword-only figure is a statement about that branch, reported as such,
+ * labelled, and never compared with a hybrid baseline.
  *
  * There is no offline embedding fixture: the repository has no deterministic
  * embedder, and a made-up one would measure itself rather than the production
@@ -285,8 +286,8 @@ export async function runRetrievalRecall(
     const refById = new Map(stored.chunks.map((c) => [c.id, c.sourceRef]));
 
     // Positive control: a query that IS a passage's own opening words must
-    // bring that passage back, in either mode (the keyword branch is a
-    // substring match). Without it, a read that silently sees no GLOBAL rows
+    // bring that passage back, in either mode (every one of its terms is in
+    // the passage, so the keyword branch ranks it at the top). Without it, a read that silently sees no GLOBAL rows
     // — a context or row-security fault — would report recall 0.000 as if
     // it were a measurement.
     const control = GLOBAL_CORPUS[0];

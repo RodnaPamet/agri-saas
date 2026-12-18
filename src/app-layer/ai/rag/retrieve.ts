@@ -3,10 +3,21 @@
  * KnowledgeChunk.
  *
  * Two branches, merged + deduped + ranked:
- *   (a) KEYWORD — Prisma `text: { contains: query, mode: 'insensitive' }`,
+ *   (a) KEYWORD — the question's content words (`keywordTerms`, a pure
+ *       module beside this one), one raw query that matches a chunk holding
+ *       ANY of them (`text ILIKE '%term%'`) and ranks by how many it holds,
  *       scoped to the tenant (and optionally the GLOBAL catalog).
  *   (b) VECTOR  — embed the query, then a raw `$queryRaw` cosine-distance
  *       nearest-neighbour scan (`embedding <=> ${literal}::vector`).
+ *
+ * The keyword branch matched the WHOLE question as one substring until
+ * 2026-12-18 (owner decision), which no natural question is: keyword-only
+ * recall@5 over the 44 `retrieval-recall` questions was 0.000, and that
+ * branch is the only result whenever the embedding call fails. It is
+ * tokenised now, and RANKED IN THE DATABASE (`ORDER BY` the match count):
+ * a bounded `take` over an unordered OR would keep whichever rows Postgres
+ * met first, so on a corpus where a common word matches hundreds of chunks
+ * the best match could be cut before it was ever scored.
  *
  * Tenant isolation: the whole call runs inside `runInTenantContext`, so
  * RLS scopes every read. We ALSO filter `tenantId` in the app query
@@ -56,6 +67,7 @@ import type { RequestContext } from '@/app-layer/types';
 import { assertAiSpendAllowed } from '@/app-layer/ai/budget';
 import { isAppError } from '@/lib/errors/types';
 import type { KnowledgeChunkSourceType } from '@prisma/client';
+import { keywordTerms } from '@/app-layer/ai/rag/keyword-terms';
 
 export interface RetrieveOptions {
     query: string;
@@ -80,14 +92,25 @@ export interface RetrievedChunk {
     /** The chunk's stamped language ("bg" / "en" / …), or null when not
      *  stamped (most of the GLOBAL external corpus predates this field). */
     language: string | null;
-    /** Higher is better. Vector hits carry cosine similarity; keyword-only
-     *  hits get a small fixed floor so a strong lexical match still ranks. */
+    /** Higher is better. Vector hits carry cosine similarity; a keyword-only
+     *  hit scores up to `KEYWORD_SCORE`, in proportion to the share of the
+     *  question's terms it holds, so a strong lexical match still ranks. */
     score: number;
 }
 
 const DEFAULT_TOP_K = 6;
-/** Score floor for a keyword-only hit (no vector similarity available). */
+/**
+ * Score of a keyword hit holding EVERY term of the question (no vector
+ * similarity available); a hit holding some of them scores that share of it.
+ * The same amount bumps a vector hit the keyword branch also found.
+ */
 const KEYWORD_SCORE = 0.2;
+/**
+ * Keyword candidates read per call, as a multiple of `topK`. The database
+ * already returns them best-first; the extra rows let the language bonus
+ * reorder near ties in memory. Bounded by `topK`'s own ceiling (50).
+ */
+const KEYWORD_OVERFETCH = 4;
 /** Bulgarian-first product default — see the module doc comment. */
 const DEFAULT_LANGUAGE = 'bg';
 /**
@@ -112,8 +135,8 @@ export async function retrieve(
 
     const includeGlobal = opts.includeGlobal !== false;
     const topK = Math.max(1, Math.min(opts.topK ?? DEFAULT_TOP_K, 50));
-    // Fetch a wider candidate set per branch so the merge has material
-    // to rank, then trim to topK.
+    // Fetch a wider vector candidate set so the merge has material to rank,
+    // then trim to topK. (The keyword branch reads `KEYWORD_OVERFETCH`.)
     const branchTake = topK * 2;
     // `undefined` → Bulgarian-first default; explicit `null` → no
     // preference (every language ranks equally).
@@ -178,31 +201,52 @@ export async function retrieve(
     const queryLiteral = queryVector ? toVectorLiteral(queryVector) : null;
 
     return runInTenantContext(ctx, async (db) => {
-        // ── (a) Keyword branch ──
-        // Defence-in-depth tenant filter (RLS already scopes; we restate it).
-        const tenantFilter = includeGlobal
-            ? { OR: [{ tenantId: ctx.tenantId }, { tenantId: null }] }
-            : { tenantId: ctx.tenantId };
-
-        const keywordHits = await db.knowledgeChunk.findMany({
-            where: {
-                ...tenantFilter,
-                text: { contains: query, mode: 'insensitive' },
-            },
-            select: { id: true, source: true, sourceType: true, text: true, language: true },
-            take: branchTake,
-        });
-
-        // ── (b) Vector branch ──
-        // Raw cosine-distance NN scan — the `embedding` column is
-        // Unsupported in Prisma so it can only be queried via raw SQL.
-        // The tenant filter is inlined for defence-in-depth + index use.
-        // Skipped entirely when the embedding provider degraded above
-        // (queryLiteral === null) — the keyword branch alone still runs.
+        // Defence-in-depth tenant filter (RLS already scopes; we restate it),
+        // inlined in both branches' raw SQL for index use.
         const tenantSql = includeGlobal
             ? Prisma.sql`("tenantId" = ${ctx.tenantId} OR "tenantId" IS NULL)`
             : Prisma.sql`"tenantId" = ${ctx.tenantId}`;
 
+        // ── (a) Keyword branch ──
+        // One ILIKE per term, at most MAX_TERMS of them; no terms (a
+        // question of stop words) reads nothing rather than every row.
+        // Ranked here, not in memory: see the module doc comment. Ties go to
+        // the SHORTER chunk (its matches are denser), then to the id, so the
+        // order is deterministic.
+        const terms = keywordTerms(query);
+        const keywordHits =
+            terms.length === 0
+                ? []
+                : await db.$queryRaw<
+                      Array<{
+                          id: string;
+                          source: string;
+                          sourceType: KnowledgeChunkSourceType;
+                          text: string;
+                          language: string | null;
+                          hits: number;
+                      }>
+                  >(Prisma.sql`
+            SELECT "id", "source", "sourceType", "text", "language",
+                   (${Prisma.join(
+                       terms.map((t) => Prisma.sql`("text" ILIKE ${`%${t}%`})::int`),
+                       ' + ',
+                   )})::int AS "hits"
+            FROM "KnowledgeChunk"
+            WHERE ${tenantSql}
+              AND (${Prisma.join(
+                  terms.map((t) => Prisma.sql`"text" ILIKE ${`%${t}%`}`),
+                  ' OR ',
+              )})
+            ORDER BY "hits" DESC, length("text") ASC, "id" ASC
+            LIMIT ${topK * KEYWORD_OVERFETCH}
+        `);
+
+        // ── (b) Vector branch ──
+        // Raw cosine-distance NN scan — the `embedding` column is
+        // Unsupported in Prisma so it can only be queried via raw SQL.
+        // Skipped entirely when the embedding provider degraded above
+        // (queryLiteral === null) — the keyword branch alone still runs.
         const vectorHits = queryLiteral
             ? await db.$queryRaw<
                   Array<{
@@ -237,10 +281,12 @@ export async function retrieve(
             });
         }
         for (const k of keywordHits) {
+            // The share of the question's terms this chunk holds (0..1].
+            const keywordScore = (KEYWORD_SCORE * Number(k.hits)) / terms.length;
             const existing = byId.get(k.id);
             if (existing) {
                 // Already a vector hit — keyword corroboration bumps it.
-                existing.score += KEYWORD_SCORE;
+                existing.score += keywordScore;
             } else {
                 byId.set(k.id, {
                     id: k.id,
@@ -248,7 +294,7 @@ export async function retrieve(
                     sourceType: k.sourceType,
                     text: k.text,
                     language: k.language ?? null,
-                    score: KEYWORD_SCORE + languageBonus(k.language),
+                    score: keywordScore + languageBonus(k.language),
                 });
             }
         }
