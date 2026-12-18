@@ -66,6 +66,13 @@ import {
  * axis, and the slash is what keeps them apart.
  */
 const PUBLIC_MEDIA_PREFIX = '/api/public/media/';
+/**
+ * The satellite map layer's tiles (#3595) share this budget: like a profile's
+ * photos they are images a page asks for in a burst — a map view is a dozen
+ * or two tiles, and a pan another dozen — and like them they serve bytes to
+ * a caller with no session.
+ */
+const INDEX_TILES_PREFIX = '/api/public/index-tiles/';
 
 /**
  * Which requests this tier claims. The ONE definition — the middleware calls
@@ -75,7 +82,7 @@ export function isPublicMediaRateLimited(method: string, pathname: string): bool
     // GET and HEAD (#3315) — see `isThrottledReadMethod`. Unauthenticated
     // AND byte-serving, so an unbudgeted HEAD here read a file per request.
     if (!isThrottledReadMethod(method)) return false;
-    return pathname.startsWith(PUBLIC_MEDIA_PREFIX);
+    return pathname.startsWith(PUBLIC_MEDIA_PREFIX) || pathname.startsWith(INDEX_TILES_PREFIX);
 }
 
 const _memoryCache = new Map<string, { count: number; resetAt: number }>();

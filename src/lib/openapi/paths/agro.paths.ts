@@ -13,18 +13,20 @@
  *
  * **Three states, and two of them look like failure without being one:**
  *
- *   configured: false            this deployment has no Earth-Engine
- *                                credentials. Show a muted hint, not an error.
- *   configured: true, tileUrl:'' configured, but nothing to show — no field
- *                                geometry, or a transient generation failure
- *                                named in `error`. The overlay stays OFF and
- *                                the map keeps working.
+ *   configured: false            never sent since #3595 (our own Sentinel-2
+ *                                pipeline needs no credentials); kept in the
+ *                                schema because every client reads it. A
+ *                                client still shows a muted hint for it.
+ *   configured: true, tileUrl:'' nothing to show — no field outlines, no
+ *                                clear pass in 90 days, or a transient
+ *                                failure named in `error`. The overlay stays
+ *                                OFF and the map keeps working.
  *   tileUrl: '<url>'             an overlay to render.
  *
- * **`date` is the imagery's REAL acquisition date, not the one requested.** The
- * composite falls back to the latest available window when the requested one
- * holds no imagery — the wall clock outruns the published Sentinel-2 archive,
- * and a cloudy stretch can empty a window. Echoing the request back would
+ * **`date` is the imagery's REAL acquisition date, not the one requested** —
+ * the newest pass in the composite. The composite reads the 30 days ending on
+ * the date asked for, and the 90 when those held no clear pass, so a cloudy
+ * stretch legitimately makes the two differ. Echoing the request back would
  * label old imagery as fresh, so a client must display THIS date rather than
  * the one it asked for.
  *
@@ -65,7 +67,7 @@ const StreamParams = TenantParams.extend({
 
 const IndexTilesSchema = z
     .object({
-        /** False when this deployment has no Earth-Engine credentials. */
+        /** Always true since #3595; kept because every client reads it. */
         configured: z.boolean(),
         /**
          * The URL a map layer fetches. EMPTY STRING when configured but there
@@ -82,7 +84,7 @@ const IndexTilesSchema = z
     })
     .openapi('IndexTiles', {
         description:
-            'A satellite-index overlay source. configured:false means no Earth-Engine credentials on this deployment; configured:true with an EMPTY tileUrl means there is nothing to show (no field geometry, or a transient failure named in error) and the overlay should simply stay off. `date` is the imagery’s real acquisition date and can be older than the date requested, because the composite falls back to the latest available window.',
+            'A satellite-index overlay source, from our own Sentinel-2 composite (#3595). `configured` is always true now. An EMPTY tileUrl means there is nothing to show (no field outlines, no clear pass in 90 days, or a transient failure named in error) and the overlay should simply stay off. `date` is the imagery’s real acquisition date — the newest pass in the composite — and can be older than the date requested. The tileUrl is a signed XYZ template good for six hours; see `getIndexTile`.',
     });
 
 const INDEX_QUERY = z.object({
@@ -126,10 +128,10 @@ export function registerAgroPaths(registry: OpenAPIRegistry): void {
             operationId: `get${upper}Tiles`,
             summary: `${upper} tile source for a location`,
             description:
-                `A recent cloud-masked Sentinel-2 ${upper} composite for the location’s field, via Google Earth Engine, Redis-cached. ` +
-                '\n\nReturns JSON, not imagery — `tileUrl` is what a map layer then fetches. ' +
-                '\n\nHandle all THREE states: `configured:false` (no credentials — show a muted hint, not an error), `configured:true` with an EMPTY `tileUrl` (nothing to show; keep the map, leave the overlay off), and a real URL. ' +
-                '\n\n**Display the returned `date`, not the one you asked for** — the composite falls back to the latest available window, so they legitimately differ. ' +
+                `A recent cloud-masked Sentinel-2 ${upper} composite for the block’s fields at 10 m, from our own pipeline (#3595): the per-pixel median of the clear passes in the 30 days ending on \`date\` (or the 90, when those had none), cached for six hours. ` +
+                '\n\nReturns JSON, not imagery — `tileUrl` is a signed XYZ template (`getIndexTile`) a map layer then fetches with no session; it is good for six hours. ' +
+                '\n\nHandle the states: an EMPTY `tileUrl` (nothing to show; keep the map, leave the overlay off) and a real URL. `configured` is always true now; a client written for `configured:false` may keep its muted hint. ' +
+                '\n\n**Display the returned `date`, not the one you asked for** — it is the newest pass in the composite, so they legitimately differ. ' +
                 '\n\nReachable by the restricted MECHANISATOR persona, which is deliberate: the sprayer needs the map on the job.',
             tags: ['Agro'],
             params: TileParams,

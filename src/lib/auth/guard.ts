@@ -72,6 +72,14 @@ export const PUBLIC_PATH_PREFIXES = [
     // mutating export without a different gate.
     '/api/public/media/',
 
+    // #3595 — a block's satellite map layer tiles, `/api/public/index-tiles/
+    // {token}/{z}/{x}/{y}`. Anonymous at the Edge because MapLibre and MapKit
+    // load a tile URL with no session, as they loaded Earth Engine's signed
+    // mapid URLs this replaces; the handler authenticates the signed,
+    // six-hour token itself (`src/lib/imagery/tile-token.ts`) and exports
+    // only GET.
+    '/api/public/index-tiles/',
+
     // P6.9 (#2774) — one published profile by handle, `/api/public/farms/{handle}`,
     // the JSON the native screen reads.
     //

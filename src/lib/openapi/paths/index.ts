@@ -70,6 +70,7 @@ import { registerPppRegisterPaths } from './ppp-register.paths';
 import { registerFarmBrandPaths } from './farm-brand.paths';
 import { registerPublicFarmsPaths } from './public-farms.paths';
 import { registerPublicMediaPaths } from './public-media.paths';
+import { registerPublicIndexTilePaths } from './public-index-tiles.paths';
 import { registerDocumentPaths } from './documents.paths';
 import { registerMachinePaths } from './machines.paths';
 import { registerSessionRevocationPaths } from './session-revocation.paths';
@@ -161,6 +162,7 @@ export function registerAllPaths(registry: OpenAPIRegistry): void {
     registerFarmBrandPaths(registry);
     registerPublicFarmsPaths(registry);
     registerPublicMediaPaths(registry);
+    registerPublicIndexTilePaths(registry);
     // «Документи» (#2495). APPENDED rather than filed beside the farm
     // profile, and the reason is measured rather than stylistic.
     //
