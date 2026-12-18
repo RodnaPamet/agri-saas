@@ -77,15 +77,16 @@ the breaking-change contract test green; prevalence noted as unknown (no recorde
   that keep every one of those labels.
 - **A4 · retrieval, rewritten.** The first decision is TAKEN (owner, 2026-12-13, #3505): advice goes through the
   safety advisor. `/knowledge/ask` calls `askAdvisor` while the runtime flag `ai.advisor-routing` is on, and
-  `askKnowledgeBase` while it is off (the default until the owner flips the row). `askAdvisor` runs the knowledge
+  `askKnowledgeBase` while it is off. The owner turned it on for everyone on 2026-12-18 (no cohorts; the row reads
+  `enabled: true`). `askAdvisor` runs the knowledge
   base's own retrieval and answer — it calls `askKnowledgeBase` — and adds the question's intent (the classifier reads
   Bulgarian), the safe fallback for a high-stakes question with no sources, and the disclaimer in the question's
   language. So once the flag is on, the retrieval an A4 evaluation measures IS the live retrieval, under either
   setting. `askAgronomyAdvisor` (structured product data, premium tier) stays unrouted and is exercised only by the
   eval runner. The MCQ and open eval suites no longer score the reference against itself: offline they report
   "not assessed", and `baseline.json` records `null` for them. The retrieval-only recall@k is BUILT (2026-12-17):
-  44 Bulgarian questions, two per topic, labelled with the 44 GLOBAL corpus passages that answer them (drafts by
-  Claude, `reviewStatus: draft` until the owner reviews them), and a `retrieval-recall` suite that calls the real
+  44 Bulgarian questions, two per topic, labelled with the 44 GLOBAL corpus passages that answer them (drafted by
+  Claude, every one accepted as written by the owner on 2026-12-18, `reviewStatus: reviewed`), and a `retrieval-recall` suite that calls the real
   `retrieve()` and reports recall@1/3/5 overall and per passage language, labelled with the branch it ran. It needs a
   database with the corpus ingested, so in the CI job it is NOT ASSESSED with that reason. The offline embedding
   fixture is NOT built: the repository has no deterministic embedder and none was reachable, so the vector branch is
@@ -97,8 +98,13 @@ the breaking-change contract test green; prevalence noted as unknown (no recorde
   so an inflected form still matches) and the database ranks by how many it holds. Keyword-only recall@1/3/5 over the
   same 44 questions: 0.000 / 0.000 / 0.000 before, 0.659 / 0.955 / 1.000 after (all from the Bulgarian passages; an
   English passage holds no Bulgarian word). That is the figure when the embedding call fails, which is when this branch
-  is the only result. Still open: the hybrid figure (needs an embedder), the owner's review of the labels, then answer
-  grading and an 80-question holdout — the prefix length was chosen on these same 44 questions, so the holdout is also
+  is the only result. Production, 2026-12-18: the knowledge base held NO chunks and no embedding backend
+  is configured, so `/knowledge/ask` retrieved nothing. The owner chose to seed it keyword-only
+  (`dist/seed.mjs corpus --keyword-only`, built for this): 44 GLOBAL chunks, none embedded. The same suite, run in
+  the production app container against them, read the same: keyword-only recall@1/3/5 = 0.659 / 0.955 / 1.000. Every
+  question also logged the embedding call failing before the branch degraded, about 1.3 s per question end to end,
+  which every production question pays until an embedder is configured or the call is skipped. Still open: the
+  hybrid figure (needs an embedder; then a plain `corpus` run fills the vectors), then answer grading and an 80-question holdout — the prefix length was chosen on these same 44 questions, so the holdout is also
   where it is checked. See
   `docs/implementation-notes/2026-12-13-advisor-routing.md`,
   `docs/implementation-notes/2026-12-17-retrieval-recall.md` and
