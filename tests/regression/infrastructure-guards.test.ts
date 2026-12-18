@@ -273,7 +273,11 @@ describe('Infrastructure Regression Guards', () => {
             // Copernicus elevation tiles fields drawn since the last run need,
             // so a new field's slope stops reading "unknown" until somebody
             // remembers to run the seed by hand.
-            expect(SCHEDULED_JOBS).toHaveLength(41);
+            // 41 -> 42 by #3575: `landscape-feature-scan`, 04:20 UTC daily —
+            // ДЗЕС 8 landscape features from Meta's canopy map, for fields never
+            // scanned or redrawn since. It reads every farm's outlines and writes
+            // each farm's own rows through that farm's context.
+            expect(SCHEDULED_JOBS).toHaveLength(42);
         });
 
         test('scheduled job names match expected set', () => {
@@ -339,6 +343,8 @@ describe('Infrastructure Regression Guards', () => {
                 // after the request (owner, 2026-11-20). Scheduled because the
                 // privacy notice states that period.
                 'insurance-lead-retention',
+                // #3575 — nightly landscape-feature detection.
+                'landscape-feature-scan',
                 // Land administration (roadmap 3/3) — daily cross-tenant
                 // sweep firing LEASE_EXPIRING alerts for parcel leases
                 // (аренда/наем) ending within 30 days.

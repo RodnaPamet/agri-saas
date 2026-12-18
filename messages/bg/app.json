@@ -7532,6 +7532,8 @@
         "PARCEL_COMMENT_TOO_LONG": "Коментарът е твърде дълъг.",
         "PARCEL_LOCATION_MISMATCH": "Парцелът не принадлежи на избрания блок.",
         "PARCEL_NOT_FOUND": "Парцелът не беше намерен.",
+        "LANDSCAPE_FEATURE_GEOMETRY_INVALID": "Елементът трябва да е площ — многоъгълник.",
+        "LANDSCAPE_FEATURE_NOT_FOUND": "Този елемент от ландшафта не беше намерен.",
         "PARCEL_NOT_ON_TASK": "Този парцел не е към тази задача.",
         "PAST_DUE_RESTRICTED": "Плащането по профила не е получено.",
         "PAYROLL_BREAKDOWN_INCOMPLETE": "Разбивката на заплатите изисква и броя хора, и годишната заплата на човек — или нито едно от двете.",

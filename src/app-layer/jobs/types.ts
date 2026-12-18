@@ -783,6 +783,15 @@ export interface DemTileSyncPayload {
     _?: never;
 }
 
+/**
+ * landscape-feature-scan — ДЗЕС 8 landscape features from canopy heights
+ * (#3575). Both set: one parcel. Neither: the nightly sweep across farms.
+ */
+export interface LandscapeFeatureScanPayload {
+    tenantId?: string;
+    parcelId?: string;
+}
+
 export interface WeatherPullPayload {
     tenantId?: string;
 }
@@ -1139,6 +1148,7 @@ export interface JobPayloadMap {
     'classify-photo': ClassifyPhotoPayload;
     'weather-pull': WeatherPullPayload;
     'dem-tile-sync': DemTileSyncPayload;
+    'landscape-feature-scan': LandscapeFeatureScanPayload;
     'spatial-import': SpatialImportJobPayload;
     'cadastre-import': CadastreImportJobPayload;
     'cadastre-lookup-index': CadastreLookupIndexJobPayload;
@@ -1475,6 +1485,14 @@ export const JOB_DEFAULTS: Record<JobName, {
         // retry re-fetches only what the failed run did not finish. A tile
         // host blip is the likely failure, hence a long backoff.
         attempts: 3,
+        backoff: { type: 'exponential', delay: 60_000 },
+        removeOnComplete: 100,
+        removeOnFail: 200,
+    },
+    'landscape-feature-scan': {
+        // Idempotent: a parcel already scanned for its outline is skipped, and
+        // a rescan replaces only SUGGESTED rows. One retry for a tile-host blip.
+        attempts: 2,
         backoff: { type: 'exponential', delay: 60_000 },
         removeOnComplete: 100,
         removeOnFail: 200,

@@ -9591,6 +9591,24 @@ exports[`API contract — per-schema snapshots schema: DataStreamReading 1`] = `
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: DecideLandscapeFeature 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "status": {
+      "type": "string",
+      "enum": [
+        "CONFIRMED",
+        "DELETED"
+      ]
+    }
+  },
+  "required": [
+    "status"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: DeclareNitrateZone 1`] = `
 "{
   "type": "object",
@@ -16437,6 +16455,140 @@ exports[`API contract — per-schema snapshots schema: KnowledgeVersionCreateReq
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: LandscapeFeature 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "SINGLE_TREE",
+        "TREE_ROW",
+        "TREE_GROUP",
+        "HEDGEROW"
+      ],
+      "description": "ДЗЕС 8б: a single tree (crown 4 m or more), a tree row (crowns at most 5 m apart), a tree group (up to 0.3 ha), a hedge or woody strip (1–15 m wide). Woodland over 0.3 ha is not one and is left out."
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "SUGGESTED",
+        "CONFIRMED"
+      ],
+      "description": "SUGGESTED until the farmer confirms it. Deleted features are not listed."
+    },
+    "geometry": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "MultiPolygon"
+          ]
+        },
+        "coordinates": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              }
+            }
+          }
+        }
+      },
+      "required": [
+        "type",
+        "coordinates"
+      ],
+      "description": "GeoJSON MultiPolygon, WGS84."
+    },
+    "areaM2": {
+      "type": "number"
+    },
+    "lengthM": {
+      "type": "number",
+      "description": "Long side of its oriented envelope."
+    },
+    "widthM": {
+      "type": "number",
+      "description": "Short side of its oriented envelope."
+    },
+    "maxHeightM": {
+      "type": "number",
+      "description": "Tallest canopy pixel inside it."
+    },
+    "imageryDate": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "When the imagery under it was taken (YYYY-MM-DD). The map mixes 2010–2020 imagery; say how old it is."
+    },
+    "source": {
+      "type": "string",
+      "description": "\`meta-chm-v1\`, or \`farmer\` once redrawn."
+    }
+  },
+  "required": [
+    "id",
+    "kind",
+    "status",
+    "geometry",
+    "areaM2",
+    "lengthM",
+    "widthM",
+    "maxHeightM",
+    "imageryDate",
+    "source"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: LandscapeFeatureDecision 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "CONFIRMED",
+        "DELETED"
+      ]
+    }
+  },
+  "required": [
+    "id",
+    "status"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: LandscapeFeatureReshaped 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "id"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: LeasePayment 1`] = `
 "{
   "type": "object",
@@ -22546,6 +22698,68 @@ exports[`API contract — per-schema snapshots schema: ParcelLandRules 1`] = `
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: ParcelLandscapeFeatures 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "parcelId": {
+      "type": "string"
+    },
+    "scannedAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time",
+      "description": "Null until the parcel has been scanned."
+    },
+    "scanPending": {
+      "type": "boolean",
+      "description": "A scan was queued by this read; ask again in a minute."
+    },
+    "features": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/LandscapeFeature"
+      }
+    },
+    "woodlandM2": {
+      "type": "number",
+      "description": "Woodland over 0.3 ha within reach, left out: not a ДЗЕС 8 feature."
+    },
+    "noCutting": {
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "from",
+        "to"
+      ],
+      "description": "ДЗЕС 8в: no cutting hedges or trees between these days (MM-DD)."
+    },
+    "attribution": {
+      "type": "string",
+      "description": "The canopy map credit (CC BY 4.0) to show beside the features."
+    }
+  },
+  "required": [
+    "parcelId",
+    "scannedAt",
+    "scanPending",
+    "features",
+    "woodlandM2",
+    "noCutting",
+    "attribution"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: ParcelLease 1`] = `
 "{
   "type": "object",
@@ -27343,6 +27557,101 @@ exports[`API contract — per-schema snapshots schema: ResetPasswordResponse 1`]
   },
   "required": [
     "ok"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: ReshapeLandscapeFeature 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "geometry": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "Polygon"
+              ]
+            },
+            "coordinates": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number",
+                      "minimum": -180,
+                      "maximum": 180
+                    },
+                    {
+                      "type": "number",
+                      "minimum": -90,
+                      "maximum": 90
+                    }
+                  ]
+                },
+                "minItems": 4
+              },
+              "minItems": 1
+            }
+          },
+          "required": [
+            "type",
+            "coordinates"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "MultiPolygon"
+              ]
+            },
+            "coordinates": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number",
+                        "minimum": -180,
+                        "maximum": 180
+                      },
+                      {
+                        "type": "number",
+                        "minimum": -90,
+                        "maximum": 90
+                      }
+                    ]
+                  },
+                  "minItems": 4
+                },
+                "minItems": 1
+              },
+              "minItems": 1
+            }
+          },
+          "required": [
+            "type",
+            "coordinates"
+          ]
+        }
+      ]
+    }
+  },
+  "required": [
+    "geometry"
   ]
 }"
 `;

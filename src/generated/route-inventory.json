@@ -1182,6 +1182,16 @@
       "documented": true
     },
     {
+      "path": "/api/t/{tenantSlug}/agro/landscape-features/{featureId}",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/t/{tenantSlug}/agro/landscape-features/{featureId}/geometry",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/agro/locations/{locationId}/evi-tiles",
       "status": "live",
       "documented": true
@@ -1243,6 +1253,11 @@
     },
     {
       "path": "/api/t/{tenantSlug}/agro/parcels/{parcelId}/land-rules",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/t/{tenantSlug}/agro/parcels/{parcelId}/landscape-features",
       "status": "live",
       "documented": true
     },

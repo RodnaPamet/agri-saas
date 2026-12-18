@@ -171,8 +171,8 @@ const NOT_A_CREDENTIAL: ReadonlyArray<[reason: string, columns: readonly string[
     ],
     [
         // #3521. Named like key material; it is a map grid reference.
-        'A MAP TILE NAME, not key material (#3521). `DemTile.tileKey` is `N43_E024` \u2014 the south-west corner of a 1\u00b0\u00d71\u00b0 Copernicus elevation tile, public and derived from coordinates, the same for every farm. It authenticates nothing, and it is the one field that says which ground a load covered.',
-        ['tileKey'],
+        'A MAP TILE NAME, not key material (#3521). `DemTile.tileKey` is `N43_E024` \u2014 the south-west corner of a 1\u00b0\u00d71\u00b0 Copernicus elevation tile, public and derived from coordinates, the same for every farm. It authenticates nothing, and it is the one field that says which ground a load covered. `LandscapeFeatureScan.tileKeys` (#3575) holds the same kind of name for Meta\'s canopy map: zoom-9 quadkeys such as `120322032`.',
+        ['tileKey', 'tileKeys'],
     ],
     [
         // #3478. Two columns that look like key material and are not secrets.

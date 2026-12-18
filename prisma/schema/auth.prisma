@@ -160,6 +160,8 @@ model Tenant {
   // Agriculture domain (Feature 1).
   locations                  Location[]
   parcels                    Parcel[]
+  landscapeFeatures          LandscapeFeature[]
+  landscapeFeatureScans      LandscapeFeatureScan[]
   parcelCropSeasons          ParcelCropSeason[]
   parcelWeedObservations     ParcelWeedObservation[]
   parcelLeases               ParcelLease[]
