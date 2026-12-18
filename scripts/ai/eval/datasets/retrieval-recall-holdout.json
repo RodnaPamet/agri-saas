@@ -2,7 +2,7 @@
   "version": 1,
   "description": "HOLDOUT for retrieval-only recall@k over the GLOBAL corpus (scripts/rag/corpus.ts): 80 Bulgarian questions over the same 44 passages as retrieval-recall.json, written after the keyword branch's prefix length was chosen on that set. It exists to check that choice on questions it was not tuned on, and later to grade answers. Each question is labelled with every corpus passage (sourceRef) that answers it; the bg passage and its en translation are both labelled, as in the first set. Questions take a different angle (timing, a symptom, a decision, a farmer's situation) and different words from the first set, which the unit test holds.",
   "labelledBy": "claude",
-  "reviewStatus": "draft — not reviewed; figures from it are unreviewed (owner decision 2026-12-18: ship as drafts, review later)",
+  "reviewStatus": "reviewed — every case checked by Claude against its passage text, then reviewed by the owner (2026-12-18, interactively): 3 cases flagged and reworded on the owner's ruling (register-check-h02 and satellite-ndre-h02, which other passages also answered — register-check-h02's first rewording nearly copied a development question and was replaced on a second ruling; wheat-bbch-h04, which asked a duration its passage does not give), the other 77 approved together. The labels are still Claude's; the review is the owner's.",
   "cases": [
     {
       "id": "wheat-bbch-h01",
@@ -13,7 +13,8 @@
         "en-wheat-bbch"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "wheat-bbch-h02",
@@ -26,8 +27,9 @@
         "en-wheat-cultural"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft",
-      "note": "The BBCH passage says stand density and ear number are set during tillering; the cultural passage says tillering drives ear number."
+      "reviewStatus": "reviewed",
+      "note": "The BBCH passage says stand density and ear number are set during tillering; the cultural passage says tillering drives ear number.",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "wheat-bbch-h03",
@@ -38,18 +40,20 @@
         "en-wheat-bbch"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "wheat-bbch-h04",
-      "question": "Колко продължава цъфтежът на пшеницата и защо тогава трябва да внимавам?",
+      "question": "Защо цъфтежът е толкова важен момент за пшеницата?",
       "language": "bg",
       "relevantRefs": [
         "bg-wheat-bbch",
         "en-wheat-bbch"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "wheat-scouting-h01",
@@ -60,7 +64,8 @@
         "en-wheat-scouting"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "wheat-scouting-h02",
@@ -71,7 +76,8 @@
         "en-wheat-scouting"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "wheat-scouting-h03",
@@ -82,7 +88,8 @@
         "en-wheat-scouting"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "wheat-scouting-h04",
@@ -93,7 +100,8 @@
         "en-wheat-scouting"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "wheat-cultural-h01",
@@ -104,7 +112,8 @@
         "en-wheat-cultural"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "wheat-cultural-h02",
@@ -115,7 +124,8 @@
         "en-wheat-cultural"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "wheat-cultural-h03",
@@ -126,7 +136,8 @@
         "en-wheat-cultural"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "wheat-cultural-h04",
@@ -137,7 +148,8 @@
         "en-wheat-cultural"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "wheat-harvest-h01",
@@ -148,7 +160,8 @@
         "en-wheat-harvest"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "wheat-harvest-h02",
@@ -159,7 +172,8 @@
         "en-wheat-harvest"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "wheat-harvest-h03",
@@ -170,7 +184,8 @@
         "en-wheat-harvest"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "wheat-harvest-h04",
@@ -181,7 +196,8 @@
         "en-wheat-harvest"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "barley-bbch-h01",
@@ -194,8 +210,9 @@
         "en-barley-cultural"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft",
-      "note": "The BBCH passage says barley tillers earlier and more heavily than wheat; the cultural passage says it tillers more heavily."
+      "reviewStatus": "reviewed",
+      "note": "The BBCH passage says barley tillers earlier and more heavily than wheat; the cultural passage says it tillers more heavily.",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "barley-bbch-h02",
@@ -206,7 +223,8 @@
         "en-barley-bbch"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "barley-bbch-h03",
@@ -217,7 +235,8 @@
         "en-barley-bbch"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "barley-scouting-h01",
@@ -228,7 +247,8 @@
         "en-barley-scouting"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "barley-scouting-h02",
@@ -239,7 +259,8 @@
         "en-barley-scouting"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "barley-scouting-h03",
@@ -252,8 +273,9 @@
         "en-barley-cultural"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft",
-      "note": "Lodging: the scouting passage names a dense stand and excess early nitrogen; the cultural passage names a dense stand."
+      "reviewStatus": "reviewed",
+      "note": "Lodging: the scouting passage names a dense stand and excess early nitrogen; the cultural passage names a dense stand.",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "barley-scouting-h04",
@@ -264,7 +286,8 @@
         "en-barley-scouting"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "barley-cultural-h01",
@@ -275,7 +298,8 @@
         "en-barley-cultural"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "barley-cultural-h02",
@@ -286,7 +310,8 @@
         "en-barley-cultural"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "barley-cultural-h03",
@@ -297,7 +322,8 @@
         "en-barley-cultural"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "barley-cultural-h04",
@@ -308,7 +334,8 @@
         "en-barley-cultural"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "barley-harvest-h01",
@@ -319,7 +346,8 @@
         "en-barley-harvest"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "barley-harvest-h02",
@@ -330,7 +358,8 @@
         "en-barley-harvest"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "barley-harvest-h03",
@@ -343,8 +372,9 @@
         "en-barley-bbch"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft",
-      "note": "The harvest passage gives full yellowing of ear and stem; the BBCH passage gives hard grain and a fully yellowed ear at ripening."
+      "reviewStatus": "reviewed",
+      "note": "The harvest passage gives full yellowing of ear and stem; the BBCH passage gives hard grain and a fully yellowed ear at ripening.",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "maize-bbch-h01",
@@ -355,7 +385,8 @@
         "en-maize-bbch"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "maize-bbch-h02",
@@ -366,7 +397,8 @@
         "en-maize-bbch"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "maize-bbch-h03",
@@ -377,7 +409,8 @@
         "en-maize-bbch"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "maize-bbch-h04",
@@ -388,7 +421,8 @@
         "en-maize-bbch"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "maize-scouting-h01",
@@ -399,7 +433,8 @@
         "en-maize-scouting"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "maize-scouting-h02",
@@ -410,7 +445,8 @@
         "en-maize-scouting"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "maize-scouting-h03",
@@ -421,7 +457,8 @@
         "en-maize-scouting"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "maize-scouting-h04",
@@ -432,7 +469,8 @@
         "en-maize-scouting"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "maize-cultural-h01",
@@ -443,7 +481,8 @@
         "en-maize-cultural"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "maize-cultural-h02",
@@ -454,7 +493,8 @@
         "en-maize-cultural"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "maize-cultural-h03",
@@ -465,7 +505,8 @@
         "en-maize-cultural"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "maize-cultural-h04",
@@ -476,7 +517,8 @@
         "en-maize-cultural"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "maize-harvest-h01",
@@ -487,7 +529,8 @@
         "en-maize-harvest"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "maize-harvest-h02",
@@ -498,7 +541,8 @@
         "en-maize-harvest"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "maize-harvest-h03",
@@ -511,8 +555,9 @@
         "en-maize-bbch"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft",
-      "note": "The harvest passage says the kernel still needs to dry down in the field or by drying; the BBCH passage describes the plant drying down after maturity."
+      "reviewStatus": "reviewed",
+      "note": "The harvest passage says the kernel still needs to dry down in the field or by drying; the BBCH passage describes the plant drying down after maturity.",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "sunflower-bbch-h01",
@@ -523,7 +568,8 @@
         "en-sunflower-bbch"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "sunflower-bbch-h02",
@@ -534,7 +580,8 @@
         "en-sunflower-bbch"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "sunflower-bbch-h03",
@@ -547,8 +594,9 @@
         "en-sunflower-cultural"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft",
-      "note": "Both passages say sunflower relies heavily on bees and other pollinators during flowering."
+      "reviewStatus": "reviewed",
+      "note": "Both passages say sunflower relies heavily on bees and other pollinators during flowering.",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "sunflower-bbch-h04",
@@ -559,7 +607,8 @@
         "en-sunflower-bbch"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "sunflower-scouting-h01",
@@ -570,7 +619,8 @@
         "en-sunflower-scouting"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "sunflower-scouting-h02",
@@ -581,7 +631,8 @@
         "en-sunflower-scouting"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "sunflower-scouting-h03",
@@ -592,7 +643,8 @@
         "en-sunflower-scouting"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "sunflower-scouting-h04",
@@ -605,8 +657,9 @@
         "en-sunflower-cultural"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft",
-      "note": "The scouting passage says scouting alone cannot manage broomrape and names a resistant hybrid and a long rotation; the cultural passage gives both measures."
+      "reviewStatus": "reviewed",
+      "note": "The scouting passage says scouting alone cannot manage broomrape and names a resistant hybrid and a long rotation; the cultural passage gives both measures.",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "sunflower-cultural-h01",
@@ -617,7 +670,8 @@
         "en-sunflower-cultural"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "sunflower-cultural-h02",
@@ -628,7 +682,8 @@
         "en-sunflower-cultural"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "sunflower-cultural-h03",
@@ -639,7 +694,8 @@
         "en-sunflower-cultural"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "sunflower-cultural-h04",
@@ -650,7 +706,8 @@
         "en-sunflower-cultural"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "sunflower-harvest-h01",
@@ -661,7 +718,8 @@
         "en-sunflower-harvest"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "sunflower-harvest-h02",
@@ -672,7 +730,8 @@
         "en-sunflower-harvest"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "sunflower-harvest-h03",
@@ -683,7 +742,8 @@
         "en-sunflower-harvest"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "sunflower-harvest-h04",
@@ -696,8 +756,9 @@
         "en-sunflower-bbch"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft",
-      "note": "The harvest passage gives the green-yellow-brown transition; the BBCH passage says maturity is reached once the back of the head has turned brown."
+      "reviewStatus": "reviewed",
+      "note": "The harvest passage gives the green-yellow-brown transition; the BBCH passage says maturity is reached once the back of the head has turned brown.",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "register-check-h01",
@@ -708,18 +769,20 @@
         "en-babh-register-check"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "register-check-h02",
-      "question": "Коя институция поддържа списъка с разрешените продукти за растителна защита у нас?",
+      "question": "След пръскане колко време трябва да мине, преди хората отново да влязат в третираната площ?",
       "language": "bg",
       "relevantRefs": [
         "bg-babh-register-check",
         "en-babh-register-check"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "register-check-h03",
@@ -730,8 +793,9 @@
         "en-babh-register-check"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft",
-      "note": "Every scouting passage tells the reader to check the register; only this passage says it is a legal requirement, so only it is labelled."
+      "reviewStatus": "reviewed",
+      "note": "Every scouting passage tells the reader to check the register; only this passage says it is a legal requirement, so only it is labelled.",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "satellite-ndvi-h01",
@@ -742,7 +806,8 @@
         "en-satellite-ndvi"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "satellite-ndvi-h02",
@@ -753,7 +818,8 @@
         "en-satellite-ndvi"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "satellite-ndvi-h03",
@@ -764,7 +830,8 @@
         "en-satellite-ndvi"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "satellite-ndvi-h04",
@@ -775,7 +842,8 @@
         "en-satellite-ndvi"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "satellite-ndmi-h01",
@@ -786,7 +854,8 @@
         "en-satellite-ndmi"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "satellite-ndmi-h02",
@@ -797,7 +866,8 @@
         "en-satellite-ndmi"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "satellite-ndmi-h03",
@@ -808,7 +878,8 @@
         "en-satellite-ndmi"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "satellite-ndre-h01",
@@ -819,18 +890,20 @@
         "en-satellite-ndre"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "satellite-ndre-h02",
-      "question": "По NDVI нивата е равномерно зелена, а добивът се различава по участъци – кой индекс да погледна?",
+      "question": "Лилави петна на картата с NDRE – недостиг на какво показват?",
       "language": "bg",
       "relevantRefs": [
         "bg-satellite-ndre",
         "en-satellite-ndre"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "satellite-ndre-h03",
@@ -841,7 +914,8 @@
         "en-satellite-ndre"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "satellite-gndvi-h01",
@@ -852,7 +926,8 @@
         "en-satellite-gndvi"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "satellite-gndvi-h02",
@@ -863,7 +938,8 @@
         "en-satellite-gndvi"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "satellite-gndvi-h03",
@@ -876,8 +952,9 @@
         "en-satellite-ndre"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft",
-      "note": "GNDVI is described as the second check on nutrient status; NDRE is the nitrogen-status index."
+      "reviewStatus": "reviewed",
+      "note": "GNDVI is described as the second check on nutrient status; NDRE is the nitrogen-status index.",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "satellite-evi-h01",
@@ -888,7 +965,8 @@
         "en-satellite-evi"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "satellite-evi-h02",
@@ -899,7 +977,8 @@
         "en-satellite-evi"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "satellite-evi-h03",
@@ -910,7 +989,8 @@
         "en-satellite-evi"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     }
   ]
 }

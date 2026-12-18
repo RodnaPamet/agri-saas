@@ -1,6 +1,6 @@
 {
   "generatedAt": "2026-12-17T21:47:15.757Z",
-  "note": "Committed baseline for AI eval regression tracking. Re-recorded in #3505: the MCQ and open suites used to score the dataset's reference answer against itself and recorded meanScore 1 without grading any answer. They now grade a system answer against the reference, which needs a model, so offline (the CI contract, no secrets) they are NOT ASSESSED and recorded as meanScore null - a null baseline is compared with nothing, never read as a regression or a pass. safety-cases runs the real advisor with stubs and is a real 1.0 (16 cases, 4 Bulgarian since #3505). Regenerate with: npm run eval:ai, then copy report.json suites here. retrieval-recall (roadmap A4, 2026-12-17) needs a database with the GLOBAL corpus ingested; the CI job has none, so it is recorded NOT ASSESSED (meanScore null, mode null). Its meanScore is recall@5, and a delta is only ever taken between two runs in the same mode (hybrid vs keyword-only). Keyword-only readings, measured locally and NOT a baseline (CI cannot measure them): 0.000 / 0.000 / 0.000 recall@1/3/5 before the keyword branch was tokenised; 0.659 / 0.955 / 1.000 after (2026-12-18, docs/implementation-notes/2026-12-18-rag-keyword-tokens.md). retrieval-recall-holdout (2026-12-18): 80 draft Bulgarian questions over the same 44 passages, written after the keyword prefix length was chosen on the 44-question set; recorded NOT ASSESSED offline like retrieval-recall, and reviewed:false because its cases are drafts, so any figure from it is UNREVIEWED. Production figures for it are pending.",
+  "note": "Committed baseline for AI eval regression tracking. Re-recorded in #3505: the MCQ and open suites used to score the dataset's reference answer against itself and recorded meanScore 1 without grading any answer. They now grade a system answer against the reference, which needs a model, so offline (the CI contract, no secrets) they are NOT ASSESSED and recorded as meanScore null - a null baseline is compared with nothing, never read as a regression or a pass. safety-cases runs the real advisor with stubs and is a real 1.0 (16 cases, 4 Bulgarian since #3505). Regenerate with: npm run eval:ai, then copy report.json suites here. retrieval-recall (roadmap A4, 2026-12-17) needs a database with the GLOBAL corpus ingested; the CI job has none, so it is recorded NOT ASSESSED (meanScore null, mode null). Its meanScore is recall@5, and a delta is only ever taken between two runs in the same mode (hybrid vs keyword-only). Keyword-only readings, measured locally and NOT a baseline (CI cannot measure them): 0.000 / 0.000 / 0.000 recall@1/3/5 before the keyword branch was tokenised; 0.659 / 0.955 / 1.000 after (2026-12-18, docs/implementation-notes/2026-12-18-rag-keyword-tokens.md). retrieval-recall-holdout (2026-12-18): 80 draft Bulgarian questions over the same 44 passages, written after the keyword prefix length was chosen on the 44-question set; recorded NOT ASSESSED offline like retrieval-recall, reviewed by the owner on 2026-12-18 (3 cases reworded on his ruling, 77 approved as written). Production keyword-only figures: docs/reasoning/ROADMAP.md A4.",
   "suites": [
     {
       "suite": "agronomy-mcq",
@@ -93,7 +93,7 @@
           }
         }
       },
-      "reviewed": false
+      "reviewed": true
     }
   ]
 }

@@ -31,7 +31,8 @@ jest.mock('pg', () => ({
     })),
 }));
 
-import { readFileSync } from 'fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
 import { join } from 'path';
 import { GLOBAL_CORPUS } from '../../scripts/rag/corpus';
 import { recallAtK, restrictRelevant, type RankedRetrieval } from '../../scripts/ai/eval/score';
@@ -157,9 +158,10 @@ function tooClose(questions: readonly RetrievalCase[], against: readonly Retriev
 }
 
 describe('retrieval holdout', () => {
-    it('is 80 draft cases, distinct ids from the development set', () => {
+    it('is 80 reviewed cases, distinct ids from the development set', () => {
         expect(holdout.cases).toHaveLength(80);
-        expect(holdout.cases.every((c) => c.reviewStatus === 'draft')).toBe(true);
+        // Reviewed by the owner on 2026-12-18 (3 reworded on his ruling, 77 as written).
+        expect(holdout.cases.every((c) => c.reviewStatus === 'reviewed')).toBe(true);
         const devIds = new Set(dev.cases.map((c) => c.id));
         expect(holdout.cases.filter((c) => devIds.has(c.id))).toEqual([]);
     });
@@ -185,9 +187,9 @@ describe('retrieval holdout', () => {
 });
 
 describe('datasetReviewed', () => {
-    it('reads the reviewed development set as reviewed and the draft holdout as not', () => {
+    it('reads both reviewed sets as reviewed', () => {
         expect(datasetReviewed(dev)).toBe(true);
-        expect(datasetReviewed(holdout)).toBe(false);
+        expect(datasetReviewed(holdout)).toBe(true);
     });
 
     it('is false when any one case is a draft, and for an empty dataset', () => {
@@ -219,7 +221,7 @@ describe('runRetrievalRecall wiring', () => {
         else process.env.DATABASE_URL = savedUrl;
     });
 
-    it('reads the holdout under its own suite name and reports it unreviewed', async () => {
+    it('reads the holdout under its own suite name and reports it reviewed', async () => {
         const { report, cases } = await runRetrievalRecall(ctx, DATASETS, {
             file: HOLDOUT_RETRIEVAL_DATASET,
             suiteName: HOLDOUT_RETRIEVAL_SUITE,
@@ -228,7 +230,7 @@ describe('runRetrievalRecall wiring', () => {
         expect(report.mode).toBe('keyword-only');
         expect(report.suite).toBe(HOLDOUT_RETRIEVAL_SUITE);
         expect(report.dataset).toBe(HOLDOUT_RETRIEVAL_DATASET);
-        expect(report.reviewed).toBe(false);
+        expect(report.reviewed).toBe(true);
         expect(report.questions).toBe(80);
         expect(cases).toHaveLength(80);
         expect(new Set(cases.map((c) => c.suite))).toEqual(new Set([HOLDOUT_RETRIEVAL_SUITE]));
@@ -242,11 +244,24 @@ describe('runRetrievalRecall wiring', () => {
         expect(report.questions).toBe(loadRetrievalDataset(DATASETS).cases.length);
     });
 
-    it('also reports unreviewed when not assessed (no database)', async () => {
-        delete process.env.DATABASE_URL;
-        const { report } = await runRetrievalRecall(ctx, DATASETS, { file: HOLDOUT_RETRIEVAL_DATASET });
-        expect(report.assessed).toBe(false);
-        expect(report.reviewed).toBe(false);
+    it('reports a draft dataset unreviewed, assessed or not', async () => {
+        const dir = mkdtempSync(join(tmpdir(), 'recall-draft-'));
+        try {
+            const draft: RetrievalDataset = {
+                ...holdout,
+                cases: holdout.cases.map((c) => ({ ...c, reviewStatus: 'draft' })),
+            };
+            writeFileSync(join(dir, 'draft.json'), JSON.stringify(draft));
+            const assessed = await runRetrievalRecall(ctx, dir, { file: 'draft.json' });
+            expect(assessed.report.assessed).toBe(true);
+            expect(assessed.report.reviewed).toBe(false);
+            delete process.env.DATABASE_URL;
+            const notAssessed = await runRetrievalRecall(ctx, dir, { file: 'draft.json' });
+            expect(notAssessed.report.assessed).toBe(false);
+            expect(notAssessed.report.reviewed).toBe(false);
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
     });
 
     it('passes no prefix to retrieve() unless one is asked for', async () => {
