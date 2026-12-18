@@ -36,6 +36,8 @@ export interface Sentinel2Scene {
     red: string;
     nir: string;
     scl: string;
+    /** B11 (SWIR 1.6 µm, 20 m), for NDMI; null when the item lacks it. */
+    swir16: string | null;
     /** DN to subtract before using the reflectance (0 or 1000). */
     dnOffset: number;
 }
@@ -65,6 +67,7 @@ export function sceneFromItem(item: StacItem): Sentinel2Scene | null {
         red: red.href,
         nir: nir.href,
         scl: scl.href,
+        swir16: item.assets.swir16?.href ?? null,
         dnOffset: !applied && baseline >= 4 ? 1000 : 0,
     };
 }

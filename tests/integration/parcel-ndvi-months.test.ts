@@ -43,7 +43,7 @@ describeFn('parcel NDVI months — real PostGIS', () => {
     const scene = (id: string, month: string): Sentinel2Scene => ({
         id, datetime: `${month.slice(0, 8)}15T09:20:00Z`, cloudCover: 5, epsg: 32635,
         transform10: [10, 0, 300000, 0, -10, 4900020], transform20: [20, 0, 300000, 0, -20, 4900020],
-        red: 'r', nir: 'n', scl: 's', dnOffset: 0,
+        red: 'r', nir: 'n', scl: 's', swir16: null, dnOffset: 0,
     });
     const searched: string[] = [];
     const deps: NdviDeps = {

@@ -25,7 +25,7 @@ const ParcelParams = TenantParams.extend({
 
 /**
  * Four levels, not three. `unknown` is a real state — no cloud-free pass in
- * the window, or Earth Engine not configured — and it is NOT an error: the
+ * the window, or a parcel with no outline — and it is NOT an error: the
  * request succeeded and there is nothing to report. A client that maps it to
  * a colour alongside the other three is asserting a reading it does not have.
  */
@@ -37,8 +37,8 @@ const RiskLevel = z
             'ABSENCES and they are NOT interchangeable \u2014 render neither as a ' +
             'severity.\n\n' +
             '`unknown` \u2014 **no usable satellite reading.** No cloud-free pass in the ' +
-            'window, or Earth Engine unconfigured. Something may fix it: the next pass, ' +
-            'or credentials. Waiting is reasonable.\n\n' +
+            'window, or the parcel has no outline. Something may fix it: the next pass. ' +
+            'Waiting is reasonable.\n\n' +
             '`notAssessed` \u2014 **the imagery is fine and there was nothing to measure.** ' +
             'Only `moisture` ever takes it, and only on bare or sparse ground (NDVI below ' +
             '0.2). NDMI measures LEAF water, so with no canopy there are no leaves to ' +
@@ -188,15 +188,18 @@ const ParcelRiskPass = z
         moisture: RiskLevel,
         overall: RiskLevel,
         source: z
-            .enum(['stored', 'earthengine'])
+            .enum(['stored', 'computed', 'earthengine'])
             .openapi({
                 description:
                     'Where this pass came from. `stored` is FINAL — computed on an ' +
-                    'earlier request and read back from our own record. `earthengine` ' +
-                    'was computed during THIS request, which is the only case in which ' +
-                    'a slow or failing Earth Engine can shorten the series. So if a ' +
-                    'window returns fewer passes than you expect, this is what tells ' +
-                    'you whether retrying is worth anything.',
+                    'earlier request and read back from our own record. `computed` ' +
+                    'was read from the Sentinel-2 imagery during THIS request, which is ' +
+                    'the only case in which a slow or failing read can shorten the ' +
+                    'series. So if a window returns fewer passes than you expect, this ' +
+                    'is what tells you whether retrying is worth anything. ' +
+                    '`earthengine` is no longer produced (#3585, the readings moved to ' +
+                    'our own pipeline); it stays in the enum so an older client that ' +
+                    'listed it keeps decoding.',
             }),
     })
     .openapi('ParcelRiskPass');
@@ -266,12 +269,12 @@ export function registerFarmRiskPaths(registry: OpenAPIRegistry): void {
         description:
             'Sentinel-2-derived NDVI/NDMI means and traffic-light levels. Cached server-side ' +
             'per (tenant, parcel, day) for 6h and served with a weak ETag — send ' +
-            '`If-None-Match` and expect 304, because the first call of the day is a live ' +
-            'Earth Engine query and the rest are free.\n\n' +
-            '`configured: false` means Earth Engine has no credentials on this deployment: ' +
-            'every level is `unknown` and no imagery was analysed. Say so rather than ' +
-            'showing an empty chart — this field exists so a client never claims an ' +
-            'analysis it did not get.\n\n' +
+            '`If-None-Match` and expect 304, because the first call of the day reads the ' +
+            'Sentinel-2 imagery (our own pipeline over the public archive on AWS, #3585) ' +
+            'and the rest are free.\n\n' +
+            '`configured` is always `true` since #3585: the archive needs no credentials. ' +
+            'It is kept because clients branch on it; `false` would still mean every level ' +
+            'is `unknown` because no imagery was analysed.\n\n' +
             '`acquiredDate` is the date of the SATELLITE PASS, not of the request. The ' +
             'composite falls back to the latest usable window, so it can be weeks old ' +
             'while `generatedAt` is now. Show the acquisition date; a farmer reading a ' +
@@ -313,17 +316,16 @@ export function registerFarmRiskPaths(registry: OpenAPIRegistry): void {
             'point per x.\n\n' +
             '`truncated: true` means the pass cap was reached and older passes exist ' +
             'beyond what is returned — ask for a shorter window to see them in full.\n\n' +
-            '`configured: false` is `/analysis`\u2019s meaning verbatim: Earth Engine has no ' +
-            'credentials here, so `passes` is empty because nothing was analysed rather ' +
-            'than because the satellite saw nothing. An empty `passes` with ' +
-            '`configured: true` is the genuine "no usable pass in this window" case, and ' +
-            'the two must not be shown the same way.\n\n' +
+            '`configured` has `/analysis`\u2019s meaning verbatim, and is always `true` ' +
+            'since #3585. An empty `passes` is the genuine "no usable pass in this window" ' +
+            'case.\n\n' +
             'Readings are STORED, not merely cached: every pass this endpoint computes ' +
             'is kept per (parcel, acquisition date), so a period question answers from ' +
-            'our own record rather than a live Earth Engine call. That is what makes it ' +
-            'keep working while Earth Engine is slow or down, and what makes a 120-day ' +
-            'question cost the same as a 14-day one. Earth Engine is consulted only for ' +
-            'dates never searched before, plus a short recent tail — Sentinel-2 L2A for ' +
+            'our own record rather than a live read of the imagery, and a nightly job fills ' +
+            'the last 120 days ahead of the question. That is what keeps it working while ' +
+            'the archive is slow, and what makes a 120-day question cost the same as a ' +
+            '14-day one. The imagery is read only for dates never searched before, plus a ' +
+            'short recent tail — Sentinel-2 L2A for ' +
             'the last few days is still being processed, so a pass can appear after the ' +
             'fact.\n\n' +
             'Also cached per (tenant, parcel, days, day) for 6h and ETagged — send ' +

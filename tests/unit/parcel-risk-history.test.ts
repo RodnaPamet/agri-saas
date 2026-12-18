@@ -25,17 +25,20 @@ jest.mock('@/app-layer/policies/common', () => ({
 }));
 
 const mockParcelFindFirst = jest.fn();
+const mockFootprintRows = jest.fn();
 jest.mock('@/lib/db-context', () => ({
     runInTenantContext: (_ctx: unknown, fn: (db: unknown) => unknown) =>
-        fn({ parcel: { findFirst: (...a: unknown[]) => mockParcelFindFirst(...a) } }),
+        fn({
+            parcel: { findFirst: (...a: unknown[]) => mockParcelFindFirst(...a) },
+            // The footprint read (#3585): one zone row, or none for a parcel without an outline.
+            $queryRaw: (...a: unknown[]) => mockFootprintRows(...a),
+        }),
 }));
 
-const mockGeometryForParcel = jest.fn();
 const mockStoredIndexReadings = jest.fn();
 const mockStoreIndexReadings = jest.fn();
 jest.mock('@/app-layer/repositories/ParcelRepository', () => ({
     ParcelRepository: {
-        geometryForParcel: (...a: unknown[]) => mockGeometryForParcel(...a),
         storedIndexReadings: (...a: unknown[]) => mockStoredIndexReadings(...a),
         storeIndexReadings: (...a: unknown[]) => mockStoreIndexReadings(...a),
         countForLocation: jest.fn(),
@@ -47,30 +50,34 @@ jest.mock('@/app-layer/repositories/LocationRepository', () => ({
     LocationRepository: { getById: jest.fn() },
 }));
 
-const mockIsGeeConfigured = jest.fn<boolean, []>();
 const mockGetIndexMeansPerPass = jest.fn();
 const mockGetIndexMeansForPolygon = jest.fn();
-jest.mock('@/lib/agro/earth-engine', () => ({
-    isGeeConfigured: () => mockIsGeeConfigured(),
-    getIndexMeansPerPass: (...a: unknown[]) => mockGetIndexMeansPerPass(...a),
-    getIndexMeansForPolygon: (...a: unknown[]) => mockGetIndexMeansForPolygon(...a),
-    // The CONSTANT has to be in the mock, and it is the kind of omission that
-    // reads as a pass. Measured: without it the import resolves to
-    // `undefined` in BOTH the usecase and this file, so every
-    // `coveredAlgo === SCENE_SELECTION_VERSION` comparison is
-    // `undefined === undefined` — always true, the mismatch branch never
-    // executes, and the fixtures below mean nothing. A partial barrel mock
-    // makes untestable indistinguishable from untested.
-    //
-    // The literal need NOT track the real constant (which is 2 since the
-    // parcel-level cloud judgement): every assertion here derives both sides
-    // of the comparison from this imported value, so the suite tests the
-    // same-versus-different BRANCH rather than a particular number. What the
-    // real constant must be is pinned by
-    // `tests/guards/parcel-cloud-judgement.test.ts`, which also pins that
-    // `parcel-risk.ts` actually compares against it.
+const mockGetZoneMeans = jest.fn();
+// Our own Sentinel-2 readers (#3585). The composite is mocked as its two
+// halves, means then zones, so a test can shape each; `passMeans` is the
+// identity so `parcelPasses` can hand back readings directly.
+//
+// SCENE_SELECTION_VERSION has to be in the mock, and it is the kind of
+// omission that reads as a pass: without it the import is `undefined` in both
+// the usecase and this file, every `coveredAlgo === SCENE_SELECTION_VERSION`
+// is `undefined === undefined`, and the mismatch branch never runs. The
+// literal need not track the real constant — what that must be is pinned by
+// `tests/guards/parcel-cloud-judgement.test.ts`.
+jest.mock('@/lib/imagery/parcel-indices', () => ({
     SCENE_SELECTION_VERSION: 1,
+    TILE_CLOUD_MAX: 90,
+    parcelComposite: async (...a: unknown[]) => ({
+        means: await mockGetIndexMeansForPolygon(...a),
+        zones: await mockGetZoneMeans(...a),
+    }),
+    parcelPasses: (...a: unknown[]) => mockGetIndexMeansPerPass(...a),
+    passMeans: (p: unknown) => p,
 }));
+const FOOTPRINT_ROW = {
+    epsg: 32635, west: 0, south: 0, east: 1, north: 1,
+    geojson: JSON.stringify({ type: 'Polygon', coordinates: [[[0, 0], [10, 0], [10, 10], [0, 0]]] }),
+    cells: [],
+};
 
 const redisGet = jest.fn<Promise<string | null>, [string]>();
 const redisSet = jest.fn<Promise<unknown>, unknown[]>();
@@ -85,13 +92,17 @@ import {
     HISTORY_MAX_DAYS,
     HISTORY_MIN_DAYS,
 } from '@/app-layer/usecases/parcel-risk';
-import { SCENE_SELECTION_VERSION } from '@/lib/agro/earth-engine';
+import { SCENE_SELECTION_VERSION } from '@/lib/imagery/parcel-indices';
 import { makeRequestContext } from '../helpers/make-context';
 
 const ctx = makeRequestContext('READER', { userId: 'u-1', tenantId: 't-1', tenantSlug: 'acme' });
 const NOW = new Date('2026-11-07T09:00:00.000Z');
 const PARCEL = { id: 'p-1' };
-const GEOMETRY = { type: 'Polygon', coordinates: [[[0, 0], [1, 0], [1, 1], [0, 0]]] };
+
+/** `parcelPasses(footprints, box, from, to, deps)` → the window it was asked for. */
+function windowOf(call: unknown[]): { start: string; end: string } {
+    return { start: call[2] as string, end: call[3] as string };
+}
 
 beforeEach(() => {
     jest.clearAllMocks();
@@ -99,8 +110,7 @@ beforeEach(() => {
     redisGet.mockResolvedValue(null);
     redisSet.mockResolvedValue('OK');
     mockParcelFindFirst.mockResolvedValue(PARCEL);
-    mockGeometryForParcel.mockResolvedValue(GEOMETRY);
-    mockIsGeeConfigured.mockReturnValue(true);
+    mockFootprintRows.mockResolvedValue([FOOTPRINT_ROW]);
     mockGetIndexMeansPerPass.mockResolvedValue([]);
     // The default fixture is a COLD parcel: it exists, nothing is stored, and
     // nothing has ever been asked about. That is the state in which every
@@ -194,8 +204,8 @@ describe('getParcelRiskHistory — the window', () => {
 
         const keys = redisSet.mock.calls.map((c) => c[0]);
         expect(keys).toEqual([
-            'parcel-risk-history:v1:t-1:p-1:30:2026-11-07',
-            'parcel-risk-history:v1:t-1:p-1:60:2026-11-07',
+            'parcel-risk-history:v2:t-1:p-1:30:2026-11-07',
+            'parcel-risk-history:v2:t-1:p-1:60:2026-11-07',
         ]);
         // And the READ side agrees — a 60-day request must not be served a
         // 30-day entry.
@@ -216,11 +226,11 @@ describe('getParcelRiskHistory — the window', () => {
         expect(nan.days).toBe(HISTORY_DEFAULT_DAYS);
     });
 
-    it('asks Earth Engine for a window that ENDS today and spans `days` on a cold parcel', async () => {
+    it('asks for a window that ENDS today and spans `days` on a cold parcel', async () => {
         await getParcelRiskHistory(ctx, 'p-1', 30, { now: NOW });
 
         expect(mockGetIndexMeansPerPass).toHaveBeenCalledTimes(1);
-        const [, win] = mockGetIndexMeansPerPass.mock.calls[0] as [unknown, { start: string; end: string }];
+        const win = windowOf(mockGetIndexMeansPerPass.mock.calls[0]!);
         expect(win.end).toBe('2026-11-07');
         expect(win.start).toBe('2026-10-08');
     });
@@ -247,19 +257,8 @@ describe('getParcelRiskHistory — a degraded series must not stick', () => {
         expect(redisSet).not.toHaveBeenCalled();
     });
 
-    it('makes no Earth Engine call at all when EE is unconfigured', async () => {
-        mockIsGeeConfigured.mockReturnValue(false);
-
-        const result = await getParcelRiskHistory(ctx, 'p-1', 60, { now: NOW });
-
-        expect(mockGetIndexMeansPerPass).not.toHaveBeenCalled();
-        expect(result.configured).toBe(false);
-        expect(result.passes).toEqual([]);
-        expect(redisSet).not.toHaveBeenCalled();
-    });
-
     it('makes no Earth Engine call when the parcel has no geometry', async () => {
-        mockGeometryForParcel.mockResolvedValue(null);
+        mockFootprintRows.mockResolvedValue([]);
 
         const result = await getParcelRiskHistory(ctx, 'p-1', 60, { now: NOW });
 
@@ -440,7 +439,7 @@ describe('getParcelRiskHistory — stored readings', () => {
         await getParcelRiskHistory(ctx, 'p-1', 30, { now: NOW });
 
         // The WHOLE window is re-searched, not just the 7-day tail.
-        const [, win] = mockGetIndexMeansPerPass.mock.calls[0] as [unknown, { start: string; end: string }];
+        const win = windowOf(mockGetIndexMeansPerPass.mock.calls[0]!);
         expect(win).toEqual({ start: '2026-10-08', end: '2026-11-07' });
     });
 
@@ -455,7 +454,7 @@ describe('getParcelRiskHistory — stored readings', () => {
         expect(coverage?.algo).toBe(SCENE_SELECTION_VERSION);
     });
 
-    it('serves a covered window from the record, calling EE only for the tail', async () => {
+    it('serves a covered window from the record, reading imagery only for the tail', async () => {
         mockStoredIndexReadings.mockResolvedValue({
             coveredFrom: new Date('2026-09-01T00:00:00Z'),
             coveredThrough: new Date('2026-11-07T00:00:00Z'),
@@ -475,7 +474,7 @@ describe('getParcelRiskHistory — stored readings', () => {
         ]);
         // One call, and it is the 7-day tail — not the 30 days asked for.
         expect(mockGetIndexMeansPerPass).toHaveBeenCalledTimes(1);
-        const [, win] = mockGetIndexMeansPerPass.mock.calls[0] as [unknown, { start: string; end: string }];
+        const win = windowOf(mockGetIndexMeansPerPass.mock.calls[0]!);
         expect(win).toEqual({ start: '2026-10-31', end: '2026-11-07' });
     });
 
@@ -553,7 +552,7 @@ describe('getParcelRiskHistory — stored readings', () => {
 
         // One point for the date, not two, and it is the fresh one.
         expect(passes).toHaveLength(1);
-        expect(passes[0]).toMatchObject({ ndvi: 0.8, source: 'earthengine', vegetation: 'good' });
+        expect(passes[0]).toMatchObject({ ndvi: 0.8, source: 'computed', vegetation: 'good' });
     });
 
     it('writes nothing when Earth Engine returned nothing', async () => {
@@ -602,7 +601,7 @@ describe('getParcelRiskHistory — stored readings', () => {
             coveredAlgo: SCENE_SELECTION_VERSION, readings: [] };
         });
         mockGetIndexMeansPerPass.mockImplementation(async () => {
-            order.push('earthengine');
+            order.push('computed');
             return [{ date: '2026-10-20', ndvi: 0.6, ndmi: 0.3 }];
         });
         mockStoreIndexReadings.mockImplementation(async () => {
@@ -611,6 +610,6 @@ describe('getParcelRiskHistory — stored readings', () => {
 
         await getParcelRiskHistory(ctx, 'p-1', 30, { now: NOW });
 
-        expect(order).toEqual(['read', 'earthengine', 'write']);
+        expect(order).toEqual(['read', 'computed', 'write']);
     });
 });

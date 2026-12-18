@@ -1278,6 +1278,21 @@ export class ParcelRepository {
         readings: ReadonlyArray<{ acquiredOn: Date; ndvi: number | null; ndmi: number | null }>,
         coverage: { from: Date; through: Date; algo: number } | null,
     ): Promise<void> {
+        // A NEW scene-selection version replaces the old readings rather than
+        // mixing with them (#3585): a pass the previous rules kept and these
+        // rules drop would otherwise stay on the chart for ever, because
+        // nothing re-writes a date the new rules never produce. Only on a
+        // fully covered store — a partial one keeps the old rows on screen
+        // until a complete read can replace them.
+        if (coverage) {
+            const current = await db.parcel.findFirst({
+                where: { id: parcelId, tenantId: ctx.tenantId },
+                select: { indexReadingsAlgo: true },
+            });
+            if (current && current.indexReadingsAlgo !== coverage.algo) {
+                await db.parcelIndexReading.deleteMany({ where: { tenantId: ctx.tenantId, parcelId } });
+            }
+        }
         for (const r of readings) {
             await db.parcelIndexReading.upsert({
                 where: {
