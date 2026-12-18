@@ -244,12 +244,30 @@ const config = [
      *
      * ## Scope, and the one gap
      *
-     * `src/**` and `tests/**`. NOT `scripts/**`, and that is a tsconfig fact
-     * rather than a judgement: `tsconfig.json` excludes `scripts`, so
-     * `projectService` has no program for those 111 files. Covering them needs
-     * a tsconfig that includes them or an `allowDefaultProject` entry; until
-     * then a floating promise in a CI script is still invisible. Recorded
-     * rather than silently scoped away.
+     * `src/**` and `tests/**`. NOT `scripts/**` — and the first draft of this
+     * comment got the reason wrong, so here it is correctly.
+     *
+     * `tsconfig.json` does exclude `scripts`, but there is a SECOND program:
+     * `tsconfig.scripts.json`, which `npm run typecheck` runs as its second
+     * invocation over a CURATED include list — the production entrypoints
+     * (`worker`, `scheduler`, `seed`, `machine-listener`) and the scripts that
+     * WRITE to a database (#806, #1485). Those files therefore do have a
+     * program and could be type-aware linted by pointing `projectService` at
+     * that config.
+     *
+     * They are left out anyway, because #806 already decided the shape of this
+     * and the decision is about STRICTNESS, not tooling: "the rest of
+     * `scripts/` is one-off operational tooling that does not hold to the
+     * app's strictness, and folding it in would make this a migration instead
+     * of a gate." Extending type-aware linting across all of `scripts/` is
+     * that migration. The narrower move — lint only what
+     * `tsconfig.scripts.json` already covers — is defensible and is left for
+     * its own change, with its own measurement.
+     *
+     * So: a floating promise in a CI script is still invisible, and that is a
+     * standing gap rather than an oversight. Note two of the twelve scripts
+     * that emit a workflow command are `.ts`; the rest are `.mjs` and `.sh`,
+     * which no TypeScript rule can reach whatever the config says.
      *
      * ## It needs heap
      *

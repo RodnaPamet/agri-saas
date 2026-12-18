@@ -151,7 +151,6 @@ describe('lint ceiling — an empty selection is not a pass', () => {
             unjustifiedCeiling: 0,
             inertCeiling: 0,
             severity2: {},
-            typeAwareControl: 1,
         };
         const text = evaluate(m, limits).join('\n');
         expect(text).toMatch(/files were linted/);
