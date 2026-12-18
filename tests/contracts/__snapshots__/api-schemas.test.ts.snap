@@ -27593,7 +27593,11 @@ exports[`API contract — per-schema snapshots schema: ReshapeLandscapeFeature 1
                       "minimum": -90,
                       "maximum": 90
                     }
-                  ]
+                  ],
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 2
                 },
                 "minItems": 4
               },
@@ -27633,7 +27637,11 @@ exports[`API contract — per-schema snapshots schema: ReshapeLandscapeFeature 1
                         "minimum": -90,
                         "maximum": 90
                       }
-                    ]
+                    ],
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 2
                   },
                   "minItems": 4
                 },
