@@ -111,22 +111,28 @@ the breaking-change contract test green; prevalence noted as unknown (no recorde
   container): recall unchanged at 0.659 / 0.955 / 1.000; all 44 questions in 6.2 s wall time, including the process
   start and the runner's own one-time embedding probe (about 1.5 s), so at most about 0.1 s a question against about
   1.3 s before; the new info line written once for the run, and no embedding WARN in the app since it restarted.
-  The 80-question holdout is BUILT as drafts (2026-12-18, owner decision: ship as drafts, review later):
-  `retrieval-recall-holdout.json`, 80 new Bulgarian questions over the same 44 passages (3 or 4 per topic, labelled
-  like the first set, `reviewStatus: draft`), held apart from the first 44 by a unit test (no question shares half its
-  content words with one of them). The runner runs it as a second suite, `retrieval-recall-holdout`, and labels its
-  figures UNREVIEWED; `recall-prefix-sweep.ts` measures both sets at prefix lengths 4, 5, 6, 7 and none in one
-  process, through a measurement-only `retrieve()` option no product caller passes. Measured in production
-  (2026-12-18, the sweep in the app container, keyword-only, the same 44 passages; holdout figures UNREVIEWED),
-  recall@1 / @3 / @5 on the holdout: prefix 4 0.675 / 0.913 / 0.975; prefix 5 (shipped) 0.675 / 0.875 / 0.988;
-  prefix 6 0.613 / 0.888 / 0.988; prefix 7 0.575 / 0.850 / 0.950; no cut 0.513 / 0.775 / 0.863. The first set
-  reads as before (prefix 5: 0.659 / 0.955 / 1.000). So five letters holds on questions it was not tuned on: it ties
-  four letters for the top hit and is best at recall@5, and four letters is better at recall@3 (0.913 against
-  0.875); no length dominates, and the shipped prefix stays. Still open: the hybrid figure (needs an
-  embedder; then a plain `corpus` run fills the vectors), a review of the holdout's labels, then answer grading. See
+  The 80-question holdout is BUILT and REVIEWED (2026-12-18): `retrieval-recall-holdout.json`, 80 new Bulgarian
+  questions over the same 44 passages (3 or 4 per topic, labelled like the first set), held apart from the first 44
+  by a unit test (no question shares half its content words with one of them), run as a second suite,
+  `retrieval-recall-holdout`. Claude checked every question against its passage text; the owner ruled on the 3 it
+  flagged (two that other passages also answered, one asking a duration its passage does not give; all three
+  reworded, one twice because its first rewording nearly copied a development question) and approved the other 77
+  as written. `recall-prefix-sweep.ts` measures both sets at prefix lengths 4, 5, 6, 7 and none in one process,
+  through a measurement-only `retrieve()` option no product caller passes. Measured in production on the reviewed
+  set (2026-12-18, the sweep in the app container, keyword-only, the same 44 passages), recall@1 / @3 / @5 on the
+  holdout: prefix 4 0.675 / 0.913 / 0.988; prefix 5 (shipped) 0.675 / 0.875 / 0.988; prefix 6 0.613 / 0.900 /
+  0.988; prefix 7 0.575 / 0.863 / 0.950; no cut 0.513 / 0.788 / 0.863. The first set reads as before (prefix 4:
+  0.705 / 0.932 / 0.977; prefix 5: 0.659 / 0.955 / 1.000). So on questions it was not tuned on, five letters does
+  not beat four: they tie at recall@1 and @5 (54 and 79 of 80) and four letters finds 3 more at recall@3 (73
+  against 70). Over all 124 questions the two are within one to three questions of each other at every k (four
+  leads at @1 and @3, five at @5 by one question). The draft figures had five ahead at recall@5; that lead was one
+  of the reworded questions. The shipped prefix stays at five until the owner decides otherwise: the difference is
+  a handful of questions over 44 passages. Still open: the hybrid figure (needs an embedder; then a plain `corpus`
+  run fills the vectors), then answer grading. See
   `docs/implementation-notes/2026-12-13-advisor-routing.md`,
   `docs/implementation-notes/2026-12-17-retrieval-recall.md`,
   `docs/implementation-notes/2026-12-18-rag-keyword-tokens.md`,
   `docs/implementation-notes/2026-12-18-skip-unconfigured-embed.md` and
-  `docs/implementation-notes/2026-12-18-retrieval-recall-holdout.md`.
+  `docs/implementation-notes/2026-12-18-retrieval-recall-holdout.md` and
+  `docs/implementation-notes/2026-12-18-holdout-review.md`.
 - **A5 · release each feature independently.**
