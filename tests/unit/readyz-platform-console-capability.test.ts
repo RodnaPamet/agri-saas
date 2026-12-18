@@ -155,7 +155,8 @@ describe('GET /api/readyz — capabilities.platformConsole is REPORTED, never GA
         //
         // This is an exact-set assertion, so ADDING a capability lands here by
         // design — `featureFlags` (#2291) was the first to do so and
-        // `documentStorage` (#2495) the second and `worker` (#2825) the third. That is the ratchet working: a
+        // `documentStorage` (#2495) the second, `worker` (#2825) the third and
+        // `marketFeeds` (#3551) the fourth. That is the ratchet working: a
         // new reading on the endpoint the uptime check probes should cost a
         // visible line, not arrive unnoticed.
         const { body } = await probe();
@@ -172,6 +173,10 @@ describe('GET /api/readyz — capabilities.platformConsole is REPORTED, never GA
                 'featureFlags',
                 'lookupKey',
                 'mailCanary',
+                // #3551 — a lapsed subscription is not an outage: the app is
+                // healthy and one INPUT stopped, so `locked` is reported
+                // here and never among `checks`.
+                'marketFeeds',
                 'platformConsole',
                 'satellite',
                 'worker',
