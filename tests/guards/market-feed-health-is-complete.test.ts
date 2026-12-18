@@ -97,8 +97,19 @@ describe('market feed health is complete (#3551)', () => {
             fs.readFileSync(path.join(ROOT, 'src/lib/market/feed-health-record.ts'), 'utf8'),
             { strings: true },
         );
-        const body = src.slice(src.indexOf('interface FeedHealthRecord'));
+        // Anchored on the BRACE. `indexOf('interface FeedHealthRecord')` matches
+        // `interface FeedHealthRecordReader`, which is declared earlier — so the
+        // first draft of this scanned the reader interface and passed while a
+        // `lastPrice` field sat in the record. Found by mutation, which is the
+        // only thing that could have found it: both slices are non-empty and
+        // the assertion is a negative.
+        const start = src.search(/interface FeedHealthRecord\s*\{/);
+        expect(start).toBeGreaterThan(-1);
+        const body = src.slice(start);
         const iface = body.slice(0, body.indexOf('}'));
+        // A floor on the SLICE: the interface has six fields, so a slice that
+        // collapsed to nothing would satisfy every negative below.
+        expect(iface.split('\n').length).toBeGreaterThanOrEqual(5);
         // Comments AND strings blanked here, deliberately: the docblock above
         // this interface says the word "price" four times while arguing that
         // none may appear, so a raw scan would report the prohibition as a
