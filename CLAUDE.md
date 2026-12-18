@@ -1352,7 +1352,14 @@ requires a configured embeddings backend (`AI_EMBED_BASE_URL` +
 `AI_EMBED_API_KEY`, or `AI_BASE_URL` as a self-hosted-Ollama fallback)
 and fails loudly, naming the missing var, instead of silently writing
 a chunk with no usable embedding — see
-`assertEmbeddingBackendConfigured` in `scripts/rag/corpus.ts`. Run it
+`assertEmbeddingBackendConfigured` in `scripts/rag/corpus.ts`.
+`corpus --keyword-only` is the EXPLICIT way to seed without a backend
+(owner decision 2026-12-18; production held 0 `KnowledgeChunk` rows and no
+embeddings backend): chunks are written without vectors and found by the
+keyword branch only, and the next plain `corpus` run with a backend embeds
+every GLOBAL chunk of the corpus still missing its vector. Never make the
+plain mode fall back to this: the refusal is what stops a keyword-only seed
+nobody chose. Run it
 on the `agrent` VM via `docker compose exec app node dist/seed.mjs
 <subcommand>`. **See the "Knowledge-base seeding (production)" section
 of `docs/deployment.md`** for the full operator runbook.

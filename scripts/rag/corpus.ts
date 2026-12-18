@@ -656,8 +656,28 @@ export function assertEmbeddingBackendConfigured(): void {
     );
 }
 
+/** How `ingestGlobalCorpus` treats embeddings. */
+export interface IngestCorpusOptions {
+    /**
+     * Write the chunks WITHOUT embeddings, so the keyword branch of
+     * `retrieve()` can find them in a deployment that has no embeddings
+     * backend (owner decision 2026-12-18: production had none, and an empty
+     * knowledge base answered nothing at all).
+     *
+     * Explicit and never a fallback: the default still refuses to start
+     * without a backend, because a silent keyword-only seed is exactly what
+     * the preflight below exists to prevent. Choosing this is choosing a
+     * keyword-only knowledge base until a later run WITH a backend fills the
+     * vectors in (the default mode back-fills any GLOBAL chunk of the corpus
+     * whose embedding is still NULL; the `embed-chunks` job embeds tenant
+     * chunks only, so nothing else would).
+     */
+    keywordOnly?: boolean;
+}
+
 /**
- * Write one batch of GLOBAL (tenantId NULL) chunks WITH embeddings.
+ * Write one batch of GLOBAL (tenantId NULL) chunks, WITH embeddings unless
+ * `keywordOnly` is set.
  *
  * Runs via the supplied raw PrismaClient (the ingestion scripts use the
  * superuser-bypassed global client, since NULL-tenant rows can only be
@@ -669,18 +689,24 @@ export function assertEmbeddingBackendConfigured(): void {
  * embedding is written via raw `$executeRaw` (the Unsupported vector
  * column). Embeds in one batch.
  *
- * `assertEmbeddingBackendConfigured()` runs FIRST, before any Prisma
- * read/write — an unconfigured environment must fail loudly and name
- * the missing env var, never silently create a chunk with no usable
- * embedding.
+ * `assertEmbeddingBackendConfigured()` runs FIRST in the default mode,
+ * before any Prisma read/write — an unconfigured environment must fail
+ * loudly and name the missing env var, never silently create a chunk with
+ * no usable embedding. `keywordOnly` is the explicit way to ask for that.
  *
- * Idempotent on (source, sourceRef): existing GLOBAL chunks are skipped.
+ * Idempotent on (source, sourceRef): existing GLOBAL chunks are not
+ * written again. In the default mode, an existing GLOBAL chunk of these
+ * entries whose embedding is NULL (a keyword-only seed) is embedded — in
+ * the same single embed call as the new chunks — and counted as
+ * `backfilled`.
  */
 export async function ingestGlobalCorpus(
     prisma: PrismaClient,
     entries: CorpusEntry[],
-): Promise<{ created: number; skipped: number }> {
-    assertEmbeddingBackendConfigured();
+    opts: IngestCorpusOptions = {},
+): Promise<{ created: number; skipped: number; backfilled: number; embedded: boolean }> {
+    const keywordOnly = opts.keywordOnly === true;
+    if (!keywordOnly) assertEmbeddingBackendConfigured();
 
     for (const e of entries) {
         assertLicensedSource(e.source);
@@ -695,7 +721,34 @@ export async function ingestGlobalCorpus(
     });
     const seen = new Set(existing.map((x) => `${x.source}::${x.sourceRef}`));
     const todo = entries.filter((e) => !seen.has(`${e.source}::${e.sourceRef}`));
-    if (todo.length === 0) return { created: 0, skipped: entries.length };
+
+    if (keywordOnly) {
+        let created = 0;
+        for (const e of todo) {
+            await prisma.knowledgeChunk.create({ data: chunkData(e), select: { id: true } });
+            created++;
+        }
+        return { created, skipped: entries.length - todo.length, backfilled: 0, embedded: false };
+    }
+
+    // Present GLOBAL chunks of these entries still without a vector — left by
+    // a keyword-only seed. One bounded raw read (the `embedding` column is
+    // Unsupported, so Prisma cannot filter on its NULL-ness); refs is the
+    // corpus, a few dozen ids.
+    const unembedded =
+        existing.length === 0
+            ? []
+            : await prisma.$queryRaw<Array<{ id: string; text: string }>>`
+                SELECT "id", "text"
+                FROM "KnowledgeChunk"
+                WHERE "tenantId" IS NULL
+                  AND "sourceRef" = ANY(${refs})
+                  AND "embedding" IS NULL
+                ORDER BY "id" ASC
+            `;
+    if (todo.length === 0 && unembedded.length === 0) {
+        return { created: 0, skipped: entries.length, backfilled: 0, embedded: true };
+    }
 
     // getEmbeddingProvider(), NOT getAiProvider() — this resolves the EMBEDDING
     // role independently of AI_BACKEND (see provider/index.ts doc comment).
@@ -704,34 +757,45 @@ export async function ingestGlobalCorpus(
     // missing/garbage embedding would report success while leaving retrieval
     // silently keyword-only. That's the opposite tradeoff from
     // `rag/retrieve.ts`, which degrades gracefully on a request path.
-    const embeddings = await getEmbeddingProvider().embed({ texts: todo.map((e) => e.text) });
+    const embeddings = await getEmbeddingProvider().embed({
+        texts: [...todo.map((e) => e.text), ...unembedded.map((u) => u.text)],
+    });
 
     let created = 0;
     for (let i = 0; i < todo.length; i++) {
-        const e = todo[i];
-        const row = await prisma.knowledgeChunk.create({
-            data: {
-                tenantId: null,
-                source: e.source,
-                sourceType: 'EXTERNAL',
-                sourceRef: e.sourceRef,
-                text: e.text,
-                chunkIndex: 0,
-                language: e.language,
-                cropTags: e.cropTags ?? [],
-                regions: e.regions ?? [],
-                bbchStageMin: e.bbchStageMin ?? null,
-                bbchStageMax: e.bbchStageMax ?? null,
-            },
-            select: { id: true },
-        });
-        const literal = toVectorLiteral(embeddings[i].vector);
-        await prisma.$executeRaw`
-            UPDATE "KnowledgeChunk"
-            SET "embedding" = ${literal}::vector
-            WHERE "id" = ${row.id}
-        `;
+        const row = await prisma.knowledgeChunk.create({ data: chunkData(todo[i]), select: { id: true } });
+        await writeEmbedding(prisma, row.id, embeddings[i].vector);
         created++;
     }
-    return { created, skipped: entries.length - todo.length };
+    let backfilled = 0;
+    for (let j = 0; j < unembedded.length; j++) {
+        await writeEmbedding(prisma, unembedded[j].id, embeddings[todo.length + j].vector);
+        backfilled++;
+    }
+    return { created, skipped: entries.length - todo.length, backfilled, embedded: true };
+}
+
+function chunkData(e: CorpusEntry) {
+    return {
+        tenantId: null,
+        source: e.source,
+        sourceType: 'EXTERNAL' as const,
+        sourceRef: e.sourceRef,
+        text: e.text,
+        chunkIndex: 0,
+        language: e.language,
+        cropTags: e.cropTags ?? [],
+        regions: e.regions ?? [],
+        bbchStageMin: e.bbchStageMin ?? null,
+        bbchStageMax: e.bbchStageMax ?? null,
+    };
+}
+
+async function writeEmbedding(prisma: PrismaClient, id: string, vector: number[]): Promise<void> {
+    const literal = toVectorLiteral(vector);
+    await prisma.$executeRaw`
+        UPDATE "KnowledgeChunk"
+        SET "embedding" = ${literal}::vector
+        WHERE "id" = ${id}
+    `;
 }

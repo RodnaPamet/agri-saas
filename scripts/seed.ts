@@ -22,7 +22,7 @@
  * Usage:
  *   node dist/seed.mjs knowledge [--tenant <slug>]
  *   node dist/seed.mjs satellite
- *   node dist/seed.mjs corpus
+ *   node dist/seed.mjs corpus [--keyword-only]
  *   node dist/seed.mjs all [--tenant <slug>]
  *
  * Local dev (equivalent, via tsx — unchanged, still the fastest loop):
@@ -41,6 +41,10 @@
  * `scripts/rag/corpus.ts`) and FAILS LOUDLY, naming the missing env
  * var, when it is not configured — it never silently writes a chunk
  * with no usable embedding.
+ * `--keyword-only` is the explicit way to ask for one (owner decision
+ * 2026-12-18): the chunks are written without vectors, found by the
+ * keyword branch only, and a later `corpus` run with a backend fills the
+ * vectors in.
  *
  * See docs/implementation-notes/2026-08-10-production-seed-path.md and
  * the "Knowledge-base seeding" section of docs/deployment.md for the
@@ -83,6 +87,8 @@ function printUsage(): void {
             '  corpus      Seed the GLOBAL RAG corpus WITH embeddings. Idempotent on (source, sourceRef).',
             '              Requires AI_EMBED_BASE_URL + AI_EMBED_API_KEY (or AI_BASE_URL) — see',
             '              deploy/env.prod.example. Fails loudly, naming the missing var, if unset.',
+            '              Options: --keyword-only  write it WITHOUT embeddings (no backend needed);',
+            '                       a later run with a backend fills the vectors in.',
             '  channels    Seed the GLOBAL channel catalogue — 10 crop, 5 input, 28 oblast (P9.2).',
             '              Idempotent on `Channel.key`; a re-run updates NAMES only and leaves',
             '              memberCount, slowModeSeconds and archivedAt alone. Joins nobody.',
@@ -306,13 +312,18 @@ async function runChannels(prisma: PrismaClient): Promise<StepResult> {
     }
 }
 
-async function runCorpus(prisma: PrismaClient): Promise<StepResult> {
+async function runCorpus(prisma: PrismaClient, opts: { keywordOnly?: boolean } = {}): Promise<StepResult> {
     try {
-        const res = await ingestGlobalCorpus(prisma, GLOBAL_CORPUS);
+        const res = await ingestGlobalCorpus(prisma, GLOBAL_CORPUS, { keywordOnly: opts.keywordOnly });
         return {
             name: 'corpus',
             ok: true,
-            detail: `GLOBAL: ${res.created} created, ${res.skipped} already present.`,
+            detail: res.embedded
+                ? `GLOBAL: ${res.created} created, ${res.skipped} already present, `
+                  + `${res.backfilled} embedded that had no vector.`
+                : `GLOBAL: ${res.created} created WITHOUT embeddings (--keyword-only), `
+                  + `${res.skipped} already present. Retrieval finds them by keyword only until `
+                  + '`corpus` runs again with an embeddings backend, which fills the vectors in.',
         };
     } catch (err) {
         return { name: 'corpus', ok: false, detail: describeError(err) };
@@ -348,7 +359,7 @@ async function main(): Promise<number> {
                 : cmd === 'satellite'
                   ? [await runSatellite(prisma)]
                   : cmd === 'corpus'
-                    ? [await runCorpus(prisma)]
+                    ? [await runCorpus(prisma, { keywordOnly: process.argv.includes('--keyword-only') })]
                     : cmd === 'channels'
                       ? [await runChannels(prisma)]
                       : cmd === 'library'
