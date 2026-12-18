@@ -2891,6 +2891,22 @@
             "satellitePresent": "Still green last summer (Sentinel-2).",
             "satelliteTooSmall": "Too small to check by satellite."
         },
+        "seuExport": {
+            "menuItem": "File for SEU (.zip)",
+            "title": "File for SEU",
+            "description": "This block's parcels as a shapefile in the format SEU itself exports, ready to upload for the declaration.",
+            "loading": "Checking the parcels…",
+            "loadFailed": "We could not check the parcels.",
+            "empty": "This block has no parcel with an outline.",
+            "descriptionFarm": "Every parcel on the farm as a shapefile in the format SEU itself exports, ready to upload for the declaration.",
+            "emptyFarm": "No parcel on the farm has an outline.",
+            "summary": "{exported} of {total} parcels go into the file.",
+            "rejectedTitle": "Left out — SEU would refuse them. Fix the outline and download again:",
+            "reasonInvalid": "{name}: the outline is invalid (it crosses itself, for example)",
+            "reasonTooManyPoints": "{name}: the outline has more than 5,000 points ({points})",
+            "projection": "Coordinate system: WGS 84 (geographic). Choose it when uploading to SEU. Area is in decares.",
+            "download": "Download the .zip"
+        },
         "parcelSlope": {
             "line": "Slope: {pct}% ({deg}°)",
             "mapLabel": "{pct}%",
