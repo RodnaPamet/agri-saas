@@ -1,29 +1,64 @@
 /**
  * Unit tests — the retrieval-recall eval suite (roadmap A4).
  *
- * Two halves. The DATASET: every label must name a passage the GLOBAL corpus
- * holds, and every passage must be asked about — checked here directly against
- * `GLOBAL_CORPUS`, not only through the suite's own problem finder, so the
- * finder cannot grade itself. The SCORER: recall@k on hand-built rankings,
- * including the empty population, which is "not assessed" (null), never 0.
+ * Three parts. The DATASETS — the 44-question development set and the
+ * 80-question holdout (2026-12-18) — each checked the same way: every label
+ * names a passage the GLOBAL corpus holds and every passage is asked about,
+ * checked directly against `GLOBAL_CORPUS`, not only through the suite's own
+ * problem finder, so the finder cannot grade itself. The holdout is also held
+ * APART from the development set (no copied or near-copied question). The
+ * SCORER: recall@k on hand-built rankings, including the empty population,
+ * which is "not assessed" (null), never 0. The SUITE's wiring: which dataset
+ * it reads, the suite name and review status it reports, and that the prefix
+ * length reaches retrieve() only when one is asked for.
  */
-jest.mock('@/app-layer/ai/rag/retrieve', () => ({ retrieve: jest.fn() }));
+const mockRetrieve = jest.fn();
+jest.mock('@/app-layer/ai/rag/retrieve', () => ({ retrieve: (...a: unknown[]) => mockRetrieve(...a) }));
+
+// The embedding probe fails, so the suite runs keyword-only, as it does
+// wherever no backend is configured.
+jest.mock('@/app-layer/ai/provider', () => ({
+    getEmbeddingProvider: () => ({ embed: () => Promise.reject(new Error('no backend')) }),
+}));
+
+// A fake corpus table: every GLOBAL passage present, ids derived from refs.
+const mockPgQuery = jest.fn();
+jest.mock('pg', () => ({
+    Client: jest.fn().mockImplementation(() => ({
+        connect: () => Promise.resolve(),
+        query: (...a: unknown[]) => mockPgQuery(...a),
+        end: () => Promise.resolve(),
+    })),
+}));
 
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { GLOBAL_CORPUS } from '../../scripts/rag/corpus';
 import { recallAtK, restrictRelevant, type RankedRetrieval } from '../../scripts/ai/eval/score';
 import {
+    DEFAULT_RETRIEVAL_DATASET,
+    HOLDOUT_RETRIEVAL_DATASET,
+    HOLDOUT_RETRIEVAL_SUITE,
+    datasetReviewed,
+    loadRetrievalDataset,
     recallReport,
     retrievalDatasetProblems,
+    runRetrievalRecall,
+    type RetrievalCase,
     type RetrievalDataset,
 } from '../../scripts/ai/eval/retrieval-recall';
+import { keywordTerms } from '@/app-layer/ai/rag/keyword-terms';
+import { makeRequestContext } from '../helpers/make-context';
 
-const dataset = JSON.parse(
-    readFileSync(join(__dirname, '../../scripts/ai/eval/datasets/retrieval-recall.json'), 'utf8'),
-) as RetrievalDataset;
+const DATASETS = join(__dirname, '../../scripts/ai/eval/datasets');
+const read = (file: string) => JSON.parse(readFileSync(join(DATASETS, file), 'utf8')) as RetrievalDataset;
+const dev = read(DEFAULT_RETRIEVAL_DATASET);
+const holdout = read(HOLDOUT_RETRIEVAL_DATASET);
 
-describe('retrieval-recall dataset', () => {
+describe.each([
+    [DEFAULT_RETRIEVAL_DATASET, dev],
+    [HOLDOUT_RETRIEVAL_DATASET, holdout],
+])('retrieval dataset %s', (_file, dataset) => {
     const corpusRefs = new Set(GLOBAL_CORPUS.map((e) => e.sourceRef));
 
     it('labels only sourceRefs the GLOBAL corpus holds', () => {
@@ -43,6 +78,17 @@ describe('retrieval-recall dataset', () => {
         expect(GLOBAL_CORPUS.length).toBeGreaterThan(0);
     });
 
+    it('labels a passage together with its translation', () => {
+        // Either language is a correct retrieval, so a case naming one half
+        // of a bg/en pair and not the other would undercount the other.
+        const unpaired = dataset.cases.flatMap((c) =>
+            c.relevantRefs
+                .filter((r) => !c.relevantRefs.includes(r.replace(/^(bg|en)-/, (_m, l) => (l === 'bg' ? 'en-' : 'bg-'))))
+                .map((r) => `${c.id}:${r}`),
+        );
+        expect(unpaired).toEqual([]);
+    });
+
     it('asks in Bulgarian, with unique ids and a review status', () => {
         const ids = dataset.cases.map((c) => c.id);
         expect(new Set(ids).size).toBe(ids.length);
@@ -57,8 +103,10 @@ describe('retrieval-recall dataset', () => {
     it('agrees with the suite own problem finder', () => {
         expect(retrievalDatasetProblems(dataset)).toEqual([]);
     });
+});
 
-    it('the problem finder reports an unknown ref and an uncovered passage', () => {
+describe('retrieval-recall problem finder', () => {
+    it('reports an unknown ref and an uncovered passage', () => {
         const broken: RetrievalDataset = {
             version: 1,
             cases: [
@@ -75,6 +123,142 @@ describe('retrieval-recall dataset', () => {
         const problems = retrievalDatasetProblems(broken);
         expect(problems).toContain('x: unknown sourceRef no-such-ref');
         expect(problems).toContain(`passage ${GLOBAL_CORPUS[0].sourceRef}: no question`);
+    });
+});
+
+/*
+ * The holdout exists to test the keyword prefix on questions it was not
+ * chosen on, so a holdout question that copies a development question would
+ * measure the tuning set again. Words are compared as the keyword branch's
+ * own content terms at a five-letter prefix, so a copy that only changes
+ * word endings or adds a stop word still counts as a copy. Jaccard overlap at
+ * or above HOLDOUT_OVERLAP_MAX fails: the real data peaks well below it, and
+ * the near-copy below sits well above it.
+ */
+const HOLDOUT_OVERLAP_MAX = 0.5;
+const normalise = (q: string) => q.toLocaleLowerCase('bg').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const contentTerms = (q: string) => new Set(keywordTerms(q, { prefixLength: 5 }));
+function overlap(a: string, b: string): number {
+    const x = contentTerms(a);
+    const y = contentTerms(b);
+    const union = new Set([...x, ...y]);
+    if (union.size === 0) return 0;
+    return [...x].filter((t) => y.has(t)).length / union.size;
+}
+function tooClose(questions: readonly RetrievalCase[], against: readonly RetrievalCase[]): string[] {
+    const found: string[] = [];
+    for (const h of questions) {
+        for (const d of against) {
+            if (normalise(h.question) === normalise(d.question)) found.push(`${h.id} = ${d.id}`);
+            else if (overlap(h.question, d.question) >= HOLDOUT_OVERLAP_MAX) found.push(`${h.id} ~ ${d.id}`);
+        }
+    }
+    return found;
+}
+
+describe('retrieval holdout', () => {
+    it('is 80 draft cases, distinct ids from the development set', () => {
+        expect(holdout.cases).toHaveLength(80);
+        expect(holdout.cases.every((c) => c.reviewStatus === 'draft')).toBe(true);
+        const devIds = new Set(dev.cases.map((c) => c.id));
+        expect(holdout.cases.filter((c) => devIds.has(c.id))).toEqual([]);
+    });
+
+    it('copies no development question, even loosely', () => {
+        expect(tooClose(holdout.cases, dev.cases)).toEqual([]);
+    });
+
+    it('the copy check catches a copied and a near-copied question', () => {
+        const base = dev.cases.find((c) => c.id === 'wheat-bbch-01');
+        expect(base).toBeDefined();
+        const copy: RetrievalCase = { ...base!, id: 'copy' };
+        const nearCopy: RetrievalCase = {
+            ...base!,
+            id: 'near',
+            // Same question, endings and filler changed.
+            question: 'Как ще позная, че пшеницата е във фаза 39 – какво се вижда по растенията?',
+        };
+        expect(tooClose([copy], dev.cases)).toEqual(['copy = wheat-bbch-01']);
+        expect(tooClose([nearCopy], dev.cases)).toEqual(['near ~ wheat-bbch-01']);
+        expect(overlap(nearCopy.question, base!.question)).toBeGreaterThanOrEqual(HOLDOUT_OVERLAP_MAX);
+    });
+});
+
+describe('datasetReviewed', () => {
+    it('reads the reviewed development set as reviewed and the draft holdout as not', () => {
+        expect(datasetReviewed(dev)).toBe(true);
+        expect(datasetReviewed(holdout)).toBe(false);
+    });
+
+    it('is false when any one case is a draft, and for an empty dataset', () => {
+        const oneDraft: RetrievalDataset = {
+            version: 1,
+            cases: dev.cases.map((c, i) => (i === 3 ? { ...c, reviewStatus: 'draft' } : c)),
+        };
+        expect(datasetReviewed(oneDraft)).toBe(false);
+        expect(datasetReviewed({ version: 1, cases: [] })).toBe(false);
+    });
+});
+
+describe('runRetrievalRecall wiring', () => {
+    const ctx = makeRequestContext('ADMIN', { tenantId: 'eval-tenant' });
+    const control = GLOBAL_CORPUS[0];
+    const savedUrl = process.env.DATABASE_URL;
+
+    beforeEach(() => {
+        mockRetrieve.mockReset();
+        mockRetrieve.mockResolvedValue([{ id: `id-${control.sourceRef}` }]);
+        mockPgQuery.mockReset();
+        mockPgQuery.mockResolvedValue({
+            rows: GLOBAL_CORPUS.map((e) => ({ id: `id-${e.sourceRef}`, sourceRef: e.sourceRef, embedded: false })),
+        });
+        process.env.DATABASE_URL = 'postgresql://unit-test.invalid/none';
+    });
+    afterAll(() => {
+        if (savedUrl === undefined) delete process.env.DATABASE_URL;
+        else process.env.DATABASE_URL = savedUrl;
+    });
+
+    it('reads the holdout under its own suite name and reports it unreviewed', async () => {
+        const { report, cases } = await runRetrievalRecall(ctx, DATASETS, {
+            file: HOLDOUT_RETRIEVAL_DATASET,
+            suiteName: HOLDOUT_RETRIEVAL_SUITE,
+        });
+        expect(report.assessed).toBe(true);
+        expect(report.mode).toBe('keyword-only');
+        expect(report.suite).toBe(HOLDOUT_RETRIEVAL_SUITE);
+        expect(report.dataset).toBe(HOLDOUT_RETRIEVAL_DATASET);
+        expect(report.reviewed).toBe(false);
+        expect(report.questions).toBe(80);
+        expect(cases).toHaveLength(80);
+        expect(new Set(cases.map((c) => c.suite))).toEqual(new Set([HOLDOUT_RETRIEVAL_SUITE]));
+    });
+
+    it('defaults to the reviewed development set', async () => {
+        const { report } = await runRetrievalRecall(ctx, DATASETS);
+        expect(report.suite).toBe('retrieval-recall');
+        expect(report.dataset).toBe(DEFAULT_RETRIEVAL_DATASET);
+        expect(report.reviewed).toBe(true);
+        expect(report.questions).toBe(loadRetrievalDataset(DATASETS).cases.length);
+    });
+
+    it('also reports unreviewed when not assessed (no database)', async () => {
+        delete process.env.DATABASE_URL;
+        const { report } = await runRetrievalRecall(ctx, DATASETS, { file: HOLDOUT_RETRIEVAL_DATASET });
+        expect(report.assessed).toBe(false);
+        expect(report.reviewed).toBe(false);
+    });
+
+    it('passes no prefix to retrieve() unless one is asked for', async () => {
+        await runRetrievalRecall(ctx, DATASETS);
+        expect(mockRetrieve).toHaveBeenCalled();
+        for (const [, opts] of mockRetrieve.mock.calls) expect(opts).not.toHaveProperty('keywordPrefixLength');
+
+        mockRetrieve.mockClear();
+        const { report } = await runRetrievalRecall(ctx, DATASETS, { prefixLength: null });
+        expect(report.prefixLength).toBeNull();
+        expect(mockRetrieve).toHaveBeenCalled();
+        for (const [, opts] of mockRetrieve.mock.calls) expect(opts).toHaveProperty('keywordPrefixLength', null);
     });
 });
 

@@ -97,6 +97,7 @@ jest.mock('@/lib/db/embeddings', () => ({
 }));
 
 import { retrieve, resetEmbeddingsNotConfiguredNoteForTests } from '@/app-layer/ai/rag/retrieve';
+import { keywordTerms, TERM_PREFIX_LENGTH } from '@/app-layer/ai/rag/keyword-terms';
 import { codedForbidden } from '@/lib/errors/types';
 import { makeRequestContext } from '../helpers/make-context';
 
@@ -472,5 +473,41 @@ describe('retrieve — tokenised keyword branch', () => {
         expect(out).toEqual([]);
         expect(fakeDb.keyword).not.toHaveBeenCalled();
         expect(fakeDb.knowledgeChunk.findMany).not.toHaveBeenCalled();
+    });
+});
+
+/*
+ * ─── keywordPrefixLength is a MEASUREMENT seam (holdout, 2026-12-18) ───
+ *
+ * The retrieval-recall eval passes it to compare prefix lengths in one
+ * process; no product caller does. Absent, the keyword branch must issue
+ * exactly the statement it issued before the option existed.
+ */
+describe('retrieve — keywordPrefixLength (measurement only)', () => {
+    const question = 'Кога да пръскам пшеницата срещу ръжда?';
+    const patternsOf = (q: SqlArg) =>
+        q.values.filter((v): v is string => typeof v === 'string' && v.startsWith('%'));
+
+    it('absent, the patterns are keywordTerms(query) at the production prefix', async () => {
+        await retrieve(ctx, { query: question });
+        const expected = keywordTerms(question).map((t) => `%${t}%`);
+        expect(new Set(patternsOf(keywordCall()))).toEqual(new Set(expected));
+        // Positive control: the production prefix cuts this question's long words.
+        expect(expected).toContain('%пшени%');
+    });
+
+    it('absent is byte-identical to naming the production prefix explicitly', async () => {
+        await retrieve(ctx, { query: question });
+        await retrieve(ctx, { query: question, keywordPrefixLength: TERM_PREFIX_LENGTH });
+        const [a, b] = [keywordCall(0), keywordCall(1)];
+        expect(b.sql).toBe(a.sql);
+        expect(b.values).toEqual(a.values);
+    });
+
+    it('a different length reaches the keyword branch (null: no cut)', async () => {
+        await retrieve(ctx, { query: question, keywordPrefixLength: null });
+        const patterns = patternsOf(keywordCall());
+        expect(patterns).toContain('%пшеницата%');
+        expect(patterns).not.toContain('%пшени%');
     });
 });

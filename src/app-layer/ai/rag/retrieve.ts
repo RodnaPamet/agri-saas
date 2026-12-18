@@ -89,6 +89,14 @@ export interface RetrieveOptions {
      * the preference and rank every language equally.
      */
     language?: string | null;
+    /**
+     * MEASUREMENT ONLY — the keyword branch's prefix length, overriding
+     * `TERM_PREFIX_LENGTH` (see `keyword-terms.ts`). Only the retrieval
+     * recall eval passes it, to compare prefix lengths in one process; no
+     * product caller does. Absent (the default), the keyword branch calls
+     * `keywordTerms(query)` exactly as it did before the option existed.
+     */
+    keywordPrefixLength?: number | null;
 }
 
 export interface RetrievedChunk {
@@ -248,7 +256,12 @@ export async function retrieve(
         // Ranked here, not in memory: see the module doc comment. Ties go to
         // the SHORTER chunk (its matches are denser), then to the id, so the
         // order is deterministic.
-        const terms = keywordTerms(query);
+        // `keywordPrefixLength` is the eval's measurement seam; absent, the
+        // call is the production one, unchanged.
+        const terms =
+            opts.keywordPrefixLength === undefined
+                ? keywordTerms(query)
+                : keywordTerms(query, { prefixLength: opts.keywordPrefixLength });
         const keywordHits =
             terms.length === 0
                 ? []
