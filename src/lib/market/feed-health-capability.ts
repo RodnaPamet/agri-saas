@@ -20,8 +20,11 @@
  * from #781: a condition the probe cannot tell apart must not be reported as
  * the benign one.
  *
- *   ok             a run reported recently and stored points
+ *   ok             a run reported recently and had a usable input
  *   locked         the subscription is dead; the fetch still parses
+ *   refused        a RECENT run rejected its own input — the handoff was
+ *                  missing, unreadable or too old. The job ran; the feed did
+ *                  not deliver.
  *   stale          the newest run is older than this feed's threshold
  *   never_recorded we looked and no run has ever reported
  *   unknown        we could not look
@@ -51,7 +54,13 @@ import {
 } from '@/lib/market/feed-health-record';
 import { logger } from '@/lib/observability/logger';
 
-export type FeedState = 'ok' | 'locked' | 'stale' | 'never_recorded' | 'unknown';
+export type FeedState =
+    | 'ok'
+    | 'locked'
+    | 'refused'
+    | 'stale'
+    | 'never_recorded'
+    | 'unknown';
 
 export interface FeedHealth {
     readonly state: FeedState;
@@ -62,6 +71,15 @@ export interface FeedHealth {
     readonly verdict?: string;
     readonly reason?: string;
     readonly pointsWritten?: number;
+    /**
+     * Age of the input the run consumed, where there is one.
+     *
+     * Recorded from the start and NOT surfaced until #3551's follow-up, which
+     * was the omission that made the first production reading unreadable: a
+     * `refused` run says `reason: "stale"` and the only number that explains
+     * it — how old the handoff actually was — was being dropped here.
+     */
+    readonly handoffAgeMinutes?: number;
     /** The threshold this feed was judged against, so the number is visible. */
     readonly staleAfterMinutes: number;
 }
@@ -81,6 +99,7 @@ export interface MarketFeedsCapability {
  */
 const SEVERITY: readonly FeedState[] = [
     'locked',
+    'refused',
     'stale',
     'never_recorded',
     'unknown',
@@ -109,6 +128,9 @@ function judge(
         verdict: record.verdict,
         ...(record.reason === undefined ? {} : { reason: record.reason }),
         pointsWritten: record.pointsWritten,
+        ...(record.handoffAgeMinutes === undefined
+            ? {}
+            : { handoffAgeMinutes: record.handoffAgeMinutes }),
         staleAfterMinutes,
     };
 
@@ -116,6 +138,24 @@ function judge(
     // the lock is the actionable half — see SEVERITY above.
     if (record.locked === true) return { state: 'locked', ...common };
     if (ageMinutes > staleAfterMinutes) return { state: 'stale', ...common };
+
+    // A RUN that refused its own input is not `ok`, and reporting it as `ok`
+    // was this capability's first production defect. Measured 2026-12-18: the
+    // 16:20Z pull reported `reason: "stale"` with `pointsWritten: 0` because
+    // the sidecar's login had started failing and the handoff was 21 hours
+    // old — and because the RUN was seven minutes old, this returned `ok`.
+    //
+    // The whole point of storing the job's verdict rather than re-deriving it
+    // was to USE it. Ignoring `reason` while carrying it in the payload was
+    // the worst of both: a probe that looks informative and answers wrongly.
+    //
+    // `reason` is the job's own vocabulary and deliberately not enumerated
+    // here — anything other than `ok` means the run rejected its input, and a
+    // feed whose pull keeps rejecting is not delivering however promptly it
+    // runs. A new reason is therefore covered on the day it is added.
+    if (record.reason !== undefined && record.reason !== 'ok') {
+        return { state: 'refused', ...common };
+    }
     return { state: 'ok', ...common };
 }
 

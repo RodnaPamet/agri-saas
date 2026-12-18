@@ -129,6 +129,7 @@ describe('marketFeedsCapability — the states (#3551)', () => {
                 [feedHealthKey('zarnoborsa')]: {
                     at: at(30),
                     verdict: 'clean',
+                    reason: 'ok',
                     pointsWritten: 0,
                     locked: false,
                 },
@@ -155,6 +156,83 @@ describe('marketFeedsCapability — the states (#3551)', () => {
             NOW,
         );
         expect(cap.feeds.zarnoborsa.state).toBe('locked');
+    });
+
+    it('A RECENT RUN THAT REFUSED ITS INPUT IS NOT OK', async () => {
+        // The capability's first production defect, 2026-12-18. The 16:20Z
+        // pull reported `reason: "stale"` with `pointsWritten: 0` — the
+        // sidecar's login had begun failing and the handoff was 21 hours old —
+        // and because the RUN was seven minutes old this returned `ok`.
+        //
+        // Storing the job's verdict rather than re-deriving it was the whole
+        // design; ignoring it while carrying it in the payload was the worst of
+        // both, a probe that looks informative and answers wrongly.
+        const cap = await marketFeedsCapability(
+            reader({
+                [feedHealthKey('zarnoborsa')]: {
+                    at: at(7),
+                    verdict: 'unaudited',
+                    reason: 'stale',
+                    pointsWritten: 0,
+                    handoffAgeMinutes: 1281,
+                },
+            }),
+            NOW,
+        );
+        expect(cap.feeds.zarnoborsa.state).toBe('refused');
+        // And the number that EXPLAINS it must reach the payload: a `refused`
+        // whose handoff age is dropped is unreadable.
+        expect(cap.feeds.zarnoborsa.handoffAgeMinutes).toBe(1281);
+    });
+
+    it.each([['no-file'], ['unreadable'], ['something-new']])(
+        'reason %s is refused too — the vocabulary is the job’s, not ours',
+        async (reason) => {
+            // Not enumerated against a list: anything other than `ok` means the
+            // run rejected its input, so a reason added later is covered on the
+            // day it is added rather than when somebody remembers this file.
+            const cap = await marketFeedsCapability(
+                reader({
+                    [feedHealthKey('mzh')]: {
+                        at: at(5),
+                        verdict: 'unaudited',
+                        reason,
+                        pointsWritten: 0,
+                    },
+                }),
+                NOW,
+            );
+            expect(cap.feeds.mzh.state).toBe('refused');
+        },
+    );
+
+    it('refused outranks stale but not locked', async () => {
+        const cap = await marketFeedsCapability(
+            reader({
+                [feedHealthKey('zarnoborsa')]: {
+                    at: at(5), verdict: 'unaudited', reason: 'stale', pointsWritten: 0,
+                },
+                [feedHealthKey('mzh')]: {
+                    at: at(STALE_AFTER_MINUTES.mzh + 60), verdict: 'clean', pointsWritten: 1,
+                },
+            }),
+            NOW,
+        );
+        // zarnoborsa refused, mzh stale -> refused is the headline.
+        expect(cap.state).toBe('refused');
+
+        const withLock = await marketFeedsCapability(
+            reader({
+                [feedHealthKey('zarnoborsa')]: {
+                    at: at(5), verdict: 'unaudited', reason: 'stale', pointsWritten: 0,
+                },
+                [feedHealthKey('mzh')]: {
+                    at: at(5), verdict: 'unaudited', pointsWritten: 0, locked: true,
+                },
+            }),
+            NOW,
+        );
+        expect(withLock.state).toBe('locked');
     });
 
     it('a run older than THIS feed’s threshold is stale', async () => {
