@@ -24,6 +24,7 @@ import { registerParcelHistoryPaths } from './parcel-history.paths';
 import { registerNitrateZonePaths } from './nitrate-zone.paths';
 import { registerWaterStripsPaths } from './water-strips.paths';
 import { registerParcelSlopePaths } from './parcel-slope.paths';
+import { registerParcelLandRulesPaths } from './parcel-land-rules.paths';
 import { registerDashboardPaths } from './dashboard.paths';
 import { registerExchangeMessagingPaths } from './exchange-messaging.paths';
 import { registerTrendsPaths } from './trends.paths';
@@ -109,6 +110,7 @@ export function registerAllPaths(registry: OpenAPIRegistry): void {
     registerNitrateZonePaths(registry);
     registerWaterStripsPaths(registry);
     registerParcelSlopePaths(registry);
+    registerParcelLandRulesPaths(registry);
     registerDashboardPaths(registry);
     registerExchangeMessagingPaths(registry);
     registerTrendsPaths(registry);
