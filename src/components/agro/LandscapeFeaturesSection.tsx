@@ -117,6 +117,14 @@ export function LandscapeFeaturesSection({
                                         {t('measures', { length: num(f.lengthM), width: num(f.widthM), height: num(f.maxHeightM) })}
                                         {year ? ` · ${t('imagery', { year })}` : ''}
                                     </p>
+                                    {/* The 12-month Sentinel-2 check (#3583): a prompt to look, never a finding. */}
+                                    {f.satelliteCheck === 'CLEARED_SUSPECT' ? (
+                                        <p className="font-medium text-content-warning">{t('clearedSuspect')}</p>
+                                    ) : f.satelliteCheck === 'PRESENT' ? (
+                                        <p className="text-content-muted">{t('satellitePresent')}</p>
+                                    ) : f.satelliteCheck === 'TOO_SMALL' ? (
+                                        <p className="text-content-muted">{t('satelliteTooSmall')}</p>
+                                    ) : null}
                                     {redrawing ? (
                                         <div className="space-y-tight">
                                             <p className="text-content-muted">{t('redrawHint')}</p>

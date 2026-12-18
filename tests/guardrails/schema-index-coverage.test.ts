@@ -419,6 +419,11 @@ const LIST_QUERY_INDEXES: readonly CompositeIndex[] = [
 // curated composite index is needed."
 
 const LIST_MODELS_TENANT_INDEX_SUFFICIENT: Record<string, string> = {
+    // ─── Landscape features (#3575, #3583) ───
+    LandscapeFeature:
+        "Read one parcel's features at a time — `WHERE tenantId = ? AND parcelId = ? AND status <> 'DELETED'` — "
+        + "which @@index([tenantId, parcelId]) serves directly: equality on both leading columns. A field holds "
+        + "tens of features, so the status filter runs over a handful of rows and needs no index of its own.",
     // ─── The person-scoped delivery decision (#2987) ───
     UserNotificationPreference:
         "This entry does NOT make the usual claim, and saying so is the point: `resolvePersonDelivery` "

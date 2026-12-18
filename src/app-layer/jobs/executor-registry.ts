@@ -1000,7 +1000,7 @@ executorRegistry.register('sentinel-ndvi-sync', async (payload) => {
     const startMs = performance.now();
     const { runSentinelNdviSync } = await import('./sentinel-ndvi-sync');
     const r = await runSentinelNdviSync({ tenantId: payload.tenantId, parcelId: payload.parcelId });
-    return makeResult('sentinel-ndvi-sync', startedAt, startMs, r.candidates, r.synced, r.skipped, { months: r.months });
+    return makeResult('sentinel-ndvi-sync', startedAt, startMs, r.candidates, r.synced, r.skipped, { months: r.months, clearedSuspect: r.clearedSuspect });
 });
 
 // ── weather-pull (Agro-intel) ────────────────────────────────────────

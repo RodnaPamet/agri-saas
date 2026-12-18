@@ -1353,6 +1353,7 @@ export function landscapeFeaturesSql(tenantId: string, parcelId: string): Prisma
     return Prisma.sql`
         SELECT "id", "kind"::text AS kind, "status"::text AS status, "areaM2", "lengthM", "widthM", "maxHeightM",
                to_char("imageryDate", 'YYYY-MM-DD') AS "imageryDate", "source", "decidedAt",
+               "satelliteCheck"::text AS "satelliteCheck", "satelliteCheckedAt", "satelliteMonths",
                ST_AsGeoJSON("geometry", 7) AS geojson
         FROM "LandscapeFeature"
         WHERE "tenantId" = ${tenantId} AND "parcelId" = ${parcelId} AND "status" <> 'DELETED'
@@ -1467,4 +1468,43 @@ export function parcelsForNdviSyncSql(limit: number): Prisma.Sql {
         WHERE p."deletedAt" IS NULL AND p."geometry" IS NOT NULL
         ORDER BY m.last ASC NULLS FIRST
         LIMIT ${limit}`;
+}
+
+/**
+ * For each of a parcel's landscape features, month by month over May–
+ * September: the median NDVI of the 10 m pixels whose CENTRES lie inside the
+ * feature, and the field's median outside every feature (with 10 m kept clear
+ * so a crown's edge does not leak into "the field"). The 12-month check for
+ * cleared features (#3583) decides from these.
+ */
+export function featureNdviMonthsSql(tenantId: string, parcelId: string): Prisma.Sql {
+    return Prisma.sql`
+        WITH p AS (
+            SELECT CASE WHEN ST_IsValid("geometry") THEN "geometry"
+                        ELSE ST_CollectionExtract(ST_MakeValid("geometry"), 3) END AS g
+            FROM "Parcel"
+            WHERE "id" = ${parcelId} AND "tenantId" = ${tenantId} AND "deletedAt" IS NULL AND "geometry" IS NOT NULL
+        ), f AS (
+            SELECT "id", "geometry" AS g FROM "LandscapeFeature"
+            WHERE "tenantId" = ${tenantId} AND "parcelId" = ${parcelId} AND "status" <> 'DELETED' AND "geometry" IS NOT NULL
+        ), m AS (
+            SELECT "month", "rast", ST_SRID("rast") AS srid FROM "ParcelNdviMonth"
+            WHERE "tenantId" = ${tenantId} AND "parcelId" = ${parcelId} AND "rast" IS NOT NULL
+              AND extract(month FROM "month") BETWEEN 5 AND 9
+        ), field AS (
+            SELECT m."month",
+                   (SELECT ST_Quantile(ST_Clip(m."rast", ST_Transform(
+                        ST_Difference(p.g, coalesce((SELECT ST_Transform(ST_Buffer(ST_Transform(ST_Union(f.g), 32635), 10), 4326) FROM f),
+                                                     ST_GeomFromText('POLYGON EMPTY', 4326))), m.srid)), 1, true, 0.5)
+                    FROM p) AS median
+            FROM m
+        )
+        SELECT f."id" AS "featureId", to_char(m."month", 'YYYY-MM-DD') AS month,
+               (ST_SummaryStats(c.r, 1, true)).count AS pixels,
+               CASE WHEN (ST_SummaryStats(c.r, 1, true)).count > 0 THEN ST_Quantile(c.r, 1, true, 0.5) END AS "featureMedian",
+               field.median AS "fieldMedian"
+        FROM f CROSS JOIN m
+        JOIN field ON field."month" = m."month"
+        CROSS JOIN LATERAL (SELECT ST_Clip(m."rast", ST_Transform(f.g, m.srid)) AS r) c
+        ORDER BY f."id", m."month"`;
 }
