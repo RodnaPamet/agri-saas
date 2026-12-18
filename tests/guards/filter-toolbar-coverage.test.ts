@@ -130,6 +130,11 @@ const EXEMPTIONS: Record<string, string> = {
     // a DataTable surface, so it drops out of this exemption list.
     "src/components/EvidenceSubTable.tsx":
         "Detail-page evidence sub-table (R10-PR3 follow-up) — fixed scope (evidence links + direct evidence for this one practice) with per-row unlink action; not a faceted-filter surface.",
+    // A3 — a lot's trace evidence page. Two read-only sub-tables whose rows
+    // are the walk's result: filtering one would hide lots from a recall view
+    // whose whole job is to say what it read and what it did not.
+    "src/app/t/[tenantSlug]/(app)/inventory/lots/[lotId]/trace/TraceEvidenceClient.tsx":
+        "Detail-page trace sub-tables — fixed scope (the ancestors and descendants of this one lot); a filter would hide lots from a recall view, not a faceted-filter surface.",
     "src/app/t/[tenantSlug]/(app)/farm-tasks/[taskId]/FarmTaskDetailClient.tsx":
         "Detail-page links sub-table — fixed scope (cross-links from this one farm task); not a faceted-filter surface.",
     "src/app/t/[tenantSlug]/(app)/planning/[cropPlanId]/PlantingBoard.tsx":
