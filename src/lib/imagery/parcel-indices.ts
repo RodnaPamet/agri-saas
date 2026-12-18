@@ -406,3 +406,27 @@ export async function parcelComposite(
     const grid = chosen[0]!.grid;
     return { means: fieldMeans(chosen, grid, opts), zones: zoneMeans(chosen, grid, box) };
 }
+
+/** A footprint query's row (`parcelFootprintsSql` / `locationFootprintsSql`). */
+export interface FootprintRow {
+    epsg: number;
+    west: number;
+    south: number;
+    east: number;
+    north: number;
+    geojson: string;
+    cells: Array<{ coordinates: Ring[] }>;
+}
+
+/** The rows as footprints and a WGS84 box, or null for no outline. */
+export function footprintsFromRows(rows: FootprintRow[]): { box: WgsBox; footprints: ParcelFootprint[] } | null {
+    if (rows.length === 0) return null;
+    const r0 = rows[0]!;
+    const box = { west: Number(r0.west), south: Number(r0.south), east: Number(r0.east), north: Number(r0.north) };
+    const footprints = rows.map((r) => {
+        const g = JSON.parse(r.geojson) as { type: string; coordinates: unknown };
+        const polygons = (g.type === 'MultiPolygon' ? g.coordinates : [g.coordinates]) as ParcelFootprint['polygons'];
+        return { epsg: Number(r.epsg), polygons, cells: r.cells.map((c) => c.coordinates[0]!) };
+    });
+    return { box, footprints };
+}

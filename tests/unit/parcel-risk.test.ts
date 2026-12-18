@@ -68,6 +68,8 @@ jest.mock('@/lib/imagery/parcel-indices', () => ({
     }),
     parcelPasses: (...a: unknown[]) => mockGetIndexMeansPerPass(...a),
     passMeans: (p: unknown) => p,
+    // Pure row parsing: the real one, so the footprint rows are read as in production.
+    footprintsFromRows: (rows: never) => jest.requireActual('@/lib/imagery/parcel-indices').footprintsFromRows(rows),
 }));
 const FOOTPRINT_ROW = {
     epsg: 32635, west: 0, south: 0, east: 1, north: 1,

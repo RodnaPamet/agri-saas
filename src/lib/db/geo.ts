@@ -1546,15 +1546,34 @@ export function seuExportPartsSql(tenantId: string, locationId: string | null): 
  * months read does.
  */
 export function parcelFootprintsSql(tenantId: string, parcelId: string): Prisma.Sql {
-    return Prisma.sql`
-        WITH p AS (
+    return footprintsSql(Prisma.sql`
             SELECT CASE WHEN ST_IsValid("geometry") THEN "geometry"
                         ELSE ST_CollectionExtract(ST_MakeValid("geometry"), 3) END AS g
             FROM "Parcel"
             WHERE "id" = ${parcelId} AND "tenantId" = ${tenantId}
+              AND "deletedAt" IS NULL AND "geometry" IS NOT NULL`);
+}
+
+/**
+ * A block's footprint for the briefing's satellite reading (#3594): the union
+ * of its live parcels' outlines — the fields themselves, where Earth Engine's
+ * reading took the block's whole bounding box, roads and neighbours included.
+ */
+export function locationFootprintsSql(tenantId: string, locationId: string): Prisma.Sql {
+    return footprintsSql(Prisma.sql`
+            SELECT ST_Union(CASE WHEN ST_IsValid("geometry") THEN "geometry"
+                                 ELSE ST_CollectionExtract(ST_MakeValid("geometry"), 3) END) AS g
+            FROM "Parcel"
+            WHERE "locationId" = ${locationId} AND "tenantId" = ${tenantId}
               AND "deletedAt" IS NULL AND "geometry" IS NOT NULL
-        ), bb AS (
-            SELECT g, ST_XMin(g) AS w, ST_YMin(g) AS s, ST_XMax(g) AS e, ST_YMax(g) AS n FROM p
+            HAVING count(*) > 0`);
+}
+
+/** The outline `inner` yields (one row, column `g`), in both UTM zones, with its nine WGS84 cells. */
+function footprintsSql(inner: Prisma.Sql): Prisma.Sql {
+    return Prisma.sql`
+        WITH p AS (${inner}), bb AS (
+            SELECT g, ST_XMin(g) AS w, ST_YMin(g) AS s, ST_XMax(g) AS e, ST_YMax(g) AS n FROM p WHERE g IS NOT NULL
         ), cells AS (
             SELECT i, ST_MakeEnvelope(
                        w + (i % 3) * (e - w) / 3, n - (i / 3 + 1) * (n - s) / 3,

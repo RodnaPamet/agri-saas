@@ -50,3 +50,11 @@ one pass per date (the clearer), newest first
   an older client keeps decoding.
 - **Cache keys moved** (`parcel-risk:v5`, `parcel-risk-history:v2`), so a
   day's Earth Engine answer is not served beside ours.
+
+## The briefing (#3594)
+
+The field briefing's per-block NDVI/NDMI moved to the same pipeline through
+`readBlockIndexMeans`: ONE composite over the union of the block's parcel
+outlines (`locationFootprintsSql`), where Earth Engine read the block's whole
+bounding box — roads, neighbours and tracks included. A block with no outline
+is not read. `satelliteConfigured` is always true.

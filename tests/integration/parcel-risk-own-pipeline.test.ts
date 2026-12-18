@@ -138,3 +138,34 @@ describeFn('«Риск» own pipeline — real PostGIS', () => {
         expect(p.indexReadingsAlgo).toBe(2);
     });
 });
+
+describeFn('the briefing\'s block reading (#3594) — real PostGIS', () => {
+    const READER = makeRequestContext('READER', { tenantId: `${TENANT}-b` });
+    let locationId = '';
+
+    beforeAll(async () => {
+        await globalPrisma.tenant.create({ data: { id: `${TENANT}-b`, name: 'b', slug: `${TENANT}-b` } });
+        locationId = (await globalPrisma.location.create({ data: { tenantId: `${TENANT}-b`, name: 'Block' } })).id;
+        await globalPrisma.$executeRawUnsafe(
+            `INSERT INTO "Parcel" ("id","tenantId","locationId","name","areaHa","geometry","createdAt","updatedAt")
+             VALUES ($1,$2,$3,'west half', 2, ST_Multi(ST_Transform(ST_GeomFromText($4, 32635), 4326)), NOW(), NOW())`,
+            randomUUID(), `${TENANT}-b`, locationId, parcelWkt,
+        );
+    });
+
+    afterAll(async () => {
+        await globalPrisma.parcel.deleteMany({ where: { tenantId: `${TENANT}-b` } });
+        await globalPrisma.location.deleteMany({ where: { tenantId: `${TENANT}-b` } });
+        await globalPrisma.tenant.deleteMany({ where: { id: `${TENANT}-b` } }).catch(() => undefined);
+    });
+
+    it('reads one composite over the union of the block\'s parcels', async () => {
+        const { readBlockIndexMeans } = await import('@/app-layer/usecases/block-imagery');
+        const r = await readBlockIndexMeans(READER, locationId, '2026-06-01', '2026-06-30', imagery(['2026-06-10']));
+        expect(r).toEqual({ ndvi: 0.625, ndmi: 0.2, acquiredDate: '2026-06-10' });
+        // A block with no parcels reads nothing.
+        const empty = (await globalPrisma.location.create({ data: { tenantId: `${TENANT}-b`, name: 'Empty' } })).id;
+        expect(await readBlockIndexMeans(READER, empty, '2026-06-01', '2026-06-30', imagery(['2026-06-10'])))
+            .toEqual({ ndvi: null, ndmi: null, acquiredDate: null });
+    });
+});
