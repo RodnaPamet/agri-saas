@@ -418,7 +418,16 @@ services:
     depends_on:
       - pgbouncer
     environment:
-      TZ: Europe/Sofia
+      # NO `TZ` here, deliberately — #3554. It was `Europe/Sofia` and was never
+      # honoured: this image ships no tzdata (`/etc/localtime` does not exist),
+      # so the zone could not be resolved and the container ran on UTC while
+      # `date` printed `Europe` as the abbreviation. `TZ` being SET is not `TZ`
+      # being honoured, and the plausible-looking output is what hid it for four
+      # weeks. The loop below computes its windows with `date -u` instead, so
+      # there is nothing left for a timezone to get wrong — and the fetch itself
+      # never needed one: `zarnoborsa-parse.ts` deliberately does not build a
+      # `Date`, so that "a timezone [does not] decide which day a price belongs
+      # to".
       ZARNOBORSA_EMAIL: ${ZARNOBORSA_EMAIL:-}
       ZARNOBORSA_PASSWORD: ${ZARNOBORSA_PASSWORD:-}
     volumes:
@@ -439,17 +448,27 @@ services:
     # cron, so the container has one process and its log is the read's own
     # output. An unconfigured login makes the script a no-op that writes no
     # file, which the ingest reports as `unaudited` rather than clean.
+    # Fetch at 06:00, 11:00 and 16:00 UTC — twenty minutes before
+    # `zarnoborsa-pull`'s `'20 6,11,16 * * *'`, which is the whole point of
+    # these hours and is asserted by
+    # `tests/guards/zarnoborsa-fetch-precedes-its-pull.test.ts`.
+    #
+    # It ALWAYS sleeps to the next future window. The previous version slept a
+    # bare 60s after fetching and skipped its own guard branch whenever the
+    # current hour was a scheduled one, so inside each window it re-fetched
+    # every ~90 seconds: 20 fetches measured in 29 minutes, ~40 per window,
+    # ~240 page loads a day against a third party we pay and had asked
+    # permission of (#3554).
     command: >
       sh -c 'while true; do
-        for h in 08 13 18; do
-          now=$$(date +%s); target=$$(date -d "today $$h:00" +%s);
-          if [ "$$target" -gt "$$now" ]; then sleep $$(( target - now )); break; fi;
+        now=$$(date -u +%s); next=;
+        for h in 06 11 16; do
+          t=$$(date -u -d "today $$h:00" +%s);
+          if [ "$$t" -gt "$$now" ]; then next=$$t; break; fi;
         done;
-        if [ "$$(date +%H)" != "08" ] && [ "$$(date +%H)" != "13" ] && [ "$$(date +%H)" != "18" ]; then
-          sleep $$(( $$(date -d "tomorrow 08:00" +%s) - $$(date +%s) ));
-        fi;
+        if [ -z "$$next" ]; then next=$$(date -u -d "tomorrow 06:00" +%s); fi;
+        sleep $$(( next - now ));
         cd /opt/zarnoborsa && node /opt/zarnoborsa/dist/zarnoborsa-fetch.mjs --out /var/lib/agrent/zarnoborsa/latest.json || true;
-        sleep 60;
       done'
     networks:
       - internal
