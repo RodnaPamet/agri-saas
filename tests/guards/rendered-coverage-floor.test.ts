@@ -413,7 +413,9 @@ const ROOT = path.resolve(__dirname, '../..');
 // for never naming a strip width before the slope is known.
 // 283 → 284 (#3539): `slope-sheet-line.test.tsx` — the slope's number on
 // the map and its details behind «i», banked for an unknown never reading flat.
-const RENDERED_TEST_FLOOR = 284;
+// 284 → 285 (#3576): `landscape-features-section.test.tsx` — ДЗЕС 8
+// features in the map sheet, banked for delete going through the undo toast.
+const RENDERED_TEST_FLOOR = 285;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,

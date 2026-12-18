@@ -4,7 +4,7 @@ import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useFormatter, useTranslations } from 'next-intl';
 import { useParams, useSearchParams } from 'next/navigation';
-import type { Geometry } from 'geojson';
+import type { Geometry, Polygon } from 'geojson';
 import { EntityDetailLayout } from '@/components/layout/EntityDetailLayout';
 import { DataTable, createColumns } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
@@ -29,7 +29,7 @@ import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { DatePicker, type DateValue } from '@/components/ui/date-picker';
 import { toYMD } from '@/components/ui/date-picker/date-utils';
 import { useTenantApiUrl, useTenantHref } from '@/lib/tenant-context-provider';
-import { apiPost, apiPatch, apiDelete, ApiClientError } from '@/lib/api-client';
+import { apiPost, apiPatch, apiDelete, ApiClientError, apiPut } from '@/lib/api-client';
 import { Popover } from '@/components/ui/popover';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { SpatialImportModal } from '@/components/ui/map/SpatialImportModal';
@@ -53,6 +53,14 @@ import { cn } from '@/lib/cn';
 import type { MapParcel } from '@/components/ui/map/MapCanvas';
 import { nitrateZoneOverlay, nitrateZonePath, type NitrateZoneCoverage } from '@/components/agro/nitrate-zone';
 import { parcelSlopePath, slopeMapLabel, type ParcelSlopeView } from '@/components/agro/parcel-slope';
+import {
+    editablePolygon,
+    landscapeFeaturePath,
+    landscapeFeaturesPath,
+    landscapeOverlay,
+    type ParcelLandscapeFeatures,
+} from '@/components/agro/landscape-features';
+import { LandscapeFeaturesSection } from '@/components/agro/LandscapeFeaturesSection';
 import {
     VEGETATION_INDICES,
     vegetationIndexById,
@@ -486,6 +494,52 @@ function LocationDetailBody() {
     const tSlope = useTranslations('ag.parcelSlope');
     const slopeFmt = useFormatter();
     const slopeAt = slopeMapLabel(slopeQ.data);
+
+    // The open parcel's ДЗЕС 8 landscape features (#3576). A first read queues
+    // the parcel's scan; while it runs, ask again every 20 s.
+    const landscapeQ = useTenantSWR<ParcelLandscapeFeatures>(
+        sheetParcelId ? landscapeFeaturesPath(sheetParcelId) : null,
+        { refreshInterval: (latest) => (latest?.scanPending ? 20_000 : 0) },
+    );
+    // Hidden while a delete waits in its undo window.
+    const [landscapeHidden, setLandscapeHidden] = useState<ReadonlySet<string>>(new Set());
+    const hideLandscape = (id: string, hide: boolean) =>
+        setLandscapeHidden((prev) => {
+            const next = new Set(prev);
+            if (hide) next.add(id);
+            else next.delete(id);
+            return next;
+        });
+    // Redrawing one feature: the map edits it, the sheet saves or cancels.
+    const [redraw, setRedraw] = useState<{ parcelId: string; featureId: string } | null>(null);
+    const redrawingId = redraw && redraw.parcelId === sheetParcelId ? redraw.featureId : null;
+    const [redrawGeometry, setRedrawGeometry] = useState<Polygon | null>(null);
+    const [redrawSaving, setRedrawSaving] = useState(false);
+    const [redrawFailed, setRedrawFailed] = useState(false);
+    const redrawTarget = redrawingId ? landscapeQ.data?.features.find((f) => f.id === redrawingId) ?? null : null;
+    const redrawPolygon = redrawTarget ? editablePolygon(redrawTarget) : null;
+    const endRedraw = () => {
+        setRedraw(null);
+        setRedrawGeometry(null);
+        setRedrawFailed(false);
+    };
+    const saveRedraw = async () => {
+        if (!redrawingId || !redrawGeometry) {
+            endRedraw();
+            return;
+        }
+        setRedrawSaving(true);
+        setRedrawFailed(false);
+        try {
+            await apiPut(buildUrl(`${landscapeFeaturePath(redrawingId)}/geometry`), { geometry: redrawGeometry });
+            await landscapeQ.mutate();
+            endRedraw();
+        } catch {
+            setRedrawFailed(true);
+        } finally {
+            setRedrawSaving(false);
+        }
+    };
     const slopeLabel = slopeAt
         ? {
               lon: slopeAt.lon,
@@ -1033,6 +1087,10 @@ function LocationDetailBody() {
                             flyToOnSelect
                             zoneOverlay={zoneOverlay}
                             slopeLabel={slopeLabel}
+                            landscapeOverlay={landscapeOverlay(landscapeQ.data, landscapeHidden)}
+                            mode={redrawPolygon ? 'edit' : 'select'}
+                            editTargets={redrawPolygon && redrawingId ? [{ id: redrawingId, geometry: redrawPolygon }] : null}
+                            onUpdateGeometry={(id, geometry) => { if (id === redrawingId) setRedrawGeometry(geometry); }}
                             // Phone-native: thumb-reachable zoom + find-my-field
                             // (with live-tracking), lifted clear of the fixed
                             // bottom-tab bar.
@@ -1270,6 +1328,20 @@ function LocationDetailBody() {
                 slope={slopeQ.data ?? null}
                 slopeInfoOpen={slopeInfoOpen}
                 onSlopeInfoOpenChange={setSlopeInfoOpen}
+                landscape={
+                    <LandscapeFeaturesSection
+                        data={landscapeQ.data ?? null}
+                        hidden={landscapeHidden}
+                        onHide={hideLandscape}
+                        onChanged={() => landscapeQ.mutate()}
+                        redrawingId={redrawingId}
+                        onRedraw={(featureId) => sheetParcelId && setRedraw({ parcelId: sheetParcelId, featureId })}
+                        onRedrawSave={() => void saveRedraw()}
+                        onRedrawCancel={endRedraw}
+                        redrawSaving={redrawSaving}
+                        redrawFailed={redrawFailed}
+                    />
+                }
                 locationId={locationId}
                 smartDefaults={smartQ.data}
                 onCreated={() => { setSheetParcelId(null); setTab('operations'); void opsQ.mutate(); }}
