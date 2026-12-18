@@ -1124,3 +1124,86 @@ export function waterStripsSql(args: {
                     ELSE ST_Area(ST_Intersection(p.g, ST_Buffer(u.uw::geography, 50)::geometry)::geography) END AS "m2Within50"
         FROM p LEFT JOIN u ON true`;
 }
+
+// ── Elevation and slope (roadmap step 3, #3521) ───────────────────────────
+
+/**
+ * Lets this transaction's `ST_FromGDALRaster` read a GeoTIFF. PostGIS ships
+ * every GDAL driver DISABLED (`postgis.gdal_enabled_drivers = DISABLE_ALL`),
+ * which is the right default for a database that reads rasters from callers;
+ * the DEM loader enables exactly one driver, for exactly one transaction.
+ */
+export function enableGeoTiffForTransactionSql(): Prisma.Sql {
+    return Prisma.sql`SET LOCAL postgis.gdal_enabled_drivers = 'GTiff'`;
+}
+
+/**
+ * Write one Copernicus tile (a Cloud-Optimised GeoTIFF, as bytes) as 256×256
+ * pieces. Measured on N43_E024: 225 pieces, 52 MB, 1.2 s. Must run in the
+ * same transaction as `enableGeoTiffForTransactionSql`.
+ */
+export function insertDemTileSql(tileId: string, tiff: Buffer): Prisma.Sql {
+    return Prisma.sql`
+        INSERT INTO "DemRaster" ("id", "tileId", "rast")
+        SELECT gen_random_uuid()::text, ${tileId}, t.rast
+        FROM (SELECT ST_Tile(ST_FromGDALRaster(${tiff}::bytea), 256, 256) AS rast) AS t`;
+}
+
+/**
+ * The slope under one parcel, from the elevation pieces it sits on.
+ *
+ * The elevation is in WGS84 degrees, whose pixels are not square in metres
+ * (at 43°N a degree of longitude is ~0.73 of one of latitude), so the clip —
+ * with a margin, so edge pixels have neighbours — is REPROJECTED to UTM 35N
+ * before `ST_Slope`, giving ~26 m square pixels and a slope in true degrees.
+ * Only then is it clipped to the parcel.
+ *
+ * Six classes split at every threshold either order uses, so one count serves
+ * both: ДЗЕС writes percent (5% = 2.862°, 10% = 5.711°), the nitrate
+ * programme degrees (3°, 6°, 12°).
+ *
+ * Tenant-scoped by equality, like `nitrateZoneCoverageSql`. Always one row;
+ * `hasOutline` false for a parcel that is not the tenant's, is deleted or has
+ * no outline, and `pixels` NULL when no elevation lies under it.
+ */
+export function parcelSlopeSql(tenantId: string, parcelId: string): Prisma.Sql {
+    return Prisma.sql`
+        WITH p AS (
+            SELECT CASE WHEN ST_IsValid("geometry") THEN "geometry"
+                        ELSE ST_CollectionExtract(ST_MakeValid("geometry"), 3) END AS g
+            FROM "Parcel"
+            WHERE "id" = ${parcelId} AND "tenantId" = ${tenantId}
+              AND "deletedAt" IS NULL AND "geometry" IS NOT NULL
+        ), r AS (
+            SELECT ST_Union(ST_Clip(d."rast", ST_Expand(p.g, 0.001))) AS rast
+            FROM "DemRaster" d, p
+            WHERE ST_ConvexHull(d."rast") && ST_Expand(p.g, 0.001)
+        ), s AS (
+            SELECT ST_Slope(ST_Transform(r.rast, 32635, 'Bilinear'), 1, '32BF', 'DEGREES', 1.0) AS rast
+            FROM r WHERE r.rast IS NOT NULL
+        ), c AS (
+            SELECT ST_Clip(s.rast, ST_Transform(p.g, 32635), true) AS rast FROM s, p
+        ), k AS (
+            SELECT ST_Reclass(c.rast, 1,
+                       '[0-2.862):1, [2.862-3):2, [3-5.711):3, [5.711-6):4, [6-12]:5, (12-90]:6', '8BUI', 0) AS rast
+            FROM c
+        )
+        SELECT EXISTS (SELECT 1 FROM p) AS "hasOutline",
+               (SELECT ST_XMin(g) FROM p) AS "west", (SELECT ST_XMax(g) FROM p) AS "east",
+               (SELECT ST_YMin(g) FROM p) AS "south", (SELECT ST_YMax(g) FROM p) AS "north",
+               (SELECT (ST_SummaryStats(rast, 1, true)).count FROM c) AS "pixels",
+               (SELECT (ST_SummaryStats(rast, 1, true)).mean FROM c) AS "meanDeg",
+               (SELECT ST_Quantile(rast, 1, true, 0.5) FROM c) AS "medianDeg",
+               (SELECT ST_Quantile(rast, 1, true, 0.9) FROM c) AS "p90Deg",
+               (SELECT ST_PixelWidth(rast) FROM c) AS "pixelM",
+               (SELECT coalesce(json_agg(json_build_object('cls', (vc).value, 'n', (vc).count)), '[]'::json)
+                  FROM (SELECT ST_ValueCount(rast, 1, true) AS vc FROM k) AS x) AS "classes"`;
+}
+
+/** The box of every live parcel with an outline — which elevation tiles farms need. */
+export function liveParcelBoxesSql(): Prisma.Sql {
+    return Prisma.sql`
+        SELECT ST_XMin("geometry") AS west, ST_YMin("geometry") AS south,
+               ST_XMax("geometry") AS east, ST_YMax("geometry") AS north
+        FROM "Parcel" WHERE "deletedAt" IS NULL AND "geometry" IS NOT NULL`;
+}

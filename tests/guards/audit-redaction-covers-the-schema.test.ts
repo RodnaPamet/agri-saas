@@ -170,6 +170,11 @@ const NOT_A_CREDENTIAL: ReadonlyArray<[reason: string, columns: readonly string[
         ['nightKey'],
     ],
     [
+        // #3521. Named like key material; it is a map grid reference.
+        'A MAP TILE NAME, not key material (#3521). `DemTile.tileKey` is `N43_E024` \u2014 the south-west corner of a 1\u00b0\u00d71\u00b0 Copernicus elevation tile, public and derived from coordinates, the same for every farm. It authenticates nothing, and it is the one field that says which ground a load covered.',
+        ['tileKey'],
+    ],
+    [
         // #3478. Two columns that look like key material and are not secrets.
         'PASSKEY MATERIAL THAT IS PUBLIC BY DESIGN (#3478). `PasskeyCredential.publicKey` is the PUBLIC half of a WebAuthn key pair \u2014 the private half never leaves the person\'s device, and a public key signs nobody in. `PasskeyChallenge.challenge` is a random nonce the server already sent to the client in the clear, single-use and consumed by DELETE within five minutes, so an audit row holding it can replay nothing.',
         ['publicKey', 'challenge'],
