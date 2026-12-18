@@ -107,7 +107,11 @@ the breaking-change contract test green; prevalence noted as unknown (no recorde
   embedding backend configured (production, `AI_EMBED_BASE_URL` unset and `AI_BASE_URL` at its default,
   `embeddingBackendConfigured()`), `retrieve()` no longer reads the cache, checks the spend gate or calls the
   embedder, and says once per process that it runs keyword-only; a configured backend that fails still degrades
-  with its WARN (`claude/agri-skip-unconfigured-embed`). Still open: the
+  with its WARN (#3577). Measured in production after it deployed (2026-12-18, the same suite in the app
+  container): recall unchanged at 0.659 / 0.955 / 1.000; all 44 questions in 6.2 s wall time, including the process
+  start and the runner's own one-time embedding probe (about 1.5 s), so at most about 0.1 s a question against about
+  1.3 s before; the new info line written once for the run, and no embedding WARN in the app since it restarted.
+  Still open: the
   hybrid figure (needs an embedder; then a plain `corpus` run fills the vectors), then answer grading and an 80-question holdout — the prefix length was chosen on these same 44 questions, so the holdout is also
   where it is checked. See
   `docs/implementation-notes/2026-12-13-advisor-routing.md`,
