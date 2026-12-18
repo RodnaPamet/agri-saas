@@ -25313,6 +25313,69 @@
                   "staleAfterMinutes"
                 ],
                 "description": "`kindsDormant` is the half that stops a false alarm: a card kind that CANNOT fire (nothing eligible) is not a shortfall. `shortKinds` names the finding so it does not have to be derived from counts."
+              },
+              "marketFeeds": {
+                "type": "object",
+                "properties": {
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "ok",
+                      "locked",
+                      "stale",
+                      "never_recorded",
+                      "unknown"
+                    ]
+                  },
+                  "feeds": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "ok",
+                            "locked",
+                            "stale",
+                            "never_recorded",
+                            "unknown"
+                          ]
+                        },
+                        "at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "description": "ISO instant of the feed's newest recorded run."
+                        },
+                        "ageMinutes": {
+                          "type": "number"
+                        },
+                        "verdict": {
+                          "type": "string",
+                          "description": "The run's own verdict, carried through rather than re-judged here."
+                        },
+                        "reason": {
+                          "type": "string"
+                        },
+                        "pointsWritten": {
+                          "type": "number"
+                        },
+                        "staleAfterMinutes": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "state",
+                        "staleAfterMinutes"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "state",
+                  "feeds"
+                ],
+                "description": "`locked` is NOT `stale`: they look identical in the data — no new points — and mean opposite things. `stale` is a source with nothing new to say; `locked` is a subscription that lapsed while the fetch still parses. The top-level `state` is the WORST across feeds, with `locked` above `stale` because the lock is the actionable half. `pointsWritten: 0` is never a fault on its own — a weekly feed, or a quiet day, legitimately stores nothing. Thresholds are PER FEED because the cadences span 500x."
               }
             },
             "required": [
@@ -25325,9 +25388,10 @@
               "mailCanary",
               "worker",
               "documentStorage",
-              "cardHealth"
+              "cardHealth",
+              "marketFeeds"
             ],
-            "description": "Ten DEGRADABLE features, reported for observability and outside `checks`/`failed` so none of them can ever 503 this probe."
+            "description": "ELEVEN degradable features, reported for observability and outside `checks`/`failed` so none of them can ever 503 this probe."
           },
           "latencyMs": {
             "type": "number",

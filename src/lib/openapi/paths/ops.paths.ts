@@ -449,10 +449,58 @@ export function registerOpsPaths(registry: OpenAPIRegistry): void {
                                         + 'shortfall. `shortKinds` names the finding so it does not '
                                         + 'have to be derived from counts.',
                                 }),
+                            marketFeeds: z
+                                .object({
+                                    state: z.enum([
+                                        'ok',
+                                        'locked',
+                                        'stale',
+                                        'never_recorded',
+                                        'unknown',
+                                    ]),
+                                    feeds: z.record(
+                                        z.string(),
+                                        z.object({
+                                            state: z.enum([
+                                                'ok',
+                                                'locked',
+                                                'stale',
+                                                'never_recorded',
+                                                'unknown',
+                                            ]),
+                                            at: z.string().datetime().optional().openapi({
+                                                description:
+                                                    'ISO instant of the feed\'s newest recorded run.',
+                                            }),
+                                            ageMinutes: z.number().optional(),
+                                            verdict: z.string().optional().openapi({
+                                                description:
+                                                    "The run's own verdict, carried through rather "
+                                                    + 'than re-judged here.',
+                                            }),
+                                            reason: z.string().optional(),
+                                            pointsWritten: z.number().optional(),
+                                            staleAfterMinutes: z.number(),
+                                        }),
+                                    ),
+                                })
+                                .openapi({
+                                    description:
+                                        '`locked` is NOT `stale`: they look identical in the data — '
+                                        + 'no new points — and mean opposite things. `stale` is a '
+                                        + 'source with nothing new to say; `locked` is a '
+                                        + 'subscription that lapsed while the fetch still parses. '
+                                        + 'The top-level `state` is the WORST across feeds, with '
+                                        + '`locked` above `stale` because the lock is the '
+                                        + 'actionable half. `pointsWritten: 0` is never a fault on '
+                                        + 'its own — a weekly feed, or a quiet day, legitimately '
+                                        + 'stores nothing. Thresholds are PER FEED because the '
+                                        + 'cadences span 500x.',
+                                }),
                         })
                         .openapi({
                             description:
-                                'Ten DEGRADABLE features, reported for observability and outside '
+                                'ELEVEN degradable features, reported for observability and outside '
                                 + '`checks`/`failed` so none of them can ever 503 this probe.',
                         }),
                     latencyMs: z.number().openapi({ description: 'Total probe time.' }),

@@ -41,6 +41,8 @@ import { COMMODITY_BY_LABEL, parsePurchasePrices } from '@/lib/market/mzh-parse'
 import { parseCampaignProgress, type RefusedProgressRow } from '@/lib/market/mzh-progress';
 import { prisma } from '@/lib/prisma';
 import { logger } from '@/lib/observability/logger';
+import { recordFeedHealth } from '@/lib/market/feed-health-record';
+import { getRedis } from '@/lib/redis';
 
 /** The series identity, fixed by the owner's ruling and by the bulletin's own units. */
 export const MZH_SOURCE = 'mzh';
@@ -107,7 +109,7 @@ export interface MzhPricesPullResult {
     };
 }
 
-export async function runMzhPricesPull(
+async function pullMzh(
     opts: MzhFetchOptions = {},
 ): Promise<MzhPricesPullResult> {
     const result: MzhPricesPullResult = {
@@ -305,4 +307,29 @@ async function storeCampaignProgress(
         select: { id: true },
     });
     result.progress.stored = true;
+}
+
+/**
+ * Entry point: run the pull, then record its outcome for `/api/readyz`'s
+ * `marketFeeds` (#3551).
+ *
+ * A wrapper, for `zarnoborsa-pull`'s reason: this function has three exits and
+ * the early ones are the states a dead feed sits in, so recording only on the
+ * happy path would leave a stopped feed reporting `never_recorded` for ever —
+ * which reads as "only just deployed" rather than "stopped".
+ *
+ * No `locked`: МЗХ publishes a public bulletin with no paywall, so the concept
+ * does not apply and the field is OMITTED rather than written `false`. `false`
+ * is a positive claim that prices were visible; here there is nothing to claim.
+ */
+export async function runMzhPricesPull(
+    ...args: Parameters<typeof pullMzh>
+): Promise<MzhPricesPullResult> {
+    const out = await pullMzh(...args);
+    await recordFeedHealth(getRedis(), 'mzh', {
+        at: new Date().toISOString(),
+        verdict: out.verdict,
+        pointsWritten: out.pointsWritten,
+    });
+    return out;
 }

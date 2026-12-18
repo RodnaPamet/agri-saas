@@ -28,6 +28,8 @@
 import { readFileSync, openSync, fstatSync, closeSync } from 'fs';
 
 import { logger } from '@/lib/observability/logger';
+import { recordFeedHealth } from '@/lib/market/feed-health-record';
+import { getRedis } from '@/lib/redis';
 import { ZarnoBorsaRow } from '@/lib/market/zarnoborsa-parse';
 
 import { ingestZarnoBorsaRows, ZarnoBorsaIngestResult } from './zarnoborsa-ingest';
@@ -50,6 +52,21 @@ export interface ZarnoBorsaPullResult extends ZarnoBorsaIngestResult {
     /** Why a run wrote nothing, when it wrote nothing. */
     reason: 'ok' | 'no-file' | 'stale' | 'unreadable';
     handoffAgeMinutes: number | null;
+    /**
+     * Whether the fetched pages were behind the paywall — #3551.
+     *
+     * `undefined` when no document was read at all (`no-file`, `unreadable`,
+     * or a handoff too `stale` to open), and that is NOT the same as `false`.
+     * A locked page parses perfectly, so `false` is a positive claim that the
+     * prices were visible; asserting it when we never looked is how a dead
+     * subscription would read as a healthy one.
+     *
+     * It was absent from this reading entirely until #3551, which is why a
+     * month of locked fetches left no trace here — the sidecar logged `locked`
+     * and the ingest acted on it, but the job that reports on both did not
+     * carry it.
+     */
+    locked?: boolean;
 }
 
 interface HandoffDoc {
@@ -59,7 +76,7 @@ interface HandoffDoc {
     skipped?: number;
 }
 
-export async function runZarnoBorsaPull(
+async function pull(
     now: Date = new Date(),
     path: string = ZARNOBORSA_HANDOFF,
 ): Promise<ZarnoBorsaPullResult> {
@@ -156,11 +173,13 @@ export async function runZarnoBorsaPull(
      * because the suite only exercised absence. Failing toward "refuse" is the
      * cheap direction, and it is now the one taken.
      */
-    const result = await ingestZarnoBorsaRows(doc.rows ?? [], { locked: Boolean(doc.locked) });
+    const locked = Boolean(doc.locked);
+    const result = await ingestZarnoBorsaRows(doc.rows ?? [], { locked });
     const out: ZarnoBorsaPullResult = {
         ...result,
         reason: 'ok',
         handoffAgeMinutes: ageMinutes,
+        locked,
     };
 
     // The READING. Every denominator the ingest produced, plus the file's age
@@ -175,5 +194,37 @@ export async function runZarnoBorsaPull(
     if (out.verdict === 'clean') logger.info('zarnoborsa_pull.reading', line);
     else logger.warn('zarnoborsa_pull.reading', line);
 
+    return out;
+}
+
+/**
+ * The exported entry point: run the pull, then record its outcome for
+ * `/api/readyz`'s `marketFeeds` (#3551).
+ *
+ * A WRAPPER rather than a write at each `return`, because `pull` has four
+ * exits and three of them are the ones that matter — `no-file`, `unreadable`
+ * and `stale` are exactly the states a dead feed sits in, so a record written
+ * only on the happy path would leave a stopped feed reporting
+ * `never_recorded` for ever, which reads as "this was only just deployed".
+ * One place where every verdict is decided.
+ *
+ * `recordFeedHealth` never throws, and the points are already committed by the
+ * time it runs, so a monitoring write cannot cost the run its work.
+ */
+export async function runZarnoBorsaPull(
+    now: Date = new Date(),
+    path: string = ZARNOBORSA_HANDOFF,
+): Promise<ZarnoBorsaPullResult> {
+    const out = await pull(now, path);
+    await recordFeedHealth(getRedis(), 'zarnoborsa', {
+        at: now.toISOString(),
+        verdict: out.verdict,
+        reason: out.reason,
+        pointsWritten: out.pointsWritten,
+        ...(out.locked === undefined ? {} : { locked: out.locked }),
+        ...(out.handoffAgeMinutes === null
+            ? {}
+            : { handoffAgeMinutes: out.handoffAgeMinutes }),
+    });
     return out;
 }
