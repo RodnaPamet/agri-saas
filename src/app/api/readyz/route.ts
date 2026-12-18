@@ -101,6 +101,25 @@
  *                       "periodMinutes": N, "staleAfterMinutes": N }
  *                       // `kindsDormant` is the half that stops a false
  *                       // alarm: a kind that CANNOT fire is not a shortfall.
+ *       "marketFeeds": { "state": "ok" | "locked" | "stale"
+ *                                 | "never_recorded" | "unknown",
+ *                        "feeds": { "<source>": { "state": same,
+ *                                                 "at"?: ISO,
+ *                                                 "ageMinutes"?: N,
+ *                                                 "verdict"?: string,
+ *                                                 "reason"?: string,
+ *                                                 "pointsWritten"?: N,
+ *                                                 "staleAfterMinutes": N } } }
+ *                        // `locked` is NOT `stale` (#3551): they look
+ *                        // identical in the data — no new points — and mean
+ *                        // opposite things. `stale` is a source with nothing
+ *                        // new to say; `locked` is a bill that went unpaid
+ *                        // while the fetch still parses. Top-level `state` is
+ *                        // the WORST across feeds, with `locked` ranked above
+ *                        // `stale` because the lock is the actionable half.
+ *                        // `pointsWritten: 0` is never a fault on its own — a
+ *                        // weekly feed, or a quiet day, legitimately stores
+ *                        // nothing.
  *     },
  *
  * THIS BLOCK LISTED EIGHT CAPABILITIES WHILE THE ROUTE EMITTED TEN, until
@@ -136,6 +155,7 @@ import { featureFlagsCapability } from '@/lib/feature-flags-capability';
 import { mailCanaryCapability } from '@/lib/email/mail-canary-capability';
 import { workerHeartbeatCapability } from '@/app-layer/jobs/worker-heartbeat-capability';
 import { cardHealthCapability } from '@/lib/channels/card-health-capability';
+import { marketFeedsCapability } from '@/lib/market/feed-health-capability';
 import { documentStorageCapability } from '@/lib/documents/storage-capability';
 import { jsonResponse } from '@/lib/api-response';
 import { SERVICE_ID } from '@/lib/service-identity';
@@ -423,6 +443,17 @@ export async function GET() {
     // reports as `unknown` rather than inventing a card problem.
     const cardHealth = await cardHealthCapability(getRedis ? getRedis() : null);
 
+    // #3551 — WATCHED, not gated, and OUTSIDE `checks`/`failed` like every
+    // sibling here. A lapsed subscription is not an outage: the application is
+    // healthy and one INPUT has stopped, so it must never 503 the probe this
+    // uptime check reads.
+    //
+    // Same client, same reason — `null` reports `unknown` rather than
+    // inventing a feed problem. It exists because ZarnoBorsa delivered nothing
+    // for 29 days while its fetch reported `parsedRows: 107`, which is the
+    // shape of success; `locked` was the discriminator and reached nobody.
+    const marketFeeds = await marketFeedsCapability(getRedis ? getRedis() : null);
+
     // #2495 step 3 — WATCHED, not gated, and OUTSIDE `checks`/`failed` like
     // every sibling here. A band rather than the byte total, because this
     // endpoint is probed unauthenticated from six regions and roughly how
@@ -470,6 +501,7 @@ export async function GET() {
                 worker,
                 documentStorage,
                 cardHealth,
+                marketFeeds,
             },
             latencyMs: Date.now() - start,
         },

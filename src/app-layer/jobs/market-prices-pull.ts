@@ -32,6 +32,8 @@ import { Prisma, type PrismaClient } from '@prisma/client';
 import prisma from '@/lib/prisma';
 import { env } from '@/env';
 import { logger } from '@/lib/observability/logger';
+import { recordFeedHealth } from '@/lib/market/feed-health-record';
+import { getRedis } from '@/lib/redis';
 import {
     fetchCerealPrices,
     fetchOilseedPrices,
@@ -716,7 +718,7 @@ async function pullListings(
 
 // ── orchestration ─────────────────────────────────────────────────────
 
-export async function runMarketPricesPull(
+async function pullMarketPrices(
     payload: MarketPricesPullPayload = {},
     deps: MarketPricesPullDeps = {},
 ): Promise<MarketPricesPullResult> {
@@ -795,4 +797,31 @@ export async function runMarketPricesPull(
     });
 
     return { sources, seriesTouched, pointsUpserted, listingsScanned, suppressed };
+}
+
+/**
+ * Entry point: run the pull, then record its outcome for `/api/readyz`'s
+ * `marketFeeds` (#3551).
+ *
+ * `verdict: 'unreported'` because this job produces no verdict of its own.
+ * Synthesising one from `pointsUpserted` here would be the probe re-deriving
+ * the job's judgement — #1664's two-spellings shape — and the honest record of
+ * a job that does not judge is that it did not.
+ *
+ * No `locked`: these are public reference series with no paywall.
+ *
+ * This feed is WEEKLY, which is why `STALE_AFTER_MINUTES` is a per-feed table:
+ * a threshold tuned for the daily feeds would report this one stale six days
+ * out of seven.
+ */
+export async function runMarketPricesPull(
+    ...args: Parameters<typeof pullMarketPrices>
+): Promise<MarketPricesPullResult> {
+    const out = await pullMarketPrices(...args);
+    await recordFeedHealth(getRedis(), 'market-prices', {
+        at: new Date().toISOString(),
+        verdict: 'unreported',
+        pointsWritten: out.pointsUpserted,
+    });
+    return out;
 }
