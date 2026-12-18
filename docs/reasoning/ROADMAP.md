@@ -116,8 +116,13 @@ the breaking-change contract test green; prevalence noted as unknown (no recorde
   like the first set, `reviewStatus: draft`), held apart from the first 44 by a unit test (no question shares half its
   content words with one of them). The runner runs it as a second suite, `retrieval-recall-holdout`, and labels its
   figures UNREVIEWED; `recall-prefix-sweep.ts` measures both sets at prefix lengths 4, 5, 6, 7 and none in one
-  process, through a measurement-only `retrieve()` option no product caller passes. Its production figures, and so
-  the check of the five-letter prefix, are PENDING the production run. Still open: the hybrid figure (needs an
+  process, through a measurement-only `retrieve()` option no product caller passes. Measured in production
+  (2026-12-18, the sweep in the app container, keyword-only, the same 44 passages; holdout figures UNREVIEWED),
+  recall@1 / @3 / @5 on the holdout: prefix 4 0.675 / 0.913 / 0.975; prefix 5 (shipped) 0.675 / 0.875 / 0.988;
+  prefix 6 0.613 / 0.888 / 0.988; prefix 7 0.575 / 0.850 / 0.950; no cut 0.513 / 0.775 / 0.863. The first set
+  reads as before (prefix 5: 0.659 / 0.955 / 1.000). So five letters holds on questions it was not tuned on: it ties
+  four letters for the top hit and is best at recall@5, and four letters is better at recall@3 (0.913 against
+  0.875); no length dominates, and the shipped prefix stays. Still open: the hybrid figure (needs an
   embedder; then a plain `corpus` run fills the vectors), a review of the holdout's labels, then answer grading. See
   `docs/implementation-notes/2026-12-13-advisor-routing.md`,
   `docs/implementation-notes/2026-12-17-retrieval-recall.md`,
