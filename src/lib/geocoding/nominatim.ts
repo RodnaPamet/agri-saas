@@ -27,6 +27,13 @@ const TIMEOUT_MS = 10_000;
 const SLOT_MS = 1_100;
 const MAX_WAIT_MS = 6_000;
 const CACHE_SECONDS = 7 * 24 * 3600;
+/**
+ * A search that found NO street is remembered for an hour only. A street
+ * someone adds to OpenStreetMap after hearing "not found" should be findable
+ * the same day, not a week later; an hour still spares Nominatim a farmer
+ * pressing «Търси» again and again on the same miss.
+ */
+export const EMPTY_CACHE_SECONDS = 3600;
 
 type LonLat = [number, number];
 
@@ -114,7 +121,7 @@ export function toCandidate(row: NominatimRow): StreetCandidate | null {
     };
 }
 
-async function cached<T>(key: string, produce: () => Promise<T>): Promise<T> {
+async function cached<T>(key: string, produce: () => Promise<T>, ttl: (value: T) => number = () => CACHE_SECONDS): Promise<T> {
     const redis = getRedis();
     if (redis) {
         try {
@@ -127,7 +134,7 @@ async function cached<T>(key: string, produce: () => Promise<T>): Promise<T> {
     const value = await produce();
     if (redis) {
         try {
-            await redis.set(key, JSON.stringify(value), 'EX', CACHE_SECONDS);
+            await redis.set(key, JSON.stringify(value), 'EX', ttl(value));
         } catch {
             /* still answered, just uncached */
         }
@@ -172,7 +179,7 @@ export async function searchStreets(q: string, lang: string, fetchImpl: FetchJso
             }
         }
         return found;
-    });
+    }, (found) => (found.length > 0 ? CACHE_SECONDS : EMPTY_CACHE_SECONDS));
 }
 
 /** One street by its OSM id: from the search cache, else Nominatim's lookup. */
