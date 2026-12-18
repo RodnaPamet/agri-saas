@@ -16,10 +16,26 @@
  */
 const mockEmbed = jest.fn();
 const mockGetAiProvider = jest.fn();
+const mockEmbeddingBackendConfigured = jest.fn(() => true);
 jest.mock('@/app-layer/ai/provider', () => ({
     getEmbeddingProvider: () => ({ embed: mockEmbed }),
     getAiProvider: mockGetAiProvider,
+    embeddingBackendConfigured: () => mockEmbeddingBackendConfigured(),
 }));
+
+// The embedding cache keeps its real behaviour (no Redis in a unit run, so
+// every read misses); it is wrapped only so a test can say it was not read.
+const mockGetCachedEmbedding = jest.fn();
+jest.mock('@/lib/cache/ai-cache', () => {
+    const actual = jest.requireActual('@/lib/cache/ai-cache');
+    return {
+        ...actual,
+        getCachedEmbedding: (...a: unknown[]) => {
+            mockGetCachedEmbedding(...a);
+            return actual.getCachedEmbedding(...a);
+        },
+    };
+});
 
 /*
  * The AI spend gate is mocked so this suite measures RETRIEVAL, not billing.
@@ -44,8 +60,14 @@ jest.mock('@/app-layer/ai/budget', () => ({
 }));
 
 const mockLoggerWarn = jest.fn();
+const mockLoggerInfo = jest.fn();
 jest.mock('@/lib/observability/logger', () => ({
-    logger: { warn: (...a: unknown[]) => mockLoggerWarn(...a), info: jest.fn(), error: jest.fn(), debug: jest.fn() },
+    logger: {
+        warn: (...a: unknown[]) => mockLoggerWarn(...a),
+        info: (...a: unknown[]) => mockLoggerInfo(...a),
+        error: jest.fn(),
+        debug: jest.fn(),
+    },
 }));
 
 // runInTenantContext(ctx, cb) just calls cb with our fake db. Both branches
@@ -74,7 +96,7 @@ jest.mock('@/lib/db/embeddings', () => ({
     EMBED_DIM: 768,
 }));
 
-import { retrieve } from '@/app-layer/ai/rag/retrieve';
+import { retrieve, resetEmbeddingsNotConfiguredNoteForTests } from '@/app-layer/ai/rag/retrieve';
 import { codedForbidden } from '@/lib/errors/types';
 import { makeRequestContext } from '../helpers/make-context';
 
@@ -82,6 +104,11 @@ beforeEach(() => {
     mockEmbed.mockReset();
     mockGetAiProvider.mockReset();
     mockLoggerWarn.mockReset();
+    mockLoggerInfo.mockReset();
+    mockGetCachedEmbedding.mockReset();
+    mockEmbeddingBackendConfigured.mockReset();
+    mockEmbeddingBackendConfigured.mockReturnValue(true);
+    resetEmbeddingsNotConfiguredNoteForTests();
     // mockReset, not clearAllMocks: a rejection installed by one test would
     // otherwise poison every later one in this file.
     mockAssertAiSpendAllowed.mockReset();
@@ -264,6 +291,62 @@ describe('retrieve — degrades to keyword-only when embeddings are unavailable'
         mockEmbed.mockRejectedValueOnce(new Error('timeout'));
         const out = await retrieve(ctx, { query: 'no matches anywhere' });
         expect(out).toEqual([]);
+    });
+});
+
+/*
+ * ─── No embedding backend configured: the call is skipped (2026-12-18) ───
+ *
+ * Production ran with no embedding backend, so every question dialled the
+ * built-in localhost default, failed after about 1.3 s, logged a WARN blaming
+ * an embedding backend nobody had configured, and was answered by the keyword
+ * branch anyway. The owner decided the call is not attempted at all.
+ *
+ * Each case pairs the skip with what must survive it: the keyword branch still
+ * answers, and a CONFIGURED backend that fails still degrades with its WARN
+ * (the describe block above).
+ */
+describe('retrieve — no embedding backend configured', () => {
+    beforeEach(() => {
+        mockEmbeddingBackendConfigured.mockReturnValue(false);
+    });
+
+    it('does not read the cache, check the spend gate or call embed()', async () => {
+        await retrieve(ctx, { query: 'blight' });
+
+        expect(mockGetCachedEmbedding).not.toHaveBeenCalled();
+        expect(mockAssertAiSpendAllowed).not.toHaveBeenCalled();
+        expect(mockEmbed).not.toHaveBeenCalled();
+    });
+
+    it('still answers from the keyword branch, and never issues the vector SQL', async () => {
+        fakeDb.keyword.mockResolvedValueOnce([
+            { id: 'k1', source: 'Field journal', sourceType: 'JOURNAL', text: 'blight seen', hits: 1 },
+        ]);
+
+        const out = await retrieve(ctx, { query: 'blight' });
+
+        expect(out.map((c) => c.id)).toEqual(['k1']);
+        expect(fakeDb.keyword).toHaveBeenCalledTimes(1);
+        expect(fakeDb.vector).not.toHaveBeenCalled();
+    });
+
+    it('logs no WARN, and says why once per process rather than once per question', async () => {
+        await retrieve(ctx, { query: 'blight' });
+        await retrieve(ctx, { query: 'rust on wheat' });
+
+        expect(mockLoggerWarn).not.toHaveBeenCalled();
+        const notes = mockLoggerInfo.mock.calls.filter(([m]) => /embeddings not configured/.test(String(m)));
+        expect(notes).toHaveLength(1);
+    });
+
+    it('control: with a backend configured, the same question does embed', async () => {
+        mockEmbeddingBackendConfigured.mockReturnValue(true);
+
+        await retrieve(ctx, { query: 'blight' });
+
+        expect(mockGetCachedEmbedding).toHaveBeenCalledTimes(1);
+        expect(mockEmbed).toHaveBeenCalledTimes(1);
     });
 });
 

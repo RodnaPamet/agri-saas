@@ -18,9 +18,14 @@
  *      matches.
  */
 const mockEmbed = jest.fn();
+// A backend that is CONFIGURED and fails: the path where the call is made and
+// degrades. With no backend configured the call is skipped altogether
+// (`embeddingBackendConfigured`, 2026-12-18), which the unit suite covers; the
+// keyword branch this suite measures runs the same either way.
 jest.mock('@/app-layer/ai/provider', () => ({
     getEmbeddingProvider: () => ({ embed: mockEmbed }),
     getAiProvider: jest.fn(),
+    embeddingBackendConfigured: () => true,
 }));
 // The spend gate is not what this measures (see the unit suite's note).
 jest.mock('@/app-layer/ai/budget', () => ({

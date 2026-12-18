@@ -38,6 +38,13 @@
  * lexical-only answer beats a 500, and `safety/advisor.ts` already
  * refuses on empty retrieval, so the degraded path stays safe.
  *
+ * When NO embedding backend is configured at all (production with
+ * `AI_EMBED_BASE_URL` unset and `AI_BASE_URL` at its default:
+ * `embeddingBackendConfigured()`), the call is not attempted: it could only
+ * fail, and it cost every question about 1.3 s and a WARN blaming a backend
+ * nobody had configured (owner decision 2026-12-18). Retrieval then runs the
+ * keyword branch alone, and says so once per process.
+ *
  * That degradation is scoped to PROVIDER failures and nothing else. A
  * refusal we raise ourselves — the AI spend gate below — PROPAGATES
  * (#2666), because the farm needs to be told it is over its ceiling
@@ -57,7 +64,7 @@
  * ranks equally).
  */
 import { Prisma } from '@prisma/client';
-import { getEmbeddingProvider } from '@/app-layer/ai/provider';
+import { embeddingBackendConfigured, getEmbeddingProvider } from '@/app-layer/ai/provider';
 import { runInTenantContext } from '@/lib/db-context';
 import { toVectorLiteral } from '@/lib/db/embeddings';
 import { getCachedEmbedding, setCachedEmbedding } from '@/lib/cache/ai-cache';
@@ -122,6 +129,27 @@ const DEFAULT_LANGUAGE = 'bg';
 const LANGUAGE_MATCH_BONUS = 0.15;
 
 /**
+ * Whether this process has already said that retrieval runs keyword-only for
+ * want of an embedding backend. Once per process is enough: the reason does
+ * not change while the process runs, and a line per question is the noise the
+ * skip exists to remove.
+ */
+let embeddingsNotConfiguredNoted = false;
+
+function noteEmbeddingsNotConfigured(): void {
+    if (embeddingsNotConfiguredNoted) return;
+    embeddingsNotConfiguredNoted = true;
+    logger.info('rag retrieve: embeddings not configured, keyword-only search', {
+        component: 'rag',
+    });
+}
+
+/** Test seam: forget that the line was written. */
+export function resetEmbeddingsNotConfiguredNoteForTests(): void {
+    embeddingsNotConfiguredNoted = false;
+}
+
+/**
  * Hybrid retrieve. Returns the top-K merged chunks, ranked by score
  * (vector similarity, with keyword-only hits floored). Bounded `take`
  * on both branches.
@@ -154,49 +182,56 @@ export async function retrieve(
     // of throwing — see the module doc comment above.
     const embedModel = env.AI_EMBED_MODEL;
     let queryVector: number[] | null = null;
-    try {
-        queryVector = await getCachedEmbedding(embedModel, query);
-        if (!queryVector) {
-            // #1345 — every vector-mode retrieval embeds the query, so this
-            // is per-SEARCH spend. Gated here rather than in the caller
-            // because `retrieve` is reached from both `askKnowledgeBase` and
-            // directly.
-            await assertAiSpendAllowed(ctx);
-            const [embedding] = await getEmbeddingProvider().embed({ texts: [query] });
-            queryVector = embedding.vector;
-            await setCachedEmbedding(embedModel, query, queryVector);
+    if (!embeddingBackendConfigured()) {
+        // No embedding backend is configured (owner decision 2026-12-18):
+        // the call could only fail, so it is not attempted — no cache read,
+        // no spend check, no per-question WARN. Said once per process.
+        noteEmbeddingsNotConfigured();
+    } else {
+        try {
+            queryVector = await getCachedEmbedding(embedModel, query);
+            if (!queryVector) {
+                // #1345 — every vector-mode retrieval embeds the query, so this
+                // is per-SEARCH spend. Gated here rather than in the caller
+                // because `retrieve` is reached from both `askKnowledgeBase` and
+                // directly.
+                await assertAiSpendAllowed(ctx);
+                const [embedding] = await getEmbeddingProvider().embed({ texts: [query] });
+                queryVector = embedding.vector;
+                await setCachedEmbedding(embedModel, query, queryVector);
+            }
+        } catch (err) {
+            /*
+             * A refusal from `assertAiSpendAllowed` is OUR POLICY, not a provider
+             * outage, and must NOT be swallowed here (#2666).
+             *
+             * This handler exists for an unconfigured or unreachable embedding
+             * backend, where degrading to the keyword branch is strictly better
+             * than failing the search. A budget refusal is a different fact with a
+             * different remedy, and swallowing it costs twice: the farm gets
+             * quietly worse answers instead of being told it is over its ceiling,
+             * and the log line sends an operator to debug an embedding backend
+             * that is working fine.
+             *
+             * `isAppError` is the whole distinction and it needs nothing
+             * maintained: `AppError` and `AiProviderError` both extend `Error`
+             * SEPARATELY — disjoint hierarchies — so every coded refusal we raise
+             * (`AI_BUDGET_EXCEEDED`, the farm-verification gate) is an `AppError`,
+             * while an unconfigured provider, an unreachable backend and a Redis
+             * failure are not. A new budget code is therefore covered the day it
+             * is added, which a list of codes would not be.
+             *
+             * Same reasoning as #2655: one failure shape for two causes reports
+             * the wrong cause with full confidence.
+             */
+            if (isAppError(err)) throw err;
+            logger.warn('rag retrieve: embedding provider unavailable, degrading to keyword-only search', {
+                component: 'rag',
+                tenantId: ctx.tenantId,
+                error: err instanceof Error ? err.message : String(err),
+            });
+            queryVector = null;
         }
-    } catch (err) {
-        /*
-         * A refusal from `assertAiSpendAllowed` is OUR POLICY, not a provider
-         * outage, and must NOT be swallowed here (#2666).
-         *
-         * This handler exists for an unconfigured or unreachable embedding
-         * backend, where degrading to the keyword branch is strictly better
-         * than failing the search. A budget refusal is a different fact with a
-         * different remedy, and swallowing it costs twice: the farm gets
-         * quietly worse answers instead of being told it is over its ceiling,
-         * and the log line sends an operator to debug an embedding backend
-         * that is working fine.
-         *
-         * `isAppError` is the whole distinction and it needs nothing
-         * maintained: `AppError` and `AiProviderError` both extend `Error`
-         * SEPARATELY — disjoint hierarchies — so every coded refusal we raise
-         * (`AI_BUDGET_EXCEEDED`, the farm-verification gate) is an `AppError`,
-         * while an unconfigured provider, an unreachable backend and a Redis
-         * failure are not. A new budget code is therefore covered the day it
-         * is added, which a list of codes would not be.
-         *
-         * Same reasoning as #2655: one failure shape for two causes reports
-         * the wrong cause with full confidence.
-         */
-        if (isAppError(err)) throw err;
-        logger.warn('rag retrieve: embedding provider unavailable, degrading to keyword-only search', {
-            component: 'rag',
-            tenantId: ctx.tenantId,
-            error: err instanceof Error ? err.message : String(err),
-        });
-        queryVector = null;
     }
     const queryLiteral = queryVector ? toVectorLiteral(queryVector) : null;
 

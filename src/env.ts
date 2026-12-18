@@ -496,6 +496,9 @@ export const env = createEnv({
         AI_BACKEND: z
             .enum(['ollama', 'openrouter', 'groq', 'together', 'openai-compatible', 'claude'])
             .default('ollama'),
+        // Kept a LITERAL: env-defaults-reach-the-tests reads it, and
+        // tests/unit/ai-provider.test.ts holds it equal to DEFAULT_AI_BASE_URL
+        // (src/lib/ai-base-url.ts), which embeddingBackendConfigured() compares to.
         AI_BASE_URL: z.string().url().default('http://localhost:11434/v1'),
         AI_API_KEY: z.string().min(1).default('ollama'),
         AI_MODEL: z.string().min(1).default('qwen3:1.7b'),
@@ -535,9 +538,13 @@ export const env = createEnv({
         // see deploy/env.prod.example), point these at a hosted
         // OpenAI-compatible embedding API (e.g. OpenAI, OpenRouter, or
         // a self-hosted TEI endpoint) so retrieval works independently
-        // of whichever backend serves completions. Left unset, RAG
-        // retrieval degrades to keyword-only (never throws — see
-        // src/app-layer/ai/rag/retrieve.ts) rather than 500ing.
+        // of whichever backend serves completions. Left unset IN
+        // PRODUCTION (and AI_BASE_URL left at its default), no embedding
+        // backend is configured: RAG retrieval then runs keyword-only and
+        // does not attempt the embedding call at all (owner decision
+        // 2026-12-18; `embeddingBackendConfigured()` in
+        // src/app-layer/ai/provider/index.ts). A configured backend that
+        // fails still degrades to keyword-only rather than 500ing.
         AI_EMBED_BACKEND: z
             .enum(['ollama', 'openrouter', 'groq', 'together', 'openai-compatible'])
             .optional(),
