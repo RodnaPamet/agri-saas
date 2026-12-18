@@ -78,6 +78,14 @@ const DELIBERATELY_EXCLUDED: readonly string[] = [
     // (fail-closed); this records that it is a decision. Revisit only with
     // an answer for whose consent a machine read carries.
     'documents',
+    // «Наклон на улица» (#3597). Excluded because the street search spends a
+    // SHARED, EXTERNAL budget: OpenStreetMap's public Nominatim allows one
+    // request a second for the whole deployment, and its usage policy forbids
+    // bulk geocoding. A key would let an integration geocode a list of
+    // addresses through us — a use the policy names, at a rate that would
+    // leave every farmer's search answering GEOCODER_BUSY. A person searches
+    // one street at a time on «Карта»; a machine has no such use to withhold.
+    'terrain',
     // Machine tracking (#2948 stage 3). A position trace is EMPLOYEE LOCATION
     // DATA: `MachinePosition → Asset → TaskAsset → Task.assigneeUserId` names
     // the person who was at those coordinates, minute by minute, which is the
