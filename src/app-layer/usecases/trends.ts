@@ -741,19 +741,11 @@ export async function invalidatePriceTrendsCache(
  * is as the fallback when the ZarnoBorsa fetch is ABSENT, where the
  * alternative was EC's lagging national average.
  *
- * **Not "or stale", which this said until #3550 and which is false.** MZH is
- * the fallback only when ZarnoBorsa is absent: `isBetter` below compares
- * SOURCE first and says so in terms — "stage and recency only break ties
- * WITHIN a source" — so there is no branch in which a stale higher-ranked
- * source yields to a fresher lower-ranked one. Measured in production
- * 2026-12-18: a ZarnoBorsa series last updated 2026-11-19 was still the
- * benchmark while MZH had points to 2026-12-02, which is 13 days fresher.
- *
- * That is a real defect and it is #3550's, not this comment's — the fix shapes
- * differ in whether a farmer sees a stale number or no number, which is a
- * product decision. What is corrected here is only the SENTENCE: anyone
- * reasoning from "absent or stale" would conclude the production state above
- * is impossible, and go looking for the bug somewhere it is not. An official weekly Bulgarian
+ * **And when it is STALE, since #3550.** Measured in production 2026-12-18: a
+ * ZarnoBorsa series last updated 2026-11-19 was still the benchmark while MZH
+ * had points to 2026-12-02, because `isBetter` compared SOURCE first with no
+ * staleness term. The owner ruled the same day that a stale source yields
+ * (`STALE_AFTER_DAYS`): freshness is compared first, then this rank. An official weekly Bulgarian
  * изкупна figure from САПИ is the better answer to "what are buyers paying
  * here" than an EU-wide national average, which is the comparison the ruling
  * turned on.
@@ -780,11 +772,41 @@ function sourceRank(source: string): number {
     return 4;
 }
 
+/**
+ * How long a source's newest price stays current, in days (#3550). A feed
+ * that stops must stand down: owner ruling 2026-12-18, "stale yields" — the
+ * ranked-first source leads only while it is fresh, and a fresher source wins
+ * once it is not. Per source, because a daily feed and a weekly one do not go
+ * stale at the same rate: ZarnoBorsa and Alpha Vantage quote every trading
+ * day, so a week without a point is a stopped feed; МЗХ and EC publish weekly
+ * and a fortnight behind, so three weeks is their ordinary lag, not a stop.
+ */
+export const STALE_AFTER_DAYS: Readonly<Record<string, number>> = {
+    [SOURCE_ZARNOBORSA]: 7,
+    [SOURCE_ALPHA_VANTAGE]: 7,
+    [SOURCE_MZH]: 21,
+    [SOURCE_EC_AGRIFOOD]: 21,
+};
+
+function isFresh(source: string, observedAt: Date, now: Date): boolean {
+    const days = STALE_AFTER_DAYS[source] ?? 21;
+    return now.getTime() - observedAt.getTime() <= days * 86_400_000;
+}
+
 function isBetter(
-    candidate: { source: number; stage: number; observedAt: Date },
-    incumbent: { source: number; stage: number; observedAt: Date },
+    candidate: { source: number; stage: number; observedAt: Date; fresh: boolean },
+    incumbent: { source: number; stage: number; observedAt: Date; fresh: boolean },
 ): boolean {
-    // SOURCE first — see `sourceRank`. Stage and recency only break ties
+    // FRESHNESS first (#3550): a fresh price beats a stale one whatever its
+    // source, and between two stale prices from different sources the newer
+    // wins — a feed that stopped a month ago must not stay the benchmark
+    // behind contract figures and grain net worth. When nothing fresher
+    // exists the stale price is still the answer, dated, as the owner asked.
+    if (candidate.fresh !== incumbent.fresh) return candidate.fresh;
+    if (!candidate.fresh && candidate.source !== incumbent.source && candidate.observedAt.getTime() !== incumbent.observedAt.getTime()) {
+        return candidate.observedAt.getTime() > incumbent.observedAt.getTime();
+    }
+    // Then SOURCE — see `sourceRank`. Stage and recency only break ties
     // WITHIN a source, which is what makes the owner's ordering hold rather
     // than being overridden by an EC national figure's stage.
     if (candidate.source !== incumbent.source) return candidate.source < incumbent.source;
@@ -794,6 +816,7 @@ function isBetter(
 
 export async function getMarketReferences(
     commodities: readonly string[],
+    now: Date = new Date(),
 ): Promise<Map<string, MarketReference>> {
     const wanted = [...new Set(commodities.filter(Boolean))];
     if (wanted.length === 0) return new Map();
@@ -852,7 +875,7 @@ export async function getMarketReferences(
      * `MarketReference` is the DTO and must not grow selection bookkeeping a
      * client would then have to ignore.
      */
-    const ranked = new Map<string, { source: number; stage: number; observedAt: Date }>();
+    const ranked = new Map<string, { source: number; stage: number; observedAt: Date; fresh: boolean }>();
     for (const s of series) {
         const latest = s.points[0];
         if (!latest) continue;
@@ -875,6 +898,7 @@ export async function getMarketReferences(
             source: sourceRank(s.source),
             stage: rank,
             observedAt: latest.date,
+            fresh: isFresh(s.source, latest.date, now),
         };
         const existing = byCommodity.get(s.commodity);
         const existingRank = ranked.get(s.commodity);
