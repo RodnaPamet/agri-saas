@@ -1359,7 +1359,19 @@ embeddings backend): chunks are written without vectors and found by the
 keyword branch only, and the next plain `corpus` run with a backend embeds
 every GLOBAL chunk of the corpus still missing its vector. Never make the
 plain mode fall back to this: the refusal is what stops a keyword-only seed
-nobody chose. Run it
+nobody chose. **Two embedding backends are wired, and neither is set in
+production** (owner decision 2026-12-18; production stays keyword-only until
+the owner picks one): `AI_EMBED_BACKEND=tei` (multilingual-e5-base behind
+Text Embeddings Inference) and `AI_EMBED_BACKEND=openai`
+(text-embedding-3-small, the ONLY backend sent `dimensions: 768` — a hosted
+OpenAI URL without that value does not embed at all). e5's `query: ` /
+`passage: ` prefixes are `AI_EMBED_QUERY_PREFIX` / `AI_EMBED_PASSAGE_PREFIX`,
+applied by `asEmbeddingQueries` in retrieval alone and `asEmbeddingPassages`
+in both ingest paths; `tests/guards/embedding-prefix-sides.test.ts` makes a
+new embed call name its side. **`corpus` fills only NULL vectors**, so
+switching backend, model or prefix needs the stored vectors cleared first or
+the corpus is searched in another model's space — nothing enforces that;
+`deploy/env.prod.example` says how. Run it
 on the `agrent` VM via `docker compose exec app node dist/seed.mjs
 <subcommand>`. **See the "Knowledge-base seeding (production)" section
 of `docs/deployment.md`** for the full operator runbook.

@@ -41,6 +41,16 @@ function clearEnv(): void {
     for (const key of ENV_KEYS) delete process.env[key];
 }
 
+/**
+ * The real passage-prefix helper, loaded lazily so each `doMock` factory below
+ * keeps it while doubling only the provider factory. The env mock sets no
+ * prefix, so the texts these suites assert on are unchanged; the prefix itself
+ * is asserted in tests/unit/embedding-backends.test.ts.
+ */
+function realPassages(texts: readonly string[]): string[] {
+    return jest.requireActual('@/app-layer/ai/provider').asEmbeddingPassages(texts);
+}
+
 describe('assertEmbeddingBackendConfigured', () => {
     let snap: Record<string, string | undefined>;
 
@@ -135,6 +145,7 @@ describe('ingestGlobalCorpus — embeddings preflight + provider selection', () 
         const getEmbeddingProvider = jest.fn(() => ({ embed }));
 
         jest.doMock('@/app-layer/ai/provider', () => ({
+            asEmbeddingPassages: realPassages,
             getAiProvider,
             getEmbeddingProvider,
         }));
@@ -232,7 +243,11 @@ describe('ingestGlobalCorpus — the explicit keyword-only mode (owner decision 
         const getEmbeddingProvider = jest.fn(() => {
             throw new Error('keyword-only must not resolve an embedding provider');
         });
-        jest.doMock('@/app-layer/ai/provider', () => ({ getAiProvider: jest.fn(), getEmbeddingProvider }));
+        jest.doMock('@/app-layer/ai/provider', () => ({
+            asEmbeddingPassages: realPassages,
+            getAiProvider: jest.fn(),
+            getEmbeddingProvider,
+        }));
 
         const create = jest.fn().mockResolvedValue({ id: 'chunk-1' });
         const $executeRaw = jest.fn();
@@ -263,7 +278,11 @@ describe('ingestGlobalCorpus — the explicit keyword-only mode (owner decision 
         process.env.AI_EMBED_BASE_URL = 'https://embeddings.example.com/v1';
         process.env.AI_EMBED_API_KEY = 'embed-key';
         const embed = jest.fn().mockResolvedValue([{ vector: new Array(768).fill(0.02) }]);
-        jest.doMock('@/app-layer/ai/provider', () => ({ getAiProvider: jest.fn(), getEmbeddingProvider: jest.fn(() => ({ embed })) }));
+        jest.doMock('@/app-layer/ai/provider', () => ({
+            asEmbeddingPassages: realPassages,
+            getAiProvider: jest.fn(),
+            getEmbeddingProvider: jest.fn(() => ({ embed })),
+        }));
 
         const create = jest.fn();
         const $executeRaw = jest.fn().mockResolvedValue(undefined);
@@ -283,11 +302,52 @@ describe('ingestGlobalCorpus — the explicit keyword-only mode (owner decision 
         expect($executeRaw).toHaveBeenCalledTimes(1);
     });
 
+    it('embeds new and backfilled chunks with the PASSAGE prefix, and stores the text unprefixed (e5, 2026-12-18)', async () => {
+        process.env.AI_EMBED_BASE_URL = 'https://embeddings.example.com/v1';
+        process.env.AI_EMBED_API_KEY = 'embed-key';
+        process.env.AI_EMBED_QUERY_PREFIX = 'query: ';
+        process.env.AI_EMBED_PASSAGE_PREFIX = 'passage: ';
+        try {
+            const embed = jest.fn().mockResolvedValue([
+                { vector: new Array(768).fill(0.01) },
+                { vector: new Array(768).fill(0.02) },
+            ]);
+            jest.doMock('@/app-layer/ai/provider', () => ({
+                asEmbeddingPassages: realPassages,
+                getAiProvider: jest.fn(),
+                getEmbeddingProvider: jest.fn(() => ({ embed })),
+            }));
+            const fresh = { ...entry, sourceRef: `${entry.sourceRef}-new` };
+            const create = jest.fn().mockResolvedValue({ id: 'chunk-new' });
+            const fakePrisma = {
+                knowledgeChunk: {
+                    findMany: jest.fn().mockResolvedValue([{ source: entry.source, sourceRef: entry.sourceRef }]),
+                    create,
+                },
+                $executeRaw: jest.fn().mockResolvedValue(undefined),
+                $queryRaw: jest.fn().mockResolvedValue([{ id: 'chunk-old', text: 'old text' }]),
+            };
+
+            const { ingestGlobalCorpus } = require('../../scripts/rag/corpus');
+            await ingestGlobalCorpus(fakePrisma, [entry, fresh]);
+
+            expect(embed).toHaveBeenCalledWith({ texts: [`passage: ${fresh.text}`, 'passage: old text'] });
+            expect(create.mock.calls[0][0].data.text).toBe(fresh.text);
+        } finally {
+            delete process.env.AI_EMBED_QUERY_PREFIX;
+            delete process.env.AI_EMBED_PASSAGE_PREFIX;
+        }
+    });
+
     it('the default mode makes no embed call when every present chunk already has a vector', async () => {
         process.env.AI_EMBED_BASE_URL = 'https://embeddings.example.com/v1';
         process.env.AI_EMBED_API_KEY = 'embed-key';
         const embed = jest.fn();
-        jest.doMock('@/app-layer/ai/provider', () => ({ getAiProvider: jest.fn(), getEmbeddingProvider: jest.fn(() => ({ embed })) }));
+        jest.doMock('@/app-layer/ai/provider', () => ({
+            asEmbeddingPassages: realPassages,
+            getAiProvider: jest.fn(),
+            getEmbeddingProvider: jest.fn(() => ({ embed })),
+        }));
         const fakePrisma = {
             knowledgeChunk: { findMany: jest.fn().mockResolvedValue([{ source: entry.source, sourceRef: entry.sourceRef }]), create: jest.fn() },
             $executeRaw: jest.fn(),

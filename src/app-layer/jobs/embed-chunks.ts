@@ -28,7 +28,7 @@
  * `batchSize` (default 128) so a tenant with a huge backlog drains over
  * several runs rather than one unbounded sweep.
  */
-import { getEmbeddingProvider } from '@/app-layer/ai/provider';
+import { asEmbeddingPassages, getEmbeddingProvider } from '@/app-layer/ai/provider';
 import { assertAiSpendAllowed } from '@/app-layer/ai/budget';
 import { runInTenantContext } from '@/lib/db-context';
 import { toVectorLiteral } from '@/lib/db/embeddings';
@@ -96,8 +96,11 @@ export async function runEmbedChunks(opts: {
         await assertAiSpendAllowed(ctx);
 
         // One batched embed call for the whole batch.
+        // The PASSAGE side of the prefix rule (AI_EMBED_PASSAGE_PREFIX; e5
+        // expects `passage: `). The stored text is unchanged — only what the
+        // model is given carries the prefix.
         const embeddings = await getEmbeddingProvider().embed({
-            texts: candidates.map((c) => c.text),
+            texts: asEmbeddingPassages(candidates.map((c) => c.text)),
         });
 
         let embedded = 0;

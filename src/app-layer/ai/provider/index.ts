@@ -21,9 +21,10 @@
  */
 import { env } from '@/env';
 import { DEFAULT_AI_BASE_URL } from '@/lib/ai-base-url';
-import { OpenAiCompatibleProvider, AiProviderError } from './openai-compatible-provider';
+import { EMBED_DIM } from '@/lib/db/embeddings';
+import { OpenAiCompatibleProvider, AiProviderError, sendsEmbedDimensions } from './openai-compatible-provider';
 import { ClaudeProvider } from './claude-provider';
-import type { AiBackend, AiProvider } from './types';
+import type { AiBackend, AiProvider, EmbeddingCacheIdentity } from './types';
 
 /** Infer the backend from a base-URL host when not set explicitly. */
 export function inferBackend(baseURL: string): AiBackend {
@@ -137,7 +138,73 @@ export function getEmbeddingProvider(): AiProvider {
         apiKey: env.AI_EMBED_API_KEY ?? env.AI_API_KEY,
         model: env.AI_MODEL,
         embedModel: env.AI_EMBED_MODEL,
+        // The stored width. Checked on every answer, and sent as `dimensions`
+        // only to OpenAI (`sendsEmbedDimensions`), which is how
+        // text-embedding-3-small fits the vector(768) column (2026-12-18).
+        embedDimensions: EMBED_DIM,
     });
+}
+
+/**
+ * Everything that decides which vector a given text embeds to, for the
+ * embedding CACHE key (`src/lib/cache/ai-cache.ts`).
+ *
+ * The cache is global and long-lived (30 days by default), and it used to be
+ * keyed on the model NAME alone. With two backends to compare that is not
+ * enough: the same text under another prefix or another requested width is a
+ * different vector, and serving one backend's cached query vector to the
+ * other's stored vectors is a similarity between two unrelated spaces, which
+ * fails nothing and returns noise. So the key carries the backend, the model,
+ * the requested width (`null` when the backend is not asked for one) and the
+ * QUERY prefix — the cache holds query vectors only; passages are never
+ * cached.
+ */
+export function embeddingCacheIdentity(): EmbeddingCacheIdentity {
+    const backend = resolveEmbedBackend(env.AI_EMBED_BASE_URL ?? env.AI_BASE_URL);
+    return {
+        backend,
+        model: env.AI_EMBED_MODEL,
+        dimensions: sendsEmbedDimensions(backend) ? EMBED_DIM : null,
+        queryPrefix: env.AI_EMBED_QUERY_PREFIX ?? '',
+    };
+}
+
+/**
+ * The text an embedding model is actually given — the configured prefix,
+ * then the text.
+ *
+ * Some models are trained with an instruction prefix and embed noticeably
+ * worse without it: multilingual-e5 expects `query: ` on a search query and
+ * `passage: ` on a stored passage. Others (nomic-embed-text as this repo has
+ * always called it, OpenAI's text-embedding-3) take none. So both prefixes are
+ * configuration, `AI_EMBED_QUERY_PREFIX` and `AI_EMBED_PASSAGE_PREFIX`, and
+ * empty by default — which leaves every existing configuration's input
+ * byte-for-byte unchanged.
+ *
+ * One separating space is guaranteed: a prefix that does not already end in
+ * whitespace gets one. Every known convention ends `: ` and env files are a
+ * poor carrier for a trailing space (Compose trims an unquoted value), so
+ * `query:` and `query: ` both reach the model as `query: <text>`.
+ *
+ * Exactly ONE caller per side, held by
+ * tests/guards/embedding-prefix-sides.test.ts: the query side is
+ * `rag/retrieve.ts`, the passage side every ingest path.
+ */
+export function withEmbeddingPrefix(prefix: string, text: string): string {
+    if (prefix.length === 0) return text;
+    return /\s$/.test(prefix) ? `${prefix}${text}` : `${prefix} ${text}`;
+}
+
+/** Search queries, as the embedding model should see them. */
+export function asEmbeddingQueries(texts: readonly string[]): string[] {
+    const prefix = env.AI_EMBED_QUERY_PREFIX ?? '';
+    return texts.map((t) => withEmbeddingPrefix(prefix, t));
+}
+
+/** Stored passages (knowledge chunks), as the embedding model should see them. */
+export function asEmbeddingPassages(texts: readonly string[]): string[] {
+    const prefix = env.AI_EMBED_PASSAGE_PREFIX ?? '';
+    return texts.map((t) => withEmbeddingPrefix(prefix, t));
 }
 
 /**
@@ -169,7 +236,7 @@ export function embeddingBackendConfigured(): boolean {
     return env.NODE_ENV !== 'production';
 }
 
-export { OpenAiCompatibleProvider, CAPABILITIES, AiProviderError } from './openai-compatible-provider';
+export { OpenAiCompatibleProvider, CAPABILITIES, AiProviderError, sendsEmbedDimensions } from './openai-compatible-provider';
 export { ClaudeProvider, DEFAULT_CLAUDE_MODEL } from './claude-provider';
 export type {
     AiBackend,
@@ -184,5 +251,6 @@ export type {
     AiEmbedOptions,
     AiEmbedding,
     AiHealth,
+    EmbeddingCacheIdentity,
     OpenAiCompatibleConfig,
 } from './types';

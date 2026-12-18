@@ -127,12 +127,20 @@ the breaking-change contract test green; prevalence noted as unknown (no recorde
   against 70). Over all 124 questions the two are within one to three questions of each other at every k (four
   leads at @1 and @3, five at @5 by one question). The draft figures had five ahead at recall@5; that lead was one
   of the reworded questions. The shipped prefix stays at five until the owner decides otherwise: the difference is
-  a handful of questions over 44 passages. Still open: the hybrid figure (needs an embedder; then a plain `corpus`
-  run fills the vectors), then answer grading. See
+  a handful of questions over 44 passages. Two embedding backends are USABLE since 2026-12-18 (owner decision), so
+  the hybrid figure can be measured against either: self-hosted `intfloat/multilingual-e5-base` behind HuggingFace
+  Text Embeddings Inference (`AI_EMBED_BACKEND=tei`, with the `query: ` / `passage: ` prefixes e5 is trained with,
+  `AI_EMBED_QUERY_PREFIX` / `AI_EMBED_PASSAGE_PREFIX`), and OpenAI's `text-embedding-3-small` asked for 768
+  dimensions (`AI_EMBED_BACKEND=openai`, the only backend sent `dimensions`). Both are verified against a fake
+  transport only; neither has embedded a real passage, and neither is set in production, which stays keyword-only.
+  Still open: the hybrid figure for each (a scratch run: configure one, clear the stored vectors, a plain `corpus`
+  run fills them, then the two recall suites; repeat for the other), which one serves production (the owner's
+  choice once both figures exist), then answer grading. See
   `docs/implementation-notes/2026-12-13-advisor-routing.md`,
   `docs/implementation-notes/2026-12-17-retrieval-recall.md`,
   `docs/implementation-notes/2026-12-18-rag-keyword-tokens.md`,
-  `docs/implementation-notes/2026-12-18-skip-unconfigured-embed.md` and
+  `docs/implementation-notes/2026-12-18-skip-unconfigured-embed.md`,
+  `docs/implementation-notes/2026-12-18-embedding-backends.md`,
   `docs/implementation-notes/2026-12-18-retrieval-recall-holdout.md` and
   `docs/implementation-notes/2026-12-18-holdout-review.md`.
 - **A5 · release each feature independently.**

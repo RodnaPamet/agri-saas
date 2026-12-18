@@ -44,7 +44,7 @@
  * ════════════════════════════════════════════════════════════════════
  */
 import type { PrismaClient } from '@prisma/client';
-import { getEmbeddingProvider } from '../../src/app-layer/ai/provider';
+import { asEmbeddingPassages, getEmbeddingProvider } from '../../src/app-layer/ai/provider';
 import { toVectorLiteral } from '../../src/lib/db/embeddings';
 import { assertNoUnregisteredRegulatedContent } from './dose-phi-guard';
 
@@ -757,8 +757,11 @@ export async function ingestGlobalCorpus(
     // missing/garbage embedding would report success while leaving retrieval
     // silently keyword-only. That's the opposite tradeoff from
     // `rag/retrieve.ts`, which degrades gracefully on a request path.
+    // The PASSAGE side of the prefix rule (AI_EMBED_PASSAGE_PREFIX; e5 expects
+    // `passage: `): the model is given the prefixed text, the chunk stores the
+    // text as written.
     const embeddings = await getEmbeddingProvider().embed({
-        texts: [...todo.map((e) => e.text), ...unembedded.map((u) => u.text)],
+        texts: asEmbeddingPassages([...todo.map((e) => e.text), ...unembedded.map((u) => u.text)]),
     });
 
     let created = 0;

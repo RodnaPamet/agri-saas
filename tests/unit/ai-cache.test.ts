@@ -32,8 +32,16 @@ import {
     setCachedEmbedding,
     isCacheableCompletion,
     normalizeText,
+    embeddingKey,
 } from '@/lib/cache/ai-cache';
-import type { AiCompleteOptions, AiCompletion } from '@/app-layer/ai/provider/types';
+import type { AiCompleteOptions, AiCompletion, EmbeddingCacheIdentity } from '@/app-layer/ai/provider/types';
+
+const E5: EmbeddingCacheIdentity = {
+    backend: 'tei',
+    model: 'intfloat/multilingual-e5-base',
+    dimensions: null,
+    queryPrefix: 'query: ',
+};
 
 beforeEach(() => {
     fakeStore = new Map();
@@ -102,14 +110,43 @@ describe('response cache', () => {
 
 describe('embedding cache', () => {
     it('miss then hit for identical text', async () => {
-        expect(await getCachedEmbedding('emb', 'wheat')).toBeNull();
-        await setCachedEmbedding('emb', 'wheat', [0.1, 0.2, 0.3]);
-        expect(await getCachedEmbedding('emb', 'wheat')).toEqual([0.1, 0.2, 0.3]);
+        expect(await getCachedEmbedding(E5, 'wheat')).toBeNull();
+        await setCachedEmbedding(E5, 'wheat', [0.1, 0.2, 0.3]);
+        expect(await getCachedEmbedding(E5, 'wheat')).toEqual([0.1, 0.2, 0.3]);
     });
     it('is graceful without Redis', async () => {
         fakeStore = null;
-        await setCachedEmbedding('emb', 'x', [1]);
-        expect(await getCachedEmbedding('emb', 'x')).toBeNull();
+        await setCachedEmbedding(E5, 'x', [1]);
+        expect(await getCachedEmbedding(E5, 'x')).toBeNull();
+    });
+
+    /*
+     * 2026-12-18: two backends are to be measured against each other, and the
+     * cache is global with a 30-day TTL. Keyed on the model name alone, the
+     * query vector one backend cached would be served while the other is
+     * configured — a similarity between two unrelated spaces, failing nothing.
+     * Every part of the identity must move the key.
+     */
+    it('serves nothing cached under another backend, model, width or query prefix', async () => {
+        await setCachedEmbedding(E5, 'wheat', [0.1]);
+        const variants: EmbeddingCacheIdentity[] = [
+            { ...E5, backend: 'openai' },
+            { ...E5, model: 'text-embedding-3-small' },
+            { ...E5, dimensions: 768 },
+            { ...E5, queryPrefix: '' },
+            { ...E5, queryPrefix: 'search_query: ' },
+        ];
+        for (const v of variants) {
+            expect(embeddingKey(v, 'wheat')).not.toBe(embeddingKey(E5, 'wheat'));
+            expect(await getCachedEmbedding(v, 'wheat')).toBeNull();
+        }
+        // Positive control: the SAME identity still hits, so the misses above
+        // are the key moving, not the cache being broken.
+        expect(await getCachedEmbedding({ ...E5 }, 'wheat')).toEqual([0.1]);
+    });
+
+    it('keeps normalising the text: whitespace variants share one entry', () => {
+        expect(embeddingKey(E5, '  wheat   yield ')).toBe(embeddingKey(E5, 'wheat yield'));
     });
 });
 

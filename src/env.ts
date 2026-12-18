@@ -545,11 +545,32 @@ export const env = createEnv({
         // 2026-12-18; `embeddingBackendConfigured()` in
         // src/app-layer/ai/provider/index.ts). A configured backend that
         // fails still degrades to keyword-only rather than 500ing.
+        //
+        // Two backends are named for the embedding role alone (2026-12-18),
+        // never inferred from a host and not accepted by AI_BACKEND:
+        //   'openai' — OpenAI's own API. The ONLY backend sent `dimensions`
+        //              (768, the column width), which is how
+        //              text-embedding-3-small fits vector(768).
+        //   'tei'    — HuggingFace Text Embeddings Inference
+        //              (OpenAI-compatible /v1/embeddings), e.g. serving
+        //              intfloat/multilingual-e5-base. No `dimensions`.
+        // Neither is set in production; deploy/env.prod.example carries a
+        // working example of each.
         AI_EMBED_BACKEND: z
-            .enum(['ollama', 'openrouter', 'groq', 'together', 'openai-compatible'])
+            .enum(['ollama', 'openrouter', 'groq', 'together', 'openai-compatible', 'openai', 'tei'])
             .optional(),
         AI_EMBED_BASE_URL: z.string().url().optional(),
         AI_EMBED_API_KEY: z.string().min(1).optional(),
+        // Instruction prefixes some embedding models are trained with
+        // (multilingual-e5: `query: ` / `passage: `). OPTIONAL, unset = no
+        // prefix, which is every configuration before 2026-12-18. The query
+        // prefix goes on the search query in rag/retrieve.ts and nowhere
+        // else; the passage prefix on every chunk an ingest path embeds.
+        // A prefix not ending in whitespace gets one separating space, so a
+        // trailing space trimmed by an env file does not matter
+        // (withEmbeddingPrefix, src/app-layer/ai/provider/index.ts).
+        AI_EMBED_QUERY_PREFIX: z.string().max(64).optional(),
+        AI_EMBED_PASSAGE_PREFIX: z.string().max(64).optional(),
 
         // ── Vision subsystem (feat/ai-vision) — leaf/crop photo → pest/disease ──
         //   VISION_BACKEND    — orchestrator policy. 'auto' (default) tries the
@@ -989,6 +1010,8 @@ export const env = createEnv({
         AI_EMBED_BACKEND: process.env.AI_EMBED_BACKEND,
         AI_EMBED_BASE_URL: process.env.AI_EMBED_BASE_URL,
         AI_EMBED_API_KEY: process.env.AI_EMBED_API_KEY,
+        AI_EMBED_QUERY_PREFIX: process.env.AI_EMBED_QUERY_PREFIX,
+        AI_EMBED_PASSAGE_PREFIX: process.env.AI_EMBED_PASSAGE_PREFIX,
         VISION_BACKEND: process.env.VISION_BACKEND,
         VISION_MODEL_PATH: process.env.VISION_MODEL_PATH,
         VISION_LABELS_PATH: process.env.VISION_LABELS_PATH,

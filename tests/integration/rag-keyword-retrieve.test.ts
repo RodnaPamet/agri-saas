@@ -22,11 +22,16 @@ const mockEmbed = jest.fn();
 // degrades. With no backend configured the call is skipped altogether
 // (`embeddingBackendConfigured`, 2026-12-18), which the unit suite covers; the
 // keyword branch this suite measures runs the same either way.
-jest.mock('@/app-layer/ai/provider', () => ({
-    getEmbeddingProvider: () => ({ embed: mockEmbed }),
-    getAiProvider: jest.fn(),
-    embeddingBackendConfigured: () => true,
-}));
+jest.mock('@/app-layer/ai/provider', () => {
+    const actual = jest.requireActual('@/app-layer/ai/provider');
+    return {
+        asEmbeddingQueries: actual.asEmbeddingQueries,
+        embeddingCacheIdentity: actual.embeddingCacheIdentity,
+        getEmbeddingProvider: () => ({ embed: mockEmbed }),
+        getAiProvider: jest.fn(),
+        embeddingBackendConfigured: () => true,
+    };
+});
 // The spend gate is not what this measures (see the unit suite's note).
 jest.mock('@/app-layer/ai/budget', () => ({
     assertAiSpendAllowed: jest.fn().mockResolvedValue({ ok: true }),

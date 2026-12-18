@@ -10,9 +10,13 @@
  *     never tool calls — those aren't idempotent / cleanly serialisable).
  *     TTL via `AI_CACHE_TTL_SECONDS` (default 3600s).
  *
- *   • EMBEDDING cache — keyed by model + sha256(normalised text). Longer
- *     TTL via `AI_EMBED_CACHE_TTL_SECONDS` (default 30 days) since
- *     embeddings are fully deterministic.
+ *   • EMBEDDING cache — keyed by the embedding IDENTITY (backend, model,
+ *     requested width, query prefix — `embeddingCacheIdentity()`) +
+ *     sha256(normalised text). Longer TTL via `AI_EMBED_CACHE_TTL_SECONDS`
+ *     (default 30 days) since embeddings are fully deterministic. Until
+ *     2026-12-18 the key carried the model name alone, which was enough while
+ *     one backend existed; with two to compare, another backend's or another
+ *     prefix's cached vector would have been served for the same text.
  *
  * Normalisation (trim + collapse whitespace) is applied before hashing so
  * trivially-different-but-equal prompts share a cache entry.
@@ -36,7 +40,11 @@ import { createHash } from 'node:crypto';
 import { getRedis } from '@/lib/redis';
 import { env } from '@/env';
 import { logger } from '@/lib/observability/logger';
-import type { AiCompletion, AiCompleteOptions } from '@/app-layer/ai/provider/types';
+import type {
+    AiCompletion,
+    AiCompleteOptions,
+    EmbeddingCacheIdentity,
+} from '@/app-layer/ai/provider/types';
 
 /** The routed task name — a plain string at the cache layer (no AI import cycle). */
 type AiTaskLike = string;
@@ -150,16 +158,28 @@ export async function setCachedCompletion<T = unknown>(
 
 // ─── Embedding cache ──────────────────────────────────────────────
 
-function embeddingKey(model: string, text: string): string {
-    return `${PREFIX}:emb:${model}:${sha256(normalizeText(text))}`;
+/**
+ * Exported for its test: the property is that ANY part of the identity moving
+ * moves the key. The model name stays readable in the key for an operator
+ * scanning Redis; the rest is hashed in a fixed field order, so two identities
+ * that differ only in which field holds a value cannot collide.
+ */
+export function embeddingKey(identity: EmbeddingCacheIdentity, text: string): string {
+    const spec = sha256(
+        JSON.stringify([identity.backend, identity.model, identity.dimensions, identity.queryPrefix]),
+    );
+    return `${PREFIX}:emb:${identity.model}:${spec}:${sha256(normalizeText(text))}`;
 }
 
 /** Look up a cached embedding vector. null on miss / no-Redis / error. */
-export async function getCachedEmbedding(model: string, text: string): Promise<number[] | null> {
+export async function getCachedEmbedding(
+    identity: EmbeddingCacheIdentity,
+    text: string,
+): Promise<number[] | null> {
     const redis = getRedis();
     if (!redis) return null;
     try {
-        const raw = await redis.get(embeddingKey(model, text));
+        const raw = await redis.get(embeddingKey(identity, text));
         if (raw === null) return null;
         return JSON.parse(raw) as number[];
     } catch (err) {
@@ -172,11 +192,15 @@ export async function getCachedEmbedding(model: string, text: string): Promise<n
 }
 
 /** Store an embedding vector (no-op without Redis). */
-export async function setCachedEmbedding(model: string, text: string, vector: number[]): Promise<void> {
+export async function setCachedEmbedding(
+    identity: EmbeddingCacheIdentity,
+    text: string,
+    vector: number[],
+): Promise<void> {
     const redis = getRedis();
     if (!redis) return;
     try {
-        await redis.set(embeddingKey(model, text), JSON.stringify(vector), 'EX', embedTtl());
+        await redis.set(embeddingKey(identity, text), JSON.stringify(vector), 'EX', embedTtl());
     } catch (err) {
         logger.warn('ai-cache embedding set failed', {
             component: 'ai-cache',

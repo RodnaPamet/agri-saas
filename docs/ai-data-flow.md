@@ -23,6 +23,31 @@ data leaves the box and whether PII redaction runs.
 "EXTERNAL" means the prompt content is transmitted off-box to a hosted
 third party. "LOCAL" means it never leaves the operator's infrastructure.
 
+## Embeddings — a separate role, and nothing enabled in production
+
+Embeddings (RAG ingestion and the search query) are resolved by
+`getEmbeddingProvider()` from the `AI_EMBED_*` variables, independently of
+the completion backend above, and they do NOT go through
+`completeWithRouting`: **no redaction runs on an embedding call.** What is
+sent is the chunk text being stored and the question being searched,
+verbatim (with an optional instruction prefix, `AI_EMBED_QUERY_PREFIX` /
+`AI_EMBED_PASSAGE_PREFIX`).
+
+| `AI_EMBED_BACKEND` | Host | Leaves the box? |
+|---|---|---|
+| unset, production defaults | none — retrieval runs keyword-only and makes no call | **No** (nothing is sent) |
+| `tei` | self-hosted HuggingFace Text Embeddings Inference (e.g. `intfloat/multilingual-e5-base`) | **No**, when TEI runs on the operator's own infrastructure |
+| `ollama` | self-hosted Ollama | **No** |
+| `openai` | OpenAI's API (`text-embedding-3-small`, asked for 768 dimensions) | **Yes** — chunk text (a tenant's own chunks included, via the `embed-chunks` job) and every search query go to OpenAI |
+| `openrouter` | OpenRouter (proxies upstream embedding models) | **Yes** |
+
+**Production today (2026-12-18): no embedding backend is set**, so retrieval
+is keyword-only and no text leaves the box for embedding. The `tei` and
+`openai` examples in `deploy/env.prod.example` exist so the two can be
+measured against each other; which one (if either) serves production is the
+owner's choice, and choosing `openai` makes OpenAI an external recipient of
+knowledge-base text, tenants' own chunks and farmers' questions.
+
 ## What is redacted before an EXTERNAL call
 
 `src/lib/security/ai-redaction.ts::redactForExternal` replaces detected

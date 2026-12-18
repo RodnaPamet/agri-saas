@@ -43,7 +43,11 @@ const mockDeliverReportToSharePoint = jest.fn();
 const mockComputeNextRun = jest.fn();
 
 const mockEmbed = jest.fn();
-jest.mock('@/app-layer/ai/provider', () => ({ getEmbeddingProvider: () => ({ embed: mockEmbed }) }));
+jest.mock('@/app-layer/ai/provider', () => ({
+    // Real prefixing (no prefix is configured in the env mock), double factory.
+    asEmbeddingPassages: jest.requireActual('@/app-layer/ai/provider').asEmbeddingPassages,
+    getEmbeddingProvider: () => ({ embed: mockEmbed }),
+}));
 
 /*
  * The AI spend gate (#2666). `runEmbedChunks` calls `assertAiSpendAllowed`
@@ -138,6 +142,23 @@ describe('runEmbedChunks', () => {
         expect(mockEmbed).toHaveBeenCalledTimes(1);
         expect(mockEmbed).toHaveBeenCalledWith({ texts: ['wheat agronomy', 'barley agronomy'] });
         expect(mockExecuteRaw).toHaveBeenCalledTimes(2);
+    });
+
+    it('embeds each chunk with the PASSAGE prefix, never the query one (e5, 2026-12-18)', async () => {
+        const saved = { q: process.env.AI_EMBED_QUERY_PREFIX, p: process.env.AI_EMBED_PASSAGE_PREFIX };
+        process.env.AI_EMBED_QUERY_PREFIX = 'query: ';
+        process.env.AI_EMBED_PASSAGE_PREFIX = 'passage: ';
+        try {
+            await runEmbedChunks({ tenantId: 't1' });
+            expect(mockEmbed).toHaveBeenCalledWith({
+                texts: ['passage: wheat agronomy', 'passage: barley agronomy'],
+            });
+        } finally {
+            if (saved.q === undefined) delete process.env.AI_EMBED_QUERY_PREFIX;
+            else process.env.AI_EMBED_QUERY_PREFIX = saved.q;
+            if (saved.p === undefined) delete process.env.AI_EMBED_PASSAGE_PREFIX;
+            else process.env.AI_EMBED_PASSAGE_PREFIX = saved.p;
+        }
     });
 
     it('returns early without paying for an empty provider call', async () => {

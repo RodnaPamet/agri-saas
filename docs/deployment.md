@@ -226,8 +226,16 @@ Subcommands:
   design — a 768-dim embedding model alongside 7 other Compose services
   is a memory risk that VM doesn't need to take), so `corpus` currently
   exits non-zero with a message naming the missing env var. It never
-  silently writes a chunk with no usable embedding. Configure a hosted
-  embeddings endpoint (e.g. OpenAI) before running this subcommand.
+  silently writes a chunk with no usable embedding. Configure one of the
+  two working backends in that block before running this subcommand —
+  multilingual-e5-base behind TEI (`AI_EMBED_BACKEND=tei`, with the
+  `query: ` / `passage: ` prefixes) or OpenAI's text-embedding-3-small
+  (`AI_EMBED_BACKEND=openai`, which alone is asked for 768 dimensions; a
+  hosted OpenAI URL WITHOUT that value does not embed at all). Neither is
+  set in production; the owner picks one after measuring both (2026-12-18).
+  Switching backend, model or prefix leaves every stored vector in the
+  wrong space and `corpus` fills only NULL vectors, so clear them first
+  (`UPDATE "KnowledgeChunk" SET "embedding" = NULL`) — the block says so.
   **`corpus --keyword-only`** is the explicit alternative (owner decision
   2026-12-18): it needs no backend, writes the chunks WITHOUT vectors, and
   the keyword branch of retrieval finds them. A later plain `corpus` run
