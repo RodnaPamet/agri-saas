@@ -213,6 +213,109 @@ const config = [
             ],
         },
     },
+    /**
+     * TYPE-AWARE rules — #2993. Must stay LAST: a later block without a
+     * `files:` key would otherwise re-set the parser for these paths.
+     *
+     * ## Why these two rules need type information at all
+     *
+     * Calling an async function and discarding its promise is legal
+     * TypeScript, so `tsc` cannot see it by design. #2735 measured what that
+     * costs: `verifyPlatformApiKey` is synchronous and asserts by THROWING, at
+     * 20 bare call sites. Making it async for per-person credentials would
+     * have left every one of those returning a promise nobody reads — the
+     * throw never reaches the handler and the gate **fails OPEN**, with `tsc`
+     * and `lint` both green.
+     *
+     * The `Lint` ceiling could not see it either: it counts findings from
+     * rules that RAN, and a rule the engine never ran contributes nothing.
+     * That is `engine-ships-the-rule-disabled` one level up — not a rule
+     * shipped disabled, but a rule that could not be enabled in this
+     * configuration at all.
+     *
+     * ## `checksVoidReturn.attributes: false`, measured
+     *
+     * Full strictness reports 207 findings across `src/**`; with JSX
+     * attributes exempt it reports 65. The 142 that vanish are every one an
+     * `onClick={async () => …}` handler — idiomatic React, and a different
+     * hazard from the fail-open one above. Keeping them would mean 142 edits
+     * that change no behaviour while burying the 57 floating promises that
+     * matter.
+     *
+     * ## Scope, and the one gap
+     *
+     * `src/**` and `tests/**`. NOT `scripts/**` — and the first draft of this
+     * comment got the reason wrong, so here it is correctly.
+     *
+     * `tsconfig.json` does exclude `scripts`, but there is a SECOND program:
+     * `tsconfig.scripts.json`, which `npm run typecheck` runs as its second
+     * invocation over a CURATED include list — the production entrypoints
+     * (`worker`, `scheduler`, `seed`, `machine-listener`) and the scripts that
+     * WRITE to a database (#806, #1485). Those files therefore do have a
+     * program and could be type-aware linted by pointing `projectService` at
+     * that config.
+     *
+     * They are left out anyway, because #806 already decided the shape of this
+     * and the decision is about STRICTNESS, not tooling: "the rest of
+     * `scripts/` is one-off operational tooling that does not hold to the
+     * app's strictness, and folding it in would make this a migration instead
+     * of a gate." Extending type-aware linting across all of `scripts/` is
+     * that migration. The narrower move — lint only what
+     * `tsconfig.scripts.json` already covers — is defensible and is left for
+     * its own change, with its own measurement.
+     *
+     * So: a floating promise in a CI script is still invisible, and that is a
+     * standing gap rather than an oversight. Note two of the twelve scripts
+     * that emit a workflow command are `.ts`; the rest are `.mjs` and `.sh`,
+     * which no TypeScript rule can reach whatever the config says.
+     *
+     * ## It needs heap
+     *
+     * With Node's default heap the full run dies — `Aborted (core dumped)`
+     * after ~6 minutes, having written nothing. The `Lint` job therefore sets
+     * `NODE_OPTIONS=--max-old-space-size=12288`, and that figure is measured,
+     * not copied: 8192 (what the test jobs use) sits just BELOW this
+     * program's ~9.8 GB working set, so it passed locally and OOM'd in CI.
+     * The job's own comment carries the numbers.
+     */
+    {
+        files: ['src/**/*.ts', 'src/**/*.tsx', 'tests/**/*.ts', 'tests/**/*.tsx'],
+        /**
+         * `projectService` can only type a file that EXISTS in a program, and
+         * `tests/guards/lint-gate-can-fail.test.ts` lints through
+         * `eslint --stdin --stdin-filename` at a synthetic path chosen so the
+         * config cascade resolves the way it does in CI. Under the type-aware
+         * block that path has no program, and the failure is not a parse error
+         * but an OOM: measured, one such invocation exhausts the 4GB default
+         * heap building a program for a file that is not on disk.
+         *
+         * So the one synthetic path is ignored here. It is named exactly, not
+         * matched by a `__*__` pattern — `src/components/ui/hooks/__tests__`
+         * and its siblings are REAL directories holding real files, and a
+         * pattern wide enough to cover the probe would quietly drop them from
+         * type-aware linting. `type-aware-linting-covers-its-scope` asserts
+         * every entry here resolves to no file on disk, so an ignore that
+         * starts hiding real source fails.
+         */
+        ignores: ['src/components/__lint_gate_probe__.tsx'],
+        languageOptions: {
+            // `tseslint.parser`, never a direct `@typescript-eslint/parser`
+            // import — the same single-reference reasoning the plugin import
+            // at the top of this file carries.
+            parser: tseslint.parser,
+            parserOptions: {
+                projectService: true,
+                tsconfigRootDir: import.meta.dirname,
+            },
+        },
+        rules: {
+            '@typescript-eslint/no-floating-promises': 'warn',
+            '@typescript-eslint/no-misused-promises': [
+                'warn',
+                { checksVoidReturn: { attributes: false } },
+            ],
+        },
+    },
 ];
 
 export default config;

@@ -26,6 +26,9 @@ function atCeiling(): Measurement {
         unjustified: LIMITS.unjustifiedCeiling,
         inert: LIMITS.inertCeiling,
         severity2: { ...LIMITS.severity2 },
+        // The #2993 control: one finding on the fixture is the PASSING state.
+        // Zero is the "type-aware linting is not running" failure, proved below.
+        typeAwareControl: 1,
     };
 }
 
@@ -137,6 +140,7 @@ describe('lint ceiling — an empty selection is not a pass', () => {
             unjustified: 0,
             inert: 0,
             severity2: {},
+            typeAwareControl: 1,
         };
         // Ceilings zeroed so ONLY the floor and the stale-map check can speak —
         // otherwise this would pass for the drift-sentinel's reasons instead.
@@ -215,5 +219,76 @@ describe('measure() reads the fields the gate depends on', () => {
         expect(m.suppressed).toBe(0);
         expect(m.errors).toBe(1);
         expect(m.warnings).toBe(2);
+    });
+    it('MUTATION: type-aware linting reporting NOTHING fails the gate', () => {
+        // The failure no ceiling can express. When `projectService` stops
+        // resolving, both rules report zero, every counter here gets SMALLER,
+        // and a smaller number is what a fixed finding looks like.
+        const m = atCeiling();
+        m.typeAwareControl = 0;
+
+        const failures = evaluate(m);
+        expect(failures.join('\n')).toMatch(/type-aware linting reported NOTHING/);
+    });
+
+    it('MUTATION: that failure is reported FIRST, and forbids lowering the ceiling', () => {
+        // The ordering is the deliverable. With the rules dead the drift
+        // sentinel also fires, saying "warnings is N but the ceiling is M —
+        // lower it to N" — and following that hint banks the broken state for
+        // good. So the control has to be read first and has to say so.
+        const m = atCeiling();
+        m.typeAwareControl = 0;
+        m.warnings = LIMITS.warningCeiling - LIMITS.slack - 10;
+
+        const failures = evaluate(m);
+        expect(failures.length).toBeGreaterThan(1);
+        expect(failures[0]).toMatch(/type-aware linting reported NOTHING/);
+        expect(failures[0]).toMatch(/DO NOT lower any ceiling/);
+        // The sentinel is still there — this is about which one is read first.
+        expect(failures.join('\n')).toMatch(/ratchet has slack/);
+    });
+
+    it('CONTROL: one finding on the fixture is enough; the gate does not want more', () => {
+        // A floor, not a target. Pinning an exact count would fail the day
+        // somebody adds a second deliberate case to the fixture.
+        const m = atCeiling();
+        m.typeAwareControl = 5;
+        expect(evaluate(m)).toEqual([]);
+    });
+
+    it('CONTROL: `measure` counts the control finding from a REAL result shape', () => {
+        // The field is only as good as what fills it, and `measure` keys on a
+        // path suffix — so a renamed fixture must stop counting rather than
+        // silently keep passing on some other file's findings.
+        const result = (filePath: string, ruleId: string | null): never =>
+            ({
+                filePath,
+                messages: [{ ruleId, severity: 1, message: 'x' }],
+                suppressedMessages: [],
+                errorCount: 0,
+                warningCount: 1,
+            }) as never;
+
+        const hit = measure(
+            [result('/repo/tests/fixtures/type-aware/floating-promise.fixture.ts',
+                '@typescript-eslint/no-floating-promises')],
+            '/repo',
+        );
+        expect(hit.typeAwareControl).toBe(1);
+
+        // Same rule, different file — not the control.
+        const elsewhere = measure(
+            [result('/repo/src/anything.ts', '@typescript-eslint/no-floating-promises')],
+            '/repo',
+        );
+        expect(elsewhere.typeAwareControl).toBe(0);
+
+        // The control file, a different rule — not the control either.
+        const wrongRule = measure(
+            [result('/repo/tests/fixtures/type-aware/floating-promise.fixture.ts',
+                '@typescript-eslint/no-explicit-any')],
+            '/repo',
+        );
+        expect(wrongRule.typeAwareControl).toBe(0);
     });
 });

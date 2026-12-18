@@ -61,6 +61,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { blankNonCode } from '../helpers/blank-non-code';
 import { collectSourceFiles } from '../helpers/collect-files';
 
 const ROOT = path.resolve(__dirname, '../..');
@@ -124,7 +125,13 @@ function testsNamedForAModule(): Named[] {
     for (const abs of tests) {
         const basename = path.basename(abs).replace(/\.test\.tsx?$/, '');
         if (!modules.has(basename)) continue;
-        const src = fs.readFileSync(abs, 'utf8');
+        // Comments blanked, strings KEPT. Both halves matter: an `@/lib/x`
+        // named in a docblock is not an import, and counting it would mark a
+        // non-reaching test as reaching — a MISSED offender, which is the
+        // quiet direction. Strings must survive because the reach mechanisms
+        // ARE string literals (`from '@/…'`, `roots: ['src']`), so blanking
+        // them would erase the thing being looked for and accuse every file.
+        const src = blankNonCode(fs.readFileSync(abs, 'utf8'));
         out.push({
             rel: path.relative(ROOT, abs),
             basename,
@@ -193,6 +200,19 @@ describe('a test named for a module reaches it (#3374)', () => {
             .filter(([, code]) => !REACHES_SOURCE.test(code))
             .map(([name]) => name);
         expect(unrecognised).toEqual([]);
+    });
+
+    it('CONTROL: a reach named only in a COMMENT does not count', () => {
+        // The failure this blanking prevents, in both directions. A docblock
+        // naming `@/lib/x` must NOT satisfy the pattern; the same text as a
+        // real import must.
+        const inAComment = blankNonCode(
+            "/** Tests the behaviour of `@/lib/x` and reads src/lib/x.ts. */\nconst a = 1;\n",
+        );
+        expect(REACHES_SOURCE.test(inAComment)).toBe(false);
+
+        const asAnImport = blankNonCode("import { x } from '@/lib/x';\n");
+        expect(REACHES_SOURCE.test(asAnImport)).toBe(true);
     });
 
     it('CONTROL: guards fall OUT of the population by construction', () => {

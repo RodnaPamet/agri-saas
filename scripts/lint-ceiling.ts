@@ -75,6 +75,13 @@ export interface Measurement {
     unjustified: number;
     /** Suppressions of rules configured at severity 2, keyed by file and rule. */
     severity2: Record<Severity2Key, number>;
+    /**
+     * `no-floating-promises` findings on the #2993 control fixture.
+     *
+     * Zero means TYPE-AWARE LINTING IS NOT RUNNING, which is the one failure
+     * this gate could not otherwise name. See `evaluate`.
+     */
+    typeAwareControl: number;
 }
 
 export interface Limits {
@@ -172,7 +179,31 @@ export const LIMITS: Limits = {
     // (`GreetingHeader`, `FarmTasksClient` — nine other files already read it
     // that way), eight stale `eslint-disable` directives deleted, and two
     // misplaced ones relocated so they suppress what they name.
-    warningCeiling: 69,
+    // 69 -> 128 for #2993, and this is the one raise in this file that is NOT
+    // `actual + 25`. Type-aware linting is enabled for the first time
+    // (`no-floating-promises` + `no-misused-promises`, see the block at the end
+    // of `eslint.config.mjs`), and a rule the engine never ran contributed
+    // nothing to any counter here — which is exactly why #2735's fail-open
+    // hazard was invisible to this gate.
+    //
+    // Measured on the full tree: 129 warnings, of which 77 are the new rules
+    // (69 `no-floating-promises`, 8 `no-misused-promises`) and 52 pre-existing.
+    // So the raise is +60 over a ceiling that was itself 25 above an actual of
+    // 44.
+    //
+    // ONE of those 69 is deliberate and must never be fixed: the floating
+    // promise in `tests/fixtures/type-aware/floating-promise.fixture.ts`, which
+    // is the positive control proving these rules still run at all. So this
+    // line may be ratcheted down to 53, never to 52.
+    //
+    // The gap is deliberately ZERO rather than the 25 `slack` sanctions. The
+    // point of enabling these rules is to fail on the NEXT floating promise,
+    // and 25 points of headroom is 25 of them landing green. The 76 existing
+    // findings stay visible and countable, which is what a ratchet is for —
+    // lower this line as they are fixed. A `void` prefix is NOT a fix: it
+    // silences the rejection rather than handling it, so in a client component
+    // it converts a reported finding into an unhandled rejection.
+    warningCeiling: 129,
     // Two changes landed on this line and both reasons stand.
     //
     // #1376 LOWERED it 1580 -> 1578: the retired `/api/auth/register` carried
@@ -315,6 +346,16 @@ export const LIMITS: Limits = {
 };
 
 /** Reduce ESLint's per-file results to the numbers the gate is expressed in. */
+/**
+ * The file carrying a deliberate floating promise, as the positive control for
+ * the type-aware rules (#2993).
+ *
+ * Relative suffix rather than an absolute path, because `measure` is also
+ * called from tests with synthetic results.
+ */
+export const TYPE_AWARE_CONTROL_FIXTURE =
+    'tests/fixtures/type-aware/floating-promise.fixture.ts';
+
 export function measure(results: ESLint.LintResult[], cwd: string): Measurement {
     const m: Measurement = {
         files: 0,
@@ -324,6 +365,7 @@ export function measure(results: ESLint.LintResult[], cwd: string): Measurement 
         inert: 0,
         unjustified: 0,
         severity2: {},
+        typeAwareControl: 0,
     };
     const prefix = cwd.endsWith('/') ? cwd : `${cwd}/`;
 
@@ -341,6 +383,14 @@ export function measure(results: ESLint.LintResult[], cwd: string): Measurement 
                 (msg.message ?? '').startsWith('Unused eslint-disable directive')
             ) {
                 m.inert += 1;
+            }
+        }
+
+        if (result.filePath.endsWith(TYPE_AWARE_CONTROL_FIXTURE)) {
+            for (const msg of result.messages) {
+                if (msg.ruleId === '@typescript-eslint/no-floating-promises') {
+                    m.typeAwareControl += 1;
+                }
             }
         }
 
@@ -371,6 +421,34 @@ export function measure(results: ESLint.LintResult[], cwd: string): Measurement 
 /** Every reason this measurement fails the gate. Empty means pass. */
 export function evaluate(m: Measurement, limits: Limits = LIMITS): string[] {
     const failures: string[] = [];
+
+    // FIRST, because it changes how every number below should be read.
+    //
+    // The type-aware rules (#2993) need a TypeScript program, and when
+    // `projectService` stops resolving — a tsconfig edit, a parser major, a
+    // renamed root — they report NOTHING. Both rules then contribute zero and
+    // every counter here simply gets smaller, which no ceiling can distinguish
+    // from the findings having been fixed.
+    //
+    // Worse, the drift sentinel below would fire with "warnings is 52 but the
+    // ceiling is 128 — lower it to 52", and a person following that hint would
+    // bank the broken state permanently. So this failure is reported first and
+    // says plainly not to do that.
+    if (m.typeAwareControl === 0) {
+        failures.push(
+            `type-aware linting reported NOTHING on its control fixture `
+                + `(${TYPE_AWARE_CONTROL_FIXTURE}).\n`
+                + `  That file holds a deliberate floating promise, so `
+                + `\`@typescript-eslint/no-floating-promises\` must report at least one\n`
+                + `  finding there. Zero means the rules are not running at all — check `
+                + `\`projectService\` and\n`
+                + `  \`tsconfigRootDir\` in the last block of eslint.config.mjs, and that `
+                + `tsconfig.json still\n`
+                + `  includes tests/. DO NOT lower any ceiling to match the smaller `
+                + `counts: every number\n`
+                + `  in the table above is understated while this is zero.`,
+        );
+    }
 
     // Checked FIRST. Every count below is a selection, and an empty selection
     // satisfies every ceiling — so "did we look at anything?" has to be settled
@@ -484,6 +562,7 @@ export function report(m: Measurement, limits: Limits = LIMITS): string {
         row('  ...without a `-- reason`', m.unjustified, limits.unjustifiedCeiling, '≤'),
         row('  ...of error-severity rules', Object.values(m.severity2).reduce((a, b) => a + b, 0),
             Object.values(limits.severity2).reduce((a, b) => a + b, 0), '≤'),
+        row('type-aware control findings', m.typeAwareControl, 1, '≥'),
         '',
     ].join('\n');
 }
