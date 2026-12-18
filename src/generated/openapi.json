@@ -21715,6 +21715,25 @@
             ],
             "description": "The outline's bounding box, WGS84 degrees; null without an outline."
           },
+          "labelPoint": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "lon": {
+                "type": "number"
+              },
+              "lat": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "lon",
+              "lat"
+            ],
+            "description": "Where to put the slope label on a map: the centre of the largest circle that fits inside the outline, so it is always inside the field — a centroid is not, for an L- or crescent-shaped one."
+          },
           "meanDeg": {
             "type": [
               "number",
@@ -21840,6 +21859,7 @@
           "status",
           "unknownReason",
           "box",
+          "labelPoint",
           "meanDeg",
           "medianDeg",
           "p90Deg",

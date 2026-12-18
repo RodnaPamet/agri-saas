@@ -2,7 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useTranslations } from 'next-intl';
+import { useFormatter, useTranslations } from 'next-intl';
 import { useParams, useSearchParams } from 'next/navigation';
 import type { Geometry } from 'geojson';
 import { EntityDetailLayout } from '@/components/layout/EntityDetailLayout';
@@ -52,6 +52,7 @@ import { useOfflineSync } from '@/lib/offline/use-offline-sync';
 import { cn } from '@/lib/cn';
 import type { MapParcel } from '@/components/ui/map/MapCanvas';
 import { nitrateZoneOverlay, nitrateZonePath, type NitrateZoneCoverage } from '@/components/agro/nitrate-zone';
+import { parcelSlopePath, slopeMapLabel, type ParcelSlopeView } from '@/components/agro/parcel-slope';
 import {
     VEGETATION_INDICES,
     vegetationIndexById,
@@ -472,6 +473,28 @@ function LocationDetailBody() {
     // a second map nobody asked for.
     const zoneQ = useTenantSWR<NitrateZoneCoverage>(sheetParcelId ? nitrateZonePath(sheetParcelId) : null);
     const zoneOverlay = nitrateZoneOverlay(zoneQ.data);
+
+    // The open parcel's slope (owner, 2026-12-18): a label inside the field on
+    // the map, and the details behind «i» in the sheet. The label and the «i»
+    // open the SAME details, so the open state lives here.
+    const slopeQ = useTenantSWR<ParcelSlopeView>(sheetParcelId ? parcelSlopePath(sheetParcelId) : null);
+    // Held as the parcel it is open FOR, so moving to another parcel closes it
+    // without an effect resetting state.
+    const [slopeInfoFor, setSlopeInfoFor] = useState<string | null>(null);
+    const slopeInfoOpen = slopeInfoFor !== null && slopeInfoFor === sheetParcelId;
+    const setSlopeInfoOpen = (open: boolean) => setSlopeInfoFor(open ? sheetParcelId : null);
+    const tSlope = useTranslations('ag.parcelSlope');
+    const slopeFmt = useFormatter();
+    const slopeAt = slopeMapLabel(slopeQ.data);
+    const slopeLabel = slopeAt
+        ? {
+              lon: slopeAt.lon,
+              lat: slopeAt.lat,
+              text: tSlope('mapLabel', { pct: slopeFmt.number(slopeAt.pct, { maximumFractionDigits: 1 }) }),
+              ariaLabel: tSlope('mapLabelAria', { pct: slopeFmt.number(slopeAt.pct, { maximumFractionDigits: 1 }) }),
+              onOpen: () => setSlopeInfoOpen(true),
+          }
+        : null;
 
     // Soil-view colouring: parcelId → class colour, plus the set of classes
     // present (for the legend) and whether any parcel is still "soil pending".
@@ -1009,6 +1032,7 @@ function LocationDetailBody() {
                             // button selects a single one (operator focus).
                             flyToOnSelect
                             zoneOverlay={zoneOverlay}
+                            slopeLabel={slopeLabel}
                             // Phone-native: thumb-reachable zoom + find-my-field
                             // (with live-tracking), lifted clear of the fixed
                             // bottom-tab bar.
@@ -1243,6 +1267,9 @@ function LocationDetailBody() {
                 onOpenChange={(o) => { if (!o) setSheetParcelId(null); }}
                 parcel={sheetParcel}
                 nitrateZone={zoneQ.data ?? null}
+                slope={slopeQ.data ?? null}
+                slopeInfoOpen={slopeInfoOpen}
+                onSlopeInfoOpenChange={setSlopeInfoOpen}
                 locationId={locationId}
                 smartDefaults={smartQ.data}
                 onCreated={() => { setSheetParcelId(null); setTab('operations'); void opsQ.mutate(); }}

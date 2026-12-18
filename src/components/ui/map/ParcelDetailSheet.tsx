@@ -17,6 +17,8 @@
 import { useTranslations } from 'next-intl';
 import type { NitrateZoneCoverage } from '@/components/agro/nitrate-zone';
 import { NitrateZoneSheetLine } from '@/components/agro/NitrateZoneSheetLine';
+import { SlopeSheetLine } from '@/components/agro/SlopeSheetLine';
+import type { ParcelSlopeView } from '@/components/agro/parcel-slope';
 import { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
@@ -86,6 +88,10 @@ export interface ParcelDetailSheetProps {
      * out rather than guessed.
      */
     nitrateZone?: NitrateZoneCoverage | null;
+    /** The open parcel's slope (#3539): a line, and the details behind its «i». */
+    slope?: ParcelSlopeView | null;
+    slopeInfoOpen?: boolean;
+    onSlopeInfoOpenChange?: (open: boolean) => void;
 }
 
 type InputKind = 'PRODUCT' | 'FERTILIZER';
@@ -99,6 +105,9 @@ export function ParcelDetailSheet({
     onCreated,
     onCropChanged,
     nitrateZone = null,
+    slope = null,
+    slopeInfoOpen = false,
+    onSlopeInfoOpenChange,
 }: ParcelDetailSheetProps) {
 
     const t = useTranslations('ag.map');
@@ -399,6 +408,14 @@ export function ParcelDetailSheet({
                 {/* Nitrate vulnerable zone (#3529): the answer in one line, and
                     the legend for the amber part when the map draws one. */}
                 <NitrateZoneSheetLine coverage={nitrateZone} />
+
+                {/* Slope (#3539): the number the map shows inside the field,
+                    and its details behind «i». */}
+                <SlopeSheetLine
+                    slope={slope}
+                    open={slopeInfoOpen}
+                    onOpenChange={(open) => onSlopeInfoOpenChange?.(open)}
+                />
 
                 {/* The create-operation form — one exclusive input kind. Only
                     mounted with a parcel so the operator picker (react-query)

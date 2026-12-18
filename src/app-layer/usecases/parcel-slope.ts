@@ -32,6 +32,11 @@ export interface ParcelSlope {
     unknownReason: SlopeUnknownReason | null;
     /** The outline's bounding box, WGS84 — which half of the country it is in, for the winter ban. */
     box: { west: number; south: number; east: number; north: number } | null;
+    /**
+     * Where a map puts the slope label: the centre of the largest circle that
+     * fits inside the outline — always inside it, unlike a centroid.
+     */
+    labelPoint: { lon: number; lat: number } | null;
     meanDeg: number | null;
     medianDeg: number | null;
     p90Deg: number | null;
@@ -51,6 +56,8 @@ interface SlopeRow {
     south: number | null;
     east: number | null;
     north: number | null;
+    labelLon: number | null;
+    labelLat: number | null;
     pixels: number | null;
     meanDeg: number | null;
     medianDeg: number | null;
@@ -72,11 +79,16 @@ export async function getParcelSlope(ctx: RequestContext, parcelId: string): Pro
         });
         if (!parcel) throw codedNotFound('PARCEL_NOT_FOUND', 'Parcel not found.');
 
-        const unknown = (reason: SlopeUnknownReason, box: ParcelSlope['box'] = null): ParcelSlope => ({
+        const unknown = (
+            reason: SlopeUnknownReason,
+            box: ParcelSlope['box'] = null,
+            labelPoint: ParcelSlope['labelPoint'] = null,
+        ): ParcelSlope => ({
             parcelId,
             status: 'unknown',
             unknownReason: reason,
             box,
+            labelPoint,
             meanDeg: null,
             medianDeg: null,
             p90Deg: null,
@@ -92,6 +104,8 @@ export async function getParcelSlope(ctx: RequestContext, parcelId: string): Pro
         const [row] = await db.$queryRaw<SlopeRow[]>(parcelSlopeSql(ctx.tenantId, parcelId));
         if (!row || !row.hasOutline) return unknown('no-outline');
         const box = { west: Number(row.west), south: Number(row.south), east: Number(row.east), north: Number(row.north) };
+        const labelPoint =
+            row.labelLon === null || row.labelLat === null ? null : { lon: Number(row.labelLon), lat: Number(row.labelLat) };
 
         // Every tile under the parcel must be loaded: a parcel straddling a
         // tile edge with one half missing would be measured on half of itself.
@@ -99,11 +113,11 @@ export async function getParcelSlope(ctx: RequestContext, parcelId: string): Pro
         // was asked for and the model has none (open sea).
         const tiles = demTilesForBox(box.west, box.south, box.east, box.north);
         const rows = await db.demTile.findMany({ where: { tileKey: { in: tiles } }, select: { tileKey: true, absent: true } });
-        if (rows.length < tiles.length) return unknown('elevation-pending', box);
-        if (rows.some((t) => t.absent)) return unknown('no-elevation', box);
+        if (rows.length < tiles.length) return unknown('elevation-pending', box, labelPoint);
+        if (rows.some((t) => t.absent)) return unknown('no-elevation', box, labelPoint);
 
         const pixels = row.pixels === null ? 0 : Number(row.pixels);
-        if (pixels === 0 || row.meanDeg === null || row.medianDeg === null) return unknown('no-elevation', box);
+        if (pixels === 0 || row.meanDeg === null || row.medianDeg === null) return unknown('no-elevation', box, labelPoint);
 
         const classes: Record<number, number> = {};
         for (const c of row.classes ?? []) classes[Number(c.cls)] = Number(c.n);
@@ -115,6 +129,7 @@ export async function getParcelSlope(ctx: RequestContext, parcelId: string): Pro
             status: 'measured',
             unknownReason: null,
             box,
+            labelPoint,
             meanDeg: r1(meanDeg),
             medianDeg: r1(medianDeg),
             p90Deg: row.p90Deg === null ? null : r1(Number(row.p90Deg)),

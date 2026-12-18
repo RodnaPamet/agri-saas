@@ -31,7 +31,7 @@ import { validatePolygonGeometry, type PolygonValidity } from '@/lib/geo/polygon
 import { SOIL_TILE_MAX_ZOOM } from '@/lib/geo/soil-tiles';
 import bbox from '@turf/bbox';
 import type { CadastreOverlayStatus } from '@/lib/dto/cadastre-overlay.dto';
-import { Crosshairs3, MapPosition, Minus, Plus } from '@/components/ui/icons/nucleo';
+import { CircleInfo, Crosshairs3, MapPosition, Minus, Plus } from '@/components/ui/icons/nucleo';
 import { useReducedMotion } from '@/components/ui/hooks';
 import { cn } from '@/lib/cn';
 import type { StyleSpecification } from 'maplibre-gl';
@@ -157,6 +157,13 @@ export interface MapCanvasProps {
      * the parcel whose sheet is open.
      */
     zoneOverlay?: Polygon | MultiPolygon | null;
+    /**
+     * The open parcel's slope, drawn INSIDE the field (owner, 2026-12-18) at
+     * the server's label point — the centre of the largest circle that fits,
+     * so it is inside even an L-shaped field. A button: it opens the same
+     * details as the sheet's «i». The host passes it only for the open parcel.
+     */
+    slopeLabel?: { lon: number; lat: number; text: string; ariaLabel: string; onOpen: () => void } | null;
     /**
      * On-map thumb practices (zoom ±, find-my-field). Opt-in so the read-only
      * operator/prescription paths are unchanged unless they ask for it.
@@ -307,6 +314,7 @@ export function MapCanvas({
     cadastreOverlay = null,
     cadastreParcels = null,
     zoneOverlay = null,
+    slopeLabel = null,
     showPractices = false,
     practicesBottomInset = 12,
     liveTracking = false,
@@ -1173,6 +1181,26 @@ export function MapCanvas({
                         </div>
                     </Marker>
                 ))}
+
+                {/* The open parcel's slope, inside the field. Offset below the
+                    name label, which sits near the same middle. */}
+                {!drawing && slopeLabel && (
+                    <Marker longitude={slopeLabel.lon} latitude={slopeLabel.lat} anchor="center" offset={[0, 26]}>
+                        <button
+                            type="button"
+                            id="map-slope-label"
+                            aria-label={slopeLabel.ariaLabel}
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                slopeLabel.onOpen();
+                            }}
+                            className="flex items-center gap-tight rounded-full bg-bg-default/90 px-2 py-0.5 text-xs font-semibold text-content-emphasis shadow-sm ring-1 ring-border-default"
+                        >
+                            {slopeLabel.text}
+                            <CircleInfo aria-hidden="true" className="h-3.5 w-3.5" />
+                        </button>
+                    </Marker>
+                )}
 
                 {/* GPS breadcrumb (live-tracking) — drawn under the dot. */}
                 {tracking && trail.length > 1 && (

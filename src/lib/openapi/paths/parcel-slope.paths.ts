@@ -26,6 +26,14 @@ export const ParcelSlopeSchema = z
             .object({ west: z.number(), south: z.number(), east: z.number(), north: z.number() })
             .nullable()
             .openapi({ description: "The outline's bounding box, WGS84 degrees; null without an outline." }),
+        labelPoint: z
+            .object({ lon: z.number(), lat: z.number() })
+            .nullable()
+            .openapi({
+                description:
+                    'Where to put the slope label on a map: the centre of the largest circle that fits inside the '
+                    + 'outline, so it is always inside the field — a centroid is not, for an L- or crescent-shaped one.',
+            }),
         meanDeg: z.number().nullable(),
         medianDeg: z.number().nullable(),
         p90Deg: z.number().nullable(),

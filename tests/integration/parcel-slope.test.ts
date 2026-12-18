@@ -84,6 +84,8 @@ describeFn('parcel slope — real PostGIS raster', () => {
         await parcel(loc.id, 'hill', square(24.03, 43.02));
         await parcel(loc.id, 'flat', square(24.23, 43.02));
         await parcel(loc.id, 'smallHill', square(24.03, 43.03, 0.0006));
+        // A thin L on the flat piece: its centroid falls in the empty corner.
+        await parcel(loc.id, 'ell', 'POLYGON((24.21 43.01, 24.218 43.01, 24.218 43.0105, 24.2105 43.0105, 24.2105 43.018, 24.21 43.018, 24.21 43.01))');
         // In tile N42_E024, which is not loaded.
         await parcel(loc.id, 'offTile', square(24.03, 42.5));
         await parcel(loc.id, 'noOutline', null);
@@ -109,6 +111,26 @@ describeFn('parcel slope — real PostGIS raster', () => {
         expect(s.pixelM!).toBeLessThan(32);
         expect(s.lowConfidence).toBe(false);
         expect(s.attribution).toMatch(/COPERNICUS/);
+    });
+
+    it('the label point is inside the outline — even an L-shaped one', async () => {
+        const s = await getParcelSlope(READER_A, ids.hill!);
+        expect(s.labelPoint!.lon).toBeGreaterThan(24.03);
+        expect(s.labelPoint!.lon).toBeLessThan(24.034);
+        expect(s.labelPoint!.lat).toBeGreaterThan(43.02);
+        expect(s.labelPoint!.lat).toBeLessThan(43.024);
+
+        const l = await getParcelSlope(READER_A, ids.ell!);
+        const inside = await globalPrisma.$queryRawUnsafe<Array<{ inside: boolean; centroidInside: boolean }>>(
+            `SELECT ST_Contains("geometry", ST_SetSRID(ST_MakePoint($1, $2), 4326)) AS inside,
+                    ST_Contains("geometry", ST_Centroid("geometry")) AS "centroidInside"
+             FROM "Parcel" WHERE "id" = $3`,
+            l.labelPoint!.lon, l.labelPoint!.lat, ids.ell!,
+        );
+        // CONTROL: the centroid of this L really is outside, so the assertion
+        // below is about the choice of point and not about an easy shape.
+        expect(inside[0]!.centroidInside).toBe(false);
+        expect(inside[0]!.inside).toBe(true);
     });
 
     it('a flat field is flat in both schemes', async () => {
@@ -143,7 +165,7 @@ describeFn('parcel slope — real PostGIS raster', () => {
 
     it('no outline is unknown', async () => {
         const s = await getParcelSlope(READER_A, ids.noOutline!);
-        expect(s).toMatchObject({ status: 'unknown', unknownReason: 'no-outline', box: null });
+        expect(s).toMatchObject({ status: 'unknown', unknownReason: 'no-outline', box: null, labelPoint: null });
     });
 
     it("another farm cannot read this farm's parcel", async () => {
