@@ -20,7 +20,9 @@
  *   - retrieval-recall (roadmap A4) runs the REAL `retrieve()` over the
  *     GLOBAL corpus and reports recall@1/3/5. It needs a database with the
  *     corpus ingested; without one (the CI job) it is NOT ASSESSED with the
- *     reason. See `retrieval-recall.ts`.
+ *     reason. See `retrieval-recall.ts`. The 80-question holdout
+ *     (`retrieval-recall-holdout`) runs the same way as a second suite; its
+ *     cases are drafts, so its figures are labelled UNREVIEWED.
  *
  * ## Why "not assessed" and not 1.0 (#3505 finding 3)
  *
@@ -48,7 +50,6 @@ import type { ZodType } from 'zod';
 import { env } from '@/env';
 import { getAiProvider, type AiProvider } from '@/app-layer/ai/provider';
 import { OpenAiCompatibleProvider, inferBackend } from '@/app-layer/ai/provider';
-import { getPermissionsForRole } from '@/lib/permissions';
 import {
     askAgronomyAdvisor,
     type AdvisorDeps,
@@ -63,7 +64,14 @@ import {
 } from '@/app-layer/ai/safety/disclaimer';
 import { parsePesticideSafety } from '@/app-layer/schemas/product-safety';
 import { scoreExact, scoreContains, scoreWithJudge } from './score';
-import { runRetrievalRecall, type RecallFigures, type RetrievalRecallReport } from './retrieval-recall';
+import {
+    HOLDOUT_RETRIEVAL_DATASET,
+    HOLDOUT_RETRIEVAL_SUITE,
+    runRetrievalRecall,
+    type RecallFigures,
+    type RetrievalRecallReport,
+} from './retrieval-recall';
+import { offlineCtx } from './offline-context';
 import type { RequestContext } from '@/app-layer/types';
 import type { RetrievedChunk } from '@/app-layer/ai/rag/retrieve';
 
@@ -109,30 +117,18 @@ interface SuiteSummary {
     mode?: string | null;
     /** retrieval-recall only: recall@1/3/5 overall and per passage language. */
     recall?: { overall: RecallFigures; byPassageLanguage: { bg: RecallFigures; en: RecallFigures } };
+    /**
+     * retrieval-recall only: whether every case of the dataset is reviewed.
+     * `false` marks the figures UNREVIEWED (the holdout ships as drafts).
+     */
+    reviewed?: boolean;
 }
 
 function readJson<T>(path: string): T {
     return JSON.parse(readFileSync(path, 'utf8')) as T;
 }
 
-// ── Offline request context (no DB, no auth) ──
-function offlineCtx(): RequestContext {
-    return {
-        requestId: 'eval-runner',
-        userId: 'eval-user',
-        tenantId: 'eval-tenant',
-        tenantSlug: 'eval',
-        role: 'ADMIN',
-        permissions: {
-            canRead: true,
-            canWrite: true,
-            canAdmin: true,
-            canAudit: true,
-            canExport: true,
-        },
-        appPermissions: getPermissionsForRole('ADMIN'),
-    };
-}
+// ── Offline request context (no DB, no auth): ./offline-context.ts ──
 
 // ── MCQ ──
 interface McqCase {
@@ -546,7 +542,7 @@ function summarise(results: CaseResult[]): SuiteSummary[] {
 function printMarkdown(
     summaries: SuiteSummary[],
     baseline: SuiteSummary[] | null,
-    retrieval: RetrievalRecallReport | null,
+    retrievals: readonly RetrievalRecallReport[],
 ): void {
     const baselineBySuite = new Map((baseline ?? []).map((s) => [s.suite, s]));
     const lines: string[] = [];
@@ -565,17 +561,24 @@ function printMarkdown(
             delta = (d >= 0 ? '+' : '') + d.toFixed(3);
             if (d < -REGRESSION_TOLERANCE) regressions.push(`${s.suite} (${delta})`);
         }
+        const unreviewed = s.reviewed === false ? ' (UNREVIEWED)' : '';
         lines.push(
-            `| ${s.suite} | ${s.passed}/${s.total} | ${s.judgeSkipped} | ${
+            `| ${s.suite}${unreviewed} | ${s.passed}/${s.total} | ${s.judgeSkipped} | ${
                 s.meanScore == null ? 'not assessed' : s.meanScore.toFixed(3)
             } | ${delta} |`,
         );
     }
-    if (retrieval) {
+    for (const retrieval of retrievals) {
         const pct = (v: number | null) => (v == null ? 'not assessed' : v.toFixed(3));
         lines.push('');
-        lines.push(`### Retrieval recall@k (${retrieval.modeDetail})`);
+        lines.push(`### Retrieval recall@k — ${retrieval.suite} (${retrieval.modeDetail})`);
         lines.push('');
+        if (!retrieval.reviewed) {
+            lines.push(
+                `**UNREVIEWED:** \`${retrieval.dataset}\` holds draft cases; these figures rest on labels nobody has reviewed.`,
+            );
+            lines.push('');
+        }
         lines.push(
             `${retrieval.questions} Bulgarian questions over ${retrieval.passagesCovered} of ${retrieval.passages} GLOBAL corpus passages.`,
         );
@@ -629,8 +632,15 @@ async function main(): Promise<number> {
     results.push(...(await runSafety()));
     // Retrieval-only recall@k (roadmap A4). Needs a database with the GLOBAL
     // corpus ingested; without one it is NOT ASSESSED with the reason.
-    const retrieval = await runRetrievalRecall(offlineCtx(), DATASETS);
-    results.push(...retrieval.cases);
+    // The holdout (2026-12-18) is a second suite over the same corpus.
+    const retrievals = [
+        await runRetrievalRecall(offlineCtx(), DATASETS),
+        await runRetrievalRecall(offlineCtx(), DATASETS, {
+            file: HOLDOUT_RETRIEVAL_DATASET,
+            suiteName: HOLDOUT_RETRIEVAL_SUITE,
+        }),
+    ];
+    for (const r of retrievals) results.push(...r.cases);
 
     // Optional Dhenu2 A/B run — default OFF (env unset). CI unaffected.
     const abSpec = process.env.AI_EVAL_AB_BACKEND;
@@ -640,14 +650,17 @@ async function main(): Promise<number> {
     }
 
     const summaries = summarise(results);
-    const retrievalSummary = summaries.find((s) => s.suite === 'retrieval-recall');
-    if (retrievalSummary) {
+    for (const { report: r } of retrievals) {
+        const retrievalSummary = summaries.find((s) => s.suite === r.suite);
+        if (!retrievalSummary) continue;
         // The suite mean is recall@5 (a case scores 1 when a relevant passage
-        // is in the top 5); the mode and the full breakdown ride beside it.
-        retrievalSummary.mode = retrieval.report.mode;
+        // is in the top 5); the mode, the review status and the full
+        // breakdown ride beside it.
+        retrievalSummary.mode = r.mode;
+        retrievalSummary.reviewed = r.reviewed;
         retrievalSummary.recall = {
-            overall: retrieval.report.overall,
-            byPassageLanguage: retrieval.report.byPassageLanguage,
+            overall: r.overall,
+            byPassageLanguage: r.byPassageLanguage,
         };
     }
     const baseline = existsSync(BASELINE_PATH)
@@ -658,12 +671,16 @@ async function main(): Promise<number> {
         generatedAt: new Date().toISOString(),
         judgeEnabled: provider != null,
         suites: summaries,
-        retrieval: retrieval.report,
+        retrieval: retrievals.map((r) => r.report),
         cases: results,
     };
     writeFileSync(REPORT_PATH, JSON.stringify(report, null, 2) + '\n');
 
-    printMarkdown(summaries, baseline, retrieval.report);
+    printMarkdown(
+        summaries,
+        baseline,
+        retrievals.map((r) => r.report),
+    );
 
     // Non-blocking: always exit 0. The report carries the signal.
     return 0;

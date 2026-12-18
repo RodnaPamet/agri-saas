@@ -38,6 +38,21 @@
  * There is no offline embedding fixture: the repository has no deterministic
  * embedder, and a made-up one would measure itself rather than the production
  * model. The vector branch is assessed only against a real embedding backend.
+ *
+ * ## Two datasets, and a review status on each figure
+ *
+ * `retrieval-recall.json` is the development set: the keyword branch's prefix
+ * length was chosen on it, so a figure from it says how well that choice fits
+ * the questions it was tuned on. `retrieval-recall-holdout.json` (80 questions,
+ * 2026-12-18) was written afterwards to check the choice on questions it never
+ * saw. The runner runs each as its own suite (`retrieval-recall`,
+ * `retrieval-recall-holdout`). A dataset whose cases are not ALL reviewed
+ * reports `reviewed: false`, and the runner labels its figures UNREVIEWED:
+ * the holdout ships as drafts (owner decision 2026-12-18).
+ *
+ * `prefixLength` is a MEASUREMENT seam: it is handed to `retrieve()` as
+ * `keywordPrefixLength`, which no product caller passes. Omitted, retrieval
+ * runs exactly as production does.
  */
 import { readFileSync } from 'fs';
 import { join } from 'path';
@@ -53,6 +68,13 @@ export const RECALL_KS = [1, 3, 5] as const;
 const TOP_K = Math.max(...RECALL_KS);
 const PROBE_TIMEOUT_MS = 10_000;
 
+/** The development set's file, and the suite name its cases report under. */
+export const DEFAULT_RETRIEVAL_DATASET = 'retrieval-recall.json';
+export const DEFAULT_RETRIEVAL_SUITE = 'retrieval-recall';
+/** The holdout (2026-12-18): drafts, checked against the development set. */
+export const HOLDOUT_RETRIEVAL_DATASET = 'retrieval-recall-holdout.json';
+export const HOLDOUT_RETRIEVAL_SUITE = 'retrieval-recall-holdout';
+
 export interface RetrievalCase {
     id: string;
     question: string;
@@ -67,7 +89,23 @@ export interface RetrievalCase {
 
 export interface RetrievalDataset {
     version: number;
+    description?: string;
+    labelledBy?: string;
+    /** Free text describing the dataset's review as a whole. */
+    reviewStatus?: string;
     cases: RetrievalCase[];
+}
+
+export interface RetrievalRecallOptions {
+    /** Dataset file under `datasetsDir`. Default {@link DEFAULT_RETRIEVAL_DATASET}. */
+    file?: string;
+    /** Suite name on every case result. Default {@link DEFAULT_RETRIEVAL_SUITE}. */
+    suiteName?: string;
+    /**
+     * MEASUREMENT ONLY: the keyword prefix length handed to `retrieve()`
+     * (`keywordPrefixLength`). Omitted, retrieval runs as production does.
+     */
+    prefixLength?: number | null;
 }
 
 export interface RecallFigures {
@@ -81,6 +119,17 @@ export interface RecallFigures {
 export type RetrievalMode = 'hybrid' | 'keyword-only';
 
 export interface RetrievalRecallReport {
+    /** The suite name its cases report under. */
+    suite: string;
+    /** The dataset file measured. */
+    dataset: string;
+    /**
+     * Whether EVERY case of the dataset is reviewed. False for a draft
+     * dataset (or any draft case): its figures are unreviewed and labelled so.
+     */
+    reviewed: boolean;
+    /** The keyword prefix length measured, or `'default'` (production's). */
+    prefixLength: number | null | 'default';
     assessed: boolean;
     mode: RetrievalMode | null;
     /** Why this mode (or why not assessed), in words. */
@@ -97,7 +146,7 @@ export interface RetrievalRecallReport {
 /** One case's outcome, in the runner's CaseResult shape. */
 export interface RetrievalCaseResult {
     id: string;
-    suite: 'retrieval-recall';
+    suite: string;
     score: number | null;
     passed: boolean;
     skipped: boolean;
@@ -105,8 +154,21 @@ export interface RetrievalCaseResult {
     detail: string;
 }
 
-export function loadRetrievalDataset(datasetsDir: string): RetrievalDataset {
-    return JSON.parse(readFileSync(join(datasetsDir, 'retrieval-recall.json'), 'utf8')) as RetrievalDataset;
+export function loadRetrievalDataset(datasetsDir: string, file: string = DEFAULT_RETRIEVAL_DATASET): RetrievalDataset {
+    return JSON.parse(readFileSync(join(datasetsDir, file), 'utf8')) as RetrievalDataset;
+}
+
+/**
+ * True only when the dataset has cases and every one is reviewed (its
+ * `reviewStatus` starts with "reviewed"). A draft case — or an empty
+ * dataset, which reviews nothing — makes the whole dataset's figures
+ * unreviewed.
+ */
+export function datasetReviewed(dataset: RetrievalDataset): boolean {
+    return (
+        dataset.cases.length > 0 &&
+        dataset.cases.every((c) => typeof c.reviewStatus === 'string' && /^reviewed\b/i.test(c.reviewStatus.trim()))
+    );
 }
 
 /**
@@ -162,13 +224,22 @@ export function recallReport(
 
 const EMPTY: RecallFigures = { at1: null, at3: null, at5: null, questions: 0 };
 
+interface SuiteIdentity {
+    suite: string;
+    dataset: string;
+    reviewed: boolean;
+    prefixLength: number | null | 'default';
+}
+
 function notAssessed(
+    id: SuiteIdentity,
     dataset: RetrievalDataset,
     reason: string,
     problems: string[],
 ): { report: RetrievalRecallReport; cases: RetrievalCaseResult[] } {
     return {
         report: {
+            ...id,
             assessed: false,
             mode: null,
             modeDetail: `not assessed: ${reason}`,
@@ -181,7 +252,7 @@ function notAssessed(
         },
         cases: dataset.cases.map((c) => ({
             id: c.id,
-            suite: 'retrieval-recall',
+            suite: id.suite,
             score: null,
             passed: false,
             skipped: true,
@@ -244,21 +315,33 @@ async function readStoredChunks(
 export async function runRetrievalRecall(
     ctx: RequestContext,
     datasetsDir: string,
+    opts: RetrievalRecallOptions = {},
 ): Promise<{ report: RetrievalRecallReport; cases: RetrievalCaseResult[] }> {
-    const dataset = loadRetrievalDataset(datasetsDir);
+    const file = opts.file ?? DEFAULT_RETRIEVAL_DATASET;
+    const dataset = loadRetrievalDataset(datasetsDir, file);
     const problems = retrievalDatasetProblems(dataset);
+    const id: SuiteIdentity = {
+        suite: opts.suiteName ?? DEFAULT_RETRIEVAL_SUITE,
+        dataset: file,
+        reviewed: datasetReviewed(dataset),
+        prefixLength: opts.prefixLength === undefined ? 'default' : opts.prefixLength,
+    };
+    // Only an explicit prefix reaches retrieve(); otherwise it is called with
+    // exactly the options production uses.
+    const measurement = opts.prefixLength === undefined ? {} : { keywordPrefixLength: opts.prefixLength };
 
     const url = process.env.DATABASE_URL;
-    if (!url) return notAssessed(dataset, 'no database: DATABASE_URL is unset', problems);
+    if (!url) return notAssessed(id, dataset, 'no database: DATABASE_URL is unset', problems);
 
     const corpusRefs = GLOBAL_CORPUS.map((e) => e.sourceRef);
     const stored = await readStoredChunks(url, corpusRefs);
-    if ('reason' in stored) return notAssessed(dataset, stored.reason, problems);
+    if ('reason' in stored) return notAssessed(id, dataset, stored.reason, problems);
 
     const present = new Set(stored.chunks.map((c) => c.sourceRef));
     const missing = corpusRefs.filter((r) => !present.has(r));
     if (missing.length > 0) {
         return notAssessed(
+            id,
             dataset,
             `GLOBAL corpus not ingested: ${present.size} of ${corpusRefs.length} passages present (run npm run rag:ingest)`,
             problems,
@@ -292,16 +375,22 @@ export async function runRetrievalRecall(
     // it were a measurement.
     const control = GLOBAL_CORPUS[0];
     try {
-        const got = await retrieve(ctx, { query: control.text.slice(0, 60), topK: TOP_K, language: control.language });
+        const got = await retrieve(ctx, {
+            query: control.text.slice(0, 60),
+            topK: TOP_K,
+            language: control.language,
+            ...measurement,
+        });
         if (!got.some((ch) => refById.get(ch.id) === control.sourceRef)) {
             return notAssessed(
+                id,
                 dataset,
                 `positive control failed: retrieve() did not return ${control.sourceRef} for its own opening words`,
                 problems,
             );
         }
     } catch (err) {
-        return notAssessed(dataset, `positive control failed: retrieve() threw (${message(err)})`, problems);
+        return notAssessed(id, dataset, `positive control failed: retrieve() threw (${message(err)})`, problems);
     }
     const languageByRef = new Map(GLOBAL_CORPUS.map((e) => [e.sourceRef, e.language]));
     const ranked: Array<RankedRetrieval | null> = [];
@@ -309,14 +398,14 @@ export async function runRetrievalRecall(
 
     for (const c of dataset.cases) {
         try {
-            const chunks = await retrieve(ctx, { query: c.question, topK: TOP_K, language: c.language });
+            const chunks = await retrieve(ctx, { query: c.question, topK: TOP_K, language: c.language, ...measurement });
             const refs = chunks.map((ch) => refById.get(ch.id) ?? `other:${ch.id}`);
             const r: RankedRetrieval = { relevant: c.relevantRefs, ranked: refs };
             ranked.push(r);
             const hit = recallAtK([r], TOP_K) === 1;
             cases.push({
                 id: c.id,
-                suite: 'retrieval-recall',
+                suite: id.suite,
                 score: hit ? 1 : 0,
                 passed: hit,
                 skipped: false,
@@ -327,7 +416,7 @@ export async function runRetrievalRecall(
             ranked.push(null);
             cases.push({
                 id: c.id,
-                suite: 'retrieval-recall',
+                suite: id.suite,
                 score: null,
                 passed: false,
                 skipped: true,
@@ -338,10 +427,11 @@ export async function runRetrievalRecall(
     }
 
     const measured = ranked.filter((r): r is RankedRetrieval => r != null);
-    if (measured.length === 0) return notAssessed(dataset, 'retrieve() failed for every question', problems);
+    if (measured.length === 0) return notAssessed(id, dataset, 'retrieve() failed for every question', problems);
 
     return {
         report: {
+            ...id,
             assessed: true,
             mode,
             modeDetail,
