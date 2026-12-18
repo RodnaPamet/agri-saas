@@ -158,6 +158,18 @@ export interface MapCanvasProps {
      */
     zoneOverlay?: Polygon | MultiPolygon | null;
     /**
+     * The open parcel's ДЗЕС 8 landscape features (#3576): suggestions dashed,
+     * confirmed ones solid. Drawn above the parcel fills; the host passes them
+     * only for the open parcel.
+     */
+    landscapeOverlay?: FeatureCollection<MultiPolygon, { status: string; kind: string }> | null;
+    /**
+     * In 'edit' mode, the polygons to make editable INSTEAD of the parcels —
+     * redrawing one landscape feature (#3576). `onUpdateGeometry` then reports
+     * the target's id.
+     */
+    editTargets?: Array<{ id: string; geometry: Polygon }> | null;
+    /**
      * The open parcel's slope, drawn INSIDE the field (owner, 2026-12-18) at
      * the server's label point — the centre of the largest circle that fits,
      * so it is inside even an L-shaped field. A button: it opens the same
@@ -314,6 +326,8 @@ export function MapCanvas({
     cadastreOverlay = null,
     cadastreParcels = null,
     zoneOverlay = null,
+    landscapeOverlay = null,
+    editTargets = null,
     slopeLabel = null,
     showPractices = false,
     practicesBottomInset = 12,
@@ -820,13 +834,17 @@ export function MapCanvas({
                 });
             } else {
                 // edit — seed existing single-Polygon parcels as editable
-                // features (MultiPolygon imports aren't vertex-editable here).
-                const seed = parcels
-                    .filter((p) => p.geometry?.type === 'Polygon')
+                // features (MultiPolygon imports aren't vertex-editable here),
+                // or the host's own targets when it passes some (a landscape
+                // feature being redrawn, #3576). The id rides `parcelId` so
+                // the change handler below serves both.
+                const seed = (editTargets
+                    ? editTargets.map((t) => ({ id: t.id, geometry: t.geometry }))
+                    : parcels.filter((p) => p.geometry?.type === 'Polygon').map((p) => ({ id: p.id, geometry: p.geometry as Polygon })))
                     .map((p) => ({
                         type: 'Feature' as const,
                         properties: { mode: 'polygon', parcelId: p.id },
-                        geometry: p.geometry as Polygon,
+                        geometry: p.geometry,
                     }));
                 if (seed.length) {
                     try {
@@ -1181,6 +1199,31 @@ export function MapCanvas({
                         </div>
                     </Marker>
                 ))}
+
+                {/* The open parcel's ДЗЕС 8 landscape features (#3576).
+                    Hidden while authoring so the feature being redrawn is
+                    not drawn twice. */}
+                {!drawing && landscapeOverlay && landscapeOverlay.features.length > 0 && (
+                    <Source id="landscape-features" type="geojson" data={landscapeOverlay}>
+                        <Layer
+                            id="landscape-features-fill"
+                            type="fill"
+                            paint={{ 'fill-color': '#16a34a', 'fill-opacity': ['case', ['==', ['get', 'status'], 'CONFIRMED'], 0.45, 0.25] }}
+                        />
+                        <Layer
+                            id="landscape-features-line-confirmed"
+                            type="line"
+                            filter={['==', ['get', 'status'], 'CONFIRMED']}
+                            paint={{ 'line-color': '#14532d', 'line-width': 2 }}
+                        />
+                        <Layer
+                            id="landscape-features-line-suggested"
+                            type="line"
+                            filter={['!=', ['get', 'status'], 'CONFIRMED']}
+                            paint={{ 'line-color': '#15803d', 'line-width': 1.5, 'line-dasharray': [2, 1] }}
+                        />
+                    </Source>
+                )}
 
                 {/* The open parcel's slope, inside the field. Offset below the
                     name label, which sits near the same middle. */}

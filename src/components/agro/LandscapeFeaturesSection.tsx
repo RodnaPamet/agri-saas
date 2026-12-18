@@ -1,0 +1,162 @@
+'use client';
+
+/**
+ * The map sheet's ДЗЕС 8 landscape features (#3576): what was detected on and
+ * within 5 m of the parcel, each confirmable, deletable and — on the web —
+ * redrawable, with the rules that come with them (keep them; no cutting
+ * 1 March – 31 July). Every detection is a suggestion and says so, with the
+ * year of the imagery it came from.
+ *
+ * The page owns redrawing, because the MAP does the editing: this section
+ * asks for it (`onRedraw`) and offers save/cancel while it is on.
+ */
+import { useFormatter, useTranslations } from 'next-intl';
+import { useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { useToastWithUndo } from '@/components/ui/hooks';
+import { apiPatch } from '@/lib/api-client';
+import { useTenantApiUrl } from '@/lib/tenant-context-provider';
+import { useDateFormat } from '@/lib/i18n/use-date-format';
+import { editablePolygon, landscapeFeaturePath, type ParcelLandscapeFeatures } from './landscape-features';
+
+const KIND_KEY = {
+    SINGLE_TREE: 'kindSingleTree',
+    TREE_ROW: 'kindTreeRow',
+    TREE_GROUP: 'kindTreeGroup',
+    HEDGEROW: 'kindHedgerow',
+} as const;
+
+export function LandscapeFeaturesSection({
+    data,
+    hidden,
+    onHide,
+    onChanged,
+    redrawingId,
+    onRedraw,
+    onRedrawSave,
+    onRedrawCancel,
+    redrawSaving,
+    redrawFailed,
+}: {
+    data: ParcelLandscapeFeatures | null;
+    hidden: ReadonlySet<string>;
+    onHide: (id: string, hide: boolean) => void;
+    onChanged: () => Promise<unknown> | void;
+    redrawingId: string | null;
+    onRedraw: (featureId: string) => void;
+    onRedrawSave: () => void;
+    onRedrawCancel: () => void;
+    redrawSaving: boolean;
+    redrawFailed: boolean;
+}) {
+    const t = useTranslations('ag.landscape');
+    const format = useFormatter();
+    const { formatDayMonth } = useDateFormat();
+    const buildUrl = useTenantApiUrl();
+    const triggerUndo = useToastWithUndo();
+    const [busy, setBusy] = useState<string | null>(null);
+    const [failed, setFailed] = useState(false);
+
+    if (!data) return null;
+    const num = (v: number) => format.number(v, { maximumFractionDigits: 0 });
+    const shown = data.features.filter((f) => !hidden.has(f.id));
+
+    const confirmFeature = async (id: string) => {
+        setBusy(id);
+        setFailed(false);
+        try {
+            await apiPatch(buildUrl(landscapeFeaturePath(id)), { status: 'CONFIRMED' });
+            await onChanged();
+        } catch {
+            setFailed(true);
+        } finally {
+            setBusy(null);
+        }
+    };
+
+    const remove = (id: string) => {
+        onHide(id, true);
+        triggerUndo({
+            message: t('deleted'),
+            undoMessage: t('undo'),
+            action: () => apiPatch(buildUrl(landscapeFeaturePath(id)), { status: 'DELETED' }),
+            undoAction: () => onHide(id, false),
+            onCommit: () => void onChanged(),
+            onError: () => {
+                onHide(id, false);
+                setFailed(true);
+            },
+        });
+    };
+
+    return (
+        <section id="parcel-sheet-landscape" className="space-y-tight text-sm" aria-labelledby="parcel-sheet-landscape-title">
+            <p id="parcel-sheet-landscape-title" className="font-medium text-content-emphasis">{t('title')}</p>
+
+            {data.scannedAt === null ? (
+                <p className="text-content-muted">{data.scanPending ? t('scanning') : t('notScanned')}</p>
+            ) : shown.length === 0 ? (
+                <p className="text-content-muted">{t('none')}</p>
+            ) : (
+                <>
+                    <p className="text-content-muted">{t('checkOnSite')}</p>
+                    <ul className="max-h-72 space-y-tight overflow-y-auto">
+                        {shown.map((f) => {
+                            const year = f.imageryDate ? f.imageryDate.slice(0, 4) : null;
+                            const canRedraw = editablePolygon(f) !== null;
+                            const redrawing = redrawingId === f.id;
+                            return (
+                                <li key={f.id} className="space-y-tight rounded-md border border-border-subtle px-2 py-1.5">
+                                    <div className="flex flex-wrap items-baseline justify-between gap-tight">
+                                        <span className="font-medium">{t(KIND_KEY[f.kind])}</span>
+                                        <span className={f.status === 'CONFIRMED' ? 'text-content-success' : 'text-content-muted'}>
+                                            {f.status === 'CONFIRMED' ? t('confirmed') : t('suggested')}
+                                        </span>
+                                    </div>
+                                    <p className="text-content-muted">
+                                        {t('measures', { length: num(f.lengthM), width: num(f.widthM), height: num(f.maxHeightM) })}
+                                        {year ? ` · ${t('imagery', { year })}` : ''}
+                                    </p>
+                                    {redrawing ? (
+                                        <div className="space-y-tight">
+                                            <p className="text-content-muted">{t('redrawHint')}</p>
+                                            <div className="flex flex-wrap gap-tight">
+                                                <Button size="sm" variant="primary" loading={redrawSaving} onClick={onRedrawSave}>{t('save')}</Button>
+                                                <Button size="sm" variant="secondary" onClick={onRedrawCancel}>{t('cancel')}</Button>
+                                            </div>
+                                            {redrawFailed ? <p className="text-content-error">{t('saveFailed')}</p> : null}
+                                        </div>
+                                    ) : (
+                                        <div className="flex flex-wrap gap-tight">
+                                            {f.status === 'SUGGESTED' ? (
+                                                <Button size="sm" variant="secondary" loading={busy === f.id} onClick={() => void confirmFeature(f.id)}>
+                                                    {t('confirm')}
+                                                </Button>
+                                            ) : null}
+                                            {canRedraw ? (
+                                                <Button size="sm" variant="secondary" disabled={redrawingId !== null} onClick={() => onRedraw(f.id)}>
+                                                    {t('redraw')}
+                                                </Button>
+                                            ) : null}
+                                            <Button size="sm" variant="ghost" disabled={redrawingId !== null} onClick={() => remove(f.id)}>
+                                                {t('delete')}
+                                            </Button>
+                                        </div>
+                                    )}
+                                </li>
+                            );
+                        })}
+                    </ul>
+                </>
+            )}
+
+            {failed ? <p className="text-content-error">{t('saveFailed')}</p> : null}
+            {data.woodlandM2 > 0 ? (
+                <p className="text-content-muted">{t('woodland', { ha: format.number(data.woodlandM2 / 10_000, { maximumFractionDigits: 1 }) })}</p>
+            ) : null}
+            <p>{t('keep')}</p>
+            <p>{t('cuttingBan', { from: formatDayMonth(data.noCutting.from), to: formatDayMonth(data.noCutting.to) })}</p>
+            <p className="text-xs text-content-subtle">{t('credit')}</p>
+        </section>
+    );
+}

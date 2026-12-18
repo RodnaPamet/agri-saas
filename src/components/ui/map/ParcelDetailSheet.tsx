@@ -19,7 +19,7 @@ import type { NitrateZoneCoverage } from '@/components/agro/nitrate-zone';
 import { NitrateZoneSheetLine } from '@/components/agro/NitrateZoneSheetLine';
 import { SlopeSheetLine } from '@/components/agro/SlopeSheetLine';
 import type { ParcelSlopeView } from '@/components/agro/parcel-slope';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import useSWR from 'swr';
@@ -92,6 +92,11 @@ export interface ParcelDetailSheetProps {
     slope?: ParcelSlopeView | null;
     slopeInfoOpen?: boolean;
     onSlopeInfoOpenChange?: (open: boolean) => void;
+    /**
+     * The open parcel's ДЗЕС 8 landscape features (#3576). A slot, because the
+     * page owns redrawing — the MAP does the editing.
+     */
+    landscape?: ReactNode;
 }
 
 type InputKind = 'PRODUCT' | 'FERTILIZER';
@@ -108,6 +113,7 @@ export function ParcelDetailSheet({
     slope = null,
     slopeInfoOpen = false,
     onSlopeInfoOpenChange,
+    landscape = null,
 }: ParcelDetailSheetProps) {
 
     const t = useTranslations('ag.map');
@@ -416,6 +422,8 @@ export function ParcelDetailSheet({
                     open={slopeInfoOpen}
                     onOpenChange={(open) => onSlopeInfoOpenChange?.(open)}
                 />
+
+                {landscape}
 
                 {/* The create-operation form — one exclusive input kind. Only
                     mounted with a parcel so the operator picker (react-query)
