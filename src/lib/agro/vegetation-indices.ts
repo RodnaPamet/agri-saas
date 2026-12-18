@@ -4,13 +4,12 @@
  * The single source of truth for the map's satellite index overlays —
  * the toolbar toggle buttons, the legend ramp, and the tile-route slug all
  * read from here so adding an index is one entry, not five copy-pasted
- * blocks. The Earth-Engine band math + `getMap` palette live server-side in
- * `earth-engine.ts` (which imports only the `VegetationIndex` type from
- * here); this module carries NO server dependency so it is safe to import
- * from the client bundle.
+ * blocks. The band math (`src/lib/imagery/index-composite.ts`) and the
+ * colour ramps (`index-recipes.ts`) live server-side; this module carries NO
+ * server dependency so it is safe to import from the client bundle.
  *
  * All five are computed from a recent cloud-masked Sentinel-2 median
- * composite over a 30-day window (see `earth-engine.ts`). Only one overlay
+ * composite of the block's fields, from our own pipeline (#3595). Only one overlay
  * is ever active at a time — they are mutually exclusive on the map.
  */
 

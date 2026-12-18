@@ -1,17 +1,8 @@
 /**
  * Farm-risk parcel card — honesty of the satellite copy.
  *
- * The card's LOADING line is gated on `geeConfigured`, not just on
- * `isLoading`:
- *
- *     {riskQ.isLoading && !risk
- *         ? geeConfigured ? t('analyzing') : t('loading')
- *         : …}
- *
- * On a deployment with no Earth-Engine credentials nothing is analysed —
- * the request never touches a satellite pass — so claiming "Analysing
- * satellite imagery…" is a lie. That is the regression this file locks:
- * flip the gate off and test #1 fails.
+ * The card's LOADING line claims imagery analysis, which is true on every
+ * deployment since #3585 (our own Sentinel-2 pipeline needs no credentials).
  *
  * Same harness also covers the three cheap payload assertions:
  *   • NDVI/NDMI readings render beside the level badges;
@@ -136,7 +127,7 @@ function setRisk(state: SwrState) {
     riskState.isLoading = state.isLoading;
 }
 
-function renderClient(geeConfigured: boolean) {
+function renderClient() {
     // FarmRiskClient renders <Tooltip>s. While TOOLTIPS_ENABLED was false
     // those returned their child bare, so no provider was needed; with
     // tooltips live, Radix requires one — the app mounts it at the root.
@@ -145,7 +136,6 @@ function renderClient(geeConfigured: boolean) {
             <FarmRiskClient
                 tenantSlug="acme"
                 locations={LOCATIONS}
-                geeConfigured={geeConfigured}
             />
         </TooltipProvider>,
     );
@@ -156,37 +146,21 @@ beforeEach(() => {
     setRisk({ data: undefined, isLoading: true });
 });
 
-describe('FarmRiskClient — loading copy is gated on geeConfigured', () => {
-    it('says only "Loading…" — never the imagery claim — when Earth Engine is NOT configured', () => {
-        renderClient(false);
-
-        expect(screen.getByText('Loading…')).toBeInTheDocument();
-        // The regression: without credentials no imagery is analysed, so
-        // the analysis claim must not appear.
-        expect(
-            screen.queryByText('Analysing satellite imagery…'),
-        ).not.toBeInTheDocument();
-    });
-
-    it('says "Analysing satellite imagery…" when Earth Engine IS configured', () => {
-        renderClient(true);
-
-        expect(
-            screen.getByText('Analysing satellite imagery…'),
-        ).toBeInTheDocument();
-        expect(screen.queryByText('Loading…')).not.toBeInTheDocument();
+describe('FarmRiskClient — loading copy', () => {
+    it('says "Analysing satellite imagery…" while the reading loads', () => {
+        renderClient();
+        expect(screen.getByText('Analysing satellite imagery…')).toBeInTheDocument();
     });
 
     it('drops the loading line entirely once the payload lands, even mid-revalidation', () => {
         // `isLoading && !risk` — a revalidation with data already in hand
         // shows the readings, not a loading line.
         setRisk({ data: makeRisk(), isLoading: true });
-        renderClient(true);
+        renderClient();
 
         expect(
             screen.queryByText('Analysing satellite imagery…'),
         ).not.toBeInTheDocument();
-        expect(screen.queryByText('Loading…')).not.toBeInTheDocument();
         expect(screen.getByText('NDVI 0.72')).toBeInTheDocument();
     });
 });
@@ -194,7 +168,7 @@ describe('FarmRiskClient — loading copy is gated on geeConfigured', () => {
 describe('FarmRiskClient — landed risk payload', () => {
     it('renders the NDVI/NDMI readings alongside the level badges', () => {
         setRisk({ data: makeRisk(), isLoading: false });
-        renderClient(true);
+        renderClient();
 
         // Raw indices, tabular-nums spans.
         expect(screen.getByText('NDVI 0.72')).toBeInTheDocument();
@@ -222,14 +196,14 @@ describe('FarmRiskClient — landed risk payload', () => {
 
     it('renders the honest "Satellite pass: {date}" line from acquiredDate', () => {
         setRisk({ data: makeRisk({ acquiredDate: '2026-07-18' }), isLoading: false });
-        renderClient(true);
+        renderClient();
 
         expect(screen.getByText('Satellite pass: 2026-07-18')).toBeInTheDocument();
     });
 
     it('omits the satellite-pass line when acquiredDate is null', () => {
         setRisk({ data: makeRisk({ acquiredDate: null }), isLoading: false });
-        renderClient(true);
+        renderClient();
 
         expect(screen.queryByText(/Satellite pass:/)).not.toBeInTheDocument();
     });
@@ -237,7 +211,7 @@ describe('FarmRiskClient — landed risk payload', () => {
     it('has NO summary rendering path — a stray DTO `summary` never reaches the DOM', () => {
         const STRAY = 'Canopy is thinning after the dry spell.';
         setRisk({ data: makeRisk({ summary: STRAY }), isLoading: false });
-        renderClient(true);
+        renderClient();
 
         expect(screen.queryByText(STRAY)).not.toBeInTheDocument();
         // The date line is what replaced that dead branch.
@@ -246,7 +220,7 @@ describe('FarmRiskClient — landed risk payload', () => {
 
     it('renders the unavailable copy when risk.configured is false', () => {
         setRisk({ data: makeRisk({ configured: false }), isLoading: false });
-        renderClient(true);
+        renderClient();
 
         expect(
             screen.getByText(
@@ -257,7 +231,7 @@ describe('FarmRiskClient — landed risk payload', () => {
 
     it('renders the unavailable copy when the request settles with no payload', () => {
         setRisk({ data: undefined, isLoading: false });
-        renderClient(true);
+        renderClient();
 
         expect(
             screen.getByText(
@@ -273,7 +247,7 @@ describe('FarmRiskClient — landed risk payload', () => {
         // Sentinel must not be what costs a farmer a price. Put the trigger
         // back inside that branch and this goes red.
         setRisk({ data: undefined, isLoading: false });
-        renderClient(true);
+        renderClient();
 
         expect(
             screen.getByRole('button', { name: 'Request insurance quote' }),
@@ -282,7 +256,7 @@ describe('FarmRiskClient — landed risk payload', () => {
 
     it('offers the insurance quote while the reading is still loading', () => {
         setRisk({ data: undefined, isLoading: true });
-        renderClient(true);
+        renderClient();
 
         expect(
             screen.getByRole('button', { name: 'Request insurance quote' }),

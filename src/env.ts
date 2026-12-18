@@ -616,17 +616,6 @@ export const env = createEnv({
         // is flagged so an operator opts in before exposing the endpoint.
         AGRO_DATASTREAMS_ENABLED: z.enum(['0', '1']).default('0'),
 
-        // Agro-intel — NDVI raster tile source for the location map's
-        // satellite-vegetation overlay. An XYZ `{z}/{x}/{y}` template URL.
-        // Google Earth Engine (NDVI overlay). Both OPTIONAL — when either
-        // is unset the NDVI service reports "not configured" and the map
-        // overlay stays off, so CI + contributor builds need no GEE creds.
-        // GEE_PROJECT_ID is the Earth-Engine-registered Cloud project;
-        // GEE_SERVICE_ACCOUNT_KEY is the FULL service-account JSON key as a
-        // single string (parsed at runtime, server-only — never NEXT_PUBLIC).
-        GEE_PROJECT_ID: z.string().optional(),
-        GEE_SERVICE_ACCOUNT_KEY: z.string().optional(),
-
         // Audit stream delivery retry (Epic E.2)
         // '0' disables retry (single POST); anything else (or unset) keeps retry on.
         // Kill-switch for debugging a misbehaving SIEM without redeploy.
@@ -999,8 +988,6 @@ export const env = createEnv({
         AI_MONTHLY_TOKEN_CAP: process.env.AI_MONTHLY_TOKEN_CAP,
         AI_EVAL_AB_BACKEND: process.env.AI_EVAL_AB_BACKEND,
         AGRO_DATASTREAMS_ENABLED: process.env.AGRO_DATASTREAMS_ENABLED,
-        GEE_PROJECT_ID: process.env.GEE_PROJECT_ID,
-        GEE_SERVICE_ACCOUNT_KEY: process.env.GEE_SERVICE_ACCOUNT_KEY,
 
         AUDIT_STREAM_RETRY_ENABLED: process.env.AUDIT_STREAM_RETRY_ENABLED,
         AUDIT_STREAM_LEGACY_HEADERS: process.env.AUDIT_STREAM_LEGACY_HEADERS,

@@ -178,7 +178,6 @@ describe('GET /api/readyz — capabilities.platformConsole is REPORTED, never GA
                 // here and never among `checks`.
                 'marketFeeds',
                 'platformConsole',
-                'satellite',
                 'worker',
             ]);
     });

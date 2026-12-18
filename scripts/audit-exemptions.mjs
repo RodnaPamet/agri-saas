@@ -62,6 +62,9 @@ import { pathToFileURL } from 'node:url';
  * @type {Array<{id: string, package: string, reason: string, review: string}>}
  */
 const REAL_EXEMPT = [
+    // (Since #3523 node-forge is not in the tree at all: its only path was
+    // @google/earthengine, which left with Earth Engine.)
+    //
     // The node-forge entry (GHSA-86w9-cpqp-85rv) that lived here was removed
     // when node-forge 1.4.2 shipped, and its own rationale is why it had to
     // go rather than be amended:

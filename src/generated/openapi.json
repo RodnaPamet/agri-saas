@@ -25271,24 +25271,6 @@
           "capabilities": {
             "type": "object",
             "properties": {
-              "satellite": {
-                "type": "object",
-                "properties": {
-                  "configured": {
-                    "type": "boolean"
-                  },
-                  "missing": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  }
-                },
-                "required": [
-                  "configured",
-                  "missing"
-                ]
-              },
               "basemap": {
                 "type": "object",
                 "properties": {
@@ -25644,7 +25626,6 @@
               }
             },
             "required": [
-              "satellite",
               "basemap",
               "email",
               "lookupKey",

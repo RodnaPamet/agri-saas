@@ -26718,24 +26718,6 @@ exports[`API contract — per-schema snapshots schema: ReadinessReport 1`] = `
     "capabilities": {
       "type": "object",
       "properties": {
-        "satellite": {
-          "type": "object",
-          "properties": {
-            "configured": {
-              "type": "boolean"
-            },
-            "missing": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            }
-          },
-          "required": [
-            "configured",
-            "missing"
-          ]
-        },
         "basemap": {
           "type": "object",
           "properties": {
@@ -27091,7 +27073,6 @@ exports[`API contract — per-schema snapshots schema: ReadinessReport 1`] = `
         }
       },
       "required": [
-        "satellite",
         "basemap",
         "email",
         "lookupKey",

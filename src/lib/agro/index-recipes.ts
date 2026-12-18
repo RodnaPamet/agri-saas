@@ -1,36 +1,23 @@
 /**
- * Vegetation-index Earth-Engine recipes — the band math + visualisation
- * range/palette for each index, as PURE DATA (no `@google/earthengine`
- * import). `earth-engine.ts` reads these to build the EE ops + `getMap`
- * visParams; the guard test reads them to assert the display window
- * actually spans each index's physical value range.
+ * Vegetation-index display recipes — the colour window and ramp for each
+ * index's map layer, as PURE DATA. `src/lib/imagery/index-tiles.ts` paints
+ * tiles with them; the band math is `INDEX_BANDS` in
+ * `src/lib/imagery/index-composite.ts` (Earth Engine read these until #3523).
  *
- * WHY this is split out from `earth-engine.ts`: the display `min`/`max` is
- * the difference between a legible overlay and a flat one. Moisture indices
- * (e.g. NDMI) go NEGATIVE over dry/bare or stressed fields, so a `min: 0`
- * window clamps every such pixel to the single low-end colour — the field
- * renders as one flat block for every date. (This exact bug shipped for the
- * now-removed McFeeters NDWI overlay on 2026-07-02: negative over all land,
- * `min: 0`, uniform brown.) Keeping the ranges here as plain data lets
- * `tests/guards/vegetation-index-recipes.test.ts` ratchet that each window
+ * WHY the window is pinned: the display `min`/`max` is the difference between
+ * a legible overlay and a flat one. Moisture indices (e.g. NDMI) go NEGATIVE
+ * over dry/bare or stressed fields, so a `min: 0` window clamps every such
+ * pixel to the single low-end colour — the field renders as one flat block
+ * for every date. (This exact bug shipped for the now-removed McFeeters NDWI
+ * overlay on 2026-07-02: negative over all land, `min: 0`, uniform brown.)
+ * `tests/guards/vegetation-index-recipes.test.ts` ratchets that each window
  * contains the index's real crop-value range, so a clamped range can never
  * ship again.
  */
 import type { VegetationIndex } from '@/lib/agro/vegetation-indices';
 
-/**
- * Per-image band math. `normalizedDifference` covers the four ratio indices
- * (a band pair, scale-invariant so raw DN is fine); `evi` is the enhanced
- * VI expression (needs true reflectance — the builder divides by the S2
- * 10000 DN scale).
- */
-export type IndexBandMath =
-    | { kind: 'normalizedDifference'; bands: [string, string] }
-    | { kind: 'evi' };
-
 export interface IndexRecipe {
-    math: IndexBandMath;
-    /** getMap display window — MUST span the index's crop-value range. */
+    /** Display window — MUST span the index's crop-value range. */
     min: number;
     max: number;
     /** Colour ramp (low → high). */
@@ -41,7 +28,6 @@ export const INDEX_RECIPES: Record<VegetationIndex, IndexRecipe> = {
     // NDVI = (NIR − Red)/(NIR + Red) — canopy vigour. Positive over crops
     // (bare soil ~0.15 → dense canopy ~0.85). RdYlGn.
     ndvi: {
-        math: { kind: 'normalizedDifference', bands: ['B8', 'B4'] },
         min: 0,
         max: 0.8,
         palette: [
@@ -53,10 +39,8 @@ export const INDEX_RECIPES: Record<VegetationIndex, IndexRecipe> = {
     // agriculture moisture index: it VARIES across a crop field (~ −0.2
     // dry/bare → ~ +0.4 well-watered canopy) and can be negative under water
     // stress, so the window MUST include negatives or the field clamps to one
-    // colour. B8 NIR, B11 SWIR-1 (EE resamples the 20 m SWIR band at getMap
-    // time). RdYlBu.
+    // colour. B8 NIR, B11 SWIR-1 (read at its own 20 m). RdYlBu.
     ndmi: {
-        math: { kind: 'normalizedDifference', bands: ['B8', 'B11'] },
         min: -0.3,
         max: 0.5,
         palette: [
@@ -68,7 +52,6 @@ export const INDEX_RECIPES: Record<VegetationIndex, IndexRecipe> = {
     // over crops (~0.05 sparse → ~0.45 dense), saturates lower than NDVI.
     // PRGn.
     ndre: {
-        math: { kind: 'normalizedDifference', bands: ['B8', 'B5'] },
         min: 0,
         max: 0.5,
         palette: [
@@ -79,7 +62,6 @@ export const INDEX_RECIPES: Record<VegetationIndex, IndexRecipe> = {
     // GNDVI = (NIR − Green)/(NIR + Green) — green-band chlorophyll. Positive
     // over crops (~0.2 → ~0.7). YlGn.
     gndvi: {
-        math: { kind: 'normalizedDifference', bands: ['B8', 'B3'] },
         min: 0,
         max: 0.8,
         palette: [
@@ -90,7 +72,6 @@ export const INDEX_RECIPES: Record<VegetationIndex, IndexRecipe> = {
     // EVI = 2.5·((NIR − Red)/(NIR + 6·Red − 7.5·Blue + 1)) — enhanced VI,
     // atmosphere/soil corrected. Positive over crops (~0.1 → ~0.6). Viridis.
     evi: {
-        math: { kind: 'evi' },
         min: 0,
         max: 0.8,
         palette: [

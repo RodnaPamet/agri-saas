@@ -295,10 +295,6 @@ export function registerOpsPaths(registry: OpenAPIRegistry): void {
                     }),
                     capabilities: z
                         .object({
-                            satellite: z.object({
-                                configured: z.boolean(),
-                                missing: z.array(z.string()),
-                            }),
                             basemap: z
                                 .object({ branch: z.enum(['maptiler', 'demotiles', 'blind']) })
                                 .openapi({

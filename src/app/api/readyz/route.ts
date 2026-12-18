@@ -44,7 +44,6 @@
  *       // Degradable, OPTIONAL features — reported for operator
  *       // observability, never part of `checks`/`failed`, so they can
  *       // never 503 the probe.
- *       "satellite": { "configured": boolean, "missing": string[] },
  *       "basemap":   { "branch": "maptiler" | "demotiles" | "blind", ... },
  *       "platformConsole": { "state": "unconfigured" | "misconfigured"
  *                                    | "reachable" | "unknown" },
@@ -149,7 +148,6 @@ import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { HeadBucketCommand, S3Client } from '@aws-sdk/client-s3';
 import { env } from '@/env';
-import { geeConfigStatus } from '@/lib/agro/gee-config';
 import { emailCapabilityStatus } from '@/lib/email/provider-selection';
 import { isLookupKeyPinned } from '@/lib/security/encryption';
 import { basemapBranchStatus } from '@/lib/geo/basemap-bundle-scan';
@@ -345,15 +343,11 @@ export async function GET() {
 
     // OPTIONAL CAPABILITIES — reported, never gating.
     //
-    // Satellite (Google Earth Engine) is a degradable capability, not a
-    // dependency: with no credentials `/farm-risk` shows "no data" levels and
-    // the field briefing runs without satellite input — both by design. But a
-    // prod deploy that lost its GEE keys would go dark SILENTLY, so the state is
-    // surfaced here for operators (and dashboards) to alert on. It is
-    // deliberately OUTSIDE `checks`/`failed` so it can never 503 the probe.
-    const satellite = geeConfigStatus();
+    // (Satellite was reported here while it ran on Google Earth Engine
+    // credentials; our own Sentinel-2 pipeline needs none, so since #3523
+    // there is nothing to report.)
 
-    // Basemap branch (#781). Same argument as satellite, different silence: the
+    // Basemap branch (#781). A degradable capability, and a silent one: the
     // map keeps WORKING when the MapTiler key is missing — it just falls back
     // to a third-party demo CDN. There is no error to alert on, which is why
     // nothing noticed. `resolveBasemapStyle` reads a build-time-inlined var, so
@@ -494,7 +488,6 @@ export async function GET() {
             checks,
             failed,
             capabilities: {
-                satellite,
                 basemap,
                 email,
                 lookupKey,

@@ -5,12 +5,12 @@
  * Sentinel-2 window to mean NDVI (vegetation) + NDMI (moisture) and derive a
  * traffic-light risk level for each. Numbers and levels only — there is no
  * per-parcel prose summary (see the fork note below). Degrades gracefully: with
- * no Earth-Engine credentials the indices are null and the levels are "unknown"
- * — the page still renders the parcel + the insurer "ask for offer" action.
+ * no usable pass the indices are null and the levels are "unknown" — the page
+ * still renders the parcel + the insurer "ask for offer" action.
  *
  * Cached per parcel per day in Redis, but ONLY when the analysis actually had
  * imagery. Caching a degraded ("unknown") reading would pin "No data" on the
- * parcel for the whole TTL after a one-off Earth-Engine hiccup, long past the
+ * parcel for the whole TTL after a one-off imagery hiccup, long past the
  * point where a retry would have succeeded.
  *
  * NO per-parcel AI summary — deliberate. The module used to advertise a Claude
@@ -77,8 +77,8 @@ async function readFootprints(
  * ## `notAssessed` is NOT `unknown`, and the distinction is the point
  *
  * `unknown` means **no usable satellite reading** — no cloud-free pass, or
- * Earth Engine unconfigured. Something may fix it: the next pass, or
- * credentials.
+ * the imagery source failing. Something may fix it: the next pass, or a
+ * retry.
  *
  * `notAssessed` means **the imagery is fine and there is nothing to measure**.
  * Only `moisture` ever takes it, and only on bare or sparse ground: NDMI is
@@ -143,7 +143,7 @@ const MIN_ZONE_DELTA = 0.1;
  *
  * Separated from `getZoneMeans` (which only measures) so these two agronomic
  * floors sit beside the other agronomic thresholds, and so they can be tested
- * without an Earth Engine graph, which nothing in this repo can evaluate.
+ * apart from the imagery reads.
  *
  * `null` means **"cannot localise"**, NOT "the field is even". The client must
  * say nothing rather than «no weak part» — `agrent-ios` confirmed that
@@ -162,7 +162,7 @@ export function pickWeakestZone(zones: ZoneMean[], median: number | null): Weake
         if (delta > -MIN_ZONE_DELTA) continue;
         // Strict `<` would never replace on a tie, so a tie keeps the FIRST
         // in `ZONE_CODES` order — north-west first — rather than depending on
-        // whatever order Earth Engine returned the features in.
+        // whatever order the zones were measured in.
         if (worst === null || delta < worst.delta) {
             worst = { zone: z.zone, ndvi: z.ndvi, delta, bounds: z.bounds };
         }
@@ -328,7 +328,7 @@ function worst(a: RiskLevel, b: RiskLevel): RiskLevel {
 
 /**
  * Analyse one parcel's satellite risk. `now` is injectable for tests. Never
- * throws on an EE/AI failure — those degrade to null readings.
+ * throws on an imagery failure — that degrades to null readings.
  */
 export async function analyzeParcelRisk(
     ctx: RequestContext,
@@ -351,8 +351,8 @@ export async function analyzeParcelRisk(
     // entry written before
     // this deploy has `withinField` but no `weakest`. Bumping is easier to
     // reason about than normalising on read, and the cost is bounded: one
-    // Earth Engine call per parcel on its first read after deploy, which the
-    // day turning would have cost anyway.
+    // imagery read per parcel on its first read after deploy, which the day
+    // turning would have cost anyway.
     //
     // v5 (#3585): the readings now come from our own Sentinel-2 pipeline, so a
     // day's v4 entry is Earth Engine's and must not be served beside it.
@@ -433,10 +433,10 @@ export async function analyzeParcelRisk(
     };
 
     // Cache ONLY a reading that actually had imagery — mirrors the
-    // `if (briefing && redis)` rule in `satellite-briefing.ts`. A transient EE
-    // failure (or a deploy with no credentials) yields null indices and an
-    // "unknown" level; persisting that would show the farmer "No data" for the
-    // full 6h TTL even after Earth Engine recovered. Uncached ⇒ the next
+    // `if (briefing && redis)` rule in `satellite-briefing.ts`. A transient
+    // imagery failure yields null indices and an "unknown" level; persisting
+    // that would show the farmer "No data" for the full 6h TTL even after the
+    // source recovered. Uncached ⇒ the next
     // request retries.
     const hasImagery = ndvi != null || ndmi != null;
     if (hasImagery && redis) {
@@ -457,15 +457,14 @@ export async function analyzeParcelRisk(
 /**
  * Parcels analysed in ONE batch call.
  *
- * A bound is required because `getIndexMeansForPolygon` takes one geometry and
- * `src/lib/agro/earth-engine.ts` has no FeatureCollection variant, so a cold
- * cache costs one Earth Engine round trip per parcel. 24 covers the great
+ * A bound is required because a cold cache costs one imagery read per parcel
+ * (a scene search plus windowed band reads). 24 covers the great
  * majority of blocks on this product while keeping a cold call bounded; a
  * block with more reports a PARTIAL answer rather than a slow one.
  */
 export const MAX_BATCH_PARCELS = 24;
 
-/** Parcels analysed concurrently. Bounded so a cold block is not 24 simultaneous EE calls. */
+/** Parcels analysed concurrently. Bounded so a cold block is not 24 simultaneous imagery reads. */
 const BATCH_CONCURRENCY = 4;
 
 /** One satellite pass, carrying the SAME reading shape as the card. */
@@ -547,13 +546,13 @@ const HISTORY_PASS_CAP = 60;
  * identity, so the phone decodes one `RiskLevel` on both screens and no chart
  * point can be coloured by a different scale from the card above it.
  *
- * ## Degrades, never throws, on an Earth Engine failure
+ * ## Degrades, never throws, on an imagery failure
  *
  * An empty `passes` with `configured: true` is the same shape as a parcel the
  * satellite genuinely has not seen, which is deliberate: the caller's job is
  * to draw what exists, and a 500 here would take out the «Риск» section over
- * a chart. `configured: false` is the distinguishable case — Earth Engine is
- * not set up, so there is nothing to wait for.
+ * a chart. `configured` is always true since #3585 (our own pipeline needs no
+ * credentials); it stays because every client reads it.
  */
 export async function getParcelRiskHistory(
     ctx: RequestContext,
@@ -601,7 +600,7 @@ export async function getParcelRiskHistory(
 
     const configured = true;
 
-    // ── Decide what, if anything, to ask Earth Engine ────────────────
+    // ── Decide what, if anything, to read from the imagery ───────────
     // A watermark written under a DIFFERENT scene-selection algorithm is not
     // evidence about this one — see `SCENE_SELECTION_VERSION`. Treated as
     // absent, which re-searches the window under the current rules.
@@ -636,10 +635,10 @@ export async function getParcelRiskHistory(
     // ── Persist, OUTSIDE the read transaction ────────────────────────
     //
     // Deliberately a second tenant context rather than one that spans the
-    // Earth Engine calls. `EE_CALL_TIMEOUT_MS` is 25s and `PG_POOL_MAX` is 12,
-    // so holding a connection across those calls would let twelve concurrent
-    // chart opens exhaust the pool — and a transaction open for 25s is a long
-    // time to hold the per-tenant locks an audited write takes.
+    // imagery reads. They take seconds and `PG_POOL_MAX` is 12, so holding a
+    // connection across them would let twelve concurrent chart opens exhaust
+    // the pool — and a transaction open that long holds the per-tenant locks
+    // an audited write takes.
     // A complete read under a NEW version replaces the old record even when it
     // found no pass at all (#3585): otherwise the previous rules' passes would
     // stay for ever, because nothing re-writes a date these rules never keep.
@@ -668,7 +667,7 @@ export async function getParcelRiskHistory(
         } catch {
             // The reading is still returned. A failed WRITE must not fail a
             // READ: the caller asked for a chart, and the only cost of not
-            // storing is that the next request asks Earth Engine again.
+            // storing is that the next request reads the imagery again.
         }
     }
 
@@ -703,8 +702,8 @@ export async function getParcelRiskHistory(
     };
 
     // Only cache a series that has something in it, for `analyzeParcelRisk`'s
-    // reason: caching an Earth Engine failure would hold the empty answer for
-    // the full TTL even after EE recovered.
+    // reason: caching an imagery failure would hold the empty answer for the
+    // full TTL even after the source recovered.
     //
     // A series assembled while a range FAILED is likewise not cached: it is
     // short through no fault of the data, and pinning it for 6h would hide
@@ -744,7 +743,7 @@ function toPass(
 }
 
 /**
- * Which date ranges in `[start, end]` still need an Earth Engine call — #2837.
+ * Which date ranges in `[start, end]` still need an imagery read — #2837.
  *
  * ## Two reasons a range is needed, and they are not the same reason
  *
@@ -802,7 +801,7 @@ const minYmd = (a: string, b: string): string => (a <= b ? a : b);
 const maxYmd = (a: string, b: string): string => (a >= b ? a : b);
 
 /**
- * How far back to re-ask Earth Engine regardless of the coverage watermark.
+ * How far back to re-read the imagery regardless of the coverage watermark.
  *
  * Sentinel-2 revisits in ~5 days and L2A processing lags by hours to a day or
  * two, so a date already marked as searched can gain a pass afterwards. 7 days
@@ -858,8 +857,8 @@ export interface BlockRiskResult {
  *     its own, so running them inside would nest — a second pool connection
  *     while the first is held, which is #1191's P0.8 deadlock at
  *     `PG_POOL_MAX`.
- *   - Holding a connection across up to 24 Earth Engine round trips would tie
- *     a pool slot to a remote compute service for the duration.
+ *   - Holding a connection across up to 24 imagery reads would tie a pool
+ *     slot to a remote service for the duration.
  *
  * ## A failing parcel is EXCLUDED, never substituted
  *

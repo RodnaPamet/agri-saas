@@ -60,16 +60,9 @@ const LEVEL_VARIANT: Record<RiskLevel, 'success' | 'warning' | 'error' | 'neutra
 export function FarmRiskClient({
     tenantSlug,
     locations,
-    geeConfigured,
 }: {
     tenantSlug: string;
     locations: LocationOption[];
-    /**
-     * Whether this deployment has Earth-Engine credentials. Resolved on the
-     * server so the loading copy is honest on the FIRST paint — the per-parcel
-     * response also carries `configured`, but only after it lands.
-     */
-    geeConfigured: boolean;
 }) {
     const t = useTranslations('ag.risk');
     const [locationId, setLocationId] = useState<string>(locations[0]?.id ?? '');
@@ -148,7 +141,6 @@ export function FarmRiskClient({
                                     locationName={selectedLocationName}
                                     locationParcels={parcels}
                                     areaHa={p.areaHa ?? null}
-                                    geeConfigured={geeConfigured}
                                     hasRequested={inquired.has(p.id)}
                                     onRequested={() => void inquiredQ.mutate()}
                                 />
@@ -169,7 +161,6 @@ function ParcelRiskCard({
     locationName,
     locationParcels,
     areaHa,
-    geeConfigured,
     hasRequested,
     onRequested,
 }: {
@@ -186,7 +177,6 @@ function ParcelRiskCard({
     locationName: string | null;
     locationParcels: readonly { cropType?: string | null; areaHa?: number | null }[];
     areaHa: number | null;
-    geeConfigured: boolean;
     /** Has this tenant already asked about THIS parcel? Server-read. */
     hasRequested: boolean;
     /** Refresh the server list after a successful send. */
@@ -220,12 +210,10 @@ function ParcelRiskCard({
             </div>
 
             {riskQ.isLoading && !risk ? (
-                // Only claim imagery analysis when this deployment can actually
-                // do it. With no Earth-Engine credentials the request never
-                // touches a satellite pass, so it is just a load.
-                <p className="mt-2 text-sm text-content-subtle">
-                    {geeConfigured ? t('analyzing') : t('loading')}
-                </p>
+                // Every deployment reads imagery since #3585 — our own
+                // Sentinel-2 pipeline needs no credentials — so the claim is
+                // always true.
+                <p className="mt-2 text-sm text-content-subtle">{t('analyzing')}</p>
             ) : risk ? (
                 <>
                     <div className="mt-3 grid grid-cols-2 gap-default text-sm">

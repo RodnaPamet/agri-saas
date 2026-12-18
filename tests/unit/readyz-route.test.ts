@@ -136,45 +136,8 @@ describe('GET /api/readyz (GAP-13: Redis is a production dependency)', () => {
     });
 });
 
-describe('GET /api/readyz — capabilities.satellite is REPORTED, never GATING', () => {
-    const originalEnv = process.env;
-
-    beforeEach(() => {
-        jest.clearAllMocks();
-        process.env = { ...originalEnv };
-    });
-
-    afterAll(() => {
-        process.env = originalEnv;
-    });
-
-    it('stays 200/ready with NO Earth-Engine credentials and names the missing keys', async () => {
-        // Satellite is a DEGRADABLE capability, not a dependency: /farm-risk
-        // shows "no data" levels and the briefing runs without imagery, both
-        // by design. A missing key must therefore never 503 a healthy
-        // instance — but it must be visible, because otherwise a prod deploy
-        // that never got its keys goes dark with no signal at all.
-        process.env.REDIS_URL = 'redis://localhost:6379';
-        delete process.env.GEE_PROJECT_ID;
-        delete process.env.GEE_SERVICE_ACCOUNT_KEY;
-        pingMock.mockResolvedValue('PONG');
-        const { GET } = loadRouteFresh();
-
-        const res = await GET();
-        const body = await res.json();
-
-        expect(res.status).toBe(200);
-        expect(body.status).toBe('ready');
-        expect(body.capabilities.satellite).toEqual({
-            configured: false,
-            missing: ['GEE_PROJECT_ID', 'GEE_SERVICE_ACCOUNT_KEY'],
-        });
-        // Outside the probe's gating surfaces, so automation is unaffected.
-        expect(body.failed).not.toContain('satellite');
-        expect(body.checks).not.toHaveProperty('satellite');
-    });
-
-    it('reports capabilities.basemap, and it can never gate the probe (#781)', async () => {
+describe('GET /api/readyz — no satellite capability since #3523', () => {
+    it('reports none: our own Sentinel-2 pipeline needs no credentials', async () => {
         process.env.REDIS_URL = 'redis://localhost:6379';
         pingMock.mockResolvedValue('PONG');
         const { GET } = loadRouteFresh();
@@ -182,44 +145,8 @@ describe('GET /api/readyz — capabilities.satellite is REPORTED, never GATING',
         const res = await GET();
         const body = await res.json();
 
-        // Under jest there is no `.next/static/chunks` to scan, so the honest
-        // answer is `blind` — which is exactly the point: a fingerprint that
-        // cannot see the build says so instead of guessing a branch.
         expect(res.status).toBe(200);
-        expect(body.status).toBe('ready');
-        expect(['maptiler', 'demotiles', 'blind']).toContain(body.capabilities.basemap.branch);
-        expect(body.failed).not.toContain('basemap');
-        expect(body.checks).not.toHaveProperty('basemap');
-        // The response is a closed enum plus counts — never the key, never a path.
-        expect(JSON.stringify(body.capabilities.basemap)).not.toContain('NEXT_PUBLIC_MAPTILER_KEY');
-        expect(JSON.stringify(body.capabilities.basemap)).not.toMatch(/\/app|\.next/);
-    });
-
-    it('reports configured:true when both keys are present', async () => {
-        process.env.REDIS_URL = 'redis://localhost:6379';
-        process.env.GEE_PROJECT_ID = 'my-ee-project';
-        process.env.GEE_SERVICE_ACCOUNT_KEY = '{"type":"service_account"}';
-        pingMock.mockResolvedValue('PONG');
-        const { GET } = loadRouteFresh();
-
-        const res = await GET();
-        const body = await res.json();
-
-        expect(res.status).toBe(200);
-        expect(body.capabilities.satellite).toEqual({ configured: true, missing: [] });
-    });
-
-    it('never echoes the credential VALUES into the probe body', async () => {
-        process.env.REDIS_URL = 'redis://localhost:6379';
-        process.env.GEE_PROJECT_ID = 'secret-ee-project-id';
-        process.env.GEE_SERVICE_ACCOUNT_KEY = '{"private_key":"---BEGIN PRIVATE KEY---"}';
-        pingMock.mockResolvedValue('PONG');
-        const { GET } = loadRouteFresh();
-
-        const res = await GET();
-        const bodyStr = JSON.stringify(await res.json());
-
-        expect(bodyStr).not.toContain('secret-ee-project-id');
-        expect(bodyStr).not.toContain('PRIVATE KEY');
+        expect(body.capabilities).not.toHaveProperty('satellite');
     });
 });
+

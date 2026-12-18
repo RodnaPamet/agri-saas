@@ -2558,7 +2558,6 @@
             "selectLocation": "Select location",
             "emptyParcels": "No parcels in this location yet.",
             "analyzing": "Analysing satellite imagery…",
-            "loading": "Loading…",
             "asOf": "Satellite pass: {date}",
             "ndviHelp": "How dense and green the crop canopy is. Higher is more vigorous growth.",
             "ndviHelpLabel": "About the NDVI reading",

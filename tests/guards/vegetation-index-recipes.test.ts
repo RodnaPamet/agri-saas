@@ -1,5 +1,5 @@
 /**
- * Ratchet — vegetation-index EE recipes render legibly.
+ * Ratchet — vegetation-index recipes render legibly.
  *
  * REGRESSION CLASS
  * ----------------
@@ -10,12 +10,12 @@
  * `min` and clamped to the single low-end colour. The overlay "worked" (a
  * tile URL came back, the raster drew) but carried NO information.
  *
- * A pixel-level assertion would need a live Earth Engine call, so instead we
- * ratchet the INVARIANT that failed: the display window `[min, max]` must
+ * The tiles are ours now (#3595) and `index-composite.test.ts` checks the
+ * values, but a legible value range is a separate question, so we ratchet
+ * the INVARIANT that failed: the display window `[min, max]` must
  * actually SPAN each index's physical value range over agricultural land.
  * If it doesn't, the palette can't represent the data and the overlay reads
- * flat. This is pure data (`INDEX_RECIPES` carries no `@google/earthengine`
- * import) so the guard is fast + DB-free.
+ * flat. This is pure data, so the guard is fast + DB-free.
  *
  * `CROP_VALUE_RANGE` is the documented [low, high] a healthy-to-sparse crop
  * field produces for each index (see `index-recipes.ts` comments + the band
@@ -23,10 +23,8 @@
  * NDWI window failed this — and (b) cover the majority of the range so the
  * ramp isn't mostly wasted on values the AOI never reaches.
  */
-import {
-    INDEX_RECIPES,
-    type IndexBandMath,
-} from '@/lib/agro/index-recipes';
+import { INDEX_RECIPES } from '@/lib/agro/index-recipes';
+import { INDEX_BANDS } from '@/lib/imagery/index-composite';
 import {
     VEGETATION_INDICES,
     type VegetationIndex,
@@ -44,12 +42,17 @@ const CROP_VALUE_RANGE: Record<VegetationIndex, [number, number]> = {
     evi: [0.1, 0.6],
 };
 
-/** Band pairs the ratio indices MUST use (documented formulae). */
-const EXPECTED_ND_BANDS: Partial<Record<VegetationIndex, [string, string]>> = {
-    ndvi: ['B8', 'B4'],
-    ndmi: ['B8', 'B11'],
-    ndre: ['B8', 'B5'],
-    gndvi: ['B8', 'B3'],
+/**
+ * The Sentinel-2 bands each index MUST read (documented formulae), by their
+ * Earth Search asset names: B08 nir, B04 red, B11 swir16, B05 rededge1,
+ * B03 green, B02 blue.
+ */
+const EXPECTED_BANDS: Record<VegetationIndex, string[]> = {
+    ndvi: ['nir', 'red'],
+    ndmi: ['nir', 'swir16'],
+    ndre: ['nir', 'rededge1'],
+    gndvi: ['nir', 'green'],
+    evi: ['nir', 'red', 'blue'],
 };
 
 const ALL_IDS = VEGETATION_INDICES.map((v) => v.id);
@@ -88,16 +91,19 @@ describe('vegetation-index recipes', () => {
         });
     });
 
-    it('ratio indices use the documented band pairs', () => {
-        for (const [id, bands] of Object.entries(EXPECTED_ND_BANDS)) {
-            const math = INDEX_RECIPES[id as VegetationIndex].math;
-            expect(math.kind).toBe('normalizedDifference');
-            expect((math as Extract<IndexBandMath, { kind: 'normalizedDifference' }>).bands).toEqual(bands);
+    it('every index reads the documented bands', () => {
+        for (const id of ALL_IDS) {
+            expect(INDEX_BANDS[id].bands).toEqual(EXPECTED_BANDS[id]);
         }
     });
 
-    it('EVI uses the enhanced-VI expression, not a band ratio', () => {
-        expect(INDEX_RECIPES.evi.math.kind).toBe('evi');
+    it('a ratio index is (NIR − other)/(NIR + other); EVI is the enhanced-VI expression', () => {
+        const sample = { nir: 3000, red: 500, green: 700, blue: 300, rededge1: 1200, swir16: 1500 };
+        expect(INDEX_BANDS.ndvi.value(sample)).toBeCloseTo(2500 / 3500, 10);
+        expect(INDEX_BANDS.ndmi.value(sample)).toBeCloseTo(1500 / 4500, 10);
+        expect(INDEX_BANDS.ndre.value(sample)).toBeCloseTo(1800 / 4200, 10);
+        expect(INDEX_BANDS.gndvi.value(sample)).toBeCloseTo(2300 / 3700, 10);
+        expect(INDEX_BANDS.evi.value(sample)).toBeCloseTo((2.5 * (0.3 - 0.05)) / (0.3 + 0.3 - 0.225 + 1), 10);
     });
 
     it('NDMI window includes negatives (moisture dips negative under stress)', () => {

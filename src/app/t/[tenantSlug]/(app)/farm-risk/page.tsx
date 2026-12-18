@@ -1,6 +1,5 @@
 import { getTenantCtx } from '@/app-layer/context';
 import { listLocations } from '@/app-layer/usecases/location';
-import { isGeeConfigured } from '@/lib/agro/gee-config';
 import { FarmRiskClient } from './FarmRiskClient';
 
 export const dynamic = 'force-dynamic';
@@ -13,10 +12,7 @@ export const dynamic = 'force-dynamic';
  * + moisture risk levels and an insurer "ask for offer".
  *
  * The page shows satellite-DERIVED readings (NDVI/NDMI means + traffic-light
- * levels) — it renders no imagery and no AI prose. `geeConfigured` is resolved
- * here, on the server, from the EE-free `gee-config` predicate: the client
- * needs it BEFORE the first per-parcel response lands so its loading copy
- * never claims imagery analysis on a deployment with no credentials.
+ * levels) — it renders no imagery and no AI prose.
  */
 export default async function FarmRiskPage({ params }: { params: Promise<{ tenantSlug: string }> }) {
     const { tenantSlug } = await params;
@@ -28,7 +24,6 @@ export default async function FarmRiskPage({ params }: { params: Promise<{ tenan
         <FarmRiskClient
             tenantSlug={tenantSlug}
             locations={JSON.parse(JSON.stringify(options))}
-            geeConfigured={isGeeConfigured()}
         />
     );
 }
