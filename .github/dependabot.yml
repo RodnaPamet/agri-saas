@@ -245,6 +245,23 @@ updates:
       # semantic-release plugins accept writer@9, not before.
       - dependency-name: "conventional-changelog-conventionalcommits"
         update-types: ["version-update:semver-major"]
+      # ── semantic-release is held on 25.x until the repo runs Node 26 ─────
+      #
+      # semantic-release 26 depends on `@semantic-release/core@1`, which
+      # declares `engines: { node: ">=26.13" }`. This repo is on Node 22
+      # (`engines` `>=22 <23`, the `node:22-alpine` image, every CI job), and
+      # CI installs with `npm_config_engine_strict: true`, so `npm ci` refuses
+      # the tree and EVERY job goes red before running anything. Measured on
+      # #3513 (2026-12-17): EBADENGINE in Lint, Build, Typecheck and all six
+      # test shards.
+      #
+      # Nothing about the PR can fix that; only a Node 26 move can, and that
+      # is a production-runtime change, not a dependency bump. Owner ruling
+      # 2026-12-18: close the PR and hold the major rather than leave a red
+      # PR open. PATCH AND MINOR ON 25.x STILL COME THROUGH. Remove this entry
+      # as part of the Node 26 move.
+      - dependency-name: "semantic-release"
+        update-types: ["version-update:semver-major"]
       # ── pdfkit is held below 0.21 — #3407 ────────────────────────────────
       #
       # NOT a deferral, and not fixable by the usual instrument. `pdfkit@0.21`
