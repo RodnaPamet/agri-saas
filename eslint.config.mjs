@@ -273,8 +273,10 @@ const config = [
      *
      * With Node's default heap the full run dies — `Aborted (core dumped)`
      * after ~6 minutes, having written nothing. The `Lint` job therefore sets
-     * `NODE_OPTIONS=--max-old-space-size=8192`, the same figure CLAUDE.md
-     * records for the test jobs.
+     * `NODE_OPTIONS=--max-old-space-size=12288`, and that figure is measured,
+     * not copied: 8192 (what the test jobs use) sits just BELOW this
+     * program's ~9.8 GB working set, so it passed locally and OOM'd in CI.
+     * The job's own comment carries the numbers.
      */
     {
         files: ['src/**/*.ts', 'src/**/*.tsx', 'tests/**/*.ts', 'tests/**/*.tsx'],

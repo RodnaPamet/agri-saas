@@ -164,9 +164,14 @@ describe('type-aware linting covers its scope (#2993)', () => {
         const lintJob = yml.slice(yml.indexOf('\n  lint:'), yml.indexOf('\n  typecheck:'));
         expect(lintJob.length).toBeGreaterThan(200);
 
+        // 12288, not 8192. The lower figure is what the test jobs use and is
+        // the one a future tidy-up would reach for "to match" — and it is
+        // precisely the value that OOM'd this job (exit 134, heap at 8003 of
+        // 8192 MB), because it sits just below the ~9.8 GB working set. A
+        // floor at 8192 would accept the exact setting that broke it.
         const heap = /--max-old-space-size=(\d+)/.exec(lintJob);
         expect(heap).not.toBeNull();
-        expect(Number(heap?.[1])).toBeGreaterThanOrEqual(8192);
+        expect(Number(heap?.[1])).toBeGreaterThanOrEqual(12288);
 
         // 480s install + ~517s lint + setup. The old 12 cannot hold it, and
         // the failure would be a CANCELLED job — neither pass nor fail, with

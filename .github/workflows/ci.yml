@@ -728,11 +728,26 @@ jobs:
       - name: Run ESLint
         # Type-aware linting (#2993) builds one TypeScript program over
         # `src/**` + `tests/**`. With Node's default heap the run dies
-        # `Aborted (core dumped)` after ~6 minutes having written NOTHING —
-        # measured locally — which reads as a crashed job rather than a lint
-        # failure. Same figure as the test jobs' heap in CLAUDE.md.
+        # `Aborted (core dumped)` having written NOTHING, which reads as a
+        # crashed job rather than a lint failure.
+        #
+        # 12288, and the figure is MEASURED rather than copied. 8192 — the
+        # number the test jobs use — is just BELOW this program's working set,
+        # which is the worst place a limit can sit: it passed locally and
+        # OOM'd on a GitHub runner at exit 134, with V8 reporting the heap at
+        # 8003 of 8192 MB after 279s. Peak RSS is ~9.8 GB.
+        #
+        # Raising it is safe here because the working set does NOT grow to
+        # fill the limit: given 14336 the same run peaks at 9.96 GB, against
+        # 9.76 GB at 8192. So 12288 clears the working set and still leaves a
+        # 16 GB runner ~6 GB of headroom — it does not trade an OOM (134, with
+        # a V8 stack) for an OOM-KILLER (137, with nothing).
+        #
+        # Shrinking the program was measured and rejected: scoping it to
+        # `src/**` alone still peaks at 8.27 GB, so it buys 1.5 GB while
+        # costing `tests/**` coverage and killing the control fixture.
         env:
-          NODE_OPTIONS: --max-old-space-size=8192
+          NODE_OPTIONS: --max-old-space-size=12288
         run: npm run lint
 
       # P2.3 — design/tokens.json is the single source for the web CSS and
