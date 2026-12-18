@@ -55,6 +55,8 @@ describe('SeuExportDialog', () => {
         const link = screen.getByRole('link', { name: COPY.download });
         expect(link.getAttribute('href')).toBe('/api/t/acme/agro/exports/seu?locationId=loc%201');
         expect(screen.getByText(COPY.projection)).toBeTruthy();
+        // The GPS pack (#3540, target 2) beside it, for the same block.
+        expect(screen.getByRole('link', { name: COPY.gpsDownload }).getAttribute('href')).toBe('/api/t/acme/agro/exports/terminal?locationId=loc%201');
     });
 
     it('names the parcels SEU would refuse, with the reason', () => {
@@ -68,10 +70,17 @@ describe('SeuExportDialog', () => {
         expect(screen.getByText('Кръг: the outline has more than 5,000 points (5201)')).toBeTruthy();
     });
 
+    it('a parcel too large for SEU still goes into the GPS pack', () => {
+        show({ parcels: 1, records: 0, rejected: [{ parcelId: 'b', name: 'Кръг', reason: 'too-many-points', detail: '5201' }] });
+        expect(screen.queryByRole('link', { name: COPY.download })).toBeNull();
+        expect(screen.getByRole('link', { name: COPY.gpsDownload })).toBeTruthy();
+    });
+
     it('nothing to export: no download', () => {
         show({ parcels: 0, records: 0, rejected: [] });
         expect(screen.getByText(COPY.empty)).toBeTruthy();
         expect(screen.queryByRole('link', { name: COPY.download })).toBeNull();
+        expect(screen.queryByRole('link', { name: COPY.gpsDownload })).toBeNull();
     });
 
     it('the whole farm: no block in either URL', () => {

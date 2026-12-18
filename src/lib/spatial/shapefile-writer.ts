@@ -1,6 +1,7 @@
 /**
- * A polygon ESRI shapefile writer (#3540, roadmap step 7): `.shp`, `.shx` and
- * a dBASE III `.dbf`, for the pack a farmer uploads to ДФЗ's СЕУ.
+ * An ESRI shapefile writer (#3540, roadmap step 7): `.shp`, `.shx` and a
+ * dBASE III `.dbf`, for the pack a farmer uploads to ДФЗ's СЕУ (polygons) and
+ * the one a tractor's guidance terminal reads from USB (polygons + polylines).
  *
  * Written for the files СЕУ itself exports, read from a real one (owner,
  * 2026-12-18; structure on #3540): Polygon (type 5), WGS84 lon/lat, dBASE III
@@ -26,6 +27,12 @@ export interface PolygonRecord {
     attributes: Record<string, DbfValue>;
 }
 
+export interface LineRecord {
+    /** Paths of `[lon, lat]`, each of 2 or more points. */
+    paths: Array<Array<[number, number]>>;
+    attributes: Record<string, DbfValue>;
+}
+
 export interface ShapefileBuffers {
     shp: Buffer;
     shx: Buffer;
@@ -48,20 +55,23 @@ function bbox(points: Array<[number, number]>): [number, number, number, number]
     return [x0, y0, x1, y1];
 }
 
-function writeShpShx(records: PolygonRecord[]): { shp: Buffer; shx: Buffer } {
-    const contents = records.map((rec) => {
-        const points = rec.rings.flat();
-        const c = Buffer.alloc(44 + 4 * rec.rings.length + 16 * points.length);
-        c.writeInt32LE(5, 0);
+/** Shape types written here: 5 Polygon, 3 PolyLine — the same record layout. */
+type ShapeType = 3 | 5;
+
+function writeShpShx(shapeType: ShapeType, partsOf: Array<Array<Array<[number, number]>>>): { shp: Buffer; shx: Buffer } {
+    const contents = partsOf.map((parts) => {
+        const points = parts.flat();
+        const c = Buffer.alloc(44 + 4 * parts.length + 16 * points.length);
+        c.writeInt32LE(shapeType, 0);
         bbox(points).forEach((v, k) => c.writeDoubleLE(v, 4 + 8 * k));
-        c.writeInt32LE(rec.rings.length, 36);
+        c.writeInt32LE(parts.length, 36);
         c.writeInt32LE(points.length, 40);
         let start = 0;
-        rec.rings.forEach((ring, k) => {
+        parts.forEach((part, k) => {
             c.writeInt32LE(start, 44 + 4 * k);
-            start += ring.length;
+            start += part.length;
         });
-        let o = 44 + 4 * rec.rings.length;
+        let o = 44 + 4 * parts.length;
         for (const [x, y] of points) {
             c.writeDoubleLE(x, o);
             c.writeDoubleLE(y, o + 8);
@@ -70,13 +80,13 @@ function writeShpShx(records: PolygonRecord[]): { shp: Buffer; shx: Buffer } {
         return c;
     });
 
-    const all = records.flatMap((r) => r.rings.flat());
+    const all = partsOf.flatMap((parts) => parts.flat());
     const header = (lengthWords: number) => {
         const h = Buffer.alloc(100);
         h.writeInt32BE(9994, 0);
         h.writeInt32BE(lengthWords, 24);
         h.writeInt32LE(1000, 28);
-        h.writeInt32LE(5, 32);
+        h.writeInt32LE(shapeType, 32);
         (all.length ? bbox(all) : [0, 0, 0, 0]).forEach((v, k) => h.writeDoubleLE(v, 36 + 8 * k));
         return h;
     };
@@ -97,7 +107,7 @@ function writeShpShx(records: PolygonRecord[]): { shp: Buffer; shx: Buffer } {
     });
     return {
         shp: Buffer.concat([header(offsetWords), ...shpParts]),
-        shx: Buffer.concat([header(50 + 4 * records.length), ...shxParts]),
+        shx: Buffer.concat([header(50 + 4 * partsOf.length), ...shxParts]),
     };
 }
 
@@ -111,7 +121,7 @@ function utf8Within(s: string, max: number): Buffer {
     return b.subarray(0, end);
 }
 
-function writeDbf(fields: DbfField[], records: PolygonRecord[], now: Date): Buffer {
+function writeDbf(fields: DbfField[], records: Array<{ attributes: Record<string, DbfValue> }>, now: Date): Buffer {
     for (const f of fields) {
         if (!/^[A-Za-z0-9_]{1,10}$/.test(f.name)) throw new Error(`shapefile: field name «${f.name}» must be 1–10 ASCII letters, digits or _`);
     }
@@ -166,5 +176,13 @@ export function writePolygonShapefile(fields: DbfField[], records: PolygonRecord
             if (ring.length < 4 || a[0] !== z[0] || a[1] !== z[1]) throw new Error('shapefile: a ring must be closed and have 4 or more points');
         }
     }
-    return { ...writeShpShx(records), dbf: writeDbf(fields, records, now) };
+    return { ...writeShpShx(5, records.map((r) => r.rings)), dbf: writeDbf(fields, records, now) };
+}
+
+/** PolyLine (type 3): AB lines and other guidance lines for a terminal. */
+export function writeLineShapefile(fields: DbfField[], records: LineRecord[], now: Date = new Date()): ShapefileBuffers {
+    for (const r of records) {
+        if (r.paths.length === 0 || r.paths.some((p) => p.length < 2)) throw new Error('shapefile: a line needs a path of 2 or more points');
+    }
+    return { ...writeShpShx(3, records.map((r) => r.paths)), dbf: writeDbf(fields, records, now) };
 }
