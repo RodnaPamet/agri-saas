@@ -79,12 +79,21 @@ export const DEFAULT_EMBED_MODEL = 'nomic-embed-text';
 //             need embeddings on those backends configure a dedicated
 //             embedding host. `embed()` throws if the flag is false so
 //             the failure is loud, not a silent empty vector.
+//   openai / tei — EMBEDDING backends (2026-12-18), selectable only through
+//             `AI_EMBED_BACKEND` (the completion enum `AI_BACKEND` does not
+//             list them) and never inferred from a host. `openai` is OpenAI's
+//             own API, and the only backend sent `dimensions`
+//             (`sendsEmbedDimensions`). `tei` is HuggingFace Text Embeddings
+//             Inference's OpenAI-compatible `/v1/embeddings` route; it serves
+//             no chat, so its completion flags are all false.
 export const CAPABILITIES: Record<AiBackend, AiCapabilities> = {
     ollama: { jsonSchema: false, tools: true, streaming: true, embeddings: true },
     openrouter: { jsonSchema: true, tools: true, streaming: true, embeddings: true },
     groq: { jsonSchema: true, tools: true, streaming: true, embeddings: false },
     together: { jsonSchema: true, tools: true, streaming: true, embeddings: false },
     'openai-compatible': { jsonSchema: false, tools: true, streaming: true, embeddings: false },
+    openai: { jsonSchema: true, tools: true, streaming: true, embeddings: true },
+    tei: { jsonSchema: false, tools: false, streaming: false, embeddings: true },
     // claude — served by ClaudeProvider (native Anthropic Messages API),
     // NOT this OpenAI-compat class. The entry exists only to satisfy the
     // exhaustive `Record<AiBackend, …>` type; ClaudeProvider does not
@@ -94,6 +103,20 @@ export const CAPABILITIES: Record<AiBackend, AiCapabilities> = {
     // embeddings false — Anthropic has no embeddings endpoint.
     claude: { jsonSchema: false, tools: true, streaming: true, embeddings: false },
 };
+
+/**
+ * May the embeddings request carry `dimensions`? Only OpenAI's own API.
+ *
+ * `text-embedding-3-*` emits 1536 (small) or 3072 (large) dimensions natively
+ * and shortens to the requested width, which is how it fits the `vector(768)`
+ * column. Every other host either rejects an unknown parameter or ignores it,
+ * and an ignored width is worse than a rejected one: it only surfaces at the
+ * width check below. So the parameter is an allowlist of one, decided here
+ * and nowhere else.
+ */
+export function sendsEmbedDimensions(backend: AiBackend): boolean {
+    return backend === 'openai';
+}
 
 /** Typed error for unrecoverable provider failures. */
 export class AiProviderError extends Error {
@@ -137,6 +160,7 @@ export class OpenAiCompatibleProvider implements AiProvider {
     private readonly client: OpenAI;
     private readonly model: string;
     private readonly embedModel: string;
+    private readonly embedDimensions: number | undefined;
     private readonly baseURL: string;
     private readonly capabilities: AiCapabilities;
 
@@ -144,6 +168,7 @@ export class OpenAiCompatibleProvider implements AiProvider {
         this.backend = config.backend;
         this.model = config.model;
         this.embedModel = config.embedModel ?? DEFAULT_EMBED_MODEL;
+        this.embedDimensions = config.embedDimensions;
         this.baseURL = config.baseURL;
         this.capabilities = CAPABILITIES[config.backend];
         this.client = new OpenAI({ baseURL: config.baseURL, apiKey: config.apiKey });
@@ -357,7 +382,7 @@ export class OpenAiCompatibleProvider implements AiProvider {
             throw new AiProviderError(
                 this.backend,
                 `Backend "${this.backend}" does not expose an embeddings endpoint. ` +
-                    `Configure an embedding-capable backend (ollama / openrouter) ` +
+                    `Configure an embedding-capable backend (ollama / openrouter / openai / tei) ` +
                     `for the RAG ingestion + retrieval paths.`,
             );
         }
@@ -376,6 +401,11 @@ export class OpenAiCompatibleProvider implements AiProvider {
             // count is right: one empty vector per input. Measured in
             // tests/integration/openai-real-api.test.ts.
             encoding_format: 'float',
+            // OpenAI only — see `sendsEmbedDimensions`. Spread rather than set
+            // to `undefined`, so no other host ever sees the key at all.
+            ...(this.embedDimensions !== undefined && sendsEmbedDimensions(this.backend)
+                ? { dimensions: this.embedDimensions }
+                : {}),
         });
         // The OpenAI embeddings API returns one datum per input, carrying
         // an `index` — sort by it so the vectors line up with the inputs
@@ -400,6 +430,21 @@ export class OpenAiCompatibleProvider implements AiProvider {
                     this.backend,
                     `Embedding ${i} came back empty — the backend may have ignored ` +
                         `the requested encoding_format.`,
+                );
+            }
+            // The width the caller stores. Checked HERE, inside the provider,
+            // so a misconfigured backend (OpenAI without `dimensions`, a
+            // model of another width) fails as a provider error: retrieval
+            // then degrades to its keyword branch with a WARN naming the
+            // width, and ingestion throws before anything is written —
+            // rather than the first `toVectorLiteral` call failing outside
+            // either path's handling.
+            if (this.embedDimensions !== undefined && vector.length !== this.embedDimensions) {
+                throw new AiProviderError(
+                    this.backend,
+                    `Embedding ${i} has ${vector.length} dimensions, expected ${this.embedDimensions}. ` +
+                        `Check AI_EMBED_MODEL (and AI_EMBED_BACKEND=openai for OpenAI, which is ` +
+                        `the only backend asked for a width).`,
                 );
             }
             return { text: opts.texts[i], vector };

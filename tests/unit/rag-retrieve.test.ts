@@ -17,11 +17,19 @@
 const mockEmbed = jest.fn();
 const mockGetAiProvider = jest.fn();
 const mockEmbeddingBackendConfigured = jest.fn(() => true);
-jest.mock('@/app-layer/ai/provider', () => ({
-    getEmbeddingProvider: () => ({ embed: mockEmbed }),
-    getAiProvider: mockGetAiProvider,
-    embeddingBackendConfigured: () => mockEmbeddingBackendConfigured(),
-}));
+jest.mock('@/app-layer/ai/provider', () => {
+    // The prefix and cache-identity helpers keep their real behaviour (they
+    // read the env mock, where no prefix is set); only the network-facing
+    // factory and the configured-ness check are doubles.
+    const actual = jest.requireActual('@/app-layer/ai/provider');
+    return {
+        asEmbeddingQueries: actual.asEmbeddingQueries,
+        embeddingCacheIdentity: actual.embeddingCacheIdentity,
+        getEmbeddingProvider: () => ({ embed: mockEmbed }),
+        getAiProvider: mockGetAiProvider,
+        embeddingBackendConfigured: () => mockEmbeddingBackendConfigured(),
+    };
+});
 
 // The embedding cache keeps its real behaviour (no Redis in a unit run, so
 // every read misses); it is wrapped only so a test can say it was not read.
@@ -348,6 +356,53 @@ describe('retrieve — no embedding backend configured', () => {
 
         expect(mockGetCachedEmbedding).toHaveBeenCalledTimes(1);
         expect(mockEmbed).toHaveBeenCalledTimes(1);
+    });
+});
+
+/*
+ * ─── The QUERY side of the e5 prefix rule (2026-12-18) ───
+ *
+ * multilingual-e5 is trained with `query: ` on a search and `passage: ` on a
+ * stored passage. Retrieval embeds a QUERY, so it must carry the query prefix
+ * and never the passage one; and the cache must be keyed by the identity that
+ * includes the prefix, never by the bare model name.
+ */
+describe('retrieve — embedding prefixes', () => {
+    const saved = { q: process.env.AI_EMBED_QUERY_PREFIX, p: process.env.AI_EMBED_PASSAGE_PREFIX };
+    afterEach(() => {
+        if (saved.q === undefined) delete process.env.AI_EMBED_QUERY_PREFIX;
+        else process.env.AI_EMBED_QUERY_PREFIX = saved.q;
+        if (saved.p === undefined) delete process.env.AI_EMBED_PASSAGE_PREFIX;
+        else process.env.AI_EMBED_PASSAGE_PREFIX = saved.p;
+    });
+
+    it('embeds the question with the query prefix and not the passage prefix', async () => {
+        process.env.AI_EMBED_QUERY_PREFIX = 'query: ';
+        process.env.AI_EMBED_PASSAGE_PREFIX = 'passage: ';
+
+        await retrieve(ctx, { query: 'листни въшки по пшеницата' });
+
+        expect(mockEmbed).toHaveBeenCalledWith({ texts: ['query: листни въшки по пшеницата'] });
+    });
+
+    it('sends the question unchanged when no prefix is configured', async () => {
+        delete process.env.AI_EMBED_QUERY_PREFIX;
+        process.env.AI_EMBED_PASSAGE_PREFIX = 'passage: ';
+
+        await retrieve(ctx, { query: 'blight' });
+
+        expect(mockEmbed).toHaveBeenCalledWith({ texts: ['blight'] });
+    });
+
+    it('reads the cache under the identity carrying the prefix, with the bare question as the text', async () => {
+        process.env.AI_EMBED_QUERY_PREFIX = 'query: ';
+
+        await retrieve(ctx, { query: 'blight' });
+
+        expect(mockGetCachedEmbedding).toHaveBeenCalledTimes(1);
+        const [identity, text] = mockGetCachedEmbedding.mock.calls[0];
+        expect(identity).toMatchObject({ queryPrefix: 'query: ' });
+        expect(text).toBe('blight');
     });
 });
 

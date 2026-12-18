@@ -64,12 +64,16 @@
  * ranks equally).
  */
 import { Prisma } from '@prisma/client';
-import { embeddingBackendConfigured, getEmbeddingProvider } from '@/app-layer/ai/provider';
+import {
+    asEmbeddingQueries,
+    embeddingBackendConfigured,
+    embeddingCacheIdentity,
+    getEmbeddingProvider,
+} from '@/app-layer/ai/provider';
 import { runInTenantContext } from '@/lib/db-context';
 import { toVectorLiteral } from '@/lib/db/embeddings';
 import { getCachedEmbedding, setCachedEmbedding } from '@/lib/cache/ai-cache';
 import { logger } from '@/lib/observability/logger';
-import { env } from '@/env';
 import type { RequestContext } from '@/app-layer/types';
 import { assertAiSpendAllowed } from '@/app-layer/ai/budget';
 import { isAppError } from '@/lib/errors/types';
@@ -188,7 +192,9 @@ export async function retrieve(
     // If the embedding provider itself is unavailable (unconfigured /
     // unreachable backend), degrade to the keyword branch alone instead
     // of throwing — see the module doc comment above.
-    const embedModel = env.AI_EMBED_MODEL;
+    // The cache key is the whole embedding identity (backend, model, requested
+    // width, query prefix), not the model name: a vector cached under one
+    // backend must never be served while another is configured.
     let queryVector: number[] | null = null;
     if (!embeddingBackendConfigured()) {
         // No embedding backend is configured (owner decision 2026-12-18):
@@ -197,16 +203,19 @@ export async function retrieve(
         noteEmbeddingsNotConfigured();
     } else {
         try {
-            queryVector = await getCachedEmbedding(embedModel, query);
+            const cacheIdentity = embeddingCacheIdentity();
+            queryVector = await getCachedEmbedding(cacheIdentity, query);
             if (!queryVector) {
                 // #1345 — every vector-mode retrieval embeds the query, so this
                 // is per-SEARCH spend. Gated here rather than in the caller
                 // because `retrieve` is reached from both `askKnowledgeBase` and
                 // directly.
                 await assertAiSpendAllowed(ctx);
-                const [embedding] = await getEmbeddingProvider().embed({ texts: [query] });
+                // The QUERY side of the prefix rule (AI_EMBED_QUERY_PREFIX; e5
+                // expects `query: `) — applied here and nowhere else.
+                const [embedding] = await getEmbeddingProvider().embed({ texts: asEmbeddingQueries([query]) });
                 queryVector = embedding.vector;
-                await setCachedEmbedding(embedModel, query, queryVector);
+                await setCachedEmbedding(cacheIdentity, query, queryVector);
             }
         } catch (err) {
             /*

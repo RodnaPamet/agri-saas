@@ -15,12 +15,26 @@ import type { ZodType } from 'zod';
 /**
  * The backends an `AiProvider` instance can be configured for.
  *
- * The first five are OpenAI-compatible (served by `OpenAiCompatibleProvider`);
+ * All but `claude` are OpenAI-compatible (served by `OpenAiCompatibleProvider`);
  * `openai-compatible` is a generic catch-all for any other host speaking
  * the same shape. `claude` is the native Anthropic Messages-API backend,
  * served by `ClaudeProvider` (NOT the OpenAI-compat shim).
+ *
+ * `openai` (OpenAI's own API) and `tei` (HuggingFace Text Embeddings
+ * Inference) are EMBEDDING backends: `AI_EMBED_BACKEND` accepts them and
+ * `AI_BACKEND` does not, so no completion is ever routed to either. They are
+ * named explicitly, never inferred from a host, so adding them changed no
+ * existing configuration (2026-12-18).
  */
-export type AiBackend = 'ollama' | 'openrouter' | 'groq' | 'together' | 'openai-compatible' | 'claude';
+export type AiBackend =
+    | 'ollama'
+    | 'openrouter'
+    | 'groq'
+    | 'together'
+    | 'openai-compatible'
+    | 'openai'
+    | 'tei'
+    | 'claude';
 
 /** What a given backend can do. Drives the structured-output path. */
 export interface AiCapabilities {
@@ -281,6 +295,18 @@ export interface AiProvider {
     health(): Promise<AiHealth>;
 }
 
+/**
+ * What decides the vector a query embeds to — the embedding cache's key
+ * (`embeddingCacheIdentity()` in ./index.ts says why each part is there).
+ * `dimensions` is the width REQUESTED of the backend, `null` when none is.
+ */
+export interface EmbeddingCacheIdentity {
+    backend: AiBackend;
+    model: string;
+    dimensions: number | null;
+    queryPrefix: string;
+}
+
 /** Construction config for the OpenAI-compatible provider. */
 export interface OpenAiCompatibleConfig {
     backend: AiBackend;
@@ -289,4 +315,12 @@ export interface OpenAiCompatibleConfig {
     model: string;
     /** Embedding model id (defaults handled by the factory via env). */
     embedModel?: string;
+    /**
+     * The vector width the caller stores (`EMBED_DIM`, the `vector(768)`
+     * column). When set, every returned vector is CHECKED against it and a
+     * wrong width throws; it is SENT as the request's `dimensions` only to a
+     * backend that is OpenAI's own API (`sendsEmbedDimensions`) — another host
+     * may reject the parameter or ignore it.
+     */
+    embedDimensions?: number;
 }
