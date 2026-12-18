@@ -162,10 +162,10 @@ describeFn('the briefing\'s block reading (#3594) — real PostGIS', () => {
     it('reads one composite over the union of the block\'s parcels', async () => {
         const { readBlockIndexMeans } = await import('@/app-layer/usecases/block-imagery');
         const r = await readBlockIndexMeans(READER, locationId, '2026-06-01', '2026-06-30', imagery(['2026-06-10']));
-        expect(r).toEqual({ ndvi: 0.625, ndmi: 0.2, acquiredDate: '2026-06-10' });
+        expect(r).toEqual({ ndvi: 0.625, ndmi: 0.2, acquiredDate: '2026-06-10', source: 'sentinel2' });
         // A block with no parcels reads nothing.
         const empty = (await globalPrisma.location.create({ data: { tenantId: `${TENANT}-b`, name: 'Empty' } })).id;
         expect(await readBlockIndexMeans(READER, empty, '2026-06-01', '2026-06-30', imagery(['2026-06-10'])))
-            .toEqual({ ndvi: null, ndmi: null, acquiredDate: null });
+            .toEqual({ ndvi: null, ndmi: null, acquiredDate: null, source: null });
     });
 });

@@ -168,6 +168,14 @@ const ParcelRisk = z
         acquiredDate: z.string().nullable(),
         withinField: WithinField.nullable(),
         weakest: Weakest.nullable(),
+        imagerySource: z.enum(['sentinel2', 'earthengine']).nullable().optional().openapi({
+            description:
+                'Where the reading came from: `sentinel2` is our own pipeline; `earthengine` means it '
+                + 'failed and Earth Engine answered instead (the fallback, owner 2026-12-19; the platform farm only, as the '
+                + 'Earth Engine project is non-commercial) — then '
+                + '`weakest` is null, the zones being our pipeline\'s. Null with no reading; absent on '
+                + 'a reading cached before the field existed.',
+        }),
         generatedAt: z.string().datetime(),
     })
     .openapi('ParcelRisk');
@@ -197,9 +205,9 @@ const ParcelRiskPass = z
                     'the only case in which a slow or failing read can shorten the ' +
                     'series. So if a window returns fewer passes than you expect, this ' +
                     'is what tells you whether retrying is worth anything. ' +
-                    '`earthengine` is no longer produced (#3585, the readings moved to ' +
-                    'our own pipeline); it stays in the enum so an older client that ' +
-                    'listed it keeps decoding.',
+                    '`earthengine`: our pipeline failed for this range and Earth Engine ' +
+                    'answered instead (the fallback, owner 2026-12-19; the platform farm only). Never stored, so ' +
+                    'the next request reads the range from our pipeline again.',
             }),
     })
     .openapi('ParcelRiskPass');

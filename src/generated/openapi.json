@@ -13749,7 +13749,7 @@
           "configured",
           "tileUrl"
         ],
-        "description": "A satellite-index overlay source, from our own Sentinel-2 composite (#3595). `configured` is always true now. An EMPTY tileUrl means there is nothing to show (no field outlines, no clear pass in 90 days, or a transient failure named in error) and the overlay should simply stay off. `date` is the imagery’s real acquisition date — the newest pass in the composite — and can be older than the date requested. The tileUrl is a signed XYZ template good for six hours; see `getIndexTile`."
+        "description": "A satellite-index overlay source, from our own Sentinel-2 composite (#3595). `configured` is always true now. An EMPTY tileUrl means there is nothing to show (no field outlines, no clear pass in 90 days, or a transient failure named in error) and the overlay should simply stay off. `date` is the imagery’s real acquisition date — the newest pass in the composite — and can be older than the date requested. The tileUrl is a signed XYZ template good for six hours; see `getIndexTile`. When our imagery source fails it is Earth Engine's own XYZ template instead (the fallback, owner 2026-12-19; the platform farm only) — load it the same way."
       },
       "IngestAck": {
         "type": "object",
@@ -21805,6 +21805,18 @@
           "weakest": {
             "$ref": "#/components/schemas/ParcelWeakestZone"
           },
+          "imagerySource": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "sentinel2",
+              "earthengine",
+              null
+            ],
+            "description": "Where the reading came from: `sentinel2` is our own pipeline; `earthengine` means it failed and Earth Engine answered instead (the fallback, owner 2026-12-19; the platform farm only, as the Earth Engine project is non-commercial) — then `weakest` is null, the zones being our pipeline's. Null with no reading; absent on a reading cached before the field existed."
+          },
           "generatedAt": {
             "type": "string",
             "format": "date-time"
@@ -21896,7 +21908,7 @@
               "computed",
               "earthengine"
             ],
-            "description": "Where this pass came from. `stored` is FINAL — computed on an earlier request and read back from our own record. `computed` was read from the Sentinel-2 imagery during THIS request, which is the only case in which a slow or failing read can shorten the series. So if a window returns fewer passes than you expect, this is what tells you whether retrying is worth anything. `earthengine` is no longer produced (#3585, the readings moved to our own pipeline); it stays in the enum so an older client that listed it keeps decoding."
+            "description": "Where this pass came from. `stored` is FINAL — computed on an earlier request and read back from our own record. `computed` was read from the Sentinel-2 imagery during THIS request, which is the only case in which a slow or failing read can shorten the series. So if a window returns fewer passes than you expect, this is what tells you whether retrying is worth anything. `earthengine`: our pipeline failed for this range and Earth Engine answered instead (the fallback, owner 2026-12-19; the platform farm only). Never stored, so the next request reads the range from our pipeline again."
           }
         },
         "required": [

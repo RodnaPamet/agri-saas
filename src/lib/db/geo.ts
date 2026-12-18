@@ -1569,7 +1569,11 @@ export function locationFootprintsSql(tenantId: string, locationId: string): Pri
             HAVING count(*) > 0`);
 }
 
-/** The outline `inner` yields (one row, column `g`), in both UTM zones, with its nine WGS84 cells. */
+/**
+ * The outline `inner` yields (one row, column `g`), in both UTM zones, with
+ * its nine WGS84 cells — and in lon/lat (`wgs84`), for the Earth Engine
+ * fallback (owner 2026-12-19), which takes the outline as GeoJSON.
+ */
 function footprintsSql(inner: Prisma.Sql): Prisma.Sql {
     return Prisma.sql`
         WITH p AS (${inner}), bb AS (
@@ -1581,6 +1585,7 @@ function footprintsSql(inner: Prisma.Sql): Prisma.Sql {
             FROM bb CROSS JOIN generate_series(0, 8) AS i
         )
         SELECT z.epsg, bb.w AS "west", bb.s AS "south", bb.e AS "east", bb.n AS "north",
+               ST_AsGeoJSON(bb.g, 7) AS "wgs84",
                ST_AsGeoJSON(ST_Transform(bb.g, z.epsg), 3) AS "geojson",
                (SELECT json_agg(ST_AsGeoJSON(ST_Transform(cells.c, z.epsg), 3)::json ORDER BY cells.i) FROM cells) AS "cells"
         FROM bb CROSS JOIN (VALUES (32634), (32635)) AS z(epsg)`;

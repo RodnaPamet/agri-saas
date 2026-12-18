@@ -90,7 +90,7 @@ beforeEach(() => {
     mocks.getSeasonRecap.mockResolvedValue(null as never);
     // `FieldIndexMeans` carries the imagery's real acquisition date alongside
     // the means; "no clear pixels" means all three are absent.
-    mocks.readBlockIndexMeans.mockResolvedValue({ ndvi: null, ndmi: null, acquiredDate: null });
+    mocks.readBlockIndexMeans.mockResolvedValue({ ndvi: null, ndmi: null, acquiredDate: null, source: null });
     mocks.generateFieldBriefing.mockResolvedValue({ headline: 'H', summary: 'S', actions: [] });
     mocks.retrieve.mockResolvedValue([]);
 });
@@ -117,7 +117,7 @@ describe('getFieldBriefing', () => {
             bounds: [1, 2, 3, 4],
             parcels: [{ cropType: 'wheat', areaHa: 40, geometry: { type: 'Polygon', coordinates: [] } }],
         } as never);
-        mocks.readBlockIndexMeans.mockResolvedValue({ ndvi: 0.74, ndmi: 0.31, acquiredDate: '2026-06-12' });
+        mocks.readBlockIndexMeans.mockResolvedValue({ ndvi: 0.74, ndmi: 0.31, acquiredDate: '2026-06-12', source: 'sentinel2' });
         mocks.getSeasonRecap.mockResolvedValue({
             seasonName: 'Summer', year: 2026, totalAreaHa: 40, totalYieldTonnes: 0,
             avgYieldTPerHa: null, activityCount: 3, topFields: [], costPerHa: null,

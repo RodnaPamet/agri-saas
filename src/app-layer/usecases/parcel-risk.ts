@@ -51,11 +51,13 @@ import {
     type ZoneMean,
 } from '@/lib/imagery/parcel-indices';
 import type { PrismaTx } from '@/lib/db-context';
+import { getIndexMeansForPolygon, getIndexMeansPerPass } from '@/lib/agro/earth-engine';
+import { fallbackFor, withEarthEngineFallback, type FallbackDeps, type ImagerySource } from './imagery-fallback';
 
 /**
- * Our own Sentinel-2 L2A pipeline on AWS (#3585; owner 2026-12-18: nothing
- * farmer-facing stays on Earth Engine, which is registered non-commercially).
- * Tests pass their own.
+ * Our own Sentinel-2 L2A pipeline on AWS (#3585; owner 2026-12-18), with
+ * Earth Engine as the fallback when it fails (owner 2026-12-19,
+ * `imagery-fallback.ts`). Tests pass their own.
  */
 export const networkImageryDeps: ParcelImageryDeps = {
     searchScenes: (box, from, to) => searchScenes(box, from, to, postJson, { maxCloud: TILE_CLOUD_MAX, limit: 100 }),
@@ -67,7 +69,7 @@ async function readFootprints(
     db: PrismaTx,
     ctx: RequestContext,
     parcelId: string,
-): Promise<{ box: WgsBox; footprints: ParcelFootprint[] } | null> {
+): Promise<{ box: WgsBox; footprints: ParcelFootprint[]; outline: unknown } | null> {
     return footprintsFromRows(await db.$queryRaw<FootprintRow[]>(parcelFootprintsSql(ctx.tenantId, parcelId)));
 }
 
@@ -215,6 +217,13 @@ export interface ParcelRiskResult {
      * parcel and does NOT mean the field is even.
      */
     weakest: WeakestZone | null;
+    /**
+     * Where the reading came from: our own Sentinel-2 pipeline, or Earth
+     * Engine when that failed (the fallback, owner 2026-12-19). `null` with
+     * no reading. On an Earth Engine reading `weakest` is null: the zones are
+     * our pipeline's.
+     */
+    imagerySource: ImagerySource | null;
 }
 
 const WINDOW_DAYS = 30;
@@ -222,6 +231,11 @@ const CACHE_TTL_SECONDS = 21_600; // 6h — matches the tile/briefing caches.
 
 function ymd(d: Date): string {
     return d.toISOString().slice(0, 10);
+}
+
+/** The day after `YYYY-MM-DD` — Earth Engine's windows END exclusively, ours inclusively. */
+function dayAfter(date: string): string {
+    return ymd(new Date(new Date(`${date}T00:00:00Z`).getTime() + 86_400_000));
 }
 
 /** NDVI → vegetation risk. Higher canopy vigour is better. */
@@ -333,7 +347,7 @@ function worst(a: RiskLevel, b: RiskLevel): RiskLevel {
 export async function analyzeParcelRisk(
     ctx: RequestContext,
     parcelId: string,
-    opts: { now?: Date; imagery?: ParcelImageryDeps } = {},
+    opts: { now?: Date; imagery?: ParcelImageryDeps; fallback?: FallbackDeps } = {},
 ): Promise<ParcelRiskResult> {
     assertCanRead(ctx);
     const now = opts.now ?? new Date();
@@ -385,19 +399,31 @@ export async function analyzeParcelRisk(
     let acquiredDate: string | null = null;
     let withinField: WithinFieldStats | null = null;
     let weakest: WeakestZone | null = null;
+    let imagerySource: ImagerySource | null = null;
     if (fp) {
         const from = ymd(new Date(now.getTime() - WINDOW_DAYS * 86_400_000));
         try {
             // ONE read gives the field reading and its zones: both come from
             // the same composite, so the zone grid can never describe other
             // passes than the headline does.
-            const { means, zones } = await parcelComposite(fp.footprints, fp.box, from, date, opts.imagery ?? networkImageryDeps, {
-                // The SAME constant the levels use. A second spelling of 0.35
-                // would make the share disagree with the card's own level the
-                // first time somebody retunes it, and the two are read side by
-                // side on one screen.
-                stressThreshold: NDVI_STRESS_THRESHOLD,
-            });
+            const read = await withEarthEngineFallback(
+                'parcel-risk',
+                () => parcelComposite(fp.footprints, fp.box, from, date, opts.imagery ?? networkImageryDeps, {
+                    // The SAME constant the levels use. A second spelling of 0.35
+                    // would make the share disagree with the card's own level the
+                    // first time somebody retunes it, and the two are read side by
+                    // side on one screen.
+                    stressThreshold: NDVI_STRESS_THRESHOLD,
+                }),
+                // The fallback: the field means and spread, no zones.
+                async () => ({
+                    means: await getIndexMeansForPolygon(fp.outline, { start: from, end: dayAfter(date) }, { stressThreshold: NDVI_STRESS_THRESHOLD }),
+                    zones: [] as ZoneMean[],
+                }),
+                opts.fallback ?? fallbackFor(ctx),
+            );
+            const { means, zones } = read.value;
+            if (means.ndvi != null || means.ndmi != null) imagerySource = read.source;
             ndvi = means.ndvi;
             ndmi = means.ndmi;
             withinField = means.withinField;
@@ -429,6 +455,7 @@ export async function analyzeParcelRisk(
         acquiredDate,
         withinField,
         weakest,
+        imagerySource,
         generatedAt: now.toISOString(),
     };
 
@@ -485,9 +512,11 @@ export interface ParcelRiskPass {
      * in which a slow or failing read can shorten the series. So this is what tells a client whether a
      * shorter-than-expected window is worth retrying, which is why it is
      * exposed rather than kept as an implementation detail (`agrent-ios`
-     * asked for it and decodes it as optional).
+     * asked for it and decodes it as optional). `earthengine`: our pipeline
+     * failed for this range and Earth Engine answered (the fallback, owner
+     * 2026-12-19) — never stored, so read again next time.
      */
-    source: 'stored' | 'computed';
+    source: 'stored' | 'computed' | 'earthengine';
 }
 
 export interface ParcelRiskHistoryResult {
@@ -559,7 +588,7 @@ export async function getParcelRiskHistory(
     ctx: RequestContext,
     parcelId: string,
     days: number,
-    opts: { now?: Date; imagery?: ParcelImageryDeps; skipCache?: boolean } = {},
+    opts: { now?: Date; imagery?: ParcelImageryDeps; skipCache?: boolean; fallback?: FallbackDeps } = {},
 ): Promise<ParcelRiskHistoryResult> {
     assertCanRead(ctx);
 
@@ -618,13 +647,33 @@ export async function getParcelRiskHistory(
             : [];
 
     const fresh = new Map<string, IndexPass>();
+    /**
+     * Passes Earth Engine answered when our source failed (the fallback,
+     * owner 2026-12-19). Shown, marked `earthengine`, and NEVER stored: they
+     * were read under Earth Engine's rules, not `SCENE_SELECTION_VERSION`'s,
+     * and storing them would let the watermark claim our pipeline had looked.
+     */
+    const fromEarthEngine = new Map<string, IndexPass>();
     let allRangesSucceeded = true;
     for (const range of ranges) {
         try {
-            const raw = passMeans(
-                await parcelPasses(stored.fp!.footprints, stored.fp!.box, range.start, range.end, opts.imagery ?? networkImageryDeps),
-            ).slice(0, HISTORY_PASS_CAP);
-            for (const pass of raw) fresh.set(pass.date, pass);
+            const read = await withEarthEngineFallback(
+                'parcel-risk-history',
+                async () => passMeans(
+                    await parcelPasses(stored.fp!.footprints, stored.fp!.box, range.start, range.end, opts.imagery ?? networkImageryDeps),
+                ),
+                () => getIndexMeansPerPass(stored.fp!.outline, { start: range.start, end: dayAfter(range.end) }, HISTORY_PASS_CAP),
+                opts.fallback ?? fallbackFor(ctx),
+            );
+            const raw = read.value.slice(0, HISTORY_PASS_CAP);
+            if (read.source === 'earthengine') {
+                // Our pipeline did not search this range: the watermark must
+                // not move over it, so it is searched again next time.
+                allRangesSucceeded = false;
+                for (const pass of raw) fromEarthEngine.set(pass.date, pass);
+            } else {
+                for (const pass of raw) fresh.set(pass.date, pass);
+            }
         } catch {
             // Degrade: the stored half of the answer is still worth serving,
             // and the watermark must NOT advance over a range we failed to
@@ -683,6 +732,9 @@ export async function getParcelRiskHistory(
         const d = ymd(row.acquiredOn);
         byDate.set(d, toPass(d, row.ndvi, row.ndmi, 'stored'));
     }
+    for (const pass of fromEarthEngine.values()) {
+        byDate.set(pass.date, toPass(pass.date, pass.ndvi, pass.ndmi, 'earthengine'));
+    }
     for (const pass of fresh.values()) {
         byDate.set(pass.date, toPass(pass.date, pass.ndvi, pass.ndmi, 'computed'));
     }
@@ -736,7 +788,7 @@ function toPass(
     date: string,
     ndvi: number | null,
     ndmi: number | null,
-    source: 'stored' | 'computed',
+    source: ParcelRiskPass['source'],
 ): ParcelRiskPass {
     const vegetation = vegetationLevel(ndvi);
     const moisture = moistureLevel(ndmi, ndvi);

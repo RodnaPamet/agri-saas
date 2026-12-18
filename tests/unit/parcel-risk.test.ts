@@ -71,8 +71,17 @@ jest.mock('@/lib/imagery/parcel-indices', () => ({
     // Pure row parsing: the real one, so the footprint rows are read as in production.
     footprintsFromRows: (rows: never) => jest.requireActual('@/lib/imagery/parcel-indices').footprintsFromRows(rows),
 }));
+// The Earth Engine FALLBACK (owner 2026-12-19), asked only when our source throws.
+const mockEeMeans = jest.fn();
+const mockEePasses = jest.fn();
+jest.mock('@/lib/agro/earth-engine', () => ({
+    getIndexMeansForPolygon: (...a: unknown[]) => mockEeMeans(...a),
+    getIndexMeansPerPass: (...a: unknown[]) => mockEePasses(...a),
+}));
+const OUTLINE = { type: 'Polygon', coordinates: [[[24.6, 43.4], [24.61, 43.4], [24.61, 43.41], [24.6, 43.4]]] };
 const FOOTPRINT_ROW = {
     epsg: 32635, west: 0, south: 0, east: 1, north: 1,
+    wgs84: JSON.stringify(OUTLINE),
     geojson: JSON.stringify({ type: 'Polygon', coordinates: [[[0, 0], [10, 0], [10, 10], [0, 0]]] }),
     cells: [],
 };
@@ -737,5 +746,47 @@ describe('analyzeBlockRisk — a partial answer must say so (#2631)', () => {
         mockCountForLocation.mockResolvedValue(0);
         await analyzeBlockRisk(ctx, 'loc-1', { now: NOW });
         expect(mockAssertCanRead).toHaveBeenCalledWith(ctx);
+    });
+});
+
+describe('analyzeParcelRisk — Earth Engine is the fallback when our source FAILS (owner 2026-12-19)', () => {
+    const withEe = { configured: () => true };
+
+    it('our source answers: Earth Engine is never asked, and the reading says so', async () => {
+        mockGetIndexMeansForPolygon.mockResolvedValue({ ndvi: 0.7, ndmi: 0.2, acquiredDate: '2026-07-18', withinField: null });
+        const r = await analyzeParcelRisk(ctx, 'p-1', { now: NOW, fallback: withEe });
+        expect(r.imagerySource).toBe('sentinel2');
+        expect(mockEeMeans).not.toHaveBeenCalled();
+    });
+
+    it('no clear pass is an ANSWER, not a failure: no fallback', async () => {
+        mockGetIndexMeansForPolygon.mockResolvedValue({ ndvi: null, ndmi: null, acquiredDate: null, withinField: null });
+        const r = await analyzeParcelRisk(ctx, 'p-1', { now: NOW, fallback: withEe });
+        expect(r.imagerySource).toBeNull();
+        expect(mockEeMeans).not.toHaveBeenCalled();
+    });
+
+    it('our source throws: Earth Engine reads the outline over the same 30 days, and the reading is marked', async () => {
+        mockGetIndexMeansForPolygon.mockRejectedValue(new Error('sentinel: STAC search answered 503'));
+        mockEeMeans.mockResolvedValue({ ndvi: 0.66, ndmi: 0.18, acquiredDate: '2026-07-17', withinField: null });
+        const r = await analyzeParcelRisk(ctx, 'p-1', { now: NOW, fallback: withEe });
+        expect(r).toMatchObject({ ndvi: 0.66, ndmi: 0.18, acquiredDate: '2026-07-17', imagerySource: 'earthengine', weakest: null });
+        // Earth Engine's window ends exclusively: the day after today.
+        expect(mockEeMeans).toHaveBeenCalledWith(OUTLINE, { start: '2026-06-20', end: '2026-07-21' }, { stressThreshold: NDVI_STRESS_THRESHOLD });
+    });
+
+    it('without Earth Engine credentials a failure degrades as before', async () => {
+        mockGetIndexMeansForPolygon.mockRejectedValue(new Error('sentinel: timeout'));
+        const r = await analyzeParcelRisk(ctx, 'p-1', { now: NOW, fallback: { configured: () => false } });
+        expect(r).toMatchObject({ ndvi: null, overall: 'unknown', imagerySource: null });
+        expect(mockEeMeans).not.toHaveBeenCalled();
+    });
+
+    it('both sources failing degrades to unknown, uncached', async () => {
+        mockGetIndexMeansForPolygon.mockRejectedValue(new Error('sentinel: timeout'));
+        mockEeMeans.mockRejectedValue(new Error('EE: quota'));
+        const r = await analyzeParcelRisk(ctx, 'p-1', { now: NOW, fallback: withEe });
+        expect(r).toMatchObject({ ndvi: null, overall: 'unknown', imagerySource: null });
+        expect(redisSet).not.toHaveBeenCalled();
     });
 });
