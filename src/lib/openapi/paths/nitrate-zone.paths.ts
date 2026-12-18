@@ -45,7 +45,7 @@ export const NitrateZoneCoverageSchema = z
         insideShare: z.number().min(0).max(1).nullable(),
         zoneNames: z.array(z.string()),
         insideGeometry: GeoJsonArea.nullable().openapi({
-            description: 'Sent for `partial` and near-boundary answers only; null otherwise.',
+            description: 'The part in a zone, to draw: sent for `inside`, `partial` and near-boundary answers (so every zone parcel looks the same on a map); null otherwise.',
         }),
         designation: z
             .object({

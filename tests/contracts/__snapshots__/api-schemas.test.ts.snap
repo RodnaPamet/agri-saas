@@ -19774,7 +19774,7 @@ exports[`API contract — per-schema snapshots schema: NitrateZoneInsideGeometry
     "type",
     "coordinates"
   ],
-  "description": "Sent for \`partial\` and near-boundary answers only; null otherwise."
+  "description": "The part in a zone, to draw: sent for \`inside\`, \`partial\` and near-boundary answers (so every zone parcel looks the same on a map); null otherwise."
 }"
 `;
 

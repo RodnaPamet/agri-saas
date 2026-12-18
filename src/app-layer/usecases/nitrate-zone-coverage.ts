@@ -130,7 +130,11 @@ export async function getParcelNitrateZoneCoverage(
         const verdict = classifyCoverage({ parcelM2, insideM2 });
         if (verdict.status === 'unknown') return unknown(verdict.unknownReason ?? 'invalid-outline', row.repaired);
 
-        const drawOverlap = verdict.status === 'partial' || verdict.nearBoundary;
+        // Every parcel with a part in a zone has that part drawn — a wholly
+        // inside one too (owner, 2026-12-18): drawing only split parcels made a
+        // field 99% inside orange and its 100%-inside neighbour plain, which
+        // read as one being in the zone and the other not.
+        const drawOverlap = verdict.status === 'inside' || verdict.status === 'partial' || verdict.nearBoundary;
         let insideGeometry: Polygon | MultiPolygon | null = null;
         if (drawOverlap && row.insideGeoJson) {
             const parsed = JSON.parse(row.insideGeoJson) as { type: string };

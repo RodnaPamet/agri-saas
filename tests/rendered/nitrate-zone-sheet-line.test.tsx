@@ -36,10 +36,10 @@ describe('NitrateZoneSheetLine', () => {
         expect(screen.getByText(COPY.mapLegend)).toBeTruthy();
     });
 
-    it('wholly inside: the answer, and no legend because nothing extra is drawn', () => {
-        show(c({ status: 'inside', insideShare: 1, insideGeometry: null }));
+    it('wholly inside: the answer, and the legend — the whole field is drawn', () => {
+        show(c({ status: 'inside', insideShare: 1 }));
         expect(screen.getByText(COPY.inside)).toBeTruthy();
-        expect(screen.queryByText(COPY.mapLegend)).toBeNull();
+        expect(screen.getByText(COPY.mapLegend)).toBeTruthy();
     });
 
     it('outside is muted, never a pass', () => {

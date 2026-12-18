@@ -62,8 +62,12 @@ export function nitrateZoneWords(
     }
 }
 
-/** The inside part is worth drawing: a real split, or a sliver at the line. */
+/**
+ * The part in a zone, drawn for EVERY parcel that has one — wholly inside,
+ * split, or a sliver at the line (owner, 2026-12-18). Drawing only split parcels
+ * made a 99%-inside field orange and a 100%-inside neighbour plain.
+ */
 export function nitrateZoneOverlay(c: NitrateZoneCoverage | null | undefined): Polygon | MultiPolygon | null {
-    if (!c || !(c.status === 'partial' || c.nearBoundary)) return null;
+    if (!c || !(c.status === 'inside' || c.status === 'partial' || c.nearBoundary)) return null;
     return c.insideGeometry ?? null;
 }

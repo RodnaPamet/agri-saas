@@ -131,7 +131,9 @@ describeFn('nitrate zone coverage — real PostGIS', () => {
         const outside = await getParcelNitrateZoneCoverage(READER_A, ids.outside!);
         expect(inside).toMatchObject({ status: 'inside', insideShare: 1, nearBoundary: false, zoneNames: ['Тестова зона'] });
         expect(inside.parcelAreaHa).toBeGreaterThan(3);
-        expect(inside.insideGeometry).toBeNull();
+        // Wholly inside is drawn too, so every zone parcel looks the same on the map.
+        expect(inside.insideGeometry).not.toBeNull();
+        expect(outside.insideGeometry).toBeNull();
         expect(outside).toMatchObject({ status: 'outside', insideShare: 0, zoneNames: [] });
         expect(inside.designation).toMatchObject({ orderRef: `TEST-${TAG}`, expired: false });
     });
