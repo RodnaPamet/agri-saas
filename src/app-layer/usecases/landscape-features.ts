@@ -33,7 +33,7 @@ import {
     type RangeFetch,
 } from '@/lib/terrain/canopy-height';
 import { imageryDateAt } from '@/lib/terrain/canopy-dates';
-import { classifyCanopyPatches, type CanopyPatch, type LandscapeKind } from '@/lib/regulatory/landscape-features';
+import { classifyCanopyPatches, worthSuggesting, type CanopyPatch, type LandscapeKind } from '@/lib/regulatory/landscape-features';
 import { DZES8_FEATURES } from '@/lib/regulatory/bg-land-rules';
 
 /** Owner 2026-12-18: features up to 5 m outside the outline count. */
@@ -142,9 +142,12 @@ export async function scanParcelLandscapeFeatures(
             })),
         );
 
+        // Only what is worth a farmer's tap (owner 2026-12-19): no single
+        // trees, nothing under 200 m² of canopy.
+        const suggested = classified.features.filter(worthSuggesting);
         await db.landscapeFeature.deleteMany({ where: { tenantId: ctx.tenantId, parcelId, status: 'SUGGESTED' } });
         let written = 0;
-        for (const f of classified.features) { // guardrail-allow: n+1 — one INSERT per feature, a field has tens
+        for (const f of suggested) { // guardrail-allow: n+1 — one INSERT per feature, a field has tens
             written += await db.$executeRaw(
                 insertLandscapeFeatureSql({
                     id: randomUUID(),
@@ -169,7 +172,7 @@ export async function scanParcelLandscapeFeatures(
         });
         logger.info('landscape_scan.done', {
             component: 'landscape-features', parcelId, tileKey: key, patches: patches.length,
-            features: written, woodlandM2, noise: classified.noise, patchesMs, window: `${window.width}x${window.height}`,
+            features: written, woodlandM2, noise: classified.noise, notSuggested: classified.features.length - suggested.length, patchesMs, window: `${window.width}x${window.height}`,
         });
         return { status: 'scanned' as const, features: written, woodlandM2 };
     }, { timeout: SCAN_WRITE_TIMEOUT_MS });
@@ -224,7 +227,9 @@ export async function getParcelLandscapeFeatures(ctx: RequestContext, parcelId: 
         return {
             parcelId,
             scannedAt: scan ? scan.scannedAt.toISOString() : null,
-            features: rows.map((r) => ({
+            // A suggestion written before the size rule (#3575 follow-up) is
+            // hidden here rather than deleted: a confirmed feature always shows.
+            features: rows.filter((r) => r.status === 'CONFIRMED' || worthSuggesting({ kind: r.kind, areaM2: Number(r.areaM2) })).map((r) => ({
                 id: r.id,
                 kind: r.kind,
                 status: r.status,

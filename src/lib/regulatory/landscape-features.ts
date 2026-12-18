@@ -19,6 +19,13 @@
  *     («жив плет или обрасла с дървесна растителност ивица»).
  *   - Otherwise a compact patch is a single tree up to ~20 m across, a tree
  *     group above that.
+ *
+ * Then only what is worth a farmer's tap is SUGGESTED (owner 2026-12-19: "so
+ * many rows are not practical — leave out single trees and very small
+ * patches, keep medium and large"): no single trees, and nothing under
+ * `SUGGEST_MIN_AREA_M2` of canopy (`worthSuggesting`, applied by the scan and
+ * the list). The classification above is unchanged — a single tree is still
+ * a single tree — it is just not put on the list.
  */
 import { DZES8_FEATURES } from './bg-land-rules';
 
@@ -57,6 +64,18 @@ export const SINGLE_TREE_MAX_CROWN_M = 20;
 export const ELONGATION = 3;
 /** Fewest separate crowns that make a row. */
 export const ROW_MIN_CROWNS = 3;
+
+/** Least canopy a suggestion covers (owner 2026-12-19). */
+export const SUGGEST_MIN_AREA_M2 = 200;
+
+/**
+ * Whether a detected feature is put on the farmer's list. Also applied when
+ * the list is READ, so suggestions written before the rule stop showing
+ * without a rescan; a feature the farmer CONFIRMED is always shown.
+ */
+export function worthSuggesting(f: { kind: LandscapeKind; areaM2: number }): boolean {
+    return f.kind !== 'SINGLE_TREE' && f.areaM2 >= SUGGEST_MIN_AREA_M2;
+}
 
 const crownDiameter = (areaM2: number) => 2 * Math.sqrt(areaM2 / Math.PI);
 const woodlandM2 = DZES8_FEATURES.treeGroupMaxHa * 10_000;
