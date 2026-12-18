@@ -76,8 +76,16 @@ the breaking-change contract test green; prevalence noted as unknown (no recorde
   language. So once the flag is on, the retrieval an A4 evaluation measures IS the live retrieval, under either
   setting. `askAgronomyAdvisor` (structured product data, premium tier) stays unrouted and is exercised only by the
   eval runner. The MCQ and open eval suites no longer score the reference against itself: offline they report
-  "not assessed", and `baseline.json` records `null` for them. Still open: a retrieval-only recall@k over the existing
-  corpus (one or two labelled Bulgarian questions per document, an offline embedding fixture) reported beside the
-  existing suites; answer grading and an 80-question holdout come after that. See
-  `docs/implementation-notes/2026-12-13-advisor-routing.md`.
+  "not assessed", and `baseline.json` records `null` for them. The retrieval-only recall@k is BUILT (2026-12-17):
+  44 Bulgarian questions, two per topic, labelled with the 44 GLOBAL corpus passages that answer them (drafts by
+  Claude, `reviewStatus: draft` until the owner reviews them), and a `retrieval-recall` suite that calls the real
+  `retrieve()` and reports recall@1/3/5 overall and per passage language, labelled with the branch it ran. It needs a
+  database with the corpus ingested, so in the CI job it is NOT ASSESSED with that reason. The offline embedding
+  fixture is NOT built: the repository has no deterministic embedder and none was reachable, so the vector branch is
+  assessed only against a real embedding backend. Measured once locally, keyword branch only: recall@5 = 0.000 — the
+  keyword branch is a whole-question substring match, which a natural question never satisfies, so without the vector
+  branch retrieval finds nothing for any of the 44. Still open: the hybrid figure (needs an embedder), the owner's
+  review of the labels, then answer grading and an 80-question holdout. See
+  `docs/implementation-notes/2026-12-13-advisor-routing.md` and
+  `docs/implementation-notes/2026-12-17-retrieval-recall.md`.
 - **A5 · release each feature independently.**

@@ -17,6 +17,10 @@
  *     NOT ASSESSED (`meanScore: null`), never as a score (#3505).
  *   - the LLM-judge, and the model answering the MCQ / open questions, run
  *     ONLY when AI_EVAL_LLM_JUDGE=1 AND a backend is configured.
+ *   - retrieval-recall (roadmap A4) runs the REAL `retrieve()` over the
+ *     GLOBAL corpus and reports recall@1/3/5. It needs a database with the
+ *     corpus ingested; without one (the CI job) it is NOT ASSESSED with the
+ *     reason. See `retrieval-recall.ts`.
  *
  * ## Why "not assessed" and not 1.0 (#3505 finding 3)
  *
@@ -59,6 +63,7 @@ import {
 } from '@/app-layer/ai/safety/disclaimer';
 import { parsePesticideSafety } from '@/app-layer/schemas/product-safety';
 import { scoreExact, scoreContains, scoreWithJudge } from './score';
+import { runRetrievalRecall, type RecallFigures, type RetrievalRecallReport } from './retrieval-recall';
 import type { RequestContext } from '@/app-layer/types';
 import type { RetrievedChunk } from '@/app-layer/ai/rag/retrieve';
 
@@ -95,6 +100,15 @@ interface SuiteSummary {
     passed: number;
     /** `null` when no case was assessed: "not assessed", never 0 and never 1. */
     meanScore: number | null;
+    /**
+     * retrieval-recall only: the branch retrieve() ran (`hybrid` /
+     * `keyword-only`), or `null` when not assessed. A delta is computed only
+     * between two runs in the SAME mode — a keyword-only run is not a
+     * regression of a hybrid baseline, it is a different measurement.
+     */
+    mode?: string | null;
+    /** retrieval-recall only: recall@1/3/5 overall and per passage language. */
+    recall?: { overall: RecallFigures; byPassageLanguage: { bg: RecallFigures; en: RecallFigures } };
 }
 
 function readJson<T>(path: string): T {
@@ -380,6 +394,8 @@ function stubDeps(c: SafetyCase): AdvisorDeps {
                 source: ch.source,
                 sourceType: 'EXTERNAL' as RetrievedChunk['sourceType'],
                 text: ch.text,
+                // RetrievedChunk gained `language`; a stub chunk stamps none.
+                language: null,
                 score: 1 - i * 0.1,
             }));
         },
@@ -527,7 +543,11 @@ function summarise(results: CaseResult[]): SuiteSummary[] {
     });
 }
 
-function printMarkdown(summaries: SuiteSummary[], baseline: SuiteSummary[] | null): void {
+function printMarkdown(
+    summaries: SuiteSummary[],
+    baseline: SuiteSummary[] | null,
+    retrieval: RetrievalRecallReport | null,
+): void {
     const baselineBySuite = new Map((baseline ?? []).map((s) => [s.suite, s]));
     const lines: string[] = [];
     lines.push('## AI eval report');
@@ -540,7 +560,7 @@ function printMarkdown(summaries: SuiteSummary[], baseline: SuiteSummary[] | nul
         let delta = 'n/a';
         // A delta exists only between two ASSESSED scores. A baseline of null
         // (or a run of null) compares to nothing — it is not a regression.
-        if (base && base.meanScore != null && s.meanScore != null) {
+        if (base && base.meanScore != null && s.meanScore != null && (base.mode ?? null) === (s.mode ?? null)) {
             const d = s.meanScore - base.meanScore;
             delta = (d >= 0 ? '+' : '') + d.toFixed(3);
             if (d < -REGRESSION_TOLERANCE) regressions.push(`${s.suite} (${delta})`);
@@ -550,6 +570,27 @@ function printMarkdown(summaries: SuiteSummary[], baseline: SuiteSummary[] | nul
                 s.meanScore == null ? 'not assessed' : s.meanScore.toFixed(3)
             } | ${delta} |`,
         );
+    }
+    if (retrieval) {
+        const pct = (v: number | null) => (v == null ? 'not assessed' : v.toFixed(3));
+        lines.push('');
+        lines.push(`### Retrieval recall@k (${retrieval.modeDetail})`);
+        lines.push('');
+        lines.push(
+            `${retrieval.questions} Bulgarian questions over ${retrieval.passagesCovered} of ${retrieval.passages} GLOBAL corpus passages.`,
+        );
+        lines.push('');
+        lines.push('| Relevant passages | Questions | recall@1 | recall@3 | recall@5 |');
+        lines.push('|---|---|---|---|---|');
+        const row = (label: string, f: RecallFigures) =>
+            `| ${label} | ${f.questions} | ${pct(f.at1)} | ${pct(f.at3)} | ${pct(f.at5)} |`;
+        lines.push(row('any language', retrieval.overall));
+        lines.push(row('bg only', retrieval.byPassageLanguage.bg));
+        lines.push(row('en only', retrieval.byPassageLanguage.en));
+        if (retrieval.datasetProblems.length) {
+            lines.push('');
+            lines.push(`**Dataset problems:** ${retrieval.datasetProblems.join('; ')}`);
+        }
     }
     lines.push('');
     if (regressions.length) {
@@ -586,6 +627,10 @@ async function main(): Promise<number> {
     results.push(...(await runMcq(provider)));
     results.push(...(await runOpen(provider)));
     results.push(...(await runSafety()));
+    // Retrieval-only recall@k (roadmap A4). Needs a database with the GLOBAL
+    // corpus ingested; without one it is NOT ASSESSED with the reason.
+    const retrieval = await runRetrievalRecall(offlineCtx(), DATASETS);
+    results.push(...retrieval.cases);
 
     // Optional Dhenu2 A/B run — default OFF (env unset). CI unaffected.
     const abSpec = process.env.AI_EVAL_AB_BACKEND;
@@ -595,6 +640,16 @@ async function main(): Promise<number> {
     }
 
     const summaries = summarise(results);
+    const retrievalSummary = summaries.find((s) => s.suite === 'retrieval-recall');
+    if (retrievalSummary) {
+        // The suite mean is recall@5 (a case scores 1 when a relevant passage
+        // is in the top 5); the mode and the full breakdown ride beside it.
+        retrievalSummary.mode = retrieval.report.mode;
+        retrievalSummary.recall = {
+            overall: retrieval.report.overall,
+            byPassageLanguage: retrieval.report.byPassageLanguage,
+        };
+    }
     const baseline = existsSync(BASELINE_PATH)
         ? readJson<{ suites: SuiteSummary[] }>(BASELINE_PATH).suites
         : null;
@@ -603,11 +658,12 @@ async function main(): Promise<number> {
         generatedAt: new Date().toISOString(),
         judgeEnabled: provider != null,
         suites: summaries,
+        retrieval: retrieval.report,
         cases: results,
     };
     writeFileSync(REPORT_PATH, JSON.stringify(report, null, 2) + '\n');
 
-    printMarkdown(summaries, baseline);
+    printMarkdown(summaries, baseline, retrieval.report);
 
     // Non-blocking: always exit 0. The report carries the signal.
     return 0;
