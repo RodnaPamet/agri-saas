@@ -355,4 +355,21 @@ describe('the scene-selection version moved with the rules', () => {
         expect(usecase).toContain('SCENE_SELECTION_VERSION');
         expect(blankNonCode(usecase)).toMatch(/coveredAlgo === SCENE_SELECTION_VERSION/);
     });
+
+    it('…and since #3585 that constant is OUR pipeline\'s, numbered past every Earth Engine version', () => {
+        // «Риск» moved off Earth Engine (#3585), so the version stored beside
+        // its readings is `parcel-indices.ts`'s. It must be HIGHER than any
+        // Earth Engine version: equal would let an Earth Engine watermark pass
+        // as ours, and the old passes would never be re-read.
+        const usecase = blankNonCode(
+            fs.readFileSync(path.resolve(__dirname, '../..', 'src/app-layer/usecases/parcel-risk.ts'), 'utf8'),
+        );
+        expect(usecase).toMatch(/SCENE_SELECTION_VERSION,[\s\S]*?\} from '@\/lib\/imagery\/parcel-indices'/);
+        expect(usecase).not.toMatch(/from '@\/lib\/agro\/earth-engine'/);
+        const own = fs.readFileSync(path.resolve(__dirname, '../..', 'src/lib/imagery/parcel-indices.ts'), 'utf8');
+        const ours = Number(own.match(/export const SCENE_SELECTION_VERSION = (\d+)/)?.[1]);
+        const ee = Number(CODE.match(/export const SCENE_SELECTION_VERSION = (\d+)/)?.[1]);
+        expect(Number.isFinite(ours) && Number.isFinite(ee)).toBe(true);
+        expect(ours).toBeGreaterThan(ee);
+    });
 });

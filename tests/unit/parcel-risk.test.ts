@@ -22,17 +22,20 @@ jest.mock('@/app-layer/policies/common', () => ({
 }));
 
 const mockParcelFindFirst = jest.fn();
+const mockFootprintRows = jest.fn();
 jest.mock('@/lib/db-context', () => ({
     runInTenantContext: (_ctx: unknown, fn: (db: unknown) => unknown) =>
-        fn({ parcel: { findFirst: (...a: unknown[]) => mockParcelFindFirst(...a) } }),
+        fn({
+            parcel: { findFirst: (...a: unknown[]) => mockParcelFindFirst(...a) },
+            // The footprint read (#3585): one zone row, or none for a parcel without an outline.
+            $queryRaw: (...a: unknown[]) => mockFootprintRows(...a),
+        }),
 }));
 
-const mockGeometryForParcel = jest.fn();
 const mockCountForLocation = jest.fn<Promise<number>, unknown[]>();
 const mockListIdsForLocation = jest.fn<Promise<Array<{ id: string; name: string }>>, unknown[]>();
 jest.mock('@/app-layer/repositories/ParcelRepository', () => ({
     ParcelRepository: {
-        geometryForParcel: (...a: unknown[]) => mockGeometryForParcel(...a),
         countForLocation: (...a: unknown[]) => mockCountForLocation(...a),
         listIdsForLocation: (...a: unknown[]) => mockListIdsForLocation(...a),
     },
@@ -43,26 +46,34 @@ jest.mock('@/app-layer/repositories/LocationRepository', () => ({
     LocationRepository: { getById: (...a: unknown[]) => mockLocationGetById(...a) },
 }));
 
-const mockIsGeeConfigured = jest.fn<boolean, []>();
-const mockGetIndexMeansForPolygon = jest.fn();
 const mockGetIndexMeansPerPass = jest.fn();
+const mockGetIndexMeansForPolygon = jest.fn();
 const mockGetZoneMeans = jest.fn();
-jest.mock('@/lib/agro/earth-engine', () => ({
-    isGeeConfigured: () => mockIsGeeConfigured(),
-    getIndexMeansForPolygon: (...a: unknown[]) => mockGetIndexMeansForPolygon(...a),
-    // Mocked although nothing in THIS file calls it. A partial barrel mock
-    // makes "untestable" indistinguishable from "untested": the member is
-    // `undefined`, so a future test here that reached `getParcelRiskHistory`
-    // would die on "is not a function" before any assertion ran, and the
-    // failure would read as a bug in the usecase.
-    getIndexMeansPerPass: (...a: unknown[]) => mockGetIndexMeansPerPass(...a),
-    // Stage 2b. Absent, this is `undefined`, `await getZoneMeans(...)` throws
-    // a TypeError, and the usecase's own try/catch — which exists so a zone
-    // failure cannot cost the card its ndvi/ndmi — SWALLOWS it. The suite
-    // then passes with `weakest: null` and says nothing about stage 2b.
-    // Measured: 24 tests green before this line existed.
-    getZoneMeans: (...a: unknown[]) => mockGetZoneMeans(...a),
+// Our own Sentinel-2 readers (#3585). The composite is mocked as its two
+// halves, means then zones, so a test can shape each; `passMeans` is the
+// identity so `parcelPasses` can hand back readings directly.
+//
+// SCENE_SELECTION_VERSION has to be in the mock, and it is the kind of
+// omission that reads as a pass: without it the import is `undefined` in both
+// the usecase and this file, every `coveredAlgo === SCENE_SELECTION_VERSION`
+// is `undefined === undefined`, and the mismatch branch never runs. The
+// literal need not track the real constant — what that must be is pinned by
+// `tests/guards/parcel-cloud-judgement.test.ts`.
+jest.mock('@/lib/imagery/parcel-indices', () => ({
+    SCENE_SELECTION_VERSION: 1,
+    TILE_CLOUD_MAX: 90,
+    parcelComposite: async (...a: unknown[]) => ({
+        means: await mockGetIndexMeansForPolygon(...a),
+        zones: await mockGetZoneMeans(...a),
+    }),
+    parcelPasses: (...a: unknown[]) => mockGetIndexMeansPerPass(...a),
+    passMeans: (p: unknown) => p,
 }));
+const FOOTPRINT_ROW = {
+    epsg: 32635, west: 0, south: 0, east: 1, north: 1,
+    geojson: JSON.stringify({ type: 'Polygon', coordinates: [[[0, 0], [10, 0], [10, 10], [0, 0]]] }),
+    cells: [],
+};
 
 const redisGet = jest.fn<Promise<string | null>, [string]>();
 const redisSet = jest.fn<Promise<unknown>, unknown[]>();
@@ -84,7 +95,6 @@ import { makeRequestContext } from '../helpers/make-context';
 const ctx = makeRequestContext('READER', { userId: 'u-1', tenantId: 't-1', tenantSlug: 'acme' });
 const NOW = new Date('2026-07-20T09:00:00.000Z');
 const PARCEL = { id: 'p-1', name: 'North field', areaHa: 12.5, cropType: 'WHEAT' };
-const GEOMETRY = { type: 'Polygon', coordinates: [[[0, 0], [1, 0], [1, 1], [0, 0]]] };
 
 /** One parcel reading at a given NDVI, fresh cache, for threshold probes. */
 async function riskAt(ndvi: number) {
@@ -104,8 +114,7 @@ beforeEach(() => {
     redisGet.mockResolvedValue(null);
     redisSet.mockResolvedValue('OK');
     mockParcelFindFirst.mockResolvedValue(PARCEL);
-    mockGeometryForParcel.mockResolvedValue(GEOMETRY);
-    mockIsGeeConfigured.mockReturnValue(true);
+    mockFootprintRows.mockResolvedValue([FOOTPRINT_ROW]);
     mockGetZoneMeans.mockResolvedValue([]);
 });
 
@@ -330,24 +339,14 @@ describe('analyzeParcelRisk — the weakest zone is wired (#2837 stage 2b)', () 
             },
         });
 
-        const result = await analyzeParcelRisk(ctx, 'p-1', { now: NOW });
-
-        expect(mockGetZoneMeans).not.toHaveBeenCalled();
-        expect(result.weakest).toBeNull();
-    });
-
-    it('keeps the card when the ZONE call fails — the reason it has its own catch', async () => {
-        mockGetIndexMeansForPolygon.mockResolvedValue(withMedian(0.7));
-        mockGetZoneMeans.mockRejectedValue(new Error('EE reduceRegions failed'));
+        mockGetZoneMeans.mockResolvedValue([{ zone: 'NW', ndvi: 0.1, clearPixels: 400, bounds: [0, 0, 1, 1] }]);
 
         const result = await analyzeParcelRisk(ctx, 'p-1', { now: NOW });
 
-        // The zone grid is additive. Its failure must not take out the
-        // numbers that already landed from the first call.
+        // The zones come from the same composite at no extra cost since
+        // #3585, so they are computed — but with no median there is nothing
+        // to be below, and a weak-looking cell must still not be named.
         expect(result.weakest).toBeNull();
-        expect(result.ndvi).toBe(0.72);
-        expect(result.withinField?.ndviP50).toBe(0.7);
-        expect(result.overall).toBe('good');
     });
 });
 
@@ -378,11 +377,8 @@ describe('analyzeParcelRisk — the within-field distribution (#2837 stage 2)', 
 
         await analyzeParcelRisk(ctx, 'p-1', { now: NOW });
 
-        const [, , opts] = mockGetIndexMeansForPolygon.mock.calls[0] as [
-            unknown,
-            unknown,
-            { stressThreshold?: number } | undefined,
-        ];
+        // parcelComposite(footprints, box, from, to, deps, opts)
+        const opts = mockGetIndexMeansForPolygon.mock.calls[0]![5] as { stressThreshold?: number } | undefined;
         expect(opts?.stressThreshold).toBe(NDVI_STRESS_THRESHOLD);
 
         // …and the constant really is the level boundary: at it, `watch`; a
@@ -422,8 +418,8 @@ describe('analyzeParcelRisk — the within-field distribution (#2837 stage 2)', 
         expect('withinField' in degraded).toBe(true);
     });
 
-    it('does not ask for a distribution when Earth Engine is unconfigured', async () => {
-        mockIsGeeConfigured.mockReturnValue(false);
+    it('does not ask for a distribution when the parcel has no outline', async () => {
+        mockFootprintRows.mockResolvedValue([]);
 
         const result = await analyzeParcelRisk(ctx, 'p-1', { now: NOW });
 
@@ -466,7 +462,7 @@ describe('analyzeParcelRisk — cache condition (degraded readings must not stic
          * that adds a field to this payload without bumping the version fails
          * rather than shipping an under-specified response for six hours.
          */
-        expect(key).toBe('parcel-risk:v4:t-1:p-1:2026-07-20');
+        expect(key).toBe('parcel-risk:v5:t-1:p-1:2026-07-20');
         expect(JSON.parse(value as string)).toMatchObject({ ndvi: 0.72, ndmi: 0.18 });
         expect(ex).toBe('EX');
         expect(ttl).toBe(21_600);
@@ -499,13 +495,14 @@ describe('analyzeParcelRisk — cache condition (degraded readings must not stic
         expect(redisSet).not.toHaveBeenCalled();
     });
 
-    it('does NOT cache when Earth Engine is unconfigured (no EE call at all)', async () => {
-        mockIsGeeConfigured.mockReturnValue(false);
+    it('does NOT cache a parcel with no outline (no imagery read at all)', async () => {
+        mockFootprintRows.mockResolvedValue([]);
 
         const result = await analyzeParcelRisk(ctx, 'p-1', { now: NOW });
 
         expect(mockGetIndexMeansForPolygon).not.toHaveBeenCalled();
-        expect(result.configured).toBe(false);
+        // The public archive needs no credentials, so this is always true (#3585).
+        expect(result.configured).toBe(true);
         expect(result.overall).toBe('unknown');
         expect(redisSet).not.toHaveBeenCalled();
     });
@@ -627,8 +624,7 @@ describe('analyzeBlockRisk — a partial answer must say so (#2631)', () => {
     beforeEach(() => {
         jest.clearAllMocks();
         redisInstance = { get: redisGet, set: redisSet };
-        mockIsGeeConfigured.mockReturnValue(true);
-        mockLocationGetById.mockResolvedValue({ id: 'loc-1', name: 'Голямо поле' });
+            mockLocationGetById.mockResolvedValue({ id: 'loc-1', name: 'Голямо поле' });
     });
 
     it('reports analysed BELOW total when the block exceeds the bound', async () => {

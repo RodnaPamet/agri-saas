@@ -31,17 +31,62 @@ import { codedNotFound } from '@/lib/errors/types';
 import { getRedis } from '@/lib/redis';
 import { LocationRepository } from '../repositories/LocationRepository';
 import { ParcelRepository } from '../repositories/ParcelRepository';
+import { parcelFootprintsSql } from '@/lib/db/geo';
+import { searchScenes } from '@/lib/imagery/sentinel2';
+import { httpRange, postJson } from '@/lib/imagery/http';
 import {
-    isGeeConfigured,
-    getIndexMeansForPolygon,
-    getIndexMeansPerPass,
     SCENE_SELECTION_VERSION,
+    TILE_CLOUD_MAX,
+    parcelComposite,
+    parcelPasses,
+    passMeans,
     type IndexPass,
+    type ParcelFootprint,
+    type ParcelImageryDeps,
+    type WgsBox,
     type WithinFieldStats,
-    getZoneMeans,
     type ZoneCode,
     type ZoneMean,
-} from '@/lib/agro/earth-engine';
+} from '@/lib/imagery/parcel-indices';
+import type { PrismaTx } from '@/lib/db-context';
+
+/**
+ * Our own Sentinel-2 L2A pipeline on AWS (#3585; owner 2026-12-18: nothing
+ * farmer-facing stays on Earth Engine, which is registered non-commercially).
+ * Tests pass their own.
+ */
+export const networkImageryDeps: ParcelImageryDeps = {
+    searchScenes: (box, from, to) => searchScenes(box, from, to, postJson, { maxCloud: TILE_CLOUD_MAX, limit: 100 }),
+    fetchRange: httpRange,
+};
+
+interface FootprintRow {
+    epsg: number;
+    west: number;
+    south: number;
+    east: number;
+    north: number;
+    geojson: string;
+    cells: Array<{ coordinates: Array<Array<[number, number]>> }>;
+}
+
+/** The parcel's outline and zone cells in both UTM zones, or null without an outline. */
+async function readFootprints(
+    db: PrismaTx,
+    ctx: RequestContext,
+    parcelId: string,
+): Promise<{ box: WgsBox; footprints: ParcelFootprint[] } | null> {
+    const rows = await db.$queryRaw<FootprintRow[]>(parcelFootprintsSql(ctx.tenantId, parcelId));
+    if (rows.length === 0) return null;
+    const r0 = rows[0]!;
+    const box = { west: Number(r0.west), south: Number(r0.south), east: Number(r0.east), north: Number(r0.north) };
+    const footprints = rows.map((r) => {
+        const g = JSON.parse(r.geojson) as { type: string; coordinates: unknown };
+        const polygons = (g.type === 'MultiPolygon' ? g.coordinates : [g.coordinates]) as ParcelFootprint['polygons'];
+        return { epsg: Number(r.epsg), polygons, cells: r.cells.map((c) => c.coordinates[0]!) };
+    });
+    return { box, footprints };
+}
 
 /**
  * The grading vocabulary, shared by `vegetation`, `moisture` and `overall`.
@@ -147,7 +192,11 @@ export interface ParcelRiskResult {
     name: string;
     areaHa: number | null;
     cropType: string | null;
-    /** Whether Earth Engine is configured (drives the "estimate" vs "unavailable" copy). */
+    /**
+     * Whether satellite readings can be produced at all. Always true since
+     * #3585: the Sentinel-2 archive is public and needs no credentials. Kept,
+     * because clients branch on it.
+     */
     configured: boolean;
     ndvi: number | null;
     ndmi: number | null;
@@ -301,7 +350,7 @@ function worst(a: RiskLevel, b: RiskLevel): RiskLevel {
 export async function analyzeParcelRisk(
     ctx: RequestContext,
     parcelId: string,
-    opts: { now?: Date } = {},
+    opts: { now?: Date; imagery?: ParcelImageryDeps } = {},
 ): Promise<ParcelRiskResult> {
     assertCanRead(ctx);
     const now = opts.now ?? new Date();
@@ -321,7 +370,10 @@ export async function analyzeParcelRisk(
     // reason about than normalising on read, and the cost is bounded: one
     // Earth Engine call per parcel on its first read after deploy, which the
     // day turning would have cost anyway.
-    const cacheKey = `parcel-risk:v4:${ctx.tenantId}:${parcelId}:${date}`;
+    //
+    // v5 (#3585): the readings now come from our own Sentinel-2 pipeline, so a
+    // day's v4 entry is Earth Engine's and must not be served beside it.
+    const cacheKey = `parcel-risk:v5:${ctx.tenantId}:${parcelId}:${date}`;
 
     const redis = getRedis();
     if (redis) {
@@ -333,30 +385,30 @@ export async function analyzeParcelRisk(
         }
     }
 
-    // Load the parcel (name/area/crop) + its geometry (tenant-scoped).
-    const { parcel, geometry } = await runInTenantContext(ctx, async (db) => {
+    // Load the parcel (name/area/crop) + its outline (tenant-scoped). The
+    // transaction closes before any imagery is read.
+    const { parcel, fp } = await runInTenantContext(ctx, async (db) => {
         const p = await db.parcel.findFirst({
             where: { id: parcelId, tenantId: ctx.tenantId, deletedAt: null },
             select: { id: true, name: true, areaHa: true, cropType: true },
         });
         if (!p) throw codedNotFound('PARCEL_NOT_FOUND', 'Parcel not found');
-        const g = await ParcelRepository.geometryForParcel(db, ctx, parcelId);
-        return { parcel: p, geometry: g };
+        return { parcel: p, fp: await readFootprints(db, ctx, parcelId) };
     });
 
-    const configured = isGeeConfigured();
+    const configured = true;
     let ndvi: number | null = null;
     let ndmi: number | null = null;
     let acquiredDate: string | null = null;
     let withinField: WithinFieldStats | null = null;
     let weakest: WeakestZone | null = null;
-    if (configured && geometry) {
-        const win = {
-            start: ymd(new Date(now.getTime() - WINDOW_DAYS * 86_400_000)),
-            end: date,
-        };
+    if (fp) {
+        const from = ymd(new Date(now.getTime() - WINDOW_DAYS * 86_400_000));
         try {
-            const means = await getIndexMeansForPolygon(geometry, win, {
+            // ONE read gives the field reading and its zones: both come from
+            // the same composite, so the zone grid can never describe other
+            // passes than the headline does.
+            const { means, zones } = await parcelComposite(fp.footprints, fp.box, from, date, opts.imagery ?? networkImageryDeps, {
                 // The SAME constant the levels use. A second spelling of 0.35
                 // would make the share disagree with the card's own level the
                 // first time somebody retunes it, and the two are read side by
@@ -367,26 +419,11 @@ export async function analyzeParcelRisk(
             ndmi = means.ndmi;
             withinField = means.withinField;
             acquiredDate = means.acquiredDate;
+            // With no median there is nothing to be below, so every floor is
+            // unevaluable and the answer is `null` either way.
+            if (withinField?.ndviP50 != null) weakest = pickWeakestZone(zones, withinField.ndviP50);
         } catch {
-            /* no clear pixels / EE error — leave null, degrade to "unknown" */
-        }
-
-        // Stage 2b's SECOND Earth Engine call, and it is deliberately its own
-        // try/catch after the first. Per-cell means need `reduceRegions` over
-        // nine geometries, which cannot ride the whole-parcel `reduceRegion`
-        // — so a failure here must not cost the card its ndvi, ndmi and
-        // distribution, which have already landed.
-        //
-        // Skipped entirely when there is no median to compare against: with
-        // nothing to be below, every floor is unevaluable and the answer is
-        // `null` either way, so the call would be metered work for a known
-        // result.
-        if (withinField?.ndviP50 != null) {
-            try {
-                weakest = pickWeakestZone(await getZoneMeans(geometry, win), withinField.ndviP50);
-            } catch {
-                /* the zone grid is additive — the reading stands without it */
-            }
+            /* no clear pass / imagery unreachable — leave null, degrade to "unknown" */
         }
     }
 
@@ -460,14 +497,14 @@ export interface ParcelRiskPass {
      * Where this pass came from — #2837 stage 1b.
      *
      * `stored` is final: it was computed on an earlier request and read back
-     * from `ParcelIndexReading`. `earthengine` was computed DURING this
-     * request, which is the only case in which a slow or failing Earth Engine
-     * can shorten the series. So this is what tells a client whether a
+     * from `ParcelIndexReading`. `computed` was read from the imagery DURING
+     * this request (it said `earthengine` until #3585), which is the only case
+     * in which a slow or failing read can shorten the series. So this is what tells a client whether a
      * shorter-than-expected window is worth retrying, which is why it is
      * exposed rather than kept as an implementation detail (`agrent-ios`
      * asked for it and decodes it as optional).
      */
-    source: 'stored' | 'earthengine';
+    source: 'stored' | 'computed';
 }
 
 export interface ParcelRiskHistoryResult {
@@ -539,7 +576,7 @@ export async function getParcelRiskHistory(
     ctx: RequestContext,
     parcelId: string,
     days: number,
-    opts: { now?: Date } = {},
+    opts: { now?: Date; imagery?: ParcelImageryDeps; skipCache?: boolean } = {},
 ): Promise<ParcelRiskHistoryResult> {
     assertCanRead(ctx);
 
@@ -552,10 +589,11 @@ export async function getParcelRiskHistory(
     const date = ymd(now);
     // `days` is IN the key: a 30-day and a 60-day request are different
     // answers and must not share an entry.
-    const cacheKey = `parcel-risk-history:v1:${ctx.tenantId}:${parcelId}:${requested}:${date}`;
+    // v2 (#3585): passes now come from our own Sentinel-2 pipeline.
+    const cacheKey = `parcel-risk-history:v2:${ctx.tenantId}:${parcelId}:${requested}:${date}`;
 
     const redis = getRedis();
-    if (redis) {
+    if (redis && !opts.skipCache) {
         try {
             const cached = await redis.get(cacheKey);
             if (cached) return JSON.parse(cached) as ParcelRiskHistoryResult;
@@ -575,11 +613,10 @@ export async function getParcelRiskHistory(
     const stored = await runInTenantContext(ctx, async (db) => {
         const rows = await ParcelRepository.storedIndexReadings(db, ctx, parcelId, parseYmd(windowStart));
         if (!rows) throw codedNotFound('PARCEL_NOT_FOUND', 'Parcel not found');
-        const geometry = await ParcelRepository.geometryForParcel(db, ctx, parcelId);
-        return { ...rows, geometry };
+        return { ...rows, fp: await readFootprints(db, ctx, parcelId) };
     });
 
-    const configured = isGeeConfigured();
+    const configured = true;
 
     // ── Decide what, if anything, to ask Earth Engine ────────────────
     // A watermark written under a DIFFERENT scene-selection algorithm is not
@@ -587,7 +624,7 @@ export async function getParcelRiskHistory(
     // absent, which re-searches the window under the current rules.
     const sameAlgo = stored.coveredAlgo === SCENE_SELECTION_VERSION;
     const ranges =
-        configured && stored.geometry
+        configured && stored.fp
             ? uncoveredRanges(
                   windowStart,
                   date,
@@ -601,7 +638,9 @@ export async function getParcelRiskHistory(
     let allRangesSucceeded = true;
     for (const range of ranges) {
         try {
-            const raw = await getIndexMeansPerPass(stored.geometry, range, HISTORY_PASS_CAP);
+            const raw = passMeans(
+                await parcelPasses(stored.fp!.footprints, stored.fp!.box, range.start, range.end, opts.imagery ?? networkImageryDeps),
+            ).slice(0, HISTORY_PASS_CAP);
             for (const pass of raw) fresh.set(pass.date, pass);
         } catch {
             // Degrade: the stored half of the answer is still worth serving,
@@ -618,7 +657,11 @@ export async function getParcelRiskHistory(
     // so holding a connection across those calls would let twelve concurrent
     // chart opens exhaust the pool — and a transaction open for 25s is a long
     // time to hold the per-tenant locks an audited write takes.
-    if (fresh.size > 0) {
+    // A complete read under a NEW version replaces the old record even when it
+    // found no pass at all (#3585): otherwise the previous rules' passes would
+    // stay for ever, because nothing re-writes a date these rules never keep.
+    const replacesOldVersion = !sameAlgo && allRangesSucceeded && ranges.length > 0;
+    if (fresh.size > 0 || replacesOldVersion) {
         try {
             await runInTenantContext(ctx, async (db) => {
                 await ParcelRepository.storeIndexReadings(
@@ -652,12 +695,13 @@ export async function getParcelRiskHistory(
     // same imagery, so a disagreement means the archive was reprocessed and
     // the newer answer is the better one.
     const byDate = new Map<string, ParcelRiskPass>();
-    for (const row of stored.readings) {
+    // Read before the replacement, so skipped when it happened.
+    for (const row of replacesOldVersion ? [] : stored.readings) {
         const d = ymd(row.acquiredOn);
         byDate.set(d, toPass(d, row.ndvi, row.ndmi, 'stored'));
     }
     for (const pass of fresh.values()) {
-        byDate.set(pass.date, toPass(pass.date, pass.ndvi, pass.ndmi, 'earthengine'));
+        byDate.set(pass.date, toPass(pass.date, pass.ndvi, pass.ndmi, 'computed'));
     }
 
     // Oldest first: a trend reads left to right, and the caller should not
@@ -709,7 +753,7 @@ function toPass(
     date: string,
     ndvi: number | null,
     ndmi: number | null,
-    source: 'stored' | 'earthengine',
+    source: 'stored' | 'computed',
 ): ParcelRiskPass {
     const vegetation = vegetationLevel(ndvi);
     const moisture = moistureLevel(ndmi, ndvi);
@@ -806,7 +850,7 @@ export interface BlockRiskResult {
     counts: Record<RiskLevel, number>;
     /** Per parcel, so a caller can name the stressed ones rather than count them. */
     parcels: ParcelRiskResult[];
-    /** Whether Earth Engine is configured at all. */
+    /** Always true since #3585 — see `ParcelRiskResult.configured`. */
     configured: boolean;
     generatedAt: string;
 }
@@ -901,7 +945,7 @@ export async function analyzeBlockRisk(
         total,
         worst: worstLevel,
         counts,
-        configured: isGeeConfigured(),
+        configured: true,
         parcels,
         generatedAt: now.toISOString(),
     };

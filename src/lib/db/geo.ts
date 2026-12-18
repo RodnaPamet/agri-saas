@@ -1536,3 +1536,33 @@ export function seuExportPartsSql(tenantId: string, locationId: string | null): 
         FROM p CROSS JOIN LATERAL ST_Dump(p.g) d
         ORDER BY p."name", p."id", d.path[1]`;
 }
+
+/**
+ * One parcel as «Риск» reads it from Sentinel-2 (#3585): its WGS84 bounding
+ * box (for the scene search), and per UTM zone the outline plus the nine
+ * cells of that box, all reprojected here so the pixel maths never touches a
+ * projection. Zone 34 and 35 both, because a parcel near the boundary is
+ * imaged in either. An invalid outline is made valid first, as the NDVI
+ * months read does.
+ */
+export function parcelFootprintsSql(tenantId: string, parcelId: string): Prisma.Sql {
+    return Prisma.sql`
+        WITH p AS (
+            SELECT CASE WHEN ST_IsValid("geometry") THEN "geometry"
+                        ELSE ST_CollectionExtract(ST_MakeValid("geometry"), 3) END AS g
+            FROM "Parcel"
+            WHERE "id" = ${parcelId} AND "tenantId" = ${tenantId}
+              AND "deletedAt" IS NULL AND "geometry" IS NOT NULL
+        ), bb AS (
+            SELECT g, ST_XMin(g) AS w, ST_YMin(g) AS s, ST_XMax(g) AS e, ST_YMax(g) AS n FROM p
+        ), cells AS (
+            SELECT i, ST_MakeEnvelope(
+                       w + (i % 3) * (e - w) / 3, n - (i / 3 + 1) * (n - s) / 3,
+                       w + (i % 3 + 1) * (e - w) / 3, n - (i / 3) * (n - s) / 3, 4326) AS c
+            FROM bb CROSS JOIN generate_series(0, 8) AS i
+        )
+        SELECT z.epsg, bb.w AS "west", bb.s AS "south", bb.e AS "east", bb.n AS "north",
+               ST_AsGeoJSON(ST_Transform(bb.g, z.epsg), 3) AS "geojson",
+               (SELECT json_agg(ST_AsGeoJSON(ST_Transform(cells.c, z.epsg), 3)::json ORDER BY cells.i) FROM cells) AS "cells"
+        FROM bb CROSS JOIN (VALUES (32634), (32635)) AS z(epsg)`;
+}
