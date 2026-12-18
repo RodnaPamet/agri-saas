@@ -2,7 +2,7 @@
   "version": 1,
   "description": "Retrieval-only recall@k over the GLOBAL corpus (scripts/rag/corpus.ts). Each case is a question a farmer would ask, written in Bulgarian, labelled with every corpus passage (sourceRef) that answers it. The bg passage and its en translation are both labelled: either is a correct retrieval, and the report splits recall by passage language. Questions paraphrase their passage rather than quoting it, so a lexical match does not win by construction.",
   "labelledBy": "claude",
-  "reviewStatus": "draft — written by Claude (2026-12-17), not yet reviewed by the owner. A case becomes reviewed by setting its reviewStatus to \"reviewed\".",
+  "reviewStatus": "reviewed — every case accepted as written by the owner (2026-12-18, interactively: cases 1–12 one by one, then \"approve all remaining\"). The labels are still Claude's; the review is the owner's.",
   "cases": [
     {
       "id": "wheat-bbch-01",
@@ -13,7 +13,8 @@
         "en-wheat-bbch"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "wheat-bbch-02",
@@ -24,7 +25,8 @@
         "en-wheat-bbch"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "wheat-scouting-01",
@@ -35,7 +37,8 @@
         "en-wheat-scouting"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "wheat-scouting-02",
@@ -46,7 +49,8 @@
         "en-wheat-scouting"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "wheat-cultural-01",
@@ -57,7 +61,8 @@
         "en-wheat-cultural"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "wheat-cultural-02",
@@ -68,7 +73,8 @@
         "en-wheat-cultural"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "wheat-harvest-01",
@@ -79,7 +85,8 @@
         "en-wheat-harvest"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "wheat-harvest-02",
@@ -90,7 +97,8 @@
         "en-wheat-harvest"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "barley-bbch-01",
@@ -104,7 +112,8 @@
       ],
       "note": "Both the BBCH passage (1–2 weeks earlier) and the harvest passage (ripens and dries faster) answer it.",
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "barley-bbch-02",
@@ -115,7 +124,8 @@
         "en-barley-bbch"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "barley-scouting-01",
@@ -126,7 +136,8 @@
         "en-barley-scouting"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "barley-scouting-02",
@@ -140,7 +151,8 @@
       ],
       "note": "Scouting covers lodging monitoring; the cultural passage gives the dense-stand cause.",
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "barley-cultural-01",
@@ -151,7 +163,8 @@
         "en-barley-cultural"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "barley-cultural-02",
@@ -162,7 +175,8 @@
         "en-barley-cultural"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "barley-harvest-01",
@@ -173,7 +187,8 @@
         "en-barley-harvest"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "barley-harvest-02",
@@ -184,7 +199,8 @@
         "en-barley-harvest"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "maize-bbch-01",
@@ -195,7 +211,8 @@
         "en-maize-bbch"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "maize-bbch-02",
@@ -206,7 +223,8 @@
         "en-maize-bbch"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "maize-scouting-01",
@@ -217,7 +235,8 @@
         "en-maize-scouting"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "maize-scouting-02",
@@ -228,7 +247,8 @@
         "en-maize-scouting"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "maize-cultural-01",
@@ -239,7 +259,8 @@
         "en-maize-cultural"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "maize-cultural-02",
@@ -250,7 +271,8 @@
         "en-maize-cultural"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "maize-harvest-01",
@@ -264,7 +286,8 @@
       ],
       "note": "The harvest passage explains the black layer; the BBCH passage marks it as stage 87.",
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "maize-harvest-02",
@@ -275,7 +298,8 @@
         "en-maize-harvest"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "sunflower-bbch-01",
@@ -286,7 +310,8 @@
         "en-sunflower-bbch"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "sunflower-bbch-02",
@@ -297,7 +322,8 @@
         "en-sunflower-bbch"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "sunflower-scouting-01",
@@ -311,7 +337,8 @@
       ],
       "note": "Broomrape: scouting names it and the measures; the cultural passage gives the rotation and hybrid choice.",
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "sunflower-scouting-02",
@@ -322,7 +349,8 @@
         "en-sunflower-scouting"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "sunflower-cultural-01",
@@ -333,7 +361,8 @@
         "en-sunflower-cultural"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "sunflower-cultural-02",
@@ -344,7 +373,8 @@
         "en-sunflower-cultural"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "sunflower-harvest-01",
@@ -355,7 +385,8 @@
         "en-sunflower-harvest"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "sunflower-harvest-02",
@@ -366,7 +397,8 @@
         "en-sunflower-harvest"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "register-check-01",
@@ -378,7 +410,8 @@
       ],
       "note": "Every scouting passage tells the reader to check the БАБХ register; only this passage explains what the register holds, so only it is labelled.",
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "register-check-02",
@@ -389,7 +422,8 @@
         "en-babh-register-check"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "satellite-ndvi-01",
@@ -403,7 +437,8 @@
       ],
       "note": "NDVI reads red as bare soil or stressed plants; NDMI reads red as a dry crop.",
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "satellite-ndvi-02",
@@ -414,7 +449,8 @@
         "en-satellite-ndvi"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "satellite-ndmi-01",
@@ -425,7 +461,8 @@
         "en-satellite-ndmi"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "satellite-ndmi-02",
@@ -436,7 +473,8 @@
         "en-satellite-ndmi"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "satellite-ndre-01",
@@ -450,7 +488,8 @@
       ],
       "note": "NDRE is the nitrogen-status index; GNDVI is described as the secondary nutrition check.",
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "satellite-ndre-02",
@@ -461,7 +500,8 @@
         "en-satellite-ndre"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "satellite-gndvi-01",
@@ -472,7 +512,8 @@
         "en-satellite-gndvi"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "satellite-gndvi-02",
@@ -483,7 +524,8 @@
         "en-satellite-gndvi"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "satellite-evi-01",
@@ -494,7 +536,8 @@
         "en-satellite-evi"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     },
     {
       "id": "satellite-evi-02",
@@ -505,7 +548,8 @@
         "en-satellite-evi"
       ],
       "labelledBy": "claude",
-      "reviewStatus": "draft"
+      "reviewStatus": "reviewed",
+      "reviewedOn": "2026-12-18"
     }
   ]
 }
