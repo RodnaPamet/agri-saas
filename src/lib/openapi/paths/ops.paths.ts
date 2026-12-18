@@ -454,6 +454,7 @@ export function registerOpsPaths(registry: OpenAPIRegistry): void {
                                     state: z.enum([
                                         'ok',
                                         'locked',
+                                        'refused',
                                         'stale',
                                         'never_recorded',
                                         'unknown',
@@ -464,6 +465,7 @@ export function registerOpsPaths(registry: OpenAPIRegistry): void {
                                             state: z.enum([
                                                 'ok',
                                                 'locked',
+                                                'refused',
                                                 'stale',
                                                 'never_recorded',
                                                 'unknown',
@@ -480,6 +482,11 @@ export function registerOpsPaths(registry: OpenAPIRegistry): void {
                                             }),
                                             reason: z.string().optional(),
                                             pointsWritten: z.number().optional(),
+                                            handoffAgeMinutes: z.number().optional().openapi({
+                                                description:
+                                                    'Age of the input the run consumed — the number '
+                                                    + 'that explains a `refused`.',
+                                            }),
                                             staleAfterMinutes: z.number(),
                                         }),
                                     ),
@@ -494,8 +501,10 @@ export function registerOpsPaths(registry: OpenAPIRegistry): void {
                                         + '`locked` above `stale` because the lock is the '
                                         + 'actionable half. `pointsWritten: 0` is never a fault on '
                                         + 'its own — a weekly feed, or a quiet day, legitimately '
-                                        + 'stores nothing. Thresholds are PER FEED because the '
-                                        + 'cadences span 500x.',
+                                        + 'stores nothing. But a RECENT run that REFUSED its input '
+                                        + '(`reason` other than `ok`) is `refused` rather than `ok`: '
+                                        + 'the job ran and the feed did not deliver. Thresholds are '
+                                        + 'PER FEED because the cadences span 500x.',
                                 }),
                         })
                         .openapi({

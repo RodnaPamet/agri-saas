@@ -101,7 +101,7 @@
  *                       "periodMinutes": N, "staleAfterMinutes": N }
  *                       // `kindsDormant` is the half that stops a false
  *                       // alarm: a kind that CANNOT fire is not a shortfall.
- *       "marketFeeds": { "state": "ok" | "locked" | "stale"
+ *       "marketFeeds": { "state": "ok" | "locked" | "refused" | "stale"
  *                                 | "never_recorded" | "unknown",
  *                        "feeds": { "<source>": { "state": same,
  *                                                 "at"?: ISO,
@@ -109,6 +109,7 @@
  *                                                 "verdict"?: string,
  *                                                 "reason"?: string,
  *                                                 "pointsWritten"?: N,
+ *                                                 "handoffAgeMinutes"?: N,
  *                                                 "staleAfterMinutes": N } } }
  *                        // `locked` is NOT `stale` (#3551): they look
  *                        // identical in the data — no new points — and mean
@@ -119,7 +120,9 @@
  *                        // `stale` because the lock is the actionable half.
  *                        // `pointsWritten: 0` is never a fault on its own — a
  *                        // weekly feed, or a quiet day, legitimately stores
- *                        // nothing.
+ *                        // nothing. But a RECENT run that REFUSED its input
+ *                        // (`reason` other than `ok`) is `refused`, not `ok`:
+ *                        // the job ran and the feed did not deliver.
  *     },
  *
  * THIS BLOCK LISTED EIGHT CAPABILITIES WHILE THE ROUTE EMITTED TEN, until

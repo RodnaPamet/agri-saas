@@ -25580,6 +25580,7 @@
                     "enum": [
                       "ok",
                       "locked",
+                      "refused",
                       "stale",
                       "never_recorded",
                       "unknown"
@@ -25595,6 +25596,7 @@
                           "enum": [
                             "ok",
                             "locked",
+                            "refused",
                             "stale",
                             "never_recorded",
                             "unknown"
@@ -25618,6 +25620,10 @@
                         "pointsWritten": {
                           "type": "number"
                         },
+                        "handoffAgeMinutes": {
+                          "type": "number",
+                          "description": "Age of the input the run consumed — the number that explains a `refused`."
+                        },
                         "staleAfterMinutes": {
                           "type": "number"
                         }
@@ -25633,7 +25639,7 @@
                   "state",
                   "feeds"
                 ],
-                "description": "`locked` is NOT `stale`: they look identical in the data — no new points — and mean opposite things. `stale` is a source with nothing new to say; `locked` is a subscription that lapsed while the fetch still parses. The top-level `state` is the WORST across feeds, with `locked` above `stale` because the lock is the actionable half. `pointsWritten: 0` is never a fault on its own — a weekly feed, or a quiet day, legitimately stores nothing. Thresholds are PER FEED because the cadences span 500x."
+                "description": "`locked` is NOT `stale`: they look identical in the data — no new points — and mean opposite things. `stale` is a source with nothing new to say; `locked` is a subscription that lapsed while the fetch still parses. The top-level `state` is the WORST across feeds, with `locked` above `stale` because the lock is the actionable half. `pointsWritten: 0` is never a fault on its own — a weekly feed, or a quiet day, legitimately stores nothing. But a RECENT run that REFUSED its input (`reason` other than `ok`) is `refused` rather than `ok`: the job ran and the feed did not deliver. Thresholds are PER FEED because the cadences span 500x."
               }
             },
             "required": [
