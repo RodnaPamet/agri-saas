@@ -2750,6 +2750,16 @@
       "documented": true
     },
     {
+      "path": "/api/t/{tenantSlug}/terrain/streets",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/t/{tenantSlug}/terrain/streets/{osmId}/slope",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/trends/news",
       "status": "live",
       "documented": true

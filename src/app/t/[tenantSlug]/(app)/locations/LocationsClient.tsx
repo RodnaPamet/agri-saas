@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button';
 import { Heading } from '@/components/ui/typography';
 import { Modal } from '@/components/ui/modal';
 import { SeuExportDialog } from '@/components/agro/SeuExportDialog';
+import { StreetSlopeDialog } from '@/components/agro/StreetSlopeCard';
 import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -51,6 +52,8 @@ export function LocationsClient({ tenantSlug }: { tenantSlug: string }) {
     const [showNew, setShowNew] = useState(false);
     const [showSeu, setShowSeu] = useState(false);
     const tSeu = useTranslations('ag.seuExport');
+    const [showStreetSlope, setShowStreetSlope] = useState(false);
+    const tStreet = useTranslations('ag.streetSlope');
     const [name, setName] = useState('');
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -120,10 +123,13 @@ export function LocationsClient({ tenantSlug }: { tenantSlug: string }) {
                     <div className="flex items-center gap-compact">
                         {/* The whole farm's СЕУ pack (#3540); a block's own is in its page's menu. */}
                         <Button variant="secondary" size="sm" onClick={() => setShowSeu(true)}>{tSeu('menuItem')}</Button>
+                        {/* Worldwide street slope (#3597). */}
+                        <Button id="street-slope-open" variant="secondary" size="sm" onClick={() => setShowStreetSlope(true)}>{tStreet('menuItem')}</Button>
                         <Button variant="primary" size="sm" onClick={() => setShowNew(true)}>{t('newLocation')}</Button>
                     </div>
                 </div>
                 <SeuExportDialog open={showSeu} setOpen={setShowSeu} locationId={null} />
+                <StreetSlopeDialog open={showStreetSlope} setOpen={setShowStreetSlope} />
             </ListPageShell.Header>
             <ListPageShell.Body>
                 {/*

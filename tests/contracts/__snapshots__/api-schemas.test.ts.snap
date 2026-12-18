@@ -29467,6 +29467,249 @@ exports[`API contract — per-schema snapshots schema: StaleDataError 1`] = `
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: StreetSearchResult 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "streets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "osmId": {
+            "type": "string",
+            "example": "W101935356"
+          },
+          "name": {
+            "type": "string"
+          },
+          "place": {
+            "type": "string",
+            "description": "Nominatim's full place line."
+          },
+          "center": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "\`[lon, lat]\`, WGS84."
+          }
+        },
+        "required": [
+          "osmId",
+          "name",
+          "place",
+          "center"
+        ]
+      },
+      "description": "Roads only, each with a line to measure along. Empty when nothing matched."
+    },
+    "attribution": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "streets",
+    "attribution"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: StreetSlopeResult 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "osmId": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "place": {
+      "type": "string"
+    },
+    "lines": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "\`[lon, lat]\`, WGS84."
+        }
+      },
+      "description": "Every part of the street, to draw. The profile is of the longest part."
+    },
+    "stretchM": {
+      "type": "integer",
+      "description": "The steepest stretch is measured over this many metres (100)."
+    },
+    "surfaceModel": {
+      "type": "boolean",
+      "enum": [
+        true
+      ],
+      "description": "Always true: GLO-30 includes roofs and trees, so in a town the figures are approximate. Say so beside them."
+    },
+    "attribution": {
+      "type": "object",
+      "properties": {
+        "street": {
+          "type": "string"
+        },
+        "elevation": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "street",
+        "elevation"
+      ]
+    },
+    "available": {
+      "type": "boolean",
+      "description": "\`false\` when there is no elevation tile here (open sea, or a country GLO-30 does not publish); only \`reason\` follows."
+    },
+    "reason": {
+      "type": "string",
+      "enum": [
+        "no-elevation"
+      ]
+    },
+    "lengthM": {
+      "type": "integer"
+    },
+    "startElevationM": {
+      "type": "integer"
+    },
+    "endElevationM": {
+      "type": "integer"
+    },
+    "climbM": {
+      "type": "integer"
+    },
+    "descentM": {
+      "type": "integer"
+    },
+    "overall": {
+      "type": "object",
+      "properties": {
+        "percent": {
+          "type": "number",
+          "description": "Rise over run, %, always positive, one decimal."
+        },
+        "degrees": {
+          "type": "number",
+          "description": "The same slope in degrees, one decimal."
+        },
+        "uphillFromStart": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "percent",
+        "degrees",
+        "uphillFromStart"
+      ],
+      "description": "End against start over the whole length. «Start» is the first point of the OSM way, which has no meaning on the ground."
+    },
+    "steepest": {
+      "type": "object",
+      "properties": {
+        "percent": {
+          "type": "number",
+          "description": "Rise over run, %, always positive, one decimal."
+        },
+        "degrees": {
+          "type": "number",
+          "description": "The same slope in degrees, one decimal."
+        },
+        "fromM": {
+          "type": "integer"
+        },
+        "toM": {
+          "type": "integer"
+        },
+        "uphillFromStart": {
+          "type": "boolean"
+        },
+        "line": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "\`[lon, lat]\`, WGS84."
+          },
+          "description": "The stretch itself, to draw over the street."
+        }
+      },
+      "required": [
+        "percent",
+        "degrees",
+        "fromM",
+        "toM",
+        "uphillFromStart",
+        "line"
+      ]
+    },
+    "profile": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "distanceM": {
+            "type": "number"
+          },
+          "elevationM": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "distanceM",
+          "elevationM"
+        ]
+      },
+      "description": "Heights every 10 m along the line."
+    }
+  },
+  "required": [
+    "osmId",
+    "name",
+    "place",
+    "lines",
+    "stretchM",
+    "surfaceModel",
+    "attribution",
+    "available"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: SuccessResponse 1`] = `
 "{
   "type": "object",

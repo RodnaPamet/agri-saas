@@ -177,6 +177,11 @@ export interface MapCanvasProps {
      */
     slopeLabel?: { lon: number; lat: number; text: string; ariaLabel: string; onOpen: () => void } | null;
     /**
+     * A searched street (#3597): its line, and its steepest stretch drawn
+     * over it. `[lon, lat]` throughout. Not a parcel, so nothing selects it.
+     */
+    routeOverlay?: { lines: Array<Array<[number, number]>>; highlight?: Array<[number, number]> | null } | null;
+    /**
      * On-map thumb practices (zoom ±, find-my-field). Opt-in so the read-only
      * operator/prescription paths are unchanged unless they ask for it.
      * Each button is a 36px target (comfortably above the WCAG 2.5.8 AA
@@ -329,6 +334,7 @@ export function MapCanvas({
     landscapeOverlay = null,
     editTargets = null,
     slopeLabel = null,
+    routeOverlay = null,
     showPractices = false,
     practicesBottomInset = 12,
     liveTracking = false,
@@ -1222,6 +1228,26 @@ export function MapCanvas({
                             filter={['!=', ['get', 'status'], 'CONFIRMED']}
                             paint={{ 'line-color': '#15803d', 'line-width': 1.5, 'line-dasharray': [2, 1] }}
                         />
+                    </Source>
+                )}
+
+                {/* A searched street and its steepest stretch (#3597). */}
+                {routeOverlay && routeOverlay.lines.length > 0 && (
+                    <Source
+                        id="street-route"
+                        type="geojson"
+                        data={{
+                            type: 'FeatureCollection',
+                            features: [
+                                { type: 'Feature', properties: { part: 'street' }, geometry: { type: 'MultiLineString', coordinates: routeOverlay.lines } },
+                                ...(routeOverlay.highlight && routeOverlay.highlight.length > 1
+                                    ? [{ type: 'Feature' as const, properties: { part: 'steepest' }, geometry: { type: 'LineString' as const, coordinates: routeOverlay.highlight } }]
+                                    : []),
+                            ],
+                        }}
+                    >
+                        <Layer id="street-route-line" type="line" filter={['==', ['get', 'part'], 'street']} paint={{ 'line-color': '#2563eb', 'line-width': 5, 'line-opacity': 0.85 }} layout={{ 'line-cap': 'round', 'line-join': 'round' }} />
+                        <Layer id="street-route-steepest" type="line" filter={['==', ['get', 'part'], 'steepest']} paint={{ 'line-color': '#ea580c', 'line-width': 7 }} layout={{ 'line-cap': 'round', 'line-join': 'round' }} />
                     </Source>
                 )}
 

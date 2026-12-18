@@ -2907,6 +2907,28 @@
             "projection": "Coordinate system: WGS 84 (geographic). Choose it when uploading to SEU. Area is in decares.",
             "download": "Download the .zip"
         },
+        "streetSlope": {
+            "menuItem": "Street slope",
+            "title": "Street slope",
+            "description": "Find a street anywhere in the world and see how steep it is along its length.",
+            "placeholder": "Street and town, e.g. Baldwin Street, Dunedin",
+            "search": "Search",
+            "pick": "Choose the street:",
+            "nothingFound": "No street found. Add the town, or check the spelling.",
+            "busy": "The street search is busy. Try again in a few seconds.",
+            "failed": "The search did not work. Try again.",
+            "reading": "Measuring the slope…",
+            "overallLabel": "Over its whole length",
+            "grade": "{pct} % ({deg}°)",
+            "fromTo": "from {start} m to {end} m above sea level",
+            "steepestLabel": "Steepest {m} m (orange on the map)",
+            "lengthLine": "Length {len} m · climb {climb} m · descent {descent} m",
+            "elevationMissing": "There is no elevation data for this place.",
+            "approximate": "Heights come from a 30 m satellite surface model that includes roofs and trees, so in a town the figures are approximate.",
+            "credit": "Streets © OpenStreetMap · heights Copernicus GLO-30",
+            "openOsm": "Open in OpenStreetMap",
+            "another": "Another street"
+        },
         "parcelSlope": {
             "line": "Slope: {pct}% ({deg}°)",
             "mapLabel": "{pct}%",
@@ -7206,6 +7228,8 @@
         }
     },
     "errors": {
+        "STREET_NOT_FOUND": "That street was not found.",
+        "GEOCODER_BUSY": "The street search is busy. Try again in a few seconds.",
         "PASSKEYS_UNAVAILABLE": "Signing in with a passkey is not available right now.",
         "PASSKEY_ALREADY_ADDED": "This passkey is already on an account.",
         "PASSKEY_CHALLENGE_INVALID": "That passkey request expired. Try again.",
