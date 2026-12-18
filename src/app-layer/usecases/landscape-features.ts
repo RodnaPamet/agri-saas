@@ -192,6 +192,9 @@ export interface LandscapeFeatureView {
     imageryDate: string | null;
     /** `meta-chm-v1`, or `farmer` once redrawn. */
     source: string;
+    /** The 12-month Sentinel-2 check (#3583); null until a summer of NDVI is stored. */
+    satelliteCheck: 'PRESENT' | 'CLEARED_SUSPECT' | 'TOO_SMALL' | 'NO_DATA' | null;
+    satelliteCheckedAt: string | null;
 }
 
 export interface ParcelLandscapeFeatures {
@@ -216,7 +219,7 @@ export async function getParcelLandscapeFeatures(ctx: RequestContext, parcelId: 
         if (!parcel) throw codedNotFound('PARCEL_NOT_FOUND', 'Parcel not found.');
         const scan = await db.landscapeFeatureScan.findUnique({ where: { parcelId }, select: { scannedAt: true, woodlandM2: true } });
         const rows = await db.$queryRaw<
-            Array<{ id: string; kind: LandscapeKind; status: 'SUGGESTED' | 'CONFIRMED'; areaM2: number; lengthM: number; widthM: number; maxHeightM: number; imageryDate: string | null; source: string; geojson: string }>
+            Array<{ id: string; kind: LandscapeKind; status: 'SUGGESTED' | 'CONFIRMED'; areaM2: number; lengthM: number; widthM: number; maxHeightM: number; imageryDate: string | null; source: string; geojson: string; satelliteCheck: LandscapeFeatureView['satelliteCheck']; satelliteCheckedAt: Date | null }>
         >(landscapeFeaturesSql(ctx.tenantId, parcelId));
         return {
             parcelId,
@@ -232,6 +235,8 @@ export async function getParcelLandscapeFeatures(ctx: RequestContext, parcelId: 
                 maxHeightM: Number(r.maxHeightM),
                 imageryDate: r.imageryDate,
                 source: r.source,
+                satelliteCheck: r.satelliteCheck,
+                satelliteCheckedAt: r.satelliteCheckedAt ? new Date(r.satelliteCheckedAt).toISOString() : null,
             })),
             woodlandM2: scan ? Math.round(scan.woodlandM2) : 0,
             noCutting: { from: DZES8_FEATURES.noCuttingFrom, to: DZES8_FEATURES.noCuttingTo },

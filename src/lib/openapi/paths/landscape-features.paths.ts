@@ -45,6 +45,13 @@ export const LandscapeFeatureSchema = z
             description: 'When the imagery under it was taken (YYYY-MM-DD). The map mixes 2010–2020 imagery; say how old it is.',
         }),
         source: z.string().openapi({ description: '`meta-chm-v1`, or `farmer` once redrawn.' }),
+        satelliteCheck: z.enum(['PRESENT', 'CLEARED_SUSPECT', 'TOO_SMALL', 'NO_DATA']).nullable().openapi({
+            description:
+                'The 12-month Sentinel-2 check: `CLEARED_SUSPECT` — last summer it went bare with the field after '
+                + 'harvest, or never turned green in a field that stayed green, so it may have been cut; say «вероятно изсечен — проверете на място», never a finding. '
+                + '`TOO_SMALL` — under three 10 m pixels. Null until a summer of NDVI is stored.',
+        }),
+        satelliteCheckedAt: z.string().datetime().nullable(),
     })
     .openapi('LandscapeFeature');
 

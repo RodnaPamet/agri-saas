@@ -18,6 +18,8 @@ export interface LandscapeFeatureView {
     maxHeightM: number;
     imageryDate: string | null;
     source: string;
+    /** The 12-month Sentinel-2 check (#3583); null until a summer is stored. */
+    satelliteCheck?: 'PRESENT' | 'CLEARED_SUSPECT' | 'TOO_SMALL' | 'NO_DATA' | null;
 }
 
 export interface ParcelLandscapeFeatures {

@@ -2886,7 +2886,10 @@
             "woodland": "Woodland over 0.3 ha nearby: {ha} ha — not a landscape feature.",
             "keep": "These features must be kept (GAEC 8b).",
             "cuttingBan": "No cutting hedges or trees from {from} to {to} (GAEC 8c).",
-            "credit": "Tree heights: Meta and World Resources Institute, Global Canopy Height Map v1 (CC BY 4.0)"
+            "credit": "Tree heights: Meta and World Resources Institute, Global Canopy Height Map v1 (CC BY 4.0)",
+            "clearedSuspect": "Probably cut down — check on the ground. Last summer it was not green like trees (Sentinel-2).",
+            "satellitePresent": "Still green last summer (Sentinel-2).",
+            "satelliteTooSmall": "Too small to check by satellite."
         },
         "parcelSlope": {
             "line": "Slope: {pct}% ({deg}°)",

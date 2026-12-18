@@ -16536,6 +16536,27 @@ exports[`API contract — per-schema snapshots schema: LandscapeFeature 1`] = `
     "source": {
       "type": "string",
       "description": "\`meta-chm-v1\`, or \`farmer\` once redrawn."
+    },
+    "satelliteCheck": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "PRESENT",
+        "CLEARED_SUSPECT",
+        "TOO_SMALL",
+        "NO_DATA",
+        null
+      ],
+      "description": "The 12-month Sentinel-2 check: \`CLEARED_SUSPECT\` — last summer it went bare with the field after harvest, or never turned green in a field that stayed green, so it may have been cut; say «вероятно изсечен — проверете на място», never a finding. \`TOO_SMALL\` — under three 10 m pixels. Null until a summer of NDVI is stored."
+    },
+    "satelliteCheckedAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
     }
   },
   "required": [
@@ -16548,7 +16569,9 @@ exports[`API contract — per-schema snapshots schema: LandscapeFeature 1`] = `
     "widthM",
     "maxHeightM",
     "imageryDate",
-    "source"
+    "source",
+    "satelliteCheck",
+    "satelliteCheckedAt"
   ]
 }"
 `;
