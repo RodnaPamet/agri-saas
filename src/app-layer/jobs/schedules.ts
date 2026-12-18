@@ -509,6 +509,17 @@ export const ALL_SCHEDULES: ScheduleDefinition[] = [
         defaultPayload: {},
     },
     {
+        /*
+         * #3549 — fetch the Copernicus elevation tiles that fields drawn since
+         * the last run need. 03:35 UTC, clear of the 03:00 channel cards and
+         * the 04:00 ledger reconcile; idempotent, so a missed day only delays.
+         */
+        name: 'dem-tile-sync',
+        pattern: '35 3 * * *',
+        description: 'Fetch the elevation tiles new fields need, for the slope read (#3549)',
+        defaultPayload: {},
+    },
+    {
         name: 'weather-pull',
         pattern: '0 6 * * *',     // daily at 06:00 UTC
         description: 'Pull daily weather (Open-Meteo) for every farm location, then evaluate spray-window, disease-risk and frost agro-signals',

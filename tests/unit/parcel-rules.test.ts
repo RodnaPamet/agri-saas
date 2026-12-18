@@ -1,7 +1,7 @@
 /**
  * Which land rules apply to a parcel (#3521): zone × slope × water.
  */
-import { parcelRules, type ParcelRulesInput } from '@/lib/regulatory/parcel-rules';
+import { nvzHalfForBox, parcelRules, type ParcelRulesInput } from '@/lib/regulatory/parcel-rules';
 import { pctToDeg } from '@/lib/regulatory/bg-land-rules';
 
 const strips = [
@@ -15,6 +15,7 @@ function input(over: {
     slopePct?: number | null;
     lowConfidence?: boolean;
     water?: Partial<ParcelRulesInput['water']>;
+    half?: ParcelRulesInput['half'];
 } = {}): ParcelRulesInput {
     const pct = over.slopePct === undefined ? 3 : over.slopePct;
     return {
@@ -23,6 +24,7 @@ function input(over: {
             ? { status: 'unknown', medianDeg: null, medianPct: null, lowConfidence: false }
             : { status: 'measured', medianDeg: pctToDeg(pct), medianPct: pct, lowConfidence: over.lowConfidence ?? false },
         water: { status: 'measured', nearestM: 3, strips, ...over.water },
+        half: over.half === undefined ? 'south' : over.half,
     };
 }
 
@@ -102,6 +104,76 @@ describe('ДЗЕС 5 and the nitrate programme', () => {
         const r = parcelRules(input({ zone: { status: 'unknown' } }));
         expect(r.nitrogenSlope.applies).toBe('unknown');
         expect(r.nitrogenCeiling.applies).toBe('unknown');
+    });
+});
+
+describe('the liquid fraction of manure — a condition, not a guess (#3548)', () => {
+    it('on flat ground it is the wider strip, offered beside the general one', () => {
+        const w = parcelRules(input({ slopePct: 3 })).waterStrip;
+        expect(w).toMatchObject({ metres: 5, areaHa: 0.04, liquidFraction: { metres: 10, areaHa: 0.16 } });
+    });
+
+    it('in a zone on flat ground, too (programme I.13)', () => {
+        const w = parcelRules(input({ zone: { status: 'inside' }, slopePct: degPct(2) })).waterStrip;
+        expect(w).toMatchObject({ metres: 5, liquidFraction: { metres: 10 } });
+    });
+
+    it('on a slope the strip is already as wide: no extra line', () => {
+        expect(parcelRules(input({ slopePct: 8 })).waterStrip.liquidFraction).toBeNull();
+        expect(parcelRules(input({ slopePct: 12 })).waterStrip.liquidFraction).toBeNull();
+    });
+
+    it('no strip, or an unknown one, carries no liquid width', () => {
+        expect(parcelRules(input({ water: { nearestM: null } })).waterStrip.liquidFraction).toBeNull();
+        expect(parcelRules(input({ slopePct: null })).waterStrip.liquidFraction).toBeNull();
+    });
+});
+
+describe('the winter nitrogen ban (#3547)', () => {
+    it('in a zone: the half\'s dates, and the three exceptions with them', () => {
+        const ban = parcelRules(input({ zone: { status: 'inside' }, half: 'north' })).nitrogenWinterBan;
+        expect(ban).toMatchObject({
+            applies: 'yes',
+            half: 'north',
+            south: { from: '11-01', to: '02-20' },
+            north: { from: '11-01', to: '02-25' },
+        });
+        expect(ban.exceptions).toEqual([
+            { id: 'autumn-crops', from: '11-01', to: '02-05' },
+            { id: 'bare-for-sowing', from: '11-01', to: '02-25' },
+            { id: 'new-orchards', from: '11-15', to: '02-25' },
+        ]);
+    });
+
+    it('an unknown half still applies — both dates are given', () => {
+        expect(parcelRules(input({ zone: { status: 'inside' }, half: null })).nitrogenWinterBan).toMatchObject({ applies: 'yes', half: null });
+    });
+
+    it('outside a zone it does not apply; with the zone unknown it is unknown', () => {
+        expect(parcelRules(input()).nitrogenWinterBan).toMatchObject({ applies: 'no', half: null });
+        expect(parcelRules(input({ zone: { status: 'unknown' } })).nitrogenWinterBan.applies).toBe('unknown');
+    });
+});
+
+describe('which half of the country a parcel is in', () => {
+    const box = (lon: number, lat: number, d = 0.01) => ({ west: lon, south: lat, east: lon + d, north: lat + d });
+
+    it('Plovdiv is south, Pleven north', () => {
+        expect(nvzHalfForBox(box(24.75, 42.15))).toBe('south');
+        expect(nvzHalfForBox(box(24.6, 43.4))).toBe('north');
+    });
+
+    it('София-град is south — one of the six provinces the 2025 amendment added', () => {
+        expect(nvzHalfForBox(box(23.32, 42.69))).toBe('south');
+    });
+
+    it('a box across the line between the halves is not guessed', () => {
+        expect(nvzHalfForBox({ west: 25.0, south: 42.4, east: 25.01, north: 43.3 })).toBeNull();
+    });
+
+    it('no outline, or a box outside Bulgaria, is null', () => {
+        expect(nvzHalfForBox(null)).toBeNull();
+        expect(nvzHalfForBox(box(2.35, 48.85))).toBeNull();
     });
 });
 

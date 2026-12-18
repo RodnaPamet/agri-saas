@@ -269,7 +269,11 @@ describe('Infrastructure Regression Guards', () => {
             // never held a row. Four scheduled jobs in two days whose whole
             // population was empty: when a surface is retired, its SCHEDULES
             // are the part that goes on costing something afterwards.
-            expect(SCHEDULED_JOBS).toHaveLength(40);
+            // 40 -> 41 by #3549: `dem-tile-sync`, 03:35 UTC daily. Fetches the
+            // Copernicus elevation tiles fields drawn since the last run need,
+            // so a new field's slope stops reading "unknown" until somebody
+            // remembers to run the seed by hand.
+            expect(SCHEDULED_JOBS).toHaveLength(41);
         });
 
         test('scheduled job names match expected set', () => {
@@ -303,6 +307,8 @@ describe('Infrastructure Regression Guards', () => {
                 // PracticeTestPlan and enqueuing runner jobs.
                 'daily-evidence-expiry',
                 'data-lifecycle',
+                // #3549 — daily fetch of the elevation tiles new fields need.
+                'dem-tile-sync',
                 // #2495 step 5 — daily 03:45 UTC purge of farm documents whose
                 // retention period has run out. The row SURVIVES as an EXPIRED
                 // tombstone keeping its name, so "destroyed by policy on this

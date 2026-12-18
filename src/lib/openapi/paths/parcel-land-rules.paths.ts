@@ -5,6 +5,11 @@ import { z } from '@/lib/openapi/zod';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { op } from './helpers';
 
+const DayMonthSpan = z.object({
+    from: z.string().regex(/^\d{2}-\d{2}$/).openapi({ description: 'MM-DD, inclusive.', example: '11-01' }),
+    to: z.string().regex(/^\d{2}-\d{2}$/).openapi({ description: 'MM-DD, inclusive; the span crosses the new year.', example: '02-20' }),
+});
+
 const ParcelParams = z.object({
     tenantSlug: z.string().openapi({ param: { name: 'tenantSlug', in: 'path' }, example: 'acme' }),
     parcelId: z.string().openapi({ param: { name: 'parcelId', in: 'path' } }),
@@ -32,6 +37,15 @@ export const ParcelLandRulesSchema = z
             }),
             pending: z.array(z.enum(['water', 'slope'])),
             lowConfidenceSlope: z.boolean(),
+            liquidFraction: z
+                .object({ metres: z.number(), areaHa: z.number().nullable() })
+                .nullable()
+                .openapi({
+                    description:
+                        'The wider strip owed when fertilising with the liquid fraction of manure (flat ground only); '
+                        + 'ДЗЕС 4\'s spray ban covers it too. Null when it would be no wider. Nothing records whether a '
+                        + 'farm uses it, so word it as a condition ("if you…").',
+                }),
         }),
         slopeTillage: z.object({ applies: Applies, lowConfidenceSlope: z.boolean() }).openapi({
             description: 'ДЗЕС 5: above 10%, tillage across the slope, on the contour, or without inversion.',
@@ -43,11 +57,27 @@ export const ParcelLandRulesSchema = z
             }),
         }),
         nitrogenCeiling: z.object({ applies: Applies, kgPerDecare: z.number() }),
+        nitrogenWinterBan: z
+            .object({
+                applies: Applies,
+                half: z.enum(['south', 'north']).nullable().openapi({
+                    description: 'Which half of the country the programme puts the parcel in. Null with `applies` yes: not known — give both dates.',
+                }),
+                south: DayMonthSpan,
+                north: DayMonthSpan,
+                exceptions: z.array(
+                    DayMonthSpan.extend({ id: z.enum(['autumn-crops', 'bare-for-sowing', 'new-orchards']) }),
+                ).openapi({ description: 'Programme I.1.3–1.5. Parcels record no sowing dates, so these are conditions, not a choice.' }),
+            })
+            .openapi({ description: 'The programme\'s winter ban on nitrogen fertilisers (I.1), inside a zone only.' }),
         rulesAsOf: z.string().openapi({ description: 'The newest order the rules were read from.' }),
         inputs: z.object({
             zone: z.object({ status: z.enum(['inside', 'outside', 'partial', 'unknown']), zoneNames: z.array(z.string()) }),
             slope: z.object({
                 status: z.enum(['measured', 'unknown']),
+                unknownReason: z.enum(['no-outline', 'elevation-pending', 'no-elevation']).nullable().openapi({
+                    description: '`elevation-pending` fills in by itself once the daily elevation job has run.',
+                }),
                 medianDeg: z.number().nullable(),
                 medianPct: z.number().nullable(),
                 lowConfidence: z.boolean(),
@@ -70,8 +100,9 @@ export function registerParcelLandRulesPaths(registry: OpenAPIRegistry): void {
         description:
             'The nitrate-zone, water and slope answers combined: the no-fertiliser strip width along water '
             + '(the wider of ДЗЕС 4 and the nitrate programme), ДЗЕС 5 slope tillage, and inside a zone the '
-            + 'programme\'s slope measures and 17 kg N/дка ceiling. Read from the orders as of `rulesAsOf`. '
-            + 'Not yet covered: the winter nitrogen ban (needs the parcel\'s province) and liquid-manure widths.',
+            + 'programme\'s slope measures, 17 kg N/дка ceiling and winter ban. Read from the orders as of '
+            + '`rulesAsOf`. What depends on the farmer\'s practice (the liquid fraction of manure, what is on the '
+            + 'field in winter) is given as conditions.',
         tags: ['Land rules'],
         params: ParcelParams,
         success: { status: 200, description: 'The rules and their inputs.', schema: ParcelLandRulesSchema },

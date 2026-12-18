@@ -26,7 +26,11 @@ beforeEach(() => {
         strips: [{ metres: 5, areaHa: 0.04 }, { metres: 10, areaHa: 0.16 }, { metres: 50, areaHa: 1.04 }],
         osmAttribution: false,
     });
-    slope.mockReset().mockResolvedValue({ status: 'measured', medianDeg: 4.6, medianPct: 8, lowConfidence: false });
+    slope.mockReset().mockResolvedValue({
+        status: 'measured', unknownReason: null, medianDeg: 4.6, medianPct: 8, lowConfidence: false,
+        // Near Pleven: the programme's NORTH half.
+        box: { west: 24.6, south: 43.4, east: 24.61, north: 43.41 },
+    });
 });
 
 describe('getParcelLandRules', () => {
@@ -41,6 +45,22 @@ describe('getParcelLandRules', () => {
         });
         expect(r.attribution.copernicus).toMatch(/COPERNICUS/);
         expect(r.attribution.osm).toBe(false);
+    });
+
+    it("works out the winter ban's half from the slope read's box", async () => {
+        const r = await getParcelLandRules(ctx, 'p1');
+        expect(r.nitrogenWinterBan).toMatchObject({ applies: 'yes', half: 'north' });
+    });
+
+    it('a pending elevation tile reaches the card as pending', async () => {
+        slope.mockResolvedValue({
+            status: 'unknown', unknownReason: 'elevation-pending', medianDeg: null, medianPct: null, lowConfidence: false,
+            box: { west: 24.6, south: 43.4, east: 24.61, north: 43.41 },
+        });
+        const r = await getParcelLandRules(ctx, 'p1');
+        expect(r.inputs.slope.unknownReason).toBe('elevation-pending');
+        // The half needs only the outline, so it survives a missing slope.
+        expect(r.nitrogenWinterBan.half).toBe('north');
     });
 
     it("passes the farmer's statement through when the map cannot answer", async () => {

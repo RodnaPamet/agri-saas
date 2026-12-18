@@ -16,9 +16,16 @@ export const ParcelSlopeSchema = z
     .object({
         parcelId: z.string(),
         status: z.enum(['measured', 'unknown']),
-        unknownReason: z.enum(['no-outline', 'no-elevation']).nullable().openapi({
-            description: '`no-elevation`: the elevation tile under the parcel is not loaded. Never read it as flat.',
+        unknownReason: z.enum(['no-outline', 'elevation-pending', 'no-elevation']).nullable().openapi({
+            description:
+                '`elevation-pending`: the elevation tile under the parcel has not been fetched yet; a daily job '
+                + 'fetches it, so the slope fills in by itself. `no-elevation`: the model has no ground there '
+                + '(open sea) or no pixel falls inside the outline. Never read either as flat.',
         }),
+        box: z
+            .object({ west: z.number(), south: z.number(), east: z.number(), north: z.number() })
+            .nullable()
+            .openapi({ description: "The outline's bounding box, WGS84 degrees; null without an outline." }),
         meanDeg: z.number().nullable(),
         medianDeg: z.number().nullable(),
         p90Deg: z.number().nullable(),

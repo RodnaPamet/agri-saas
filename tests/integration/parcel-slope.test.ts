@@ -124,14 +124,26 @@ describeFn('parcel slope — real PostGIS raster', () => {
         expect(s.lowConfidence).toBe(true);
     });
 
-    it('no elevation under the parcel is unknown, never flat', async () => {
+    it('a tile not fetched yet is pending, never flat', async () => {
         const s = await getParcelSlope(READER_A, ids.offTile!);
-        expect(s).toMatchObject({ status: 'unknown', unknownReason: 'no-elevation', bands: null, medianDeg: null });
+        expect(s).toMatchObject({ status: 'unknown', unknownReason: 'elevation-pending', bands: null, medianDeg: null });
+        expect(s.box).toMatchObject({ west: 24.03, south: 42.5 });
+    });
+
+    it('a tile the model does not have (open sea) is no-elevation, not pending', async () => {
+        await globalPrisma.demTile.deleteMany({ where: { tileKey: 'N42_E024' } });
+        await globalPrisma.demTile.create({ data: { tileKey: 'N42_E024', sourceUrl: 'test', fileSha256: TAG, absent: true } });
+        try {
+            const s = await getParcelSlope(READER_A, ids.offTile!);
+            expect(s).toMatchObject({ status: 'unknown', unknownReason: 'no-elevation', medianDeg: null });
+        } finally {
+            await globalPrisma.demTile.deleteMany({ where: { tileKey: 'N42_E024', fileSha256: TAG } });
+        }
     });
 
     it('no outline is unknown', async () => {
         const s = await getParcelSlope(READER_A, ids.noOutline!);
-        expect(s).toMatchObject({ status: 'unknown', unknownReason: 'no-outline' });
+        expect(s).toMatchObject({ status: 'unknown', unknownReason: 'no-outline', box: null });
     });
 
     it("another farm cannot read this farm's parcel", async () => {

@@ -957,6 +957,26 @@ executorRegistry.register('classify-photo', async (payload) => {
     return result;
 });
 
+// ── dem-tile-sync (#3549) ────────────────────────────────────────────
+//
+// Tenantless: elevation is one global catalogue, read for every farm's fields.
+
+executorRegistry.register('dem-tile-sync', async () => {
+    const startedAt = new Date().toISOString();
+    const startMs = performance.now();
+    const { runDemTileSync } = await import('./dem-tile-sync');
+    const { prisma } = await import('@/lib/prisma');
+    const r = await runDemTileSync(prisma);
+    // scanned = tiles needed, actioned = tiles fetched now, skipped = tiles
+    // already held. `absent` (sea) rides in the meta: a fetch that found no
+    // tile is neither a load nor a skip.
+    return makeResult(
+        'dem-tile-sync', startedAt, startMs,
+        r.needed, r.loaded.length, r.alreadyHeld,
+        { loaded: r.loaded, absent: r.absent },
+    );
+});
+
 // ── weather-pull (Agro-intel) ────────────────────────────────────────
 
 executorRegistry.register('weather-pull', async (payload) => {

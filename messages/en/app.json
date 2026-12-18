@@ -2926,7 +2926,15 @@
                 "copernicus": "Slope: Copernicus GLO-30 ({credit}).",
                 "osm": "Water: © OpenStreetMap contributors",
                 "loading": "Checking…",
-                "loadFailed": "We could not check the rules for this parcel."
+                "loadFailed": "We could not check the rules for this parcel.",
+                "stripLiquid": "If you fertilise with the liquid fraction of manure: {metres} m ({ha} ha), with no plant protection products in it either.",
+                "tillagePending": "The elevation under this parcel is still loading — its slope will show within a day.",
+                "winterBanSouth": "No nitrogen fertilisers from {from} to {to} (Southern Bulgaria).",
+                "winterBanNorth": "No nitrogen fertilisers from {from} to {to} (Northern Bulgaria).",
+                "winterBanEither": "No nitrogen fertilisers from {from} to {southTo} in Southern Bulgaria, to {northTo} in Northern.",
+                "winterAutumnCrops": "Autumn-sown annual crops: from {from} to {to}.",
+                "winterBareForSowing": "Bare land being prepared for sowing: from {from} to {to}.",
+                "winterNewOrchards": "Planting a new orchard: from {from} to {to}."
             },
             "nitrateZone": {
                 "title": "Nitrate vulnerable zone",
