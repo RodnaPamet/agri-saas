@@ -409,7 +409,9 @@ const ROOT = path.resolve(__dirname, '../..');
 // 280 → 281 (A3): `inventory-trace-evidence.test.tsx`, the lot trace evidence page.
 // 281 → 282 (#3521): `land-rules-card.test.tsx` — «Какво важи», banked for
 // an unknown input never reading as "does not apply".
-const RENDERED_TEST_FLOOR = 282;
+// 282 → 283 (#3521): `water-strips-card.test.tsx` — the water card, banked
+// for never naming a strip width before the slope is known.
+const RENDERED_TEST_FLOOR = 283;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,

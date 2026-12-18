@@ -39,6 +39,7 @@ import { MetaStrip } from '@/components/ui/meta-strip';
 import { AddCropSeasonModal } from './AddCropSeasonModal';
 import { AddWeedObservationModal } from './AddWeedObservationModal';
 import { NitrateZoneCard } from './NitrateZoneCard';
+import { WaterStripsCard } from './WaterStripsCard';
 import { LandRulesCard } from './LandRulesCard';
 
 interface CropSeason {
@@ -219,6 +220,9 @@ export default function ParcelHistoryPage() {
 
                 {/* ── Nitrate vulnerable zone (#3525) ── */}
                 <NitrateZoneCard parcelId={parcelId} />
+
+                {/* ── Water nearby and the no-fertiliser strips (#3521) ── */}
+                <WaterStripsCard parcelId={parcelId} />
 
                 {/* ── Crops by year ── */}
                 <section className="space-y-default">
