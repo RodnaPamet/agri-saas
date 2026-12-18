@@ -39,7 +39,7 @@ const mockHistory = {
 // so here it stays quietly loading.
 jest.mock('@/lib/hooks/use-tenant-swr', () => ({
     useTenantSWR: (path: string) =>
-        path.endsWith('/nitrate-zone')
+        path.endsWith('/nitrate-zone') || path.endsWith('/land-rules')
             ? { data: undefined, error: undefined, isLoading: true, mutate: jest.fn() }
             : { ...mockHistory, mutate: jest.fn() },
 }));

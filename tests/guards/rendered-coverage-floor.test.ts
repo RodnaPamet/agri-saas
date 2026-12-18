@@ -407,7 +407,9 @@ const ROOT = path.resolve(__dirname, '../..');
 // 279 → 280 (#3529): `nitrate-zone-sheet-line.test.tsx` — the map sheet's
 // zone line, banked for the legend appearing ONLY when the map draws a part.
 // 280 → 281 (A3): `inventory-trace-evidence.test.tsx`, the lot trace evidence page.
-const RENDERED_TEST_FLOOR = 281;
+// 281 → 282 (#3521): `land-rules-card.test.tsx` — «Какво важи», banked for
+// an unknown input never reading as "does not apply".
+const RENDERED_TEST_FLOOR = 282;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,
