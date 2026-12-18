@@ -277,7 +277,10 @@ describe('Infrastructure Regression Guards', () => {
             // ДЗЕС 8 landscape features from Meta's canopy map, for fields never
             // scanned or redrawn since. It reads every farm's outlines and writes
             // each farm's own rows through that farm's context.
-            expect(SCHEDULED_JOBS).toHaveLength(42);
+            // 42 -> 43 by #3582: `sentinel-ndvi-sync`, 02:40 UTC — 12 months of
+            // Sentinel-2 NDVI per parcel from the public AWS archive (owner: our
+            // own pipeline, not Earth Engine).
+            expect(SCHEDULED_JOBS).toHaveLength(43);
         });
 
         test('scheduled job names match expected set', () => {
@@ -402,6 +405,8 @@ describe('Infrastructure Regression Guards', () => {
                 'reconcile-inventory-ledgers',
                 // RQ-10 — daily cross-tenant scheduled-report delivery.
                 'retention-sweep',
+                // #3582 — monthly Sentinel-2 NDVI per parcel.
+                'sentinel-ndvi-sync',
                 // RQ-2 — daily cross-tenant risk-appetite breach monitor.
                 // RQ-9 — daily cross-tenant risk + portfolio snapshot.
                 // SP-3 — every-4-hour fan-out: a delta sync per enabled

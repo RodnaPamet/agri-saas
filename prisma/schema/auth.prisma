@@ -162,6 +162,7 @@ model Tenant {
   parcels                    Parcel[]
   landscapeFeatures          LandscapeFeature[]
   landscapeFeatureScans      LandscapeFeatureScan[]
+  parcelNdviMonths           ParcelNdviMonth[]
   parcelCropSeasons          ParcelCropSeason[]
   parcelWeedObservations     ParcelWeedObservation[]
   parcelLeases               ParcelLease[]

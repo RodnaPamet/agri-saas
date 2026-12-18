@@ -993,6 +993,16 @@ executorRegistry.register('landscape-feature-scan', async (payload) => {
     );
 });
 
+// ── sentinel-ndvi-sync (#3582) ───────────────────────────────────────
+
+executorRegistry.register('sentinel-ndvi-sync', async (payload) => {
+    const startedAt = new Date().toISOString();
+    const startMs = performance.now();
+    const { runSentinelNdviSync } = await import('./sentinel-ndvi-sync');
+    const r = await runSentinelNdviSync({ tenantId: payload.tenantId, parcelId: payload.parcelId });
+    return makeResult('sentinel-ndvi-sync', startedAt, startMs, r.candidates, r.synced, r.skipped, { months: r.months });
+});
+
 // ── weather-pull (Agro-intel) ────────────────────────────────────────
 
 executorRegistry.register('weather-pull', async (payload) => {
