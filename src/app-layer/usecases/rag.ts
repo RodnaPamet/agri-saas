@@ -26,6 +26,13 @@ export interface AskKnowledgeBaseOptions {
      *  Omit for the Bulgarian-first product default; pass `null` to rank
      *  every language equally. */
     language?: string | null;
+    /**
+     * MEASUREMENT ONLY: forwarded to `retrieve()`'s `keywordPrefixLength`
+     * seam so the answer-grading eval can grade answers at another keyword
+     * prefix. No product caller passes it; absent, retrieve() is called with
+     * exactly the options production uses.
+     */
+    keywordPrefixLength?: number | null;
 }
 
 export interface AskKnowledgeBaseResult {
@@ -51,6 +58,7 @@ export async function askKnowledgeBase(
         includeGlobal: opts.includeGlobal,
         topK: opts.topK,
         language: opts.language,
+        ...(opts.keywordPrefixLength === undefined ? {} : { keywordPrefixLength: opts.keywordPrefixLength }),
     });
 
     if (sources.length === 0) {
