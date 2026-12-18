@@ -44,6 +44,23 @@ export function registerSeuExportPaths(registry: OpenAPIRegistry): void {
     });
     op(registry, {
         method: 'get',
+        path: '/api/t/{tenantSlug}/agro/exports/terminal',
+        operationId: 'downloadTerminalExport',
+        summary: 'The GPS-terminal pack: boundaries and AB lines as a shapefile zip',
+        description:
+            'For a tractor\'s guidance terminal, imported from USB (#3540, target 2): `boundaries` (Polygon; '
+            + '`name`, `area_ha`) and `ab_lines` (PolyLine, one per parcel along its longest straight edge; '
+            + '`name`, `length_m`, `heading` in degrees from north, A → B), both WGS84 lon/lat with a UTF-8 '
+            + '`.cpg`, and a Bulgarian README. A parcel with an invalid outline is left out and named in the '
+            + 'README. The parcels are the ones the СЕУ preview counts, so that preview tells what will be left out.',
+        tags: ['Exports'],
+        params: TenantParams,
+        query: SeuExportQuerySchema,
+        extraResponses: codedErrorResponses({ 400: 'INVALID_BODY: locationId is not a block id.' }),
+        success: { status: 200, description: 'The zip.', content: { 'application/zip': z.string().openapi({ format: 'binary' }) } },
+    });
+    op(registry, {
+        method: 'get',
         path: '/api/t/{tenantSlug}/agro/exports/seu/preview',
         operationId: 'previewSeuExport',
         summary: 'What the СЕУ pack would hold, and which parcels would be refused',

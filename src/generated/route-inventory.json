@@ -1197,6 +1197,11 @@
       "documented": true
     },
     {
+      "path": "/api/t/{tenantSlug}/agro/exports/terminal",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/agro/landscape-features/{featureId}",
       "status": "live",
       "documented": true

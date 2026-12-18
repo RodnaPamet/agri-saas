@@ -2892,8 +2892,8 @@
             "satelliteTooSmall": "Too small to check by satellite."
         },
         "seuExport": {
-            "menuItem": "File for SEU (.zip)",
-            "title": "File for SEU",
+            "menuItem": "Files for SEU and GPS (.zip)",
+            "title": "Files for SEU and GPS",
             "description": "This block's parcels as a shapefile in the format SEU itself exports, ready to upload for the declaration.",
             "loading": "Checking the parcels…",
             "loadFailed": "We could not check the parcels.",
@@ -2905,7 +2905,11 @@
             "reasonInvalid": "{name}: the outline is invalid (it crosses itself, for example)",
             "reasonTooManyPoints": "{name}: the outline has more than 5,000 points ({points})",
             "projection": "Coordinate system: WGS 84 (geographic). Choose it when uploading to SEU. Area is in decares.",
-            "download": "Download the .zip"
+            "download": "Download the .zip",
+            "seuHeading": "For SEU",
+            "gpsHeading": "For the tractor's GPS guidance",
+            "gpsDescription": "The parcel boundaries and one AB line per parcel, along the field's longest straight edge, as plain shapefiles the terminal imports from a USB stick.",
+            "gpsDownload": "Download the GPS .zip"
         },
         "streetSlope": {
             "menuItem": "Street slope",

@@ -1,13 +1,16 @@
 'use client';
 
 /**
- * «Файл за СЕУ» (#3540, roadmap step 7; web only): what the upload pack will
- * hold before it is downloaded — how many parcels, and which ДФЗ's rules
- * would refuse, by name — then the zip itself. A refused parcel is left out
- * and named, never repaired: a repair would change the declared area.
+ * «Файлове за СЕУ и GPS» (#3540, roadmap step 7; web only): what the СЕУ
+ * upload pack will hold before it is downloaded — how many parcels, and which
+ * ДФЗ's rules would refuse, by name — then the zip itself. A refused parcel
+ * is left out and named, never repaired: a repair would change the declared
+ * area. Below it, the GPS-terminal pack (target 2; owner 2026-12-19: generic
+ * shapefiles): boundaries and one AB line per parcel.
  */
 import { useTranslations } from 'next-intl';
 import { Modal } from '@/components/ui/modal';
+import { Heading } from '@/components/ui/typography';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
 
@@ -67,16 +70,35 @@ function SeuExportDialogOpen({ open, setOpen, locationId }: Props) {
                                     </ul>
                                 </div>
                             ) : null}
-                            <p className="text-content-muted">{t('projection')}</p>
-                            {exported > 0 ? (
-                                <a
-                                    id="seu-export-download"
-                                    href={buildUrl(`/agro/exports/seu${query}`)}
-                                    download
-                                    className="inline-flex h-7 items-center rounded-md bg-bg-inverted px-3 text-sm font-medium text-content-inverted"
-                                >
-                                    {t('download')}
-                                </a>
+                            <section aria-labelledby="seu-export-seu" className="space-y-tight">
+                                <Heading level={3} id="seu-export-seu" className="text-sm">{t('seuHeading')}</Heading>
+                                <p className="text-content-muted">{t('projection')}</p>
+                                {exported > 0 ? (
+                                    <a
+                                        id="seu-export-download"
+                                        href={buildUrl(`/agro/exports/seu${query}`)}
+                                        download
+                                        className="inline-flex h-7 items-center rounded-md bg-bg-inverted px-3 text-sm font-medium text-content-inverted"
+                                    >
+                                        {t('download')}
+                                    </a>
+                                ) : null}
+                            </section>
+                            {/* The terminal pack leaves out only an INVALID outline; a
+                                large one is fine for a terminal. */}
+                            {data.parcels - data.rejected.filter((r) => r.reason === 'invalid-geometry').length > 0 ? (
+                                <section aria-labelledby="seu-export-gps" className="space-y-tight">
+                                    <Heading level={3} id="seu-export-gps" className="text-sm">{t('gpsHeading')}</Heading>
+                                    <p className="text-content-muted">{t('gpsDescription')}</p>
+                                    <a
+                                        id="terminal-export-download"
+                                        href={buildUrl(`/agro/exports/terminal${query}`)}
+                                        download
+                                        className="inline-flex h-7 items-center rounded-md border border-border-default px-3 text-sm font-medium"
+                                    >
+                                        {t('gpsDownload')}
+                                    </a>
+                                </section>
                             ) : null}
                         </>
                     )}

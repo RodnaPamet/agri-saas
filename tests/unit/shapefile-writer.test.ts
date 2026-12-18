@@ -5,7 +5,7 @@
  */
 import JSZip from 'jszip';
 import { loadShpjs } from '@/lib/spatial/parse';
-import { WGS84_PRJ, writePolygonShapefile, type DbfField } from '@/lib/spatial/shapefile-writer';
+import { WGS84_PRJ, writeLineShapefile, writePolygonShapefile, type DbfField } from '@/lib/spatial/shapefile-writer';
 
 const fields: DbfField[] = [
     { name: 'gid', type: 'N', length: 9 },
@@ -63,5 +63,23 @@ describe('writePolygonShapefile', () => {
     it('refuses an open ring and a field name longer than dBASE allows', () => {
         expect(() => writePolygonShapefile(fields, [{ rings: [outer.slice(0, 4)], attributes: {} }])).toThrow(/closed/);
         expect(() => writePolygonShapefile([{ name: 'virtual_area', type: 'N', length: 9 }], [])).toThrow(/1–10/);
+    });
+});
+
+describe('writeLineShapefile', () => {
+    it('reads back as lines, with their attributes', async () => {
+        const files = writeLineShapefile(
+            [{ name: 'name', type: 'C', length: 80 }, { name: 'length_m', type: 'N', length: 10, decimals: 1 }],
+            [{ paths: [[[24.3, 43.13], [24.31, 43.13]]], attributes: { name: 'Нива 1', length_m: 811.2 } }],
+        );
+        expect(files.shp.readInt32LE(32)).toBe(3);
+        const fc = (await readBack(files)) as unknown as { features: Array<{ geometry: { type: string; coordinates: number[][] }; properties: Record<string, unknown> }> };
+        expect(fc.features).toHaveLength(1);
+        expect(fc.features[0]!.geometry).toMatchObject({ type: 'LineString', coordinates: [[24.3, 43.13], [24.31, 43.13]] });
+        expect(fc.features[0]!.properties).toMatchObject({ name: 'Нива 1', length_m: 811.2 });
+    });
+
+    it('refuses a path of one point', () => {
+        expect(() => writeLineShapefile([], [{ paths: [[[24.3, 43.13]]], attributes: {} }])).toThrow(/2 or more points/);
     });
 });

@@ -16,6 +16,7 @@ import { DB_URL, DB_AVAILABLE } from './db-helper';
 import { makeRequestContext } from '../helpers/make-context';
 import { loadShpjs } from '@/lib/spatial/parse';
 import { buildSeuExport, previewSeuExport } from '@/app-layer/usecases/seu-export';
+import { buildTerminalExport } from '@/app-layer/usecases/terminal-export';
 
 const globalPrisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: DB_URL }) });
 const describeFn = DB_AVAILABLE ? describe : describe.skip;
@@ -113,5 +114,30 @@ describeFn('СЕУ export — real PostGIS', () => {
         expect((await previewSeuExport(A, null)).parcels).toBe(4);
         expect(await previewSeuExport(B, null)).toEqual({ parcels: 0, records: 0, rejected: [] });
         expect((await previewSeuExport(B, locationId)).parcels).toBe(0);
+    });
+
+    it('the GPS pack: boundaries and one AB line per parcel; only the invalid outline is left out', async () => {
+        const pack = await buildTerminalExport(A, locationId, new Date('2026-12-19T10:00:00Z'));
+        expect(pack.parcels).toBe(3);
+        expect(pack.lines).toBe(3);
+        expect(pack.skipped.map((s) => s.name)).toEqual(['15655-19']);
+        const z = await JSZip.loadAsync(pack.zip);
+        expect(Object.keys(z.files).sort()).toEqual([
+            'README.txt',
+            'ab_lines.cpg', 'ab_lines.dbf', 'ab_lines.prj', 'ab_lines.shp', 'ab_lines.shx',
+            'boundaries.cpg', 'boundaries.dbf', 'boundaries.prj', 'boundaries.shp', 'boundaries.shx',
+        ]);
+        const shp = await loadShpjs();
+        const layers = (await shp(pack.zip)) as unknown as Array<{ fileName: string; features: Array<{ geometry: { type: string }; properties: Record<string, unknown> }> }>;
+        const byName = Object.fromEntries(layers.map((l) => [l.fileName, l.features]));
+        // The square, both parts of «Две части», and the 5,201-point circle —
+        // a large outline is no problem for a terminal.
+        expect(byName.boundaries!).toHaveLength(4);
+        expect(byName.ab_lines!.every((f) => f.geometry.type === 'LineString')).toBe(true);
+        const sq = byName.ab_lines!.find((f) => f.properties.name === '20688.80')!;
+        // The square is 0.004° a side: ~445 m north–south, ~325 m east–west here.
+        expect(Number(sq.properties.length_m)).toBeGreaterThan(440);
+        expect([0, 180]).toContainEqual(Math.round(Number(sq.properties.heading)) % 360);
+        expect(await z.file('README.txt')!.async('string')).toMatch(/15655-19/);
     });
 });
