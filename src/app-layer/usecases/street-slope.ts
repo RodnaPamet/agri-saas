@@ -4,11 +4,14 @@
  *
  * The street comes from OpenStreetMap (Nominatim), the heights from
  * Copernicus GLO-30 read straight off AWS — nothing about the farm is read
- * or written, so the only authorisation is being a reader of the farm whose
- * «Карта» the search sits on.
+ * or written, so the authorisation is being a reader of the farm whose
+ * «Карта» the search sits on — and, for now, that farm being the platform
+ * farm (owner 2026-12-19: "gate the street slope page to the platform farm
+ * only"); every other farm gets a 404, and neither client shows the button.
  */
 import type { RequestContext } from '../types';
 import { assertCanRead } from '../policies/common';
+import { assertPlatformFarm } from '@/lib/auth/platform-support';
 import { codedClientError, codedNotFound } from '@/lib/errors/types';
 import { httpRange } from '@/lib/imagery/http';
 import type { RangeFetch } from '@/lib/imagery/cog-window';
@@ -30,6 +33,8 @@ const busy = () => codedClientError(429, 'GEOCODER_BUSY', 'The street search is 
 
 export async function findStreets(ctx: RequestContext, q: string, lang: string, deps: StreetSlopeDeps = {}): Promise<StreetSearchResult> {
     assertCanRead(ctx);
+    // The platform farm only, for now (owner 2026-12-19).
+    assertPlatformFarm(ctx);
     try {
         const found = await searchStreets(q, lang, deps.fetchJson);
         return {
@@ -69,6 +74,8 @@ function longest(lines: Array<Array<[number, number]>>): Array<[number, number]>
 
 export async function streetSlope(ctx: RequestContext, osmId: string, lang: string, deps: StreetSlopeDeps = {}): Promise<StreetSlopeResult> {
     assertCanRead(ctx);
+    // The platform farm only, for now (owner 2026-12-19).
+    assertPlatformFarm(ctx);
     let street;
     try {
         street = await lookupStreet(osmId, lang, deps.fetchJson);

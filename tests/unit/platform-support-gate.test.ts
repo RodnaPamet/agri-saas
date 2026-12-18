@@ -17,7 +17,7 @@ jest.mock('@/env', () => ({
     },
 }));
 
-import { isPlatformTenant, assertPlatformSupport } from '@/lib/auth/platform-support';
+import { isPlatformTenant, assertPlatformFarm, assertPlatformSupport } from '@/lib/auth/platform-support';
 import { makeRequestContext } from '../helpers/make-context';
 
 const ctxFor = (role: 'OWNER' | 'ADMIN' | 'EDITOR' | 'READER', tenantSlug?: string) =>
@@ -89,5 +89,19 @@ describe('when configured', () => {
             thrown = err;
         }
         expect((thrown as { status?: number }).status).toBe(404);
+    });
+});
+
+describe('assertPlatformFarm — any member of the platform farm, no one else', () => {
+    it('lets a READER of the platform farm through', () => {
+        mockEnv.PLATFORM_TENANT_SLUG = 'agrent';
+        expect(() => assertPlatformFarm(ctxFor('READER', 'agrent'))).not.toThrow();
+    });
+
+    it('is a 404 for any other farm, its OWNER included, and for every farm when unconfigured', () => {
+        mockEnv.PLATFORM_TENANT_SLUG = 'agrent';
+        expect(() => assertPlatformFarm(ctxFor('OWNER', 'other'))).toThrow(expect.objectContaining({ status: 404 }));
+        delete mockEnv.PLATFORM_TENANT_SLUG;
+        expect(() => assertPlatformFarm(ctxFor('OWNER', 'agrent'))).toThrow(expect.objectContaining({ status: 404 }));
     });
 });

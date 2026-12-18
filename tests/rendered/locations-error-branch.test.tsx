@@ -32,10 +32,11 @@ jest.mock('next/link', () => ({
         <a href={href} {...rest}>{children}</a>
     ),
 }));
+let mockIsPlatform = false;
 jest.mock('@/lib/tenant-context-provider', () => ({
     useTenantHref: () => (p: string) => `/t/acme${p}`,
     useTenantApiUrl: () => (p: string) => `/api/t/acme${p}`,
-    useTenantContext: () => ({ tenantSlug: 'acme', permissions: {}, appPermissions: {}, availableModules: [] }),
+    useTenantContext: () => ({ tenantSlug: 'acme', permissions: {}, appPermissions: {}, availableModules: [], isPlatformTenant: mockIsPlatform }),
 }));
 
 const swr = jest.fn();
@@ -48,7 +49,25 @@ import { LocationsClient } from '@/app/t/[tenantSlug]/(app)/locations/LocationsC
 
 const ROWS = [{ id: 'loc-1', name: 'Home Farm', kind: 'FIELD', areaHa: 12 }];
 
-beforeEach(() => swr.mockReset());
+beforeEach(() => {
+    swr.mockReset();
+    mockIsPlatform = false;
+});
+
+describe('«Наклон на улица» is the platform farm\'s only (owner 2026-12-19)', () => {
+    it('another farm has no button', () => {
+        swr.mockReturnValue({ data: ROWS, error: undefined, isLoading: false, mutate: jest.fn() });
+        render(<LocationsClient tenantSlug="acme" />);
+        expect(document.getElementById('street-slope-open')).toBeNull();
+    });
+
+    it('the platform farm has it', () => {
+        mockIsPlatform = true;
+        swr.mockReturnValue({ data: ROWS, error: undefined, isLoading: false, mutate: jest.fn() });
+        render(<LocationsClient tenantSlug="acme" />);
+        expect(document.getElementById('street-slope-open')).not.toBeNull();
+    });
+});
 
 describe('a failed load is not an empty farm', () => {
     it('renders the FAILURE branch, not the no-records empty state', () => {

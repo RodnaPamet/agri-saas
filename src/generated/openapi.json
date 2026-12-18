@@ -60007,7 +60007,7 @@
       "get": {
         "operationId": "searchStreets",
         "summary": "Find a street anywhere in the world",
-        "description": "OpenStreetMap's Nominatim, under its usage policy: search on submit, NEVER per keystroke; the whole deployment shares one search a second, so a busy moment answers 429 `GEOCODER_BUSY` — wait a few seconds and ask again. A query starting with «улица» / «ул.» is retried without it, because OSM names Bulgarian streets without the word. Answers are cached for a week.",
+        "description": "OpenStreetMap's Nominatim, under its usage policy: search on submit, NEVER per keystroke; the whole deployment shares one search a second, so a busy moment answers 429 `GEOCODER_BUSY` — wait a few seconds and ask again. A query starting with «улица» / «ул.» is retried without it, because OSM names Bulgarian streets without the word. A found street is cached for a week, a search that found none for an hour. **The platform farm only**, for now (owner 2026-12-19): every other farm gets 404 `NOT_FOUND`, as if the route did not exist; clients show the feature only where the farm's `isPlatform` is true.",
         "tags": [
           "Terrain"
         ],
@@ -60099,7 +60099,7 @@
             }
           },
           "404": {
-            "description": "Not found, or not visible to this tenant.\n\nTwo codes here come from the TENANT RESOLVER rather than from any handler, so they are reachable on every `/api/t/**` route and are the ones worth switching on (#1712):\n\n- `TENANT_NOT_FOUND` — no such farm, OR a farm this caller may not see, OR one removed from the organisation. The three are DELIBERATELY indistinguishable and share one code: a response that told them apart would let a caller enumerate farms by slug. So do not offer \"check the address\" as though the farm were certainly absent — the honest message is that it is not available to this account.\n- `TENANT_IDENTIFIER_REQUIRED` — the request reached the resolver with neither a slug nor an id. In practice this means a session carrying no tenant, so re-authenticating or picking a farm is the way out rather than retrying. The 404 status is historical and kept on purpose: changing it would break a client that already handles 404 here, and the #1712 migration is about the LANGUAGE a farmer reads.\n\nBoth carried an English sentence and no code until #1712. The iOS client resolves display from `error.message` and has no `NOT_FOUND` entry, so an uncoded 404 reached a Bulgarian farmer as English — which is the whole reason these are coded rather than merely translated.",
+            "description": "NOT_FOUND: this farm is not the platform farm.",
             "content": {
               "application/json": {
                 "schema": {
@@ -60145,7 +60145,7 @@
       "get": {
         "operationId": "getStreetSlope",
         "summary": "How steep a street is along its length, in % and degrees",
-        "description": "Heights every 10 m along the street from Copernicus GLO-30 (read off AWS, nothing stored), then the overall grade, the steepest 100 m, climb and descent. GLO-30 is a 30 m SURFACE model — roofs and trees are in it — so show `surfaceModel`'s caveat beside the figures.",
+        "description": "Heights every 10 m along the street from Copernicus GLO-30 (read off AWS, nothing stored), then the overall grade, the steepest 100 m, climb and descent. GLO-30 is a 30 m SURFACE model — roofs and trees are in it — so show `surfaceModel`'s caveat beside the figures. The platform farm only, as `searchStreets` says.",
         "tags": [
           "Terrain"
         ],
@@ -60232,7 +60232,7 @@
             }
           },
           "404": {
-            "description": "STREET_NOT_FOUND: OpenStreetMap has no street with that id.",
+            "description": "STREET_NOT_FOUND: OpenStreetMap has no street with that id. NOT_FOUND: this farm is not the platform farm.",
             "content": {
               "application/json": {
                 "schema": {

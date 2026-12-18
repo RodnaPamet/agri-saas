@@ -66,6 +66,17 @@ export function isPlatformTenant(tenantSlug: string | null | undefined): boolean
 }
 
 /**
+ * Gate a feature to the platform farm's MEMBERS (any role) — a feature being
+ * tried there before anyone else sees it, e.g. «Наклон на улица» (owner
+ * 2026-12-19). A 404 elsewhere, for the reason `assertPlatformSupport` gives.
+ */
+export function assertPlatformFarm(ctx: RequestContext): void {
+    if (!isPlatformTenant(ctx.tenantSlug)) {
+        throw notFound('Not found');
+    }
+}
+
+/**
  * Gate a platform-support surface.
  *
  * Throws `notFound` rather than `forbidden` when the tenant is not the platform
@@ -75,8 +86,6 @@ export function isPlatformTenant(tenantSlug: string | null | undefined): boolean
  * with its audit row.
  */
 export function assertPlatformSupport(ctx: RequestContext): void {
-    if (!isPlatformTenant(ctx.tenantSlug)) {
-        throw notFound('Not found');
-    }
+    assertPlatformFarm(ctx);
     assertCanAdmin(ctx);
 }
