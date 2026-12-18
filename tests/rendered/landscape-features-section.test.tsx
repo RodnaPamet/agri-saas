@@ -115,6 +115,18 @@ describe('LandscapeFeaturesSection', () => {
         expect(screen.queryByRole('button', { name: COPY.delete })).toBeNull();
     });
 
+    it('the satellite check: cleared is a prompt to look; too small and present are said quietly', () => {
+        render(<Harness d={data({ features: [
+            feat({ id: 'a', satelliteCheck: 'CLEARED_SUSPECT' }),
+            feat({ id: 'b', satelliteCheck: 'TOO_SMALL' }),
+            feat({ id: 'c', satelliteCheck: 'PRESENT' }),
+            feat({ id: 'd', satelliteCheck: null }),
+        ] })} />);
+        expect(screen.getByText(COPY.clearedSuspect)).toBeTruthy();
+        expect(screen.getByText(COPY.satelliteTooSmall)).toBeTruthy();
+        expect(screen.getByText(COPY.satellitePresent)).toBeTruthy();
+    });
+
     it('a parcel being scanned says so; one scanned with nothing found says that', () => {
         const { rerender } = render(<Harness d={data({ scannedAt: null, scanPending: true, features: [] })} />);
         expect(screen.getByText(COPY.scanning)).toBeTruthy();

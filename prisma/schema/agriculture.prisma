@@ -1591,6 +1591,12 @@ model LandscapeFeature {
   source      String
   decidedAt   DateTime?
   decidedById String?
+  /// The 12-month Sentinel-2 check (#3583): does it still look like trees?
+  /// Null until the parcel has a summer of NDVI months.
+  satelliteCheck     LandscapeSatelliteCheck?
+  satelliteCheckedAt DateTime?
+  /// May–September months the check rested on.
+  satelliteMonths    Int?
   createdAt   DateTime               @default(now())
   updatedAt   DateTime               @updatedAt
 

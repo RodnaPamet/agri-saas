@@ -2886,7 +2886,10 @@
             "woodland": "Гора над 0,3 ха наблизо: {ha} ха — тя не е елемент на ландшафта.",
             "keep": "Тези елементи се запазват (ДЗЕС 8б).",
             "cuttingBan": "Без рязане на живи плетове и дървета от {from} до {to} (ДЗЕС 8в).",
-            "credit": "Височина на дърветата: Meta и World Resources Institute, Global Canopy Height Map v1 (CC BY 4.0)"
+            "credit": "Височина на дърветата: Meta и World Resources Institute, Global Canopy Height Map v1 (CC BY 4.0)",
+            "clearedSuspect": "Вероятно изсечен — проверете на място. Миналото лято не е зелен като дървета (Sentinel-2).",
+            "satellitePresent": "Зелен през последното лято (Sentinel-2).",
+            "satelliteTooSmall": "Твърде малък за сателитна проверка."
         },
         "parcelSlope": {
             "line": "Наклон: {pct}% ({deg}°)",

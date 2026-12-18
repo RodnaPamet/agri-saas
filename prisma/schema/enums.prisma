@@ -1075,3 +1075,13 @@ enum LandscapeFeatureStatus {
   DELETED
 }
 
+/// The 12-month Sentinel-2 check on a landscape feature (#3583). A prompt to
+/// look, never a finding: CLEARED_SUSPECT reads «вероятно изсечен —
+/// проверете на място».
+enum LandscapeSatelliteCheck {
+  PRESENT
+  CLEARED_SUSPECT
+  TOO_SMALL
+  NO_DATA
+}
+

@@ -14,6 +14,7 @@ import { parcelsForNdviSyncSql } from '@/lib/db/geo';
 import { clearShareOver, readNdvi, searchScenes } from '@/lib/imagery/sentinel2';
 import type { RangeFetch } from '@/lib/imagery/cog-window';
 import { syncParcelNdviMonths, type NdviDeps } from '@/app-layer/usecases/parcel-ndvi-months';
+import { checkParcelLandscapeFeatures } from '@/app-layer/usecases/landscape-satellite-check';
 
 /** Parcels per night. The first pass over a parcel reads ~13 months. */
 export const NDVI_SWEEP_LIMIT = 30;
@@ -66,6 +67,8 @@ export interface NdviSweepRun {
     synced: number;
     months: number;
     skipped: number;
+    /** Landscape features that now look cleared. */
+    clearedSuspect: number;
 }
 
 export async function runSentinelNdviSync(
@@ -75,7 +78,7 @@ export async function runSentinelNdviSync(
     const targets = payload.tenantId && payload.parcelId
         ? [{ tenantId: payload.tenantId, parcelId: payload.parcelId }]
         : await prisma.$queryRaw<Array<{ tenantId: string; parcelId: string }>>(parcelsForNdviSyncSql(NDVI_SWEEP_LIMIT));
-    const run: NdviSweepRun = { candidates: targets.length, synced: 0, months: 0, skipped: 0 };
+    const run: NdviSweepRun = { candidates: targets.length, synced: 0, months: 0, skipped: 0, clearedSuspect: 0 };
     const ctxs = new Map<string, RequestContext | null>();
     for (const t of targets) { // guardrail-allow: n+1 — bounded sweep, one parcel at a time
         if (!ctxs.has(t.tenantId)) ctxs.set(t.tenantId, await buildCtx(t.tenantId));
@@ -83,7 +86,12 @@ export async function runSentinelNdviSync(
         if (!ctx) { run.skipped++; continue; }
         try {
             const r = await syncParcelNdviMonths(ctx, t.parcelId, deps);
-            if (r.status === 'synced') { run.synced++; run.months += r.fetched; } else run.skipped++;
+            if (r.status === 'synced') {
+                run.synced++;
+                run.months += r.fetched;
+                // The cleared check (#3583) reads only what is now stored.
+                run.clearedSuspect += (await checkParcelLandscapeFeatures(ctx, t.parcelId)).clearedSuspect;
+            } else run.skipped++;
         } catch (err) {
             run.skipped++;
             logger.warn('ndvi_sync.failed', { component: 'sentinel-ndvi-sync', parcelId: t.parcelId, error: err instanceof Error ? err.message : String(err) });
