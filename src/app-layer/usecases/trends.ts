@@ -738,8 +738,22 @@ export async function invalidatePriceTrendsCache(
  *
  * Owner ruling 2026-11-16 adds МЗХ ABOVE EC (#3136). It covers the same five
  * commodities as ZarnoBorsa, so in steady state it leads nothing — its value
- * is as the fallback when the ZarnoBorsa fetch is absent or stale, where the
- * alternative was EC's lagging national average. An official weekly Bulgarian
+ * is as the fallback when the ZarnoBorsa fetch is ABSENT, where the
+ * alternative was EC's lagging national average.
+ *
+ * **Not "or stale", which this said until #3550 and which is false.** MZH is
+ * the fallback only when ZarnoBorsa is absent: `isBetter` below compares
+ * SOURCE first and says so in terms — "stage and recency only break ties
+ * WITHIN a source" — so there is no branch in which a stale higher-ranked
+ * source yields to a fresher lower-ranked one. Measured in production
+ * 2026-12-18: a ZarnoBorsa series last updated 2026-11-19 was still the
+ * benchmark while MZH had points to 2026-12-02, which is 13 days fresher.
+ *
+ * That is a real defect and it is #3550's, not this comment's — the fix shapes
+ * differ in whether a farmer sees a stale number or no number, which is a
+ * product decision. What is corrected here is only the SENTENCE: anyone
+ * reasoning from "absent or stale" would conclude the production state above
+ * is impossible, and go looking for the bug somewhere it is not. An official weekly Bulgarian
  * изкупна figure from САПИ is the better answer to "what are buyers paying
  * here" than an EU-wide national average, which is the comparison the ruling
  * turned on.
