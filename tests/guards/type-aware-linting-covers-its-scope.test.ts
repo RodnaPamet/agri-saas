@@ -38,6 +38,8 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { blankNonCode } from '../helpers/blank-non-code';
+
 const ROOT = path.resolve(__dirname, '../..');
 const FIXTURE = 'tests/fixtures/type-aware/floating-promise.fixture.ts';
 const WORKFLOW = path.join(ROOT, '.github/workflows/ci.yml');
@@ -113,23 +115,33 @@ describe('type-aware linting covers its scope (#2993)', () => {
     it('the control fixture exists and is not silenced', () => {
         const abs = path.join(ROOT, FIXTURE);
         expect(fs.existsSync(abs)).toBe(true);
-        const src = fs.readFileSync(abs, 'utf8');
+        const raw = fs.readFileSync(abs, 'utf8');
 
         // A disable directive here would make the gate's positive control
         // report zero, which the gate reads as "the rules are not running" —
         // so this fails with the real reason instead of that one. It happened
         // while writing the fixture: a bare `eslint-disable-next-line` written
         // as PROSE in the docblock is a real directive, and silenced it.
-        const directives = src
+        //
+        // This scan reads the RAW text deliberately, and the reason is the
+        // same one `guards-blank-comments-before-matching` gives for its own
+        // `readsSource`: a disable directive IS a comment, so blanking
+        // comments first would erase the very thing being looked for. The
+        // docblock's own mention of the hazard is excluded by requiring a
+        // directive to start its line.
+        const directives = raw
             .split('\n')
-            .filter((l) => /eslint-disable(-next-line|-line)?(\s|$)/.test(l))
-            // The docblock explains the hazard by naming it; that mention sits
-            // inside a comment that is itself not a directive line.
-            .filter((l) => !/^\s*\*/.test(l));
+            .filter((l) => /^\s*(\/\/|\/\*)\s*eslint-disable/.test(l));
         expect(directives).toEqual([]);
 
-        // And it still contains an unawaited call, which is the whole point.
-        expect(src).toMatch(/\n\s{4}assertFixtureThing\(/);
+        // The call must still be unawaited, and THIS read is blanked: a
+        // `assertFixtureThing(` named in the docblock is not a call, and
+        // matching one would let the fixture be "fixed" while this assertion
+        // went on passing — the exact prose-read-as-code failure the blanking
+        // convention exists for.
+        const code = blankNonCode(raw);
+        expect(code).toMatch(/\n\s{4}assertFixtureThing\(/);
+        expect(code).not.toMatch(/await\s+assertFixtureThing\(/);
     });
 
     it('every ignored path is SYNTHETIC — an ignore may not hide real source', () => {
