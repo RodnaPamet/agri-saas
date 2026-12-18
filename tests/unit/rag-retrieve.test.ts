@@ -2,8 +2,9 @@
  * RAG hybrid retrieve (feat/ai-rag) — merge / dedupe / rank.
  *
  * Fully mocked: the AiProvider.embed() returns a fixed query vector, and
- * the db is a fake where the keyword branch (knowledgeChunk.findMany) and
- * the vector branch ($queryRaw) return canned hits. Asserts:
+ * the db is a fake whose `$queryRaw` routes to two canned branches by the SQL
+ * it is handed — the keyword branch (it carries `ILIKE`) and the vector
+ * branch (it carries `<=>`). Asserts:
  *   - vector + keyword hits merge, deduping by id
  *   - a chunk that hits BOTH branches gets a corroboration score bump
  *   - results are ranked by score desc and trimmed to topK
@@ -47,11 +48,22 @@ jest.mock('@/lib/observability/logger', () => ({
     logger: { warn: (...a: unknown[]) => mockLoggerWarn(...a), info: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
 
-// runInTenantContext(ctx, cb) just calls cb with our fake db.
+// runInTenantContext(ctx, cb) just calls cb with our fake db. Both branches
+// are raw SQL since 2026-12-18 (the keyword branch is ranked in the database),
+// so `$queryRaw` dispatches on the statement: `keyword` and `vector` are the
+// canned branches a test programs.
+interface SqlArg {
+    sql: string;
+    values: unknown[];
+}
 let fakeDb: {
     knowledgeChunk: { findMany: jest.Mock };
+    keyword: jest.Mock;
+    vector: jest.Mock;
     $queryRaw: jest.Mock;
 };
+const isKeywordSql = (q: SqlArg) => /ILIKE/.test(q.sql);
+const keywordCall = (i = 0) => fakeDb.keyword.mock.calls[i][0] as SqlArg;
 jest.mock('@/lib/db-context', () => ({
     runInTenantContext: (_ctx: unknown, cb: (db: unknown) => unknown) => cb(fakeDb),
 }));
@@ -75,9 +87,13 @@ beforeEach(() => {
     mockAssertAiSpendAllowed.mockReset();
     mockAssertAiSpendAllowed.mockResolvedValue({ ok: true });
     mockEmbed.mockResolvedValue([{ text: 'q', vector: [0.1, 0.2] }]);
+    const keyword = jest.fn().mockResolvedValue([]);
+    const vector = jest.fn().mockResolvedValue([]);
     fakeDb = {
         knowledgeChunk: { findMany: jest.fn().mockResolvedValue([]) },
-        $queryRaw: jest.fn().mockResolvedValue([]),
+        keyword,
+        vector,
+        $queryRaw: jest.fn((q: SqlArg) => (isKeywordSql(q) ? keyword(q) : vector(q))),
     };
 });
 
@@ -91,14 +107,16 @@ describe('retrieve — hybrid merge', () => {
     });
 
     it('merges vector + keyword hits and dedupes by id', async () => {
-        fakeDb.$queryRaw.mockResolvedValueOnce([
+        fakeDb.vector.mockResolvedValueOnce([
             { id: 'v1', source: 'KCC (GODL)', sourceType: 'EXTERNAL', text: 'vector hit', similarity: 0.8 },
         ]);
-        fakeDb.knowledgeChunk.findMany.mockResolvedValueOnce([
-            { id: 'k1', source: 'Field journal', sourceType: 'JOURNAL', text: 'keyword hit' },
+        fakeDb.keyword.mockResolvedValueOnce([
+            { id: 'k1', source: 'Field journal', sourceType: 'JOURNAL', text: 'blight seen', hits: 1 },
         ]);
 
         const out = await retrieve(ctx, { query: 'blight', topK: 10 });
+        // The keyword branch is raw SQL now; the Prisma delegate is not read.
+        expect(fakeDb.knowledgeChunk.findMany).not.toHaveBeenCalled();
 
         const ids = out.map((c) => c.id).sort();
         expect(ids).toEqual(['k1', 'v1']);
@@ -107,11 +125,11 @@ describe('retrieve — hybrid merge', () => {
     });
 
     it('bumps the score of a chunk that hits BOTH branches', async () => {
-        fakeDb.$queryRaw.mockResolvedValueOnce([
+        fakeDb.vector.mockResolvedValueOnce([
             { id: 'dup', source: 'KCC (GODL)', sourceType: 'EXTERNAL', text: 'both', similarity: 0.5 },
         ]);
-        fakeDb.knowledgeChunk.findMany.mockResolvedValueOnce([
-            { id: 'dup', source: 'KCC (GODL)', sourceType: 'EXTERNAL', text: 'both' },
+        fakeDb.keyword.mockResolvedValueOnce([
+            { id: 'dup', source: 'KCC (GODL)', sourceType: 'EXTERNAL', text: 'both', hits: 1 },
         ]);
 
         const out = await retrieve(ctx, { query: 'both', topK: 10 });
@@ -121,7 +139,7 @@ describe('retrieve — hybrid merge', () => {
     });
 
     it('ranks by score desc and trims to topK', async () => {
-        fakeDb.$queryRaw.mockResolvedValueOnce([
+        fakeDb.vector.mockResolvedValueOnce([
             { id: 'a', source: 's', sourceType: 'EXTERNAL', text: 'a', similarity: 0.9 },
             { id: 'b', source: 's', sourceType: 'EXTERNAL', text: 'b', similarity: 0.7 },
             { id: 'c', source: 's', sourceType: 'EXTERNAL', text: 'c', similarity: 0.3 },
@@ -131,16 +149,18 @@ describe('retrieve — hybrid merge', () => {
     });
 
     it('keyword branch filters tenant + global OR when includeGlobal (default)', async () => {
-        await retrieve(ctx, { query: 'x' });
-        const where = fakeDb.knowledgeChunk.findMany.mock.calls[0][0].where;
-        expect(where.OR).toEqual([{ tenantId: 'tenant-1' }, { tenantId: null }]);
+        await retrieve(ctx, { query: 'blight' });
+        const q = keywordCall();
+        expect(q.sql).toMatch(/\("tenantId" = \? OR "tenantId" IS NULL\)/);
+        expect(q.values).toContain('tenant-1');
     });
 
     it('keyword branch filters tenant only when includeGlobal=false', async () => {
-        await retrieve(ctx, { query: 'x', includeGlobal: false });
-        const where = fakeDb.knowledgeChunk.findMany.mock.calls[0][0].where;
-        expect(where.tenantId).toBe('tenant-1');
-        expect(where.OR).toBeUndefined();
+        await retrieve(ctx, { query: 'blight', includeGlobal: false });
+        const q = keywordCall();
+        expect(q.sql).toMatch(/"tenantId" = \?/);
+        expect(q.sql).not.toMatch(/IS NULL/);
+        expect(q.values).toContain('tenant-1');
     });
 
     it('never calls getAiProvider() — embeddings resolve via getEmbeddingProvider() only', async () => {
@@ -153,7 +173,7 @@ describe('retrieve — hybrid merge', () => {
 
 describe('retrieve — language-aware ranking', () => {
     it('defaults to preferring Bulgarian (bg) when no language is given', async () => {
-        fakeDb.$queryRaw.mockResolvedValueOnce([
+        fakeDb.vector.mockResolvedValueOnce([
             { id: 'en', source: 's', sourceType: 'EXTERNAL', text: 'en', language: 'en', similarity: 0.6 },
             { id: 'bg', source: 's', sourceType: 'EXTERNAL', text: 'bg', language: 'bg', similarity: 0.6 },
         ]);
@@ -164,7 +184,7 @@ describe('retrieve — language-aware ranking', () => {
     });
 
     it('never excludes another-language chunk — falls back instead of returning nothing', async () => {
-        fakeDb.$queryRaw.mockResolvedValueOnce([
+        fakeDb.vector.mockResolvedValueOnce([
             { id: 'en', source: 's', sourceType: 'EXTERNAL', text: 'en only', language: 'en', similarity: 0.7 },
         ]);
         const out = await retrieve(ctx, { query: 'x', topK: 5 });
@@ -172,7 +192,7 @@ describe('retrieve — language-aware ranking', () => {
     });
 
     it('an explicit language preference overrides the bg default', async () => {
-        fakeDb.$queryRaw.mockResolvedValueOnce([
+        fakeDb.vector.mockResolvedValueOnce([
             { id: 'en', source: 's', sourceType: 'EXTERNAL', text: 'en', language: 'en', similarity: 0.6 },
             { id: 'bg', source: 's', sourceType: 'EXTERNAL', text: 'bg', language: 'bg', similarity: 0.6 },
         ]);
@@ -181,7 +201,7 @@ describe('retrieve — language-aware ranking', () => {
     });
 
     it('language: null disables the preference — equal similarity ties stay in similarity order', async () => {
-        fakeDb.$queryRaw.mockResolvedValueOnce([
+        fakeDb.vector.mockResolvedValueOnce([
             { id: 'en', source: 's', sourceType: 'EXTERNAL', text: 'en', language: 'en', similarity: 0.6 },
             { id: 'bg', source: 's', sourceType: 'EXTERNAL', text: 'bg', language: 'bg', similarity: 0.6 },
         ]);
@@ -190,7 +210,7 @@ describe('retrieve — language-aware ranking', () => {
     });
 
     it('a chunk with no stamped language gets no bonus but is never excluded', async () => {
-        fakeDb.$queryRaw.mockResolvedValueOnce([
+        fakeDb.vector.mockResolvedValueOnce([
             { id: 'unk', source: 's', sourceType: 'EXTERNAL', text: 'unknown language', language: null, similarity: 0.6 },
         ]);
         const out = await retrieve(ctx, { query: 'x', topK: 5 });
@@ -199,7 +219,7 @@ describe('retrieve — language-aware ranking', () => {
     });
 
     it('exposes the stamped language on every returned chunk', async () => {
-        fakeDb.$queryRaw.mockResolvedValueOnce([
+        fakeDb.vector.mockResolvedValueOnce([
             { id: 'bg', source: 's', sourceType: 'EXTERNAL', text: 'bg', language: 'bg', similarity: 0.6 },
         ]);
         const out = await retrieve(ctx, { query: 'x' });
@@ -217,17 +237,18 @@ describe('retrieve — language-aware ranking', () => {
 describe('retrieve — degrades to keyword-only when embeddings are unavailable', () => {
     it('does not throw when embed() rejects, and still returns keyword hits', async () => {
         mockEmbed.mockRejectedValueOnce(new Error('connect ECONNREFUSED 127.0.0.1:11434'));
-        fakeDb.knowledgeChunk.findMany.mockResolvedValueOnce([
-            { id: 'k1', source: 'Field journal', sourceType: 'JOURNAL', text: 'keyword hit' },
+        fakeDb.keyword.mockResolvedValueOnce([
+            { id: 'k1', source: 'Field journal', sourceType: 'JOURNAL', text: 'blight seen', hits: 1 },
         ]);
 
         const out = await retrieve(ctx, { query: 'blight' });
 
         expect(out).toEqual([
-            { id: 'k1', source: 'Field journal', sourceType: 'JOURNAL', text: 'keyword hit', language: null, score: 0.2 },
+            { id: 'k1', source: 'Field journal', sourceType: 'JOURNAL', text: 'blight seen', language: null, score: 0.2 },
         ]);
-        // The vector branch never ran a raw query.
-        expect(fakeDb.$queryRaw).not.toHaveBeenCalled();
+        // The vector branch never ran a raw query; the keyword branch did.
+        expect(fakeDb.vector).not.toHaveBeenCalled();
+        expect(fakeDb.keyword).toHaveBeenCalledTimes(1);
     });
 
     it('logs the degradation via logger.warn (never console)', async () => {
@@ -275,8 +296,8 @@ describe('retrieve — a spend refusal propagates, a provider failure degrades',
         mockAssertAiSpendAllowed.mockRejectedValueOnce(
             codedForbidden('AI_BUDGET_EXCEEDED', 'Monthly AI budget exhausted.'),
         );
-        fakeDb.knowledgeChunk.findMany.mockResolvedValueOnce([
-            { id: 'k1', source: 's', sourceType: 'EXTERNAL', text: 'blight' },
+        fakeDb.keyword.mockResolvedValueOnce([
+            { id: 'k1', source: 's', sourceType: 'EXTERNAL', text: 'blight', hits: 1 },
         ]);
 
         await expect(retrieve(ctx, { query: 'blight' })).rejects.toMatchObject({
@@ -293,8 +314,8 @@ describe('retrieve — a spend refusal propagates, a provider failure degrades',
 
     it('still degrades for a genuine provider failure — the handler keeps its job', async () => {
         mockEmbed.mockRejectedValueOnce(new Error('connect ECONNREFUSED 127.0.0.1:11434'));
-        fakeDb.knowledgeChunk.findMany.mockResolvedValueOnce([
-            { id: 'k1', source: 's', sourceType: 'EXTERNAL', text: 'blight' },
+        fakeDb.keyword.mockResolvedValueOnce([
+            { id: 'k1', source: 's', sourceType: 'EXTERNAL', text: 'blight', hits: 1 },
         ]);
 
         const out = await retrieve(ctx, { query: 'blight' });
@@ -302,5 +323,71 @@ describe('retrieve — a spend refusal propagates, a provider failure degrades',
         expect(out.map((c) => c.id)).toEqual(['k1']);
         expect(mockLoggerWarn).toHaveBeenCalledTimes(1);
         expect(mockLoggerWarn.mock.calls[0][0]).toMatch(/keyword-only/i);
+    });
+});
+
+/*
+ * ─── The keyword branch is tokenised (roadmap A4, owner decision 2026-12-18) ───
+ *
+ * It matched the whole question as one substring until then, so a natural
+ * question found nothing: keyword-only recall@5 was 0.000 over the 44
+ * retrieval-recall questions. These pin the new shape: one query, an OR of
+ * the question's content words, ranked by how many a chunk holds, bounded.
+ */
+describe('retrieve — tokenised keyword branch', () => {
+    it('matches ANY of the question\'s content words, not the whole question', async () => {
+        mockEmbed.mockRejectedValueOnce(new Error('connect ECONNREFUSED'));
+        await retrieve(ctx, { query: 'Кога да пръскам пшеницата срещу ръжда?' });
+
+        const q = keywordCall();
+        // One ILIKE per term in the match count and one in the OR filter.
+        // "Кога", "срещу" (stop words) and "да" (too short) are dropped; long
+        // words are cut to their prefix.
+        const patterns = q.values.filter((v): v is string => typeof v === 'string' && v.startsWith('%'));
+        expect(new Set(patterns)).toEqual(new Set(['%пръск%', '%пшени%', '%ръжда%']));
+        expect(patterns).toHaveLength(6);
+        expect(q.sql).toMatch(/ILIKE \? OR "text" ILIKE/);
+        // Never the whole question as a single pattern.
+        expect(q.values).not.toContain('%Кога да пръскам пшеницата срещу ръжда?%');
+    });
+
+    it('is ranked in the database by match count, and bounded', async () => {
+        await retrieve(ctx, { query: 'blight rust', topK: 3 });
+        const q = keywordCall();
+        expect(q.sql).toMatch(/ORDER BY "hits" DESC, length\("text"\) ASC, "id" ASC/);
+        // LIMIT is topK × 4 (the keyword overfetch), the last bound value.
+        expect(q.sql).toMatch(/LIMIT \?\s*$/);
+        expect(q.values[q.values.length - 1]).toBe(12);
+    });
+
+    it('scores a keyword-only hit by the share of terms it holds', async () => {
+        mockEmbed.mockRejectedValueOnce(new Error('connect ECONNREFUSED'));
+        fakeDb.keyword.mockResolvedValueOnce([
+            { id: 'one', source: 's', sourceType: 'EXTERNAL', text: 'blight', language: 'en', hits: 1 },
+            { id: 'two', source: 's', sourceType: 'EXTERNAL', text: 'blight rust', language: 'en', hits: 2 },
+        ]);
+        const out = await retrieve(ctx, { query: 'blight rust', topK: 5, language: null });
+        expect(out.map((c) => c.id)).toEqual(['two', 'one']);
+        expect(out[0].score).toBeCloseTo(0.2, 5);
+        expect(out[1].score).toBeCloseTo(0.1, 5);
+    });
+
+    it('bumps a vector hit by the keyword share, not a flat amount', async () => {
+        fakeDb.vector.mockResolvedValueOnce([
+            { id: 'v', source: 's', sourceType: 'EXTERNAL', text: 'blight', language: null, similarity: 0.5 },
+        ]);
+        fakeDb.keyword.mockResolvedValueOnce([
+            { id: 'v', source: 's', sourceType: 'EXTERNAL', text: 'blight', language: null, hits: 1 },
+        ]);
+        const out = await retrieve(ctx, { query: 'blight rust' });
+        expect(out[0].score).toBeCloseTo(0.6, 5);
+    });
+
+    it('a question of stop words reads nothing from the keyword branch — never the whole table', async () => {
+        mockEmbed.mockRejectedValueOnce(new Error('connect ECONNREFUSED'));
+        const out = await retrieve(ctx, { query: 'Какво трябва да е това?' });
+        expect(out).toEqual([]);
+        expect(fakeDb.keyword).not.toHaveBeenCalled();
+        expect(fakeDb.knowledgeChunk.findMany).not.toHaveBeenCalled();
     });
 });
