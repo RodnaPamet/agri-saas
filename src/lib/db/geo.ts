@@ -1183,6 +1183,13 @@ export function parcelSlopeSql(tenantId: string, parcelId: string): Prisma.Sql {
             FROM r WHERE r.rast IS NOT NULL
         ), c AS (
             SELECT ST_Clip(s.rast, ST_Transform(p.g, 32635), true) AS rast FROM s, p
+        ), lp AS (
+            -- Where the slope label sits on a map: the centre of the largest
+            -- circle that fits inside the outline (the pole of
+            -- inaccessibility), worked out in metres. Unlike a centroid it is
+            -- always INSIDE, and on an L- or crescent-shaped field the
+            -- centroid is not.
+            SELECT ST_Transform((ST_MaximumInscribedCircle(ST_Transform(p.g, 32635))).center, 4326) AS pt FROM p
         ), k AS (
             SELECT ST_Reclass(c.rast, 1,
                        '[0-2.862):1, [2.862-3):2, [3-5.711):3, [5.711-6):4, [6-12]:5, (12-90]:6', '8BUI', 0) AS rast
@@ -1191,6 +1198,7 @@ export function parcelSlopeSql(tenantId: string, parcelId: string): Prisma.Sql {
         SELECT EXISTS (SELECT 1 FROM p) AS "hasOutline",
                (SELECT ST_XMin(g) FROM p) AS "west", (SELECT ST_XMax(g) FROM p) AS "east",
                (SELECT ST_YMin(g) FROM p) AS "south", (SELECT ST_YMax(g) FROM p) AS "north",
+               (SELECT ST_X(pt) FROM lp) AS "labelLon", (SELECT ST_Y(pt) FROM lp) AS "labelLat",
                (SELECT (ST_SummaryStats(rast, 1, true)).count FROM c) AS "pixels",
                (SELECT (ST_SummaryStats(rast, 1, true)).mean FROM c) AS "meanDeg",
                (SELECT ST_Quantile(rast, 1, true, 0.5) FROM c) AS "medianDeg",

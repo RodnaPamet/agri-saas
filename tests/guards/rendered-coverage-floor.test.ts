@@ -411,7 +411,9 @@ const ROOT = path.resolve(__dirname, '../..');
 // an unknown input never reading as "does not apply".
 // 282 → 283 (#3521): `water-strips-card.test.tsx` — the water card, banked
 // for never naming a strip width before the slope is known.
-const RENDERED_TEST_FLOOR = 283;
+// 283 → 284 (#3539): `slope-sheet-line.test.tsx` — the slope's number on
+// the map and its details behind «i», banked for an unknown never reading flat.
+const RENDERED_TEST_FLOOR = 284;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,

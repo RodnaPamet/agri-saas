@@ -75,6 +75,11 @@ describe('LandRulesCard', () => {
         expect(screen.getByText(/Copernicus GLO-30/)).toBeTruthy();
     });
 
+    it("the slope's number is on the map now, not in this card", () => {
+        show(r());
+        expect(screen.queryByText(/^Slope: \d/)).toBeNull();
+    });
+
     it('over 12° is a scheme, not a ban', () => {
         show(r({ nitrogenSlope: { applies: 'yes', rule: 'specialist-scheme' } }));
         expect(screen.getByText(COPY.nSpecialist)).toBeTruthy();

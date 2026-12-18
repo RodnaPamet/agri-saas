@@ -2860,6 +2860,30 @@
                 "cadastreNoValid": "Enter at least one valid identifier (ЕКАТТЕ.масив.номер)."
             }
         },
+        "parcelSlope": {
+            "line": "Slope: {pct}% ({deg}°)",
+            "mapLabel": "{pct}%",
+            "mapLabelAria": "Slope {pct}%. Show the details",
+            "info": "About the slope",
+            "pending": "The elevation under this parcel is still loading — its slope will show within a day.",
+            "unknown": "The slope could not be worked out for this parcel.",
+            "median": "Median: {pct}% ({deg}°) — what most of the parcel is.",
+            "mean": "Average: {pct}% ({deg}°).",
+            "p90": "A tenth of the parcel is steeper than {deg}°.",
+            "bandsPct": "Share of the area, in the GAEC bands",
+            "pctUpTo5": "up to 5%: {share}%",
+            "pct5to10": "5–10%: {share}%",
+            "pctOver10": "over 10%: {share}%",
+            "bandsDeg": "Share of the area, in the nitrate programme's bands",
+            "degUnder3": "under 3°: {share}%",
+            "deg3to6": "3–6°: {share}%",
+            "deg6to12": "6–12°: {share}%",
+            "degOver12": "over 12°: {share}%",
+            "pixels": "Worked out from {n} points about {m} m apart.",
+            "lowConfidence": "Few points — check on the ground.",
+            "surfaceModel": "The model is of the surface: tree lines and buildings count as ground.",
+            "credit": "Slope from Copernicus GLO-30 ({credit})"
+        },
         "parcelHistory": {
             "waterStrips": {
                 "title": "Water nearby",
@@ -2902,8 +2926,6 @@
             },
             "landRules": {
                 "title": "What applies to this parcel",
-                "slope": "Slope: {pct}% ({deg}°).",
-                "slopeLowConfidence": "The slope rests on few points — check on the ground.",
                 "stripYes": "No-fertiliser strip along the water: {metres} m ({ha} ha of the parcel).",
                 "stripNoSpray": "Within these {metres} m, no plant protection products either (GAEC 4).",
                 "stripAssumedZone": "We do not know whether the parcel is in a nitrate vulnerable zone, so we assumed it is.",

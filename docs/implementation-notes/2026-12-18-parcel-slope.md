@@ -50,3 +50,22 @@ DemRaster ───────┘        → mean / median / p90, six classes �
 - **Attribution** rides every answer: «© DLR e.V. 2010-2014 and © Airbus
   Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European
   Union and ESA».
+
+## On the map (owner, 2026-12-18)
+
+The slope's number moved out of «Какво важи» and onto the map, INSIDE the
+field, with the rest behind an «i»: the parcel screen's map on the phone, and
+the open parcel on the web farm map (the sheet carries the «i»; the label on
+the map opens the same details).
+
+- **Where the label goes is the server's answer** (`labelPoint`): the centre of
+  `ST_MaximumInscribedCircle`, worked out in UTM 35N — the pole of
+  inaccessibility. A centroid is outside an L- or crescent-shaped field; the
+  integration test carries an L whose centroid is outside as the control. In
+  the shared read so both clients put it in the same place.
+- **Nothing is drawn for an unknown slope.** A pending tile says so in the
+  sheet/«i», never as a label reading 0%.
+- The function takes the geometry ONLY: the PostGIS docs page for a newer
+  overload with a tolerance misled the first draft into `(geometry, float8)`,
+  which this PostGIS (3.6) does not have.
+

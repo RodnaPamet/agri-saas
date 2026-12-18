@@ -81,11 +81,8 @@ export function LandRulesCard({ parcelId }: { parcelId: string }) {
 
     const lines: Array<{ key: string; text: string; strong?: boolean; muted?: boolean }> = [];
     if (data) {
-        const s = data.inputs.slope;
-        if (s.status === 'measured' && s.medianPct !== null && s.medianDeg !== null) {
-            lines.push({ key: 'slope', text: t('slope', { pct: num(s.medianPct), deg: num(s.medianDeg) }) });
-            if (s.lowConfidence) lines.push({ key: 'slopeLow', text: t('slopeLowConfidence'), muted: true });
-        }
+        // The slope's number is on the map, inside the field, with its details
+        // behind «i» (owner, 2026-12-18); this card says what the slope MEANS.
 
         const w = data.waterStrip;
         if (w.applies === 'yes' && w.metres !== null) {
