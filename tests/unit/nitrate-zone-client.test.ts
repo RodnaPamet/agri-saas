@@ -43,8 +43,11 @@ describe('nitrateZoneOverlay', () => {
         expect(nitrateZoneOverlay(c({ status: 'outside', nearBoundary: true }))).toBe(square);
     });
 
-    it('draws nothing for a parcel wholly inside, outside, or unknown', () => {
-        expect(nitrateZoneOverlay(c({ status: 'inside', insideGeometry: null }))).toBeNull();
+    it('draws a parcel wholly inside as well — every zone parcel looks the same', () => {
+        expect(nitrateZoneOverlay(c({ status: 'inside', insideShare: 1 }))).toBe(square);
+    });
+
+    it('draws nothing for a parcel outside, or unknown', () => {
         expect(nitrateZoneOverlay(c({ status: 'outside', insideGeometry: null }))).toBeNull();
         expect(nitrateZoneOverlay(c({ status: 'unknown', insideGeometry: null }))).toBeNull();
         expect(nitrateZoneOverlay(null)).toBeNull();
