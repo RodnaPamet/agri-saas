@@ -773,6 +773,16 @@ export interface ClassifyPhotoPayload {
  * evaluation. Scoped to one tenant when `tenantId` is set, else every
  * tenant that owns a Location.
  */
+/**
+ * dem-tile-sync — fetch the elevation tiles new fields need (#3549).
+ *
+ * Tenantless: `DemTile` / `DemRaster` are one global terrain catalogue.
+ */
+export interface DemTileSyncPayload {
+    /** No arguments — "needed" is read from every live parcel's outline. */
+    _?: never;
+}
+
 export interface WeatherPullPayload {
     tenantId?: string;
 }
@@ -1128,6 +1138,7 @@ export interface JobPayloadMap {
     'agronomy-copilot': AgronomyCopilotPayload;
     'classify-photo': ClassifyPhotoPayload;
     'weather-pull': WeatherPullPayload;
+    'dem-tile-sync': DemTileSyncPayload;
     'spatial-import': SpatialImportJobPayload;
     'cadastre-import': CadastreImportJobPayload;
     'cadastre-lookup-index': CadastreLookupIndexJobPayload;
@@ -1456,6 +1467,15 @@ export const JOB_DEFAULTS: Record<JobName, {
         // untouched (the suggestion is advisory, never load-bearing).
         attempts: 2,
         backoff: { type: 'exponential', delay: 15000 },
+        removeOnComplete: 100,
+        removeOnFail: 200,
+    },
+    'dem-tile-sync': {
+        // Idempotent: a tile is written once and then counted as held, so a
+        // retry re-fetches only what the failed run did not finish. A tile
+        // host blip is the likely failure, hence a long backoff.
+        attempts: 3,
+        backoff: { type: 'exponential', delay: 60_000 },
         removeOnComplete: 100,
         removeOnFail: 200,
     },

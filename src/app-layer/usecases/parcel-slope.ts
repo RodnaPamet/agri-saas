@@ -9,7 +9,11 @@
  * answers meet, in the compliance step; this read does not decide it.
  *
  * Two honesty rules:
- *   - No elevation under the parcel is `unknown`, never a guessed slope.
+ *   - No elevation under the parcel is `unknown`, never a guessed slope. It
+ *     says WHICH unknown (#3549): `elevation-pending` when the tile under the
+ *     parcel has not been fetched yet — the daily `dem-tile-sync` job fetches
+ *     it, so the answer fills in by itself — and `no-elevation` when the model
+ *     has no ground there (open sea) or no pixel falls inside the outline.
  *   - A parcel of a handful of ~26 m pixels says it is `lowConfidence`: one
  *     tree line on its edge can move the answer, and the model is a SURFACE
  *     model, so trees and buildings read as terrain.
@@ -25,7 +29,9 @@ import { SLOPE_MIN_PIXELS, slopeBands, slopePercent, type SlopeBands } from '@/l
 export interface ParcelSlope {
     parcelId: string;
     status: 'measured' | 'unknown';
-    unknownReason: 'no-outline' | 'no-elevation' | null;
+    unknownReason: SlopeUnknownReason | null;
+    /** The outline's bounding box, WGS84 — which half of the country it is in, for the winter ban. */
+    box: { west: number; south: number; east: number; north: number } | null;
     meanDeg: number | null;
     medianDeg: number | null;
     p90Deg: number | null;
@@ -53,6 +59,8 @@ interface SlopeRow {
     classes: Array<{ cls: number; n: number }>;
 }
 
+export type SlopeUnknownReason = 'no-outline' | 'elevation-pending' | 'no-elevation';
+
 const r1 = (n: number) => Math.round(n * 10) / 10;
 
 export async function getParcelSlope(ctx: RequestContext, parcelId: string): Promise<ParcelSlope> {
@@ -64,10 +72,11 @@ export async function getParcelSlope(ctx: RequestContext, parcelId: string): Pro
         });
         if (!parcel) throw codedNotFound('PARCEL_NOT_FOUND', 'Parcel not found.');
 
-        const unknown = (reason: 'no-outline' | 'no-elevation'): ParcelSlope => ({
+        const unknown = (reason: SlopeUnknownReason, box: ParcelSlope['box'] = null): ParcelSlope => ({
             parcelId,
             status: 'unknown',
             unknownReason: reason,
+            box,
             meanDeg: null,
             medianDeg: null,
             p90Deg: null,
@@ -82,15 +91,19 @@ export async function getParcelSlope(ctx: RequestContext, parcelId: string): Pro
 
         const [row] = await db.$queryRaw<SlopeRow[]>(parcelSlopeSql(ctx.tenantId, parcelId));
         if (!row || !row.hasOutline) return unknown('no-outline');
+        const box = { west: Number(row.west), south: Number(row.south), east: Number(row.east), north: Number(row.north) };
 
         // Every tile under the parcel must be loaded: a parcel straddling a
         // tile edge with one half missing would be measured on half of itself.
-        const tiles = demTilesForBox(Number(row.west), Number(row.south), Number(row.east), Number(row.north));
-        const held = await db.demTile.findMany({ where: { tileKey: { in: tiles }, absent: false }, select: { tileKey: true } });
-        if (held.length < tiles.length) return unknown('no-elevation');
+        // A tile with no row has not been fetched yet; one recorded `absent`
+        // was asked for and the model has none (open sea).
+        const tiles = demTilesForBox(box.west, box.south, box.east, box.north);
+        const rows = await db.demTile.findMany({ where: { tileKey: { in: tiles } }, select: { tileKey: true, absent: true } });
+        if (rows.length < tiles.length) return unknown('elevation-pending', box);
+        if (rows.some((t) => t.absent)) return unknown('no-elevation', box);
 
         const pixels = row.pixels === null ? 0 : Number(row.pixels);
-        if (pixels === 0 || row.meanDeg === null || row.medianDeg === null) return unknown('no-elevation');
+        if (pixels === 0 || row.meanDeg === null || row.medianDeg === null) return unknown('no-elevation', box);
 
         const classes: Record<number, number> = {};
         for (const c of row.classes ?? []) classes[Number(c.cls)] = Number(c.n);
@@ -101,6 +114,7 @@ export async function getParcelSlope(ctx: RequestContext, parcelId: string): Pro
             parcelId,
             status: 'measured',
             unknownReason: null,
+            box,
             meanDeg: r1(meanDeg),
             medianDeg: r1(medianDeg),
             p90Deg: row.p90Deg === null ? null : r1(Number(row.p90Deg)),

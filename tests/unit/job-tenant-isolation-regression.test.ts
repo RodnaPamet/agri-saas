@@ -312,6 +312,12 @@ describe('Executor Registry — structural tenant-scope guards', () => {
         // weekly bulletin, so it holds the identical position to its neighbour
         // above: no tenant axis, nothing forgotten.
         'mzh-prices-pull',
+        // #3549 — fetches Copernicus elevation tiles into `DemTile` /
+        // `DemRaster`, a global terrain catalogue with no tenantId. It reads
+        // every farm's outlines to know which tiles are needed and writes
+        // nothing a farm owns, so a tenantId would name one farm for work
+        // done for all of them.
+        'dem-tile-sync',
         // #3146 — hashes the documents the agro calendar CITES and flags one
         // whose bytes changed. `SourceDocumentWatch` carries no tenantId
         // because a published МЗХ bulletin is one fact for every farm, and
@@ -478,6 +484,8 @@ describe('Payload Type Contract — tenantId field audit', () => {
         // #3081 — takes no arguments: the handoff path and the clock are the
         // job's own, and the catalogue it writes has no tenant.
         'ZarnoBorsaPullPayload', 'MzhPricesPullPayload',
+        // #3549 — no arguments: "needed" is read from every live outline.
+        'DemTileSyncPayload',
         // #3146 — takes no arguments: the citation list comes from the
         // committed calendar dataset and the clock is the job's own. The
         // registry it writes holds published documents, which have no farm.

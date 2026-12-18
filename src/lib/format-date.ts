@@ -484,6 +484,12 @@ export interface DateFormatters {
         options?: { maximumFractionDigits?: number },
         fallback?: string,
     ) => string;
+    /**
+     * A recurring calendar day from `MM-DD`, no year — «1 ноември». For a rule
+     * that repeats every year (the nitrate programme's winter ban, #3547).
+     * Built at UTC noon so no zone can move it to the day before.
+     */
+    formatDayMonth: (mmdd: string, fallback?: string) => string;
 }
 
 /**
@@ -538,6 +544,7 @@ export function createDateFormatters(locale: Locale): DateFormatters {
     const dateShortFmt = compact({ day: '2-digit', month: '2-digit', year: 'numeric' });
     const dateLongFmt = compact({ day: 'numeric', month: 'long', year: 'numeric' });
     const dateCompactFmt = compact({ day: 'numeric', month: 'short' });
+    const dayMonthFmt = compact({ day: 'numeric', month: 'long' });
 
     /** Compact forms drop the Bulgarian «г.»; formal forms keep it. */
     const short = (f: Intl.DateTimeFormat) => (
@@ -568,6 +575,16 @@ export function createDateFormatters(locale: Locale): DateFormatters {
             formatChatTime(value, now, locale, fallback),
         formatQuantity: (value, unit, options, fallback = '—') =>
             formatQuantity(value, unit, locale, options, fallback),
+        formatDayMonth: (mmdd, fallback = '—') => {
+            const m = /^(\d{2})-(\d{2})$/.exec(mmdd);
+            if (!m) return fallback;
+            const month = Number(m[1]);
+            const day = Number(m[2]);
+            const d = new Date(Date.UTC(2001, month - 1, day, 12));
+            // A non-existent day (02-30) rolls into the next month — refuse it.
+            if (d.getUTCMonth() !== month - 1 || d.getUTCDate() !== day) return fallback;
+            return dayMonthFmt.format(d);
+        },
     };
     FORMATTER_CACHE.set(locale, built);
     return built;

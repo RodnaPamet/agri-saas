@@ -21,13 +21,16 @@ import { Heading } from '@/components/ui/typography';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
 import { apiPut } from '@/lib/api-client';
-import { formatDate } from '@/lib/format-date';
+import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { nitrateZonePath, nitrateZoneWords, type NitrateZoneCoverage } from '@/components/agro/nitrate-zone';
 
 export type { NitrateZoneCoverage };
 
 export function NitrateZoneCard({ parcelId }: { parcelId: string }) {
     const t = useTranslations('ag.parcelHistory.nitrateZone');
+    // The page's own language, long form: «21 октомври 2028 г.» — the
+    // Bulgarian strings carry no stop after {date}, because «г.» is one.
+    const { formatDateLong } = useDateFormat();
     // The locale's own decimal mark: «1,48 ха» in Bulgarian, never «1.48».
     const format = useFormatter();
     const buildUrl = useTenantApiUrl();
@@ -113,10 +116,10 @@ export function NitrateZoneCard({ parcelId }: { parcelId: string }) {
                         {data.designation ? (
                             <p className="text-xs text-content-subtle">
                                 {data.designation.expired
-                                    ? t('expired', { date: formatDate(data.designation.validUntil) })
+                                    ? t('expired', { date: formatDateLong(data.designation.validUntil) })
                                     : t('source', {
                                           order: data.designation.orderRef,
-                                          date: formatDate(data.designation.validUntil),
+                                          date: formatDateLong(data.designation.validUntil),
                                       })}
                             </p>
                         ) : null}

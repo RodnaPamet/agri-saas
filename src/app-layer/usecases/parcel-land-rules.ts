@@ -12,7 +12,8 @@ import type { RequestContext } from '../types';
 import { getParcelNitrateZoneCoverage } from './nitrate-zone-coverage';
 import { getParcelWaterStrips } from './water-strips';
 import { getParcelSlope } from './parcel-slope';
-import { parcelRules, type ParcelRules } from '@/lib/regulatory/parcel-rules';
+import { nvzHalfForBox, parcelRules, type ParcelRules } from '@/lib/regulatory/parcel-rules';
+import type { SlopeUnknownReason } from './parcel-slope';
 import { DEM_ATTRIBUTION } from '@/lib/terrain/dem-tiles';
 
 export interface ParcelLandRules extends ParcelRules {
@@ -21,6 +22,8 @@ export interface ParcelLandRules extends ParcelRules {
         zone: { status: 'inside' | 'outside' | 'partial' | 'unknown'; zoneNames: string[] };
         slope: {
             status: 'measured' | 'unknown';
+            /** `elevation-pending` fills in by itself once the daily tile job runs. */
+            unknownReason: SlopeUnknownReason | null;
             medianDeg: number | null;
             medianPct: number | null;
             lowConfidence: boolean;
@@ -55,6 +58,7 @@ export async function getParcelLandRules(ctx: RequestContext, parcelId: string):
             nearestM: nearest ? nearest.distanceM : null,
             strips: water.strips,
         },
+        half: nvzHalfForBox(slope.box),
     });
 
     return {
@@ -64,6 +68,7 @@ export async function getParcelLandRules(ctx: RequestContext, parcelId: string):
             zone: { status: zone.status, zoneNames: zone.zoneNames },
             slope: {
                 status: slope.status,
+                unknownReason: slope.unknownReason,
                 medianDeg: slope.medianDeg,
                 medianPct: slope.medianPct,
                 lowConfidence: slope.lowConfidence,

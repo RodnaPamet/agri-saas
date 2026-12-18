@@ -26,12 +26,23 @@ function r(over: Partial<ParcelLandRules> = {}): ParcelLandRules {
     return {
         inZone: 'yes',
         zoneBasis: 'map',
-        waterStrip: { applies: 'yes', metres: 10, areaHa: 0.16, noSprayMetres: 10, assumedInZone: false, pending: [], lowConfidenceSlope: false },
+        waterStrip: { applies: 'yes', metres: 10, areaHa: 0.16, noSprayMetres: 10, assumedInZone: false, pending: [], lowConfidenceSlope: false, liquidFraction: null },
         slopeTillage: { applies: 'no', lowConfidenceSlope: false },
         nitrogenSlope: { applies: 'yes', rule: 'anti-erosion' },
         nitrogenCeiling: { applies: 'yes', kgPerDecare: 17 },
+        nitrogenWinterBan: {
+            applies: 'yes',
+            half: 'south',
+            south: { from: '11-01', to: '02-20' },
+            north: { from: '11-01', to: '02-25' },
+            exceptions: [
+                { id: 'autumn-crops', from: '11-01', to: '02-05' },
+                { id: 'bare-for-sowing', from: '11-01', to: '02-25' },
+                { id: 'new-orchards', from: '11-15', to: '02-25' },
+            ],
+        },
         rulesAsOf: '2026-05-26',
-        inputs: { slope: { status: 'measured', medianDeg: 4.6, medianPct: 8, lowConfidence: false } },
+        inputs: { slope: { status: 'measured', unknownReason: null, medianDeg: 4.6, medianPct: 8, lowConfidence: false } },
         attribution: { osm: false, copernicus: '© DLR … COPERNICUS …' },
         ...over,
     };
@@ -71,9 +82,9 @@ describe('LandRulesCard', () => {
 
     it('unknown slope: the strip and ДЗЕС 5 wait on it, never "does not apply"', () => {
         show(r({
-            waterStrip: { applies: 'unknown', metres: null, areaHa: null, noSprayMetres: null, assumedInZone: false, pending: ['slope'], lowConfidenceSlope: false },
+            waterStrip: { applies: 'unknown', metres: null, areaHa: null, noSprayMetres: null, assumedInZone: false, pending: ['slope'], lowConfidenceSlope: false, liquidFraction: null },
             slopeTillage: { applies: 'unknown', lowConfidenceSlope: false },
-            inputs: { slope: { status: 'unknown', medianDeg: null, medianPct: null, lowConfidence: false } },
+            inputs: { slope: { status: 'unknown', unknownReason: 'no-elevation', medianDeg: null, medianPct: null, lowConfidence: false } },
             attribution: { osm: false, copernicus: null },
         }));
         expect(screen.getByText(COPY.stripPendingSlope)).toBeTruthy();
@@ -95,13 +106,51 @@ describe('LandRulesCard', () => {
     });
 
     it('no water near: no strip required', () => {
-        show(r({ waterStrip: { applies: 'no', metres: null, areaHa: null, noSprayMetres: null, assumedInZone: false, pending: [], lowConfidenceSlope: false } }));
+        show(r({ waterStrip: { applies: 'no', metres: null, areaHa: null, noSprayMetres: null, assumedInZone: false, pending: [], lowConfidenceSlope: false, liquidFraction: null } }));
         expect(screen.getByText(COPY.stripNo)).toBeTruthy();
     });
 
     it('over 10%: ДЗЕС 5 tillage', () => {
         show(r({ slopeTillage: { applies: 'yes', lowConfidenceSlope: false } }));
         expect(screen.getByText(COPY.tillageYes)).toBeTruthy();
+    });
+
+    it('flat ground: the liquid-manure width, as a condition', () => {
+        show(r({ waterStrip: { ...r().waterStrip, metres: 5, areaHa: 0.04, noSprayMetres: 5, liquidFraction: { metres: 10, areaHa: 0.16 } } }));
+        expect(screen.getByText('No-fertiliser strip along the water: 5 m (0.04 ha of the parcel).')).toBeTruthy();
+        expect(screen.getByText('If you fertilise with the liquid fraction of manure: 10 m (0.16 ha), with no plant protection products in it either.')).toBeTruthy();
+    });
+
+    it('no liquid-manure line where the strip is already as wide', () => {
+        show(r());
+        expect(screen.queryByText(/liquid fraction/)).toBeNull();
+    });
+
+    it("the winter ban: the half's dates and the three exceptions", () => {
+        show(r());
+        expect(screen.getByText('No nitrogen fertilisers from 1 November to 20 February (Southern Bulgaria).')).toBeTruthy();
+        expect(screen.getByText('Autumn-sown annual crops: from 1 November to 5 February.')).toBeTruthy();
+        expect(screen.getByText('Bare land being prepared for sowing: from 1 November to 25 February.')).toBeTruthy();
+        expect(screen.getByText('Planting a new orchard: from 15 November to 25 February.')).toBeTruthy();
+    });
+
+    it('an unknown half gives both dates rather than picking one', () => {
+        show(r({ nitrogenWinterBan: { ...r().nitrogenWinterBan, half: null } }));
+        expect(screen.getByText('No nitrogen fertilisers from 1 November to 20 February in Southern Bulgaria, to 25 February in Northern.')).toBeTruthy();
+    });
+
+    it('outside a zone there is no winter ban line', () => {
+        show(r({ inZone: 'no', nitrogenWinterBan: { ...r().nitrogenWinterBan, applies: 'no', half: null } }));
+        expect(screen.queryByText(/No nitrogen fertilisers/)).toBeNull();
+    });
+
+    it('an elevation tile still loading says the slope is coming', () => {
+        show(r({
+            slopeTillage: { applies: 'unknown', lowConfidenceSlope: false },
+            inputs: { slope: { status: 'unknown', unknownReason: 'elevation-pending', medianDeg: null, medianPct: null, lowConfidence: false } },
+        }));
+        expect(screen.getByText(COPY.tillagePending)).toBeTruthy();
+        expect(screen.queryByText(COPY.tillageUnknown)).toBeNull();
     });
 
     it('a failed read says so', () => {

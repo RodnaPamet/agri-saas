@@ -162,3 +162,22 @@ describe('formatDateRange compares in the DISPLAY zone, not UTC', () => {
         expect(formatDateRange(null, null)).toBe('—');
     });
 });
+
+describe('formatDayMonth — a recurring day with no year (#3547)', () => {
+    it('reads MM-DD as a day and a month, in each locale', () => {
+        expect(createDateFormatters('bg').formatDayMonth('11-01')).toBe('1 ноември');
+        expect(createDateFormatters('en').formatDayMonth('02-25')).toBe('25 February');
+    });
+
+    it('is not moved to the day before by the zone', () => {
+        // Built at UTC noon: a midnight-UTC date would read as 31 October in
+        // any zone west of Greenwich.
+        expect(createDateFormatters('en').formatDayMonth('11-01')).toBe('1 November');
+    });
+
+    it('refuses a day that does not exist, or a malformed value', () => {
+        const f = createDateFormatters('en');
+        expect(f.formatDayMonth('02-30')).toBe('—');
+        expect(f.formatDayMonth('2026-11-01', 'n/a')).toBe('n/a');
+    });
+});

@@ -27,5 +27,17 @@ through `parcelRules`, a pure function over `bg-land-rules.ts`. The web card
 - **Sequential reads, not parallel:** each answer opens its own tenant
   transaction, and three at once would hold three pool connections for one
   card.
-- **Not covered yet:** the winter nitrogen ban (needs the parcel's province)
-  and the liquid-manure widths (needs to know the farm uses it).
+- **Follow-ups, same day (#3547, #3548, #3549), owner rulings:**
+  - *Liquid fraction of manure* — nothing records whether a farm uses it, so
+    the strip stays the general width and `liquidFraction` carries the wider
+    one as an "if you…" line (flat ground only: 5 m → 10 m, ДЗЕС 4's spray ban
+    with it).
+  - *Winter ban* — the half's dates plus the three crop exceptions of I.1.3–1.5
+    as conditions, because parcels record no sowing dates. The half comes from
+    the outline's bounding box (centre + corners) through the PROGRAMME's
+    province lists, never the agronomic calendar's north/south ruling, which
+    draws the line elsewhere; a box straddling the line is `null` and the card
+    gives both dates.
+  - *Elevation* — a daily `dem-tile-sync` job fetches tiles new fields need,
+    and the slope read separates `elevation-pending` (not fetched yet, fills in
+    by itself) from `no-elevation` (sea, or no pixel inside).

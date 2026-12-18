@@ -20919,6 +20919,28 @@
               },
               "lowConfidenceSlope": {
                 "type": "boolean"
+              },
+              "liquidFraction": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "metres": {
+                    "type": "number"
+                  },
+                  "areaHa": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "metres",
+                  "areaHa"
+                ],
+                "description": "The wider strip owed when fertilising with the liquid fraction of manure (flat ground only); ДЗЕС 4's spray ban covers it too. Null when it would be no wider. Nothing records whether a farm uses it, so word it as a condition (\"if you…\")."
               }
             },
             "required": [
@@ -20929,7 +20951,8 @@
               "setBy",
               "assumedInZone",
               "pending",
-              "lowConfidenceSlope"
+              "lowConfidenceSlope",
+              "liquidFraction"
             ]
           },
           "slopeTillage": {
@@ -20989,6 +21012,110 @@
               "kgPerDecare"
             ]
           },
+          "nitrogenWinterBan": {
+            "type": "object",
+            "properties": {
+              "applies": {
+                "$ref": "#/components/schemas/RuleApplies"
+              },
+              "half": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "south",
+                  "north",
+                  null
+                ],
+                "description": "Which half of the country the programme puts the parcel in. Null with `applies` yes: not known — give both dates."
+              },
+              "south": {
+                "type": "object",
+                "properties": {
+                  "from": {
+                    "type": "string",
+                    "pattern": "^\\d{2}-\\d{2}$",
+                    "description": "MM-DD, inclusive.",
+                    "example": "11-01"
+                  },
+                  "to": {
+                    "type": "string",
+                    "pattern": "^\\d{2}-\\d{2}$",
+                    "description": "MM-DD, inclusive; the span crosses the new year.",
+                    "example": "02-20"
+                  }
+                },
+                "required": [
+                  "from",
+                  "to"
+                ]
+              },
+              "north": {
+                "type": "object",
+                "properties": {
+                  "from": {
+                    "type": "string",
+                    "pattern": "^\\d{2}-\\d{2}$",
+                    "description": "MM-DD, inclusive.",
+                    "example": "11-01"
+                  },
+                  "to": {
+                    "type": "string",
+                    "pattern": "^\\d{2}-\\d{2}$",
+                    "description": "MM-DD, inclusive; the span crosses the new year.",
+                    "example": "02-20"
+                  }
+                },
+                "required": [
+                  "from",
+                  "to"
+                ]
+              },
+              "exceptions": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "from": {
+                      "type": "string",
+                      "pattern": "^\\d{2}-\\d{2}$",
+                      "description": "MM-DD, inclusive.",
+                      "example": "11-01"
+                    },
+                    "to": {
+                      "type": "string",
+                      "pattern": "^\\d{2}-\\d{2}$",
+                      "description": "MM-DD, inclusive; the span crosses the new year.",
+                      "example": "02-20"
+                    },
+                    "id": {
+                      "type": "string",
+                      "enum": [
+                        "autumn-crops",
+                        "bare-for-sowing",
+                        "new-orchards"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "from",
+                    "to",
+                    "id"
+                  ]
+                },
+                "description": "Programme I.1.3–1.5. Parcels record no sowing dates, so these are conditions, not a choice."
+              }
+            },
+            "required": [
+              "applies",
+              "half",
+              "south",
+              "north",
+              "exceptions"
+            ],
+            "description": "The programme's winter ban on nitrogen fertilisers (I.1), inside a zone only."
+          },
           "rulesAsOf": {
             "type": "string",
             "description": "The newest order the rules were read from."
@@ -21030,6 +21157,19 @@
                       "unknown"
                     ]
                   },
+                  "unknownReason": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "enum": [
+                      "no-outline",
+                      "elevation-pending",
+                      "no-elevation",
+                      null
+                    ],
+                    "description": "`elevation-pending` fills in by itself once the daily elevation job has run."
+                  },
                   "medianDeg": {
                     "type": [
                       "number",
@@ -21048,6 +21188,7 @@
                 },
                 "required": [
                   "status",
+                  "unknownReason",
                   "medianDeg",
                   "medianPct",
                   "lowConfidence"
@@ -21136,6 +21277,7 @@
           "slopeTillage",
           "nitrogenSlope",
           "nitrogenCeiling",
+          "nitrogenWinterBan",
           "rulesAsOf",
           "inputs",
           "attribution"
@@ -21540,10 +21682,38 @@
             ],
             "enum": [
               "no-outline",
+              "elevation-pending",
               "no-elevation",
               null
             ],
-            "description": "`no-elevation`: the elevation tile under the parcel is not loaded. Never read it as flat."
+            "description": "`elevation-pending`: the elevation tile under the parcel has not been fetched yet; a daily job fetches it, so the slope fills in by itself. `no-elevation`: the model has no ground there (open sea) or no pixel falls inside the outline. Never read either as flat."
+          },
+          "box": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "west": {
+                "type": "number"
+              },
+              "south": {
+                "type": "number"
+              },
+              "east": {
+                "type": "number"
+              },
+              "north": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "west",
+              "south",
+              "east",
+              "north"
+            ],
+            "description": "The outline's bounding box, WGS84 degrees; null without an outline."
           },
           "meanDeg": {
             "type": [
@@ -21669,6 +21839,7 @@
           "parcelId",
           "status",
           "unknownReason",
+          "box",
           "meanDeg",
           "medianDeg",
           "p90Deg",
@@ -58041,7 +58212,7 @@
       "get": {
         "operationId": "getParcelLandRules",
         "summary": "Which land rules apply to a parcel («Какво важи»)",
-        "description": "The nitrate-zone, water and slope answers combined: the no-fertiliser strip width along water (the wider of ДЗЕС 4 and the nitrate programme), ДЗЕС 5 slope tillage, and inside a zone the programme's slope measures and 17 kg N/дка ceiling. Read from the orders as of `rulesAsOf`. Not yet covered: the winter nitrogen ban (needs the parcel's province) and liquid-manure widths.",
+        "description": "The nitrate-zone, water and slope answers combined: the no-fertiliser strip width along water (the wider of ДЗЕС 4 and the nitrate programme), ДЗЕС 5 slope tillage, and inside a zone the programme's slope measures, 17 kg N/дка ceiling and winter ban. Read from the orders as of `rulesAsOf`. What depends on the farmer's practice (the liquid fraction of manure, what is on the field in winter) is given as conditions.",
         "tags": [
           "Land rules"
         ],

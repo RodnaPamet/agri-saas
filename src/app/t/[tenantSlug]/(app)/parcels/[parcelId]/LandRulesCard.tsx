@@ -7,12 +7,14 @@
  *   - an unknown input reads as "not known yet", never as "does not apply";
  *   - a width that assumed the zone says so;
  *   - over 12° is a condition (a specialist's scheme), never a ban;
- *   - the farmer's own zone statement is worded as theirs.
+ *   - the farmer's own zone statement is worded as theirs;
+ *   - what depends on the farmer's practice — the liquid fraction of manure,
+ *     what is on the field in winter — is an "if you…" line, never a guess.
  */
 import { useFormatter, useTranslations } from 'next-intl';
 import { Heading } from '@/components/ui/typography';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
-import { formatDate } from '@/lib/format-date';
+import { useDateFormat } from '@/lib/i18n/use-date-format';
 
 type Applies = 'yes' | 'no' | 'unknown';
 
@@ -27,14 +29,42 @@ export interface ParcelLandRules {
         assumedInZone: boolean;
         pending: Array<'water' | 'slope'>;
         lowConfidenceSlope: boolean;
+        liquidFraction: { metres: number; areaHa: number | null } | null;
     };
     slopeTillage: { applies: Applies; lowConfidenceSlope: boolean };
     nitrogenSlope: { applies: Applies; rule: 'standard' | 'anti-erosion' | 'anti-erosion-subsurface' | 'specialist-scheme' | null };
     nitrogenCeiling: { applies: Applies; kgPerDecare: number };
+    nitrogenWinterBan: {
+        applies: Applies;
+        half: 'south' | 'north' | null;
+        south: DayMonthSpan;
+        north: DayMonthSpan;
+        exceptions: Array<DayMonthSpan & { id: 'autumn-crops' | 'bare-for-sowing' | 'new-orchards' }>;
+    };
     rulesAsOf: string;
-    inputs: { slope: { status: 'measured' | 'unknown'; medianDeg: number | null; medianPct: number | null; lowConfidence: boolean } };
+    inputs: {
+        slope: {
+            status: 'measured' | 'unknown';
+            unknownReason: 'no-outline' | 'elevation-pending' | 'no-elevation' | null;
+            medianDeg: number | null;
+            medianPct: number | null;
+            lowConfidence: boolean;
+        };
+    };
     attribution: { osm: boolean; copernicus: string | null };
 }
+
+interface DayMonthSpan {
+    /** MM-DD */
+    from: string;
+    to: string;
+}
+
+const EXCEPTION_KEY = {
+    'autumn-crops': 'winterAutumnCrops',
+    'bare-for-sowing': 'winterBareForSowing',
+    'new-orchards': 'winterNewOrchards',
+} as const;
 
 const N_RULE_KEY = {
     'anti-erosion': 'nAntiErosion',
@@ -47,6 +77,7 @@ export function LandRulesCard({ parcelId }: { parcelId: string }) {
     const format = useFormatter();
     const { data, error } = useTenantSWR<ParcelLandRules>(`/agro/parcels/${parcelId}/land-rules`);
     const num = (v: number, digits = 1) => format.number(v, { maximumFractionDigits: digits });
+    const { formatDayMonth: dayMonth, formatDateLong } = useDateFormat();
 
     const lines: Array<{ key: string; text: string; strong?: boolean; muted?: boolean }> = [];
     if (data) {
@@ -60,6 +91,12 @@ export function LandRulesCard({ parcelId }: { parcelId: string }) {
         if (w.applies === 'yes' && w.metres !== null) {
             lines.push({ key: 'strip', strong: true, text: t('stripYes', { metres: w.metres, ha: num(w.areaHa ?? 0, 2) }) });
             if (w.noSprayMetres) lines.push({ key: 'spray', text: t('stripNoSpray', { metres: w.noSprayMetres }) });
+            if (w.liquidFraction) {
+                lines.push({
+                    key: 'liquid',
+                    text: t('stripLiquid', { metres: w.liquidFraction.metres, ha: num(w.liquidFraction.areaHa ?? 0, 2) }),
+                });
+            }
             if (w.assumedInZone) lines.push({ key: 'assumed', text: t('stripAssumedZone'), muted: true });
         } else if (w.applies === 'no') {
             lines.push({ key: 'strip', text: t('stripNo') });
@@ -72,7 +109,10 @@ export function LandRulesCard({ parcelId }: { parcelId: string }) {
             key: 'tillage',
             strong: tl === 'yes',
             muted: tl === 'unknown',
-            text: tl === 'yes' ? t('tillageYes') : tl === 'no' ? t('tillageNo') : t('tillageUnknown'),
+            text: tl === 'yes' ? t('tillageYes')
+                : tl === 'no' ? t('tillageNo')
+                : data.inputs.slope.unknownReason === 'elevation-pending' ? t('tillagePending')
+                : t('tillageUnknown'),
         });
 
         const stated = data.zoneBasis === 'statement';
@@ -85,6 +125,20 @@ export function LandRulesCard({ parcelId }: { parcelId: string }) {
             const rule = data.nitrogenSlope.rule;
             if (rule && rule !== 'standard') lines.push({ key: 'nslope', strong: true, text: t(N_RULE_KEY[rule]) });
             lines.push({ key: 'ceiling', text: t('nCeiling', { kg: data.nitrogenCeiling.kgPerDecare }) });
+            const ban = data.nitrogenWinterBan;
+            if (ban.applies === 'yes') {
+                const half = ban.half === 'south' ? ban.south : ban.half === 'north' ? ban.north : null;
+                lines.push({
+                    key: 'winter',
+                    strong: true,
+                    text: half
+                        ? t(ban.half === 'south' ? 'winterBanSouth' : 'winterBanNorth', { from: dayMonth(half.from), to: dayMonth(half.to) })
+                        : t('winterBanEither', { from: dayMonth(ban.south.from), southTo: dayMonth(ban.south.to), northTo: dayMonth(ban.north.to) }),
+                });
+                for (const x of ban.exceptions) {
+                    lines.push({ key: `winter-${x.id}`, text: t(EXCEPTION_KEY[x.id], { from: dayMonth(x.from), to: dayMonth(x.to) }) });
+                }
+            }
         }
     }
 
@@ -103,7 +157,7 @@ export function LandRulesCard({ parcelId }: { parcelId: string }) {
                                 {l.text}
                             </p>
                         ))}
-                        <p className="text-xs text-content-subtle">{t('asOf', { date: formatDate(data.rulesAsOf) })}</p>
+                        <p className="text-xs text-content-subtle">{t('asOf', { date: formatDateLong(data.rulesAsOf) })}</p>
                         {data.attribution.copernicus ? (
                             <p className="text-xs text-content-subtle">{t('copernicus', { credit: data.attribution.copernicus })}</p>
                         ) : null}
