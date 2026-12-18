@@ -35,8 +35,7 @@ import {
     type BriefingKnowledgeSnippet,
 } from '../ai/field-briefing';
 import { retrieve } from '../ai/rag/retrieve';
-import { isGeeConfigured, getIndexMeansForBounds } from '@/lib/agro/earth-engine';
-import type { NdviAoi } from '@/lib/agro/earth-engine';
+import { readBlockIndexMeans } from './block-imagery';
 import { getRedis } from '@/lib/redis';
 import { logger } from '@/lib/observability/logger';
 
@@ -92,23 +91,15 @@ function ymd(d: Date): string {
     return d.toISOString().slice(0, 10);
 }
 
-/** Validate a Prisma Json bounds value as a `[w, s, e, n]` AOI. */
-function toAoi(bounds: unknown): NdviAoi | null {
-    if (!Array.isArray(bounds) || bounds.length < 4) return null;
-    const [west, south, east, north] = bounds;
-    if ([west, south, east, north].some((n) => typeof n !== 'number' || !Number.isFinite(n))) {
-        return null;
-    }
-    return { west: west as number, south: south as number, east: east as number, north: north as number };
-}
-
 export async function getFieldBriefing(ctx: RequestContext): Promise<FieldBriefingPayload> {
     assertCanRead(ctx);
 
     const now = new Date();
     const date = ymd(now);
     const aiConfigured = isFieldBriefingConfigured();
-    const satelliteConfigured = isGeeConfigured();
+    // Our own Sentinel-2 pipeline over the public archive (#3594): no
+    // credentials, so always available; kept because clients branch on it.
+    const satelliteConfigured = true;
 
     // Not configured for AI → nothing to generate; the card hides.
     if (!aiConfigured) {
@@ -124,7 +115,7 @@ export async function getFieldBriefing(ctx: RequestContext): Promise<FieldBriefi
         };
     }
 
-    // Cache hit — one EE + Haiku pass per tenant per day.
+    // Cache hit — one satellite + Haiku pass per tenant per day.
     const cacheKey = `field-briefing:v1:${ctx.tenantId}:${date}`;
     const redis = getRedis();
     if (redis) {
@@ -150,7 +141,7 @@ export async function getFieldBriefing(ctx: RequestContext): Promise<FieldBriefi
 
     const fields: BriefingFieldInput[] = await Promise.all(
         fieldLocations.map(async (loc): Promise<BriefingFieldInput> => {
-            const { bounds, parcels } = await listLocationParcels(ctx, loc.id);
+            const { parcels } = await listLocationParcels(ctx, loc.id);
             const crops = [
                 ...new Set(
                     parcels
@@ -165,16 +156,18 @@ export async function getFieldBriefing(ctx: RequestContext): Promise<FieldBriefi
 
             let ndvi: number | null = null;
             let ndmi: number | null = null;
-            const aoi = toAoi(bounds);
-            if (satelliteConfigured && aoi && satelliteReads < MAX_SATELLITE_FIELDS) {
+            // Over the block's own parcel outlines (#3594), not its bounding
+            // box: a block with no outline has nothing to read.
+            const hasOutline = parcels.some((p) => p.geometry != null);
+            if (hasOutline && satelliteReads < MAX_SATELLITE_FIELDS) {
                 satelliteReads += 1;
                 try {
-                    const means = await getIndexMeansForBounds(aoi, { start, end });
+                    const means = await readBlockIndexMeans(ctx, loc.id, start, end);
                     ndvi = means.ndvi;
                     ndmi = means.ndmi;
                     if (ndvi != null || ndmi != null) satelliteAvailable = true;
                 } catch (error) {
-                    // An EE failure for one field must not sink the briefing.
+                    // A failed read for one field must not sink the briefing.
                     logger.warn('field-briefing satellite read failed', {
                         component: 'ag',
                         locationId: loc.id,

@@ -40,6 +40,8 @@ import {
     parcelComposite,
     parcelPasses,
     passMeans,
+    footprintsFromRows,
+    type FootprintRow,
     type IndexPass,
     type ParcelFootprint,
     type ParcelImageryDeps,
@@ -60,32 +62,13 @@ export const networkImageryDeps: ParcelImageryDeps = {
     fetchRange: httpRange,
 };
 
-interface FootprintRow {
-    epsg: number;
-    west: number;
-    south: number;
-    east: number;
-    north: number;
-    geojson: string;
-    cells: Array<{ coordinates: Array<Array<[number, number]>> }>;
-}
-
 /** The parcel's outline and zone cells in both UTM zones, or null without an outline. */
 async function readFootprints(
     db: PrismaTx,
     ctx: RequestContext,
     parcelId: string,
 ): Promise<{ box: WgsBox; footprints: ParcelFootprint[] } | null> {
-    const rows = await db.$queryRaw<FootprintRow[]>(parcelFootprintsSql(ctx.tenantId, parcelId));
-    if (rows.length === 0) return null;
-    const r0 = rows[0]!;
-    const box = { west: Number(r0.west), south: Number(r0.south), east: Number(r0.east), north: Number(r0.north) };
-    const footprints = rows.map((r) => {
-        const g = JSON.parse(r.geojson) as { type: string; coordinates: unknown };
-        const polygons = (g.type === 'MultiPolygon' ? g.coordinates : [g.coordinates]) as ParcelFootprint['polygons'];
-        return { epsg: Number(r.epsg), polygons, cells: r.cells.map((c) => c.coordinates[0]!) };
-    });
-    return { box, footprints };
+    return footprintsFromRows(await db.$queryRaw<FootprintRow[]>(parcelFootprintsSql(ctx.tenantId, parcelId)));
 }
 
 /**

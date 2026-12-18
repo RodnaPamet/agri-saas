@@ -35,9 +35,9 @@ jest.mock('@/app-layer/ai/field-briefing', () => ({
 jest.mock('@/app-layer/ai/rag/retrieve', () => ({
     retrieve: jest.fn(),
 }));
-jest.mock('@/lib/agro/earth-engine', () => ({
-    isGeeConfigured: jest.fn(),
-    getIndexMeansForBounds: jest.fn(),
+// Our own Sentinel-2 pipeline (#3594), one read per block.
+jest.mock('@/app-layer/usecases/block-imagery', () => ({
+    readBlockIndexMeans: jest.fn(),
 }));
 jest.mock('@/lib/redis', () => ({
     getRedis: jest.fn(() => null),
@@ -59,7 +59,7 @@ import { listMyFarmTasks } from '@/app-layer/usecases/farm-task';
 import { listLogEntries } from '@/app-layer/usecases/journal';
 import { getSeasonRecap } from '@/app-layer/usecases/season-recap';
 import { generateFieldBriefing, isFieldBriefingConfigured } from '@/app-layer/ai/field-briefing';
-import { isGeeConfigured, getIndexMeansForBounds } from '@/lib/agro/earth-engine';
+import { readBlockIndexMeans } from '@/app-layer/usecases/block-imagery';
 import { retrieve } from '@/app-layer/ai/rag/retrieve';
 
 const mocks = {
@@ -70,8 +70,7 @@ const mocks = {
     getSeasonRecap: jest.mocked(getSeasonRecap),
     generateFieldBriefing: jest.mocked(generateFieldBriefing),
     isFieldBriefingConfigured: jest.mocked(isFieldBriefingConfigured),
-    isGeeConfigured: jest.mocked(isGeeConfigured),
-    getIndexMeansForBounds: jest.mocked(getIndexMeansForBounds),
+    readBlockIndexMeans: jest.mocked(readBlockIndexMeans),
     retrieve: jest.mocked(retrieve),
 };
 
@@ -91,7 +90,7 @@ beforeEach(() => {
     mocks.getSeasonRecap.mockResolvedValue(null as never);
     // `FieldIndexMeans` carries the imagery's real acquisition date alongside
     // the means; "no clear pixels" means all three are absent.
-    mocks.getIndexMeansForBounds.mockResolvedValue({ ndvi: null, ndmi: null, acquiredDate: null, withinField: null });
+    mocks.readBlockIndexMeans.mockResolvedValue({ ndvi: null, ndmi: null, acquiredDate: null });
     mocks.generateFieldBriefing.mockResolvedValue({ headline: 'H', summary: 'S', actions: [] });
     mocks.retrieve.mockResolvedValue([]);
 });
@@ -99,7 +98,6 @@ beforeEach(() => {
 describe('getFieldBriefing', () => {
     it('returns aiConfigured:false and skips the LLM when no Claude key is set', async () => {
         mocks.isFieldBriefingConfigured.mockReturnValue(false);
-        mocks.isGeeConfigured.mockReturnValue(false);
 
         const res = await getFieldBriefing(ctx);
 
@@ -111,24 +109,15 @@ describe('getFieldBriefing', () => {
         expect(mocks.retrieve).not.toHaveBeenCalled();
     });
 
-    it('fetches per-field satellite means and briefs when AI + GEE are configured', async () => {
+    it('reads each block\'s satellite means over its parcels and briefs', async () => {
         mocks.isFieldBriefingConfigured.mockReturnValue(true);
-        mocks.isGeeConfigured.mockReturnValue(true);
         mocks.listLocations.mockResolvedValue([fieldLocation()]);
         mocks.listLocationParcels.mockResolvedValue({
             locationId: 'loc1',
             bounds: [1, 2, 3, 4],
-            parcels: [{ cropType: 'wheat', areaHa: 40 }],
+            parcels: [{ cropType: 'wheat', areaHa: 40, geometry: { type: 'Polygon', coordinates: [] } }],
         } as never);
-        mocks.getIndexMeansForBounds.mockResolvedValue({
-            ndvi: 0.74,
-            ndmi: 0.31,
-            acquiredDate: '2026-06-12',
-            // The BOUNDS reader never computes a distribution — percentiles
-            // over a rectangle spanning a whole farm describe variation
-            // BETWEEN fields, not within one (#2837 stage 2).
-            withinField: null,
-        });
+        mocks.readBlockIndexMeans.mockResolvedValue({ ndvi: 0.74, ndmi: 0.31, acquiredDate: '2026-06-12' });
         mocks.getSeasonRecap.mockResolvedValue({
             seasonName: 'Summer', year: 2026, totalAreaHa: 40, totalYieldTonnes: 0,
             avgYieldTPerHa: null, activityCount: 3, topFields: [], costPerHa: null,
@@ -144,7 +133,8 @@ describe('getFieldBriefing', () => {
 
         const res = await getFieldBriefing(ctx);
 
-        expect(mocks.getIndexMeansForBounds).toHaveBeenCalledTimes(1);
+        expect(mocks.readBlockIndexMeans).toHaveBeenCalledTimes(1);
+        expect(mocks.readBlockIndexMeans.mock.calls[0]![1]).toBe('loc1');
         expect(res.aiConfigured).toBe(true);
         expect(res.satelliteConfigured).toBe(true);
         expect(res.satelliteAvailable).toBe(true);
@@ -172,7 +162,6 @@ describe('getFieldBriefing', () => {
 
     it('skips KB retrieval when no field carries a crop yet', async () => {
         mocks.isFieldBriefingConfigured.mockReturnValue(true);
-        mocks.isGeeConfigured.mockReturnValue(false);
         mocks.listLocations.mockResolvedValue([fieldLocation()]);
         mocks.listLocationParcels.mockResolvedValue({
             locationId: 'loc1',
@@ -188,9 +177,8 @@ describe('getFieldBriefing', () => {
         expect(mocks.generateFieldBriefing.mock.calls[0][0].knowledgeContext).toEqual([]);
     });
 
-    it('skips satellite calls but still briefs from farm records when GEE is unconfigured', async () => {
+    it('skips the satellite for a block with no outline, and still briefs from farm records', async () => {
         mocks.isFieldBriefingConfigured.mockReturnValue(true);
-        mocks.isGeeConfigured.mockReturnValue(false);
         mocks.listLocations.mockResolvedValue([fieldLocation()]);
         mocks.listLocationParcels.mockResolvedValue({
             locationId: 'loc1',
@@ -201,8 +189,9 @@ describe('getFieldBriefing', () => {
 
         const res = await getFieldBriefing(ctx);
 
-        expect(mocks.getIndexMeansForBounds).not.toHaveBeenCalled();
-        expect(res.satelliteConfigured).toBe(false);
+        expect(mocks.readBlockIndexMeans).not.toHaveBeenCalled();
+        // The public archive needs no credentials (#3594).
+        expect(res.satelliteConfigured).toBe(true);
         expect(res.satelliteAvailable).toBe(false);
         expect(res.briefing).not.toBeNull();
         expect(mocks.generateFieldBriefing).toHaveBeenCalledTimes(1);

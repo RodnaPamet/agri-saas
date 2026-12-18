@@ -271,10 +271,10 @@ const FieldBriefingPayload = z
         description:
             'The three `*Configured` / `*Available` booleans exist so a client can say WHY ' +
             'there is no briefing instead of showing an empty card. `aiConfigured` false means ' +
-            'the deployment has no model; `satelliteConfigured` false means no Earth Engine ' +
-            'credentials; `satelliteAvailable` false means configured but the imagery call did ' +
-            'not return. Those are three different messages to a farmer, and `briefing: null` ' +
-            'alone cannot tell them apart.',
+            'the deployment has no model; `satelliteConfigured` is always true since #3594 (the ' +
+            'Sentinel-2 archive needs no credentials; kept because clients branch on it); ' +
+            '`satelliteAvailable` false means no block\'s imagery read returned a reading. ' +
+            '`briefing: null` alone cannot tell these apart.',
     });
 
 export function registerDashboardPaths(registry: OpenAPIRegistry): void {
@@ -345,7 +345,7 @@ export function registerDashboardPaths(registry: OpenAPIRegistry): void {
             'calls in a day return the same `generatedAt`.\n\n' +
             '**Read the three booleans before rendering an absence.** `briefing: null` with ' +
             '`aiConfigured: false` is "this deployment has no model"; with ' +
-            '`satelliteConfigured: false` it is "no Earth Engine credentials"; with ' +
+            '`satelliteConfigured: false` it was "no satellite credentials" (always true since #3594); with ' +
             '`satelliteAvailable: false` it is "configured, but the imagery call did not ' +
             'return". Those are three different things to tell a farmer, and the null alone ' +
             'says none of them.',
