@@ -58,3 +58,35 @@ The field briefing's per-block NDVI/NDMI moved to the same pipeline through
 outlines (`locationFootprintsSql`), where Earth Engine read the block's whole
 bounding box — roads, neighbours and tracks included. A block with no outline
 is not read. `satelliteConfigured` is always true.
+
+## The map layers (#3595)
+
+The five layers (NDVI, NDMI, NDRE, GNDVI, EVI) are our own 10 m composite of
+the block's fields (`index-composite.ts`), rendered to PNG tiles
+(`index-tiles.ts`), on the routes the clients already call.
+
+- **Same shape as Earth Engine's.** The layer route still answers
+  `{configured, tileUrl, date}`; `tileUrl` is now
+  `/api/public/index-tiles/{token}/{z}/{x}/{y}` on our own origin. The token
+  is HMAC-signed (key derived from `AUTH_SECRET`, label
+  `agrent/index-tiles/v1`), names tenant, block, index and day, and expires in
+  six hours — so MapLibre and MapKit load tiles with no session, as they
+  loaded Earth Engine's mapid URL, and no client changes.
+- **Same rules as «Риск»**, on the 10 m grid: SCL 4–7 judged over the fields
+  (at least half clear), one pass per date, per-pixel median. 20 m bands
+  (B05, B11, SCL) are read at 20 m and each 10 m pixel takes the one it falls
+  in. The 30 days ending on `date`, then 90 when those had no clear pass.
+- **One UTM zone.** Near a zone edge every pass arrives twice, once per
+  zone's MGRS tile (Pleven: 35TLJ and 34TGP). Reading both split the passes
+  between two grids, and the zone with more won — so half the passes were
+  lost. `inNaturalZone` keeps the field's own zone (by its box centre), which
+  sees every pass; «Риск» uses it too.
+- **Cached as one byte a pixel** (`index-composite:v1:…`, six hours, `none`
+  for nothing), so a block's layer is a few kB and a map's dozens of tiles
+  cost one imagery read. A block near Pleven: ~2 kB, 5–7 s cold.
+- **Projection** is the Krüger series in `utmFromLonLat`, pinned against
+  PostGIS `ST_Transform` to the millimetre.
+- **Public route.** Edge-open like `/api/public/media/` and in its rate-limit
+  budget; the handler verifies the token itself (`verifyTileToken`, added to
+  the self-authenticate guard's detector). A bad token or a non-tile is one
+  404; a tile off the fields is a 204.

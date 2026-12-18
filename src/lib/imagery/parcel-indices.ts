@@ -92,6 +92,27 @@ export interface IndexPass {
     ndmi: number | null;
 }
 
+/**
+ * The UTM zone a field belongs to, by the longitude of its box's centre.
+ * Near a zone edge the same acquisition arrives twice — once per zone's
+ * MGRS tile (measured near Pleven: 35TLJ and 34TGP for the same days) — and
+ * passes on two grids cannot be stacked, so reading both splits the window's
+ * passes between two composites. Sentinel-2's tiles for a zone cover all of
+ * it, so the field's own zone alone sees every pass.
+ */
+export function naturalZoneEpsg(box: WgsBox): number {
+    const lon = (box.west + box.east) / 2;
+    return 32600 + Math.floor((lon + 180) / 6) + 1;
+}
+
+/** Scenes in the field's own zone when it has a footprint there; else all. */
+export function inNaturalZone<T extends { epsg: number }>(scenes: T[], footprints: ParcelFootprint[], box: WgsBox): T[] {
+    const zone = naturalZoneEpsg(box);
+    if (!footprints.some((f) => f.epsg === zone)) return scenes;
+    const own = scenes.filter((s) => s.epsg === zone);
+    return own.length > 0 ? own : scenes;
+}
+
 export interface ParcelImageryDeps {
     searchScenes: (box: WgsBox, from: string, to: string) => Promise<Sentinel2Scene[]>;
     fetchRange: RangeFetch;
@@ -240,7 +261,11 @@ export async function parcelPasses(
     deps: ParcelImageryDeps,
 ): Promise<PassPixels[]> {
     const byEpsg = new Map(footprints.map((f) => [f.epsg, f]));
-    const scenes = (await deps.searchScenes(box, from, to)).filter((s) => byEpsg.has(s.epsg) && s.cloudCover < TILE_CLOUD_MAX);
+    const scenes = inNaturalZone(
+        (await deps.searchScenes(box, from, to)).filter((s) => byEpsg.has(s.epsg) && s.cloudCover < TILE_CLOUD_MAX),
+        footprints,
+        box,
+    );
     const grids = new Map<string, ParcelGrid>();
     const gridFor = (s: Sentinel2Scene) => {
         const key = `${s.epsg}:${s.transform20.join(',')}`;

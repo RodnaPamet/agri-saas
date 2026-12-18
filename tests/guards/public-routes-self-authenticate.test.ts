@@ -52,8 +52,13 @@ const CREDENTIAL_HEADERS =
  * the next author back toward the hand-rolled copy that discarded the key
  * generation in the first place. Widened rather than exempted, as above.
  */
+/**
+ * `verifyTileToken` (#3595) checks the HMAC on a satellite map layer's tile
+ * URL — the six-hour signed token the layer route hands a signed-in reader,
+ * as Earth Engine's mapid URL was. Widened rather than exempted, as above.
+ */
 const VERIFIES =
-    /constructWebhookEvent|verifySignature|verifyResendSignature|timingSafeEqual|authenticateScimRequest|verifyPlatformApiKey|platformKeyGate|processIncomingWebhook|verifyApiKey|STAGING_SEED_TOKEN|claimNativeState/;
+    /constructWebhookEvent|verifySignature|verifyResendSignature|timingSafeEqual|authenticateScimRequest|verifyPlatformApiKey|platformKeyGate|processIncomingWebhook|verifyApiKey|STAGING_SEED_TOKEN|claimNativeState|verifyTileToken/;
 
 function routeFiles(dir: string, acc: string[] = []): string[] {
     if (!fs.existsSync(dir)) {
@@ -349,6 +354,9 @@ describe('credential-verifying routes are reachable, and public routes verify', 
         // caught it, and widening the detector is the precedent this file sets
         // for itself above (`/api/staging/seed`).
         expect(VERIFIES.test('verifyResendSignature({ rawBody, secret })')).toBe(true);
+        // #3595 — the map layer's signed tile URL.
+        expect(VERIFIES.test('const claims = verifyTileToken(p.token);')).toBe(true);
+        expect(VERIFIES.test('signTileToken(claims)')).toBe(false);
         expect(VERIFIES.test('JSON.parse(body)')).toBe(false);
         expect(VERIFIES.test('await prisma.user.findMany()')).toBe(false);
     });

@@ -38,6 +38,10 @@ export interface Sentinel2Scene {
     scl: string;
     /** B11 (SWIR 1.6 µm, 20 m), for NDMI; null when the item lacks it. */
     swir16: string | null;
+    /** B02 blue, B03 green (10 m) and B05 red edge (20 m), for the map layers (#3595). */
+    blue?: string | null;
+    green?: string | null;
+    rededge1?: string | null;
     /** DN to subtract before using the reflectance (0 or 1000). */
     dnOffset: number;
 }
@@ -68,6 +72,9 @@ export function sceneFromItem(item: StacItem): Sentinel2Scene | null {
         nir: nir.href,
         scl: scl.href,
         swir16: item.assets.swir16?.href ?? null,
+        blue: item.assets.blue?.href ?? null,
+        green: item.assets.green?.href ?? null,
+        rededge1: item.assets.rededge1?.href ?? null,
         dnOffset: !applied && baseline >= 4 ? 1000 : 0,
     };
 }

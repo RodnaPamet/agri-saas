@@ -14524,7 +14524,7 @@ exports[`API contract — per-schema snapshots schema: IndexTiles 1`] = `
     "configured",
     "tileUrl"
   ],
-  "description": "A satellite-index overlay source. configured:false means no Earth-Engine credentials on this deployment; configured:true with an EMPTY tileUrl means there is nothing to show (no field geometry, or a transient failure named in error) and the overlay should simply stay off. \`date\` is the imagery’s real acquisition date and can be older than the date requested, because the composite falls back to the latest available window."
+  "description": "A satellite-index overlay source, from our own Sentinel-2 composite (#3595). \`configured\` is always true now. An EMPTY tileUrl means there is nothing to show (no field outlines, no clear pass in 90 days, or a transient failure named in error) and the overlay should simply stay off. \`date\` is the imagery’s real acquisition date — the newest pass in the composite — and can be older than the date requested. The tileUrl is a signed XYZ template good for six hours; see \`getIndexTile\`."
 }"
 `;
 
