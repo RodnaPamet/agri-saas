@@ -59,8 +59,22 @@ the breaking-change contract test green; prevalence noted as unknown (no recorde
 - ~~**Fix the parcel over-match**~~ — done for harvests recorded from 13 December 2026 on (#3504). Links recorded
   before that still carry the over-match, so A2's witnesses must not present an older harvest's parents as
   season-bounded.
-- **A2 · witness paths** for review, one stable shortest path per lot from parent pointers.
-- **A3 · trace evidence view**, read-only, with explicit partial-evidence labels.
+- ~~**A2 · witness paths**~~ — done (`docs/implementation-notes/2026-12-13-trace-witness-paths.md`). Every
+  ancestor and descendant in `GET …/lots/{lotId}/trace` carries `witness`: one shortest path back to the traced
+  lot, read off the walk's parent pointers (lowest link id among the shortest, so it does not depend on read
+  order), at no extra query. Each DERIVATION step says `seasonBounded`: `true` when the harvest lot carries the
+  `attributesJson.derivationWindow` marker every harvest has been written with since this change, `false` for an
+  older harvest (not backfilled — its links really were not season-bounded), `null` for MERGE/SPLIT. The lot modal
+  shows the path ("How it got here") and notes a harvest that is not season-bounded. A witness is one path, not a
+  claim that no other path exists, and inherits the walk's depth and width bounds.
+- ~~**A3 · trace evidence view**~~ — done (`docs/implementation-notes/2026-12-17-trace-evidence-view.md`). A
+  read-only, linkable page per lot, `/t/{slug}/inventory/lots/{lotId}/trace`, opened from the lot modal («Open
+  full trace»). It reads the same `GET …/lots/{lotId}/trace` as the modal — no new API — and states, per
+  direction, whether the walk was complete, cut (naming the bound) or unknown (an older server that sends no
+  `completeness`). Ancestors and descendants are two tables (lot, product, steps away, link, the witness path);
+  a cut direction says lots past the bound were not reached, each unbounded DERIVATION step is labelled «not
+  season-bounded», and a line says a witness is one path, not the only one. On a phone the tables become cards
+  that keep every one of those labels.
 - **A4 · retrieval, rewritten.** The first decision is TAKEN (owner, 2026-12-13, #3505): advice goes through the
   safety advisor. `/knowledge/ask` calls `askAdvisor` while the runtime flag `ai.advisor-routing` is on, and
   `askKnowledgeBase` while it is off (the default until the owner flips the row). `askAdvisor` runs the knowledge
@@ -69,8 +83,16 @@ the breaking-change contract test green; prevalence noted as unknown (no recorde
   language. So once the flag is on, the retrieval an A4 evaluation measures IS the live retrieval, under either
   setting. `askAgronomyAdvisor` (structured product data, premium tier) stays unrouted and is exercised only by the
   eval runner. The MCQ and open eval suites no longer score the reference against itself: offline they report
-  "not assessed", and `baseline.json` records `null` for them. Still open: a retrieval-only recall@k over the existing
-  corpus (one or two labelled Bulgarian questions per document, an offline embedding fixture) reported beside the
-  existing suites; answer grading and an 80-question holdout come after that. See
-  `docs/implementation-notes/2026-12-13-advisor-routing.md`.
+  "not assessed", and `baseline.json` records `null` for them. The retrieval-only recall@k is BUILT (2026-12-17):
+  44 Bulgarian questions, two per topic, labelled with the 44 GLOBAL corpus passages that answer them (drafts by
+  Claude, `reviewStatus: draft` until the owner reviews them), and a `retrieval-recall` suite that calls the real
+  `retrieve()` and reports recall@1/3/5 overall and per passage language, labelled with the branch it ran. It needs a
+  database with the corpus ingested, so in the CI job it is NOT ASSESSED with that reason. The offline embedding
+  fixture is NOT built: the repository has no deterministic embedder and none was reachable, so the vector branch is
+  assessed only against a real embedding backend. Measured once locally, keyword branch only: recall@5 = 0.000 — the
+  keyword branch is a whole-question substring match, which a natural question never satisfies, so without the vector
+  branch retrieval finds nothing for any of the 44. Still open: the hybrid figure (needs an embedder), the owner's
+  review of the labels, then answer grading and an 80-question holdout. See
+  `docs/implementation-notes/2026-12-13-advisor-routing.md` and
+  `docs/implementation-notes/2026-12-17-retrieval-recall.md`.
 - **A5 · release each feature independently.**

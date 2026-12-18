@@ -1242,12 +1242,27 @@
       "documented": true
     },
     {
+      "path": "/api/t/{tenantSlug}/agro/parcels/{parcelId}/land-rules",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/agro/parcels/{parcelId}/nitrate-zone",
       "status": "live",
       "documented": true
     },
     {
+      "path": "/api/t/{tenantSlug}/agro/parcels/{parcelId}/slope",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/agro/parcels/{parcelId}/tasks",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/t/{tenantSlug}/agro/parcels/{parcelId}/water-strips",
       "status": "live",
       "documented": true
     },

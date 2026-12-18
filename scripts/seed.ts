@@ -60,8 +60,11 @@ import {
 } from './library/seed-library';
 import { readFileSync } from 'node:fs';
 import { loadNitrateZones } from '../src/lib/regulatory/nitrate-zone-load';
+import { loadOsmWater } from '../src/lib/regulatory/osm-water-load';
 
-const SUBCOMMANDS = ['knowledge', 'satellite', 'corpus', 'channels', 'library', 'nitrate-zones', 'all'] as const;
+import { syncDemTiles } from '../src/lib/terrain/dem-tiles';
+
+const SUBCOMMANDS = ['knowledge', 'satellite', 'corpus', 'channels', 'library', 'nitrate-zones', 'osm-water', 'dem-tiles', 'all'] as const;
 type Subcommand = (typeof SUBCOMMANDS)[number];
 
 function isSubcommand(v: string | undefined): v is Subcommand {
@@ -95,6 +98,11 @@ function printUsage(): void {
             "              МОСВ's zipped shapefile, downloaded by hand from its nitrate-zone page.",
             '              Options: --file <path.zip>. Idempotent: the same file is a no-op. The',
             '              new boundary becomes current only once fully written. NOT part of `all`.',
+            '  osm-water   Load OpenStreetMap surface water (ODbL) from Geofabrik\'s Bulgaria',
+            '              extract, downloaded by hand. Reads only the two water layers.',
+            '              Options: --file <path.zip>. Idempotent. NOT part of `all`.',
+            '  dem-tiles   Fetch the Copernicus GLO-30 elevation tiles under every farm\'s fields',
+            '              that are not loaded yet (slope, #3521). Idempotent. NOT part of `all`.',
             '  all         Run knowledge, then satellite, then corpus, then channels. Each step is',
             "              reported independently — one step's failure does not skip the others.",
             '              Exits non-zero if any step failed.',
@@ -145,6 +153,52 @@ async function runNitrateZones(prisma: PrismaClient): Promise<StepResult> {
         };
     } catch (err) {
         return { name: 'nitrate-zones', ok: false, detail: describeError(err) };
+    }
+}
+
+/** The OSM water step (#3521): supplied, never fetched — the nitrate-zones reason. */
+async function runOsmWater(prisma: PrismaClient): Promise<StepResult> {
+    const file = readArg('--file');
+    if (!file) return { name: 'osm-water', ok: false, detail: 'pass --file <path to the Geofabrik zip>' };
+    try {
+        const res = await loadOsmWater(prisma, readFileSync(file), (done, total) =>
+            console.log(`[osm-water] ${done}/${total} features`),
+        );
+        const asOf = res.dataAsOf ? res.dataAsOf.toISOString().slice(0, 10) : 'unknown date';
+        return {
+            name: 'osm-water',
+            ok: true,
+            detail: res.skipped
+                ? `this extract is already current (${res.features} features) — nothing to do.`
+                : `${res.features} features (${res.leftOut} of other kinds left out), data as of ${asOf} — now current.`,
+        };
+    } catch (err) {
+        return { name: 'osm-water', ok: false, detail: describeError(err) };
+    }
+}
+
+/**
+ * The elevation step (#3521): fetches only tiles under farms' fields, from the
+ * public Copernicus bucket. Run again after farms add fields elsewhere.
+ */
+async function runDemTiles(prisma: PrismaClient): Promise<StepResult> {
+    try {
+        const res = await syncDemTiles(
+            prisma,
+            async (url) => {
+                const r = await fetch(url);
+                return { status: r.status, bytes: r.ok ? Buffer.from(await r.arrayBuffer()) : null };
+            },
+            (key, outcome) => console.log(`[dem-tiles] ${key}: ${outcome}`),
+        );
+        return {
+            name: 'dem-tiles',
+            ok: true,
+            detail: `${res.needed} tile(s) under fields: ${res.loaded.length} loaded, `
+                + `${res.alreadyLoaded} already held, ${res.absent.length} with no elevation (sea).`,
+        };
+    } catch (err) {
+        return { name: 'dem-tiles', ok: false, detail: describeError(err) };
     }
 }
 
@@ -301,7 +355,11 @@ async function main(): Promise<number> {
                         ? [await runLibrary(prisma)]
                         : cmd === 'nitrate-zones'
                           ? [await runNitrateZones(prisma)]
-                          : [
+                          : cmd === 'osm-water'
+                            ? [await runOsmWater(prisma)]
+                          : cmd === 'dem-tiles'
+                            ? [await runDemTiles(prisma)]
+                            : [
                               await runKnowledge(prisma),
                               await runSatellite(prisma),
                               await runCorpus(prisma),

@@ -15,6 +15,8 @@
  * `modal={false}` so the map toolbar stays reachable).
  */
 import { useTranslations } from 'next-intl';
+import type { NitrateZoneCoverage } from '@/components/agro/nitrate-zone';
+import { NitrateZoneSheetLine } from '@/components/agro/NitrateZoneSheetLine';
 import { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
@@ -78,6 +80,12 @@ export interface ParcelDetailSheetProps {
     onCreated?: (queued: boolean) => void;
     /** Called after the parcel's crop is changed inline so the host can refresh. */
     onCropChanged?: () => void;
+    /**
+     * The parcel's nitrate-zone answer (#3529), worded with the parcel page's
+     * card. Null while it loads or when the host has none: the line is left
+     * out rather than guessed.
+     */
+    nitrateZone?: NitrateZoneCoverage | null;
 }
 
 type InputKind = 'PRODUCT' | 'FERTILIZER';
@@ -90,7 +98,9 @@ export function ParcelDetailSheet({
     smartDefaults,
     onCreated,
     onCropChanged,
+    nitrateZone = null,
 }: ParcelDetailSheetProps) {
+
     const t = useTranslations('ag.map');
     const tc = useTranslations('common');
     const tCrops = useTranslations('crops');
@@ -385,6 +395,10 @@ export function ParcelDetailSheet({
                         </dd>
                     </div>
                 </dl>
+
+                {/* Nitrate vulnerable zone (#3529): the answer in one line, and
+                    the legend for the amber part when the map draws one. */}
+                <NitrateZoneSheetLine coverage={nitrateZone} />
 
                 {/* The create-operation form — one exclusive input kind. Only
                     mounted with a parcel so the operator picker (react-query)

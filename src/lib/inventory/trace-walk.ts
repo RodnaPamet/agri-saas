@@ -25,7 +25,17 @@
  * drive them over an in-memory graph:
  *   - `takeOnePast` — a bounded read with a one-past probe and a named cut;
  *   - `walkBounded` — frontier-minus-visited reachability with per-node
- *     distance, built on it.
+ *     distance and a parent pointer, built on it.
+ *
+ * The parent pointer (A2 of docs/reasoning/ROADMAP.md) is the link that
+ * reached a lot at its first visit. Every link that reaches a lot in the
+ * level where it is first visited starts at a lot one level nearer the root,
+ * so any of them is a shortest parent; the walk keeps the one with the
+ * LOWEST link id, so the pointer does not depend on the order a level read
+ * happened to return its rows. Following pointers back to the root gives ONE
+ * path — a witness that the lot is reachable, never a claim that no other
+ * path exists. It costs no read: the links are the ones the level already
+ * returned. Under a WIDTH cut the pointer is chosen among the links USED.
  *
  * Query shape: one level read per level, exactly as before, plus at most one
  * probe per direction and only when the depth bound is reached with a
@@ -60,6 +70,8 @@ export function takeOnePast<T>(rows: readonly T[], cap: number): { used: T[]; cu
 }
 
 export interface WalkLink {
+    /** The link's id. Breaks ties between shortest parents; a link without one keeps first-read order. */
+    id?: string;
     parentLotId: string;
     childLotId: string;
     type: string;
@@ -84,6 +96,12 @@ export interface WalkBoundedResult<L extends WalkLink> {
     depthById: Map<string, number>;
     /** Every link the walk used, in read order. */
     links: L[];
+    /**
+     * For every lot reached (root excluded), the link that reached it at its
+     * first visit: a shortest parent, the lowest link id among those in that
+     * level. See the module doc.
+     */
+    parentLinkById: Map<string, L>;
     completeness: TraceDirectionCompleteness;
     /** How many depth probes were issued (0 or 1). */
     probes: number;
@@ -96,6 +114,7 @@ export async function walkBounded<L extends WalkLink>(input: WalkBoundedInput<L>
     const depthById = new Map<string, number>([[input.rootId, 0]]);
     const reached: string[] = [];
     const links: L[] = [];
+    const parentLinkById = new Map<string, L>();
     let widthCut = false;
 
     let frontier = [input.rootId];
@@ -104,6 +123,7 @@ export async function walkBounded<L extends WalkLink>(input: WalkBoundedInput<L>
         const { used, cut } = takeOnePast(await input.readLevel(frontier, cap + 1), cap);
         if (cut) widthCut = true;
         const next: string[] = [];
+        const newThisLevel = new Set<string>();
         for (const l of used) {
             links.push(l);
             const id = input.neighbourOf(l);
@@ -112,6 +132,13 @@ export async function walkBounded<L extends WalkLink>(input: WalkBoundedInput<L>
                 depthById.set(id, depth + 1);
                 reached.push(id);
                 next.push(id);
+                newThisLevel.add(id);
+                parentLinkById.set(id, l);
+            } else if (newThisLevel.has(id)) {
+                // Another shortest parent of a lot first visited in this
+                // level: keep the lower link id, whatever the read order.
+                const held = parentLinkById.get(id)!;
+                if (l.id !== undefined && held.id !== undefined && l.id < held.id) parentLinkById.set(id, l);
             }
         }
         frontier = next;
@@ -132,6 +159,7 @@ export async function walkBounded<L extends WalkLink>(input: WalkBoundedInput<L>
         reached,
         depthById,
         links,
+        parentLinkById,
         completeness: { status: reasons.length ? 'TRUNCATED' : 'COMPLETE', reasons },
         probes,
     };

@@ -22085,6 +22085,301 @@ exports[`API contract — per-schema snapshots schema: ParcelHistoryOperation 1`
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: ParcelLandRules 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "parcelId": {
+      "type": "string"
+    },
+    "inZone": {
+      "$ref": "#/components/schemas/RuleApplies"
+    },
+    "zoneBasis": {
+      "type": "string",
+      "enum": [
+        "map",
+        "map-partial",
+        "statement",
+        "unknown"
+      ],
+      "description": "\`statement\`: the farmer said so where the map could not answer. Word it as theirs."
+    },
+    "waterStrip": {
+      "type": "object",
+      "properties": {
+        "applies": {
+          "$ref": "#/components/schemas/RuleApplies"
+        },
+        "metres": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "areaHa": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "noSprayMetres": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "ДЗЕС 4 bans plant protection products in its own width too."
+        },
+        "setBy": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "dzes4",
+              "nvz"
+            ]
+          }
+        },
+        "assumedInZone": {
+          "type": "boolean",
+          "description": "The zone was unknown and the width assumes the parcel is in one (the cautious side). Say so."
+        },
+        "pending": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "water",
+              "slope"
+            ]
+          }
+        },
+        "lowConfidenceSlope": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "applies",
+        "metres",
+        "areaHa",
+        "noSprayMetres",
+        "setBy",
+        "assumedInZone",
+        "pending",
+        "lowConfidenceSlope"
+      ]
+    },
+    "slopeTillage": {
+      "type": "object",
+      "properties": {
+        "applies": {
+          "$ref": "#/components/schemas/RuleApplies"
+        },
+        "lowConfidenceSlope": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "applies",
+        "lowConfidenceSlope"
+      ],
+      "description": "ДЗЕС 5: above 10%, tillage across the slope, on the contour, or without inversion."
+    },
+    "nitrogenSlope": {
+      "type": "object",
+      "properties": {
+        "applies": {
+          "$ref": "#/components/schemas/RuleApplies"
+        },
+        "rule": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "standard",
+            "anti-erosion",
+            "anti-erosion-subsurface",
+            "specialist-scheme",
+            null
+          ],
+          "description": "\`specialist-scheme\` (over 12°) is a CONDITION — fertilising only under a scheme by a fertilising and an erosion specialist — not a ban."
+        }
+      },
+      "required": [
+        "applies",
+        "rule"
+      ]
+    },
+    "nitrogenCeiling": {
+      "type": "object",
+      "properties": {
+        "applies": {
+          "$ref": "#/components/schemas/RuleApplies"
+        },
+        "kgPerDecare": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "applies",
+        "kgPerDecare"
+      ]
+    },
+    "rulesAsOf": {
+      "type": "string",
+      "description": "The newest order the rules were read from."
+    },
+    "inputs": {
+      "type": "object",
+      "properties": {
+        "zone": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": [
+                "inside",
+                "outside",
+                "partial",
+                "unknown"
+              ]
+            },
+            "zoneNames": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "status",
+            "zoneNames"
+          ]
+        },
+        "slope": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": [
+                "measured",
+                "unknown"
+              ]
+            },
+            "medianDeg": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "medianPct": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "lowConfidence": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "status",
+            "medianDeg",
+            "medianPct",
+            "lowConfidence"
+          ]
+        },
+        "water": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": [
+                "measured",
+                "unknown"
+              ]
+            },
+            "nearest": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "properties": {
+                "kind": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "distanceM": {
+                  "type": "number"
+                },
+                "source": {
+                  "type": "string",
+                  "enum": [
+                    "kkkr",
+                    "osm"
+                  ]
+                }
+              },
+              "required": [
+                "kind",
+                "name",
+                "distanceM",
+                "source"
+              ]
+            }
+          },
+          "required": [
+            "status",
+            "nearest"
+          ]
+        }
+      },
+      "required": [
+        "zone",
+        "slope",
+        "water"
+      ]
+    },
+    "attribution": {
+      "type": "object",
+      "properties": {
+        "osm": {
+          "type": "boolean"
+        },
+        "copernicus": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "osm",
+        "copernicus"
+      ]
+    }
+  },
+  "required": [
+    "parcelId",
+    "inZone",
+    "zoneBasis",
+    "waterStrip",
+    "slopeTillage",
+    "nitrogenSlope",
+    "nitrogenCeiling",
+    "rulesAsOf",
+    "inputs",
+    "attribution"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: ParcelLease 1`] = `
 "{
   "type": "object",
@@ -22484,6 +22779,170 @@ exports[`API contract — per-schema snapshots schema: ParcelRiskPass 1`] = `
     "moisture",
     "overall",
     "source"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: ParcelSlope 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "parcelId": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "measured",
+        "unknown"
+      ]
+    },
+    "unknownReason": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "no-outline",
+        "no-elevation",
+        null
+      ],
+      "description": "\`no-elevation\`: the elevation tile under the parcel is not loaded. Never read it as flat."
+    },
+    "meanDeg": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "medianDeg": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "p90Deg": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "meanPct": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "medianPct": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "bands": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "degrees": {
+          "type": "object",
+          "properties": {
+            "under3": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "from3to6": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "from6to12": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "over12": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            }
+          },
+          "required": [
+            "under3",
+            "from3to6",
+            "from6to12",
+            "over12"
+          ]
+        },
+        "percent": {
+          "type": "object",
+          "properties": {
+            "upTo5": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "from5to10": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "over10": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            }
+          },
+          "required": [
+            "upTo5",
+            "from5to10",
+            "over10"
+          ]
+        }
+      },
+      "required": [
+        "degrees",
+        "percent"
+      ],
+      "description": "Area shares, 0–1. \`degrees\` are the nitrate programme's bands, \`percent\` ДЗЕС's; both come from one measurement."
+    },
+    "pixels": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "pixelM": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "lowConfidence": {
+      "type": "boolean",
+      "description": "Too few ~26 m pixels to call with confidence. The model is a SURFACE model: tree lines and buildings read as terrain."
+    },
+    "attribution": {
+      "type": "string",
+      "description": "The Copernicus credit to show beside any slope."
+    }
+  },
+  "required": [
+    "parcelId",
+    "status",
+    "unknownReason",
+    "meanDeg",
+    "medianDeg",
+    "p90Deg",
+    "meanPct",
+    "medianPct",
+    "bands",
+    "pixels",
+    "pixelM",
+    "lowConfidence",
+    "attribution"
   ]
 }"
 `;
@@ -26694,6 +27153,18 @@ exports[`API contract — per-schema snapshots schema: RiskLevel 1`] = `
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: RuleApplies 1`] = `
+"{
+  "type": "string",
+  "enum": [
+    "yes",
+    "no",
+    "unknown"
+  ],
+  "description": "\`unknown\` is never \\"does not apply\\": an input is missing. Say which."
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: RunNotificationJobRequest 1`] = `
 "{
   "type": "object",
@@ -30232,6 +30703,9 @@ exports[`API contract — per-schema snapshots schema: TraceLotNode 1`] = `
       "type": "integer",
       "minimum": 0,
       "description": "Levels from the traced lot at first visit, counted in this node’s own direction: the root is 0, a direct parent or child 1. Where two paths reach one lot it is the shorter. Absent from servers that predate it."
+    },
+    "witness": {
+      "$ref": "#/components/schemas/TraceLotWitness"
     }
   },
   "required": [
@@ -30311,6 +30785,66 @@ exports[`API contract — per-schema snapshots schema: TraceLotResult 1`] = `
     "edges"
   ],
   "description": "A lot’s provenance in both directions. ancestors and descendants are flat arrays; \`edges\` is what makes them a graph."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: TraceLotWitness 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "lotIds": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "steps": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/TraceWitnessStep"
+      }
+    }
+  },
+  "required": [
+    "lotIds",
+    "steps"
+  ],
+  "description": "One path from the traced lot to this one. Sent on every ancestor and descendant; absent on the root, and from servers that predate it."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: TraceWitnessStep 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "linkId": {
+      "type": "string"
+    },
+    "type": {
+      "type": "string"
+    },
+    "parentLotId": {
+      "type": "string"
+    },
+    "childLotId": {
+      "type": "string"
+    },
+    "seasonBounded": {
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "description": "For a \`DERIVATION\` step: \`true\` when the harvest (child) lot was recorded under the season window, so its parents are only the inputs consumed on its field since that field’s previous harvest; \`false\` when the harvest predates the window, so its parents may include inputs from earlier seasons. \`null\` for a \`MERGE\` or \`SPLIT\` step, where no season applies."
+    }
+  },
+  "required": [
+    "linkId",
+    "type",
+    "parentLotId",
+    "childLotId",
+    "seasonBounded"
+  ],
+  "description": "One link on a witness path, in the order the path runs from the root."
 }"
 `;
 
@@ -31725,6 +32259,196 @@ exports[`API contract — per-schema snapshots schema: VerifyFarmClaimRequest 1`
   },
   "required": [
     "eik"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: WaterKind 1`] = `
+"{
+  "type": "string",
+  "enum": [
+    "river",
+    "stream",
+    "lake",
+    "reservoir",
+    "pond",
+    "fishpond",
+    "canal",
+    "irrigation-canal",
+    "drainage-canal",
+    "drain",
+    "swamp",
+    "wetland",
+    "spring",
+    "facility",
+    "ravine",
+    "other"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: WaterStrips 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "parcelId": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "measured",
+        "unknown"
+      ]
+    },
+    "unknownReason": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "no-outline",
+        "invalid-outline",
+        null
+      ]
+    },
+    "outlineRepaired": {
+      "type": "boolean"
+    },
+    "parcelAreaHa": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "nearest": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "kkkr",
+              "osm"
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/WaterKind"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "distanceM": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "source",
+          "kind",
+          "name",
+          "distanceM"
+        ]
+      },
+      "description": "Nearest first, within 50 m, at most five. Empty means none FOUND — read \`sources\` for what was looked at."
+    },
+    "strips": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "metres": {
+            "anyOf": [
+              {
+                "type": "number",
+                "enum": [
+                  5
+                ]
+              },
+              {
+                "type": "number",
+                "enum": [
+                  10
+                ]
+              },
+              {
+                "type": "number",
+                "enum": [
+                  50
+                ]
+              }
+            ]
+          },
+          "areaHa": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "metres",
+          "areaHa"
+        ]
+      },
+      "description": "The parcel area within each width of any counted water."
+    },
+    "widthPending": {
+      "type": "string",
+      "enum": [
+        "slope"
+      ],
+      "description": "Which width applies depends on the slope (ДЗЕС 4: 5 m up to 5%, 10 m up to 10%, 50 m beyond). Not decided here; never guess one."
+    },
+    "sources": {
+      "type": "object",
+      "properties": {
+        "cadastre": {
+          "type": "string",
+          "enum": [
+            "checked",
+            "not-indexed",
+            "no-settlement"
+          ],
+          "description": "\`checked\` covers the parcel's own settlement; water just over a settlement line is not in it."
+        },
+        "osm": {
+          "type": "string",
+          "enum": [
+            "checked",
+            "not-loaded"
+          ]
+        },
+        "osmDataAsOf": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "cadastre",
+        "osm",
+        "osmDataAsOf"
+      ]
+    },
+    "osmAttribution": {
+      "type": "boolean",
+      "description": "OSM rows contributed: show «© OpenStreetMap contributors»."
+    }
+  },
+  "required": [
+    "parcelId",
+    "status",
+    "unknownReason",
+    "outlineRepaired",
+    "parcelAreaHa",
+    "nearest",
+    "strips",
+    "widthPending",
+    "sources",
+    "osmAttribution"
   ]
 }"
 `;

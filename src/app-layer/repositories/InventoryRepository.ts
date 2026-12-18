@@ -271,7 +271,7 @@ export class InventoryRepository {
         if (childLotIds.length === 0) return [];
         return db.lotLink.findMany({
             where: { tenantId: ctx.tenantId, childLotId: { in: childLotIds } },
-            select: { parentLotId: true, childLotId: true, type: true, logEntryId: true },
+            select: { id: true, parentLotId: true, childLotId: true, type: true, logEntryId: true },
             orderBy: { id: 'asc' },
             take,
         });
@@ -287,7 +287,7 @@ export class InventoryRepository {
         if (parentLotIds.length === 0) return [];
         return db.lotLink.findMany({
             where: { tenantId: ctx.tenantId, parentLotId: { in: parentLotIds } },
-            select: { parentLotId: true, childLotId: true, type: true, logEntryId: true },
+            select: { id: true, parentLotId: true, childLotId: true, type: true, logEntryId: true },
             orderBy: { id: 'asc' },
             take,
         });

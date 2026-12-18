@@ -561,6 +561,26 @@ const GLOBAL_BY_DESIGN_MODELS: ReadonlyMap<string, string> = new Map([
             'count). Inherits that table\'s decision.',
     ],
     [
+        'OsmWaterLoad',
+        '#3521 — one load of OpenStreetMap surface water (ODbL), from the Geofabrik extract an operator ' +
+            'downloads. Open data, the same for every farm; written only by `seed.mjs osm-water`.',
+    ],
+    [
+        'OsmWaterFeature',
+        '#3521 — the water lines and areas of an OsmWaterLoad. Inherits that table\'s decision; read by every ' +
+            'farm\'s water strips, joined against the farm\'s own RLS-scoped parcel.',
+    ],
+    [
+        'DemTile',
+        '#3521 — one 1°×1° tile of the Copernicus GLO-30 elevation model: open data, the same for every ' +
+            'farm. Written only by `seed.mjs dem-tiles`.',
+    ],
+    [
+        'DemRaster',
+        '#3521 — the 256×256 elevation pieces of a DemTile. Inherits that table\'s decision; read by every ' +
+            'farm\'s parcel slope, joined against the farm\'s own RLS-scoped parcel.',
+    ],
+    [
         'NitrateZoneDesignation',
         '#3525 — one official designation of nitrate vulnerable zones (МОСВ order, source, validity). ' +
             'Public open data, the same for every farm; written only by the operator\'s ' +

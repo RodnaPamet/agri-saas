@@ -60,5 +60,10 @@ fuzzystrmatch
 pg_trgm
 plpgsql
 postgis
+# postgis_raster — added by migration 20261218120000_dem_tiles (#3521): the
+# Copernicus elevation tiles behind per-parcel slope. The image already ships
+# it (measured available on production 2026-12-18); this line becomes true
+# when that migration deploys.
+postgis_raster
 postgis_topology
 vector

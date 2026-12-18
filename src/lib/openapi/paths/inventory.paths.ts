@@ -171,6 +171,36 @@ const TraceDirectionCompletenessSchema = z
             + 'At the depth bound the links between that last level and lots already visited are not read, so `edges` lists exactly the links the walk read.',
     });
 
+const TraceWitnessStepSchema = z
+    .object({
+        linkId: z.string(),
+        type: z.string(),
+        parentLotId: z.string(),
+        childLotId: z.string(),
+        seasonBounded: z.boolean().nullable().openapi({
+            description:
+                'For a `DERIVATION` step: `true` when the harvest (child) lot was recorded under the season window, so its parents are only the inputs consumed on its field since that field’s previous harvest; '
+                + '`false` when the harvest predates the window, so its parents may include inputs from earlier seasons. `null` for a `MERGE` or `SPLIT` step, where no season applies.',
+        }),
+    })
+    .openapi('TraceWitnessStep', {
+        description: 'One link on a witness path, in the order the path runs from the root.',
+    });
+
+const TraceLotWitnessSchema = z
+    .object({
+        /** The traced lot first, this lot last. */
+        lotIds: z.array(z.string()),
+        /** `steps[i]` joins `lotIds[i]` and `lotIds[i + 1]`. */
+        steps: z.array(TraceWitnessStepSchema),
+    })
+    .openapi('TraceLotWitness', {
+        description:
+            'How the walk reached this lot: ONE shortest path back to the traced lot, following the link that first reached each lot (the lowest link id among the shortest). '
+            + 'A witness is one path, not a claim that no other path exists — `edges` holds every link the walk read. '
+            + 'It is bounded like the walk: a lot past the 12-level depth bound, or behind a link past the 500-link width cut, is not reached and so has no witness.',
+    });
+
 const TraceNodeSchema = z
     .object({
         id: z.string(),
@@ -183,6 +213,10 @@ const TraceNodeSchema = z
         depth: z.number().int().min(0).optional().openapi({
             description:
                 'Levels from the traced lot at first visit, counted in this node’s own direction: the root is 0, a direct parent or child 1. Where two paths reach one lot it is the shorter. Absent from servers that predate it.',
+        }),
+        witness: TraceLotWitnessSchema.optional().openapi({
+            description:
+                'One path from the traced lot to this one. Sent on every ancestor and descendant; absent on the root, and from servers that predate it.',
         }),
     })
     .openapi('TraceLotNode', {

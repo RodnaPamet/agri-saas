@@ -123,6 +123,7 @@ export const PAGE_ROUTE_TEMPLATES: readonly string[] = [
     "/t/[tenantSlug]/grain/payroll",
     "/t/[tenantSlug]/grain/yield",
     "/t/[tenantSlug]/inventory",
+    "/t/[tenantSlug]/inventory/lots/[lotId]/trace",
     "/t/[tenantSlug]/issues",
     "/t/[tenantSlug]/issues/[issueId]",
     "/t/[tenantSlug]/issues/dashboard",

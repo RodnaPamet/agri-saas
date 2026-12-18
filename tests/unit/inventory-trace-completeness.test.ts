@@ -69,15 +69,17 @@ function lot(id: string) {
  * the caller passed. The probes answer the repository's question exactly:
  * does any frontier lot have a neighbour outside the visited set?
  */
-function installGraph(links: Link[]) {
+function installGraph(links: Link[], reorder: (rows: Link[]) => Link[] = (rows) => rows) {
     const ordered = [...links].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    // `reorder` permutes what a level read RETURNS (after the cap), to stand
+    // for a read whose row order the walk must not depend on.
     listParentLinks.mockImplementation((_db: unknown, _ctx: unknown, childIds: string[], take = REPO_TAKE) => {
         const want = new Set(childIds);
-        return Promise.resolve(ordered.filter((l) => want.has(l.childLotId)).slice(0, take));
+        return Promise.resolve(reorder(ordered.filter((l) => want.has(l.childLotId)).slice(0, take)));
     });
     listChildLinks.mockImplementation((_db: unknown, _ctx: unknown, parentIds: string[], take = REPO_TAKE) => {
         const want = new Set(parentIds);
-        return Promise.resolve(ordered.filter((l) => want.has(l.parentLotId)).slice(0, take));
+        return Promise.resolve(reorder(ordered.filter((l) => want.has(l.parentLotId)).slice(0, take)));
     });
     hasUnvisitedParent.mockImplementation((_db: unknown, _ctx: unknown, childIds: string[], visited: string[]) => {
         const want = new Set(childIds);
@@ -282,5 +284,108 @@ describe('traceLot — the traversal itself is unchanged', () => {
         const down = await traceLot(ctx, 'R');
         expect(down.descendants.map((d) => [d.id, d.depth])).toEqual([['d1', 1], ['d2', 2], ['d3', 3]]);
         expect(reads()).toEqual({ parentLevels: 1, childLevels: 4, parentProbes: 0, childProbes: 0 });
+    });
+});
+
+describe('traceLot — witness paths (A2)', () => {
+    /** Ids of the lots on a node's witness path, root first. */
+    const pathOf = (nodes: { id: string; witness?: { lotIds: string[] } }[], id: string) =>
+        nodes.find((n) => n.id === id)!.witness!.lotIds;
+    const reversed = (rows: Link[]) => [...rows].reverse();
+    /** A deterministic shuffle (rotate by half, then reverse the halves). */
+    const rotated = (rows: Link[]) => {
+        const k = Math.floor(rows.length / 2);
+        return [...rows.slice(k).reverse(), ...rows.slice(0, k).reverse()];
+    };
+
+    // R ← A ← X and R ← B ← X: X has two shortest parents. The links are
+    // created so that B's link into X has the LOWER id.
+    const diamondUp = () => {
+        const toB = link('B', 'R'); // l000000
+        const bx = link('X', 'B'); // l000001
+        const toA = link('A', 'R'); // l000002
+        const ax = link('X', 'A'); // l000003
+        return { links: [toB, bx, toA, ax], bx, toB };
+    };
+
+    it('follows the shortest parent with the lowest link id, back to the root', async () => {
+        const { links, bx, toB } = diamondUp();
+        installGraph(links);
+        const r = await traceLot(ctx, 'R');
+        const x = r.ancestors.find((a) => a.id === 'X')!;
+        expect(x.witness).toEqual({
+            lotIds: ['R', 'B', 'X'],
+            steps: [
+                { linkId: toB.id, type: 'DERIVATION', parentLotId: 'B', childLotId: 'R', seasonBounded: false },
+                { linkId: bx.id, type: 'DERIVATION', parentLotId: 'X', childLotId: 'B', seasonBounded: false },
+            ],
+        });
+        expect(r.root.witness).toBeUndefined();
+    });
+
+    it('gives the same witness whatever order a level read returns its rows', async () => {
+        const { links } = diamondUp();
+        const witnesses: unknown[] = [];
+        for (const reorder of [(rows: Link[]) => rows, reversed, rotated]) {
+            installGraph(links, reorder);
+            const r = await traceLot(ctx, 'R');
+            witnesses.push(r.ancestors.map((a) => [a.id, a.witness]).sort());
+        }
+        expect(witnesses[1]).toEqual(witnesses[0]);
+        expect(witnesses[2]).toEqual(witnesses[0]);
+    });
+
+    it('never takes a longer path over a shorter one, even when the longer link id is lower', async () => {
+        // R ← A ← C ← X (low ids) and R ← X directly (highest id).
+        const chain = [link('A', 'R'), link('C', 'A'), link('X', 'C')];
+        const direct = link('X', 'R');
+        installGraph([...chain, direct]);
+        const r = await traceLot(ctx, 'R');
+        expect(pathOf(r.ancestors, 'X')).toEqual(['R', 'X']);
+        expect(r.ancestors.find((a) => a.id === 'X')!.depth).toBe(1);
+    });
+
+    it('builds downward witnesses too, from the root to the harvest', async () => {
+        installGraph([link('R', 'A'), link('A', 'H'), link('R', 'B', 'MERGE'), link('B', 'H')]);
+        const r = await traceLot(ctx, 'R');
+        expect(pathOf(r.descendants, 'H')).toEqual(['R', 'A', 'H']);
+        expect(r.descendants.find((d) => d.id === 'B')!.witness!.steps[0].seasonBounded).toBeNull();
+    });
+
+    it('marks a DERIVATION step season-bounded by its harvest (child) lot alone', async () => {
+        // R (a marked harvest) ← H0 (an unmarked, pre-window harvest) ← S.
+        installGraph([link('H0', 'R'), link('S', 'H0'), link('B1', 'R', 'MERGE')]);
+        getLotsByIds.mockImplementation((_db: unknown, _ctx: unknown, ids: string[]) =>
+            ids.map((id) => ({
+                ...lot(id),
+                attributesJson:
+                    id === 'R' ? { harvestedFromParcelId: 'p1', derivationWindow: { version: 1, previousHarvestAt: null } } : null,
+            })),
+        );
+        const r = await traceLot(ctx, 'R');
+        const s = r.ancestors.find((a) => a.id === 'S')!.witness!;
+        expect(s.steps.map((st) => [st.childLotId, st.seasonBounded])).toEqual([
+            ['R', true],
+            ['H0', false],
+        ]);
+        expect(r.ancestors.find((a) => a.id === 'B1')!.witness!.steps[0].seasonBounded).toBeNull();
+    });
+
+    it('a cycle leaves every witness a simple path, as long as its lot\'s depth', async () => {
+        installGraph([...upChain(5), link('R', 'u5'), link('u2', 'u4')]);
+        const r = await traceLot(ctx, 'R');
+        for (const a of r.ancestors) {
+            expect(a.witness!.lotIds).toHaveLength(a.depth + 1);
+            expect(new Set(a.witness!.lotIds).size).toBe(a.witness!.lotIds.length);
+            expect(a.witness!.lotIds[0]).toBe('R');
+        }
+    });
+
+    it('costs no read: the same level reads and probes as the walk without witnesses', async () => {
+        installGraph([...upChain(13), ...downChain(3)]);
+        const r = await traceLot(ctx, 'R');
+        expect(r.ancestors.every((a) => a.witness && a.witness.lotIds.length === a.depth + 1)).toBe(true);
+        expect(reads()).toEqual({ parentLevels: 12, childLevels: 4, parentProbes: 1, childProbes: 0 });
+        expect(getLotsByIds).toHaveBeenCalledTimes(2); // the root check + the one batched fetch
     });
 });

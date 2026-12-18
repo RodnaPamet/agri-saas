@@ -1,0 +1,116 @@
+/**
+ * How steep a parcel is (roadmap step 3, #3521), from the Copernicus GLO-30
+ * elevation model held in our own database (owner 2026-12-18).
+ *
+ * Terrain facts only: the parcel's slope as an average, a median and a 90th
+ * percentile, and the share of its area in each band of BOTH orders —
+ * ДЗЕС in percent, the nitrate programme in degrees. What those bands MEAN
+ * for a given parcel (which strip, which nitrogen rule) is applied where the
+ * answers meet, in the compliance step; this read does not decide it.
+ *
+ * Two honesty rules:
+ *   - No elevation under the parcel is `unknown`, never a guessed slope.
+ *   - A parcel of a handful of ~26 m pixels says it is `lowConfidence`: one
+ *     tree line on its edge can move the answer, and the model is a SURFACE
+ *     model, so trees and buildings read as terrain.
+ */
+import type { RequestContext } from '../types';
+import { assertCanRead } from '../policies/common';
+import { runInTenantContext } from '@/lib/db-context';
+import { codedNotFound } from '@/lib/errors/types';
+import { parcelSlopeSql } from '@/lib/db/geo';
+import { DEM_ATTRIBUTION, demTilesForBox } from '@/lib/terrain/dem-tiles';
+import { SLOPE_MIN_PIXELS, slopeBands, slopePercent, type SlopeBands } from '@/lib/regulatory/slope-bands';
+
+export interface ParcelSlope {
+    parcelId: string;
+    status: 'measured' | 'unknown';
+    unknownReason: 'no-outline' | 'no-elevation' | null;
+    meanDeg: number | null;
+    medianDeg: number | null;
+    p90Deg: number | null;
+    meanPct: number | null;
+    medianPct: number | null;
+    bands: SlopeBands | null;
+    pixels: number | null;
+    /** The pixel edge, metres, after reprojection (~26 m). */
+    pixelM: number | null;
+    lowConfidence: boolean;
+    attribution: string;
+}
+
+interface SlopeRow {
+    hasOutline: boolean;
+    west: number | null;
+    south: number | null;
+    east: number | null;
+    north: number | null;
+    pixels: number | null;
+    meanDeg: number | null;
+    medianDeg: number | null;
+    p90Deg: number | null;
+    pixelM: number | null;
+    classes: Array<{ cls: number; n: number }>;
+}
+
+const r1 = (n: number) => Math.round(n * 10) / 10;
+
+export async function getParcelSlope(ctx: RequestContext, parcelId: string): Promise<ParcelSlope> {
+    assertCanRead(ctx);
+    return runInTenantContext(ctx, async (db) => {
+        const parcel = await db.parcel.findFirst({
+            where: { id: parcelId, tenantId: ctx.tenantId, deletedAt: null },
+            select: { id: true },
+        });
+        if (!parcel) throw codedNotFound('PARCEL_NOT_FOUND', 'Parcel not found.');
+
+        const unknown = (reason: 'no-outline' | 'no-elevation'): ParcelSlope => ({
+            parcelId,
+            status: 'unknown',
+            unknownReason: reason,
+            meanDeg: null,
+            medianDeg: null,
+            p90Deg: null,
+            meanPct: null,
+            medianPct: null,
+            bands: null,
+            pixels: null,
+            pixelM: null,
+            lowConfidence: false,
+            attribution: DEM_ATTRIBUTION,
+        });
+
+        const [row] = await db.$queryRaw<SlopeRow[]>(parcelSlopeSql(ctx.tenantId, parcelId));
+        if (!row || !row.hasOutline) return unknown('no-outline');
+
+        // Every tile under the parcel must be loaded: a parcel straddling a
+        // tile edge with one half missing would be measured on half of itself.
+        const tiles = demTilesForBox(Number(row.west), Number(row.south), Number(row.east), Number(row.north));
+        const held = await db.demTile.findMany({ where: { tileKey: { in: tiles }, absent: false }, select: { tileKey: true } });
+        if (held.length < tiles.length) return unknown('no-elevation');
+
+        const pixels = row.pixels === null ? 0 : Number(row.pixels);
+        if (pixels === 0 || row.meanDeg === null || row.medianDeg === null) return unknown('no-elevation');
+
+        const classes: Record<number, number> = {};
+        for (const c of row.classes ?? []) classes[Number(c.cls)] = Number(c.n);
+        const meanDeg = Number(row.meanDeg);
+        const medianDeg = Number(row.medianDeg);
+
+        return {
+            parcelId,
+            status: 'measured',
+            unknownReason: null,
+            meanDeg: r1(meanDeg),
+            medianDeg: r1(medianDeg),
+            p90Deg: row.p90Deg === null ? null : r1(Number(row.p90Deg)),
+            meanPct: slopePercent(meanDeg),
+            medianPct: slopePercent(medianDeg),
+            bands: slopeBands(classes),
+            pixels,
+            pixelM: row.pixelM === null ? null : r1(Number(row.pixelM)),
+            lowConfidence: pixels < SLOPE_MIN_PIXELS,
+            attribution: DEM_ATTRIBUTION,
+        };
+    });
+}
