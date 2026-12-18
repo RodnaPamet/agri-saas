@@ -4627,7 +4627,11 @@ exports[`API contract — per-schema snapshots schema: CadastreLookupFeature 1`]
                       "minimum": -90,
                       "maximum": 90
                     }
-                  ]
+                  ],
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 2
                 },
                 "minItems": 4
               },
@@ -4667,7 +4671,11 @@ exports[`API contract — per-schema snapshots schema: CadastreLookupFeature 1`]
                         "minimum": -90,
                         "maximum": 90
                       }
-                    ]
+                    ],
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 2
                   },
                   "minItems": 4
                 },
@@ -5036,7 +5044,11 @@ exports[`API contract — per-schema snapshots schema: CadastreWithinRequest 1`]
                       "minimum": -90,
                       "maximum": 90
                     }
-                  ]
+                  ],
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 2
                 },
                 "minItems": 4
               },
@@ -5076,7 +5088,11 @@ exports[`API contract — per-schema snapshots schema: CadastreWithinRequest 1`]
                         "minimum": -90,
                         "maximum": 90
                       }
-                    ]
+                    ],
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 2
                   },
                   "minItems": 4
                 },
@@ -21596,7 +21612,11 @@ exports[`API contract — per-schema snapshots schema: ParcelCreateRequest 1`] =
                       "minimum": -90,
                       "maximum": 90
                     }
-                  ]
+                  ],
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 2
                 },
                 "minItems": 4
               },
@@ -21636,7 +21656,11 @@ exports[`API contract — per-schema snapshots schema: ParcelCreateRequest 1`] =
                         "minimum": -90,
                         "maximum": 90
                       }
-                    ]
+                    ],
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 2
                   },
                   "minItems": 4
                 },
@@ -23166,7 +23190,11 @@ exports[`API contract — per-schema snapshots schema: ParcelSplitRequest 1`] = 
                 "minimum": -90,
                 "maximum": 90
               }
-            ]
+            ],
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2
           },
           "minItems": 2
         }
@@ -23302,7 +23330,11 @@ exports[`API contract — per-schema snapshots schema: ParcelUpdateRequest 1`] =
                       "minimum": -90,
                       "maximum": 90
                     }
-                  ]
+                  ],
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 2
                 },
                 "minItems": 4
               },
@@ -23342,7 +23374,11 @@ exports[`API contract — per-schema snapshots schema: ParcelUpdateRequest 1`] =
                         "minimum": -90,
                         "maximum": 90
                       }
-                    ]
+                    ],
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 2
                   },
                   "minItems": 4
                 },
@@ -30168,7 +30204,11 @@ exports[`API contract — per-schema snapshots schema: TaskParcel 1`] = `
                     "minimum": -90,
                     "maximum": 90
                   }
-                ]
+                ],
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 2
               },
               "minItems": 4
             },
