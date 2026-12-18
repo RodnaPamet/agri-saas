@@ -262,6 +262,15 @@ updates:
       # as part of the Node 26 move.
       - dependency-name: "semantic-release"
         update-types: ["version-update:semver-major"]
+      # The seven `@semantic-release/*` plugins we use moved to the same core
+      # in the same release train: every new major (changelog 8, commit-analyzer
+      # 14, exec 8, git 12, github 13, npm 14, release-notes-generator 15)
+      # depends on `@semantic-release/core@1` and fails `npm ci` with the
+      # identical EBADENGINE. Measured on #3561-#3567 (2026-12-18), opened the
+      # morning after the entry above landed. Same ruling, same exit: remove
+      # with it as part of the Node 26 move.
+      - dependency-name: "@semantic-release/*"
+        update-types: ["version-update:semver-major"]
       # ── pdfkit is held below 0.21 — #3407 ────────────────────────────────
       #
       # NOT a deferral, and not fixable by the usual instrument. `pdfkit@0.21`
