@@ -103,10 +103,15 @@ the breaking-change contract test green; prevalence noted as unknown (no recorde
   (`dist/seed.mjs corpus --keyword-only`, built for this): 44 GLOBAL chunks, none embedded. The same suite, run in
   the production app container against them, read the same: keyword-only recall@1/3/5 = 0.659 / 0.955 / 1.000. Every
   question also logged the embedding call failing before the branch degraded, about 1.3 s per question end to end,
-  which every production question pays until an embedder is configured or the call is skipped. Still open: the
+  which every production question paid until the call was skipped. The owner decided that day to skip it: with no
+  embedding backend configured (production, `AI_EMBED_BASE_URL` unset and `AI_BASE_URL` at its default,
+  `embeddingBackendConfigured()`), `retrieve()` no longer reads the cache, checks the spend gate or calls the
+  embedder, and says once per process that it runs keyword-only; a configured backend that fails still degrades
+  with its WARN (`claude/agri-skip-unconfigured-embed`). Still open: the
   hybrid figure (needs an embedder; then a plain `corpus` run fills the vectors), then answer grading and an 80-question holdout — the prefix length was chosen on these same 44 questions, so the holdout is also
   where it is checked. See
   `docs/implementation-notes/2026-12-13-advisor-routing.md`,
   `docs/implementation-notes/2026-12-17-retrieval-recall.md` and
-  `docs/implementation-notes/2026-12-18-rag-keyword-tokens.md`.
+  `docs/implementation-notes/2026-12-18-rag-keyword-tokens.md` and
+  `docs/implementation-notes/2026-12-18-skip-unconfigured-embed.md`.
 - **A5 · release each feature independently.**

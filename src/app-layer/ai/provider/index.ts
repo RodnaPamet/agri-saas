@@ -20,6 +20,7 @@
  * comment + the AI_EMBED_* vars in src/env.ts.
  */
 import { env } from '@/env';
+import { DEFAULT_AI_BASE_URL } from '@/lib/ai-base-url';
 import { OpenAiCompatibleProvider, AiProviderError } from './openai-compatible-provider';
 import { ClaudeProvider } from './claude-provider';
 import type { AiBackend, AiProvider } from './types';
@@ -137,6 +138,35 @@ export function getEmbeddingProvider(): AiProvider {
         model: env.AI_MODEL,
         embedModel: env.AI_EMBED_MODEL,
     });
+}
+
+/**
+ * Is an embedding backend configured at all? (Owner decision 2026-12-18.)
+ *
+ * True when ANY of these holds:
+ *   - `AI_EMBED_BASE_URL` is set — a dedicated embedding host;
+ *   - `AI_BASE_URL` is not the built-in default — the completion host serves
+ *     embeddings too (a self-hosted Ollama elsewhere, OpenRouter, …);
+ *   - the process is not production — the built-in default IS the documented
+ *     dev backend (`docker-compose.yml` runs Ollama on 11434), and the test
+ *     suites exercise the embedding path.
+ *
+ * So it is false only in PRODUCTION with both URLs at their defaults: nothing
+ * listens on the default there, and the call could only fail. Measured on
+ * 2026-12-18, that failure cost every knowledge-base question about 1.3 s and
+ * a WARN blaming an embedding backend nobody had configured, before the
+ * keyword branch answered anyway. `retrieve()` asks this first and skips the
+ * call.
+ *
+ * `env.AI_BASE_URL` always holds a value (the zod default), so "was it set?"
+ * is read as "does it differ from the default". The one cost: a production
+ * deployment that really runs Ollama on localhost:11434 must name it in
+ * `AI_EMBED_BASE_URL` (deploy/env.prod.example says so).
+ */
+export function embeddingBackendConfigured(): boolean {
+    if (env.AI_EMBED_BASE_URL) return true;
+    if (env.AI_BASE_URL !== DEFAULT_AI_BASE_URL) return true;
+    return env.NODE_ENV !== 'production';
 }
 
 export { OpenAiCompatibleProvider, CAPABILITIES, AiProviderError } from './openai-compatible-provider';

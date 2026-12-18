@@ -622,3 +622,65 @@ describe('getEmbeddingProvider — independent of AI_BACKEND', () => {
         expect(constructorCalls[0].apiKey).toBe('or-key');
     });
 });
+
+// ─── embeddingBackendConfigured — is there anything to embed with? ───
+//
+// Owner decision 2026-12-18: when no embedding backend is configured,
+// retrieval does not attempt the call. "Not configured" must mean exactly
+// production with both URLs at their defaults: development's default IS the
+// documented Ollama backend, and a wrong `false` there would silently turn
+// off vector search for every developer.
+
+describe('embeddingBackendConfigured', () => {
+    function load(envOverrides: Record<string, string | undefined>) {
+        jest.resetModules();
+        jest.doMock('@/env', () => ({
+            env: {
+                AI_BACKEND: 'claude',
+                AI_BASE_URL: 'http://localhost:11434/v1',
+                AI_EMBED_BASE_URL: undefined,
+                NODE_ENV: 'production',
+                ...envOverrides,
+            },
+        }));
+        return require('@/app-layer/ai/provider/index').embeddingBackendConfigured as () => boolean;
+    }
+
+    afterEach(() => {
+        jest.dontMock('@/env');
+        jest.resetModules();
+    });
+
+    it('is false in production with both URLs at their defaults — what production ran with', () => {
+        expect(load({})()).toBe(false);
+    });
+
+    it('is true in production once AI_EMBED_BASE_URL names a host', () => {
+        expect(load({ AI_EMBED_BASE_URL: 'https://api.openai.com/v1' })()).toBe(true);
+    });
+
+    it('is true in production once AI_BASE_URL is moved off the default', () => {
+        expect(load({ AI_BASE_URL: 'https://openrouter.ai/api/v1' })()).toBe(true);
+    });
+
+    it('is true outside production even at the defaults: that default is the dev Ollama', () => {
+        expect(load({ NODE_ENV: 'development' })()).toBe(true);
+        expect(load({ NODE_ENV: 'test' })()).toBe(true);
+    });
+
+    it('compares against the same default the env schema declares', () => {
+        // The schema keeps a literal (env-defaults-reach-the-tests reads
+        // literals), so the two copies are held equal here: a schema default
+        // moved without the constant would make every production deploy at the
+        // NEW default read as configured, and dial a URL nothing listens on.
+        const { DEFAULT_AI_BASE_URL } = require('@/lib/ai-base-url');
+        const envSource: string = require('node:fs').readFileSync(
+            require('node:path').join(__dirname, '../../src/env.ts'),
+            'utf8',
+        );
+        const declared = /AI_BASE_URL: z\.string\(\)\.url\(\)\.default\('([^']+)'\)/.exec(envSource);
+        expect(declared).not.toBeNull();
+        expect(declared![1]).toBe(DEFAULT_AI_BASE_URL);
+        expect(load({ AI_BASE_URL: DEFAULT_AI_BASE_URL })()).toBe(false);
+    });
+});
