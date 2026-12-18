@@ -150,7 +150,7 @@ describe('ingestGlobalCorpus — embeddings preflight + provider selection', () 
         const { ingestGlobalCorpus } = require('../../scripts/rag/corpus');
         const result = await ingestGlobalCorpus(fakePrisma, [entry]);
 
-        expect(result).toEqual({ created: 1, skipped: 0 });
+        expect(result).toEqual({ created: 1, skipped: 0, backfilled: 0, embedded: true });
         expect(getEmbeddingProvider).toHaveBeenCalledTimes(1);
         expect(getAiProvider).not.toHaveBeenCalled();
         expect(embed).toHaveBeenCalledWith({ texts: [entry.text] });
@@ -170,6 +170,8 @@ describe('ingestGlobalCorpus — embeddings preflight + provider selection', () 
         const fakePrisma = {
             knowledgeChunk: { findMany, create },
             $executeRaw: jest.fn(),
+            // No chunk of the batch is missing its vector.
+            $queryRaw: jest.fn().mockResolvedValue([]),
         };
 
         process.env.AI_EMBED_BASE_URL = 'https://embeddings.example.com/v1';
@@ -177,7 +179,7 @@ describe('ingestGlobalCorpus — embeddings preflight + provider selection', () 
 
         const { ingestGlobalCorpus } = require('../../scripts/rag/corpus');
         const result = await ingestGlobalCorpus(fakePrisma, [entry]);
-        expect(result).toEqual({ created: 0, skipped: 1 });
+        expect(result).toEqual({ created: 0, skipped: 1, backfilled: 0, embedded: true });
         expect(create).not.toHaveBeenCalled();
     });
 
@@ -198,5 +200,101 @@ describe('ingestGlobalCorpus — embeddings preflight + provider selection', () 
             /RAG corpus ingestion needs an embeddings backend/,
         );
         expect(findMany).not.toHaveBeenCalled();
+    });
+});
+
+describe('ingestGlobalCorpus — the explicit keyword-only mode (owner decision 2026-12-18)', () => {
+    // Production had no embeddings backend and an EMPTY knowledge base, so
+    // every /knowledge/ask retrieved nothing. `keywordOnly` writes the chunks
+    // without vectors so the keyword branch can find them; the default mode
+    // later fills the vectors in. Neither mode may degrade into the other.
+    let snap: Record<string, string | undefined>;
+    const entry = {
+        source: 'Agri-SaaS agronomy desk (original)' as const,
+        sourceRef: 'unit-test-entry',
+        text: 'Овесът е житна култура. Прибирането става при зряло зърно.',
+        language: 'bg' as const,
+    };
+
+    beforeEach(() => {
+        snap = snapshotEnv();
+        clearEnv();
+        jest.resetModules();
+    });
+
+    afterEach(() => {
+        restoreEnv(snap);
+        jest.resetModules();
+        jest.dontMock('@/app-layer/ai/provider');
+    });
+
+    it('writes the chunks with no backend configured, and never calls an embedder', async () => {
+        const getEmbeddingProvider = jest.fn(() => {
+            throw new Error('keyword-only must not resolve an embedding provider');
+        });
+        jest.doMock('@/app-layer/ai/provider', () => ({ getAiProvider: jest.fn(), getEmbeddingProvider }));
+
+        const create = jest.fn().mockResolvedValue({ id: 'chunk-1' });
+        const $executeRaw = jest.fn();
+        const $queryRaw = jest.fn();
+        const fakePrisma = { knowledgeChunk: { findMany: jest.fn().mockResolvedValue([]), create }, $executeRaw, $queryRaw };
+
+        const { ingestGlobalCorpus } = require('../../scripts/rag/corpus');
+        const result = await ingestGlobalCorpus(fakePrisma, [entry], { keywordOnly: true });
+
+        expect(result).toEqual({ created: 1, skipped: 0, backfilled: 0, embedded: false });
+        expect(create).toHaveBeenCalledTimes(1);
+        expect(create.mock.calls[0][0].data).toMatchObject({ tenantId: null, sourceRef: entry.sourceRef, text: entry.text });
+        expect(getEmbeddingProvider).not.toHaveBeenCalled();
+        expect($executeRaw).not.toHaveBeenCalled();
+    });
+
+    it('still refuses an unlicensed source in keyword-only mode', async () => {
+        const create = jest.fn();
+        const fakePrisma = { knowledgeChunk: { findMany: jest.fn().mockResolvedValue([]), create }, $executeRaw: jest.fn(), $queryRaw: jest.fn() };
+        const { ingestGlobalCorpus } = require('../../scripts/rag/corpus');
+        await expect(
+            ingestGlobalCorpus(fakePrisma, [{ ...entry, source: 'Some scraped site' }], { keywordOnly: true }),
+        ).rejects.toThrow();
+        expect(create).not.toHaveBeenCalled();
+    });
+
+    it('the default mode embeds a present chunk that a keyword-only seed left without a vector', async () => {
+        process.env.AI_EMBED_BASE_URL = 'https://embeddings.example.com/v1';
+        process.env.AI_EMBED_API_KEY = 'embed-key';
+        const embed = jest.fn().mockResolvedValue([{ vector: new Array(768).fill(0.02) }]);
+        jest.doMock('@/app-layer/ai/provider', () => ({ getAiProvider: jest.fn(), getEmbeddingProvider: jest.fn(() => ({ embed })) }));
+
+        const create = jest.fn();
+        const $executeRaw = jest.fn().mockResolvedValue(undefined);
+        const $queryRaw = jest.fn().mockResolvedValue([{ id: 'chunk-old', text: entry.text }]);
+        const fakePrisma = {
+            knowledgeChunk: { findMany: jest.fn().mockResolvedValue([{ source: entry.source, sourceRef: entry.sourceRef }]), create },
+            $executeRaw,
+            $queryRaw,
+        };
+
+        const { ingestGlobalCorpus } = require('../../scripts/rag/corpus');
+        const result = await ingestGlobalCorpus(fakePrisma, [entry]);
+
+        expect(result).toEqual({ created: 0, skipped: 1, backfilled: 1, embedded: true });
+        expect(create).not.toHaveBeenCalled();
+        expect(embed).toHaveBeenCalledWith({ texts: [entry.text] });
+        expect($executeRaw).toHaveBeenCalledTimes(1);
+    });
+
+    it('the default mode makes no embed call when every present chunk already has a vector', async () => {
+        process.env.AI_EMBED_BASE_URL = 'https://embeddings.example.com/v1';
+        process.env.AI_EMBED_API_KEY = 'embed-key';
+        const embed = jest.fn();
+        jest.doMock('@/app-layer/ai/provider', () => ({ getAiProvider: jest.fn(), getEmbeddingProvider: jest.fn(() => ({ embed })) }));
+        const fakePrisma = {
+            knowledgeChunk: { findMany: jest.fn().mockResolvedValue([{ source: entry.source, sourceRef: entry.sourceRef }]), create: jest.fn() },
+            $executeRaw: jest.fn(),
+            $queryRaw: jest.fn().mockResolvedValue([]),
+        };
+        const { ingestGlobalCorpus } = require('../../scripts/rag/corpus');
+        await ingestGlobalCorpus(fakePrisma, [entry]);
+        expect(embed).not.toHaveBeenCalled();
     });
 });
