@@ -179,7 +179,7 @@ describe('the query asks the database the right question', () => {
 describe('МЗХ ranks above EC and below ZarnoBorsa (#3136)', () => {
     // Owner ruling 2026-11-16. МЗХ covers the same five commodities as
     // ZarnoBorsa, so in steady state it leads nothing — its value is as the
-    // fallback when the ZarnoBorsa fetch is absent or stale, where the
+    // fallback when the ZarnoBorsa fetch is absent or stale (#3550), where the
     // alternative was EC's lagging national average.
     it('МЗХ leads when ZarnoBorsa is absent, beating an EC national average', async () => {
         feedRows([
@@ -418,12 +418,13 @@ describe('#3081 — ZarnoBorsa LEADS the benchmark set', () => {
     it('wins even when the EC figure is NEWER', () => {
         // Source outranks recency, not merely stage — otherwise a weekly EC
         // quote published after a daily ZarnoBorsa read would take the
-        // reference back.
+        // reference back. Read on 2026-11-16, while both are CURRENT: since
+        // #3550 a stale ZarnoBorsa row yields, which is the suite below.
         feedRows([
             series({ id: 'ec', stage: NATIONAL, price: 170, date: '2026-11-15', source: 'ec-agrifood' }),
             series({ id: 'zb', stage: 'EXW', price: 188.65, date: '2026-11-14', source: 'zarnoborsa' }),
         ]);
-        return getMarketReferences(['wheat']).then((refs) => {
+        return getMarketReferences(['wheat'], d('2026-11-16')).then((refs) => {
             expect(refs.get('wheat')?.source).toBe('zarnoborsa');
         });
     });
@@ -479,5 +480,63 @@ describe('#3081 — ZarnoBorsa LEADS the benchmark set', () => {
             // And still never our own noticeboard.
             expect(sources).not.toContain('exchange');
         });
+    });
+});
+
+describe('a stale source yields (#3550)', () => {
+    // Owner ruling 2026-12-18. The production state that found it: ZarnoBorsa
+    // last 2026-11-19, МЗХ last 2026-12-02, read on 2026-12-18.
+    const NOW = d('2026-12-18');
+
+    it('a ZarnoBorsa price a month old yields to a fresher МЗХ one', async () => {
+        feedRows([
+            series({ id: 'zb', stage: 'EXW', price: 188.65, source: 'zarnoborsa', date: '2026-11-19' }),
+            series({ id: 'mzh', stage: 'PURCHASE', price: 192, source: 'mzh', date: '2026-12-02' }),
+        ]);
+        const refs = await getMarketReferences(['wheat'], NOW);
+        expect(refs.get('wheat')).toMatchObject({ pricePerTonne: 192, source: 'mzh', observedAt: '2026-12-02' });
+    });
+
+    it('a FRESH ZarnoBorsa price still leads', async () => {
+        feedRows([
+            series({ id: 'zb', stage: 'EXW', price: 188.65, source: 'zarnoborsa', date: '2026-12-15' }),
+            series({ id: 'mzh', stage: 'PURCHASE', price: 192, source: 'mzh', date: '2026-12-16' }),
+        ]);
+        expect((await getMarketReferences(['wheat'], NOW)).get('wheat')?.source).toBe('zarnoborsa');
+    });
+
+    it('goes stale per source: МЗХ at 16 days is current, ZarnoBorsa at 8 is not', async () => {
+        feedRows([
+            series({ id: 'zb', stage: 'EXW', price: 188.65, source: 'zarnoborsa', date: '2026-12-10' }),
+            series({ id: 'mzh', stage: 'PURCHASE', price: 192, source: 'mzh', date: '2026-12-02' }),
+        ]);
+        expect((await getMarketReferences(['wheat'], NOW)).get('wheat')?.source).toBe('mzh');
+    });
+
+    it('between two stale sources the newer wins, and the price is still given, dated', async () => {
+        feedRows([
+            series({ id: 'zb', stage: 'EXW', price: 188.65, source: 'zarnoborsa', date: '2026-10-01' }),
+            series({ id: 'mzh', stage: 'PURCHASE', price: 192, source: 'mzh', date: '2026-10-20' }),
+        ]);
+        expect((await getMarketReferences(['wheat'], NOW)).get('wheat')).toMatchObject({ source: 'mzh', observedAt: '2026-10-20' });
+    });
+
+    it('a stale price is used when nothing else exists', async () => {
+        feedRows([series({ id: 'zb', stage: 'EXW', price: 188.65, source: 'zarnoborsa', date: '2026-11-19' })]);
+        expect((await getMarketReferences(['wheat'], NOW)).get('wheat')).toMatchObject({ source: 'zarnoborsa', observedAt: '2026-11-19' });
+    });
+
+    it('gives the same answer for either input order', async () => {
+        const rows = [
+            series({ id: 'zb', stage: 'EXW', price: 188.65, source: 'zarnoborsa', date: '2026-11-19' }),
+            series({ id: 'mzh', stage: 'PURCHASE', price: 192, source: 'mzh', date: '2026-12-02' }),
+            series({ id: 'ec', stage: NATIONAL, price: 183.29, source: 'ec-agrifood', date: '2026-12-01' }),
+        ];
+        const answers: string[] = [];
+        for (const order of [rows, [...rows].reverse(), [rows[1], rows[2], rows[0]]]) {
+            feedRows(order);
+            answers.push((await getMarketReferences(['wheat'], NOW)).get('wheat')!.source);
+        }
+        expect(answers).toEqual(['mzh', 'mzh', 'mzh']);
     });
 });
