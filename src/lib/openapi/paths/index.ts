@@ -26,6 +26,7 @@ import { registerWaterStripsPaths } from './water-strips.paths';
 import { registerParcelSlopePaths } from './parcel-slope.paths';
 import { registerParcelLandRulesPaths } from './parcel-land-rules.paths';
 import { registerLandscapeFeaturePaths } from './landscape-features.paths';
+import { registerSeuExportPaths } from './seu-export.paths';
 import { registerDashboardPaths } from './dashboard.paths';
 import { registerExchangeMessagingPaths } from './exchange-messaging.paths';
 import { registerTrendsPaths } from './trends.paths';
@@ -113,6 +114,7 @@ export function registerAllPaths(registry: OpenAPIRegistry): void {
     registerParcelSlopePaths(registry);
     registerParcelLandRulesPaths(registry);
     registerLandscapeFeaturePaths(registry);
+    registerSeuExportPaths(registry);
     registerDashboardPaths(registry);
     registerExchangeMessagingPaths(registry);
     registerTrendsPaths(registry);

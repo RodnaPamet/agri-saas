@@ -415,7 +415,9 @@ const ROOT = path.resolve(__dirname, '../..');
 // the map and its details behind «i», banked for an unknown never reading flat.
 // 284 → 285 (#3576): `landscape-features-section.test.tsx` — ДЗЕС 8
 // features in the map sheet, banked for delete going through the undo toast.
-const RENDERED_TEST_FLOOR = 285;
+// 285 → 286 (#3540): `seu-export-dialog.test.tsx` — the СЕУ pack's preview,
+// banked for naming every parcel ДФЗ would refuse.
+const RENDERED_TEST_FLOOR = 286;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,

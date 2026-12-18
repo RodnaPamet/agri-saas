@@ -61,6 +61,7 @@ import {
     type ParcelLandscapeFeatures,
 } from '@/components/agro/landscape-features';
 import { LandscapeFeaturesSection } from '@/components/agro/LandscapeFeaturesSection';
+import { SeuExportDialog } from '@/components/agro/SeuExportDialog';
 import {
     VEGETATION_INDICES,
     vegetationIndexById,
@@ -260,6 +261,9 @@ function LocationDetailBody() {
         () => searchParams.get('parcelId'),
     );
     const [showImport, setShowImport] = useState(false);
+    // «Файл за СЕУ» (#3540): the upload pack, with what would be refused first.
+    const [showSeuExport, setShowSeuExport] = useState(false);
+    const tSeu = useTranslations('ag.seuExport');
     const [manageOpen, setManageOpen] = useState(false);
     const [showDelete, setShowDelete] = useState(false);
     const [pendingDelete, setPendingDelete] = useState<{ id: string; name: string } | null>(null);
@@ -725,6 +729,9 @@ function LocationDetailBody() {
                                 <Popover.Item onClick={() => { setManageOpen(false); setShowImport(true); }}>
                                     {t('importParcels')}
                                 </Popover.Item>
+                                <Popover.Item onClick={() => { setManageOpen(false); setShowSeuExport(true); }}>
+                                    {tSeu('menuItem')}
+                                </Popover.Item>
                                 <Popover.Item destructive onClick={() => { setManageOpen(false); setShowDelete(true); }}>
                                     {t('deleteParcels')}
                                 </Popover.Item>
@@ -793,6 +800,7 @@ function LocationDetailBody() {
             activeTab={tab}
             onTabChange={setTab}
         >
+            <SeuExportDialog open={showSeuExport} setOpen={setShowSeuExport} locationId={locationId} />
             {tab === 'overview' && (
                 <div className="space-y-default">
                     <SmartDefaultsBanner data={smartQ.data} />

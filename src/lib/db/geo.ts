@@ -1508,3 +1508,31 @@ export function featureNdviMonthsSql(tenantId: string, parcelId: string): Prisma
         CROSS JOIN LATERAL (SELECT ST_Clip(m."rast", ST_Transform(f.g, m.srid)) AS r) c
         ORDER BY f."id", m."month"`;
 }
+
+// ── The СЕУ upload pack (#3540, roadmap step 7) ────────────────────────────
+
+/**
+ * A farm's (or one block's) parcels as the СЕУ pack needs them: one row per
+ * POLYGON PART (СЕУ splits a multipolygon itself; we split it first so the
+ * farmer sees what will arrive), with the checks ДФЗ's guide lists run here,
+ * BEFORE anything is written, and nothing repaired — a fix would change the
+ * declared area. Outer rings clockwise, holes counter-clockwise (ESRI's rule).
+ */
+export function seuExportPartsSql(tenantId: string, locationId: string | null): Prisma.Sql {
+    return Prisma.sql`
+        WITH p AS (
+            SELECT "id", "name", "ekatte", "cadastralId", "geometry" AS g
+            FROM "Parcel"
+            WHERE "tenantId" = ${tenantId} AND "deletedAt" IS NULL AND "geometry" IS NOT NULL
+              AND (${locationId}::text IS NULL OR "locationId" = ${locationId})
+        )
+        SELECT p."id" AS "parcelId", p."name", p."ekatte", p."cadastralId",
+               ST_IsValid(p.g) AS valid,
+               CASE WHEN NOT ST_IsValid(p.g) THEN ST_IsValidReason(p.g) END AS reason,
+               d.path[1] AS part,
+               ST_NPoints(d.geom) AS "nPoints",
+               ST_AsGeoJSON(ST_ForcePolygonCW(d.geom), 9) AS geojson,
+               ST_Area(d.geom::geography) / 1000.0 AS "areaDka"
+        FROM p CROSS JOIN LATERAL ST_Dump(p.g) d
+        ORDER BY p."name", p."id", d.path[1]`;
+}

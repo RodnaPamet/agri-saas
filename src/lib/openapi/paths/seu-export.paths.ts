@@ -1,0 +1,56 @@
+/**
+ * The СЕУ upload pack (#3540, roadmap step 7; web only).
+ */
+import { z } from '@/lib/openapi/zod';
+import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
+import { codedErrorResponses, op } from './helpers';
+import { SeuExportQuerySchema } from '@/app-layer/schemas/seu-export.schemas';
+
+const TenantParams = z.object({
+    tenantSlug: z.string().openapi({ param: { name: 'tenantSlug', in: 'path' }, example: 'acme' }),
+});
+
+export const SeuPreviewSchema = z
+    .object({
+        parcels: z.number().int(),
+        records: z.number().int().openapi({ description: 'Polygons written: a multipolygon parcel is one per part.' }),
+        rejected: z.array(
+            z.object({
+                parcelId: z.string(),
+                name: z.string(),
+                reason: z.enum(['invalid-geometry', 'too-many-points']),
+                detail: z.string().nullable().openapi({ description: 'PostGIS\'s reason, or the point count.' }),
+            }),
+        ).openapi({ description: 'Parcels ДФЗ\'s rules would refuse. Left out of the zip and named in its README; never repaired.' }),
+    })
+    .openapi('SeuExportPreview');
+
+export function registerSeuExportPaths(registry: OpenAPIRegistry): void {
+    op(registry, {
+        method: 'get',
+        path: '/api/t/{tenantSlug}/agro/exports/seu',
+        operationId: 'downloadSeuExport',
+        summary: 'The СЕУ upload pack: parcels as a shapefile zip',
+        description:
+            'In the format ДФЗ\'s СЕУ itself exports (read from a real export): Polygon, WGS84 lon/lat, '
+            + 'dBASE III with UTF-8 text and СЕУ\'s 20 fields; name, label, ЕКАТТЕ, масив and area (decares) '
+            + 'filled. Checked against ДФЗ\'s rules first (valid geometry, at most 5,000 points); a parcel that '
+            + 'fails is left out and named in README.txt. `X-Agrent-Seu-Rejected` carries how many.',
+        tags: ['Exports'],
+        params: TenantParams,
+        query: SeuExportQuerySchema,
+        extraResponses: codedErrorResponses({ 400: 'INVALID_BODY: locationId is not a block id.' }),
+        success: { status: 200, description: 'The zip.', content: { 'application/zip': z.string().openapi({ format: 'binary' }) } },
+    });
+    op(registry, {
+        method: 'get',
+        path: '/api/t/{tenantSlug}/agro/exports/seu/preview',
+        operationId: 'previewSeuExport',
+        summary: 'What the СЕУ pack would hold, and which parcels would be refused',
+        tags: ['Exports'],
+        params: TenantParams,
+        query: SeuExportQuerySchema,
+        extraResponses: codedErrorResponses({ 400: 'INVALID_BODY: locationId is not a block id.' }),
+        success: { status: 200, description: 'The preview.', schema: SeuPreviewSchema },
+    });
+}

@@ -28288,6 +28288,61 @@ exports[`API contract — per-schema snapshots schema: SetUiLanguageResponse 1`]
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: SeuExportPreview 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "parcels": {
+      "type": "integer"
+    },
+    "records": {
+      "type": "integer",
+      "description": "Polygons written: a multipolygon parcel is one per part."
+    },
+    "rejected": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "parcelId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "invalid-geometry",
+              "too-many-points"
+            ]
+          },
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "PostGIS's reason, or the point count."
+          }
+        },
+        "required": [
+          "parcelId",
+          "name",
+          "reason",
+          "detail"
+        ]
+      },
+      "description": "Parcels ДФЗ's rules would refuse. Left out of the zip and named in its README; never repaired."
+    }
+  },
+  "required": [
+    "parcels",
+    "records",
+    "rejected"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: SharePointAdminConnection 1`] = `
 "{
   "type": "object",
