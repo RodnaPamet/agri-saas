@@ -51,10 +51,11 @@ function height(row: number, col: number): number {
     const dx = (O.x + col * CHM_PIXEL_M - sx) * k;
     const dy = (O.y - row * CHM_PIXEL_M - sy) * k;
     const near = (x: number, y: number, r: number) => (dx - x) ** 2 + (dy - y) ** 2 <= r * r;
-    // A single tree: crown 10 m across.
+    // A single tree: crown 10 m across. Classified, never suggested.
     if (near(100, 100, 5)) return 12;
-    // A row of four crowns, 6 m across, centres 8 m apart (gaps of 2 m).
-    for (let i = 0; i < 4; i++) if (near(200 + i * 8, 300, 3)) return 9;
+    // A row of four crowns, 9 m across, centres 11 m apart (gaps of 2 m):
+    // ~250 m² of canopy, over the 200 m² a suggestion needs.
+    for (let i = 0; i < 4; i++) if (near(200 + i * 11, 300, 4.5)) return 9;
     // A hedge: 80 × 4 m.
     if (dx >= 300 && dx <= 380 && dy >= 100 && dy <= 104) return 3;
     // Woodland: 70 × 70 m = 0.49 ha.
@@ -111,7 +112,7 @@ describeFn('landscape features — real PostGIS', () => {
         await globalPrisma.$disconnect();
     });
 
-    it('finds the tree, the row, the hedge — and leaves out the woodland and the speck', async () => {
+    it('suggests the row and the hedge — and leaves out the single tree, the woodland and the speck', async () => {
         const r = await scanParcelLandscapeFeatures(ADMIN_A, parcelId, deps);
         expect(r.status).toBe('scanned');
         // 0.49 ha of woodland, give or take the pixel edge.
@@ -120,16 +121,17 @@ describeFn('landscape features — real PostGIS', () => {
 
         const got = await getParcelLandscapeFeatures(ADMIN_A, parcelId);
         const kinds = got.features.map((f) => f.kind).sort();
-        expect(kinds).toEqual(['HEDGEROW', 'SINGLE_TREE', 'TREE_ROW']);
+        // No single tree (owner 2026-12-19: medium and large only).
+        expect(kinds).toEqual(['HEDGEROW', 'TREE_ROW']);
         const row = got.features.find((f) => f.kind === 'TREE_ROW')!;
-        expect(row.lengthM).toBeGreaterThan(25);
-        expect(row.lengthM).toBeLessThan(35);
+        expect(row.lengthM).toBeGreaterThan(38);
+        expect(row.lengthM).toBeLessThan(48);
+        expect(row.areaM2).toBeGreaterThanOrEqual(200);
+        expect(row.maxHeightM).toBe(9);
+        expect(row.imageryDate).toBe('2019-03-27');
         const hedge = got.features.find((f) => f.kind === 'HEDGEROW')!;
         expect(hedge.lengthM).toBeGreaterThan(75);
         expect(hedge.widthM).toBeLessThan(7);
-        const tree = got.features.find((f) => f.kind === 'SINGLE_TREE')!;
-        expect(tree.maxHeightM).toBe(12);
-        expect(tree.imageryDate).toBe('2019-03-27');
         expect(got.features.every((f) => f.status === 'SUGGESTED' && f.source === 'meta-chm-v1')).toBe(true);
         expect(got.noCutting).toEqual({ from: '03-01', to: '07-31' });
         expect(got.attribution).toMatch(/Meta/);
@@ -147,16 +149,15 @@ describeFn('landscape features — real PostGIS', () => {
 
     it("a rescan keeps the farmer's decisions and never brings a deleted one back", async () => {
         const before = await getParcelLandscapeFeatures(ADMIN_A, parcelId);
-        const tree = before.features.find((f) => f.kind === 'SINGLE_TREE')!;
+        const row = before.features.find((f) => f.kind === 'TREE_ROW')!;
         const hedge = before.features.find((f) => f.kind === 'HEDGEROW')!;
-        await decideLandscapeFeature(ADMIN_A, tree.id, 'CONFIRMED');
+        await decideLandscapeFeature(ADMIN_A, row.id, 'CONFIRMED');
         await decideLandscapeFeature(ADMIN_A, hedge.id, 'DELETED');
 
         await scanParcelLandscapeFeatures(ADMIN_A, parcelId, deps, { force: true });
         const after = await getParcelLandscapeFeatures(ADMIN_A, parcelId);
-        expect(after.features.filter((f) => f.kind === 'SINGLE_TREE')).toEqual([expect.objectContaining({ id: tree.id, status: 'CONFIRMED' })]);
+        expect(after.features.filter((f) => f.kind === 'TREE_ROW')).toEqual([expect.objectContaining({ id: row.id, status: 'CONFIRMED' })]);
         expect(after.features.some((f) => f.kind === 'HEDGEROW')).toBe(false);
-        expect(after.features.filter((f) => f.kind === 'TREE_ROW')).toHaveLength(1);
     });
 
     it('a redrawn feature is the farmer\'s, confirmed, and measured again', async () => {
@@ -168,6 +169,19 @@ describeFn('landscape features — real PostGIS', () => {
         const redrawn = (await getParcelLandscapeFeatures(ADMIN_A, parcelId)).features.find((f) => f.id === row.id)!;
         expect(redrawn).toMatchObject({ status: 'CONFIRMED', source: 'farmer' });
         expect(redrawn.lengthM).toBeGreaterThan(35);
+    });
+
+    it('hides a single-tree or small suggestion written before the rule, but never a confirmed one', async () => {
+        const insert = (kind: string, status: string, areaM2: number) => globalPrisma.$executeRawUnsafe(
+            `INSERT INTO "LandscapeFeature" ("id","tenantId","parcelId","kind","status","geometry","areaM2","lengthM","widthM","maxHeightM","source","createdAt","updatedAt")
+             VALUES ($1,$2,$3,$4::"LandscapeFeatureKind",$5::"LandscapeFeatureStatus",ST_Multi(ST_MakeEnvelope(24.601,43.401,24.6011,43.4011,4326)),$6,10,8,7,'meta-chm-v1',NOW(),NOW())`,
+            randomUUID(), TENANT_A, parcelId, kind, status, areaM2,
+        );
+        await insert('SINGLE_TREE', 'SUGGESTED', 80);
+        await insert('TREE_GROUP', 'SUGGESTED', 150);
+        await insert('SINGLE_TREE', 'CONFIRMED', 80);
+        const got = await getParcelLandscapeFeatures(ADMIN_A, parcelId);
+        expect(got.features.filter((f) => f.areaM2 < 200)).toEqual([expect.objectContaining({ kind: 'SINGLE_TREE', status: 'CONFIRMED' })]);
     });
 
     it("another farm cannot read, decide or redraw this farm's features", async () => {
