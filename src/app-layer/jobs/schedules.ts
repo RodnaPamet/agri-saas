@@ -530,6 +530,16 @@ export const ALL_SCHEDULES: ScheduleDefinition[] = [
         defaultPayload: {},
     },
     {
+        /*
+         * #3582 — 12 months of Sentinel-2 NDVI per parcel from the public
+         * archive on AWS. 02:40 UTC; bounded, oldest-checked parcels first.
+         */
+        name: 'sentinel-ndvi-sync',
+        pattern: '40 2 * * *',
+        description: 'Keep 12 months of Sentinel-2 NDVI per parcel, from the public AWS archive (#3582)',
+        defaultPayload: {},
+    },
+    {
         name: 'weather-pull',
         pattern: '0 6 * * *',     // daily at 06:00 UTC
         description: 'Pull daily weather (Open-Meteo) for every farm location, then evaluate spray-window, disease-risk and frost agro-signals',

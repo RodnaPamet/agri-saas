@@ -792,6 +792,15 @@ export interface LandscapeFeatureScanPayload {
     parcelId?: string;
 }
 
+/**
+ * sentinel-ndvi-sync — 12 months of Sentinel-2 NDVI per parcel (#3582).
+ * Both set: one parcel. Neither: the nightly sweep.
+ */
+export interface SentinelNdviSyncPayload {
+    tenantId?: string;
+    parcelId?: string;
+}
+
 export interface WeatherPullPayload {
     tenantId?: string;
 }
@@ -1147,6 +1156,7 @@ export interface JobPayloadMap {
     'agronomy-copilot': AgronomyCopilotPayload;
     'classify-photo': ClassifyPhotoPayload;
     'weather-pull': WeatherPullPayload;
+    'sentinel-ndvi-sync': SentinelNdviSyncPayload;
     'dem-tile-sync': DemTileSyncPayload;
     'landscape-feature-scan': LandscapeFeatureScanPayload;
     'spatial-import': SpatialImportJobPayload;
@@ -1492,6 +1502,14 @@ export const JOB_DEFAULTS: Record<JobName, {
     'landscape-feature-scan': {
         // Idempotent: a parcel already scanned for its outline is skipped, and
         // a rescan replaces only SUGGESTED rows. One retry for a tile-host blip.
+        attempts: 2,
+        backoff: { type: 'exponential', delay: 60_000 },
+        removeOnComplete: 100,
+        removeOnFail: 200,
+    },
+    'sentinel-ndvi-sync': {
+        // Idempotent: months already stored are skipped and each month is an
+        // upsert. One retry for an archive blip.
         attempts: 2,
         backoff: { type: 'exponential', delay: 60_000 },
         removeOnComplete: 100,

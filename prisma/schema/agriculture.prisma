@@ -543,6 +543,7 @@ model Parcel {
   workedParcels        WorkedParcel[]
   landscapeFeatures    LandscapeFeature[]
   landscapeScan        LandscapeFeatureScan?
+  ndviMonths           ParcelNdviMonth[]
 
   @@unique([id, tenantId])
   @@index([tenantId, locationId])
@@ -1620,5 +1621,35 @@ model LandscapeFeatureScan {
 
   @@unique([parcelId, tenantId])
   @@index([tenantId])
+}
+
+/// One month of Sentinel-2 NDVI over one parcel (#3582, roadmap step 6):
+/// the clearest scene of that month, read from the public archive on AWS
+/// (owner 2026-12-18: our own pipeline, not Earth Engine), as a raster of
+/// 10 m pixels in the scene's UTM zone. A month with no clear scene is a row
+/// too (`sceneId` null), so it is not searched again every night.
+///
+/// What it feeds: the 12-month checks for cleared landscape features and low
+/// scrub (#3583, #3584), and later «Риск» (#3585).
+model ParcelNdviMonth {
+  id          String                  @id @default(cuid())
+  tenantId    String
+  parcelId    String
+  /// The first day of the month.
+  month       DateTime                @db.Date
+  /// Null: no scene that month was clear enough over the parcel.
+  sceneId     String?
+  acquiredOn  DateTime?               @db.Date
+  /// Share of the parcel window's pixels clear of cloud, shadow and snow.
+  clearShare  Float?
+  /// NDVI, one 32-bit float band, nodata −2; in the scene's UTM.
+  rast        Unsupported("raster")?
+  checkedAt   DateTime                @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  parcel Parcel @relation(fields: [parcelId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  @@unique([parcelId, month])
+  @@index([tenantId, parcelId])
 }
 

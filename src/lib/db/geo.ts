@@ -1396,3 +1396,75 @@ export function parcelsNeedingLandscapeScanSql(limit: number): Prisma.Sql {
         ORDER BY p."updatedAt" ASC
         LIMIT ${limit}`;
 }
+
+// ── Sentinel-2 NDVI per parcel per month (#3582, roadmap step 6) ───────────
+
+/**
+ * A parcel's outline grown by `bufferM`, as a box in WGS84 (for the STAC
+ * search) and in each UTM zone Bulgaria's scenes come in (34N and 35N), so
+ * a scene of either zone can be read without another query in between.
+ */
+export function parcelImageryBoxesSql(tenantId: string, parcelId: string, bufferM: number): Prisma.Sql {
+    return Prisma.sql`
+        WITH p AS (
+            SELECT ST_Buffer(ST_Transform(
+                     CASE WHEN ST_IsValid("geometry") THEN "geometry"
+                          ELSE ST_CollectionExtract(ST_MakeValid("geometry"), 3) END, 32635), ${bufferM}::float8) AS g
+            FROM "Parcel"
+            WHERE "id" = ${parcelId} AND "tenantId" = ${tenantId}
+              AND "deletedAt" IS NULL AND "geometry" IS NOT NULL
+        ), b AS (
+            SELECT ST_Transform(g, 4326) AS w, g AS z35, ST_Transform(g, 32634) AS z34 FROM p
+        )
+        SELECT EXISTS (SELECT 1 FROM p) AS "hasOutline",
+               ST_XMin(w) AS "west", ST_YMin(w) AS "south", ST_XMax(w) AS "east", ST_YMax(w) AS "north",
+               ST_XMin(z35) AS "minX35", ST_YMin(z35) AS "minY35", ST_XMax(z35) AS "maxX35", ST_YMax(z35) AS "maxY35",
+               ST_XMin(z34) AS "minX34", ST_YMin(z34) AS "minY34", ST_XMax(z34) AS "maxX34", ST_YMax(z34) AS "maxY34"
+        FROM (SELECT 1) one LEFT JOIN b ON true`;
+}
+
+/**
+ * Write one month for a parcel: the scene's NDVI raster (WKB hex), or a row
+ * with no scene when the month had none clear enough. Replaces the month.
+ */
+export function upsertParcelNdviMonthSql(m: {
+    id: string;
+    tenantId: string;
+    parcelId: string;
+    month: string;
+    sceneId: string | null;
+    acquiredOn: string | null;
+    clearShare: number | null;
+    rasterHex: string | null;
+}): Prisma.Sql {
+    return Prisma.sql`
+        INSERT INTO "ParcelNdviMonth" ("id", "tenantId", "parcelId", "month", "sceneId", "acquiredOn", "clearShare", "rast", "checkedAt")
+        VALUES (${m.id}, ${m.tenantId}, ${m.parcelId}, ${m.month}::date, ${m.sceneId}, ${m.acquiredOn}::date,
+                ${m.clearShare}, ${m.rasterHex}::raster, now())
+        ON CONFLICT ("parcelId", "month") DO UPDATE
+           SET "sceneId" = EXCLUDED."sceneId", "acquiredOn" = EXCLUDED."acquiredOn",
+               "clearShare" = EXCLUDED."clearShare", "rast" = EXCLUDED."rast", "checkedAt" = now()`;
+}
+
+/** A parcel's stored months: which have a scene, and when each was last checked. */
+export function parcelNdviMonthsSql(tenantId: string, parcelId: string): Prisma.Sql {
+    return Prisma.sql`
+        SELECT to_char("month", 'YYYY-MM-DD') AS month, "sceneId", to_char("acquiredOn", 'YYYY-MM-DD') AS "acquiredOn",
+               "clearShare", "checkedAt",
+               CASE WHEN "rast" IS NULL THEN NULL ELSE (ST_SummaryStats("rast", 1, true)).mean END AS "meanNdvi"
+        FROM "ParcelNdviMonth"
+        WHERE "tenantId" = ${tenantId} AND "parcelId" = ${parcelId}
+        ORDER BY "month"`;
+}
+
+/** Parcels whose NDVI months are least recently checked — the nightly sweep's queue. Privileged. */
+export function parcelsForNdviSyncSql(limit: number): Prisma.Sql {
+    return Prisma.sql`
+        SELECT p."tenantId", p."id" AS "parcelId"
+        FROM "Parcel" p
+        LEFT JOIN (SELECT "parcelId", max("checkedAt") AS last FROM "ParcelNdviMonth" GROUP BY "parcelId") m
+               ON m."parcelId" = p."id"
+        WHERE p."deletedAt" IS NULL AND p."geometry" IS NOT NULL
+        ORDER BY m.last ASC NULLS FIRST
+        LIMIT ${limit}`;
+}
