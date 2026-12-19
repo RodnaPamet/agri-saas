@@ -13,7 +13,8 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { randomUUID } from 'crypto';
 import { DB_URL, DB_AVAILABLE } from './db-helper';
 import { makeRequestContext } from '../helpers/make-context';
-import { insertOsmWaterFeaturesSql } from '@/lib/db/geo';
+import { insertOsmWaterFeaturesSql, waterZoneSql } from '@/lib/db/geo';
+import { KKKR_WATER_CODE_LIST } from '@/lib/regulatory/surface-water';
 import { getParcelWaterStrips } from '@/app-layer/usecases/water-strips';
 
 const globalPrisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: DB_URL }) });
@@ -137,6 +138,25 @@ describeFn('water strips — real PostGIS', () => {
         expect(s50).toBeLessThan(11_500);
         expect(r.widthPending).toBe('slope');
         expect(r.osmAttribution).toBe(false);
+    });
+
+    it('the shut-off zone (#3540 step 7) is the same strip, as a polygon inside the parcel', async () => {
+        const osm = await globalPrisma.osmWaterLoad.findFirst({ where: { current: true }, select: { id: true } });
+        const zone = (metres: number, parcelId: string) => globalPrisma.$queryRaw<Array<{ geojson: string; areaM2: number }>>(
+            waterZoneSql({ tenantId: TENANT_A, parcelId, kkkrCodes: KKKR_WATER_CODE_LIST, osmLoadId: osm?.id ?? null, metres }),
+        );
+        const strips = await getParcelWaterStrips(READER_A, ids.nearRiver!);
+        const s10 = strips.strips.find((s) => s.metres === 10)!.areaHa * 10_000;
+        const [z] = await zone(10, ids.nearRiver!);
+        expect(Math.abs(Number(z!.areaM2) - s10)).toBeLessThan(1);
+        const g = JSON.parse(z!.geojson) as { type: string; coordinates: number[][][][] };
+        expect(g.type).toBe('MultiPolygon');
+        // Along the east edge, where the river is: every point within the parcel's box.
+        const lons = g.coordinates.flat(2).map((p) => p[0]!);
+        expect(Math.min(...lons)).toBeGreaterThan(25.0 + D - metresToLon(8));
+        expect(Math.max(...lons)).toBeLessThanOrEqual(25.0 + D + 1e-9);
+        // No water within 50 m: no zone.
+        expect(await zone(10, ids.far!)).toEqual([]);
     });
 
     it('a quarry beside the field is land, not water', async () => {

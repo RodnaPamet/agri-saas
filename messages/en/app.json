@@ -2911,7 +2911,7 @@
             "download": "Download the .zip",
             "seuHeading": "For SEU",
             "gpsHeading": "For the tractor's GPS guidance",
-            "gpsDescription": "The parcel boundaries and one AB line per parcel, along the field's longest straight edge, as plain shapefiles the terminal imports from a USB stick.",
+            "gpsDescription": "The parcel boundaries, one AB line per parcel, and the strips along water where the machine stops fertilising or spraying. As shapefiles for any terminal and as ISOXML (TASKDATA) for ISOBUS.",
             "gpsDownload": "Download the GPS .zip"
         },
         "streetSlope": {

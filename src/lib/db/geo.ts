@@ -1060,21 +1060,11 @@ export function insertOsmWaterFeaturesSql(
 }
 
 /**
- * The surface water near one parcel and how much of the parcel lies within
- * 5, 10 and 50 m of it — from the cadastre's water parcels AND the current OSM
- * load together.
- *
- * Tenant-scoped by equality, like `nitrateZoneCoverageSql`; no row for a
- * parcel that is not the tenant's, is deleted or has no outline. Candidates
- * are found by box first (~0.001°, comfortably over 50 m at Bulgaria's
- * latitudes): the cadastre rows by their four derived bbox columns — their
- * outline is JSONB with no spatial index — and the OSM rows by GIST. Only
- * then is any distance measured, on the spheroid.
- *
- * `nearest` is the five closest features within 50 m, nearest first. The
- * strip areas are of the PARCEL inside each buffer, in m².
+ * The water a parcel's strips are measured from (shared by `waterStripsSql`
+ * and `waterZoneSql`): CTEs `p` (the parcel), `within` (counted water within
+ * 50 m) and `u` (their union). See `waterStripsSql` for the lookup.
  */
-export function waterStripsSql(args: {
+function waterNearCtes(args: {
     tenantId: string;
     parcelId: string;
     kkkrCodes: readonly string[];
@@ -1109,7 +1099,32 @@ export function waterStripsSql(args: {
             SELECT * FROM near WHERE d <= 50
         ), u AS (
             SELECT ST_Union(w) AS uw FROM within
-        )
+        )`;
+}
+
+/**
+ * The surface water near one parcel and how much of the parcel lies within
+ * 5, 10 and 50 m of it — from the cadastre's water parcels AND the current OSM
+ * load together.
+ *
+ * Tenant-scoped by equality, like `nitrateZoneCoverageSql`; no row for a
+ * parcel that is not the tenant's, is deleted or has no outline. Candidates
+ * are found by box first (~0.001°, comfortably over 50 m at Bulgaria's
+ * latitudes): the cadastre rows by their four derived bbox columns — their
+ * outline is JSONB with no spatial index — and the OSM rows by GIST. Only
+ * then is any distance measured, on the spheroid.
+ *
+ * `nearest` is the five closest features within 50 m, nearest first. The
+ * strip areas are of the PARCEL inside each buffer, in m².
+ */
+export function waterStripsSql(args: {
+    tenantId: string;
+    parcelId: string;
+    kkkrCodes: readonly string[];
+    osmLoadId: string | null;
+}): Prisma.Sql {
+    return Prisma.sql`
+        ${waterNearCtes(args)}
         SELECT p.repaired,
                ST_Area(p.g::geography) AS "parcelM2",
                (SELECT coalesce(json_agg(json_build_object(
@@ -1123,6 +1138,32 @@ export function waterStripsSql(args: {
                CASE WHEN u.uw IS NULL THEN 0
                     ELSE ST_Area(ST_Intersection(p.g, ST_Buffer(u.uw::geography, 50)::geometry)::geography) END AS "m2Within50"
         FROM p LEFT JOIN u ON true`;
+}
+
+/**
+ * The part of one parcel within `metres` of counted surface water, as WGS84
+ * GeoJSON (MultiPolygon) — the shut-off zone a sprayer or spreader is given
+ * (#3540 step 7; owner 2026-12-19: water buffers). Null when no water is
+ * within 50 m or the strip misses the parcel. The same water and the same
+ * spheroid buffer as `waterStripsSql`, so the zone is exactly the strip the
+ * «Какво важи» card measures.
+ */
+export function waterZoneSql(args: {
+    tenantId: string;
+    parcelId: string;
+    kkkrCodes: readonly string[];
+    osmLoadId: string | null;
+    metres: number;
+}): Prisma.Sql {
+    return Prisma.sql`
+        ${waterNearCtes(args)}
+        , z AS (
+            SELECT ST_CollectionExtract(ST_Intersection(p.g, ST_Buffer(u.uw::geography, ${args.metres}::float8)::geometry), 3) AS g
+            FROM p JOIN u ON u.uw IS NOT NULL
+        )
+        SELECT ST_AsGeoJSON(ST_Multi(ST_ForcePolygonCW(z.g)), 8) AS geojson, ST_Area(z.g::geography) AS "areaM2"
+        FROM z
+        WHERE NOT ST_IsEmpty(z.g)`;
 }
 
 // ── Elevation and slope (roadmap step 3, #3521) ───────────────────────────
