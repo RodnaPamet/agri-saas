@@ -16,7 +16,9 @@ import JSZip from 'jszip';
 import type { RequestContext } from '../types';
 import { assertCanRead } from '../policies/common';
 import { runInTenantContext } from '@/lib/db-context';
-import { seuExportPartsSql } from '@/lib/db/geo';
+import { seuBlocksPartsSql, seuExportPartsSql } from '@/lib/db/geo';
+import { assertFeatureEnabled } from '@/lib/feature-flags';
+import { ORTHO_FLAG } from './ortho-imagery';
 import { fieldSettlement } from './cadastre-search';
 import { WGS84_PRJ, writePolygonShapefile, type DbfField, type PolygonRecord } from '@/lib/spatial/shapefile-writer';
 
@@ -77,7 +79,10 @@ export function masivOf(cadastralId: string | null, name: string): string | null
     return null;
 }
 
-function plan(rows: PartRow[]) {
+/** Whose outlines these are: the farm's parcels, or МЗХ physical blocks. */
+type Source = 'parcels' | 'blocks';
+
+function plan(rows: PartRow[], source: Source = 'parcels') {
     const byParcel = new Map<string, PartRow[]>();
     for (const r of rows) byParcel.set(r.parcelId, [...(byParcel.get(r.parcelId) ?? []), r]);
     const records: PolygonRecord[] = [];
@@ -105,7 +110,9 @@ function plan(rows: PartRow[]) {
                     label: p.name,
                     virtual_ar: Math.round(Number(p.areaDka) * 1000) / 1000,
                     ekate: ekatte,
-                    masiv: masivOf(p.cadastralId, p.name),
+                    // A ФБ's number is its own field, not a масив (#3629).
+                    masiv: source === 'blocks' ? null : masivOf(p.cadastralId, p.name),
+                    block: source === 'blocks' ? p.name : null,
                 },
             });
         }
@@ -134,7 +141,52 @@ export async function buildSeuExport(
     locationId: string | null,
     now: Date = new Date(),
 ): Promise<{ zip: Buffer; preview: SeuPreview }> {
-    const p = plan(await readParts(ctx, locationId));
+    return zipPack(plan(await readParts(ctx, locationId)), now, 'Парцели');
+}
+
+// ── Any set of МЗХ physical blocks (#3629) ────────────────────────────────
+
+/** At most this many ФБ in one pack. */
+export const SEU_BLOCKS_MAX = 200;
+
+export interface SeuBlockInput {
+    id: string;
+    geometry: unknown;
+}
+
+async function readBlockParts(ctx: RequestContext, blocks: readonly SeuBlockInput[]): Promise<PartRow[]> {
+    assertCanRead(ctx);
+    // The ФБ come from the orthophoto map, which is behind this flag.
+    await assertFeatureEnabled(ORTHO_FLAG, ctx.userId);
+    return runInTenantContext(ctx, (db) => db.$queryRaw<PartRow[]>(seuBlocksPartsSql(blocks)));
+}
+
+/**
+ * What the СЕУ pack for the selected ФБ would hold (owner, 2026-12-19: «the
+ * СЕУ download set of files needs to be able to be drawn for any set of fields
+ * selected on the map»). The outlines are the ones the client drew from our
+ * МЗХ proxy (`/ortho/blocks`, `/ortho/blocks/search`) — re-fetching up to 200
+ * from the Ministry at 6–12 s each is not a download anyone waits for — and
+ * they are checked and measured here as a parcel's are.
+ */
+export async function previewSeuBlocks(ctx: RequestContext, blocks: readonly SeuBlockInput[]): Promise<SeuPreview> {
+    const p = plan(await readBlockParts(ctx, blocks), 'blocks');
+    return { parcels: p.parcels, records: p.records.length, rejected: p.rejected };
+}
+
+export async function buildSeuBlocks(
+    ctx: RequestContext,
+    blocks: readonly SeuBlockInput[],
+    now: Date = new Date(),
+): Promise<{ zip: Buffer; preview: SeuPreview }> {
+    return zipPack(plan(await readBlockParts(ctx, blocks), 'blocks'), now, 'Физически блокове');
+}
+
+async function zipPack(
+    p: ReturnType<typeof plan>,
+    now: Date,
+    what: 'Парцели' | 'Физически блокове',
+): Promise<{ zip: Buffer; preview: SeuPreview }> {
     const files = writePolygonShapefile(SEU_FIELDS, p.records, now);
     const zip = new JSZip();
     zip.file('parcels.shp', files.shp);
@@ -145,12 +197,13 @@ export async function buildSeuExport(
     const lines = [
         'Файлове за СЕУ — Agrent',
         `Дата: ${now.toISOString().slice(0, 10)}`,
-        `Парцели: ${p.parcels - p.rejected.length} от ${p.parcels} (записи: ${p.records.length})`,
+        `${what}: ${p.parcels - p.rejected.length} от ${p.parcels} (записи: ${p.records.length})`,
         'Координатна система: WGS 84 (географски координати) — изберете я при качването в СЕУ.',
         'Площта (virtual_ar) е в декари, изчислена от очертанието.',
     ];
+    if (what === 'Физически блокове') lines.push('Очертанията са на физическите блокове на МЗХ — начертайте в тях парцелите, които заявявате.');
     if (p.rejected.length) {
-        lines.push('', 'Пропуснати парцели — поправете очертанието им и изтеглете отново:');
+        lines.push('', `Пропуснати ${what === 'Парцели' ? 'парцели' : 'блокове'} — поправете очертанието и изтеглете отново:`);
         for (const r of p.rejected) lines.push(`  - ${r.name}: ${REASON_BG[r.reason]}${r.reason === 'too-many-points' ? ` (${r.detail})` : ''}`);
     }
     zip.file('README.txt', `${lines.join('\r\n')}\r\n`);
