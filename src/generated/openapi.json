@@ -21217,6 +21217,13 @@
                 ],
                 "description": "ДЗЕС 4 bans plant protection products in its own width too."
               },
+              "grassedMetres": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "Of a 50 m strip (over 10%), the part that must be grassed: 5 m. The rest may be worked and sown but not fertilised or treated (methodology чл. 11, ал. 7; РД 09-792/2025). Null otherwise."
+              },
               "setBy": {
                 "type": "array",
                 "items": {
@@ -21272,6 +21279,7 @@
               "metres",
               "areaHa",
               "noSprayMetres",
+              "grassedMetres",
               "setBy",
               "assumedInZone",
               "pending",
@@ -21335,6 +21343,26 @@
               "applies",
               "kgPerDecare"
             ]
+          },
+          "nitrogenSplit": {
+            "type": "object",
+            "properties": {
+              "applies": {
+                "$ref": "#/components/schemas/RuleApplies"
+              },
+              "maxKgPerDecare": {
+                "type": "number"
+              },
+              "preSowingShare": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "applies",
+              "maxKgPerDecare",
+              "preSowingShare"
+            ],
+            "description": "ЗИУ 2.12 (РД 09-792/2025): inside a zone, over 10%, mineral nitrogen above `maxKgPerDecare` per decare is split — up to `preSowingShare` before sowing, the rest as top-dressing, no part above `maxKgPerDecare`."
           },
           "nitrogenWinterBan": {
             "type": "object",
@@ -21601,6 +21629,7 @@
           "slopeTillage",
           "nitrogenSlope",
           "nitrogenCeiling",
+          "nitrogenSplit",
           "nitrogenWinterBan",
           "rulesAsOf",
           "inputs",

@@ -31,6 +31,11 @@ export const ParcelLandRulesSchema = z
             metres: z.number().nullable(),
             areaHa: z.number().nullable(),
             noSprayMetres: z.number().nullable().openapi({ description: 'ДЗЕС 4 bans plant protection products in its own width too.' }),
+            grassedMetres: z.number().nullable().openapi({
+                description:
+                    'Of a 50 m strip (over 10%), the part that must be grassed: 5 m. The rest may be worked and sown but '
+                    + 'not fertilised or treated (methodology чл. 11, ал. 7; РД 09-792/2025). Null otherwise.',
+            }),
             setBy: z.array(z.enum(['dzes4', 'nvz'])),
             assumedInZone: z.boolean().openapi({
                 description: 'The zone was unknown and the width assumes the parcel is in one (the cautious side). Say so.',
@@ -57,6 +62,11 @@ export const ParcelLandRulesSchema = z
             }),
         }),
         nitrogenCeiling: z.object({ applies: Applies, kgPerDecare: z.number() }),
+        nitrogenSplit: z.object({ applies: Applies, maxKgPerDecare: z.number(), preSowingShare: z.number() }).openapi({
+            description:
+                'ЗИУ 2.12 (РД 09-792/2025): inside a zone, over 10%, mineral nitrogen above `maxKgPerDecare` per decare '
+                + 'is split — up to `preSowingShare` before sowing, the rest as top-dressing, no part above `maxKgPerDecare`.',
+        }),
         nitrogenWinterBan: z
             .object({
                 applies: Applies,

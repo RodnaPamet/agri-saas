@@ -24,10 +24,11 @@ function r(over: Partial<ParcelLandRules> = {}): ParcelLandRules {
     return {
         inZone: 'yes',
         zoneBasis: 'map',
-        waterStrip: { applies: 'yes', metres: 10, areaHa: 0.16, noSprayMetres: 10, assumedInZone: false, pending: [], lowConfidenceSlope: false, liquidFraction: null },
+        waterStrip: { applies: 'yes', metres: 50, areaHa: 1.04, noSprayMetres: 50, grassedMetres: 5, assumedInZone: false, pending: [], lowConfidenceSlope: false, liquidFraction: null },
         slopeTillage: { applies: 'yes', lowConfidenceSlope: false },
         nitrogenSlope: { applies: 'yes', rule: 'anti-erosion-subsurface' },
         nitrogenCeiling: { applies: 'yes', kgPerDecare: 17 },
+        nitrogenSplit: { applies: 'yes', maxKgPerDecare: 8, preSowingShare: 1 / 3 },
         nitrogenWinterBan: {
             applies: 'yes',
             half: 'north',
@@ -78,19 +79,24 @@ describe('the parcel rules, in their sections', () => {
     it('puts each rule in its section', () => {
         show(r());
         const water = screen.getByRole('region', { name: 'water' });
-        expect(water.textContent).toContain('No-fertiliser strip along the water: 10 m (0.16 ha of the parcel).');
+        expect(water.textContent).toContain('No-fertiliser strip along the water: 50 m (1.04 ha of the parcel).');
+        // РД 09-792/2025: of the 50 m, only the first 5 are grass.
+        expect(water.textContent).toContain('Only the first 5 m must be grass; the other 45 m may be ploughed and sown');
         const slope = screen.getByRole('region', { name: 'slope' });
         expect(slope.textContent).toContain(COPY.tillageYes);
         expect(slope.textContent).toContain(COPY.nSubsurface);
         const zone = screen.getByRole('region', { name: 'zone' });
         expect(zone.textContent).toContain('At most 17 kg of nitrogen per decare a year.');
+        // ЗИУ 2.12: over 10%, mineral nitrogen in two parts.
+        expect(zone.textContent).toContain('more than 8 kg of nitrogen per decare from mineral fertiliser goes on in two parts');
         expect(zone.textContent).toMatch(/1 November.*25 February/);
     });
 
     it('drops an exception with the ban’s own dates, keeps the others', () => {
         show(r());
         const zone = screen.getByRole('region', { name: 'zone' }).textContent ?? '';
-        expect(zone).not.toMatch(/sowing/i);
+        // The bare-land exception, by its own words — «sowing» alone is in the split-nitrogen line too.
+        expect(zone).not.toContain(COPY.winterBareForSowing.split(':')[0]);
         expect(zone).toMatch(/autumn/i);
         expect(zone).toMatch(/orchard/i);
     });

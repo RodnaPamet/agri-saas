@@ -27,6 +27,8 @@ export interface ParcelLandRules {
         metres: number | null;
         areaHa: number | null;
         noSprayMetres: number | null;
+        /** Of a 50 m strip, the grassed part (5 m); РД 09-792/2025. */
+        grassedMetres?: number | null;
         assumedInZone: boolean;
         pending: Array<'water' | 'slope'>;
         lowConfidenceSlope: boolean;
@@ -35,6 +37,7 @@ export interface ParcelLandRules {
     slopeTillage: { applies: Applies; lowConfidenceSlope: boolean };
     nitrogenSlope: { applies: Applies; rule: 'standard' | 'anti-erosion' | 'anti-erosion-subsurface' | 'specialist-scheme' | null };
     nitrogenCeiling: { applies: Applies; kgPerDecare: number };
+    nitrogenSplit?: { applies: Applies; maxKgPerDecare: number; preSowingShare: number };
     nitrogenWinterBan: {
         applies: Applies;
         half: 'south' | 'north' | null;
@@ -102,6 +105,10 @@ export function useLandRuleLines(parcelId: string | null | undefined): LandRuleP
     if (w.applies === 'yes' && w.metres !== null) {
         water.push({ key: 'strip', strong: true, text: t('stripYes', { metres: w.metres, ha: num(w.areaHa ?? 0, 2) }) });
         if (w.noSprayMetres) water.push({ key: 'spray', text: t('stripNoSpray', { metres: w.noSprayMetres }) });
+        // Of 50 m, only the first 5 are grass (РД 09-792/2025).
+        if (w.grassedMetres) {
+            water.push({ key: 'grassed', text: t('stripGrassed', { grassed: w.grassedMetres, rest: w.metres - w.grassedMetres }) });
+        }
         if (w.liquidFraction) {
             water.push({
                 key: 'liquid',
@@ -120,6 +127,10 @@ export function useLandRuleLines(parcelId: string | null | undefined): LandRuleP
     const nitrate: RuleLine[] = [];
     if (inZone) {
         nitrate.push({ key: 'ceiling', strong: true, text: t('nCeiling', { kg: data.nitrogenCeiling.kgPerDecare }) });
+        // ЗИУ 2.12: over 10%, mineral nitrogen in two goes (РД 09-792/2025).
+        if (data.nitrogenSplit?.applies === 'yes') {
+            nitrate.push({ key: 'split', strong: true, text: t('nSplit', { kg: data.nitrogenSplit.maxKgPerDecare }) });
+        }
         const ban = data.nitrogenWinterBan;
         if (ban?.applies === 'yes') {
             const half = ban.half === 'south' ? ban.south : ban.half === 'north' ? ban.north : null;

@@ -7,6 +7,9 @@ import {
     DZES6,
     DZES8_FEATURES,
     DZES_EXEMPTIONS,
+    ECO_INFRASTRUCTURE,
+    NITROGEN_SPLIT,
+    SPRAY_MIXING_MIN_DISTANCE_M,
     LEGAL_SOURCES,
     NVZ_NORTH_PROVINCES,
     NVZ_N_CEILING_KG_PER_DECARE,
@@ -141,6 +144,35 @@ describe('the numbers the orders state', () => {
             .sort()
             .at(-1);
         expect(RULES_AS_OF).toBe(newest);
-        for (const s of Object.values(LEGAL_SOURCES)) expect(s.url).toMatch(/^https:\/\/www\.mzh\.government\.bg\//);
+        // The ministry's own copy, or the State Gazette (ДВ) that published it.
+        for (const s of Object.values(LEGAL_SOURCES)) {
+            expect(s.url).toMatch(/^https:\/\/(www\.mzh\.government\.bg|dv\.parliament\.bg)\//);
+        }
+    });
+});
+
+describe('the orders read for #3522: the methodology and the eco-scheme', () => {
+    it('cites the methodology, its 2025 amendment and Наредба № 3 with their dates', () => {
+        expect(LEGAL_SOURCES.methodology2024).toMatchObject({ date: '2024-09-05' });
+        expect(LEGAL_SOURCES.methodology2025).toMatchObject({ date: '2025-07-25' });
+        expect(LEGAL_SOURCES.methodology2025.title).toContain('РД 09-792');
+        expect(LEGAL_SOURCES.ecoSchemes.title).toContain('10.03.2023');
+    });
+
+    it('ЗИУ 2.12 and 8.4 as the amendment writes them', () => {
+        expect(NITROGEN_SPLIT).toMatchObject({ slopeOverPct: 10, maxKgPerDecare: 8, preSowingShare: 1 / 3 });
+        expect(SPRAY_MIXING_MIN_DISTANCE_M).toBe(100);
+    });
+
+    it('the eco-scheme sets no size floor, so a tree group still has none', () => {
+        expect(ECO_INFRASTRUCTURE.paidAreaM2).toMatchObject({ singleTree: 30, hedgeOrTreeRowPerM: 9, treeGroupPerM2: 1.5, fallowPerM2: 1 });
+        expect(ECO_INFRASTRUCTURE.newBufferStripWidthM).toEqual([1, 20]);
+        expect(ECO_INFRASTRUCTURE.fallowMaxShareOfArable).toBe(0.07);
+        expect(DZES8_FEATURES.treeGroupMinM2).toBeNull();
+    });
+
+    it('a 50 m strip says which 5 m are grass', () => {
+        expect(waterBuffer({ ...steep, inNvz: false }).grassedMetres).toBe(5);
+        expect(waterBuffer({ ...gentle, inNvz: false }).grassedMetres).toBeNull();
     });
 });
