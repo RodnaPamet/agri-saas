@@ -1217,6 +1217,21 @@
       "documented": true
     },
     {
+      "path": "/api/t/{tenantSlug}/agro/locations/{locationId}/exports/seu",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/t/{tenantSlug}/agro/locations/{locationId}/exports/seu/preview",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/t/{tenantSlug}/agro/locations/{locationId}/exports/terminal",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/agro/locations/{locationId}/gndvi-tiles",
       "status": "live",
       "documented": true
