@@ -22,9 +22,12 @@ describe('writeTaskData', () => {
                 areaM2: 1_234_567.4,
                 boundary: [[square, hole]],
                 zones: [{ designator: 'Без торене и препарати (10 м)', polygons: [[strip]] }],
-                abLine: { name: 'AB 1', a: [24.6, 43.4], b: [24.6, 43.41] },
+                abLines: [
+                    { name: 'AB по ръба 1', a: [24.6, 43.4], b: [24.6, 43.41] },
+                    { name: 'AB по хоризонтала 1', a: [24.6, 43.405], b: [24.61, 43.405] },
+                ],
             },
-            { name: 'Втора', areaM2: 10, boundary: [[square]], zones: [], abLine: null },
+            { name: 'Втора', areaM2: 10, boundary: [[square]], zones: [], abLines: [] },
         ],
     });
     const doc = parse(xml).ISO11783_TaskData;
@@ -51,7 +54,9 @@ describe('writeTaskData', () => {
         expect(new Set(doc.PFD[0].PLN.map((p: { E: string }) => p.E)).size).toBe(2);
     });
 
-    it('the AB line is a guidance pattern of type AB with points A and B', () => {
+    it('each AB line is its own guidance pattern of type AB, in one group per parcel', () => {
+        expect(doc.PFD[0].GGP).toHaveLength(1);
+        expect(doc.PFD[0].GGP[0].GPN.map((g: { B: string }) => g.B)).toEqual(['AB по ръба 1', 'AB по хоризонтала 1']);
         const gpn = doc.PFD[0].GGP[0].GPN[0];
         expect(gpn.C).toBe('1');
         expect(gpn.LSG[0].A).toBe('5');

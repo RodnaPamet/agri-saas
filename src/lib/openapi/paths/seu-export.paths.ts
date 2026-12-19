@@ -49,8 +49,9 @@ export function registerSeuExportPaths(registry: OpenAPIRegistry): void {
         summary: 'The GPS-terminal pack: boundaries and AB lines as a shapefile zip',
         description:
             'For a tractor\'s guidance terminal, imported from USB (#3540, target 2): `boundaries` (Polygon; '
-            + '`name`, `area_ha`) and `ab_lines` (PolyLine, one per parcel along its longest straight edge; '
-            + '`name`, `length_m`, `heading` in degrees from north, A → B), both WGS84 lon/lat with a UTF-8 '
+            + '`name`, `area_ha`) and `ab_lines` (PolyLine; `name`, `kind`, `label`, `length_m`, `heading` in degrees '
+            + 'from north, A → B): `EDGE` «AB по ръба» along each parcel\'s longest straight edge, and on a parcel whose '
+            + 'median slope is over 10 % (ДЗЕС 5) also `CONTOUR` «AB по хоризонтала», across the slope (#3615). Both WGS84 lon/lat with a UTF-8 '
             + '`.cpg`, and a Bulgarian README. A parcel with an invalid outline is left out and named in the '
             + 'README. The parcels are the ones the СЕУ preview counts, so that preview tells what will be left out. '
             + 'Also `shutoff_zones` (Polygon; `name`, `zone` BOTH | NO_FERTILISER | NO_SPRAY, `width_m`, `label`, `area_ha`): '

@@ -22,7 +22,8 @@ export interface IsoPartfield {
     /** Outer ring first, then holes, per polygon part. */
     boundary: Ring[][];
     zones: Array<{ designator: string; polygons: Ring[][] }>;
-    abLine: { name: string; a: [number, number]; b: [number, number] } | null;
+    /** The edge line and, on a slope, the contour line (#3615), each its own pattern. */
+    abLines: Array<{ name: string; a: [number, number]; b: [number, number] }>;
 }
 
 const esc = (s: string) =>
@@ -57,11 +58,14 @@ export function writeTaskData(input: { partfields: IsoPartfield[]; software?: st
     const pfds = input.partfields.map((p, i) => {
         const boundary = polygons(p.boundary, 1, p.name, nextPln);
         const zones = p.zones.map((z) => polygons(z.polygons, 11, z.designator, nextPln)).join('');
-        const guidance = p.abLine
-            ? `<GGP A="GGP${++ggp}" B="${name32(p.abLine.name)}">`
-              + `<GPN A="GPN${++gpn}" B="${name32(p.abLine.name)}" C="1">`
-              + `<LSG A="5"><PNT A="6" C="${deg(p.abLine.a[1])}" D="${deg(p.abLine.a[0])}"/><PNT A="7" C="${deg(p.abLine.b[1])}" D="${deg(p.abLine.b[0])}"/></LSG>`
-              + '</GPN></GGP>'
+        const guidance = p.abLines.length
+            ? `<GGP A="GGP${++ggp}" B="${name32(p.name)}">`
+              + p.abLines
+                  .map((l) => `<GPN A="GPN${++gpn}" B="${name32(l.name)}" C="1">`
+                      + `<LSG A="5"><PNT A="6" C="${deg(l.a[1])}" D="${deg(l.a[0])}"/><PNT A="7" C="${deg(l.b[1])}" D="${deg(l.b[0])}"/></LSG>`
+                      + '</GPN>')
+                  .join('')
+              + '</GGP>'
             : '';
         return `<PFD A="PFD${i + 1}" C="${name32(p.name)}" D="${Math.max(0, Math.round(p.areaM2))}">${boundary}${zones}${guidance}</PFD>`;
     });
