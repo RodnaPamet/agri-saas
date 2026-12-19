@@ -180,3 +180,20 @@ describe('which half of the country a parcel is in', () => {
 function degPct(deg: number): number {
     return Math.tan((deg * Math.PI) / 180) * 100;
 }
+
+describe('РД 09-792/2025: the grassed 5 m and the split nitrogen (#3625)', () => {
+    it('of a 50 m strip only the first 5 m are grass; narrower strips are not split', () => {
+        expect(parcelRules(input({ slopePct: 12 })).waterStrip).toMatchObject({ metres: 50, grassedMetres: 5 });
+        expect(parcelRules(input({ slopePct: 8 })).waterStrip).toMatchObject({ metres: 10, grassedMetres: null });
+        expect(parcelRules(input({ slopePct: 12, water: { nearestM: null } })).waterStrip.grassedMetres).toBeNull();
+    });
+
+    it('nitrogen is split over 10% inside a zone, not at 10% or outside', () => {
+        const over = parcelRules(input({ zone: { status: 'inside' }, slopePct: 12 })).nitrogenSplit;
+        expect(over).toEqual({ applies: 'yes', maxKgPerDecare: 8, preSowingShare: 1 / 3 });
+        expect(parcelRules(input({ zone: { status: 'inside' }, slopePct: 10 })).nitrogenSplit.applies).toBe('no');
+        expect(parcelRules(input({ zone: { status: 'outside' }, slopePct: 12 })).nitrogenSplit.applies).toBe('no');
+        expect(parcelRules(input({ zone: { status: 'unknown' }, slopePct: 12 })).nitrogenSplit.applies).toBe('unknown');
+        expect(parcelRules(input({ zone: { status: 'inside' }, slopePct: null })).nitrogenSplit.applies).toBe('unknown');
+    });
+});

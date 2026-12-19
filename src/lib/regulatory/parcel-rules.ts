@@ -37,6 +37,8 @@ import {
     NVZ_WINTER_BANS,
     RULES_AS_OF,
     nitrogenSlopeRule,
+    nitrogenSplitApplies,
+    NITROGEN_SPLIT,
     nvzWinterBanFor,
     waterBuffer,
     type NitrogenSlopeRule,
@@ -118,6 +120,12 @@ export interface ParcelRules {
         areaHa: number | null;
         /** ДЗЕС 4 also bans plant protection products in its own width. */
         noSprayMetres: number | null;
+        /**
+         * Of a 50 m strip, the part that must be grassed (5 m); the rest may be
+         * worked and sown, not fertilised or treated (РД 09-792/2025). Null
+         * otherwise.
+         */
+        grassedMetres: number | null;
         /** Which order set the width: the wider of the two wins. */
         setBy: Array<'dzes4' | 'nvz'>;
         /** The zone was unknown and the width assumes the parcel is in one. */
@@ -138,6 +146,12 @@ export interface ParcelRules {
     nitrogenSlope: { applies: Applies; rule: NitrogenSlopeRule | null };
     /** The programme's annual nitrogen ceiling, inside a zone only. */
     nitrogenCeiling: { applies: Applies; kgPerDecare: number };
+    /**
+     * ЗИУ 2.12 (РД 09-792/2025): over 10% inside a zone, mineral nitrogen above
+     * `maxKgPerDecare` is split — up to `preSowingShare` before sowing, no part
+     * above `maxKgPerDecare`.
+     */
+    nitrogenSplit: { applies: Applies; maxKgPerDecare: number; preSowingShare: number };
     /**
      * The programme's winter ban on nitrogen (I.1), zone only. `half` null with
      * `applies` yes means the half is not known: both halves' dates are given.
@@ -182,12 +196,12 @@ export function parcelRules(input: ParcelRulesInput): ParcelRules {
     if (noWaterNear) {
         // No counted water within 50 m: no strip, whatever the slope.
         waterStrip = {
-            applies: 'no', metres: null, areaHa: null, noSprayMetres: null, setBy: [],
+            applies: 'no', metres: null, areaHa: null, noSprayMetres: null, grassedMetres: null, setBy: [],
             assumedInZone: false, pending: [], lowConfidenceSlope: false, liquidFraction: null,
         };
     } else if (pending.length > 0) {
         waterStrip = {
-            applies: 'unknown', metres: null, areaHa: null, noSprayMetres: null, setBy: [],
+            applies: 'unknown', metres: null, areaHa: null, noSprayMetres: null, grassedMetres: null, setBy: [],
             assumedInZone: false, pending, lowConfidenceSlope: false, liquidFraction: null,
         };
     } else {
@@ -207,6 +221,7 @@ export function parcelRules(input: ParcelRulesInput): ParcelRules {
             metres: b.metres,
             areaHa: strip ? strip.areaHa : null,
             noSprayMetres: b.noSprayMetres || null,
+            grassedMetres: b.grassedMetres,
             setBy: b.because.filter((x) => x.metres === widest).map((x) => x.rule),
             assumedInZone,
             pending: [],
@@ -237,6 +252,14 @@ export function parcelRules(input: ParcelRulesInput): ParcelRules {
         slopeTillage,
         nitrogenSlope,
         nitrogenCeiling: { applies: inZone, kgPerDecare: NVZ_N_CEILING_KG_PER_DECARE },
+        nitrogenSplit: {
+            applies:
+                inZone === 'no' ? 'no'
+                : inZone === 'unknown' || !slopeKnown ? 'unknown'
+                : nitrogenSplitApplies(input.slope.medianPct!, true) ? 'yes' : 'no',
+            maxKgPerDecare: NITROGEN_SPLIT.maxKgPerDecare,
+            preSowingShare: NITROGEN_SPLIT.preSowingShare,
+        },
         nitrogenWinterBan: {
             applies: inZone,
             half: inZone === 'no' ? null : input.half,

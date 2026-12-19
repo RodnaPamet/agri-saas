@@ -72,10 +72,38 @@ export const LEGAL_SOURCES = {
         date: '2025-06-06',
         url: 'https://www.mzh.government.bg/media/filer_public/2025/10/08/rd09-zapoved-za-deynostta-na-m_rd09-56406_06_2025_1.pdf',
     },
+    methodology2024: {
+        id: 'methodology-2024',
+        title:
+            'Заповед № РД 09-952/05.09.2024 г. за утвърждаване на Методика за прилагане на предварителните '
+            + 'условия (ДВ, бр. 78 от 13.09.2024 г.)',
+        date: '2024-09-05',
+        url: 'https://dv.parliament.bg/DVWeb/showMaterialDV.jsp?idMat=227880',
+    },
+    methodology2025: {
+        id: 'methodology-2025',
+        title:
+            'Заповед № РД 09-792/25.07.2025 г. за изменение и допълнение на Методиката за прилагане на '
+            + 'предварителните условия (ДВ, бр. 64 от 05.08.2025 г.)',
+        date: '2025-07-25',
+        url: 'https://dv.parliament.bg/DVWeb/showMaterialDV.jsp?idMat=236423',
+    },
+    ecoSchemes: {
+        id: 'naredba-3-2023',
+        title:
+            'Наредба № 3 от 10.03.2023 г. за условията и реда за прилагане на интервенциите под формата на '
+            + 'директни плащания (ДВ, бр. 23 от 2023 г.; изм. ДВ, бр. 16 от 25.02.2025 г.)',
+        date: '2025-02-25',
+        url: 'https://www.mzh.government.bg/media/filer_public/2023/11/21/naredba_3.pdf',
+    },
 } as const satisfies Record<string, LegalSource>;
 
 /** The newest order these rules reflect. Bump it, and re-read, when one lands. */
 export const RULES_AS_OF = '2026-05-26';
+
+// Not read, for the record (#3522): ПДЗП — Правила за добра земеделска
+// практика, РД 09-1042/01.10.2024 — voluntary outside the zones, text not
+// reached; and «РД 09-965/2024», which the epic named, does not exist.
 
 // ── Units ─────────────────────────────────────────────────────────────────
 
@@ -128,6 +156,14 @@ export interface BufferInput {
 export interface BufferRequirement {
     /** The widest strip that applies, in metres from the bank at high water. */
     readonly metres: number;
+    /**
+     * Of a 50 m ДЗЕС 4 strip (over 10%), the part that must be grassed: the
+     * first 5 m from the water. The other 45 m may be worked and sown, but not
+     * fertilised or treated (methodology, чл. 11, ал. 7, as amended by
+     * РД 09-792/2025). Null for the narrower strips, which the order does not
+     * split.
+     */
+    readonly grassedMetres: number | null;
     /** Every rule that set a width, so the card can say why. */
     readonly because: readonly { readonly rule: 'dzes4' | 'nvz'; readonly metres: number; readonly source: string }[];
     /** ДЗЕС 4 forbids plant protection products in its strip too; the programme only fertiliser. */
@@ -167,6 +203,7 @@ export function waterBuffer(input: BufferInput): BufferRequirement {
         metres: Math.max(0, ...because.map((b) => b.metres)),
         because,
         noSprayMetres: dzes4,
+        grassedMetres: dzes4 === 50 ? DZES4_GRASSED_OF_50_M : null,
     };
 }
 
@@ -239,6 +276,36 @@ export function nvzWinterBanFor(regionCode: string): SeasonalBan | null {
 /** The programme's annual nitrogen ceiling, organic and mineral together (I.5a). */
 export const NVZ_N_CEILING_KG_PER_DECARE = 17;
 
+/** Of ДЗЕС 4's 50 m strip, the grassed part (methodology чл. 11, ал. 7; РД 09-792/2025). */
+export const DZES4_GRASSED_OF_50_M = 5;
+
+/**
+ * ЗИУ 2.12 (methodology, as amended by РД 09-792/2025): on slopes over 10%,
+ * more than 8 kg of nitrogen (active substance) per decare from mineral
+ * fertiliser is split in two — up to a third before sowing or planting, the
+ * rest as top-dressing — and no part exceeds 8 kg/dka. A ЗИУ under the
+ * nitrates directive, so inside a zone.
+ */
+export const NITROGEN_SPLIT = {
+    slopeOverPct: 10,
+    maxKgPerDecare: 8,
+    preSowingShare: 1 / 3,
+    source: LEGAL_SOURCES.methodology2025.id,
+} as const;
+
+export function nitrogenSplitApplies(slopePct: number, inNvz: boolean): boolean {
+    return inNvz && slopePct > NITROGEN_SPLIT.slopeOverPct;
+}
+
+/**
+ * ЗИУ 8.4: the place where a spray solution is MIXED is at least 100 m from
+ * administrative and residential buildings (bar the farmyard's own),
+ * registered livestock sites including apiaries, feed plants and stores,
+ * and protected areas (methodology, as amended by РД 09-792/2025). For the
+ * beekeepers' notice (#3620).
+ */
+export const SPRAY_MIXING_MIN_DISTANCE_M = 100;
+
 // ── ДЗЕС 6 — soil cover (as amended by РД 09-874/2024) ───────────────────
 
 export const DZES6 = {
@@ -269,6 +336,40 @@ export const DZES8_FEATURES = {
     noCuttingFrom: '03-01',
     noCuttingTo: '07-31',
     source: LEGAL_SOURCES.dzes2024.id,
+} as const;
+
+// ── Eco-scheme for ecological infrastructure (Наредба № 3/2023, чл. 39) ───
+
+/**
+ * What the eco-scheme pays for, read from Наредба № 3 of 10.03.2023 as amended
+ * by ДВ бр. 16/2025 (#3522). It sets NO minimum size for any element — a tree
+ * group included — so nothing here is a threshold for suggesting one. What
+ * it does set: how each element converts to paid area (приложение № 13:
+ * conversion × weighting = m² of ecological infrastructure), the new buffer
+ * strips' width, the fallow cap, and the upkeep outside the nesting season
+ * (приложение № 12) with no plant protection products on declared elements.
+ */
+export const ECO_INFRASTRUCTURE = {
+    /** m² of ecological infrastructure per unit (per m, per tree, per m²). */
+    paidAreaM2: {
+        hedgeOrTreeRowPerM: 9,
+        singleTree: 30,
+        treeGroupPerM2: 1.5,
+        erosionBeltPerM2: 1.5,
+        fieldMarginPerM: 9,
+        wetlandPerM2: 1.5,
+        riparianZonePerM: 9,
+        terracePerM: 9,
+        forestEdgeStripPerM: 9,
+        bufferStripPerM: 9,
+        fallowPerM2: 1,
+    },
+    newBufferStripWidthM: [1, 20] as const,
+    fallowMaxShareOfArable: 0.07,
+    /** Upkeep only outside the birds' nesting season (приложение № 12). */
+    nestingFrom: '04-01',
+    nestingTo: '07-30',
+    source: LEGAL_SOURCES.ecoSchemes.id,
 } as const;
 
 // ── Who the ДЗЕС checks reach ─────────────────────────────────────────────
