@@ -5,6 +5,11 @@
  * shapefiles in WGS84 lon/lat, which every common terminal reads.
  *
  * The AB line runs along the parcel's longest straight edge (`ab-line.ts`).
+ *
+ * Step 7's rest (owner 2026-12-19: water buffers, shapefile + ISOXML): the
+ * shut-off zones along surface water (`shutoff-zones.ts`, the «Какво важи»
+ * widths) as `shutoff_zones`, and everything again as an ISOBUS
+ * `TASKDATA/TASKDATA.XML` (`isoxml.ts`) for section control.
  * A parcel whose outline PostGIS calls invalid is left out and named in the
  * README, as in the СЕУ pack: a terminal fed a self-crossing boundary draws
  * nonsense, and a silent repair would move the field's edge.
@@ -15,6 +20,8 @@ import { assertCanRead } from '../policies/common';
 import { runInTenantContext } from '@/lib/db-context';
 import { seuExportPartsSql } from '@/lib/db/geo';
 import { abLineOf } from '@/lib/spatial/ab-line';
+import { writeTaskData, type IsoPartfield } from '@/lib/spatial/isoxml';
+import { getParcelShutoffZones, shutoffLabel } from './shutoff-zones';
 import {
     WGS84_PRJ,
     writeLineShapefile,
@@ -26,6 +33,15 @@ import {
 
 export const BOUNDARY_FIELDS: DbfField[] = [
     { name: 'name', type: 'C', length: 80 },
+    { name: 'area_ha', type: 'N', length: 12, decimals: 4 },
+];
+
+/** The shut-off zones along water (owner 2026-12-19): what, how wide, in words. */
+export const ZONE_FIELDS: DbfField[] = [
+    { name: 'name', type: 'C', length: 80 },
+    { name: 'zone', type: 'C', length: 16 },
+    { name: 'width_m', type: 'N', length: 4 },
+    { name: 'label', type: 'C', length: 80 },
     { name: 'area_ha', type: 'N', length: 12, decimals: 4 },
 ];
 
@@ -49,7 +65,11 @@ export interface TerminalPack {
     zip: Buffer;
     parcels: number;
     lines: number;
+    /** Shut-off zone polygons written (#3540 step 7). */
+    zones: number;
     skipped: Array<{ name: string; reason: string | null }>;
+    /** Parcels whose water strip width is not known yet, and why. */
+    zonesPending: Array<{ name: string; pending: Array<'water' | 'slope'> }>;
 }
 
 export async function buildTerminalExport(ctx: RequestContext, locationId: string | null, now: Date = new Date()): Promise<TerminalPack> {
@@ -60,7 +80,11 @@ export async function buildTerminalExport(ctx: RequestContext, locationId: strin
 
     const boundaries: PolygonRecord[] = [];
     const lines: LineRecord[] = [];
+    const zoneRecords: PolygonRecord[] = [];
+    const partfields: IsoPartfield[] = [];
     const skipped: TerminalPack['skipped'] = [];
+    const zonesPending: TerminalPack['zonesPending'] = [];
+    let assumedInZone = false;
     for (const parts of byParcel.values()) {
         const first = parts[0]!;
         if (!first.valid) {
@@ -68,10 +92,14 @@ export async function buildTerminalExport(ctx: RequestContext, locationId: strin
             continue;
         }
         let biggest: { ring: Array<[number, number]>; area: number } | null = null;
+        const outline: Array<Array<[number, number]>>[] = [];
+        let areaM2 = 0;
         for (const p of parts) {
             const rings = (JSON.parse(p.geojson) as { coordinates: Array<Array<[number, number]>> }).coordinates;
             const areaHa = Number(p.areaDka) / 10;
             boundaries.push({ rings, attributes: { name: p.name, area_ha: Math.round(areaHa * 10_000) / 10_000 } });
+            outline.push(rings);
+            areaM2 += areaHa * 10_000;
             if (!biggest || areaHa > biggest.area) biggest = { ring: rings[0]!, area: areaHa };
         }
         // One AB line per parcel, on its largest part: the line a driver sets.
@@ -82,6 +110,29 @@ export async function buildTerminalExport(ctx: RequestContext, locationId: strin
                 attributes: { name: first.name, length_m: Math.round(ab.lengthM * 10) / 10, heading: Math.round(ab.headingDeg * 10) / 10 },
             });
         }
+        // The shut-off zones along water — the «Какво важи» widths.
+        const sz = await getParcelShutoffZones(ctx, first.parcelId); // guardrail-allow: n+1 — one rules read per parcel, an export
+        if (sz.status === 'unknown') zonesPending.push({ name: first.name, pending: sz.pending });
+        if (sz.assumedInZone) assumedInZone = true;
+        for (const z of sz.zones) {
+            zoneRecords.push({
+                rings: z.polygons.flat(),
+                attributes: {
+                    name: first.name,
+                    zone: z.kind.toUpperCase().replace('-', '_'),
+                    width_m: z.metres,
+                    label: shutoffLabel(z),
+                    area_ha: Math.round((z.areaM2 / 10_000) * 10_000) / 10_000,
+                },
+            });
+        }
+        partfields.push({
+            name: first.name,
+            areaM2,
+            boundary: outline,
+            zones: sz.zones.map((z) => ({ designator: shutoffLabel(z), polygons: z.polygons })),
+            abLine: ab ? { name: `AB ${first.name}`, a: ab.a, b: ab.b } : null,
+        });
     }
 
     const zip = new JSZip();
@@ -94,6 +145,9 @@ export async function buildTerminalExport(ctx: RequestContext, locationId: strin
     };
     put('boundaries', writePolygonShapefile(BOUNDARY_FIELDS, boundaries, now));
     put('ab_lines', writeLineShapefile(AB_FIELDS, lines, now));
+    put('shutoff_zones', writePolygonShapefile(ZONE_FIELDS, zoneRecords, now));
+    // ISOBUS terminals read the TASKDATA folder at the stick's root.
+    zip.file('TASKDATA/TASKDATA.XML', writeTaskData({ partfields }));
     const text = [
         'Файлове за GPS навигация — Agrent',
         `Дата: ${now.toISOString().slice(0, 10)}`,
@@ -102,11 +156,26 @@ export async function buildTerminalExport(ctx: RequestContext, locationId: strin
         'boundaries — границите на парцелите (площ в хектари, area_ha).',
         'ab_lines — по една AB линия на парцел, по най-дългия прав ръб на нивата;',
         '  length_m е дължината ѝ в метри, heading — посоката от A към B в градуси от север.',
+        'shutoff_zones — ивиците покрай реки, канали и водоеми, където машината спира:',
+        '  «Без торене», «Без препарати» или и двете, с ширината в метри (width_m).',
+        '  Ширините са тези от «Какво важи» за всеки парцел (ДЗЕС 4 и нитратната програма).',
+        'TASKDATA/TASKDATA.XML — същото за ISOBUS терминали (ISO 11783-10): граници,',
+        '  зони за изключване и AB линии. Копирайте папката TASKDATA в корена на флашката.',
         '',
         'Как: копирайте файловете на USB флашка и ги импортирайте от терминала като',
         'shapefile (граници и линии за насочване). Координатна система: WGS 84.',
         'Някои терминали искат файловете в своя папка — вижте ръководството на терминала.',
     ];
+    if (assumedInZone) {
+        text.push('', 'За някои парцели не знаем дали са в нитратно уязвима зона — ширината приема, че са.');
+    }
+    if (zonesPending.length) {
+        text.push('', 'Без зони, защото ширината още не е ясна:');
+        for (const z of zonesPending) {
+            const why = z.pending.map((x) => (x === 'slope' ? 'няма наклон' : 'водата не е проверена')).join(', ');
+            text.push(`  - ${z.name}${why ? ` (${why})` : ''}`);
+        }
+    }
     if (skipped.length) {
         text.push('', 'Пропуснати парцели — очертанието им е невалидно (например се самопресича):');
         for (const s of skipped) text.push(`  - ${s.name}`);
@@ -116,6 +185,8 @@ export async function buildTerminalExport(ctx: RequestContext, locationId: strin
         zip: await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }),
         parcels: byParcel.size - skipped.length,
         lines: lines.length,
+        zones: zoneRecords.length,
         skipped,
+        zonesPending,
     };
 }

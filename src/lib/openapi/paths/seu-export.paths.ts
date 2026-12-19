@@ -52,7 +52,12 @@ export function registerSeuExportPaths(registry: OpenAPIRegistry): void {
             + '`name`, `area_ha`) and `ab_lines` (PolyLine, one per parcel along its longest straight edge; '
             + '`name`, `length_m`, `heading` in degrees from north, A → B), both WGS84 lon/lat with a UTF-8 '
             + '`.cpg`, and a Bulgarian README. A parcel with an invalid outline is left out and named in the '
-            + 'README. The parcels are the ones the СЕУ preview counts, so that preview tells what will be left out.',
+            + 'README. The parcels are the ones the СЕУ preview counts, so that preview tells what will be left out. '
+            + 'Also `shutoff_zones` (Polygon; `name`, `zone` BOTH | NO_FERTILISER | NO_SPRAY, `width_m`, `label`, `area_ha`): '
+            + 'the part of each parcel within the water strip the «Какво важи» card sets — where the spreader or the '
+            + 'boom switches off; none for a parcel whose width is not yet known (named in the README). And '
+            + '`TASKDATA/TASKDATA.XML`, ISO 11783-10 v4: per parcel a partfield with its boundary (PLN 1), its zones '
+            + '(PLN 11, BufferZone) and its AB line (GGP › GPN type 1).',
         tags: ['Exports'],
         params: TenantParams,
         query: SeuExportQuerySchema,

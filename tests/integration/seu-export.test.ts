@@ -126,7 +126,13 @@ describeFn('СЕУ export — real PostGIS', () => {
             'README.txt',
             'ab_lines.cpg', 'ab_lines.dbf', 'ab_lines.prj', 'ab_lines.shp', 'ab_lines.shx',
             'boundaries.cpg', 'boundaries.dbf', 'boundaries.prj', 'boundaries.shp', 'boundaries.shx',
-        ]);
+            'shutoff_zones.cpg', 'shutoff_zones.dbf', 'shutoff_zones.prj', 'shutoff_zones.shp', 'shutoff_zones.shx',
+            'TASKDATA/', 'TASKDATA/TASKDATA.XML',
+        ].sort());
+        // The ISOBUS file: one partfield per exported parcel, each with an AB line.
+        const task = await z.file('TASKDATA/TASKDATA.XML')!.async('string');
+        expect(task.match(/<PFD /g)).toHaveLength(3);
+        expect(task.match(/<GPN /g)).toHaveLength(3);
         const shp = await loadShpjs();
         const layers = (await shp(pack.zip)) as unknown as Array<{ fileName: string; features: Array<{ geometry: { type: string }; properties: Record<string, unknown> }> }>;
         const byName = Object.fromEntries(layers.map((l) => [l.fileName, l.features]));
