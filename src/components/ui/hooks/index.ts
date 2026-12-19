@@ -103,6 +103,7 @@ export {
     type CelebrateAdHocInput,
     type UseCelebrationResult,
 } from "./use-celebration";
+export { useDownloadFanfare } from "./use-download-fanfare";
 
 // ─── View mode (Epic 66) ──────────────────────────────────────────────
 export {

@@ -9,6 +9,7 @@
  * shapefiles): boundaries and one AB line per parcel.
  */
 import { useTranslations } from 'next-intl';
+import { useDownloadFanfare } from '@/components/ui/hooks';
 import { Modal } from '@/components/ui/modal';
 import { Heading } from '@/components/ui/typography';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
@@ -39,6 +40,8 @@ export function SeuExportDialog(props: Props) {
 
 function SeuExportDialogOpen({ open, setOpen, locationId }: Props) {
     const t = useTranslations('ag.seuExport');
+    // The first download of the day plays the fanfare (owner, 2026-12-19).
+    const fanfare = useDownloadFanfare();
     const buildUrl = useTenantApiUrl();
     const query = locationId ? `?locationId=${encodeURIComponent(locationId)}` : '';
     const { data, error } = useTenantSWR<SeuPreview>(`/agro/exports/seu/preview${query}`);
@@ -78,6 +81,7 @@ function SeuExportDialogOpen({ open, setOpen, locationId }: Props) {
                                         id="seu-export-download"
                                         href={buildUrl(`/agro/exports/seu${query}`)}
                                         download
+                                        onClick={fanfare}
                                         className="inline-flex h-7 items-center rounded-md bg-bg-inverted px-3 text-sm font-medium text-content-inverted"
                                     >
                                         {t('download')}
@@ -94,6 +98,7 @@ function SeuExportDialogOpen({ open, setOpen, locationId }: Props) {
                                         id="terminal-export-download"
                                         href={buildUrl(`/agro/exports/terminal${query}`)}
                                         download
+                                        onClick={fanfare}
                                         className="inline-flex h-7 items-center rounded-md border border-border-default px-3 text-sm font-medium"
                                     >
                                         {t('gpsDownload')}

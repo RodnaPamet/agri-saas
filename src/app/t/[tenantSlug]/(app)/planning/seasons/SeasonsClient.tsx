@@ -8,7 +8,7 @@ import { apiPost, apiPatch } from '@/lib/api-client';
 import { Button } from '@/components/ui/button';
 import { Plus, CalendarIcon, PenWriting } from '@/components/ui/icons/nucleo';
 import { Tooltip } from '@/components/ui/tooltip';
-import { useToast } from '@/components/ui/hooks';
+import { useDownloadFanfare, useToast } from '@/components/ui/hooks';
 import { createColumns } from '@/components/ui/table';
 import { EntityListPage } from '@/components/layout/EntityListPage';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -40,6 +40,7 @@ export function SeasonsClient({ initialSeasons, tenantSlug, permissions }: Seaso
     const { formatDate } = useDateFormat();
     const t = useTranslations('planning.seasons');
     const tp = useTranslations('planning');
+    const fanfare = useDownloadFanfare();
     const tenantHref = (path: string) => `/t/${tenantSlug}${path}`;
     const buildUrl = useTenantApiUrl();
     const toast = useToast();
@@ -72,11 +73,13 @@ export function SeasonsClient({ initialSeasons, tenantSlug, permissions }: Seaso
                 a.click();
                 document.body.removeChild(a);
                 URL.revokeObjectURL(url);
+                // The first download of the day plays the fanfare (owner, 2026-12-19).
+                fanfare();
             } catch {
                 toast.error(t('diaryFailed'));
             }
         },
-        [buildUrl, toast, t],
+        [buildUrl, toast, t, fanfare],
     );
 
     const seasonsSWR = useTenantSWR<SeasonRow[]>('/planning/seasons', {

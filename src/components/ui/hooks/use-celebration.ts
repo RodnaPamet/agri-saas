@@ -201,6 +201,26 @@ const PRESET_RUNNERS: Record<CelebrationPreset, (c: ConfettiFn) => void> = {
 
 let cachedConfetti: ConfettiFn | null = null;
 
+/**
+ * Whether this page can draw confetti at all: canvas-confetti paints on a 2D
+ * canvas, and where there is none (an old browser, a test DOM) its animation
+ * frame throws on a null context long after `celebrate` returned. A stub
+ * injected for a test answers for itself.
+ */
+let canvasChecked: boolean | null = null;
+function canDrawConfetti(): boolean {
+    if (cachedConfetti) return true;
+    if (canvasChecked === null) {
+        try {
+            canvasChecked = typeof document !== 'undefined'
+                && !!document.createElement('canvas').getContext?.('2d');
+        } catch {
+            canvasChecked = false;
+        }
+    }
+    return canvasChecked;
+}
+
 async function loadConfetti(): Promise<ConfettiFn> {
     if (cachedConfetti) return cachedConfetti;
     const mod = await import('canvas-confetti');
@@ -269,6 +289,7 @@ export function useCelebration(): UseCelebrationResult {
                 });
             }
 
+            if (!canDrawConfetti()) return;
             void loadConfetti().then((confetti) => {
                 if (!aliveRef.current) return;
                 PRESET_RUNNERS[resolved.preset](confetti);

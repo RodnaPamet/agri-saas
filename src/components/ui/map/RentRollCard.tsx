@@ -13,6 +13,7 @@
  * lease lapses).
  */
 import { useTranslations } from 'next-intl';
+import { useDownloadFanfare } from '@/components/ui/hooks';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { Heading } from '@/components/ui/typography';
@@ -63,6 +64,8 @@ export function RentRollCard({
     hasLeases: boolean;
 }) {
     const t = useTranslations('ag.rentRoll');
+    // The first download of the day plays the fanfare (owner, 2026-12-19).
+    const fanfare = useDownloadFanfare();
     const buildUrl = useTenantApiUrl();
     const scope = locationId ? `?locationId=${locationId}` : '';
 
@@ -93,7 +96,7 @@ export function RentRollCard({
                         PDF_EXPORTS feature and the route enforces it too. */}
                     <a href={exportUrl('csv')} className="text-brand hover:underline">CSV</a>
                     <UpgradeGate feature="PDF_EXPORTS">
-                        <a href={exportUrl('pdf')} className="text-brand hover:underline">PDF</a>
+                        <a href={exportUrl('pdf')} onClick={fanfare} className="text-brand hover:underline">PDF</a>
                     </UpgradeGate>
                 </div>
             </div>
