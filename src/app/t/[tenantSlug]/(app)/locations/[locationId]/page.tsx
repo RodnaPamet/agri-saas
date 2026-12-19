@@ -4,7 +4,7 @@ import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useFormatter, useTranslations } from 'next-intl';
 import { useParams, useSearchParams } from 'next/navigation';
-import type { Geometry, Polygon } from 'geojson';
+import type { Geometry, MultiPolygon, Polygon } from 'geojson';
 import { EntityDetailLayout } from '@/components/layout/EntityDetailLayout';
 import { DataTable, createColumns } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
@@ -45,6 +45,9 @@ import { SmartDefaultsBanner } from './SmartDefaultsBanner';
 import type { LocationSmartDefaults } from '@/app-layer/usecases/smart-defaults';
 import { CalendarIcon, LocationPin, MapPosition } from '@/components/ui/icons/nucleo';
 import { GridIcon } from '@/components/ui/icons/nucleo/grid';
+import { NucleoPhoto as Photo } from '@/components/ui/icons/nucleo/photo';
+import type { FbBlock } from '@/components/ui/map/OrthoLayers';
+import { FbSelectPanel, FB_SELECTION_MAX } from '@/components/agro/FbSelectPanel';
 import { haToDca, trimNumber } from '@/lib/agro/rate-calc';
 import { useMediaQuery, useToast } from '@/components/ui/hooks';
 import { Tooltip } from '@/components/ui/tooltip';
@@ -283,6 +286,10 @@ function LocationDetailBody() {
     // below the tenant's own parcels, so it coexists rather than being mutually
     // exclusive. Online-only (WMS is live, not in the offline pack).
     const [cadastreOn, setCadastreOn] = useState(false);
+    // «Ортофото» (#3630): МЗХ's orthophoto with the ФБ over it, and the ФБ
+    // select mode for a СЕУ pack (#3629) — `fbSelection` null outside it.
+    const [orthoOn, setOrthoOn] = useState(false);
+    const [fbSelection, setFbSelection] = useState<FbBlock[] | null>(null);
     // Map tab: swap the satellite renderer for the 2D parcel-group locator.
     // A view switch, not a layer — the two are different libraries and only
     // one can occupy the slot. Every satellite-only control (index chips,
@@ -380,6 +387,27 @@ function LocationDetailBody() {
     // Land tenure rollup: how many of the location's parcels are leased (аренда/наем).
     const leasedCount = useMemo(() => parcels.filter((p) => p.hasActiveLease).length, [parcels]);
     const bounds = parcelsQ.data?.bounds ?? null;
+    // The orthophoto's coverage over the block: answers only while
+    // `agro.orthophoto` is on, so it is also what shows the toggle — and it
+    // carries the flight date the footer names.
+    const orthoQ = useTenantSWR<{ year: number | null; flightDate: string | null }>(
+        bounds ? `/ortho/coverage?bbox=${bounds.join(',')}` : null,
+    );
+    const orthoAvailable = Boolean(orthoQ.data?.year);
+    const tFb = useTranslations('ag.fbSelect');
+    const startFb = useCallback((block: FbBlock) => {
+        setFbSelection((prev) => {
+            const list = prev ?? [];
+            return list.some((b) => b.id === block.id) || list.length >= FB_SELECTION_MAX ? list : [...list, block];
+        });
+    }, []);
+    const toggleFb = useCallback((block: FbBlock) => {
+        setFbSelection((prev) => {
+            const list = prev ?? [];
+            if (list.some((b) => b.id === block.id)) return list.filter((b) => b.id !== block.id);
+            return list.length >= FB_SELECTION_MAX ? list : [...list, block];
+        });
+    }, []);
     const mapParcels = useMemo<MapParcel[]>(
         () => parcels.map((p) => ({ id: p.id, name: p.name, areaHa: p.areaHa ?? null, geometry: (p.geometry ?? null) as Geometry | null })),
         [parcels],
@@ -786,6 +814,22 @@ function LocationDetailBody() {
                                 aria-label={t('overviewMapTitle')}
                             />
                         </Tooltip>
+                    )}
+                    {orthoAvailable && tab === 'map' && !showLocator && (
+                        <Button
+                            variant={orthoOn ? 'primary' : 'secondary'}
+                            size="sm"
+                            className="min-h-[44px]"
+                            icon={<Photo className="size-4" aria-hidden="true" />}
+                            disabled={!online}
+                            onClick={() => {
+                                if (orthoOn) setFbSelection(null);
+                                setOrthoOn((on) => !on);
+                            }}
+                            aria-pressed={orthoOn}
+                            aria-label={tFb('orthoToggle')}
+                            id="ortho-toggle"
+                        />
                     )}
                     {cadastreConfigured && tab === 'map' && !showLocator && (
                         <Tooltip content={t('cadastreOfflineHint')} disabled={online}>
@@ -1202,6 +1246,19 @@ function LocationDetailBody() {
                             }
                             soilColorById={soilColorById}
                             cropById={cropById}
+                            ortho={
+                                orthoOn && online
+                                    ? {
+                                          tileUrl: buildUrl('/ortho/tiles/{z}/{x}/{y}'),
+                                          blocksUrl: buildUrl('/ortho/blocks'),
+                                          attribution: tFb('orthoAttribution'),
+                                          selectedIds: fbSelection?.map((b) => b.id) ?? [],
+                                          selecting: fbSelection !== null,
+                                          onHold: startFb,
+                                          onToggle: toggleFb,
+                                      }
+                                    : null
+                            }
                         />
                         )}
                         {/* Side column: soil legend (soil view only). Sits in
@@ -1209,6 +1266,32 @@ function LocationDetailBody() {
                             phones. (The crop legend that also lived here was
                             removed — crops are already conveyed by the on-map
                             glyphs + the crop filter above the map.) */}
+                        {orthoOn && !showLocator && (
+                            <div className="space-y-tight md:col-start-2">
+                                {orthoQ.data?.flightDate && (
+                                    <p className="text-xs text-content-subtle">{tFb('orthoFooter', { date: orthoQ.data.flightDate })}</p>
+                                )}
+                                {fbSelection === null ? (
+                                    <Button variant="secondary" size="sm" onClick={() => setFbSelection([])} id="fb-select-start">
+                                        {tFb('start')}
+                                    </Button>
+                                ) : (
+                                    <FbSelectPanel
+                                        selection={fbSelection}
+                                        parcels={parcels.map((p) => ({
+                                            id: p.id,
+                                            name: p.name,
+                                            nickname: (p as { nickname?: string | null }).nickname ?? null,
+                                            geometry: (p.geometry ?? null) as Polygon | MultiPolygon | null,
+                                        }))}
+                                        buildUrl={buildUrl}
+                                        onAdd={startFb}
+                                        onClear={() => setFbSelection([])}
+                                        onDone={() => setFbSelection(null)}
+                                    />
+                                )}
+                            </div>
+                        )}
                         {soilView && !showLocator && (
                             <div className="space-y-default md:col-start-2">
                                 <SoilLegend classes={soilClasses} hasPending={soilHasPending} />

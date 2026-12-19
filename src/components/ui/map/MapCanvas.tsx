@@ -34,6 +34,7 @@ import type { CadastreOverlayStatus } from '@/lib/dto/cadastre-overlay.dto';
 import { CircleInfo, Crosshairs3, MapPosition, Minus, Plus } from '@/components/ui/icons/nucleo';
 import { useReducedMotion } from '@/components/ui/hooks';
 import { cn } from '@/lib/cn';
+import { OrthoLayers, type OrthoLayersProps } from './OrthoLayers';
 import type { StyleSpecification } from 'maplibre-gl';
 import { SOIL_PENDING_COLOR } from '@/lib/soil/types';
 import { CropGlyph } from '@/components/agriculture/CropGlyph';
@@ -149,6 +150,12 @@ export interface MapCanvasProps {
      * overlay when its env is configured.
      */
     cadastreParcels?: { url: string } | null;
+    /**
+     * «Ортофото» (#3630): МЗХ's orthophoto and the physical blocks (ФБ) over
+     * it, with the ФБ select mode for a СЕУ pack. Drawn first, under
+     * everything else, as the photo replaces the basemap.
+     */
+    ortho?: OrthoLayersProps | null;
     /**
      * The part of one parcel that lies in a nitrate vulnerable zone (#3529),
      * as the parcel's `nitrate-zone` route sends it for a partial or
@@ -330,6 +337,7 @@ export function MapCanvas({
     indexOverlay = null,
     cadastreOverlay = null,
     cadastreParcels = null,
+    ortho = null,
     zoneOverlay = null,
     landscapeOverlay = null,
     editTargets = null,
@@ -959,6 +967,7 @@ export function MapCanvas({
                     'CooperativeGesturesHandler.MobileHelpText': t('zoomHintMobile'),
                 }}
             >
+                {ortho && <OrthoLayers {...ortho} />}
                 {/* Satellite vegetation-index raster overlay (Agro-intel) —
                     NDVI / NDMI / NDRE / GNDVI / EVI (mutually exclusive).
                     Drawn first so the parcel vector layers sit on top. The

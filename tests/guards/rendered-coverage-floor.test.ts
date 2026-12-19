@@ -422,7 +422,9 @@ const ROOT = path.resolve(__dirname, '../..');
 // 287 → 288 (2026-12-19): `download-fanfare.test.tsx` — the first download of
 // the day plays inflect's «all evidence is current» rain, banked for once a
 // day and no toast.
-const RENDERED_TEST_FLOOR = 288;
+// 288 → 289 (#3630): `fb-select-panel.test.tsx` — the web ФБ select panel,
+// banked for adding by search and downloading with the selection in the body.
+const RENDERED_TEST_FLOOR = 289;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,
