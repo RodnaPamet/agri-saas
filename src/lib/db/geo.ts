@@ -1487,6 +1487,39 @@ export function reshapeLandscapeFeatureSql(tenantId: string, id: string, geojson
 }
 
 /**
+ * A feature the farmer drew (#3619): CONFIRMED, source `farmer`, measured as
+ * a redraw is. Written only if it touches the parcel or the 5 m round it the
+ * scan also reads — a hedge on the boundary is the parcel's, one in the next
+ * field is not. Returns the new id, or no row when it lies off the parcel.
+ */
+export function insertFarmerLandscapeFeatureSql(f: {
+    id: string;
+    tenantId: string;
+    parcelId: string;
+    kind: string;
+    geojson: string;
+    userId: string;
+}): Prisma.Sql {
+    return Prisma.sql`
+        WITH g AS (SELECT ST_Multi(ST_CollectionExtract(ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON(${f.geojson}), 4326)), 3)) AS g),
+             u AS (SELECT g.g, ST_Transform(g.g, 32635) AS m, ST_OrientedEnvelope(ST_Transform(g.g, 32635)) AS env FROM g),
+             p AS (SELECT "geometry" AS pg FROM "Parcel"
+                   WHERE "id" = ${f.parcelId} AND "tenantId" = ${f.tenantId} AND "deletedAt" IS NULL AND "geometry" IS NOT NULL)
+        INSERT INTO "LandscapeFeature"
+            ("id", "tenantId", "parcelId", "kind", "status", "geometry", "areaM2", "lengthM", "widthM", "maxHeightM",
+             "imageryDate", "source", "decidedAt", "decidedById", "createdAt", "updatedAt")
+        SELECT ${f.id}, ${f.tenantId}, ${f.parcelId}, ${f.kind}::"LandscapeFeatureKind", 'CONFIRMED', u.g, ST_Area(u.m),
+               greatest(ST_Distance(ST_PointN(ST_ExteriorRing(u.env), 1), ST_PointN(ST_ExteriorRing(u.env), 2)),
+                        ST_Distance(ST_PointN(ST_ExteriorRing(u.env), 2), ST_PointN(ST_ExteriorRing(u.env), 3))),
+               least(ST_Distance(ST_PointN(ST_ExteriorRing(u.env), 1), ST_PointN(ST_ExteriorRing(u.env), 2)),
+                     ST_Distance(ST_PointN(ST_ExteriorRing(u.env), 2), ST_PointN(ST_ExteriorRing(u.env), 3))),
+               0, NULL, 'farmer', now(), ${f.userId}, now(), now()
+        FROM u CROSS JOIN p
+        WHERE NOT ST_IsEmpty(u.g) AND ST_DWithin(u.g::geography, p.pg::geography, 5)
+        RETURNING "id"`;
+}
+
+/**
  * Parcels whose landscape scan is missing or was taken of a different outline
  * — the nightly sweep's queue (#3575). Cross-tenant by design, so it is read
  * through the privileged client; oldest outlines first.

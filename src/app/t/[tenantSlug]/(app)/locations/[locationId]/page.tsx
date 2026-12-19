@@ -60,7 +60,7 @@ import {
     landscapeOverlay,
     type ParcelLandscapeFeatures,
 } from '@/components/agro/landscape-features';
-import { LandscapeFeaturesSection } from '@/components/agro/LandscapeFeaturesSection';
+import { LandscapeFeaturesSection, type FarmerKind } from '@/components/agro/LandscapeFeaturesSection';
 import { SeuExportDialog } from '@/components/agro/SeuExportDialog';
 import {
     VEGETATION_INDICES,
@@ -542,6 +542,28 @@ function LocationDetailBody() {
             setRedrawFailed(true);
         } finally {
             setRedrawSaving(false);
+        }
+    };
+    // Marking a new feature on the parcel (#3619): the map draws, the sheet
+    // picks the kind and saves.
+    const [adding, setAdding] = useState<{
+        parcelId: string;
+        kind: FarmerKind;
+        geometry: Polygon | null;
+        saving: boolean;
+        failed: 'off-parcel' | 'other' | null;
+    } | null>(null);
+    const addingHere = adding && adding.parcelId === sheetParcelId ? adding : null;
+    const saveAdd = async () => {
+        if (!addingHere?.geometry) return;
+        setAdding({ ...addingHere, saving: true, failed: null });
+        try {
+            await apiPost(buildUrl(landscapeFeaturesPath(addingHere.parcelId)), { kind: addingHere.kind, geometry: addingHere.geometry });
+            await landscapeQ.mutate();
+            setAdding(null);
+        } catch (e) {
+            const offParcel = e instanceof ApiClientError && e.code === 'LANDSCAPE_FEATURE_OFF_PARCEL';
+            setAdding({ ...addingHere, saving: false, failed: offParcel ? 'off-parcel' : 'other' });
         }
     };
     const slopeLabel = slopeAt
@@ -1096,8 +1118,9 @@ function LocationDetailBody() {
                             zoneOverlay={zoneOverlay}
                             slopeLabel={slopeLabel}
                             landscapeOverlay={landscapeOverlay(landscapeQ.data, landscapeHidden)}
-                            mode={redrawPolygon ? 'edit' : 'select'}
+                            mode={redrawPolygon ? 'edit' : addingHere ? 'draw' : 'select'}
                             editTargets={redrawPolygon && redrawingId ? [{ id: redrawingId, geometry: redrawPolygon }] : null}
+                            onCreateGeometry={(geometry) => { if (addingHere) setAdding({ ...addingHere, geometry, failed: null }); }}
                             onUpdateGeometry={(id, geometry) => { if (id === redrawingId) setRedrawGeometry(geometry); }}
                             // Phone-native: thumb-reachable zoom + find-my-field
                             // (with live-tracking), lifted clear of the fixed
@@ -1348,6 +1371,11 @@ function LocationDetailBody() {
                         onRedrawCancel={endRedraw}
                         redrawSaving={redrawSaving}
                         redrawFailed={redrawFailed}
+                        adding={addingHere ? { kind: addingHere.kind, hasShape: addingHere.geometry !== null, saving: addingHere.saving, failed: addingHere.failed } : null}
+                        onAddStart={() => sheetParcelId && setAdding({ parcelId: sheetParcelId, kind: 'TREE_GROUP', geometry: null, saving: false, failed: null })}
+                        onAddKind={(kind) => addingHere && setAdding({ ...addingHere, kind })}
+                        onAddSave={() => void saveAdd()}
+                        onAddCancel={() => setAdding(null)}
                     />
                 }
                 locationId={locationId}

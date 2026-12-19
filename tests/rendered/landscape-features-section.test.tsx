@@ -20,6 +20,7 @@ jest.mock('@/components/ui/hooks', () => ({
     useToastWithUndo: () => mockUndo,
 }));
 
+import { mobileOnly } from './viewport';
 import { LandscapeFeaturesSection } from '@/components/agro/LandscapeFeaturesSection';
 import type { LandscapeFeatureView, ParcelLandscapeFeatures } from '@/components/agro/landscape-features';
 
@@ -40,7 +41,13 @@ function data(over: Partial<ParcelLandscapeFeatures> = {}): ParcelLandscapeFeatu
     };
 }
 
-function Harness(props: { d: ParcelLandscapeFeatures; onRedraw?: (id: string) => void; redrawingId?: string | null }) {
+function Harness(props: {
+    d: ParcelLandscapeFeatures;
+    onRedraw?: (id: string) => void;
+    redrawingId?: string | null;
+    adding?: React.ComponentProps<typeof LandscapeFeaturesSection>['adding'];
+    onAddStart?: () => void;
+}) {
     const [hidden, setHidden] = React.useState<Set<string>>(new Set());
     return (
         <NextIntlClientProvider locale="en" messages={en}>
@@ -55,12 +62,20 @@ function Harness(props: { d: ParcelLandscapeFeatures; onRedraw?: (id: string) =>
                 onRedrawCancel={jest.fn()}
                 redrawSaving={false}
                 redrawFailed={false}
+                adding={props.adding ?? null}
+                onAddStart={props.onAddStart}
+                onAddKind={jest.fn()}
+                onAddSave={jest.fn()}
+                onAddCancel={jest.fn()}
             />
         </NextIntlClientProvider>
     );
 }
 
 beforeEach(() => {
+    // The «Вид» picker (#3619) is a popover; the section's own controls and
+    // words are the same on every device, which is what is under test.
+    mobileOnly('the section is the same on every device; the picker popover is not under test');
     mockPatch.mockReset().mockResolvedValue({});
     mockUndo.mockReset();
 });
@@ -68,7 +83,8 @@ beforeEach(() => {
 describe('LandscapeFeaturesSection', () => {
     it('a suggestion says so, with its size, height and imagery year, and the ДЗЕС 8 rules', () => {
         render(<Harness d={data()} />);
-        expect(screen.getByText(COPY.kindSingleTree)).toBeTruthy();
+        // The row's title, and the kind picker beside it (#3619), both say it.
+        expect(screen.getAllByText(COPY.kindSingleTree).length).toBeGreaterThanOrEqual(1);
         expect(screen.getByText(COPY.suggested)).toBeTruthy();
         expect(screen.getByText(/10 × 9 m, up to 12 m tall · imagery from 2020/)).toBeTruthy();
         expect(screen.getByText(COPY.checkOnSite)).toBeTruthy();
@@ -93,6 +109,25 @@ describe('LandscapeFeaturesSection', () => {
         expect(screen.getByText(COPY.kindGreenPart)).toBeTruthy();
         expect(screen.getByText('6.5 ha, green while the rest of the field is bare')).toBeTruthy();
         expect(screen.getByText(COPY.greenPartNote)).toBeTruthy();
+    });
+
+    it('marking a feature (#3619): «Add» starts it; while drawing, Save waits for a shape', () => {
+        const start = jest.fn();
+        const { rerender } = render(<Harness d={data()} onAddStart={start} />);
+        fireEvent.click(screen.getByRole('button', { name: COPY.add }));
+        expect(start).toHaveBeenCalled();
+        rerender(<Harness d={data()} onAddStart={start} adding={{ kind: 'TREE_GROUP', hasShape: false, saving: false, failed: null }} />);
+        expect(screen.getByText(COPY.addHint)).toBeTruthy();
+        expect(screen.getByRole('button', { name: COPY.save })).toHaveProperty('disabled', true);
+        rerender(<Harness d={data()} onAddStart={start} adding={{ kind: 'TREE_GROUP', hasShape: true, saving: false, failed: 'off-parcel' }} />);
+        expect(screen.getByRole('button', { name: COPY.save })).toHaveProperty('disabled', false);
+        expect(screen.getByText(COPY.addOffParcel)).toBeTruthy();
+    });
+
+    it('a drawn feature says its size only, never «up to 0 m tall»', () => {
+        render(<Harness d={data({ features: [feat({ source: 'farmer', maxHeightM: 0, imageryDate: null, status: 'CONFIRMED' })] })} />);
+        expect(screen.getByText('10 × 9 m')).toBeTruthy();
+        expect(screen.queryByText(/tall/)).toBeNull();
     });
 
     it('confirm writes CONFIRMED', async () => {
