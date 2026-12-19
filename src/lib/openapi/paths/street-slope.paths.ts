@@ -66,12 +66,15 @@ export function registerStreetSlopePaths(registry: OpenAPIRegistry): void {
             'OpenStreetMap\'s Nominatim, under its usage policy: search on submit, NEVER per keystroke; the '
             + 'whole deployment shares one search a second, so a busy moment answers 429 `GEOCODER_BUSY` — wait '
             + 'a few seconds and ask again. A query starting with «улица» / «ул.» is retried without it, because '
-            + 'OSM names Bulgarian streets without the word. Answers are cached for a week.',
+            + 'OSM names Bulgarian streets without the word. A found street is cached for a week, a search that found none for an hour.'
+            + ' **The platform farm only**, for now (owner 2026-12-19): every other farm gets 404 `NOT_FOUND`, as if the route did '
+            + 'not exist; clients show the feature only where the farm\'s `isPlatform` is true.',
         tags: ['Terrain'],
         params: TenantParams,
         query: StreetSearchQuerySchema,
         extraResponses: codedErrorResponses({
             400: 'INVALID_BODY: q is not 3–200 characters, or lang is not bg/en.',
+            404: 'NOT_FOUND: this farm is not the platform farm.',
             429: 'GEOCODER_BUSY: the shared street search is busy or unreachable; try again shortly.',
         }),
         success: { status: 200, description: 'The streets found.', schema: StreetSearchResultSchema },
@@ -84,7 +87,8 @@ export function registerStreetSlopePaths(registry: OpenAPIRegistry): void {
         description:
             'Heights every 10 m along the street from Copernicus GLO-30 (read off AWS, nothing stored), then the '
             + 'overall grade, the steepest 100 m, climb and descent. GLO-30 is a 30 m SURFACE model — roofs and '
-            + 'trees are in it — so show `surfaceModel`\'s caveat beside the figures.',
+            + 'trees are in it — so show `surfaceModel`\'s caveat beside the figures. The platform farm only, as '
+            + '`searchStreets` says.',
         tags: ['Terrain'],
         params: TenantParams.extend({
             osmId: z.string().openapi({ param: { name: 'osmId', in: 'path' }, example: 'W101935356' }),
@@ -92,7 +96,7 @@ export function registerStreetSlopePaths(registry: OpenAPIRegistry): void {
         query: StreetSlopeQuerySchema,
         extraResponses: codedErrorResponses({
             400: 'INVALID_BODY: osmId is not W… / R…, or lang is not bg/en.',
-            404: 'STREET_NOT_FOUND: OpenStreetMap has no street with that id.',
+            404: 'STREET_NOT_FOUND: OpenStreetMap has no street with that id. NOT_FOUND: this farm is not the platform farm.',
             429: 'GEOCODER_BUSY: the shared street search is busy or unreachable; try again shortly.',
         }),
         success: { status: 200, description: 'The street and its slope.', schema: StreetSlopeResultSchema },
