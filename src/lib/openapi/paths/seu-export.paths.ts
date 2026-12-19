@@ -76,4 +76,34 @@ export function registerSeuExportPaths(registry: OpenAPIRegistry): void {
         extraResponses: codedErrorResponses({ 400: 'INVALID_BODY: locationId is not a block id.' }),
         success: { status: 200, description: 'The preview.', schema: SeuPreviewSchema },
     });
+    // One block's, with the block in the PATH (agrent-ios #782): iOS logs
+    // full URLs, so the phone never puts an id in a query.
+    const BlockParams = TenantParams.extend({
+        locationId: z.string().openapi({ param: { name: 'locationId', in: 'path' } }),
+    });
+    for (const [suffix, operationId, summary] of [
+        ['seu', 'downloadBlockSeuExport', 'One block\'s СЕУ upload pack'],
+        ['terminal', 'downloadBlockTerminalExport', 'One block\'s GPS-terminal pack'],
+    ] as const) {
+        op(registry, {
+            method: 'get',
+            path: `/api/t/{tenantSlug}/agro/locations/{locationId}/exports/${suffix}`,
+            operationId,
+            summary,
+            description: `As \`/agro/exports/${suffix}?locationId=\`, with the block in the path for clients that must not put an id in a query (the phone).`,
+            tags: ['Exports'],
+            params: BlockParams,
+            success: { status: 200, description: 'The zip.', content: { 'application/zip': z.string().openapi({ format: 'binary' }) } },
+        });
+    }
+    op(registry, {
+        method: 'get',
+        path: '/api/t/{tenantSlug}/agro/locations/{locationId}/exports/seu/preview',
+        operationId: 'previewBlockSeuExport',
+        summary: 'What one block\'s СЕУ pack would hold',
+        description: 'As `/agro/exports/seu/preview?locationId=`, with the block in the path (the phone).',
+        tags: ['Exports'],
+        params: BlockParams,
+        success: { status: 200, description: 'The preview.', schema: SeuPreviewSchema },
+    });
 }
