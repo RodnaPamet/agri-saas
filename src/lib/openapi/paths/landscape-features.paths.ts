@@ -6,6 +6,7 @@ import { z } from '@/lib/openapi/zod';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { codedErrorResponses, op } from './helpers';
 import {
+    CreateLandscapeFeatureSchema,
     DecideLandscapeFeatureSchema,
     ReshapeLandscapeFeatureSchema,
 } from '@/app-layer/schemas/landscape-features.schemas';
@@ -90,11 +91,31 @@ export function registerLandscapeFeaturePaths(registry: OpenAPIRegistry): void {
         success: { status: 200, description: 'The features.', schema: ParcelLandscapeFeaturesSchema },
     });
     op(registry, {
+        method: 'post',
+        path: '/api/t/{tenantSlug}/agro/parcels/{parcelId}/landscape-features',
+        operationId: 'createLandscapeFeature',
+        summary: 'Mark a landscape feature on the parcel',
+        description:
+            'A feature the farmer drew (#3619): its ДЗЕС 8б kind and outline. CONFIRMED and the farmer\'s from the start '
+            + '(`source: farmer`), measured like a redraw; its height is unknown (`maxHeightM` 0), so show its size only. '
+            + 'It must touch the parcel or the 5 m around it, as the scan reads.',
+        tags: ['Landscape features'],
+        params: ParcelParams,
+        body: CreateLandscapeFeatureSchema,
+        extraResponses: codedErrorResponses({
+            400: 'INVALID_JSON, INVALID_BODY, LANDSCAPE_FEATURE_GEOMETRY_INVALID (not a Polygon or MultiPolygon), LANDSCAPE_FEATURE_OFF_PARCEL (does not touch the parcel or the 5 m around it).',
+            404: 'PARCEL_NOT_FOUND.',
+        }),
+        success: { status: 201, description: 'Marked.', schema: z.object({ id: z.string() }).openapi('LandscapeFeatureCreated') },
+    });
+    op(registry, {
         method: 'patch',
         path: '/api/t/{tenantSlug}/agro/landscape-features/{featureId}',
         operationId: 'decideLandscapeFeature',
-        summary: 'Confirm or delete a landscape feature',
-        description: 'DELETED hides the suggestion — it does not record that the trees are gone — and a rescan does not bring it back.',
+        summary: 'Confirm or delete a landscape feature, or change its kind',
+        description:
+            'DELETED hides the suggestion — it does not record that the trees are gone — and a rescan does not bring it back. '
+            + '`kind` (#3619) changes what it is, to one of the ДЗЕС 8б kinds; with both, the kind first. At least one of the two.',
         tags: ['Landscape features'],
         params: FeatureParams,
         body: DecideLandscapeFeatureSchema,
@@ -104,14 +125,20 @@ export function registerLandscapeFeaturePaths(registry: OpenAPIRegistry): void {
         success: {
             status: 200,
             description: 'The decision.',
-            schema: z.object({ id: z.string(), status: z.enum(['CONFIRMED', 'DELETED']) }).openapi('LandscapeFeatureDecision'),
+            schema: z
+                .object({
+                    id: z.string(),
+                    status: z.enum(['CONFIRMED', 'DELETED']).optional(),
+                    kind: z.enum(['SINGLE_TREE', 'TREE_ROW', 'TREE_GROUP', 'HEDGEROW']).optional(),
+                })
+                .openapi('LandscapeFeatureDecision'),
         },
     });
     op(registry, {
         method: 'put',
         path: '/api/t/{tenantSlug}/agro/landscape-features/{featureId}/geometry',
         operationId: 'reshapeLandscapeFeature',
-        summary: 'Redraw a landscape feature (web)',
+        summary: 'Redraw a landscape feature',
         description: 'The new outline replaces the detected one; the feature becomes the farmer\'s (`source: farmer`), confirmed, and is measured again.',
         tags: ['Landscape features'],
         params: FeatureParams,

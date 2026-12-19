@@ -15,6 +15,7 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { useToastWithUndo } from '@/components/ui/hooks';
 import { apiPatch } from '@/lib/api-client';
+import { Combobox } from '@/components/ui/combobox';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { editablePolygon, landscapeFeaturePath, type ParcelLandscapeFeatures } from './landscape-features';
@@ -28,6 +29,18 @@ const KIND_KEY = {
     GREEN_PART: 'kindGreenPart',
 } as const;
 
+/** The ДЗЕС 8б kinds a farmer may draw or switch to (#3619); never the NDVI sweep's. */
+export const FARMER_KINDS = ['SINGLE_TREE', 'TREE_ROW', 'TREE_GROUP', 'HEDGEROW'] as const;
+export type FarmerKind = (typeof FARMER_KINDS)[number];
+
+/** Drawing a new feature (#3619): the kind chosen and whether a shape is drawn yet. */
+export interface LandscapeAdding {
+    kind: FarmerKind;
+    hasShape: boolean;
+    saving: boolean;
+    failed: 'off-parcel' | 'other' | null;
+}
+
 export function LandscapeFeaturesSection({
     data,
     hidden,
@@ -39,6 +52,11 @@ export function LandscapeFeaturesSection({
     onRedrawCancel,
     redrawSaving,
     redrawFailed,
+    adding = null,
+    onAddStart,
+    onAddKind,
+    onAddSave,
+    onAddCancel,
 }: {
     data: ParcelLandscapeFeatures | null;
     hidden: ReadonlySet<string>;
@@ -50,6 +68,12 @@ export function LandscapeFeaturesSection({
     onRedrawCancel: () => void;
     redrawSaving: boolean;
     redrawFailed: boolean;
+    /** Drawing a new feature on the map (#3619); null when not. */
+    adding?: LandscapeAdding | null;
+    onAddStart?: () => void;
+    onAddKind?: (kind: FarmerKind) => void;
+    onAddSave?: () => void;
+    onAddCancel?: () => void;
 }) {
     const t = useTranslations('ag.landscape');
     const format = useFormatter();
@@ -68,6 +92,20 @@ export function LandscapeFeaturesSection({
         setFailed(false);
         try {
             await apiPatch(buildUrl(landscapeFeaturePath(id)), { status: 'CONFIRMED' });
+            await onChanged();
+        } catch {
+            setFailed(true);
+        } finally {
+            setBusy(null);
+        }
+    };
+
+    const kindOptions = FARMER_KINDS.map((k) => ({ value: k, label: t(KIND_KEY[k]) }));
+    const setKind = async (id: string, kind: FarmerKind) => {
+        setBusy(id);
+        setFailed(false);
+        try {
+            await apiPatch(buildUrl(landscapeFeaturePath(id)), { kind });
             await onChanged();
         } catch {
             setFailed(true);
@@ -131,7 +169,10 @@ export function LandscapeFeaturesSection({
                                         </>
                                     ) : (
                                         <p className="text-content-muted">
-                                            {t('measures', { length: num(f.lengthM), width: num(f.widthM), height: num(f.maxHeightM) })}
+                                            {/* A drawn feature (#3619) has no measured height: its size only. */}
+                                            {f.source === 'farmer' && f.maxHeightM === 0
+                                                ? t('measuresNoHeight', { length: num(f.lengthM), width: num(f.widthM) })
+                                                : t('measures', { length: num(f.lengthM), width: num(f.widthM), height: num(f.maxHeightM) })}
                                             {year ? ` · ${t('imagery', { year })}` : ''}
                                         </p>
                                     )}
@@ -164,6 +205,18 @@ export function LandscapeFeaturesSection({
                                                     {t('redraw')}
                                                 </Button>
                                             ) : null}
+                                            {(FARMER_KINDS as readonly string[]).includes(f.kind) ? (
+                                                <div className="min-w-[12rem]">
+                                                    <Combobox
+                                                        id={`landscape-kind-${f.id}`}
+                                                        options={kindOptions}
+                                                        selected={kindOptions.find((o) => o.value === f.kind) ?? null}
+                                                        setSelected={(opt) => { if (opt && opt.value !== f.kind) void setKind(f.id, opt.value as FarmerKind); }}
+                                                        placeholder={t('kindLabel')}
+                                                        searchPlaceholder={t('kindLabel')}
+                                                    />
+                                                </div>
+                                            ) : null}
                                             <Button size="sm" variant="ghost" disabled={redrawingId !== null} onClick={() => remove(f.id)}>
                                                 {t('delete')}
                                             </Button>
@@ -176,6 +229,31 @@ export function LandscapeFeaturesSection({
                 </>
             )}
 
+            {/* Mark a feature on the parcel (#3619; owner 2026-12-19). */}
+            {adding ? (
+                <div id="landscape-add" className="space-y-tight rounded-md border border-border-subtle px-2 py-1.5">
+                    <p className="text-content-muted">{t('addHint')}</p>
+                    <div className="min-w-[12rem]">
+                        <Combobox
+                            id="landscape-add-kind"
+                            options={kindOptions}
+                            selected={kindOptions.find((o) => o.value === adding.kind) ?? null}
+                            setSelected={(opt) => { if (opt) onAddKind?.(opt.value as FarmerKind); }}
+                            placeholder={t('kindLabel')}
+                            searchPlaceholder={t('kindLabel')}
+                        />
+                    </div>
+                    <div className="flex flex-wrap gap-tight">
+                        <Button size="sm" variant="primary" disabled={!adding.hasShape} loading={adding.saving} onClick={onAddSave}>{t('save')}</Button>
+                        <Button size="sm" variant="secondary" onClick={onAddCancel}>{t('cancel')}</Button>
+                    </div>
+                    {adding.failed ? (
+                        <p className="text-content-error">{adding.failed === 'off-parcel' ? t('addOffParcel') : t('saveFailed')}</p>
+                    ) : null}
+                </div>
+            ) : onAddStart && redrawingId === null ? (
+                <Button id="landscape-add-open" size="sm" variant="secondary" onClick={onAddStart}>{t('add')}</Button>
+            ) : null}
             {failed ? <p className="text-content-error">{t('saveFailed')}</p> : null}
             {data.woodlandM2 > 0 ? (
                 <p className="text-content-muted">{t('woodland', { ha: format.number(data.woodlandM2 / 10_000, { maximumFractionDigits: 1 }) })}</p>

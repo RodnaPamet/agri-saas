@@ -17,8 +17,10 @@ import { fakeChmTile } from '../helpers/fake-chm-tile';
 import { hashForLookup } from '@/lib/security/encryption';
 import { CHM_PIXEL_M, chmTileKey, chmTileOrigin, toMercator } from '@/lib/terrain/canopy-height';
 import {
+    createLandscapeFeature,
     decideLandscapeFeature,
     getParcelLandscapeFeatures,
+    setLandscapeFeatureKind,
     reshapeLandscapeFeature,
     scanParcelLandscapeFeatures,
 } from '@/app-layer/usecases/landscape-features';
@@ -184,8 +186,35 @@ describeFn('landscape features — real PostGIS', () => {
         expect(got.features.filter((f) => f.areaM2 < 200)).toEqual([expect.objectContaining({ kind: 'SINGLE_TREE', status: 'CONFIRMED' })]);
     });
 
+    it('the farmer marks a hedge on the parcel (#3619): confirmed, theirs, measured, no height', async () => {
+        // 80 × ~6 m along the field's south edge, inside it.
+        const hedge = { type: 'Polygon' as const, coordinates: [[[24.6005, 43.4003], [24.6015, 43.4003], [24.6015, 43.40035], [24.6005, 43.40035], [24.6005, 43.4003]]] };
+        const { id } = await createLandscapeFeature(ADMIN_A, parcelId, 'HEDGEROW', hedge);
+        const f = (await getParcelLandscapeFeatures(ADMIN_A, parcelId)).features.find((x) => x.id === id)!;
+        expect(f).toMatchObject({ kind: 'HEDGEROW', status: 'CONFIRMED', source: 'farmer', maxHeightM: 0, imageryDate: null });
+        expect(f.lengthM).toBeGreaterThan(75);
+        expect(f.lengthM).toBeLessThan(85);
+        expect(f.widthM).toBeLessThan(8);
+    });
+
+    it('a feature in the next field is refused; one 3 m outside the edge is the parcel\'s', async () => {
+        const off = { type: 'Polygon' as const, coordinates: [[[24.61, 43.41], [24.611, 43.41], [24.611, 43.411], [24.61, 43.41]]] };
+        await expect(createLandscapeFeature(ADMIN_A, parcelId, 'TREE_GROUP', off)).rejects.toMatchObject({ code: 'LANDSCAPE_FEATURE_OFF_PARCEL' });
+        // Just south of S (43.4), ~3 m out.
+        const edge = { type: 'Polygon' as const, coordinates: [[[24.602, 43.39996], [24.6022, 43.39996], [24.6022, 43.39998], [24.602, 43.39998], [24.602, 43.39996]]] };
+        await expect(createLandscapeFeature(ADMIN_A, parcelId, 'SINGLE_TREE', edge)).resolves.toHaveProperty('id');
+    });
+
+    it('the kind can be changed, and the change is kept', async () => {
+        const row = (await getParcelLandscapeFeatures(ADMIN_A, parcelId)).features.find((f) => f.kind === 'TREE_ROW')!;
+        await expect(setLandscapeFeatureKind(ADMIN_A, row.id, 'HEDGEROW')).resolves.toEqual({ id: row.id, kind: 'HEDGEROW' });
+        expect((await getParcelLandscapeFeatures(ADMIN_A, parcelId)).features.find((f) => f.id === row.id)!.kind).toBe('HEDGEROW');
+    });
+
     it("another farm cannot read, decide or redraw this farm's features", async () => {
         await expect(getParcelLandscapeFeatures(READER_B, parcelId)).rejects.toMatchObject({ code: 'PARCEL_NOT_FOUND' });
+        const square = { type: 'Polygon' as const, coordinates: [[[24.601, 43.401], [24.6012, 43.401], [24.6012, 43.4012], [24.601, 43.401]]] };
+        await expect(createLandscapeFeature(READER_B, parcelId, 'SINGLE_TREE', square)).rejects.toBeTruthy();
         const any = (await getParcelLandscapeFeatures(ADMIN_A, parcelId)).features[0]!;
         const ADMIN_B = makeRequestContext('ADMIN', { tenantId: TENANT_B, userId: USER_ID });
         await expect(decideLandscapeFeature(ADMIN_B, any.id, 'DELETED')).rejects.toMatchObject({ code: 'LANDSCAPE_FEATURE_NOT_FOUND' });

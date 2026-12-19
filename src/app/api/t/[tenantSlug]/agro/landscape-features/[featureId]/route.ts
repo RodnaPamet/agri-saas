@@ -1,5 +1,5 @@
 import { getTenantCtx } from '@/app-layer/context';
-import { decideLandscapeFeature } from '@/app-layer/usecases/landscape-features';
+import { decideLandscapeFeature, setLandscapeFeatureKind } from '@/app-layer/usecases/landscape-features';
 import { DecideLandscapeFeatureSchema } from '@/app-layer/schemas/landscape-features.schemas';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { withValidatedBody } from '@/lib/validation/route';
@@ -10,7 +10,8 @@ import { jsonResponse } from '@/lib/api-response';
  *
  * Confirm a detected feature, or delete it (#3575). Deleting hides the
  * suggestion — it does not record that the trees are gone — and a later scan
- * does not bring it back.
+ * does not bring it back. `kind` changes what it is (#3619); with both, the
+ * kind first, then the status.
  */
 export const PATCH = withApiErrorHandling(
     withValidatedBody(
@@ -22,7 +23,9 @@ export const PATCH = withApiErrorHandling(
         ) => {
             const params = await paramsPromise;
             const ctx = await getTenantCtx(params, req);
-            return jsonResponse(await decideLandscapeFeature(ctx, params.featureId, body.status));
+            const kind = body.kind ? await setLandscapeFeatureKind(ctx, params.featureId, body.kind) : null;
+            const decided = body.status ? await decideLandscapeFeature(ctx, params.featureId, body.status) : null;
+            return jsonResponse({ id: params.featureId, ...(kind ? { kind: kind.kind } : {}), ...(decided ? { status: decided.status } : {}) });
         },
     ),
 );

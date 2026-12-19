@@ -19,6 +19,7 @@ import { runInTenantContext } from '@/lib/db-context';
 import { codedBadRequest, codedNotFound } from '@/lib/errors/types';
 import {
     canopyPatchesSql,
+    insertFarmerLandscapeFeatureSql,
     insertLandscapeFeatureSql,
     landscapeFeaturesSql,
     landscapeScanAreaSql,
@@ -248,6 +249,69 @@ export async function getParcelLandscapeFeatures(ctx: RequestContext, parcelId: 
             noCutting: { from: DZES8_FEATURES.noCuttingFrom, to: DZES8_FEATURES.noCuttingTo },
             attribution: CHM_ATTRIBUTION,
         };
+    });
+}
+
+export type FarmerLandscapeKind = 'SINGLE_TREE' | 'TREE_ROW' | 'TREE_GROUP' | 'HEDGEROW';
+
+/**
+ * A feature the farmer marks on the parcel (#3619; owner 2026-12-19: «These
+ * also need to be somehow able to be marked on the parcel itself»): drawn
+ * corner by corner on the phone or the web, given its kind, CONFIRMED and the
+ * farmer's from the start. Height is unknown (0): clients say its size only.
+ */
+export async function createLandscapeFeature(
+    ctx: RequestContext,
+    parcelId: string,
+    kind: FarmerLandscapeKind,
+    geometry: Polygon | MultiPolygon,
+): Promise<{ id: string }> {
+    assertCanWrite(ctx);
+    if (geometry.type !== 'Polygon' && geometry.type !== 'MultiPolygon') {
+        throw codedBadRequest('LANDSCAPE_FEATURE_GEOMETRY_INVALID', 'A feature is an area: a Polygon or MultiPolygon.');
+    }
+    return runInTenantContext(ctx, async (db) => {
+        const parcel = await db.parcel.findFirst({ where: { id: parcelId, tenantId: ctx.tenantId, deletedAt: null }, select: { id: true } });
+        if (!parcel) throw codedNotFound('PARCEL_NOT_FOUND', 'Parcel not found.');
+        const id = randomUUID();
+        const rows = await db.$queryRaw<Array<{ id: string }>>(
+            insertFarmerLandscapeFeatureSql({ id, tenantId: ctx.tenantId, parcelId, kind, geojson: JSON.stringify(geometry), userId: ctx.userId }),
+        );
+        if (rows.length === 0) {
+            throw codedBadRequest('LANDSCAPE_FEATURE_OFF_PARCEL', 'The feature does not touch the parcel or the 5 m around it.');
+        }
+        await logEvent(db, ctx, {
+            action: 'LANDSCAPE_FEATURE_CREATED',
+            entityType: 'LandscapeFeature',
+            entityId: id,
+            details: `Landscape feature drawn: ${kind.toLowerCase()}`,
+            detailsJson: { category: 'entity_lifecycle', entityName: 'LandscapeFeature', operation: 'created', after: { kind }, parcelId },
+        });
+        return { id };
+    });
+}
+
+/** A feature's kind, changed by the farmer (#3619). The NDVI sweep's kinds are not offered. */
+export async function setLandscapeFeatureKind(ctx: RequestContext, featureId: string, kind: FarmerLandscapeKind): Promise<{ id: string; kind: FarmerLandscapeKind }> {
+    assertCanWrite(ctx);
+    return runInTenantContext(ctx, async (db) => {
+        const f = await db.landscapeFeature.findFirst({
+            where: { id: featureId, tenantId: ctx.tenantId, status: { not: 'DELETED' } },
+            select: { id: true, kind: true, parcelId: true },
+        });
+        if (!f) throw codedNotFound('LANDSCAPE_FEATURE_NOT_FOUND', 'Landscape feature not found.');
+        await db.landscapeFeature.update({ where: { id: featureId }, data: { kind, decidedAt: new Date(), decidedById: ctx.userId } });
+        await logEvent(db, ctx, {
+            action: 'LANDSCAPE_FEATURE_KIND_CHANGED',
+            entityType: 'LandscapeFeature',
+            entityId: featureId,
+            details: `Landscape feature kind: ${f.kind.toLowerCase()} → ${kind.toLowerCase()}`,
+            detailsJson: {
+                category: 'entity_lifecycle', entityName: 'LandscapeFeature', operation: 'updated',
+                changedFields: ['kind'], before: { kind: f.kind }, after: { kind }, parcelId: f.parcelId,
+            },
+        });
+        return { id: featureId, kind };
     });
 }
 

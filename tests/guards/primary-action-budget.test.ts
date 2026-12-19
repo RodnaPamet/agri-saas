@@ -52,6 +52,11 @@ const EXEMPT_FILE_PATTERNS: RegExp[] = [
  * as a separate visual zone.
  */
 const PRIMARY_BUDGET: Record<string, number> = {
+    // #3619 landscape features — two REGIONS, never open together: redrawing
+    // a feature («Запази» for the new outline) and marking a new one
+    // («Запази» for the drawn feature). Starting one hides the other's
+    // control, so a person never sees two primaries at once.
+    "src/components/agro/LandscapeFeaturesSection.tsx": 2,
     // #12 support console — the list-create header "Promotion" button plus the
     // create/edit modal confirm live in the same client file, so the scanner
     // sees 2. Both are canonical: one create action per list page, one confirm
