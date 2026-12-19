@@ -275,4 +275,21 @@ export const DELIBERATELY_ROWLESS_FLAG_KEYS = [
     'auth.tenant-sso',
 ] as const;
 
+/**
+ * Keys the PHONE gates on and nothing under `src/` does — the server only
+ * carries them to the client in `/api/auth/me`'s `featureFlags`. Listed so
+ * their row is expected like any other (`missingRows`) and is not counted
+ * as an `orphanRows` retired flag; the guard holds that no server code gates
+ * on one, since a key that grew a server gate belongs in
+ * `REFERENCED_FLAG_KEYS`.
+ */
+export const CLIENT_ONLY_FLAG_KEYS = [
+    /**
+     * The seed burst on the phone (agrent-ios; owner 2026-12-19): five quick
+     * taps on a bottom-bar button bubble up and burst into one crop's seeds.
+     * For everyone or no one, from «Функции»; the row goes in DISABLED.
+     */
+    'fun.seed-burst',
+] as const;
+
 export type ReferencedFlagKey = (typeof REFERENCED_FLAG_KEYS)[number];

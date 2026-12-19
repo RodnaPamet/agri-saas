@@ -56,6 +56,7 @@ jest.mock('@/lib/redis', () => ({
 import {
     DELIBERATELY_ROWLESS_FLAG_KEYS,
     REFERENCED_FLAG_KEYS,
+    CLIENT_ONLY_FLAG_KEYS,
 } from '@/lib/feature-flag-keys';
 
 function loadRouteFresh() {
@@ -116,7 +117,9 @@ const rows = (keys: string[]) => keys.map((key) => ({ key }));
  * what the TABLE holds against what the CODE references, and this supplies
  * the table.
  */
-const ROW_PER_REFERENCED_KEY = [...REFERENCED_FLAG_KEYS];
+/** Every key whose row the capability expects: the gated ones and the phone's. */
+const EXPECTED_ROWS = [...REFERENCED_FLAG_KEYS, ...CLIENT_ONLY_FLAG_KEYS];
+const ROW_PER_REFERENCED_KEY = [...EXPECTED_ROWS];
 
 describe('GET /api/readyz — capabilities.featureFlags is REPORTED, never GATING', () => {
     const originalEnv = process.env;
@@ -184,7 +187,7 @@ describe('GET /api/readyz — capabilities.featureFlags is REPORTED, never GATIN
         // is the point of this case — the two rows that mattered in the
         // measured state were nobody's decision.
         expect(body.capabilities.featureFlags.missingRows).toEqual(
-            [...REFERENCED_FLAG_KEYS]
+            [...EXPECTED_ROWS]
                 .filter(
                     (k) =>
                         !PRESENT_ON_2026_10_24.includes(k) &&

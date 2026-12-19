@@ -47,6 +47,7 @@ import { FLAG_KEY_PATTERN, FLAG_KEY_MAX_LENGTH } from '../../src/lib/feature-fla
 import {
     DELIBERATELY_ROWLESS_FLAG_KEYS,
     REFERENCED_FLAG_KEYS,
+    CLIENT_ONLY_FLAG_KEYS,
 } from '../../src/lib/feature-flag-keys';
 import { blankNonCode } from '../helpers/blank-non-code';
 import { collectSourceFiles } from '../helpers/collect-files';
@@ -205,6 +206,15 @@ describe('every gated flag key is enumerable and listed (#2009)', () => {
                 valid: FLAG_KEY_PATTERN.test(key) && key.length <= FLAG_KEY_MAX_LENGTH,
             }).toEqual({ key, valid: true });
         }
+    });
+
+    it('a phone-only key is gated by no server code, valid, and sorted', () => {
+        // One that grew a server gate belongs in REFERENCED_FLAG_KEYS.
+        for (const key of CLIENT_ONLY_FLAG_KEYS) {
+            expect({ key, gatedOnServer: DERIVED.includes(key) }).toEqual({ key, gatedOnServer: false });
+            expect({ key, valid: FLAG_KEY_PATTERN.test(key) && key.length <= FLAG_KEY_MAX_LENGTH }).toEqual({ key, valid: true });
+        }
+        expect([...CLIENT_ONLY_FLAG_KEYS]).toEqual([...CLIENT_ONLY_FLAG_KEYS].sort());
     });
 
     it('no constant name is bound to two different keys', () => {
