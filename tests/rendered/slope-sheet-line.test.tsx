@@ -8,6 +8,11 @@ import * as React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { NextIntlClientProvider } from 'next-intl';
 import { TooltipProvider } from '@/components/ui/tooltip';
+// The rules the slope sets come from their own route (#3521, 2026-12-19).
+let mockRules: unknown = undefined;
+jest.mock('@/lib/hooks/use-tenant-swr', () => ({
+    useTenantSWR: (path: string | null) => ({ data: path?.endsWith('/land-rules') ? mockRules : undefined }),
+}));
 import { SlopeSheetLine } from '@/components/agro/SlopeSheetLine';
 import { slopeMapLabel, type ParcelSlopeView } from '@/components/agro/parcel-slope';
 

@@ -19,6 +19,7 @@ import { useFormatter, useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/button';
 import { Heading } from '@/components/ui/typography';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
+import { RuleLines, useLandRuleLines } from '@/components/agro/land-rule-lines';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
 import { apiPut } from '@/lib/api-client';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
@@ -36,6 +37,8 @@ export function NitrateZoneCard({ parcelId }: { parcelId: string }) {
     const buildUrl = useTenantApiUrl();
     const path = nitrateZonePath(parcelId);
     const { data, error, mutate } = useTenantSWR<NitrateZoneCoverage>(path);
+    // The ceiling and the winter ban, once the rules are read (#3521, 2026-12-19).
+    const rules = useLandRuleLines(parcelId);
     const [saving, setSaving] = useState(false);
     const [saveFailed, setSaveFailed] = useState(false);
 
@@ -112,6 +115,8 @@ export function NitrateZoneCard({ parcelId }: { parcelId: string }) {
                                 {saveFailed ? <p className="text-sm text-content-error">{t('saveFailed')}</p> : null}
                             </div>
                         ) : null}
+
+                        <RuleLines lines={rules?.nitrate ?? []} footnote={rules?.asOf} />
 
                         {data.designation ? (
                             <p className="text-xs text-content-subtle">
