@@ -5,7 +5,8 @@
  */
 import type { FeatureCollection, MultiPolygon, Polygon } from 'geojson';
 
-export type LandscapeKind = 'SINGLE_TREE' | 'TREE_ROW' | 'TREE_GROUP' | 'HEDGEROW';
+/** `LOW_SCRUB` (#3584) is not a ДЗЕС 8 feature: an area to check, from the NDVI months. */
+export type LandscapeKind = 'SINGLE_TREE' | 'TREE_ROW' | 'TREE_GROUP' | 'HEDGEROW' | 'LOW_SCRUB';
 
 export interface LandscapeFeatureView {
     id: string;

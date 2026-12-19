@@ -24,6 +24,7 @@ const KIND_KEY = {
     TREE_ROW: 'kindTreeRow',
     TREE_GROUP: 'kindTreeGroup',
     HEDGEROW: 'kindHedgerow',
+    LOW_SCRUB: 'kindLowScrub',
 } as const;
 
 export function LandscapeFeaturesSection({
@@ -113,10 +114,19 @@ export function LandscapeFeaturesSection({
                                             {f.status === 'CONFIRMED' ? t('confirmed') : t('suggested')}
                                         </span>
                                     </div>
-                                    <p className="text-content-muted">
-                                        {t('measures', { length: num(f.lengthM), width: num(f.widthM), height: num(f.maxHeightM) })}
-                                        {year ? ` · ${t('imagery', { year })}` : ''}
-                                    </p>
+                                    {f.kind === 'LOW_SCRUB' ? (
+                                        // Low scrub (#3584): no height (under 2 m is all that is
+                                        // known), and said plainly not to be a feature to keep.
+                                        <>
+                                            <p className="text-content-muted">{t('scrubMeasures', { length: num(f.lengthM), width: num(f.widthM) })}</p>
+                                            <p className="text-content-muted">{t('scrubNote')}</p>
+                                        </>
+                                    ) : (
+                                        <p className="text-content-muted">
+                                            {t('measures', { length: num(f.lengthM), width: num(f.widthM), height: num(f.maxHeightM) })}
+                                            {year ? ` · ${t('imagery', { year })}` : ''}
+                                        </p>
+                                    )}
                                     {/* The 12-month Sentinel-2 check (#3583): a prompt to look, never a finding. */}
                                     {f.satelliteCheck === 'CLEARED_SUSPECT' ? (
                                         <p className="font-medium text-content-warning">{t('clearedSuspect')}</p>

@@ -1487,6 +1487,8 @@ export function featureNdviMonthsSql(tenantId: string, parcelId: string): Prisma
         ), f AS (
             SELECT "id", "geometry" AS g FROM "LandscapeFeature"
             WHERE "tenantId" = ${tenantId} AND "parcelId" = ${parcelId} AND "status" <> 'DELETED' AND "geometry" IS NOT NULL
+              -- Low scrub (#3584) is not a feature whose trees could be cleared.
+              AND "kind" <> 'LOW_SCRUB'
         ), m AS (
             SELECT "month", "rast", ST_SRID("rast") AS srid FROM "ParcelNdviMonth"
             WHERE "tenantId" = ${tenantId} AND "parcelId" = ${parcelId} AND "rast" IS NOT NULL
@@ -1507,6 +1509,88 @@ export function featureNdviMonthsSql(tenantId: string, parcelId: string): Prisma
         JOIN field ON field."month" = m."month"
         CROSS JOIN LATERAL (SELECT ST_Clip(m."rast", ST_Transform(f.g, m.srid)) AS r) c
         ORDER BY f."id", m."month"`;
+}
+
+/**
+ * Low-scrub candidates on one parcel (#3584, roadmap step 6c), from its
+ * stored NDVI months — scrub under 2 m, which the canopy map cannot see.
+ *
+ * A BARE month is one whose field median NDVI is under `bareMax` (stubble,
+ * ploughed ground). In each, the 10 m pixels at or over `greenMin` are
+ * "green while the field is bare". A candidate is where that held in at
+ * least TWO bare months — a single month is a weed flush or a late crop
+ * patch. Only inside the parcel shrunk by `edgeM` (a margin, a road verge,
+ * the neighbour's trees), and `edgeM` clear of every landscape feature that
+ * is not itself low scrub, so a tree group is never re-suggested as scrub.
+ * Polygons of at least `minAreaM2`.
+ *
+ * Distances in metres via UTM 35N, as the other buffers here do: across
+ * Bulgaria the error is centimetres on a 10 m buffer.
+ */
+export function scrubCandidatesSql(
+    tenantId: string,
+    parcelId: string,
+    opts: { bareMax: number; greenMin: number; edgeM: number; minAreaM2: number },
+): Prisma.Sql {
+    return Prisma.sql`
+        WITH p AS (
+            SELECT CASE WHEN ST_IsValid("geometry") THEN "geometry"
+                        ELSE ST_CollectionExtract(ST_MakeValid("geometry"), 3) END AS g
+            FROM "Parcel"
+            WHERE "id" = ${parcelId} AND "tenantId" = ${tenantId} AND "deletedAt" IS NULL AND "geometry" IS NOT NULL
+        ), feat AS (
+            SELECT ST_Union(ST_Transform(ST_Buffer(ST_Transform("geometry", 32635), ${opts.edgeM}::float8), 4326)) AS g
+            FROM "LandscapeFeature"
+            WHERE "tenantId" = ${tenantId} AND "parcelId" = ${parcelId} AND "status" <> 'DELETED'
+              AND "kind" <> 'LOW_SCRUB' AND "geometry" IS NOT NULL
+        ), area AS (
+            SELECT CASE WHEN feat.g IS NULL THEN i.g ELSE ST_Difference(i.g, feat.g) END AS g
+            FROM (SELECT ST_Transform(ST_Buffer(ST_Transform(p.g, 32635), -(${opts.edgeM}::float8)), 4326) AS g FROM p) i
+            LEFT JOIN feat ON true
+            WHERE NOT ST_IsEmpty(i.g)
+        ), m AS (
+            SELECT "month", "rast", ST_SRID("rast") AS srid FROM "ParcelNdviMonth"
+            WHERE "tenantId" = ${tenantId} AND "parcelId" = ${parcelId} AND "rast" IS NOT NULL
+        ), bare AS (
+            SELECT m."month", m."rast", m.srid
+            FROM m CROSS JOIN p
+            WHERE ST_Quantile(ST_Clip(m."rast", ST_Transform(p.g, m.srid)), 1, true, 0.5) < ${opts.bareMax}::float8
+        ), green AS (
+            SELECT b."month", ST_Union(ST_Transform(d.geom, 4326)) AS g
+            FROM bare b CROSS JOIN area a
+            CROSS JOIN LATERAL ST_DumpAsPolygons(
+                ST_MapAlgebra(ST_Clip(b."rast", ST_Transform(a.g, b.srid)), 1, '8BUI',
+                              ${`CASE WHEN [rast] >= ${opts.greenMin} THEN 1 ELSE NULL END`}, 0)
+            ) d
+            WHERE d.val = 1
+            GROUP BY b."month"
+        ), pairs AS (
+            SELECT ST_Intersection(x.g, y.g) AS g FROM green x JOIN green y ON x."month" < y."month"
+        ), cand AS (
+            SELECT (ST_Dump(ST_CollectionExtract(ST_Union(g), 3))).geom AS g FROM pairs WHERE NOT ST_IsEmpty(g)
+        )
+        SELECT ST_AsGeoJSON(ST_Multi(c.g), 7) AS geojson,
+               ST_Area(c.g::geography) AS "areaM2",
+               (SELECT count(*) FROM bare) AS "bareMonths",
+               (SELECT count(*) FROM green
+                 WHERE ST_Area(ST_Intersection(green.g, c.g)::geography) >= 0.5 * ST_Area(c.g::geography)) AS "greenMonths",
+               ST_X(ST_PointOnSurface(c.g)) AS lon, ST_Y(ST_PointOnSurface(c.g)) AS lat,
+               greatest(ST_Distance(ST_PointN(r.ring, 1), ST_PointN(r.ring, 2)), ST_Distance(ST_PointN(r.ring, 2), ST_PointN(r.ring, 3))) AS "lengthM",
+               least(ST_Distance(ST_PointN(r.ring, 1), ST_PointN(r.ring, 2)), ST_Distance(ST_PointN(r.ring, 2), ST_PointN(r.ring, 3))) AS "widthM"
+        FROM cand c
+        CROSS JOIN LATERAL (SELECT ST_ExteriorRing(ST_OrientedEnvelope(ST_Transform(c.g, 32635))) AS ring) r
+        WHERE ST_Area(c.g::geography) >= ${opts.minAreaM2}::float8
+        ORDER BY ST_Area(c.g::geography) DESC`;
+}
+
+/** How many of a parcel's stored months are BARE (field median NDVI under `bareMax`). */
+export function bareMonthCountSql(tenantId: string, parcelId: string, bareMax: number): Prisma.Sql {
+    return Prisma.sql`
+        SELECT count(*) AS n
+        FROM "ParcelNdviMonth" m
+        JOIN "Parcel" p ON p."id" = m."parcelId" AND p."tenantId" = m."tenantId"
+        WHERE m."tenantId" = ${tenantId} AND m."parcelId" = ${parcelId} AND m."rast" IS NOT NULL AND p."geometry" IS NOT NULL
+          AND ST_Quantile(ST_Clip(m."rast", ST_Transform(p."geometry", ST_SRID(m."rast"))), 1, true, 0.5) < ${bareMax}::float8`;
 }
 
 // ── The СЕУ upload pack (#3540, roadmap step 7) ────────────────────────────

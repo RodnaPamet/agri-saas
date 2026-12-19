@@ -34,7 +34,8 @@ export async function checkParcelLandscapeFeatures(ctx: RequestContext, parcelId
         // Features with no summer month at all are NO_DATA too, so the answer
         // is never left stale from an earlier year.
         const all = await db.landscapeFeature.findMany({
-            where: { tenantId: ctx.tenantId, parcelId, status: { not: 'DELETED' } },
+            // Low scrub (#3584) is judged by its own sweep, not as trees that may be cut.
+            where: { tenantId: ctx.tenantId, parcelId, status: { not: 'DELETED' }, kind: { not: 'LOW_SCRUB' } },
             select: { id: true },
             take: 2000, // a field holds tens; bounded for the guardrail
         });

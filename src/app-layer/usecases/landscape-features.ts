@@ -145,7 +145,8 @@ export async function scanParcelLandscapeFeatures(
         // Only what is worth a farmer's tap (owner 2026-12-19): no single
         // trees, nothing under 200 m² of canopy.
         const suggested = classified.features.filter(worthSuggesting);
-        await db.landscapeFeature.deleteMany({ where: { tenantId: ctx.tenantId, parcelId, status: 'SUGGESTED' } });
+        // Low-scrub suggestions are the NDVI sweep's (#3584), not this scan's.
+        await db.landscapeFeature.deleteMany({ where: { tenantId: ctx.tenantId, parcelId, status: 'SUGGESTED', kind: { not: 'LOW_SCRUB' } } });
         let written = 0;
         for (const f of suggested) { // guardrail-allow: n+1 — one INSERT per feature, a field has tens
             written += await db.$executeRaw(

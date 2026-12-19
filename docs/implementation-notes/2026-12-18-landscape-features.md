@@ -55,3 +55,28 @@ px, same sum, max 20 m), reading 2.0 MB in 2.6 s.
 Measured on real canopy near 15655-19 (a 21 ha box): 83 patches → 47 single
 trees, 17 groups, 3 hedges; 5.1 ha of woodland left out; 9 specks dropped;
 imagery 2020-02-18.
+
+## Step 6c — low scrub on arable land (#3584, owner chose it 2026-12-19)
+
+Scrub under 2 m is invisible to the canopy map. On arable land it shows in
+the stored NDVI months (`ParcelNdviMonth`, the nightly `sentinel-ndvi-sync`):
+a patch that stays green while the rest of the field is bare.
+
+- **Bare month:** field median NDVI < 0.30 (stubble, ploughed ground).
+- **Candidate:** pixels ≥ 0.50 in at least TWO bare months (one month is a
+  weed flush or a late patch of crop), polygonised per month and intersected
+  pairwise, so months on different UTM grids still combine.
+- **Kept out:** 10 m in from the field edge (margins, verges, the
+  neighbour's trees) and 10 m around every landscape feature that is not
+  itself scrub, so a tree group is never re-suggested as scrub.
+- **Size:** ≥ 0.1 ha, so the list stays short (owner, same night: "so many
+  rows are not practical").
+- **Arable only, without a land-use field:** a parcel needs ≥ 2 bare months
+  to be judged at all; perennials, pasture and meadow seldom have any.
+- **Stored** as `LandscapeFeature` kind `LOW_SCRUB` (additive enum value;
+  the phone decodes an unknown kind as `other`), source `sentinel2-ndvi-v1`,
+  height 0 (unknown), no imagery date. Worded as an area to check, «Храсти
+  за проверка», never as a ДЗЕС 8 feature to keep.
+- The canopy rescan and the cleared-trees check both skip `LOW_SCRUB`; a
+  scrub rescan replaces only its own suggestions, and the insert never brings
+  back an area the farmer deleted or confirmed.

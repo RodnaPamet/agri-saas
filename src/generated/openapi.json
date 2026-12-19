@@ -15561,9 +15561,10 @@
               "SINGLE_TREE",
               "TREE_ROW",
               "TREE_GROUP",
-              "HEDGEROW"
+              "HEDGEROW",
+              "LOW_SCRUB"
             ],
-            "description": "ДЗЕС 8б: a single tree (crown 4 m or more), a tree row (crowns at most 5 m apart), a tree group (up to 0.3 ha), a hedge or woody strip (1–15 m wide). Woodland over 0.3 ha is not one and is left out."
+            "description": "ДЗЕС 8б: a single tree (crown 4 m or more), a tree row (crowns at most 5 m apart), a tree group (up to 0.3 ha), a hedge or woody strip (1–15 m wide). Woodland over 0.3 ha is not one and is left out. `LOW_SCRUB` (#3584) is NOT a ДЗЕС 8 feature: an area of at least 0.1 ha on arable land that stayed green in two or more months when the field was bare — possible scrub under 2 m to check on the ground. Its `maxHeightM` is 0 (unknown) and its `imageryDate` null; word it as an area to check, never as a feature to keep. A client that does not know it shows a generic row."
           },
           "status": {
             "type": "string",

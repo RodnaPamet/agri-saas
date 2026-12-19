@@ -78,6 +78,16 @@ describe('LandscapeFeaturesSection', () => {
         expect(screen.getByText(COPY.credit)).toBeTruthy();
     });
 
+    it('low scrub (#3584) reads as an area to check: no height, no imagery year, not a feature to keep', () => {
+        render(<Harness d={data({ features: [feat({ kind: 'LOW_SCRUB', lengthM: 42, widthM: 38, maxHeightM: 0, imageryDate: null, source: 'sentinel2-ndvi-v1' })] })} />);
+        expect(screen.getByText(COPY.kindLowScrub)).toBeTruthy();
+        expect(screen.getByText('42 × 38 m, green while the field is bare')).toBeTruthy();
+        expect(screen.getByText(COPY.scrubNote)).toBeTruthy();
+        expect(screen.queryByText(/tall/)).toBeNull();
+        // Confirmed or deleted like any suggestion.
+        expect(screen.getByRole('button', { name: COPY.confirm })).toBeTruthy();
+    });
+
     it('confirm writes CONFIRMED', async () => {
         render(<Harness d={data()} />);
         fireEvent.click(screen.getByRole('button', { name: COPY.confirm }));

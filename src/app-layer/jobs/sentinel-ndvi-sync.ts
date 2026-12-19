@@ -20,6 +20,7 @@ import { clearShareOver, readNdvi, searchScenes } from '@/lib/imagery/sentinel2'
 import { httpRange as fetchRange, postJson } from '@/lib/imagery/http';
 import { syncParcelNdviMonths, type NdviDeps } from '@/app-layer/usecases/parcel-ndvi-months';
 import { checkParcelLandscapeFeatures } from '@/app-layer/usecases/landscape-satellite-check';
+import { scanParcelLowScrub } from '@/app-layer/usecases/low-scrub';
 import { getParcelRiskHistory, HISTORY_MAX_DAYS, networkImageryDeps } from '@/app-layer/usecases/parcel-risk';
 import type { ParcelImageryDeps } from '@/lib/imagery/parcel-indices';
 
@@ -60,6 +61,8 @@ export interface NdviSweepRun {
     riskPasses: number;
     /** Parcels whose «Риск» fill failed; their NDVI months still synced. */
     riskFailed: number;
+    /** Low-scrub areas suggested across the swept parcels (#3584). */
+    lowScrub: number;
 }
 
 export async function runSentinelNdviSync(
@@ -70,7 +73,7 @@ export async function runSentinelNdviSync(
     const targets = payload.tenantId && payload.parcelId
         ? [{ tenantId: payload.tenantId, parcelId: payload.parcelId }]
         : await prisma.$queryRaw<Array<{ tenantId: string; parcelId: string }>>(parcelsForNdviSyncSql(NDVI_SWEEP_LIMIT));
-    const run: NdviSweepRun = { candidates: targets.length, synced: 0, months: 0, skipped: 0, clearedSuspect: 0, riskPasses: 0, riskFailed: 0 };
+    const run: NdviSweepRun = { candidates: targets.length, synced: 0, months: 0, skipped: 0, clearedSuspect: 0, riskPasses: 0, riskFailed: 0, lowScrub: 0 };
     const ctxs = new Map<string, RequestContext | null>();
     for (const t of targets) { // guardrail-allow: n+1 — bounded sweep, one parcel at a time
         if (!ctxs.has(t.tenantId)) ctxs.set(t.tenantId, await buildCtx(t.tenantId));
@@ -83,6 +86,13 @@ export async function runSentinelNdviSync(
                 run.months += r.fetched;
                 // The cleared check (#3583) reads only what is now stored.
                 run.clearedSuspect += (await checkParcelLandscapeFeatures(ctx, t.parcelId)).clearedSuspect;
+                // Low scrub (#3584), from the same stored months. Its own
+                // catch, like «Риск»'s below: the sync landed either way.
+                try {
+                    run.lowScrub += (await scanParcelLowScrub(ctx, t.parcelId)).suggested;
+                } catch (err) {
+                    logger.warn('ndvi_sync.low_scrub_failed', { component: 'sentinel-ndvi-sync', parcelId: t.parcelId, error: err instanceof Error ? err.message : String(err) });
+                }
                 // Its own catch: a «Риск» failure must not count the NDVI
                 // sync, which landed, as skipped.
                 try {
