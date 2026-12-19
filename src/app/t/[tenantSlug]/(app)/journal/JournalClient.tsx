@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useTenantSWR, usePrefetchTenant } from '@/lib/hooks/use-tenant-swr';
 import { useTenantApiUrl, useTenantContext } from '@/lib/tenant-context-provider';
-import { PullToRefresh, useCursorPagination, useToast, useToastWithUndo } from '@/components/ui/hooks';
+import { PullToRefresh, useCursorPagination, useDownloadFanfare, useToast, useToastWithUndo } from '@/components/ui/hooks';
 import { ScrollToTop } from '@/components/ui/scroll-to-top';
 import { CACHE_KEYS } from '@/lib/swr-keys';
 import { useOfflineSync, type ConflictResolution } from '@/lib/offline/use-offline-sync';
@@ -133,6 +133,7 @@ function JournalPageInner({ initialEntries, initialNextCursor, initialFilters, t
     const prefetchData = usePrefetchTenant();
     const t = useTranslations('journal');
     const te = useTranslations('journalEnums');
+    const fanfare = useDownloadFanfare();
     const toast = useToast();
     const [isCreateOpen, setIsCreateOpen] = useState(false);
 
@@ -312,13 +313,15 @@ function JournalPageInner({ initialEntries, initialNextCursor, initialFilters, t
                 a.click();
                 document.body.removeChild(a);
                 URL.revokeObjectURL(url);
+                // The first download of the day plays the fanfare (owner, 2026-12-19).
+                fanfare();
             } catch {
                 toast.error(t('treatmentPdfFail'));
             } finally {
                 setPdfBusyFor(null);
             }
         },
-        [buildApiUrl, t, toast],
+        [buildApiUrl, t, toast, fanfare],
     );
 
     /**
