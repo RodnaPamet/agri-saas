@@ -15,7 +15,10 @@ import {
     featureFlagsCapability,
     type FeatureFlagKeyReader,
 } from '@/lib/feature-flags-capability';
-import { DELIBERATELY_ROWLESS_FLAG_KEYS, REFERENCED_FLAG_KEYS } from '@/lib/feature-flag-keys';
+import { CLIENT_ONLY_FLAG_KEYS, DELIBERATELY_ROWLESS_FLAG_KEYS, REFERENCED_FLAG_KEYS } from '@/lib/feature-flag-keys';
+
+/** Every key whose row the capability expects: the gated ones and the phone's. */
+const EXPECTED_ROWS = [...REFERENCED_FLAG_KEYS, ...CLIENT_ONLY_FLAG_KEYS];
 
 jest.mock('@/lib/observability/logger', () => ({
     logger: { warn: jest.fn(), info: jest.fn(), error: jest.fn() },
@@ -37,7 +40,7 @@ describe('featureFlagsCapability (#2009)', () => {
     it('every referenced key has a row → complete', () => {
         // The positive control. Without it, every "incomplete" case below is
         // satisfied by a function that returns `incomplete` unconditionally.
-        return expect(featureFlagsCapability(reader([...REFERENCED_FLAG_KEYS]))).resolves.toEqual({
+        return expect(featureFlagsCapability(reader([...EXPECTED_ROWS]))).resolves.toEqual({
             state: 'complete',
             missingRows: [],
             dormantRows: [],
@@ -104,7 +107,7 @@ describe('featureFlagsCapability (#2009)', () => {
         // `incomplete`, which is the point — an empty table is not a
         // deliberate configuration.
         expect(r.missingRows).toEqual(
-            REFERENCED_FLAG_KEYS.filter(
+            EXPECTED_ROWS.filter(
                 (k) => !(DELIBERATELY_ROWLESS_FLAG_KEYS as readonly string[]).includes(k),
             ).sort(),
         );
@@ -123,7 +126,7 @@ describe('featureFlagsCapability (#2009)', () => {
         // Production, 2026-11-27: every referenced key has a row EXCEPT the
         // two dormant ones. `Feature flag coverage` failed on this exact
         // state every day for six days.
-        const live = REFERENCED_FLAG_KEYS.filter(
+        const live = EXPECTED_ROWS.filter(
             (k) => !(DELIBERATELY_ROWLESS_FLAG_KEYS as readonly string[]).includes(k),
         );
         const r = await featureFlagsCapability(reader([...live]));
@@ -142,7 +145,7 @@ describe('featureFlagsCapability (#2009)', () => {
         // Without this, "dormant keys are fine" is satisfied by a capability
         // that stopped reporting missing rows at all — which is the failure
         // this whole split could easily have become.
-        const live = REFERENCED_FLAG_KEYS.filter(
+        const live = EXPECTED_ROWS.filter(
             (k) => !(DELIBERATELY_ROWLESS_FLAG_KEYS as readonly string[]).includes(k),
         );
         const victim = live[0]!;
@@ -164,7 +167,7 @@ describe('featureFlagsCapability (#2009)', () => {
         // rather than silently tolerated, because an allowlist entry that is
         // no longer needed reads exactly like a covered case.
         const reversed = DELIBERATELY_ROWLESS_FLAG_KEYS[0]!;
-        const live = REFERENCED_FLAG_KEYS.filter(
+        const live = EXPECTED_ROWS.filter(
             (k) =>
                 !(DELIBERATELY_ROWLESS_FLAG_KEYS as readonly string[]).includes(k) ||
                 k === reversed,
@@ -182,7 +185,7 @@ describe('featureFlagsCapability (#2009)', () => {
         // incomplete — a check that reddened on a leftover row would be
         // reporting the operator's own tidy-up as a fault.
         const r = await featureFlagsCapability(
-            reader([...REFERENCED_FLAG_KEYS, 'social.retired-surface']),
+            reader([...EXPECTED_ROWS, 'social.retired-surface']),
         );
         expect(r.state).toBe('complete');
         expect(r.missingRows).toEqual([]);
@@ -214,7 +217,7 @@ describe('featureFlagsCapability (#2009)', () => {
         // state for a dark-launched surface. Pinned because "has a row" and "is
         // on" are the two questions #2009 says must not be collapsed, and a
         // future edit selecting `enabled` too would be the way to collapse them.
-        const r = await featureFlagsCapability(reader([...REFERENCED_FLAG_KEYS]));
+        const r = await featureFlagsCapability(reader([...EXPECTED_ROWS]));
         expect(r.state).toBe('complete');
     });
 });

@@ -86,6 +86,7 @@
  * to resolve one from.
  */
 import {
+    CLIENT_ONLY_FLAG_KEYS,
     DELIBERATELY_ROWLESS_FLAG_KEYS,
     REFERENCED_FLAG_KEYS,
 } from '@/lib/feature-flag-keys';
@@ -152,16 +153,16 @@ export async function featureFlagsCapability(
         const rows = await db.featureFlag.findMany({ select: { key: true } });
         const present = new Set(rows.map((r) => r.key));
         const dormant = new Set<string>(DELIBERATELY_ROWLESS_FLAG_KEYS);
-        const absent = REFERENCED_FLAG_KEYS.filter((k) => !present.has(k));
+        // The phone's keys (`CLIENT_ONLY_FLAG_KEYS`) are expected rows too.
+        const known: readonly string[] = [...REFERENCED_FLAG_KEYS, ...CLIENT_ONLY_FLAG_KEYS].sort();
+        const absent = known.filter((k) => !present.has(k));
         // Split on whether somebody DECIDED the absence (#2841). `state`
         // follows `missingRows` only, so a decided absence is not an alarm
         // and an undecided one still is.
         const missingRows = absent.filter((k) => !dormant.has(k));
         const dormantRows = absent.filter((k) => dormant.has(k));
         const staleDormantEntries = [...dormant].filter((k) => present.has(k)).sort();
-        const orphanRows = [...present].filter(
-            (k) => !(REFERENCED_FLAG_KEYS as readonly string[]).includes(k),
-        ).length;
+        const orphanRows = [...present].filter((k) => !known.includes(k)).length;
         return {
             state: missingRows.length === 0 ? 'complete' : 'incomplete',
             missingRows,
