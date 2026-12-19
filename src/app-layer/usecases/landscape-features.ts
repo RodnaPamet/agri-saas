@@ -146,7 +146,7 @@ export async function scanParcelLandscapeFeatures(
         // trees, nothing under 200 m² of canopy.
         const suggested = classified.features.filter(worthSuggesting);
         // Low-scrub suggestions are the NDVI sweep's (#3584), not this scan's.
-        await db.landscapeFeature.deleteMany({ where: { tenantId: ctx.tenantId, parcelId, status: 'SUGGESTED', kind: { not: 'LOW_SCRUB' } } });
+        await db.landscapeFeature.deleteMany({ where: { tenantId: ctx.tenantId, parcelId, status: 'SUGGESTED', kind: { notIn: ['LOW_SCRUB', 'GREEN_PART'] } } });
         let written = 0;
         for (const f of suggested) { // guardrail-allow: n+1 — one INSERT per feature, a field has tens
             written += await db.$executeRaw(

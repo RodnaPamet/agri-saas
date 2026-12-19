@@ -80,3 +80,16 @@ a patch that stays green while the rest of the field is bare.
 - The canopy rescan and the cleared-trees check both skip `LOW_SCRUB`; a
   scrub rescan replaces only its own suggestions, and the insert never brings
   back an area the farmer deleted or confirmed.
+
+### The first night, and `GREEN_PART` (owner 2026-12-19)
+
+The first sweep (2026-12-19 02:40 UTC) stored 13 months for each of the 7
+live parcels and suggested 8 low-scrub areas: six of 0.17–0.39 ha, and on
+20688.13 (69 ha) two of 6.5 ha and 5.2 ha. Those two were green April to
+November (NDVI 0.80–0.87) while the rest of the field was bare until June —
+a part of the field under another crop, a meadow, or unused, not scrub.
+
+Owner: show those separately. From 1 ha (`LOW_SCRUB_RULE.greenPartMinM2`) an
+area is `GREEN_PART`, «Част от нивата, зелена цял сезон», said by its area
+with «Друга култура, ливада или неизползвана част?». Same sweep, same
+exclusions; a rescan replaces the suggestions of both kinds.

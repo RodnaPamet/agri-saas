@@ -35,7 +35,17 @@ export const LOW_SCRUB_RULE = {
     minAreaM2: 1000,
     /** Bare months a parcel needs before it is judged at all. */
     minBareMonths: 2,
+    /**
+     * From this size an area is not a scrub patch but a PART of the field —
+     * another crop, a meadow or an unused part — shown as `GREEN_PART`
+     * (owner 2026-12-19, after the first night flagged 6.5 ha and 5.2 ha on
+     * a 69 ha parcel that stayed green April–November).
+     */
+    greenPartMinM2: 10_000,
 } as const;
+
+/** The kinds this sweep writes; a rescan replaces its own suggestions of both. */
+export const NDVI_SWEEP_KINDS = ['LOW_SCRUB', 'GREEN_PART'] as const;
 
 export const LOW_SCRUB_SOURCE = 'sentinel2-ndvi-v1';
 
@@ -64,7 +74,7 @@ export async function scanParcelLowScrub(ctx: RequestContext, parcelId: string):
         const rows = await db.$queryRaw<Row[]>(scrubCandidatesSql(ctx.tenantId, parcelId, LOW_SCRUB_RULE));
         // A rescan replaces the suggestions only; what the farmer decided stays,
         // and the insert never brings a deleted one back.
-        await db.landscapeFeature.deleteMany({ where: { tenantId: ctx.tenantId, parcelId, kind: 'LOW_SCRUB', status: 'SUGGESTED' } });
+        await db.landscapeFeature.deleteMany({ where: { tenantId: ctx.tenantId, parcelId, kind: { in: [...NDVI_SWEEP_KINDS] }, status: 'SUGGESTED' } });
         let suggested = 0;
         for (const r of rows) { // guardrail-allow: n+1 — one INSERT per area, a field has a handful
             suggested += await db.$executeRaw(
@@ -72,7 +82,7 @@ export async function scanParcelLowScrub(ctx: RequestContext, parcelId: string):
                     id: randomUUID(),
                     tenantId: ctx.tenantId,
                     parcelId,
-                    kind: 'LOW_SCRUB',
+                    kind: Number(r.areaM2) >= LOW_SCRUB_RULE.greenPartMinM2 ? 'GREEN_PART' : 'LOW_SCRUB',
                     geojson: r.geojson,
                     areaM2: Math.round(Number(r.areaM2) * 10) / 10,
                     lengthM: Math.round(Number(r.lengthM) * 10) / 10,

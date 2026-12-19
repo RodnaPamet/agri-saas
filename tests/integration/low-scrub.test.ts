@@ -41,6 +41,8 @@ const FLUSH: R = { x: X0 + 200, y: Y0 + 100, w: 40, h: 40 };
 const SMALL: R = { x: X0 + 300, y: Y0 + 200, w: 20, h: 20 };
 const EDGE: R = { x: X0, y: Y0 + 290, w: 400, h: 10 };
 const GROUP: R = { x: X0 + 250, y: Y0 + 20, w: 50, h: 50 };
+// 120 × 100 m = 1.2 ha: a PART of the field, not a scrub patch.
+const PART: R = { x: X0 + 20, y: Y0 + 160, w: 120, h: 100 };
 
 describe('low scrub — execution status', () => {
     it('reports whether the DB-backed assertions actually ran', () => {
@@ -94,8 +96,8 @@ describeFn('low scrub — real PostGIS', () => {
             randomUUID(), TENANT, parcelId, rect(GROUP),
         );
         await month(parcelId, '2026-06-01', 0.7, []);
-        await month(parcelId, '2026-08-01', 0.2, [SCRUB, FLUSH, SMALL, EDGE, GROUP]);
-        await month(parcelId, '2026-09-01', 0.22, [SCRUB, SMALL, EDGE, GROUP]);
+        await month(parcelId, '2026-08-01', 0.2, [SCRUB, FLUSH, SMALL, EDGE, GROUP, PART]);
+        await month(parcelId, '2026-09-01', 0.22, [SCRUB, SMALL, EDGE, GROUP, PART]);
         // A second parcel with ONE bare month: not judged.
         sparseId = await parcel('sparse');
         await month(sparseId, '2026-06-01', 0.7, []);
@@ -117,7 +119,8 @@ describeFn('low scrub — real PostGIS', () => {
 
     it('suggests only the patch green in both bare months', async () => {
         const r = await scanParcelLowScrub(ADMIN, parcelId);
-        expect(r).toEqual({ status: 'scanned', bareMonths: 2, suggested: 1 });
+        // The scrub patch, and the 1.2 ha part (next test).
+        expect(r).toEqual({ status: 'scanned', bareMonths: 2, suggested: 2 });
         const [s] = await scrub(parcelId);
         expect(s).toMatchObject({ status: 'SUGGESTED', source: 'sentinel2-ndvi-v1', maxHeightM: 0 });
         // 4 × 4 pixels of 10 m.
@@ -126,15 +129,24 @@ describeFn('low scrub — real PostGIS', () => {
         expect(s!.lengthM).toBeCloseTo(40, 0);
     });
 
-    it('a rescan replaces the suggestion rather than adding another', async () => {
+    it('over 1 ha is a GREEN_PART of the field, not scrub (owner 2026-12-19)', async () => {
+        const parts = (await getParcelLandscapeFeatures(ADMIN, parcelId)).features.filter((f) => f.kind === 'GREEN_PART');
+        expect(parts).toHaveLength(1);
+        expect(parts[0]!.areaM2).toBeGreaterThan(10_000);
+        expect(parts[0]!.areaM2).toBeLessThan(13_000);
+    });
+
+    it('a rescan replaces the suggestions rather than adding more', async () => {
         await scanParcelLowScrub(ADMIN, parcelId);
         expect(await scrub(parcelId)).toHaveLength(1);
+        expect((await getParcelLandscapeFeatures(ADMIN, parcelId)).features.filter((f) => f.kind === 'GREEN_PART')).toHaveLength(1);
     });
 
     it('a deleted area never comes back', async () => {
         const [s] = await scrub(parcelId);
         await decideLandscapeFeature(ADMIN, s!.id, 'DELETED');
-        expect((await scanParcelLowScrub(ADMIN, parcelId)).suggested).toBe(0);
+        // The part is still suggested; the deleted scrub patch is not.
+        expect((await scanParcelLowScrub(ADMIN, parcelId)).suggested).toBe(1);
         expect(await scrub(parcelId)).toHaveLength(0);
     });
 
