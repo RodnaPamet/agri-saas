@@ -1529,7 +1529,7 @@ export function featureNdviMonthsSql(tenantId: string, parcelId: string): Prisma
             SELECT "id", "geometry" AS g FROM "LandscapeFeature"
             WHERE "tenantId" = ${tenantId} AND "parcelId" = ${parcelId} AND "status" <> 'DELETED' AND "geometry" IS NOT NULL
               -- Low scrub (#3584) is not a feature whose trees could be cleared.
-              AND "kind" <> 'LOW_SCRUB'
+              AND "kind" NOT IN ('LOW_SCRUB', 'GREEN_PART')
         ), m AS (
             SELECT "month", "rast", ST_SRID("rast") AS srid FROM "ParcelNdviMonth"
             WHERE "tenantId" = ${tenantId} AND "parcelId" = ${parcelId} AND "rast" IS NOT NULL
@@ -1583,7 +1583,7 @@ export function scrubCandidatesSql(
             SELECT ST_Union(ST_Transform(ST_Buffer(ST_Transform("geometry", 32635), ${opts.edgeM}::float8), 4326)) AS g
             FROM "LandscapeFeature"
             WHERE "tenantId" = ${tenantId} AND "parcelId" = ${parcelId} AND "status" <> 'DELETED'
-              AND "kind" <> 'LOW_SCRUB' AND "geometry" IS NOT NULL
+              AND "kind" NOT IN ('LOW_SCRUB', 'GREEN_PART') AND "geometry" IS NOT NULL
         ), area AS (
             SELECT CASE WHEN feat.g IS NULL THEN i.g ELSE ST_Difference(i.g, feat.g) END AS g
             FROM (SELECT ST_Transform(ST_Buffer(ST_Transform(p.g, 32635), -(${opts.edgeM}::float8)), 4326) AS g FROM p) i

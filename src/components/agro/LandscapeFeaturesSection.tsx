@@ -25,6 +25,7 @@ const KIND_KEY = {
     TREE_GROUP: 'kindTreeGroup',
     HEDGEROW: 'kindHedgerow',
     LOW_SCRUB: 'kindLowScrub',
+    GREEN_PART: 'kindGreenPart',
 } as const;
 
 export function LandscapeFeaturesSection({
@@ -120,6 +121,13 @@ export function LandscapeFeaturesSection({
                                         <>
                                             <p className="text-content-muted">{t('scrubMeasures', { length: num(f.lengthM), width: num(f.widthM) })}</p>
                                             <p className="text-content-muted">{t('scrubNote')}</p>
+                                        </>
+                                    ) : f.kind === 'GREEN_PART' ? (
+                                        // A part of the field over 1 ha (owner 2026-12-19): its area,
+                                        // not its sides, and what it may be.
+                                        <>
+                                            <p className="text-content-muted">{t('greenPartMeasures', { ha: format.number(Math.round(f.areaM2 / 1_000) / 10, { maximumFractionDigits: 1 }) })}</p>
+                                            <p className="text-content-muted">{t('greenPartNote')}</p>
                                         </>
                                     ) : (
                                         <p className="text-content-muted">

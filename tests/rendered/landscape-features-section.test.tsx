@@ -88,6 +88,13 @@ describe('LandscapeFeaturesSection', () => {
         expect(screen.getByRole('button', { name: COPY.confirm })).toBeTruthy();
     });
 
+    it('a green part of the field (over 1 ha) is said by its area, as what it may be', () => {
+        render(<Harness d={data({ features: [feat({ kind: 'GREEN_PART', areaM2: 64_538, lengthM: 1064, widthM: 263, maxHeightM: 0, imageryDate: null, source: 'sentinel2-ndvi-v1' })] })} />);
+        expect(screen.getByText(COPY.kindGreenPart)).toBeTruthy();
+        expect(screen.getByText('6.5 ha, green while the rest of the field is bare')).toBeTruthy();
+        expect(screen.getByText(COPY.greenPartNote)).toBeTruthy();
+    });
+
     it('confirm writes CONFIRMED', async () => {
         render(<Harness d={data()} />);
         fireEvent.click(screen.getByRole('button', { name: COPY.confirm }));

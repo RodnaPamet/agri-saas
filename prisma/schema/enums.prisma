@@ -1068,6 +1068,10 @@ enum LandscapeFeatureKind {
   /// Not a ДЗЕС 8 feature: an area on arable land that stays green while
   /// the field is bare — possible low scrub to check (#3584, step 6c).
   LOW_SCRUB
+  /// Not a ДЗЕС 8 feature: a part of the field over 1 ha that stays green
+  /// while the rest is bare — another crop, a meadow or an unused part
+  /// (owner 2026-12-19: shown apart from scrub).
+  GREEN_PART
 }
 
 /// A detected feature until the farmer decides; DELETED hides a suggestion,
