@@ -40,7 +40,6 @@ import { AddCropSeasonModal } from './AddCropSeasonModal';
 import { AddWeedObservationModal } from './AddWeedObservationModal';
 import { NitrateZoneCard } from './NitrateZoneCard';
 import { WaterStripsCard } from './WaterStripsCard';
-import { LandRulesCard } from './LandRulesCard';
 
 interface CropSeason {
     id: string;
@@ -215,9 +214,6 @@ export default function ParcelHistoryPage() {
             }
         >
             <div className="space-y-section">
-                {/* ── What applies: zone × water × slope (#3521) ── */}
-                <LandRulesCard parcelId={parcelId} />
-
                 {/* ── Nitrate vulnerable zone (#3525) ── */}
                 <NitrateZoneCard parcelId={parcelId} />
 

@@ -4,14 +4,16 @@
  * Everything the slope read measured, behind the map label's «i» (owner,
  * 2026-12-18): the median that the label shows, the mean, the steep tenth,
  * the area in each band of BOTH orders, how many points it rests on, and the
- * model's credit. Terrain facts only — what they mean for the parcel is
- * «Какво важи».
+ * model's credit — and the two rules the slope sets, beside their bands
+ * (owner, 2026-12-19; `land-rule-lines`).
  */
 import { useFormatter, useTranslations } from 'next-intl';
 import { sharePct, type ParcelSlopeView } from './parcel-slope';
+import { RuleLines, useLandRuleLines } from './land-rule-lines';
 
 export function SlopeDetails({ slope }: { slope: ParcelSlopeView }) {
     const t = useTranslations('ag.parcelSlope');
+    const rules = useLandRuleLines(slope.parcelId);
     const format = useFormatter();
     const num = (v: number) => format.number(v, { maximumFractionDigits: 1 });
     const b = slope.bands;
@@ -27,12 +29,14 @@ export function SlopeDetails({ slope }: { slope: ParcelSlopeView }) {
             {b ? (
                 <>
                     <p className="font-medium">{t('bandsPct')}</p>
+                    <RuleLines lines={rules?.tillage ? [rules.tillage] : []} />
                     <ul className="space-y-tight">
                         <li>{t('pctUpTo5', { share: sharePct(b.percent.upTo5) })}</li>
                         <li>{t('pct5to10', { share: sharePct(b.percent.from5to10) })}</li>
                         <li>{t('pctOver10', { share: sharePct(b.percent.over10) })}</li>
                     </ul>
                     <p className="font-medium">{t('bandsDeg')}</p>
+                    <RuleLines lines={rules?.nitrateSlope ? [rules.nitrateSlope] : []} />
                     <ul className="space-y-tight">
                         <li>{t('degUnder3', { share: sharePct(b.degrees.under3) })}</li>
                         <li>{t('deg3to6', { share: sharePct(b.degrees.from3to6) })}</li>

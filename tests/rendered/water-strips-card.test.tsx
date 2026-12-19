@@ -42,7 +42,8 @@ function w(over: Partial<WaterStrips> = {}): WaterStrips {
 }
 
 function show(data: WaterStrips | undefined, error?: Error) {
-    mockSWR.mockReturnValue({ data, error });
+    // The rules have their own route; unread here unless a test sets them.
+    mockSWR.mockImplementation((path: string | null) => (path?.endsWith('/land-rules') ? { data: undefined } : { data, error }));
     return render(
         <NextIntlClientProvider locale="en" messages={en}>
             <WaterStripsCard parcelId="p1" />

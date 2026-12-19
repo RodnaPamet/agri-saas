@@ -13,6 +13,7 @@
 import { useFormatter, useTranslations } from 'next-intl';
 import { Heading } from '@/components/ui/typography';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
+import { RuleLines, useLandRuleLines } from '@/components/agro/land-rule-lines';
 
 export interface WaterStrips {
     status: 'measured' | 'unknown';
@@ -27,6 +28,8 @@ export function WaterStripsCard({ parcelId }: { parcelId: string }) {
     const t = useTranslations('ag.parcelHistory.waterStrips');
     const format = useFormatter();
     const { data, error } = useTenantSWR<WaterStrips>(`/agro/parcels/${parcelId}/water-strips`);
+    // The strip without fertiliser, once the rules are read (#3521, 2026-12-19).
+    const rules = useLandRuleLines(parcelId);
 
     const describe = (n: WaterStrips['nearest'][number]) => {
         const kind = t.has(`kind.${n.kind}`) ? t(`kind.${n.kind}`) : t('kind.other');
@@ -67,9 +70,10 @@ export function WaterStripsCard({ parcelId }: { parcelId: string }) {
                                         {t('strip', { metres: s.metres, ha: format.number(s.areaHa, { maximumFractionDigits: 2 }) })}
                                     </p>
                                 ))}
-                                <p className="text-content-muted">{t('widthPending')}</p>
+                                {rules?.water.length ? null : <p className="text-content-muted">{t('widthPending')}</p>}
                             </>
                         )}
+                        <RuleLines lines={rules?.water ?? []} />
                         {data.sources.cadastre !== 'checked' ? <p className="text-content-muted">{t('cadastreNotChecked')}</p> : null}
                         {data.sources.osm !== 'checked' ? <p className="text-content-muted">{t('osmNotLoaded')}</p> : null}
                         {data.osmAttribution ? <p className="text-xs text-content-subtle">{t('attribution')}</p> : null}

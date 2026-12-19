@@ -45,7 +45,8 @@ function coverage(over: Partial<NitrateZoneCoverage> = {}): NitrateZoneCoverage 
 
 const mutate = jest.fn();
 function show(data: NitrateZoneCoverage | undefined, error?: Error) {
-    mockSWR.mockReturnValue({ data, error, mutate });
+    // The rules have their own route; unread here unless a test sets them.
+    mockSWR.mockImplementation((path: string | null) => (path?.endsWith('/land-rules') ? { data: undefined } : { data, error, mutate }));
     return render(
         <NextIntlClientProvider locale="en" messages={en}>
             <NitrateZoneCard parcelId="p1" />
