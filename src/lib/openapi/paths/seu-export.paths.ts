@@ -4,7 +4,7 @@
 import { z } from '@/lib/openapi/zod';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { codedErrorResponses, op } from './helpers';
-import { SeuExportQuerySchema } from '@/app-layer/schemas/seu-export.schemas';
+import { SeuBlocksBodySchema, SeuExportQuerySchema } from '@/app-layer/schemas/seu-export.schemas';
 
 const TenantParams = z.object({
     tenantSlug: z.string().openapi({ param: { name: 'tenantSlug', in: 'path' }, example: 'acme' }),
@@ -105,5 +105,28 @@ export function registerSeuExportPaths(registry: OpenAPIRegistry): void {
         tags: ['Exports'],
         params: BlockParams,
         success: { status: 200, description: 'The preview.', schema: SeuPreviewSchema },
+    });
+    // Any set of МЗХ physical blocks from the orthophoto map (#3629).
+    op(registry, {
+        method: 'post',
+        path: '/api/t/{tenantSlug}/agro/exports/seu/blocks/preview',
+        operationId: 'previewSeuBlocks',
+        summary: 'What the СЕУ pack for selected ФБ would hold',
+        description: 'The ФБ as `/ortho/blocks` or `/ortho/blocks/search` returned them, 1–200, in the body. Checked as a parcel is; refused outlines listed.',
+        tags: ['Exports'],
+        params: TenantParams,
+        body: SeuBlocksBodySchema,
+        success: { status: 200, description: 'The preview.', schema: SeuPreviewSchema },
+    });
+    op(registry, {
+        method: 'post',
+        path: '/api/t/{tenantSlug}/agro/exports/seu/blocks',
+        operationId: 'downloadSeuBlocks',
+        summary: 'The СЕУ pack for selected ФБ',
+        description: 'A shapefile zip of the selected МЗХ physical blocks, in the shape ДФЗ\'s СЕУ imports (`block` = PHBIDENT). Behind `agro.orthophoto`.',
+        tags: ['Exports'],
+        params: TenantParams,
+        body: SeuBlocksBodySchema,
+        success: { status: 200, description: 'The zip.', content: { 'application/zip': z.string().openapi({ format: 'binary' }) } },
     });
 }

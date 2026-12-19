@@ -1759,6 +1759,30 @@ export function seuExportPartsSql(tenantId: string, locationId: string | null): 
 }
 
 /**
+ * МЗХ physical blocks (ФБ) for the СЕУ pack, as the client drew them on the
+ * orthophoto map (#3629): the same per-part rows as the farm's, from the
+ * outlines in `blocks` — a JSON array of `{ id, geometry }` (GeoJSON, WGS84).
+ * Nothing is repaired; an outline PostGIS cannot read at all is invalid.
+ */
+export function seuBlocksPartsSql(blocks: ReadonlyArray<{ id: string; geometry: unknown }>): Prisma.Sql {
+    return Prisma.sql`
+        WITH b AS (
+            SELECT x."id", ST_SetSRID(ST_GeomFromGeoJSON(x."geometry"::text), 4326) AS g
+            FROM jsonb_to_recordset(${JSON.stringify(blocks)}::jsonb) AS x("id" text, "geometry" jsonb)
+        )
+        SELECT b."id" AS "parcelId", b."id" AS "name", substring(b."id" from '^(\d{5})') AS "ekatte",
+               NULL::text AS "cadastralId",
+               ST_IsValid(b.g) AS valid,
+               CASE WHEN NOT ST_IsValid(b.g) THEN ST_IsValidReason(b.g) END AS reason,
+               d.path[1] AS part,
+               ST_NPoints(d.geom) AS "nPoints",
+               ST_AsGeoJSON(ST_ForcePolygonCW(d.geom), 9) AS geojson,
+               ST_Area(d.geom::geography) / 1000.0 AS "areaDka"
+        FROM b CROSS JOIN LATERAL ST_Dump(b.g) d
+        ORDER BY b."id", d.path[1]`;
+}
+
+/**
  * One parcel as «Риск» reads it from Sentinel-2 (#3585): its WGS84 bounding
  * box (for the scene search), and per UTM zone the outline plus the nine
  * cells of that box, all reprojected here so the pixel maths never touches a
