@@ -131,11 +131,18 @@ the breaking-change contract test green; prevalence noted as unknown (no recorde
   the hybrid figure can be measured against either: self-hosted `intfloat/multilingual-e5-base` behind HuggingFace
   Text Embeddings Inference (`AI_EMBED_BACKEND=tei`, with the `query: ` / `passage: ` prefixes e5 is trained with,
   `AI_EMBED_QUERY_PREFIX` / `AI_EMBED_PASSAGE_PREFIX`), and OpenAI's `text-embedding-3-small` asked for 768
-  dimensions (`AI_EMBED_BACKEND=openai`, the only backend sent `dimensions`). Both are verified against a fake
-  transport only; neither has embedded a real passage, and neither is set in production, which stays keyword-only.
-  Still open: the hybrid figure for each (a scratch run: configure one, clear the stored vectors, a plain `corpus`
-  run fills them, then the two recall suites; repeat for the other), which one serves production (the owner's
-  choice once both figures exist), then answer grading. See
+  dimensions (`AI_EMBED_BACKEND=openai`, the only backend sent `dimensions`). Neither is set in production, which
+  stays keyword-only. The self-hosted one is MEASURED (2026-12-19, a scratch run on the VM: TEI `cpu-1.10.1`
+  serving e5 in its own container, 1 CPU and 2 GB, beside a scratch database seeded from the image's own corpus;
+  nothing in the production stack touched, everything removed afterwards): all 44 passages embedded in 65 s, and
+  recall@1 / @3 / @5 in hybrid mode is 0.864 / 1.000 / 1.000 on the 44 questions and 0.800 / 1.000 / 1.000 on the
+  80-question holdout, against keyword-only (prefix 5) 0.659 / 0.955 / 1.000 and 0.675 / 0.875 / 0.988. So on
+  questions it was not tuned on, the vector branch puts the right passage first in 64 of 80 against 54, and within
+  the top three in all 80 against 70. TEI peaked at 1.8 GB of its 2 GB limit. That run first failed on a real
+  defect: TEI refuses a request of more than 32 inputs, and the provider sent the whole seed batch at once; since
+  #3612 every embedding request carries at most 32. The hosted one (OpenAI) is NOT measured: the owner decides
+  whether to measure it, or another hosted provider, having seen the TEI figures. Still open: that decision, and
+  which backend serves production. See
   `docs/implementation-notes/2026-12-13-advisor-routing.md`,
   `docs/implementation-notes/2026-12-17-retrieval-recall.md`,
   `docs/implementation-notes/2026-12-18-rag-keyword-tokens.md`,
@@ -149,7 +156,13 @@ the breaking-change contract test green; prevalence noted as unknown (no recorde
   (`askKnowledgeBase`) per question and grades each answer three ways: a judge model says whether it agrees with
   the reference and whether every claim is supported by the sources it was given, and code says whether it cites a
   labelled passage. NOT ASSESSED without reviewed references, a judge, the ingested corpus, or any judged case. It
-  is a one-off measurement (`answer-grading-run.ts`), run against production's corpus at prefixes 4 and 5 before the
-  owner decides the prefix; the figures are recorded here when measured. See
+  is a one-off measurement (`answer-grading-run.ts`). MEASURED 2026-12-19, keyword-only, in a scratch container on
+  the VM against a scratch database seeded from the image's own corpus (the answer path writes usage and audit rows,
+  so production's database was not used), production's answer model and judge, one run each: answers passing all
+  three criteria, prefix 4: 38 of 44 (0.864) and 71 of 80 on the holdout (0.888); prefix 5 (shipped): 42 of 44
+  (0.955) and 73 of 80 (0.913). Over all 124, five letters passes 115 against 109; four loses most on support (a
+  claim its sources do not carry: 40 and 71 supported, against 42 and 73) and agreement. So on answers five is
+  ahead where recall@3 had four ahead by three questions; both are single runs over 44 passages. The prefix
+  decision is the owner's. See
   `docs/implementation-notes/2026-12-18-answer-grading.md`.
 - **A5 · release each feature independently.**
