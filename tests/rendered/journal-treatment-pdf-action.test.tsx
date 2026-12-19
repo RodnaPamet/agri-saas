@@ -285,3 +285,14 @@ describe('the per-treatment ДНЕВНИК button', () => {
         expect(downloadedAs).toBeNull();
     });
 });
+
+describe('ЕПОРД, beside «Нов запис» (owner, 2026-12-19)', () => {
+    it('links to БАБХ’s portal in a new tab, for every role', async () => {
+        mount([folded]);
+        const link = await screen.findByRole('link', { name: /Beekeepers \(ЕПОРД\)/ });
+        expect(link).toHaveAttribute('href', 'https://epord.bfsa.bg/');
+        expect(link).toHaveAttribute('target', '_blank');
+        // No opener and no referrer: the journal's URL carries the farm.
+        expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    });
+});

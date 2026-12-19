@@ -11,8 +11,9 @@ import { CACHE_KEYS } from '@/lib/swr-keys';
 import { useOfflineSync, type ConflictResolution } from '@/lib/offline/use-offline-sync';
 import { OfflineConflictBanner } from '@/components/offline/OfflineConflictBanner';
 import { OfflineSyncBar } from '@/components/offline/OfflineSyncBar';
-import { Button } from '@/components/ui/button';
-import { CloudUpload, Download, Plus, Trash } from '@/components/ui/icons/nucleo';
+import { Button, buttonVariants } from '@/components/ui/button';
+import { ArrowUpRight, CloudUpload, Download, Plus, Trash } from '@/components/ui/icons/nucleo';
+import { EPORD_URL } from '@/lib/regulatory/epord';
 import { apiDelete } from '@/lib/api-client';
 import { parseContentDispositionFilename } from '@/lib/http/content-disposition';
 import { Tooltip } from '@/components/ui/tooltip';
@@ -776,6 +777,21 @@ function JournalPageInner({ initialEntries, initialNextCursor, initialFilters, t
                 description: t('description'),
                 actions: (
                     <>
+                        {/* ЕПОРД (owner, 2026-12-19): a spraying is announced
+                            to beekeepers within 3 km on БАБХ's portal. A link
+                            for now — the prepared notice is #3620. */}
+                        <Tooltip content={t('epordHint')}>
+                            <a
+                                href={EPORD_URL}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className={buttonVariants({ variant: 'secondary' })}
+                                id="epord-link"
+                            >
+                                {t('epordBtn')}
+                                <ArrowUpRight className="size-4" aria-hidden="true" />
+                            </a>
+                        </Tooltip>
                         {permissions.canWrite && (
                             <Button
                                 variant="primary"
