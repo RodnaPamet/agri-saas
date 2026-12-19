@@ -255,6 +255,42 @@ export const AG_MILESTONE_ORDER: MilestoneKey[] = [
     'season-closed',
 ];
 
+// ─── Download fanfare (once a day per browser) ─────────────────────
+//
+// Owner, 2026-12-19: «We need the inflect-used fanfare burst when all
+// evidence is fresh as well. Use it here when a pdf or zip is downloaded» —
+// on the first download of the day only, so it stays special. The same
+// choreography as `evidence-all-current` (its `rain`), no toast: the file
+// itself is the news. Dedupe is the LOCAL calendar day, in localStorage, so
+// a new tab does not re-fire it; fails soft in private mode (then it plays).
+
+const DOWNLOAD_CELEBRATED_DAY_KEY = 'agri.download.celebrated.day.v1';
+
+/** The fanfare a download plays: `evidence-all-current`'s preset. */
+export const DOWNLOAD_FANFARE: CelebrateAdHocInput = { preset: MILESTONES['evidence-all-current'].preset };
+
+/** `YYYY-MM-DD` in the browser's own time zone. */
+export function localDay(now: Date = new Date()): string {
+    const p = (n: number) => String(n).padStart(2, '0');
+    return `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
+}
+
+/**
+ * True the first time it is asked on a given day (and remembers that), false
+ * after. SSR-safe: false on the server.
+ */
+export function claimDownloadFanfare(now: Date = new Date()): boolean {
+    if (typeof window === 'undefined') return false;
+    const today = localDay(now);
+    try {
+        if (window.localStorage.getItem(DOWNLOAD_CELEBRATED_DAY_KEY) === today) return false;
+        window.localStorage.setItem(DOWNLOAD_CELEBRATED_DAY_KEY, today);
+    } catch {
+        /* private mode — it just plays */
+    }
+    return true;
+}
+
 // ─── Hook-input types (consumed by `useCelebration`) ───────────────
 //
 // They live here rather than in the hook file so a React-free caller

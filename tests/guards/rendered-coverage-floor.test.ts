@@ -419,7 +419,10 @@ const ROOT = path.resolve(__dirname, '../..');
 // banked for naming every parcel ДФЗ would refuse.
 // 286 → 287 (#3597): `street-slope-card.test.tsx` — the street slope card,
 // banked for searching on submit only and for the surface-model caveat.
-const RENDERED_TEST_FLOOR = 287;
+// 287 → 288 (2026-12-19): `download-fanfare.test.tsx` — the first download of
+// the day plays inflect's «all evidence is current» rain, banked for once a
+// day and no toast.
+const RENDERED_TEST_FLOOR = 288;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,

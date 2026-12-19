@@ -14,7 +14,7 @@ import { Modal } from '@/components/ui/modal';
 import { FormField } from '@/components/ui/form-field';
 import { DatePicker, type DateValue } from '@/components/ui/date-picker';
 import { toYMD } from '@/components/ui/date-picker/date-utils';
-import { useToast, useToastWithUndo } from '@/components/ui/hooks';
+import { useDownloadFanfare, useToast, useToastWithUndo } from '@/components/ui/hooks';
 import { parseContentDispositionFilename } from '@/lib/http/content-disposition';
 import { Eyebrow, Heading } from '@/components/ui/typography';
 import { cardVariants } from '@/components/ui/card';
@@ -101,6 +101,7 @@ export default function JournalDetailPage() {
     const { permissions, tenantSlug, googleIntegrationEnabled } = useTenantContext();
     const t = useTranslations('journal.detail');
     const te = useTranslations('journalEnums');
+    const fanfare = useDownloadFanfare();
     const entryId = params.id as string;
 
     const detailKey = CACHE_KEYS.journal.detail(entryId);
@@ -237,6 +238,8 @@ export default function JournalDetailPage() {
             document.body.removeChild(a);
             URL.revokeObjectURL(url);
             setShowDnevnik(false);
+            // The first download of the day plays the fanfare (owner, 2026-12-19).
+            fanfare();
         } catch {
             toast.error(t('dnevnikGenerateFail'));
         } finally {
