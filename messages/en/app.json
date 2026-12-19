@@ -3680,6 +3680,8 @@
         "title": "Field Journal",
         "description": "The durable record of work done — and planned — on the farm.",
         "addEntry": "Entry",
+        "epordBtn": "Beekeepers (ЕПОРД)",
+        "epordHint": "Before spraying, announce it in БАБХ’s ЕПОРД. Beekeepers within 3 km are notified.",
         "searchPlaceholder": "Search entries…",
         "colType": "Type",
         "colTitle": "Title",
