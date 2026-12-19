@@ -1249,6 +1249,69 @@ export function parcelSlopeSql(tenantId: string, parcelId: string): Prisma.Sql {
                   FROM (SELECT ST_ValueCount(rast, 1, true) AS vc FROM k) AS x) AS "classes"`;
 }
 
+/**
+ * A guidance line ACROSS the slope for one parcel (#3615; owner 2026-12-19:
+ * straight, in addition to the edge line, over 10 % — ДЗЕС 5): the field's main
+ * downhill direction is the slope-weighted mean of the elevation's aspect
+ * over the parcel, and the line runs at right angles to it — along the
+ * contour — through the centre of the largest circle that fits inside the
+ * outline, as far as the outline goes (its longest piece inside).
+ *
+ * The same elevation, reprojection and slope as `parcelSlopeSql`, so the
+ * median here is the card's median. `consistency` is the mean resultant
+ * length (0–1): near 1 the field slopes one way; near 0 it has no single
+ * downhill direction and a straight contour line means little.
+ */
+export function parcelContourLineSql(tenantId: string, parcelId: string): Prisma.Sql {
+    return Prisma.sql`
+        WITH p AS (
+            SELECT CASE WHEN ST_IsValid("geometry") THEN "geometry"
+                        ELSE ST_CollectionExtract(ST_MakeValid("geometry"), 3) END AS g
+            FROM "Parcel"
+            WHERE "id" = ${parcelId} AND "tenantId" = ${tenantId}
+              AND "deletedAt" IS NULL AND "geometry" IS NOT NULL
+        ), r AS (
+            SELECT ST_Union(ST_Clip(d."rast", ST_Expand(p.g, 0.001))) AS rast
+            FROM "DemRaster" d, p
+            WHERE ST_ConvexHull(d."rast") && ST_Expand(p.g, 0.001)
+        ), t AS (
+            SELECT ST_Transform(r.rast, 32635, 'Bilinear') AS rast FROM r WHERE r.rast IS NOT NULL
+        ), sa AS (
+            SELECT ST_Clip(ST_Slope(t.rast, 1, '32BF', 'DEGREES', 1.0), ST_Transform(p.g, 32635), true) AS slope,
+                   ST_Clip(ST_Aspect(t.rast, 1, '32BF', 'DEGREES', true), ST_Transform(p.g, 32635), true) AS aspect
+            FROM t, p
+        ), px AS (
+            SELECT s.val AS slope, a.val AS aspect
+            FROM sa
+            CROSS JOIN LATERAL ST_PixelAsCentroids(sa.slope, 1, true) s
+            JOIN LATERAL ST_PixelAsCentroids(sa.aspect, 1, true) a ON a.x = s.x AND a.y = s.y
+            WHERE a.val >= 0
+        ), v AS (
+            SELECT sum(sin(radians(aspect)) * slope) AS sx, sum(cos(radians(aspect)) * slope) AS cy, sum(slope) AS w
+            FROM px
+        ), c AS (
+            SELECT (ST_MaximumInscribedCircle(ST_Transform(p.g, 32635))).center AS pt, ST_Transform(p.g, 32635) AS gu FROM p
+        ), line AS (
+            -- Downhill bearing θ = atan2(Σ sin·w, Σ cos·w); the contour runs at θ + 90°.
+            SELECT ST_MakeLine(
+                       ST_Translate(c.pt, -20000 * cos(atan2(v.sx, v.cy)), 20000 * sin(atan2(v.sx, v.cy))),
+                       ST_Translate(c.pt, 20000 * cos(atan2(v.sx, v.cy)), -20000 * sin(atan2(v.sx, v.cy)))) AS l,
+                   c.gu
+            FROM c, v WHERE v.w > 0
+        ), inside AS (
+            SELECT d.geom AS seg FROM line CROSS JOIN LATERAL ST_Dump(ST_CollectionExtract(ST_Intersection(line.gu, line.l), 2)) d
+            ORDER BY ST_Length(d.geom) DESC LIMIT 1
+        )
+        SELECT (SELECT ST_Quantile(slope, 1, true, 0.5) FROM sa) AS "medianDeg",
+               (SELECT degrees(atan2(sx, cy)) FROM v) AS "downhillDeg",
+               (SELECT CASE WHEN w > 0 THEN sqrt(sx * sx + cy * cy) / w END FROM v) AS "consistency",
+               (SELECT ST_X(ST_Transform(ST_StartPoint(seg), 4326)) FROM inside) AS "aLon",
+               (SELECT ST_Y(ST_Transform(ST_StartPoint(seg), 4326)) FROM inside) AS "aLat",
+               (SELECT ST_X(ST_Transform(ST_EndPoint(seg), 4326)) FROM inside) AS "bLon",
+               (SELECT ST_Y(ST_Transform(ST_EndPoint(seg), 4326)) FROM inside) AS "bLat",
+               (SELECT ST_Length(seg) FROM inside) AS "lengthM"`;
+}
+
 /** The box of every live parcel with an outline — which elevation tiles farms need. */
 export function liveParcelBoxesSql(): Prisma.Sql {
     return Prisma.sql`

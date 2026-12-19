@@ -14,6 +14,9 @@ import { randomUUID } from 'crypto';
 import { DB_URL, DB_AVAILABLE } from './db-helper';
 import { makeRequestContext } from '../helpers/make-context';
 import { getParcelSlope } from '@/app-layer/usecases/parcel-slope';
+import { getParcelContourLine } from '@/app-layer/usecases/contour-line';
+import { buildTerminalExport } from '@/app-layer/usecases/terminal-export';
+import { loadShpjs } from '@/lib/spatial/parse';
 
 const globalPrisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: DB_URL }) });
 const describeFn = DB_AVAILABLE ? describe : describe.skip;
@@ -170,5 +173,33 @@ describeFn('parcel slope — real PostGIS raster', () => {
 
     it("another farm cannot read this farm's parcel", async () => {
         await expect(getParcelSlope(READER_B, ids.hill!)).rejects.toMatchObject({ code: 'PARCEL_NOT_FOUND' });
+    });
+
+    it('the contour line (#3615) on the eastward-rising hill runs north–south, across the slope', async () => {
+        const line = await getParcelContourLine(READER_A, ids.hill!);
+        expect(line).not.toBeNull();
+        // Rising east means downhill is west.
+        expect(Math.abs(line!.downhillDeg - 270)).toBeLessThan(3);
+        expect([0, 180]).toContainEqual(Math.round(line!.headingDeg / 10) * 10 % 360);
+        expect(line!.medianPct).toBeGreaterThan(15);
+        // The field is 0.004° high, ~445 m; the line crosses all of it.
+        expect(line!.lengthM).toBeGreaterThan(400);
+        expect(Math.abs(line!.a[0] - line!.b[0])).toBeLessThan(0.0002);
+    });
+
+    it('no contour line on flat ground, nor for another farm', async () => {
+        expect(await getParcelContourLine(READER_A, ids.flat!)).toBeNull();
+        expect(await getParcelContourLine(READER_B, ids.hill!)).toBeNull();
+    });
+
+    it('the GPS pack gives the sloped parcel both lines, the flat one only the edge line', async () => {
+        const pack = await buildTerminalExport(READER_A, null);
+        const shp = await loadShpjs();
+        const layers = (await shp(pack.zip)) as unknown as Array<{ fileName: string; features: Array<{ properties: Record<string, unknown> }> }>;
+        const ab = layers.find((l) => l.fileName === 'ab_lines')!.features.map((f) => f.properties);
+        const of = (name: string) => ab.filter((p) => p.name === name).map((p) => p.kind).sort();
+        expect(of('hill')).toEqual(['CONTOUR', 'EDGE']);
+        expect(of('flat')).toEqual(['EDGE']);
+        expect(ab.find((p) => p.name === 'hill' && p.kind === 'CONTOUR')!.label).toBe('AB по хоризонтала');
     });
 });

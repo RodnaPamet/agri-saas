@@ -22,6 +22,10 @@ import { seuExportPartsSql } from '@/lib/db/geo';
 import { abLineOf } from '@/lib/spatial/ab-line';
 import { writeTaskData, type IsoPartfield } from '@/lib/spatial/isoxml';
 import { getParcelShutoffZones, shutoffLabel } from './shutoff-zones';
+import { getParcelContourLine } from './contour-line';
+
+const EDGE_LABEL = 'AB по ръба';
+const CONTOUR_LABEL = 'AB по хоризонтала';
 import {
     WGS84_PRJ,
     writeLineShapefile,
@@ -47,6 +51,9 @@ export const ZONE_FIELDS: DbfField[] = [
 
 export const AB_FIELDS: DbfField[] = [
     { name: 'name', type: 'C', length: 80 },
+    /** EDGE (along the longest straight edge) or CONTOUR (across the slope, #3615). */
+    { name: 'kind', type: 'C', length: 8 },
+    { name: 'label', type: 'C', length: 40 },
     { name: 'length_m', type: 'N', length: 10, decimals: 1 },
     { name: 'heading', type: 'N', length: 6, decimals: 1 },
 ];
@@ -104,11 +111,22 @@ export async function buildTerminalExport(ctx: RequestContext, locationId: strin
         }
         // One AB line per parcel, on its largest part: the line a driver sets.
         const ab = biggest ? abLineOf(biggest.ring) : null;
+        const abLines: IsoPartfield['abLines'] = [];
         if (ab) {
             lines.push({
                 paths: [[ab.a, ab.b]],
-                attributes: { name: first.name, length_m: Math.round(ab.lengthM * 10) / 10, heading: Math.round(ab.headingDeg * 10) / 10 },
+                attributes: { name: first.name, kind: 'EDGE', label: EDGE_LABEL, length_m: Math.round(ab.lengthM * 10) / 10, heading: Math.round(ab.headingDeg * 10) / 10 },
             });
+            abLines.push({ name: `${EDGE_LABEL} ${first.name}`, a: ab.a, b: ab.b });
+        }
+        // Across the slope, on a parcel over ДЗЕС 5's 10 % (#3615): in addition.
+        const contour = await getParcelContourLine(ctx, first.parcelId); // guardrail-allow: n+1 — one elevation read per parcel, an export
+        if (contour) {
+            lines.push({
+                paths: [[contour.a, contour.b]],
+                attributes: { name: first.name, kind: 'CONTOUR', label: CONTOUR_LABEL, length_m: Math.round(contour.lengthM * 10) / 10, heading: Math.round(contour.headingDeg * 10) / 10 },
+            });
+            abLines.push({ name: `${CONTOUR_LABEL} ${first.name}`, a: contour.a, b: contour.b });
         }
         // The shut-off zones along water — the «Какво важи» widths.
         const sz = await getParcelShutoffZones(ctx, first.parcelId); // guardrail-allow: n+1 — one rules read per parcel, an export
@@ -131,7 +149,7 @@ export async function buildTerminalExport(ctx: RequestContext, locationId: strin
             areaM2,
             boundary: outline,
             zones: sz.zones.map((z) => ({ designator: shutoffLabel(z), polygons: z.polygons })),
-            abLine: ab ? { name: `AB ${first.name}`, a: ab.a, b: ab.b } : null,
+            abLines,
         });
     }
 
@@ -154,8 +172,9 @@ export async function buildTerminalExport(ctx: RequestContext, locationId: strin
         `Парцели: ${byParcel.size - skipped.length} от ${byParcel.size}; AB линии: ${lines.length}`,
         '',
         'boundaries — границите на парцелите (площ в хектари, area_ha).',
-        'ab_lines — по една AB линия на парцел, по най-дългия прав ръб на нивата;',
-        '  length_m е дължината ѝ в метри, heading — посоката от A към B в градуси от север.',
+        'ab_lines — AB линии: «AB по ръба» по най-дългия прав ръб на всяка нива, и на',
+        '  нивите с наклон над 10 % още «AB по хоризонтала» — напряко на склона, срещу ерозия.',
+        '  length_m е дължината в метри, heading — посоката от A към B в градуси от север.',
         'shutoff_zones — ивиците покрай реки, канали и водоеми, където машината спира:',
         '  «Без торене», «Без препарати» или и двете, с ширината в метри (width_m).',
         '  Ширините са тези от «Какво важи» за всеки парцел (ДЗЕС 4 и нитратната програма).',
