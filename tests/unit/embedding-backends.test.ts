@@ -39,6 +39,7 @@ import { join } from 'node:path';
 import {
     AiProviderError,
     CAPABILITIES,
+    EMBED_BATCH_MAX,
     OpenAiCompatibleProvider,
     sendsEmbedDimensions,
 } from '@/app-layer/ai/provider/openai-compatible-provider';
@@ -176,6 +177,53 @@ describe('AI_EMBED_BACKEND=tei — multilingual-e5-base behind Text Embeddings I
 
     it('serves no completion: TEI exposes embeddings only', () => {
         expect(CAPABILITIES.tei).toEqual({ jsonSchema: false, tools: false, streaming: false, embeddings: true });
+    });
+});
+
+describe('requests carry at most EMBED_BATCH_MAX inputs (TEI refuses more than 32)', () => {
+    /** Answers each request in REVERSE server order; each vector's first value is its text's number. */
+    function answerByText(): void {
+        mockEmbeddingsCreate.mockImplementation(async (body: { input: string[] }) => ({
+            data: body.input
+                .map((t, index) => ({ index, embedding: new Array(EMBED_DIM).fill(Number(t.slice(1))) }))
+                .reverse(),
+        }));
+    }
+
+    it('is TEI\'s own default', () => {
+        expect(EMBED_BATCH_MAX).toBe(32);
+    });
+
+    it('70 texts go out as 32 + 32 + 6, and come back in input order', async () => {
+        configureTei();
+        answerByText();
+        const texts = Array.from({ length: 70 }, (_, i) => `t${i}`);
+
+        const out = await getEmbeddingProvider().embed({ texts });
+
+        expect(mockEmbeddingsCreate.mock.calls.map((c) => (c[0] as { input: string[] }).input.length)).toEqual([
+            32, 32, 6,
+        ]);
+        expect(out.map((e) => e.text)).toEqual(texts);
+        expect(out.map((e) => e.vector[0])).toEqual(texts.map((_, i) => i));
+    });
+
+    it('exactly 32 is one request (the boundary)', async () => {
+        configureTei();
+        answerByText();
+        await getEmbeddingProvider().embed({ texts: Array.from({ length: 32 }, (_, i) => `t${i}`) });
+        expect(mockEmbeddingsCreate).toHaveBeenCalledTimes(1);
+    });
+
+    it('a bad vector in a later slice is named by its position in the whole call', async () => {
+        configureTei();
+        mockEmbeddingsCreate
+            .mockResolvedValueOnce(answer(32, EMBED_DIM))
+            .mockResolvedValueOnce({ data: [{ index: 0, embedding: [] }] });
+
+        await expect(
+            getEmbeddingProvider().embed({ texts: Array.from({ length: 33 }, (_, i) => `t${i}`) }),
+        ).rejects.toThrow(/Embedding 32 came back empty/);
     });
 });
 

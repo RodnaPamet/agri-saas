@@ -49,6 +49,13 @@ import type {
 export const DEFAULT_EMBED_MODEL = 'nomic-embed-text';
 
 /**
+ * Most inputs sent in one embeddings request. TEI refuses more than its
+ * --max-client-batch-size, 32 by default; OpenAI accepts 2048 and Ollama has
+ * no such limit, so 32 is safe on every backend and costs only more requests.
+ */
+export const EMBED_BATCH_MAX = 32;
+
+/**
  * Per-backend capability map. Drives the structured-output path and is
  * conservative on purpose — when a backend MIGHT not honour a feature on
  * a small/older model, we set the flag false so the safe json_object +
@@ -389,9 +396,23 @@ export class OpenAiCompatibleProvider implements AiProvider {
         if (opts.texts.length === 0) return [];
 
         const model = opts.model ?? this.embedModel;
+        // At most EMBED_BATCH_MAX inputs per request. One request for every
+        // input failed on TEI, whose default --max-client-batch-size is 32:
+        // the 44-chunk GLOBAL corpus came back `422 batch size 44 > maximum
+        // allowed batch size 32` (measured on the round-8 scratch run). The
+        // slices are sent one after another and concatenated in order, so a
+        // caller sees one call; the per-response checks below run per slice.
+        const out: AiEmbedding[] = [];
+        for (let start = 0; start < opts.texts.length; start += EMBED_BATCH_MAX) {
+            out.push(...(await this.embedBatch(opts.texts.slice(start, start + EMBED_BATCH_MAX), model, start)));
+        }
+        return out;
+    }
+
+    private async embedBatch(texts: string[], model: string, offset: number): Promise<AiEmbedding[]> {
         const response = await this.client.embeddings.create({
             model,
-            input: opts.texts,
+            input: texts,
             // NAME THE WIRE FORMAT. Omit this and the SDK silently sends
             // `encoding_format: "base64"` and base64-decodes the reply — a
             // backend that answers with plain float arrays (which
@@ -411,10 +432,10 @@ export class OpenAiCompatibleProvider implements AiProvider {
         // an `index` — sort by it so the vectors line up with the inputs
         // regardless of server ordering.
         const sorted = [...response.data].sort((a, b) => a.index - b.index);
-        if (sorted.length !== opts.texts.length) {
+        if (sorted.length !== texts.length) {
             throw new AiProviderError(
                 this.backend,
-                `Embedding count mismatch: requested ${opts.texts.length}, ` +
+                `Embedding count mismatch: requested ${texts.length}, ` +
                     `received ${sorted.length}.`,
             );
         }
@@ -428,7 +449,7 @@ export class OpenAiCompatibleProvider implements AiProvider {
             if (!Array.isArray(vector) || vector.length === 0) {
                 throw new AiProviderError(
                     this.backend,
-                    `Embedding ${i} came back empty — the backend may have ignored ` +
+                    `Embedding ${offset + i} came back empty — the backend may have ignored ` +
                         `the requested encoding_format.`,
                 );
             }
@@ -442,12 +463,12 @@ export class OpenAiCompatibleProvider implements AiProvider {
             if (this.embedDimensions !== undefined && vector.length !== this.embedDimensions) {
                 throw new AiProviderError(
                     this.backend,
-                    `Embedding ${i} has ${vector.length} dimensions, expected ${this.embedDimensions}. ` +
+                    `Embedding ${offset + i} has ${vector.length} dimensions, expected ${this.embedDimensions}. ` +
                         `Check AI_EMBED_MODEL (and AI_EMBED_BACKEND=openai for OpenAI, which is ` +
                         `the only backend asked for a width).`,
                 );
             }
-            return { text: opts.texts[i], vector };
+            return { text: texts[i], vector };
         });
     }
 
