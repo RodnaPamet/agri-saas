@@ -1065,6 +1065,9 @@ enum LandscapeFeatureKind {
   TREE_ROW
   TREE_GROUP
   HEDGEROW
+  /// Not a ДЗЕС 8 feature: an area on arable land that stays green while
+  /// the field is bare — possible low scrub to check (#3584, step 6c).
+  LOW_SCRUB
 }
 
 /// A detected feature until the farmer decides; DELETED hides a suggestion,

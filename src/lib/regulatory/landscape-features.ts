@@ -29,7 +29,12 @@
  */
 import { DZES8_FEATURES } from './bg-land-rules';
 
-export type LandscapeKind = 'SINGLE_TREE' | 'TREE_ROW' | 'TREE_GROUP' | 'HEDGEROW';
+/**
+ * The canopy kinds this module classifies, plus `LOW_SCRUB` (#3584), which
+ * the NDVI sweep suggests (`usecases/low-scrub.ts`) and this classifier never
+ * produces.
+ */
+export type LandscapeKind = 'SINGLE_TREE' | 'TREE_ROW' | 'TREE_GROUP' | 'HEDGEROW' | 'LOW_SCRUB';
 
 export interface CanopyPatch {
     cluster: number;
