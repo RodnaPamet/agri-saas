@@ -84,7 +84,7 @@ const IndexTilesSchema = z
     })
     .openapi('IndexTiles', {
         description:
-            'A satellite-index overlay source, from our own Sentinel-2 composite (#3595). `configured` is always true now. An EMPTY tileUrl means there is nothing to show (no field outlines, no clear pass in 90 days, or a transient failure named in error) and the overlay should simply stay off. `date` is the imagery’s real acquisition date — the newest pass in the composite — and can be older than the date requested. The tileUrl is a signed XYZ template good for six hours; see `getIndexTile`.',
+            'A satellite-index overlay source, from our own Sentinel-2 composite (#3595). `configured` is always true now. An EMPTY tileUrl means there is nothing to show (no field outlines, no clear pass in 90 days, or a transient failure named in error) and the overlay should simply stay off. `date` is the imagery’s real acquisition date — the newest pass in the composite — and can be older than the date requested. The tileUrl is a signed XYZ template good for six hours; see `getIndexTile`. When our imagery source fails it is Earth Engine\'s own XYZ template instead (the fallback, owner 2026-12-19; the platform farm only) — load it the same way.',
     });
 
 const INDEX_QUERY = z.object({

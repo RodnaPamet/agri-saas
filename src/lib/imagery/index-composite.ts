@@ -1,6 +1,7 @@
 /**
  * A block's vegetation-index composite at 10 m, for the map layers (#3595;
- * owner 2026-12-18: nothing farmer-facing stays on Earth Engine).
+ * owner 2026-12-18; Earth Engine is the fallback when it fails, owner
+ * 2026-12-19 — `imagery-fallback.ts`).
  *
  * The same rules as «Риск» (`parcel-indices.ts`) — cloud judged over the
  * fields (SCL 4–7, at least half clear), one pass per date, the per-pixel

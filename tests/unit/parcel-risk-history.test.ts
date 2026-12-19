@@ -75,8 +75,16 @@ jest.mock('@/lib/imagery/parcel-indices', () => ({
     // Pure row parsing: the real one, so the footprint rows are read as in production.
     footprintsFromRows: (rows: never) => jest.requireActual('@/lib/imagery/parcel-indices').footprintsFromRows(rows),
 }));
+// The Earth Engine FALLBACK (owner 2026-12-19), asked only when our source throws.
+const mockEePasses = jest.fn();
+jest.mock('@/lib/agro/earth-engine', () => ({
+    getIndexMeansForPolygon: jest.fn(),
+    getIndexMeansPerPass: (...a: unknown[]) => mockEePasses(...a),
+}));
+const OUTLINE = { type: 'Polygon', coordinates: [[[24.6, 43.4], [24.61, 43.4], [24.61, 43.41], [24.6, 43.4]]] };
 const FOOTPRINT_ROW = {
     epsg: 32635, west: 0, south: 0, east: 1, north: 1,
+    wgs84: JSON.stringify(OUTLINE),
     geojson: JSON.stringify({ type: 'Polygon', coordinates: [[[0, 0], [10, 0], [10, 10], [0, 0]]] }),
     cells: [],
 };
@@ -613,5 +621,35 @@ describe('getParcelRiskHistory — stored readings', () => {
         await getParcelRiskHistory(ctx, 'p-1', 30, { now: NOW });
 
         expect(order).toEqual(['read', 'computed', 'write']);
+    });
+});
+
+describe('getParcelRiskHistory — Earth Engine is the fallback when our source FAILS (owner 2026-12-19)', () => {
+    const withEe = { configured: () => true };
+
+    it('shows Earth Engine\'s passes marked `earthengine`, and stores NONE of them nor the watermark', async () => {
+        mockGetIndexMeansPerPass.mockRejectedValue(new Error('sentinel: STAC search answered 503'));
+        mockEePasses.mockResolvedValue([
+            { date: '2026-10-20', ndvi: 0.61, ndmi: 0.12 },
+            { date: '2026-11-01', ndvi: 0.58, ndmi: 0.1 },
+        ]);
+        const r = await getParcelRiskHistory(ctx, 'p-1', HISTORY_DEFAULT_DAYS, { now: NOW, fallback: withEe });
+        expect(r.passes.map((p) => [p.date, p.source])).toEqual([
+            ['2026-10-20', 'earthengine'],
+            ['2026-11-01', 'earthengine'],
+        ]);
+        expect(mockEePasses.mock.calls[0]![0]).toEqual(OUTLINE);
+        // Read under Earth Engine's rules: never written as ours, and the
+        // range is searched by our pipeline again next time.
+        expect(mockStoreIndexReadings).not.toHaveBeenCalled();
+        // A series with a failed range is not cached either.
+        expect(redisSet).not.toHaveBeenCalled();
+    });
+
+    it('our source answering keeps Earth Engine out of it', async () => {
+        mockGetIndexMeansPerPass.mockResolvedValue([{ date: '2026-11-01', ndvi: 0.58, ndmi: 0.1 }]);
+        const r = await getParcelRiskHistory(ctx, 'p-1', HISTORY_DEFAULT_DAYS, { now: NOW, fallback: withEe });
+        expect(r.passes.map((p) => p.source)).toEqual(['computed']);
+        expect(mockEePasses).not.toHaveBeenCalled();
     });
 });

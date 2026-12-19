@@ -441,10 +441,12 @@ export interface FootprintRow {
     north: number;
     geojson: string;
     cells: Array<{ coordinates: Ring[] }>;
+    /** The outline in lon/lat GeoJSON, for the Earth Engine fallback. */
+    wgs84?: string;
 }
 
 /** The rows as footprints and a WGS84 box, or null for no outline. */
-export function footprintsFromRows(rows: FootprintRow[]): { box: WgsBox; footprints: ParcelFootprint[] } | null {
+export function footprintsFromRows(rows: FootprintRow[]): { box: WgsBox; footprints: ParcelFootprint[]; outline: unknown } | null {
     if (rows.length === 0) return null;
     const r0 = rows[0]!;
     const box = { west: Number(r0.west), south: Number(r0.south), east: Number(r0.east), north: Number(r0.north) };
@@ -453,5 +455,5 @@ export function footprintsFromRows(rows: FootprintRow[]): { box: WgsBox; footpri
         const polygons = (g.type === 'MultiPolygon' ? g.coordinates : [g.coordinates]) as ParcelFootprint['polygons'];
         return { epsg: Number(r.epsg), polygons, cells: r.cells.map((c) => c.coordinates[0]!) };
     });
-    return { box, footprints };
+    return { box, footprints, outline: r0.wgs84 ? (JSON.parse(r0.wgs84) as unknown) : null };
 }

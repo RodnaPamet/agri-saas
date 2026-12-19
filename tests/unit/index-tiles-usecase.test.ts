@@ -25,6 +25,9 @@ const redis = {
 let redisOn = true;
 jest.mock('@/lib/redis', () => ({ getRedis: () => (redisOn ? redis : null) }));
 jest.mock('@/app-layer/usecases/parcel-risk', () => ({ networkImageryDeps: {} }));
+// The Earth Engine FALLBACK (owner 2026-12-19), asked only when our source throws.
+const eeTiles = jest.fn();
+jest.mock('@/lib/agro/earth-engine', () => ({ getIndexTileUrl: (...a: unknown[]) => eeTiles(...a) }));
 
 import { indexLayer, indexTile } from '@/app-layer/usecases/index-tiles';
 import type { IndexComposite } from '@/lib/imagery/index-composite';
@@ -41,6 +44,7 @@ const ROW = {
     epsg: 32635,
     geojson: JSON.stringify({ type: 'MultiPolygon', coordinates: [[[[500100, 4799700], [500300, 4799700], [500300, 4799900], [500100, 4799900], [500100, 4799700]]]] }),
     cells: [],
+    wgs84: JSON.stringify({ type: 'Polygon', coordinates: [[[27, 43.3], [27.01, 43.3], [27.01, 43.31], [27, 43.3]]] }),
     west: 27, south: 43.3, east: 27.01, north: 43.31,
 };
 
@@ -97,9 +101,30 @@ describe('indexLayer', () => {
         expect(buildMock).toHaveBeenCalledTimes(1);
     });
 
-    it('keeps the map working when the imagery fails', async () => {
+    it('our source failing: Earth Engine\'s own tiles, clipped to the outline, over the same 30 days', async () => {
         buildMock.mockRejectedValue(new Error('STAC 503'));
-        expect(await indexLayer(ctx, 'loc-1', 'ndvi', { date: '2026-12-18', origin: ORIGIN, now: NOW })).toEqual({
+        eeTiles.mockResolvedValue({ tileUrl: 'https://earthengine.googleapis.com/v1/projects/p/maps/m/tiles/{z}/{x}/{y}', acquiredDate: '2026-12-12' });
+        const a = await indexLayer(ctx, 'loc-1', 'ndmi', { date: '2026-12-18', origin: ORIGIN, now: NOW, fallback: { configured: () => true } });
+        expect(a).toEqual({ configured: true, tileUrl: 'https://earthengine.googleapis.com/v1/projects/p/maps/m/tiles/{z}/{x}/{y}', date: '2026-12-12' });
+        expect(eeTiles).toHaveBeenCalledWith(
+            'ndmi',
+            { west: 27, south: 43.3, east: 27.01, north: 43.31 },
+            { start: '2026-11-18', end: '2026-12-19' },
+            JSON.parse(ROW.wgs84),
+        );
+    });
+
+    it('keeps the map working when both sources fail', async () => {
+        buildMock.mockRejectedValue(new Error('STAC 503'));
+        eeTiles.mockRejectedValue(new Error('EE down'));
+        expect(await indexLayer(ctx, 'loc-1', 'ndvi', { date: '2026-12-18', origin: ORIGIN, now: NOW, fallback: { configured: () => true } })).toEqual({
+            configured: true, tileUrl: '', date: '2026-12-18', error: 'generation_failed',
+        });
+    });
+
+    it('keeps the map working when the imagery fails and there is no Earth Engine', async () => {
+        buildMock.mockRejectedValue(new Error('STAC 503'));
+        expect(await indexLayer(ctx, 'loc-1', 'ndvi', { date: '2026-12-18', origin: ORIGIN, now: NOW, fallback: { configured: () => false } })).toEqual({
             configured: true, tileUrl: '', date: '2026-12-18', error: 'generation_failed',
         });
     });

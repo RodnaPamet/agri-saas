@@ -90,3 +90,31 @@ the block's fields (`index-composite.ts`), rendered to PNG tiles
   budget; the handler verifies the token itself (`verifyTileToken`, added to
   the self-authenticate guard's detector). A bad token or a non-tile is one
   404; a tile off the fields is a 204.
+
+## Earth Engine stays, as the fallback (owner 2026-12-19)
+
+The removal (#3607) was closed unmerged: "We can keep earth engine as a
+fallback option just in case" — automatic on failure.
+
+`withEarthEngineFallback` (`usecases/imagery-fallback.ts`) wraps each of the
+four reads: «Риск»'s card and history, the briefing, the map layers. Our
+pipeline first; if it THROWS (STAC or a band read failing, 5xx, a timeout)
+and the deployment has `GEE_*` credentials, the same read is asked of Earth
+Engine; every fallback is logged `imagery.fallback`, and both failing rethrows
+the original error, so each caller degrades as before.
+
+- **Not on an empty answer.** No clear pass in the window is a real answer
+  (our pipeline returns nulls for it) and Earth Engine sees the same satellite.
+- **Marked.** The card carries `imagerySource` (`sentinel2` | `earthengine`;
+  `weakest` is null on Earth Engine, the zones being ours); history passes
+  come back `source: 'earthengine'`; the briefing's block read says `source`;
+  the map gets Earth Engine's own tile URL, as before #3595.
+- **Never stored as ours.** Earth Engine passes are not written to the
+  readings table and the coverage watermark does not move, so our pipeline
+  searches that range again next time; such a series is not cached.
+- **The platform farm only** (owner 2026-12-19, asked the same night): the
+  Earth Engine project is registered non-commercially, so `fallbackFor(ctx)`
+  lets Earth Engine answer only for `PLATFORM_TENANT_SLUG`'s farm. Every other
+  farm degrades on a failure as before, until a commercial plan (#3523).
+- The outline Earth Engine needs comes with the footprint query
+  (`footprintsSql` now returns `wgs84`, the lon/lat GeoJSON).

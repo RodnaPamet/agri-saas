@@ -365,7 +365,9 @@ describe('the scene-selection version moved with the rules', () => {
             fs.readFileSync(path.resolve(__dirname, '../..', 'src/app-layer/usecases/parcel-risk.ts'), 'utf8'),
         );
         expect(usecase).toMatch(/SCENE_SELECTION_VERSION,[\s\S]*?\} from '@\/lib\/imagery\/parcel-indices'/);
-        expect(usecase).not.toMatch(/from '@\/lib\/agro\/earth-engine'/);
+        // Earth Engine is imported for the FALLBACK (owner 2026-12-19), but
+        // never its version: the watermark is always our pipeline's.
+        expect(usecase).not.toMatch(/import \{[^}]*SCENE_SELECTION_VERSION[^}]*\} from '@\/lib\/agro\/earth-engine'/);
         const own = fs.readFileSync(path.resolve(__dirname, '../..', 'src/lib/imagery/parcel-indices.ts'), 'utf8');
         const ours = Number(own.match(/export const SCENE_SELECTION_VERSION = (\d+)/)?.[1]);
         const ee = Number(CODE.match(/export const SCENE_SELECTION_VERSION = (\d+)/)?.[1]);

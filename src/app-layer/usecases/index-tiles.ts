@@ -1,6 +1,7 @@
 /**
  * A block's satellite map layers from our own Sentinel-2 pipeline (#3595;
- * owner 2026-12-18: nothing farmer-facing stays on Earth Engine).
+ * owner 2026-12-18; Earth Engine is the fallback when it fails, owner
+ * 2026-12-19 — `imagery-fallback.ts`).
  *
  * Two steps, as Earth Engine's were: the layer route builds the block's
  * composite for the index and the 30 days ending on the day asked for, and
@@ -20,6 +21,8 @@ import { renderIndexTile } from '@/lib/imagery/index-tiles';
 import { signTileToken, TILE_TOKEN_TTL_SECONDS, type TileClaims } from '@/lib/imagery/tile-token';
 import type { VegetationIndex } from '@/lib/agro/vegetation-indices';
 import { networkImageryDeps } from './parcel-risk';
+import { getIndexTileUrl } from '@/lib/agro/earth-engine';
+import { fallbackFor, withEarthEngineFallback, type FallbackDeps } from './imagery-fallback';
 
 /**
  * The 30 days ending on the day asked for, as Earth Engine's layer read; and
@@ -86,18 +89,39 @@ export async function indexLayer(
     ctx: RequestContext,
     locationId: string,
     index: VegetationIndex,
-    opts: { date?: string; origin: string; now?: Date; imagery?: CompositeDeps },
+    opts: { date?: string; origin: string; now?: Date; imagery?: CompositeDeps; fallback?: FallbackDeps },
 ): Promise<IndexLayerAnswer> {
     assertCanRead(ctx);
     const now = opts.now ?? new Date();
     const end = opts.date ?? ymd(now);
-    let composite: IndexComposite | null;
+    type Read = { kind: 'own'; composite: IndexComposite | null } | { kind: 'earthengine'; tileUrl: string; date: string | null };
+    let read: Read;
     try {
-        composite = await compositeFor(ctx, locationId, index, end, opts.imagery ?? networkImageryDeps);
+        read = (
+            await withEarthEngineFallback<Read>(
+                `map-layer:${index}`,
+                async () => ({ kind: 'own', composite: await compositeFor(ctx, locationId, index, end, opts.imagery ?? networkImageryDeps) }),
+                // The fallback (owner 2026-12-19): Earth Engine's own tiles,
+                // clipped to the fields, as the layer was drawn before #3595.
+                async () => {
+                    const fp = await runInTenantContext(ctx, async (db) =>
+                        footprintsFromRows(await db.$queryRaw<FootprintRow[]>(locationFootprintsSql(ctx.tenantId, locationId))),
+                    );
+                    if (!fp) return { kind: 'own', composite: null };
+                    const start = ymd(new Date(new Date(`${end}T00:00:00Z`).getTime() - WINDOWS_DAYS[0] * 86_400_000));
+                    const dayAfter = ymd(new Date(new Date(`${end}T00:00:00Z`).getTime() + 86_400_000));
+                    const ee = await getIndexTileUrl(index, fp.box, { start, end: dayAfter }, fp.outline ?? undefined);
+                    return { kind: 'earthengine', tileUrl: ee.tileUrl, date: ee.acquiredDate };
+                },
+                opts.fallback ?? fallbackFor(ctx),
+            )
+        ).value;
     } catch {
-        // An imagery failure must not break the map: the overlay stays off.
+        // Both sources failed: the map must not break, the overlay stays off.
         return { configured: true, tileUrl: '', date: end, error: 'generation_failed' };
     }
+    if (read.kind === 'earthengine') return { configured: true, tileUrl: read.tileUrl, date: read.date ?? end };
+    const composite = read.composite;
     if (!composite) return { configured: true, tileUrl: '' };
     const token = signTileToken({ t: ctx.tenantId, l: locationId, i: index, d: end, e: Math.floor(now.getTime() / 1000) + TILE_TOKEN_TTL_SECONDS });
     return {
