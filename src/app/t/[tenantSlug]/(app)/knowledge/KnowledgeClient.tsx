@@ -1,6 +1,6 @@
 'use client';
 import { useCallback, useMemo } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { buttonVariants } from '@/components/ui/button-variants';
@@ -22,6 +22,13 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { TableTitleCell } from '@/components/ui/table-title-cell';
 import { toApiSearchParams } from '@/lib/filters/url-sync';
 import { buildKnowledgeFilters, KNOWLEDGE_FILTER_KEYS } from './filter-defs';
+import {
+    categoryLabel,
+    cropTagsLabel,
+    inReaderLanguage,
+    sourceLabel,
+} from '@/lib/knowledge/article-labels';
+import { cropLabel } from '@/lib/agriculture/crop-options';
 import { NewArticleModal } from './NewArticleModal';
 import { KnowledgeAskModal } from './KnowledgeAskModal';
 import {
@@ -107,6 +114,9 @@ function KnowledgePageInner({
     const tFilters = useTranslations('knowledge.filters');
     const tStatus = useTranslations('knowledge.status');
     const tSoil = useTranslations('soilGuide');
+    const tLabels = useTranslations('knowledge.labels');
+    const tCrops = useTranslations('crops');
+    const locale = useLocale();
     // Memoised because the `createColumns` memo below takes it as a
     // dependency: declared inline it was a new function every render, so
     // the column definitions were rebuilt every render.
@@ -158,12 +168,18 @@ function KnowledgePageInner({
         fallbackData: filtersMatchInitial ? initialArticles : undefined,
     });
 
-    const articles = articlesQuery.data ?? NO_ARTICLES;
+    // The reader's own language copy of each article (owner, 2026-12-20).
+    const loaded = articlesQuery.data ?? NO_ARTICLES;
+    const articles = useMemo(() => inReaderLanguage(loaded, locale), [loaded, locale]);
     const loading = articlesQuery.isLoading && !articlesQuery.data;
 
     const liveFilters = useMemo(
-        () => buildKnowledgeFilters(tFilters, tStatus, articles),
-        [tFilters, tStatus, articles],
+        () =>
+            buildKnowledgeFilters(tFilters, tStatus, articles, {
+                category: (v) => categoryLabel(tLabels, v),
+                crop: (v) => cropLabel(tCrops, v),
+            }),
+        [tFilters, tStatus, articles, tLabels, tCrops],
     );
     const filterCards = useMemo(() => filtersToCards(liveFilters), [liveFilters]);
     const { visibleCards, dropdown: filtersDropdown } = useFilterCardVisibility({
@@ -193,7 +209,7 @@ function KnowledgePageInner({
                 {
                     id: 'category',
                     header: t('colCategory'),
-                    accessorFn: (a) => a.category || '—',
+                    accessorFn: (a) => (a.category ? categoryLabel(tLabels, a.category) : '—'),
                     cell: ({ getValue }) => (
                         <span className="text-xs text-content-muted">
                             {getValue<string>()}
@@ -222,7 +238,7 @@ function KnowledgePageInner({
                 {
                     id: 'crop',
                     header: t('colCrop'),
-                    accessorFn: (a) => (a.cropTags.length > 0 ? a.cropTags.join(', ') : '—'),
+                    accessorFn: (a) => (a.cropTags.length > 0 ? cropTagsLabel(tCrops, a.cropTags) : '—'),
                     cell: ({ getValue }) => (
                         <span className="text-xs text-content-muted">
                             {getValue<string>()}
@@ -233,7 +249,7 @@ function KnowledgePageInner({
                 {
                     id: 'source',
                     header: t('colSource'),
-                    accessorFn: (a) => a.source || '—',
+                    accessorFn: (a) => (a.source ? sourceLabel(tLabels, a.source) : '—'),
                     cell: ({ getValue }) => (
                         <span className="text-xs text-content-subtle">
                             {getValue<string>()}
@@ -254,7 +270,7 @@ function KnowledgePageInner({
                     meta: { mobileCard: { slot: 'meta', label: t('colUpdated') } },
                 },
             ]),
-        [tenantHref, t, tStatus],
+        [tenantHref, t, tStatus, tLabels, tCrops],
     );
 
     return (

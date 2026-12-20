@@ -29,7 +29,9 @@
  * flag a hydration mismatch.
  */
 
+import { useLocale } from 'next-intl';
 import { formatRelativeTime } from '@/lib/format-date';
+import { DEFAULT_LOCALE, isLocale } from '@/lib/i18n/locales';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { useHydratedNow } from '@/lib/hooks/use-hydrated-now';
 import { Tooltip } from '@/components/ui/tooltip';
@@ -71,6 +73,8 @@ export function TimestampTooltip({
     'data-testid': testId,
 }: TimestampTooltipProps) {
     const { formatDateTimeLong } = useDateFormat();
+    const uiLocale = useLocale();
+    const locale = isLocale(uiLocale) ? uiLocale : DEFAULT_LOCALE;
     const hydratedNow = useHydratedNow();
     // Distinguish "caller didn't supply now" (use the hook) from
     // "caller explicitly passed null" (force the SSR fallback path).
@@ -95,7 +99,7 @@ export function TimestampTooltip({
     // `useHydratedNow()` flips to a real Date and the text
     // re-renders into the relative phrasing on the next frame.
     const relative = effectiveNow
-        ? formatRelativeTime(date, effectiveNow, {}, exact)
+        ? formatRelativeTime(date, effectiveNow, { locale }, exact)
         : exact;
 
     const visible = prefix ? `${prefix} ${relative}` : relative;

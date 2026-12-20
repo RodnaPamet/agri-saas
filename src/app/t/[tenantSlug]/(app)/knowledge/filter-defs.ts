@@ -100,25 +100,42 @@ interface ArticleLike {
 
 /** Distinct, sorted `{ value, label }` options from a string field on the
  *  loaded rows — shared shape for category / crop / region facets. */
-function distinctStringOptions(values: ReadonlyArray<string | null | undefined>): FilterOption[] {
+function distinctStringOptions(
+    values: ReadonlyArray<string | null | undefined>,
+    label: (value: string) => string = (value) => value,
+): FilterOption[] {
     const seen = new Set<string>();
     for (const v of values) {
         const clean = v?.trim();
         if (clean) seen.add(clean);
     }
     return Array.from(seen)
-        .sort((a, b) => a.localeCompare(b))
-        .map((value) => ({ value, label: value }));
+        .map((value) => ({ value, label: label(value) }))
+        .sort((a, b) => a.label.localeCompare(b.label));
 }
 
 export function categoryOptionsFromArticles(
     articles: ReadonlyArray<ArticleLike>,
+    label?: (value: string) => string,
 ): FilterOption[] {
-    return distinctStringOptions(articles.map((a) => a.category));
+    return distinctStringOptions(articles.map((a) => a.category), label);
 }
 
-export function cropOptionsFromArticles(articles: ReadonlyArray<ArticleLike>): FilterOption[] {
-    return distinctStringOptions(articles.flatMap((a) => a.cropTags ?? []));
+export function cropOptionsFromArticles(
+    articles: ReadonlyArray<ArticleLike>,
+    label?: (value: string) => string,
+): FilterOption[] {
+    return distinctStringOptions(articles.flatMap((a) => a.cropTags ?? []), label);
+}
+
+/**
+ * The reader's-language names for stored option VALUES. The value stays the
+ * stored string (it is what the query filters on); only what the option
+ * shows changes — «Пшеница» filters `cropTags has 'Wheat'`.
+ */
+export interface KnowledgeOptionLabels {
+    category?: (value: string) => string;
+    crop?: (value: string) => string;
 }
 
 export function regionOptionsFromArticles(articles: ReadonlyArray<ArticleLike>): FilterOption[] {
@@ -139,9 +156,10 @@ export function buildKnowledgeFilters(
     t: FacetTranslator,
     tStatus: StatusTranslator,
     articles: ReadonlyArray<ArticleLike>,
+    labels: KnowledgeOptionLabels = {},
 ): FilterDef[] {
-    const categoryOpts = categoryOptionsFromArticles(articles);
-    const cropOpts = cropOptionsFromArticles(articles);
+    const categoryOpts = categoryOptionsFromArticles(articles, labels.category);
+    const cropOpts = cropOptionsFromArticles(articles, labels.crop);
     const regionOpts = regionOptionsFromArticles(articles);
     return knowledgeFilterDefs.filters.map((f) => {
         if (f.key === 'status') {

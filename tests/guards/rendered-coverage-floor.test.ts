@@ -424,9 +424,11 @@ const ROOT = path.resolve(__dirname, '../..');
 // day and no toast.
 // 288 → 289 (#3630): `fb-select-panel.test.tsx` — the web ФБ select panel,
 // banked for adding by search and downloading with the selection in the body.
-// 289 → 290 (#3078): `agri-events-console.test.tsx` — the owner events
+// 290 → 291 (#3078): `agri-events-console.test.tsx` — the owner events
 // console, banked for Sofia wall-clock times and delete through the undo window.
-const RENDERED_TEST_FLOOR = 290;
+// Main reached 290 independently while this branch was open; 291 is the
+// measured live count after merging both.
+const RENDERED_TEST_FLOOR = 291;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,
