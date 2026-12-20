@@ -1228,6 +1228,69 @@ exports[`API contract — per-schema snapshots schema: AgDashboardTaskItem 1`] =
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: AgriEventConsoleRow 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "title": {
+      "type": "string"
+    },
+    "description": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "category": {
+      "type": "string",
+      "enum": [
+        "fair",
+        "training",
+        "webinar",
+        "subsidy-deadline"
+      ]
+    },
+    "startsAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "An INSTANT. The console types it as Bulgarian wall-clock time and converts with the \`Europe/Sofia\` offset of that day."
+    },
+    "endsAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "place": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "url": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "id",
+    "title",
+    "description",
+    "category",
+    "startsAt",
+    "endsAt",
+    "place",
+    "url"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: AgroBenchmarks 1`] = `
 "{
   "type": "object",

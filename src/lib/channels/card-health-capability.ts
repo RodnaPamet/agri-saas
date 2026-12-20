@@ -42,7 +42,7 @@
  *
  * P9.4 reports `dormant` beside `created` so that "the rule ran and found
  * nothing" and "the kind cannot fire" are not one ambiguous number — EVENT is
- * dormant today because `AgriEvent` has no producer (#3078). The same applies
+ * dormant whenever no upcoming `AgriEvent` has been entered by hand (#3078). The same applies
  * here one level up: `shortfall: 0` over four dormant kinds is not the same
  * observation as `shortfall: 0` over four live ones, and the probe's
  * `unaudited` verdict is what keeps the empty case from reading as clean.
