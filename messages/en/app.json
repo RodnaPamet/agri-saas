@@ -5896,6 +5896,9 @@
         "acceptInvitation": "Accept invitation"
     },
     "noTenant": {
+        "bodyCreate": "Your account is not linked to a farm yet. Register your farm — it takes about two minutes. If you work on someone else's farm, ask the owner to invite you and sign in again with the same email address.",
+        "createFarm": "Create your farm",
+        "otherAccountHint": "Usually sign in with a different email address? Sign out and sign in with your account's address. With Apple, choose «Share My Email», not «Hide My Email».",
         "title": "No access yet",
         "yourAccount": "your account",
         "signedInAs": "You are signed in as <b>{email}</b>.",
