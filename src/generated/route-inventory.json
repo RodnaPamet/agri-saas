@@ -2552,6 +2552,11 @@
       "documented": true
     },
     {
+      "path": "/api/t/{tenantSlug}/photo-hint",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/planning/crop-plans",
       "status": "live",
       "documented": true

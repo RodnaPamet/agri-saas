@@ -140,6 +140,13 @@ const PRIVILEGED_ROOTS: ReadonlyArray<{
         why: 'RAG Q&A over the knowledge base — an LLM-cost surface that ' +
             'warrants an audited AUTHZ_DENIED trail on top of its rate limit.',
     },
+    // «Предположение на ИИ» (P10.8). The same class as `knowledge/ask`: a paid
+    // vision call per request, so the same audited gate on top of its limit.
+    {
+        relPath: 'src/app/api/t/[tenantSlug]/photo-hint',
+        why: 'AI photo hint — a paid vision call per POST against the farm ' +
+            'budget, so an audited AUTHZ_DENIED trail on top of PHOTO_HINT_LIMIT.',
+    },
 ];
 
 /**

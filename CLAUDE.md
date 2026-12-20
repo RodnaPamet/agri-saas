@@ -3900,6 +3900,34 @@ the handle, the listing or a recipient. The panel records nothing itself: the
 public page has no tenant and no session, so a visitor's share is NOT counted
 — an event with neither is one the ingest would drop anyway.
 
+### P10.8 — «Предположение на ИИ», and why the photo is never stored
+
+`POST /api/t/{slug}/photo-hint` (multipart `photo`) answers a cautious hint from
+ONE crop photo; `GET` answers `{ available }`. Behind `ai.photo-hint` (default
+OFF), `knowledge.view`, `PHOTO_HINT_LIMIT` (10/hour per caller) and the farm's AI
+budget — `assertAiBudget`, which already carries OD11, so an unverified farm gets
+`AI_BUDGET_REQUIRES_VERIFIED_FARM` before any scan or model call. Entry point: the
+journal list header. Note: `docs/implementation-notes/2026-12-20-p10-8-ai-photo-hint.md`.
+
+**Nothing is stored.** The photo is sniffed, `scanOrRefuse`d (the record-less
+shape — there is no `FileRecord` for a download gate to consult), stripped of
+metadata and downscaled in memory, sent to the model, and dropped. The hint is
+`no-store`. What survives is one `AiUsageEvent` row keyed by a RANDOM correlation
+id (a hash of the photo would re-identify a photo nobody kept) and two
+content-free counters. Do not add a "save this hint" that writes it into a
+journal entry without a ruling: the journal is a compliance register.
+
+**"Never a dose" is two layers.** `ai/photo-hint-reader.ts`'s schema has NO
+treatment field, and `usecases/photo-hint.ts` drops every sentence
+`classifyAdvisoryIntent` calls `dosage` or `chemical-mixing` — the product's one
+definition of a dose — and counts them in `withheld`. An unparseable answer is
+`cannot_tell`, never filled in; a `hint` with every cause withheld is downgraded.
+
+**It is NOT `classify-photo`.** That job runs automatically on every journal
+photo, is unflagged and English, and grounds a recommendation in the knowledge
+base. It is untouched here; whether to retire or gate it is open with the parent
+session.
+
 ### A shipped page nobody can FIND — `pages-are-reachable`
 
 `/admin/public-profile` shipped with P6: route resolving, flag on, robots

@@ -1,5 +1,6 @@
 'use client';
 
+import { PhotoHintDialog } from '@/components/ag/photo-hint-dialog';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
@@ -108,6 +109,9 @@ interface JournalClientProps {
      *  option. Resolved server-side in page.tsx (the module read is
      *  admin-gated, and a mechanisator authoring a harvest is not one). */
     grainEnabled?: boolean;
+    /** «Предположение на ИИ» (P10.8) — null when the flag is off for this
+     *  person; resolved server-side in page.tsx. */
+    photoHint?: { available: boolean } | null;
 }
 
 const STATUS_BADGE: Record<string, StatusBadgeVariant> = {
@@ -126,7 +130,7 @@ export function JournalClient(props: JournalClientProps) {
     );
 }
 
-function JournalPageInner({ initialEntries, initialNextCursor, initialFilters, tenantSlug, permissions, grainEnabled }: JournalClientProps) {
+function JournalPageInner({ initialEntries, initialNextCursor, initialFilters, tenantSlug, permissions, grainEnabled, photoHint }: JournalClientProps) {
     const tenantHref = (path: string) => `/t/${tenantSlug}${path}`;
     const router = useRouter();
     const buildApiUrl = useTenantApiUrl();
@@ -793,6 +797,9 @@ function JournalPageInner({ initialEntries, initialNextCursor, initialFilters, t
                                 {t('epordBtn')}
                             </Link>
                         </Tooltip>
+                        {photoHint && (
+                            <PhotoHintDialog tenantSlug={tenantSlug} available={photoHint.available} />
+                        )}
                         {permissions.canWrite && (
                             <Button
                                 variant="primary"

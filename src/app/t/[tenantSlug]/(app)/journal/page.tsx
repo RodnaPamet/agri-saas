@@ -1,6 +1,9 @@
 import { getTenantCtx } from '@/app-layer/context';
 import { listLogEntriesPaginated } from '@/app-layer/usecases/journal';
 import { getEnabledModules } from '@/app-layer/usecases/modules';
+import { photoHintReaderAvailable } from '@/app-layer/ai/photo-hint-availability';
+import { isFeatureEnabled } from '@/lib/feature-flags';
+import { hasPermission } from '@/lib/security/permission-middleware';
 import { JournalClient, JOURNAL_PAGE_SIZE } from './JournalClient';
 
 export const dynamic = 'force-dynamic';
@@ -46,6 +49,16 @@ export default async function JournalPage({
     // a GRAIN concept, so a tenant without the module is never offered it.
     const enabledModules = await getEnabledModules(ctx);
 
+    // «Предположение на ИИ» (P10.8). Offered only when the flag is on for
+    // this person AND they hold the route's permission — a button whose POST
+    // would 403 is worse than no button. `available` is passed separately so
+    // a deployment with no vision backend shows that state, not a failure.
+    const photoHint =
+        hasPermission(ctx.appPermissions, 'knowledge.view') &&
+        (await isFeatureEnabled('ai.photo-hint', ctx.userId))
+            ? { available: photoHintReaderAvailable() }
+            : null;
+
 
     return (
         <div className="space-y-section animate-fadeIn">
@@ -56,6 +69,7 @@ export default async function JournalPage({
                 tenantSlug={tenantSlug}
                 permissions={{ canWrite: ctx.permissions.canWrite, canAdmin: ctx.permissions.canAdmin }}
                 grainEnabled={enabledModules.includes('GRAIN')}
+                photoHint={photoHint}
             />
         </div>
     );
