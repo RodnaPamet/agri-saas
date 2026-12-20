@@ -6,5 +6,20 @@
         "morePhotos": "{n} more photographs",
         "oblast": "{oblast} oblast",
         "photoAlt": "Photograph {n} from {farm}"
+    },
+    "shareKit": {
+        "heading": "Share",
+        "native": "Share…",
+        "viber": "Send in Viber",
+        "whatsapp": "Send in WhatsApp",
+        "copyLink": "Copy link",
+        "copyText": "Copy text",
+        "copied": "Copied",
+        "qrTitle": "QR code to the page",
+        "shareListing": "Share listing",
+        "listingMessage": "{side}: {commodity}, {quantity}, {price}",
+        "listingPastDue": "Sharing listings is paused until the subscription payment is settled.",
+        "listingUnavailable": "This listing is no longer active and cannot be shared.",
+        "failed": "We could not prepare the share. Please try again."
     }
 }

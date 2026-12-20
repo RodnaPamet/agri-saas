@@ -18,7 +18,13 @@
 // having anyway.
 const BASE = 'https://app.agrent.bg';
 
-import { publicProfileUrl, viberForwardUrl, shareKit } from '@/lib/public-profile/share-links';
+import {
+    publicProfileUrl,
+    viberForwardUrl,
+    shareKit,
+    shareKitForMessage,
+    whatsappShareUrl,
+} from '@/lib/public-profile/share-links';
 
 const NAME = 'Стопанство Победа';
 
@@ -110,5 +116,35 @@ describe('shareKit', () => {
         expect(kit.qrValue).toBe(kit.url);
         expect(decodeURIComponent(kit.viber)).toContain(kit.url);
         expect(kit.message).toContain(kit.url);
+    });
+});
+
+describe('whatsappShareUrl / shareKitForMessage (#2772)', () => {
+    it('WhatsApp is an https intent with the message percent-encoded', () => {
+        const url = whatsappShareUrl(NAME);
+        expect(url.startsWith('https://wa.me/?text=')).toBe(true);
+        const text = url.slice('https://wa.me/?text='.length);
+        expect(text).not.toBe(NAME);
+        expect(text).toMatch(/%[0-9A-F]{2}/);
+        expect(decodeURIComponent(text)).toBe(NAME);
+    });
+
+    it('the profile kit carries the same message on Viber and WhatsApp', () => {
+        const kit = shareKit('pobeda', NAME, BASE);
+        expect(decodeURIComponent(kit.whatsapp.slice('https://wa.me/?text='.length))).toBe(kit.message);
+    });
+
+    it('a message with a url puts the url LAST and the QR encodes the url alone', () => {
+        const kit = shareKitForMessage('Продава: пшеница, 50 т', 'https://app.agrent.bg/f/pobeda');
+        expect(kit.message).toBe('Продава: пшеница, 50 т — https://app.agrent.bg/f/pobeda');
+        expect(kit.qrValue).toBe('https://app.agrent.bg/f/pobeda');
+    });
+
+    it('a message with NO url is shared as text, with nothing for a QR to encode', () => {
+        const kit = shareKitForMessage('Продава: пшеница, 50 т', null);
+        expect(kit.url).toBeNull();
+        expect(kit.qrValue).toBeNull();
+        expect(kit.message).toBe('Продава: пшеница, 50 т');
+        expect(decodeURIComponent(kit.viber.slice('viber://forward?text='.length))).toBe(kit.message);
     });
 });

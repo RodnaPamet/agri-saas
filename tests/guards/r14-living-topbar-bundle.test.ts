@@ -92,9 +92,10 @@ describe('Roadmap-14 PR-13 — Living Top-Bar capstone bundle', () => {
                 NAV_BAR_SRC.match(
                     /export\s+const\s+NAV_BAR_BRAND_CLASS\s*=\s*\[[\s\S]+?\]\.join\(/,
                 )?.[0] ?? '';
-            expect(region).toContain('from-[var(--brand-default)]');
-            expect(region).toContain('via-[var(--brand-muted)]');
-            expect(region).toContain('to-[var(--brand-emphasis)]');
+            // The logo's fixed gold since 2026-12-20, not the themed brand gold.
+            expect(region).toContain('from-[var(--logo-tile-start)]');
+            expect(region).toContain('via-[var(--logo-tile-mid)]');
+            expect(region).toContain('to-[var(--logo-tile-end)]');
             expect(region).toContain('shadow-[var(--nav-band-glow)]');
             expect(region).toContain('animate-nav-brand-pulse');
         });
