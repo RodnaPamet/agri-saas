@@ -157,6 +157,10 @@ const OMITTED_BY_DECISION: Record<string, string> = {
         'A FARM RECORD id, for the block the parcel sits in — the same reason as `parcelId` directly above. P5.6a puts farm records out of scope because the record belongs to a farm with its own retention duty, and an id pointing into that scope belongs on the same side of the line.',
     'PromotionLead.contextParcelId':
         'A FARM RECORD id, for the parcel the promotion was shown against — the same reason as the two `InsuranceLead` ids above. The lead itself, its promotion, its consent timestamp and its status are all exported; the parcel it was shown against is a farm record.',
+    'ReferralAttribution.referralCodeId':
+        'P10.5 — the join onto the INVITER, a different person. The landing page shows only the name the inviter chose to PUBLISH; the export does not resolve the code further. It carries the date they registered through a referral, which is the fact about them.',
+    'ReferralAttribution.farmTenantId':
+        'P10.5 — the farm the invitee registered. It is their own farm, which they already know and which the export\'s farm-membership section describes; the id itself adds nothing to the referral fact.',
     'PersonProfile.id':
         'A surrogate key with no meaning outside the database. Their profile\'s CONTENT — display name, about, published state, timestamps — is exported; the row\'s own primary key tells them nothing and `userId` is themselves.',
 };

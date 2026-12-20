@@ -193,6 +193,13 @@ const RICH_TEXT_COVERAGE: Readonly<
         usecases: ['src/app-layer/usecases/promotions.ts'],
         sanitizer: 'sanitizePlainText',
     },
+    // P10.5 §1b — a would-be farm owner's contact (name, phone, email) from
+    // the anonymous referral form. One write path, `submitReferralLead`, which
+    // sanitises before the row is created; the platform console renders it.
+    ReferralLead: {
+        usecases: ['src/app-layer/usecases/referral-leads.ts'],
+        sanitizer: 'sanitizePlainText',
+    },
     // RQ3-6 — loss-event narrative + reviewer justification; sanitised
     // at the single createLossEvent write seam before the Epic B
     // middleware persists them.

@@ -205,6 +205,11 @@ export const ENCRYPTED_FIELDS: Readonly<Record<string, readonly string[]>> = {
 
     PromotionLead: ['requestMessage'],
 
+    // P10.5 §1b — the contact a would-be farm owner left so staff can call
+    // them about an access key. Personal data of somebody with no account;
+    // global KEK (see `GLOBAL_KEK_MODELS`).
+    ReferralLead: ['contactName', 'contactPhone', 'contactEmail'],
+
     // ─── Tenant security settings ──────────────────────
     //  Epic C.4 — audit-stream HMAC secret. URL stays plaintext so DBAs
     //  can audit which tenants are forwarding to which SIEM without

@@ -149,6 +149,14 @@ export interface PersonalDataExport {
     readonly channelPosts: ExportCollection<Record<string, unknown>>;
     readonly channelPostReactions: ExportCollection<Record<string, unknown>>;
     readonly channelPostMentions: ExportCollection<Record<string, unknown>>;
+    /**
+     * P10.5 (#1201) — their own referral code and its two counts (at most one
+     * row), and the date they registered through somebody else's link (at
+     * most one row). The second carries NO code and NO inviter: the invitee
+     * was never shown who invited them, and an export does not start.
+     */
+    readonly referralCode: ExportCollection<Record<string, unknown>>;
+    readonly referredRegistration: ExportCollection<Record<string, unknown>>;
 }
 
 const NOT_INCLUDED: readonly string[] = [
@@ -285,6 +293,8 @@ export async function exportPersonalData(userId: string): Promise<PersonalDataEx
         channelPosts,
         channelPostReactions,
         channelPostMentions,
+        referralCodes,
+        referralAttributions,
     ] = await Promise.all([
         // At most one row — `userId` is `@unique` — but returned as a
         // collection so the envelope has one shape for every model and a
@@ -654,6 +664,17 @@ export async function exportPersonalData(userId: string): Promise<PersonalDataEx
             orderBy: { createdAt: 'desc' },
             take,
         }),
+        prisma.referralCode.findMany({
+            where: { userId },
+            select: { id: true, code: true, openCount: true, createdAt: true },
+            take,
+        }),
+        prisma.referralAttribution.findMany({
+            where: { inviteeUserId: userId },
+            // `referralCodeId` withheld: it joins onto the inviter.
+            select: { id: true, createdAt: true },
+            take,
+        }),
     ]);
 
     logger.info('personal-data-export.produced', {
@@ -734,5 +755,7 @@ export async function exportPersonalData(userId: string): Promise<PersonalDataEx
         assistantMemory: collection(assistantMemory as Record<string, unknown>[]),
         organisationMemberships: collection(orgMemberships as Record<string, unknown>[]),
         featureCohorts: collection(cohorts as Record<string, unknown>[]),
+        referralCode: collection(referralCodes as Record<string, unknown>[]),
+        referredRegistration: collection(referralAttributions as Record<string, unknown>[]),
     };
 }

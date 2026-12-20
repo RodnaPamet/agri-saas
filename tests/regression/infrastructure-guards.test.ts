@@ -280,7 +280,10 @@ describe('Infrastructure Regression Guards', () => {
             // 42 -> 43 by #3582: `sentinel-ndvi-sync`, 02:40 UTC — 12 months of
             // Sentinel-2 NDVI per parcel from the public AWS archive (owner: our
             // own pipeline, not Earth Engine).
-            expect(SCHEDULED_JOBS).toHaveLength(43);
+            // 43 -> 44 by P10.5: `referral-lead-alert`, every 10 minutes —
+            // one mail and one bell per platform staff member per RUN about
+            // farm-owner contact requests from /r/{code}, never one per lead.
+            expect(SCHEDULED_JOBS).toHaveLength(44);
         });
 
         test('scheduled job names match expected set', () => {
@@ -403,6 +406,9 @@ describe('Infrastructure Regression Guards', () => {
                 // reconciliation (hash chain + lot quantityOnHand vs
                 // SUM(transactions)); logs + alerts on drift.
                 'reconcile-inventory-ledgers',
+                // P10.5 — every 10 minutes, batches waiting referral leads
+                // into one alert per staff member (the P5.8 triage shape).
+                'referral-lead-alert',
                 // RQ-10 — daily cross-tenant scheduled-report delivery.
                 'retention-sweep',
                 // #3582 — monthly Sentinel-2 NDVI per parcel.

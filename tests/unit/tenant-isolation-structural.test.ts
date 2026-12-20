@@ -177,6 +177,14 @@ describe('Structural Guard: Tenant Isolation Conventions', () => {
             // not reach tenant data — holds structurally rather than by
             // review.
             'f',
+            // P10.5 — `/r/[code]`, a referral landing page (OD28).
+            //
+            // Public for the same reason as `f`: it is opened by a farmer who
+            // has no account yet, from a link forwarded in Viber, and it is in
+            // `PUBLIC_PATH_PREFIXES`. It reads ONLY `ReferralCode` (tenantless)
+            // to decide whether the code is live, renders fixed copy, and
+            // never names the inviter — so it reaches no tenant data at all.
+            'r',
             // «Вдъхновение» — the book library (#2980 PR 3).
             //
             // Owner ruling 2026-11-13, with a mechanism behind it rather than

@@ -175,6 +175,8 @@ const DELIBERATELY_UNLINKED: Readonly<Record<string, string>> = {
 
     'root:/reset-password':
         'Reached from an EMAILED token link and from nowhere else. The sender is `sendPasswordResetEmail` in `src/lib/auth/password-management.ts`, which builds `${base}/reset-password?token=…`; the token is the whole point, so an in-app link to the bare path would land on a page that can only refuse. `/forgot-password` is the in-app half and IS linked, from the login screen.',
+    'root:/r/[code]':
+        'P10.5 — a referral landing page. Reached ONLY from a link a farmer forwarded (Viber, WhatsApp, a QR), built by `GET /api/social/referrals` as `{origin}/r/{code}`; there is no code to link to from inside the product, and the person it is for has no account yet. The inviter\'s side, «Покани земеделец», IS linked from the sidebar.',
     'root:/account':
         'An index that `redirect()`s to `/account/profile`, kept to catch a typed or bookmarked bare path — its own docblock records that `/account` used to 404, when the only way in was a deep link to one of the two sections. The two sections ARE linked, from `AccountNav` and the user menu, so a link here would send somebody through a redirect to reach what the menu already offers.',
 };
@@ -211,6 +213,7 @@ const ROOT_PAGE_SENDERS: Readonly<Record<string, string>> = {
     '/dashboard': 'A legacy redirect shim into a tenant, kept for bookmarks and emailed links predating the `/t/{slug}` move — #1087 is what a silent route removal costs. The post-sign-in senders (both SSO callbacks, the invite accept-redirect) build `/t/{slug}/dashboard` directly, so the ~40 `tenantHref(\'/dashboard\')` breadcrumbs are the TENANT screen and not this one.',
     '/invite/[token]': 'An EMAILED invitation, token-bearing, built by `src/app-layer/usecases/invites.ts` and resolved by `/api/invites/[token]/accept-redirect`.',
     '/invite/org/[token]': 'The organization half of that emailed invitation, built by `src/app-layer/usecases/org-invites.ts`.',
+    '/r/[code]': 'EXTERNAL: a referral link a farmer forwarded from «Покани земеделец» (P10.5) — Viber first, WhatsApp, the phone\'s share sheet or a QR. `noindex`, and resolved to nobody: the page never names the inviter.',
     '/f/[handle]': 'EXTERNAL: a search engine or a link the farm pasted elsewhere. `sitemap.ts` offers it to crawlers and each profile decides its own `noindex`. Also linked in-app from `PublicProfileClient` as a preview of the operator\'s own page.',
     '/library': '«Вдъхновение» (#2980). Linked from the «Пазар» section of `SidebarNav`. Non-tenant by owner ruling, and the page whose addition found this guard\'s blind spot — it was linked, and nothing would have failed had it not been.',
     '/library/[slug]': 'Linked from the library directory at `/library`, which is the only way in — a book has no other surface that names it.',

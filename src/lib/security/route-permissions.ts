@@ -298,6 +298,18 @@ export const ROUTE_PERMISSIONS: readonly RoutePermissionRule[] = [
             'in the channel EVENT cards, and the table is tenantless. Platform-tenant gated ' +
             'in-handler via assertPlatformSupport; admin.manage is the audited role floor.',
     },
+    // P10.5 §1b — would-be farm owners who asked to be contacted about an
+    // access key. `ReferralLead` is tenantless and holds strangers' phone
+    // numbers, so `admin.manage` (held by every farm's ADMIN) is only the role
+    // floor; the handler adds `assertPlatformSupport`.
+    {
+        path: new RegExp(`^${T}\\/admin\\/referral-leads(\\/.*)?$`),
+        permission: 'admin.manage',
+        note:
+            'Referral leads — contact details of people with no account, tenantless. ' +
+            'Platform-tenant gated in-handler via assertPlatformSupport; admin.manage is ' +
+            'the audited role floor.',
+    },
     // #3095 — the agro calendar's override console, the phone's SESSION door.
     // The calendar is the same for every farm (no tenant), so `admin.manage`
     // alone would let any farm's ADMIN rewrite every farm's agronomy; the

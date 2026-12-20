@@ -101,6 +101,16 @@ export const PUBLIC_PATH_PREFIXES = [
     // requires each such handler to be deliberately anonymous.
     '/api/public/farms/',
     '/f',
+    // P10.5 (#1201) — a referral landing page, `/r/{code}`. Public for the
+    // `/f` reason: the person following a farmer's Viber invitation has no
+    // account yet. A prefix because the code is in the path; segment-bounded
+    // by `matchesPublicPrefix`, so `/reports`, `/r-x` stay gated. The page
+    // reads nothing private — it renders the same invitation for every code.
+    '/r',
+    // ...and its beacon, `POST /api/public/referrals/open`, which counts the
+    // open and sets the attribution cookie. Exports POST only; anonymous by
+    // design, recorded in `public-routes-self-authenticate`.
+    '/api/public/referrals/',
     '/invite/',          // Invite preview page (tenant + org) — public so unauthenticated users can see invite details
     '/api/auth',         // Auth.js callbacks, session, csrf, providers
     '/api/invites/',     // Tenant invite redemption API (public) + start-signin cookie setter

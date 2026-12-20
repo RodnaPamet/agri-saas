@@ -318,6 +318,11 @@ describeFn('P5.6a — the personal-data export (#1597)', () => {
             ChannelPost: out.channelPosts,
             ChannelPostReaction: out.channelPostReactions,
             ChannelPostMention: out.channelPostMentions,
+            // P10.5 (#1201): their own code and counts, and the date they
+            // registered through somebody else's link — without the code or
+            // the inviter.
+            ReferralCode: out.referralCode,
+            ReferralAttribution: out.referredRegistration,
         };
 
         const unrepresented = EXPORTED_MODELS.filter((m) => !(m in collections));
