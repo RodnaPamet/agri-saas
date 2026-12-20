@@ -374,9 +374,10 @@ export const NAV_BAR_BRAND_CLASS = [
     'relative h-[22px] w-[22px] rounded-lg flex-shrink-0',
     // Flex / type
     'flex items-center justify-center',
-    'text-content-inverted text-[11px] font-bold',
+    // The logo's own colours, the same in every theme (owner, 2026-12-20).
+    'text-[var(--logo-seedling)] text-[11px] font-bold',
     // Brand gradient (3-stop) + bg-size for the pan animation
-    'bg-gradient-to-r from-[var(--brand-default)] via-[var(--brand-muted)] to-[var(--brand-emphasis)]',
+    'bg-gradient-to-r from-[var(--logo-tile-start)] via-[var(--logo-tile-mid)] to-[var(--logo-tile-end)]',
     'bg-[length:200%_100%]',
     // Outer glow — same token as the band
     'shadow-[var(--nav-band-glow)]',

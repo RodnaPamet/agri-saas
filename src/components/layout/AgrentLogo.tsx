@@ -5,9 +5,10 @@
  * A single, self-contained SVG that inherits its colour from `currentColor`,
  * so it reads correctly in every context it's dropped into:
  *   - inside the top-chrome brand box (`NAV_BAR_BRAND_CLASS`) and the sidebar
- *     header box, both of which paint the gold brand gradient as the BACKGROUND
- *     and set `text-content-inverted` (deep navy) as the foreground — the mark
- *     picks up that navy automatically, in light AND dark themes;
+ *     header box, both of which paint the logo's own gold (`--logo-tile-*`) as
+ *     the BACKGROUND and set `--logo-seedling` (dark field green) as the
+ *     foreground — the same in every theme, and the same as the phone's app
+ *     icon (owner, 2026-12-20);
  *   - it carries no colour of its own, so it never fights the brand tokens.
  *
  * Decorative by default (`aria-hidden`): the accessible name lives on the
