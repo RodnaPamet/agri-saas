@@ -519,6 +519,17 @@ export const ROUTE_PERMISSIONS: readonly RoutePermissionRule[] = [
             'RAG Q&A over the tenant + GLOBAL knowledge base — gated so a ' +
             'denial audits cleanly, on top of the KNOWLEDGE_ASK_LIMIT rate limit.',
     },
+
+    // ── «Предположение на ИИ» (P10.8) ────────────────────────────────
+    // Same class as `/knowledge/ask`: a paid model call per request whose
+    // answer is advisory, so the same READ-tier key.
+    {
+        path: new RegExp(`^${T}\\/photo-hint$`),
+        permission: 'knowledge.view',
+        note:
+            'AI photo hint — a vision call per POST against the farm budget, ' +
+            'on top of the PHOTO_HINT_LIMIT rate limit.',
+    },
 ] as const;
 
 // ─── Resolver ───────────────────────────────────────────────────────

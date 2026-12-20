@@ -411,6 +411,24 @@ export const DM_OPEN_LIMIT: RateLimitConfig = {
 };
 
 /**
+ * «Предположение на ИИ» — 10 photo hints per HOUR per caller (P10.8).
+ *
+ * Every request is a paid vision call against the farm's AI budget, so the
+ * default tier (60/min) would let one person drain a month's budget in an
+ * afternoon. An hour, not a minute, for `DM_OPEN_LIMIT`'s reason: a per-minute
+ * cap of any size is defeated by patience, and the thing worth bounding is the
+ * spend, which accrues over hours. Ten is generous for a person walking a
+ * field — a photo per affected plot — and tight against a loop.
+ *
+ * Keyed on the CALLER (no `getBucket`): the budget is the farm's, but the
+ * monthly budget already bounds the farm; this bounds one person's burst.
+ */
+export const PHOTO_HINT_LIMIT: RateLimitConfig = {
+    maxAttempts: 10,
+    windowMs: 60 * 60 * 1000,
+};
+
+/**
  * SCIM provisioning: 300/min per bearer, 600/min per IP.
  *
  * `/api/scim/` is in `PUBLIC_PATH_PREFIXES`, so these requests are NOT

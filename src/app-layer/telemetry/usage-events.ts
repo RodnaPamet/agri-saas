@@ -169,6 +169,12 @@ export const USAGE_EVENT_NAMES = [
     // ── assistant ──
     'assistant_asked',
     'assistant_entry_opened',
+    // ── photo hint (P10.8, OD28) ──
+    // Requested = a photo was sent; shown = a hint (any verdict) reached the
+    // screen. The gap is failures and abandons. Never the photo, the verdict
+    // or a cause: the names say a hint happened, nothing about the crop.
+    'photo_hint_requested',
+    'photo_hint_shown',
 
     // ── misc ──
     'notification_opened',

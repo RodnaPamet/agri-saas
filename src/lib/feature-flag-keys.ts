@@ -109,6 +109,13 @@ export const REFERENCED_FLAG_KEYS = [
      * base's answer within the flag cache's 30 seconds.
      */
     'ai.advisor-routing',
+    /**
+     * «Предположение на ИИ» — the on-demand photo hint (P10.8, OD28). Gates
+     * `GET`/`POST /api/t/{tenantSlug}/photo-hint` and the journal's entry
+     * point. Dark by default; the owner flips it. No cohorts are implied —
+     * OD14's beta cohort is the natural first row.
+     */
+    'ai.photo-hint',
     // «Асистент» (#2578). Dark by default and expected to STAY dark until the
     // assistant can answer from the farm's own data: the owner was asked when
     // to switch it on and chose "after it reads farm data" (2026-10-31,
