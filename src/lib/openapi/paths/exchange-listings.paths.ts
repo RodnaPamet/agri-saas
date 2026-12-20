@@ -318,6 +318,34 @@ export function registerExchangeListingPaths(registry: OpenAPIRegistry): void {
     });
 
     op(registry, {
+        method: 'get',
+        path: '/api/t/{tenantSlug}/exchange/listings/{listingId}/share',
+        operationId: 'getExchangeListingShareTarget',
+        summary: 'Борса — where a shared listing points',
+        description:
+            'Asked when the share kit opens (#2772). A listing has no public page of its own — the exchange is members-only, and a tenant-scoped link opens only for the sharer’s colleagues — so `url` is the SELLING farm’s public page (`/f/{handle}`), or null when that farm has not published one; a client then shares the listing’s text with no link and shows no QR.\n\nThe text itself is NOT returned: the client composes it in the reader’s language from the listing it already holds.\n\nRefusals: 403 `PAST_DUE_RESTRICTED` when the caller’s own farm is past its payment grace (sharing is market participation, the same capability the feed withholds); 404 `LISTING_NOT_FOUND` for a missing listing AND for one that is withdrawn, fulfilled, expired, removed by moderation or hidden because its seller asked to be deleted — one answer for all of them, so a share kit cannot reveal why a listing is gone.',
+        tags: ['Exchange'],
+        params: ListingParams,
+        success: {
+            status: 200,
+            description: 'The share target.',
+            schema: z
+                .object({
+                    listingId: z.string(),
+                    farm: z
+                        .object({ handle: z.string(), displayName: z.string() })
+                        .nullable()
+                        .openapi({ description: 'The selling farm, when it has a published public page.' }),
+                    url: z
+                        .string()
+                        .nullable()
+                        .openapi({ description: 'The selling farm’s public page, or null when it has none.' }),
+                })
+                .openapi('ExchangeListingShareTarget'),
+        },
+    });
+
+    op(registry, {
         method: 'patch',
         path: '/api/t/{tenantSlug}/exchange/listings/{listingId}',
         operationId: 'updateExchangeListingStatus',

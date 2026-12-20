@@ -20,6 +20,8 @@ jest.mock('next/navigation', () => ({
 jest.mock('@/lib/tenant-context-provider', () => ({
     useTenantApiUrl: () => (p: string) => `/api/t/acme${p}`,
     useTenantHref: () => (p: string) => `/t/acme${p}`,
+    // «Сподели обявата» in the Sheet (#2772) reads the slug for telemetry.
+    useTenantContext: () => ({ tenantSlug: 'acme' }),
 }));
 jest.mock('@/lib/hooks/use-tenant-swr', () => ({
     // Empty feed — the deep-linked listing is NOT on the page, forcing the fetch.

@@ -93,6 +93,22 @@ export const USAGE_EVENT_NAMES = [
     'inquiry_sent',
     'message_sent',
 
+    // ── share kit (#2772) ──
+    // One name per (subject, channel), because the question is WHICH channel
+    // farmers actually use to spread a link — Viber or WhatsApp or the phone's
+    // own sheet — and `surface` is reserved for `screen_opened`. Never the
+    // handle, the listing or the recipient: the name says that a share
+    // happened and how, and nothing about what or to whom.
+    'profile_share_native',
+    'profile_share_viber',
+    'profile_share_whatsapp',
+    'profile_share_copied',
+    'profile_card_downloaded',
+    'listing_share_native',
+    'listing_share_viber',
+    'listing_share_whatsapp',
+    'listing_share_copied',
+
     // ── assistant ──
     'assistant_asked',
     'assistant_entry_opened',
@@ -109,6 +125,31 @@ export const USAGE_EVENT_NAMES = [
 ] as const;
 
 export type UsageEventName = (typeof USAGE_EVENT_NAMES)[number];
+
+/**
+ * The share kit's channel → event name, per subject — #2772.
+ *
+ * A listing has no `card`: a printed sheet outlives the listing it describes
+ * (listings expire and are withdrawn), so the kit offers no A6 card for one.
+ */
+export const SHARE_EVENT_NAMES = {
+    profile: {
+        native: 'profile_share_native',
+        viber: 'profile_share_viber',
+        whatsapp: 'profile_share_whatsapp',
+        copy: 'profile_share_copied',
+        card: 'profile_card_downloaded',
+    },
+    listing: {
+        native: 'listing_share_native',
+        viber: 'listing_share_viber',
+        whatsapp: 'listing_share_whatsapp',
+        copy: 'listing_share_copied',
+    },
+} as const satisfies {
+    profile: Record<'native' | 'viber' | 'whatsapp' | 'copy' | 'card', UsageEventName>;
+    listing: Record<'native' | 'viber' | 'whatsapp' | 'copy', UsageEventName>;
+};
 
 /**
  * The shape every name must satisfy: lowercase snake_case, nothing else.

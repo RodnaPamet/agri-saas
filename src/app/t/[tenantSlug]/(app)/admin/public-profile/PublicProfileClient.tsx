@@ -30,7 +30,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 
-import { useTenantApiUrl, useTenantHref } from '@/lib/tenant-context-provider';
+import { useTenantApiUrl, useTenantContext, useTenantHref } from '@/lib/tenant-context-provider';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
 import { Button } from '@/components/ui/button';
@@ -40,7 +40,9 @@ import { FormField } from '@/components/ui/form-field';
 import { Heading } from '@/components/ui/typography';
 import { InlineNotice } from '@/components/ui/inline-notice';
 import { Input } from '@/components/ui/input';
-import { QrCode } from '@/components/ui/qr-code';
+import { ShareKitPanel } from '@/components/share/ShareKitPanel';
+import { SHARE_EVENT_NAMES } from '@/app-layer/telemetry/usage-events';
+import { recordUsageEvent } from '@/lib/telemetry/usage-client';
 import { PublicFarmBody } from '@/components/public-profile/public-farm-body';
 import { applyVisibility } from '@/lib/public-profile/visibility';
 import {
@@ -164,6 +166,8 @@ export function PublicProfileClient({ baseUrl }: { baseUrl: string }) {
     // Available here because `publicSurfaceMessages` trims the catalogue only
     // for /f/ requests — the admin editor is served the full set.
     const tp = useTranslations('publicFarm');
+    const tShare = useTranslations('shareKit');
+    const { tenantSlug } = useTenantContext();
     const apiUrl = useTenantApiUrl();
     const tenantHref = useTenantHref();
     // The shared formatter, not an ad-hoc Intl call:
@@ -767,38 +771,38 @@ export function PublicProfileClient({ baseUrl }: { baseUrl: string }) {
                 </label>
 
                 {kit && (
-                    <div className="flex flex-col gap-tight">
-                        <p>{kit.url}</p>
-                        <QrCode value={kit.qrValue} size={128} />
-                        {/* The A6 card — P6.7 (#1908).
-                            Until this, the card shipped (#1910) with nothing in
-                            the product linking to it.
+                    /* The share kit — #2772. It REPLACED a bare url, a QR and
+                       the card link, which were the whole kit until then:
+                       the Viber forward `shareKit()` composed had no control
+                       that used it.
 
-                            NO disabled state, and that is deliberate. The route
-                            refuses an unpublished farm with
-                            `FARM_BRAND_NOT_PUBLISHED`, and this whole block is
-                            already gated on `kit`, which is non-null only when
-                            `published && handle` — the same conditions. So the
-                            affordance's PRESENCE is the condition: it cannot be
-                            offered in a state where it would 400. A disabled
-                            button would have to restate a rule the layout
-                            already enforces, and the two could drift.
-
-                            A plain anchor, not a fetch-and-blob: the route
-                            already sends `Content-Disposition: attachment` with
-                            the farm's own Bulgarian name in RFC 5987
-                            `filename*`, so the browser's own download path
-                            preserves it. Reading the bytes in JS to re-offer
-                            them would throw that away and add a failure mode. */}
-                        <a
-                            href={apiUrl('/farm-brand/share-card')}
-                            download
-                            className="underline underline-offset-2"
-                        >
-                            {t('downloadCard')}
-                        </a>
-                        <span className="text-content-muted">{t('downloadCardHint')}</span>
-                    </div>
+                       The A6 card is the panel's `printHref`. NO disabled
+                       state, and that is deliberate: the route refuses an
+                       unpublished farm with `FARM_BRAND_NOT_PUBLISHED`, and
+                       this whole block is gated on `kit`, which is non-null
+                       only when `published && handle` — the same conditions.
+                       So the affordance's PRESENCE is the condition. */
+                    <ShareKitPanel
+                        kit={kit}
+                        idPrefix="profile-share"
+                        shareTitle={draft?.displayName ?? undefined}
+                        printHref={apiUrl('/farm-brand/share-card')}
+                        labels={{
+                            heading: tShare('heading'),
+                            nativeShare: tShare('native'),
+                            viber: tShare('viber'),
+                            whatsapp: tShare('whatsapp'),
+                            copyLink: tShare('copyLink'),
+                            copyText: tShare('copyText'),
+                            copied: tShare('copied'),
+                            qrTitle: tShare('qrTitle'),
+                            printCard: t('downloadCard'),
+                            printCardHint: t('downloadCardHint'),
+                        }}
+                        onShared={(channel) =>
+                            recordUsageEvent(tenantSlug, SHARE_EVENT_NAMES.profile[channel])
+                        }
+                    />
                 )}
             </section>
         </div>
