@@ -345,7 +345,7 @@ executorRegistry.register('push-send', async (payload) => {
     const startedAt = new Date().toISOString();
     const startMs = performance.now();
     const { runPushSend } = await import('../jobs/push-send');
-    // Destructured rather than spread, following `classify-photo`: naming the
+    // Destructured rather than spread, following the retired `classify-photo`: naming the
     // fields puts the TENANT AXIS at the executor, where
     // `tests/unit/job-scope-audit.test.ts` looks for it. Passing an opaque
     // `payload` scopes correctly one call away and reads, to that audit and to
@@ -935,24 +935,6 @@ executorRegistry.register('agronomy-copilot', async (payload) => {
         locationId: payload.locationId,
         kind: payload.kind,
         signalDateIso: payload.signalDateIso,
-    });
-    return result;
-});
-
-// ── classify-photo (AI vision — async LogEntry photo classification) ──
-//
-// Reads the image bytes, runs the vision orchestrator (on-device ONNX →
-// Claude fallback), gates low confidence, grounds the recommendation via
-// the RAG knowledge base, and writes the advisory result under
-// LogEntry.attributesJson.pestId. tenantId scopes the persist + RAG read
-// via runInTenantContext inside runClassifyPhoto.
-
-executorRegistry.register('classify-photo', async (payload) => {
-    const { runClassifyPhoto } = await import('./classify-photo');
-    const { result } = await runClassifyPhoto({
-        tenantId: payload.tenantId,
-        logEntryId: payload.logEntryId,
-        fileId: payload.fileId,
     });
     return result;
 });

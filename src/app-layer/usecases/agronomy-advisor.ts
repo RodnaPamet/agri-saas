@@ -28,8 +28,9 @@
  * base's answer and add intent handling. `askAgronomyAdvisor` stays, exercised
  * offline by the eval runner, until a product-aware surface needs it.
  *
- * The `classify-photo` job keeps calling `askKnowledgeBase` directly: its
- * question is machine-composed from a classifier label, not a farmer's.
+ * The `classify-photo` job called `askKnowledgeBase` directly, because its
+ * question was machine-composed from a classifier label rather than a
+ * farmer's; that job is retired (P10.8 follow-up).
  */
 import { auditAdvisoryEvent, AI_ADVISORY_REFUSED } from '@/app-layer/ai/safety/advisor';
 import {

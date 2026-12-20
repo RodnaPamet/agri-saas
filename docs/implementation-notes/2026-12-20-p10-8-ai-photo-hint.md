@@ -26,8 +26,11 @@ are not set up. That is the "no vision backend" state made visible.
 and write `LogEntry.attributesJson.pestId`. It is unflagged, its disclaimer is
 English, its recommendation is grounded in the knowledge base (so it can carry a
 dose), and it is not on demand. Production has never produced a row (#2739). Left
-untouched here; whether to retire or gate it is with the parent session as a
-product decision.
+untouched by the PR that built the hint; the owner then ruled to RETIRE it
+(2026-12-20), and the follow-up PR did: no enqueue, no executor, no
+`PestSuggestionCard`. Existing `pestId` data stays (no migration), and the
+`ai/vision/` stack stays, callerless, because deleting it also removes the
+optional `onnxruntime-node` dependency and the image-build guards around it.
 
 ## Design
 

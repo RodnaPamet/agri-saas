@@ -41,7 +41,6 @@ jest.mock('@/app-layer/repositories/FileRepository', () => ({
     FileRepository: { findBySha256: jest.fn(), createPending: jest.fn(), markStored: jest.fn() },
 }));
 jest.mock('@/app-layer/events/audit', () => ({ logEvent: jest.fn() }));
-jest.mock('@/app-layer/jobs/queue', () => ({ enqueue: jest.fn() }));
 
 const storage = { name: 'local', write: jest.fn(), delete: jest.fn() };
 jest.mock('@/lib/storage', () => ({
@@ -59,7 +58,6 @@ jest.mock('@/lib/storage/av-scan', () => ({
 import { JournalRepository } from '@/app-layer/repositories/JournalRepository';
 import { FileRepository } from '@/app-layer/repositories/FileRepository';
 import { logEvent } from '@/app-layer/events/audit';
-import { enqueue } from '@/app-layer/jobs/queue';
 import { uploadLogEntryPhoto } from '@/app-layer/usecases/journal';
 import { makeRequestContext } from '../helpers/make-context';
 
@@ -105,7 +103,7 @@ describe('uploadLogEntryPhoto — idempotencyKey reaches the audit trail', () =>
         expect(mockDb.$executeRaw.mock.calls[0].slice(1)).toContain('tenant-1:abc123');
     });
 
-    it('replays an already-linked photo — original link, no second attach, no audit, no classify', async () => {
+    it('replays an already-linked photo — original link, no second attach, no audit', async () => {
         (FileRepository.findBySha256 as jest.Mock).mockResolvedValue({ id: 'file-1', status: 'STORED' });
         (JournalRepository.findFileLink as jest.Mock).mockResolvedValue({ id: 'link-original' });
 
@@ -114,7 +112,6 @@ describe('uploadLogEntryPhoto — idempotencyKey reaches the audit trail', () =>
         expect(out).toEqual({ id: 'link-original' });
         expect(JournalRepository.attachFile).not.toHaveBeenCalled();
         expect(logEvent).not.toHaveBeenCalled();
-        expect(enqueue).not.toHaveBeenCalled();
         expect(storage.delete).toHaveBeenCalledWith('tenant-1/general/field.jpg');
     });
 

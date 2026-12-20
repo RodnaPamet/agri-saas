@@ -755,20 +755,6 @@ export interface AgronomyCopilotPayload {
 }
 
 /**
- * AI vision (feat/ai-vision) — async leaf/crop photo → likely pest/disease
- * + grounded recommendation. Enqueued from the LogEntry photo-upload path;
- * the worker reads the image bytes, runs the vision orchestrator
- * (on-device ONNX → Claude fallback), gates low confidence, grounds the
- * recommendation via the RAG knowledge base, and writes the advisory
- * result under `LogEntry.attributesJson.pestId`. Never mutates the entry.
- */
-export interface ClassifyPhotoPayload {
-    tenantId: string;
-    logEntryId: string;
-    fileId: string;
-}
-
-/**
  * Agro-intel — daily cross-tenant weather pull (Open-Meteo) + agro-signal
  * evaluation. Scoped to one tenant when `tenantId` is set, else every
  * tenant that owns a Location.
@@ -913,7 +899,7 @@ export interface EmbedChunksPayload {
  * KB agronomy structure PR — keep `KnowledgeChunk` in sync with a
  * `KnowledgeArticle`'s publish lifecycle. Enqueued by `publishArticle` /
  * `archiveArticle` / `unarchiveArticle` (never scheduled — purely
- * event-triggered, same shape as `classify-photo` / `soil-fetch`). The
+ * event-triggered, same shape as `soil-fetch` (and the retired `classify-photo`)). The
  * executor re-reads the article's CURRENT state: PUBLISHED with content →
  * paragraph-chunk + replace; anything else → remove the article's chunks
  * (archive must make its SOP stop being retrievable). See
@@ -1154,7 +1140,6 @@ export interface JobPayloadMap {
     'contract-delivery-window-sweep': ContractDeliveryWindowSweepPayload;
     'reconcile-inventory-ledgers': ReconcileInventoryLedgersPayload;
     'agronomy-copilot': AgronomyCopilotPayload;
-    'classify-photo': ClassifyPhotoPayload;
     'weather-pull': WeatherPullPayload;
     'sentinel-ndvi-sync': SentinelNdviSyncPayload;
     'dem-tile-sync': DemTileSyncPayload;
@@ -1475,16 +1460,6 @@ export const JOB_DEFAULTS: Record<JobName, {
         // On-demand AI enrichment; one retry. Idempotent — re-running
         // re-generates and overwrites detailsJson.copilot; the
         // notification dedupeKey prevents a double-notify.
-        attempts: 2,
-        backoff: { type: 'exponential', delay: 15000 },
-        removeOnComplete: 100,
-        removeOnFail: 200,
-    },
-    'classify-photo': {
-        // Async vision classification; one retry. Idempotent — overwrites
-        // attributesJson.pestId on a re-run. A transient inference / RAG /
-        // DB blip retries once; beyond that the photo + entry stand
-        // untouched (the suggestion is advisory, never load-bearing).
         attempts: 2,
         backoff: { type: 'exponential', delay: 15000 },
         removeOnComplete: 100,

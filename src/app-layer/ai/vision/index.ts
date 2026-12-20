@@ -15,8 +15,15 @@
  *   - `claude` — pin to the cloud backend.
  *
  * FAIL-SAFE: `identifyPhoto` returns `null` (never throws) when no
- * backend can produce a result — the caller (classify-photo job) treats
- * null as "no suggestion this time"; the photo + log entry are untouched.
+ * backend can produce a result.
+ *
+ * NO CALLER since the P10.8 follow-up (owner ruling 2026-12-20): its one
+ * caller was the automatic `classify-photo` job, which ran on every journal
+ * photo and was retired in favour of the on-demand «Предположение на ИИ»
+ * (`ai/photo-hint-reader.ts`). This stack is KEPT deliberately rather than
+ * deleted in the same diff — removing it also means removing the optional
+ * `onnxruntime-node` dependency and the image-build guards that pin it, which
+ * is its own decision. Do not wire a new caller to it without one.
  */
 import { env } from '@/env';
 import { logger } from '@/lib/observability/logger';

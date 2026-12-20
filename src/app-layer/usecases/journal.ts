@@ -29,7 +29,6 @@ import {
 import { scanUploadedBuffer } from '@/lib/storage/av-scan';
 import { env } from '@/env';
 import { traceAgUsecase, logger } from '@/lib/observability';
-import { enqueue } from '../jobs/queue';
 import { trace } from '@opentelemetry/api';
 import { reconcileMimeType } from '@/lib/storage/mime-sniff';
 import { isUniqueViolation } from '@/lib/errors/prisma';
@@ -645,7 +644,7 @@ export async function uploadLogEntryPhoto(
 
     const cleanCaption = caption != null ? sanitizePlainText(caption) || null : null;
 
-    const { link, fileRecordId, isImage, alreadyLinked } = await runInTenantContext(ctx, async (db) => {
+    const attached = await runInTenantContext(ctx, async (db) => {
         const entry = await JournalRepository.getById(db, ctx, logEntryId);
         if (!entry) throw codedNotFound('JOURNAL_ENTRY_NOT_FOUND', 'Journal entry not found');
 
@@ -675,7 +674,7 @@ export async function uploadLogEntryPhoto(
             // LogEntryFile row, never a re-classification.
             const existingLink = await JournalRepository.findFileLink(db, ctx, logEntryId, fileRecordId);
             if (existingLink) {
-                return { link: existingLink, fileRecordId, isImage: mimeType.startsWith('image/'), alreadyLinked: true };
+                return existingLink;
             }
         } else {
             const fileRecord = await FileRepository.createPending(db, ctx, {
@@ -705,7 +704,7 @@ export async function uploadLogEntryPhoto(
             if (isUniqueViolation(err)) {
                 const winner = await JournalRepository.findFileLink(db, ctx, logEntryId, fileRecordId);
                 if (winner) {
-                    return { link: winner, fileRecordId, isImage: mimeType.startsWith('image/'), alreadyLinked: true };
+                    return winner;
                 }
             }
             throw err;
@@ -728,29 +727,10 @@ export async function uploadLogEntryPhoto(
             },
         });
 
-        return { link, fileRecordId, isImage: mimeType.startsWith('image/'), alreadyLinked: false };
+        return link;
     });
 
-    // Photo pest/disease classification — async vision (feat/ai-vision).
-    // On-device ONNX first, Claude fallback; the job + orchestrator are
-    // fully fail-safe (no-op when no backend is available), so we enqueue
-    // for every image upload and let the job decide. Fire-and-forget — a
-    // queue failure must NEVER fail the upload. Skip on an idempotent replay —
-    // the photo was already classified on its first (successful) upload.
-    if (isImage && !alreadyLinked) {
-        try {
-            await enqueue('classify-photo', { tenantId: ctx.tenantId, logEntryId, fileId: fileRecordId });
-        } catch (err) {
-            logger.warn('journal: classify-photo enqueue failed', {
-                component: 'journal',
-                tenantId: ctx.tenantId,
-                logEntryId,
-                error: err instanceof Error ? err.message : String(err),
-            });
-        }
-    }
-
-    return link;
+    return attached;
 }
 
 /** Attach an already-uploaded FileRecord to a journal entry. */

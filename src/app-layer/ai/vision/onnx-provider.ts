@@ -4,7 +4,8 @@
  *
  * SERVER-ONLY. `onnxruntime-node` is a native addon and `sharp` is a
  * native image library — neither may ever enter a client bundle. This
- * module is only ever imported from the classify-photo job (server).
+ * module is only ever imported by the orchestrator in `./index.ts`, which
+ * has had no caller since the `classify-photo` job was retired.
  *
  * Model: CropNet / MobileNetV2-PlantVillage (Apache-2.0). The WEIGHTS
  * are NOT vendored — they load from `VISION_MODEL_PATH` (env). When that

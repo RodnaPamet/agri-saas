@@ -27,7 +27,6 @@ import { sanitizeRichTextHtml } from '@/lib/security/sanitize';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { JournalEntryModal } from '../JournalEntryModal';
 import { JournalPhotosTab } from './JournalPhotosTab';
-import { PestSuggestionCard, type PestSuggestionData } from '@/components/ag/pest-suggestion-card';
 import { LOG_ENTRY_TYPE_LABELS } from '../filter-defs';
 import { useTranslations } from 'next-intl';
 
@@ -86,7 +85,6 @@ interface LogEntryDetail {
     equipment?: EquipmentLink[];
     costAmount?: number | string | null;
     costCurrency?: string | null;
-    attributesJson?: { pestId?: PestSuggestionData } | null;
     /** БАБХ — set when this entry is the INPUT_APPLICATION record of a field
      * operation, so the journal offers manual ДНЕВНИК generation. */
     operationParcelId?: string | null;
@@ -583,9 +581,6 @@ export default function JournalDetailPage() {
 
             {activeTab === 'photos' && (
                 <div className="space-y-default">
-                    {entry.attributesJson?.pestId && (
-                        <PestSuggestionCard data={entry.attributesJson.pestId} />
-                    )}
                     <JournalPhotosTab
                         entryId={entryId}
                         photos={photos}
