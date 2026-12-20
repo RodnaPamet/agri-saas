@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withApiErrorHandling } from '@/lib/errors/api';
-import { verifyPlatformApiKey, PlatformAdminError } from '@/lib/auth/platform-admin';
+import { platformKeyGate } from '@/lib/auth/platform-key-gate';
 import { CreateAgriEventSchema } from '@/app-layer/schemas/agri-event.schemas';
 import { createAgriEvent } from '@/app-layer/usecases/agri-events';
 
@@ -11,21 +11,23 @@ import { createAgriEvent } from '@/app-layer/usecases/agri-events';
  * path deliberately lives OUTSIDE `/api/t/[tenantSlug]/**`. A tenant-facing
  * write would let one farm edit what every other farm sees.
  *
+ * This is the KEYED door, for scripts. A person uses the owner console
+ * «Събития», whose session door is `/api/t/{slug}/admin/agri-events` (#3078):
+ * a browser cannot hold this key without inlining it into every user's bundle.
+ *
+ * The actor comes from `platformKeyGate` — the key GENERATION, never a header
+ * (#3358). `x-request-id` is kept for correlation only.
+ *
  * Permission: platform-admin-key-gated — does not use requirePermission;
  * excluded from api-permission-coverage.test.ts guardrail with a reason.
  */
 export const POST = withApiErrorHandling(async (req: NextRequest) => {
-    try {
-        verifyPlatformApiKey(req);
-    } catch (err) {
-        if (err instanceof PlatformAdminError) {
-            return NextResponse.json({ error: err.message }, { status: err.status });
-        }
-        throw err;
-    }
+    const gate = platformKeyGate(req);
+    if (!gate.ok) return gate.response;
 
     const body = CreateAgriEventSchema.parse(await req.json());
     const event = await createAgriEvent(body, {
+        actor: gate.actor,
         requestId: req.headers.get('x-request-id') ?? 'platform-admin',
     });
 

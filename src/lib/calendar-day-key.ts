@@ -221,3 +221,46 @@ export function farmDayRange(dayKey: string): { start: Date; end: Date } {
     const nextKey = dayKeyInTz(new Date(start.getTime() + 36 * 3_600_000), FARM_TIME_ZONE);
     return { start, end: startOf(nextKey) };
 }
+
+/** `HH:MM`, 24-hour, zero-padded. */
+export const WALL_TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/**
+ * The INSTANT at which the farm's wall clock reads `hhmm` on `dayKey` — for a
+ * timestamp column whose value a person typed as a Sofia date and time
+ * (#3078's event console: «Пловдив, 10:00» means 10:00 in Bulgaria for every
+ * reader, whatever zone the browser happens to be in).
+ *
+ * The offset is READ at the candidate instant and then re-read at the result,
+ * unlike `farmDayRange`'s single read, because here the wall time is arbitrary
+ * rather than midnight: a time between 03:00 and 04:00 local on a transition
+ * day is on the other side of the change from its first guess. The second
+ * read moves it there. A wall time that does not exist (the skipped hour in
+ * March) resolves to the instant one hour later, which is what every
+ * calendar does with it.
+ */
+export function farmWallClockToInstant(dayKey: string, hhmm: string): Date {
+    if (!WALL_TIME_PATTERN.test(hhmm)) {
+        throw new Error(`Not an HH:MM wall time: ${JSON.stringify(hhmm)}`);
+    }
+    const label = dayKeyToInstant(dayKey); // validates the day
+    const [h, m] = hhmm.split(':').map(Number) as [number, number];
+    const asUtc = label.getTime() + (h * 60 + m) * 60_000;
+    const first = asUtc - tzOffsetMs(new Date(asUtc), FARM_TIME_ZONE);
+    return new Date(asUtc - tzOffsetMs(new Date(first), FARM_TIME_ZONE));
+}
+
+/** The farm's wall clock at `instant`: the inverse of `farmWallClockToInstant`. */
+export function farmWallClockOf(instant: Date | string): { dayKey: string; time: string } {
+    const d = typeof instant === 'string' ? new Date(instant) : instant;
+    const time = new Intl.DateTimeFormat('en-GB', {
+        timeZone: FARM_TIME_ZONE,
+        hour12: false,
+        hour: '2-digit',
+        minute: '2-digit',
+    })
+        .format(d)
+        // Some ICU builds render midnight as 24:00 under hour12:false.
+        .replace(/^24:/, '00:');
+    return { dayKey: dayKeyInTz(d, FARM_TIME_ZONE), time };
+}

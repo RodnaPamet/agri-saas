@@ -887,6 +887,16 @@
       "documented": true
     },
     {
+      "path": "/api/t/{tenantSlug}/admin/agri-events",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/t/{tenantSlug}/admin/agri-events/{eventId}",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/admin/agro-calendar/overrides",
       "status": "live",
       "documented": true

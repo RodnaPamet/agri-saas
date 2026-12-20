@@ -77,6 +77,15 @@ const SITE_CONTRACTS: ReadonlyArray<SiteContract> = [
         name: 'Journal row swipe-to-withdraw',
         handlers: ['withdrawRow'],
     },
+    {
+        // #3078 — the owner's events console. `deleteAgriEvent` is a real
+        // delete from a GLOBAL catalogue (every farm's calendar and every crop
+        // channel at once), with no trash behind it, so the undo window is the
+        // whole recovery.
+        file: 'src/app/t/[tenantSlug]/(app)/admin/agri-events/AgriEventsConsoleClient.tsx',
+        name: 'Agriculture event delete (events console)',
+        handlers: ['handleDelete'],
+    },
 ];
 
 function loadFile(file: string): string {
@@ -96,6 +105,7 @@ function extractHandlerBody(source: string, name: string): string {
     //   const name = (... ) => /* expression body */
     //   function name(...) { ... }
     //   const name = useCallback(\n    (...) => { ... }        ← #2175
+    //   const name = React.useCallback(\n    (...) => { ... }  ← #3078
     //
     // The `useCallback` alternative is NOT cosmetic. The original pattern
     // required the `=>` on the SAME line as the declaration (`=[^\n]*=>`),
@@ -110,7 +120,7 @@ function extractHandlerBody(source: string, name: string): string {
     const re = new RegExp(
         // Group 1 captures from the handler's opening `=>` or `{` to
         // EOF; downstream we balance braces ourselves.
-        `(?:const|let|var)\\s+${name}\\s*=\\s*useCallback\\(` +
+        `(?:const|let|var)\\s+${name}\\s*=\\s*(?:React\\.)?useCallback\\(` +
             `|(?:const|let|var)\\s+${name}\\s*=[^\\n]*=>` +
             `|function\\s+${name}\\s*\\(`,
     );

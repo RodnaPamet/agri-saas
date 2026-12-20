@@ -68,6 +68,7 @@ export const PAGE_ROUTE_TEMPLATES: readonly string[] = [
     "/suspended",
     "/t/[tenantSlug]/admin",
     "/t/[tenantSlug]/admin/access-keys",
+    "/t/[tenantSlug]/admin/agri-events",
     "/t/[tenantSlug]/admin/api-keys",
     "/t/[tenantSlug]/admin/audit-log",
     "/t/[tenantSlug]/admin/billing",
