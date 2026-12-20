@@ -30,7 +30,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 
-import { useTenantApiUrl, useTenantHref } from '@/lib/tenant-context-provider';
+import { useTenantApiUrl, useTenantContext, useTenantHref } from '@/lib/tenant-context-provider';
+import { recordUsageEvent } from '@/lib/telemetry/usage-client';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
 import { Button } from '@/components/ui/button';
@@ -52,47 +53,17 @@ import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { cardVariants } from '@/components/ui/card';
 import { shareKit } from '@/lib/public-profile/share-links';
+import { CONSENT_TEXT_VERSION } from '@/lib/public-profile/consent';
 import { cn } from '@/lib/cn';
 
 /** The four `FarmBrand` columns an eye toggle can set (P6.6, #1815). */
 type HideColumn = 'hideTagline' | 'hideAbout' | 'hideOblast' | 'hideCrops';
 
-/**
- * The version of the consent text this build renders.
- *
- * v1 -> v2 (2026-10-15, owner review): v2 adds a paragraph naming the PUBLIC
- * ADDRESS as itself public. v1 listed the five content fields and said the
- * link could be forwarded, but never said that the handle the owner chooses is
- * public, is the link, and ends up on printed material — which, since the A6
- * share card (#1910), the product itself prints.
- *
- * Bumping this is not bookkeeping. `setVisible` compares it with the recorded
- * `consentTextVersion` and RE-ASKS when they differ, so every farm that agreed
- * to v1 is shown v2 before its page can go public again. That is the whole
- * reason a version is stored next to the timestamp: "they agreed" is
- * unfalsifiable once the wording changes; "they agreed to v2" can be held
- * against the v2 text.
- *
- * ── v2's text was NARROWED in place on 2026-10-24, deliberately not bumped ──
- *
- * #2257 dropped `FarmProfile.egn`, and v2 listed ЕГН among the fields that are
- * NOT published. That sentence now names a field the product does not hold, so
- * it was removed from the text while this constant stayed at `v2`.
- *
- * Editing a versioned text in place is normally the thing a version exists to
- * prevent, so the reason has to be on the record. A bump BLOCKS publishing
- * until the farm re-consents (`canPublish` on the comparison above), and this
- * change takes nothing away from the farmer: every promise v2 made is still
- * true, and more — there is no ЕГН to publish or withhold. Forcing every
- * published farm through a consent dialog to be told we hold LESS of their
- * data would be a worse outcome than a label that pins a slightly shorter
- * list. The evidentiary risk runs the safe way too: a farm recorded as
- * agreeing to v2 was shown a SUPERSET of what the current text promises.
- *
- * Bump it if a future edit changes what becomes PUBLIC. That is the test —
- * not whether the characters changed.
- */
-const CONSENT_TEXT_VERSION = 'v2';
+// The consent text version lives in `@/lib/public-profile/consent` since
+// #2782: the farm wizard's publish step shows the SAME text and must record
+// the same version, or a farm published from the wizard would be re-asked by
+// the editor the first time it was opened.
+
 
 /**
  * The draft as it arrives over the wire — DERIVED from the usecase that
@@ -164,6 +135,7 @@ export function PublicProfileClient({ baseUrl }: { baseUrl: string }) {
     // Available here because `publicSurfaceMessages` trims the catalogue only
     // for /f/ requests — the admin editor is served the full set.
     const tp = useTranslations('publicFarm');
+    const { tenantSlug } = useTenantContext();
     const apiUrl = useTenantApiUrl();
     const tenantHref = useTenantHref();
     // The shared formatter, not an ad-hoc Intl call:
@@ -336,6 +308,9 @@ export function PublicProfileClient({ baseUrl }: { baseUrl: string }) {
 
     const setPublished = async (next: boolean) => {
         const ok = await send('/farm-brand/publication', { published: next });
+        // #2782's funnel: a publish from the editor counts like one from the
+        // prompt, or the funnel would undercount the farms the prompt sent here.
+        if (ok && next) recordUsageEvent(tenantSlug, 'profile_published');
         if (ok) {
             setSuccess(t('saved'));
             await load();
@@ -409,6 +384,7 @@ export function PublicProfileClient({ baseUrl }: { baseUrl: string }) {
         const published = await send('/farm-brand/publication', { published: true });
         setConsentChecked(false);
         if (published) {
+            recordUsageEvent(tenantSlug, 'profile_published');
             setConsentPending(false);
             setSuccess(t('saved'));
         }

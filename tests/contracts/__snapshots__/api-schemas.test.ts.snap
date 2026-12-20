@@ -27069,6 +27069,21 @@ exports[`API contract — per-schema snapshots schema: PublicFarmSearchHit 1`] =
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: PublicProfilePromptDismissal 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "dismissedAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "dismissedAt"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: QueueStatement 1`] = `
 "{
   "type": "object",

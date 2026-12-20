@@ -3811,6 +3811,31 @@ other party reads every column of the row.
   fixture. An at-rest assertion needs two clients: the extended one writes, a
   bare one reads the column back.
 
+### #2782 — the publish prompt, and why "once" is a column
+
+Owner ruling 2026-12-20: every new farm is asked ONCE to publish its public
+profile — a skippable last step in the `/start` wizard and a dismissible card
+on the dashboard. Members-only stays the default (OD3); the prompt never
+publishes on its own.
+
+**"Once" is `TenantOnboarding.publicProfilePromptDismissedAt`, written by BOTH
+declines.** Skipping the wizard step writes it, so the dashboard does not ask a
+farm that just said no. It is per FARM and server-side (`PUT
+/farm-brand/prompt`), never localStorage: an owner on a second device must not
+be asked again. The card also disappears once `FarmBrand.published` is true.
+
+**There is no second publish path.** The wizard step calls the editor's four
+`farm-brand` writes in the editor's order (`src/lib/public-profile/publish-client.ts`)
+— content, handle, consent, publication — because consent is a legal artefact
+recorded against `CONSENT_TEXT_VERSION`, which now lives in
+`src/lib/public-profile/consent.ts` so both surfaces record the same version.
+The dashboard card links to `/admin/public-profile` rather than publishing.
+
+`shouldPromptPublicProfile` answers `false` (not a refusal) for a non-admin,
+because every publish write is `assertCanAdmin`, and for a flag that is off,
+because a prompt toward a dark surface advertises it. Funnel counters:
+`profile_prompt_shown`, `profile_published` — no ids.
+
 ### A shipped page nobody can FIND — `pages-are-reachable`
 
 `/admin/public-profile` shipped with P6: route resolving, flag on, robots

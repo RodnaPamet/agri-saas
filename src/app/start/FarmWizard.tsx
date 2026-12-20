@@ -53,9 +53,12 @@ import { Card } from '@/components/ui/card';
 import { InlineNotice } from '@/components/ui/inline-notice';
 import { TermsConsentCheckbox } from '@/components/auth/TermsConsentCheckbox';
 import { Heading } from '@/components/ui/typography';
+import { Checkbox } from '@/components/ui/checkbox';
+import { proposedHandle, publishFarmProfile } from '@/lib/public-profile/publish-client';
+import { recordUsageEvent, setUsageTelemetryEnabled } from '@/lib/telemetry/usage-client';
 import { TurnstileWidget } from '@/components/auth/TurnstileWidget';
 
-type Step = 'account' | 'code' | 'type' | 'eik' | 'name' | 'done';
+type Step = 'account' | 'code' | 'type' | 'eik' | 'name' | 'publish' | 'done';
 type FarmKind = 'company' | 'individual';
 
 /** What `POST /api/public/eik-check` says about what has been typed so far. */
@@ -80,6 +83,15 @@ export interface FarmWizardProps {
      * person actually saw.
      */
     termsVersion: string;
+    /**
+     * Whether the «Публикувайте стопанството си» step is offered — #2782.
+     * The `social.public-profile` flag, resolved on the SERVER: there is no
+     * client-side flags hook, and a step leading to routes that 404 would be
+     * a dead end in the one flow every new farm walks.
+     */
+    publicProfileEnabled?: boolean;
+    /** The `usage.events` flag, so the prompt's funnel counters can be sent. */
+    usageEventsEnabled?: boolean;
 }
 
 /**
@@ -124,8 +136,16 @@ async function refreshSessionClaims(): Promise<void> {
     });
 }
 
-export function FarmWizard({ startAtFarmType, termsVersion }: FarmWizardProps) {
+export function FarmWizard({
+    startAtFarmType,
+    termsVersion,
+    publicProfileEnabled = false,
+    usageEventsEnabled = false,
+}: FarmWizardProps) {
     const t = useTranslations('farmWizard');
+    // The consent text is the EDITOR's, by key, so the wizard cannot word what
+    // becomes public differently from the place a farm manages it.
+    const tProfile = useTranslations('admin.publicProfile');
     const locale = useLocale();
     const router = useRouter();
 
@@ -155,17 +175,30 @@ export function FarmWizard({ startAtFarmType, termsVersion }: FarmWizardProps) {
     const [identity, setIdentity] = useState<IdentityResult>('not_requested');
     const [farmSlug, setFarmSlug] = useState('');
 
+    // The publish step (#2782)
+    const [publishConsent, setPublishConsent] = useState(false);
+    const [publishedUrl, setPublishedUrl] = useState<string | null>(null);
+    const [origin, setOrigin] = useState('');
+
+    // The funnel counters go through the same in-memory queue the app uses.
+    // Enabled here because `/start` sits outside the tenant layout that
+    // normally turns it on.
+    useEffect(() => {
+        setUsageTelemetryEnabled(usageEventsEnabled);
+    }, [usageEventsEnabled]);
+
     /**
      * The steps THIS person walks. The физическо лице path has no ЕИК step,
      * so a fixed "of 6" would promise one that never arrives.
      */
+    const ending: Step[] = publicProfileEnabled ? ['publish', 'done'] : ['done'];
     const walk: Step[] = startAtFarmType
         ? kind === 'individual'
-            ? ['type', 'name', 'done']
-            : ['type', 'eik', 'name', 'done']
+            ? ['type', 'name', ...ending]
+            : ['type', 'eik', 'name', ...ending]
         : kind === 'individual'
-          ? ['account', 'code', 'type', 'name', 'done']
-          : ['account', 'code', 'type', 'eik', 'name', 'done'];
+          ? ['account', 'code', 'type', 'name', ...ending]
+          : ['account', 'code', 'type', 'eik', 'name', ...ending];
     const position = walk.indexOf(step) + 1;
 
     // The sitekey, so the widget renders only where screening is configured.
@@ -401,11 +434,72 @@ export function FarmWizard({ startAtFarmType, termsVersion }: FarmWizardProps) {
                 // Intentionally ignored — see above.
             }
 
-            setStep('done');
+            const slug: string = data?.farm?.slug ?? '';
+            if (publicProfileEnabled && slug) {
+                // Read here, in an event handler, never during render — the
+                // server has no window, and the step shows the full address.
+                setOrigin(window.location.origin);
+                recordUsageEvent(slug, 'profile_prompt_shown');
+                setStep('publish');
+            } else {
+                setStep('done');
+            }
         } catch {
             fail(t('failed'));
         } finally {
             setBusy(false);
+        }
+    }
+
+    const farmApiUrl = (path: string) =>
+        `/api/t/${encodeURIComponent(farmSlug)}${path.startsWith('/') ? path : `/${path}`}`;
+    const publishHandle = proposedHandle(farmName.trim());
+
+    /**
+     * Publish through the editor's own four operations (#2782). The consent
+     * is the editor's text and version, recorded by its own call.
+     */
+    async function submitPublish() {
+        if (!publishHandle) return;
+        setBusy(true);
+        setError(null);
+        try {
+            const outcome = await publishFarmProfile(farmApiUrl, {
+                displayName: farmName.trim(),
+                handle: publishHandle,
+            });
+            if (!outcome.ok) {
+                setError(t('publishFailed'));
+                return;
+            }
+            recordUsageEvent(farmSlug, 'profile_published');
+            setPublishedUrl(`${origin}/f/${outcome.handle}`);
+            setStep('done');
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    /**
+     * «Пропусни» — recorded on the SERVER, per farm, so the dashboard does not
+     * ask the same question a minute later (owner ruling: prompt ONCE). A
+     * failed write is swallowed: the farm exists, and a skip that errored must
+     * not read as a failed registration — the worst case is one more prompt.
+     */
+    async function skipPublish() {
+        setBusy(true);
+        setError(null);
+        try {
+            await fetch(farmApiUrl('/farm-brand/prompt'), {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ dismissed: true }),
+            });
+        } catch {
+            // Intentionally ignored — see above.
+        } finally {
+            setBusy(false);
+            setStep('done');
         }
     }
 
@@ -469,6 +563,14 @@ export function FarmWizard({ startAtFarmType, termsVersion }: FarmWizardProps) {
                 label: busy ? t('working') : t('finish'),
                 onClick: submitFarm,
                 disabled: busy || !farmName.trim(),
+            },
+        },
+        publish: {
+            title: t('publishTitle'),
+            primary: {
+                label: busy ? t('working') : t('publishSubmit'),
+                onClick: submitPublish,
+                disabled: busy || !publishConsent || !publishHandle,
             },
         },
         done: {
@@ -593,8 +695,48 @@ export function FarmWizard({ startAtFarmType, termsVersion }: FarmWizardProps) {
                     </>
                 )}
 
+                {step === 'publish' && (
+                    <>
+                        <p className="text-sm text-muted">{t('publishHelp')}</p>
+                        {/* EXACTLY what becomes visible, and to whom — the
+                            ruling's words. The name and the address are this
+                            farm's own, computed the way the server will store
+                            them; the rest is the editor's consent text, so the
+                            two places a farm is asked cannot drift apart. */}
+                        <dl className="text-sm space-y-tight" id="w-publish-preview">
+                            <div>
+                                <dt className="text-muted">{t('publishName')}</dt>
+                                <dd className="font-medium">{farmName.trim()}</dd>
+                            </div>
+                            <div>
+                                <dt className="text-muted">{t('publishAddress')}</dt>
+                                <dd className="font-medium break-all">
+                                    {publishHandle ? `${origin}/f/${publishHandle}` : t('publishNoAddress')}
+                                </dd>
+                            </div>
+                        </dl>
+                        <p className="text-sm whitespace-pre-line">{tProfile('consentBody')}</p>
+                        <label className="flex items-start gap-tight text-sm" htmlFor="w-publish-consent">
+                            <Checkbox
+                                id="w-publish-consent"
+                                checked={publishConsent}
+                                onCheckedChange={(v) => setPublishConsent(v === true)}
+                            />
+                            <span>{tProfile('consentAgree')}</span>
+                        </label>
+                        <Button variant="ghost" size="sm" className="w-full" disabled={busy} onClick={skipPublish}>
+                            {t('publishSkip')}
+                        </Button>
+                    </>
+                )}
+
                 {step === 'done' && (
                     <>
+                        {publishedUrl && (
+                            <InlineNotice variant="success">
+                                {t('donePublished', { url: publishedUrl })}
+                            </InlineNotice>
+                        )}
                         {/* The identity line is SEPARATE from the headline on
                             purpose. «Стопанството Ви е онлайн» is true of the
                             farm; next to a just-submitted ЕИК it would read as

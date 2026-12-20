@@ -56,8 +56,19 @@ export default async function StartPage() {
         redirect('/access-key?next=%2Fstart');
     }
 
+    // #2782 — the «Публикувайте стопанството си» step. Resolved for the
+    // signed-in person when there is one, else globally: a cohort-gated row
+    // answers off for a null user, which hides the step — the safe direction.
+    const userId = session?.user?.id ?? null;
+    const [publicProfileEnabled, usageEventsEnabled] = await Promise.all([
+        isFeatureEnabled('social.public-profile', userId),
+        isFeatureEnabled('usage.events', userId),
+    ]);
+
     return (
         <FarmWizard
+            publicProfileEnabled={publicProfileEnabled}
+            usageEventsEnabled={usageEventsEnabled}
             // A signed-in visitor is adding a farm, not registering: the first
             // two steps have nothing left to ask them.
             startAtFarmType={signedIn}

@@ -1793,6 +1793,11 @@
       "documented": true
     },
     {
+      "path": "/api/t/{tenantSlug}/farm-brand/prompt",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/farm-brand/publication",
       "status": "live",
       "documented": true
