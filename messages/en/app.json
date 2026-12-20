@@ -7268,6 +7268,15 @@
         }
     },
     "errors": {
+        "EPORD_PRODUCT_REQUIRED": "Every product needs a name.",
+        "EPORD_TIME_INVALID": "ЕПОРД takes whole hours, an end after the start and at most 24 hours.",
+        "EPORD_PARCELS_INVALID": "Choose between 1 and 50 parcels.",
+        "EPORD_PARCEL_NOT_FOUND": "One of the chosen parcels was not found.",
+        "EPORD_TOO_LATE": "ЕПОРД takes a notice at least 72 hours before the treatment.",
+        "EPORD_BLOCKS_UNAVAILABLE": "The physical blocks could not be loaded from МЗХ. Try again shortly.",
+        "EPORD_NO_BLOCKS": "None of the chosen parcels lies in a physical block.",
+        "EPORD_NOTICE_NOT_FOUND": "The notice was not found.",
+        "EPORD_BLOCK_NOT_FOUND": "That block is not in the notice.",
         "FARM_LOGO_EMPTY": "The uploaded file was empty.",
         "FARM_LOGO_FILE_MISSING": "No logo file was chosen.",
         "FARM_LOGO_FORMAT_NOT_ALLOWED": "The logo must be a JPEG or WebP image.",

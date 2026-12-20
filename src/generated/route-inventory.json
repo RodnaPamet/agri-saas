@@ -1187,6 +1187,26 @@
       "documented": true
     },
     {
+      "path": "/api/t/{tenantSlug}/agro/epord-notices",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/t/{tenantSlug}/agro/epord-notices/preview",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/t/{tenantSlug}/agro/epord-notices/{noticeId}",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/t/{tenantSlug}/agro/epord-notices/{noticeId}/blocks/{blockId}",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/agro/exports/seu",
       "status": "live",
       "documented": true

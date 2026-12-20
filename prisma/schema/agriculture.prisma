@@ -1659,3 +1659,34 @@ model ParcelNdviMonth {
   @@index([tenantId, parcelId])
 }
 
+/// A beekeepers' notice prepared for ЕПОРД (БАБХ, epord.bfsa.bg) — #3620.
+///
+/// Owner 2026-12-19/20: Agrent PREPARES the notice and the farmer submits it
+/// in ЕПОРД themselves; Agrent never holds an ЕПОРД password and never posts
+/// there. ЕПОРД takes one notice per physical block (ФБ), so `blocks` holds a
+/// card per ФБ the chosen parcels fall in — its area in decares, its crops and
+/// its parcels — worked out from МЗХ's blocks when the notice was prepared,
+/// and each card's `submittedAt` once the farmer marks it «Подадено в ЕПОРД».
+///
+/// The cards are a SNAPSHOT, not a join: a notice says what was announced,
+/// and a parcel redrawn or a block renumbered afterwards must not change it.
+model EpordNotice {
+  id          String   @id @default(cuid())
+  tenantId    String
+  /// The planned treatment, whole hours, at most 24 hours apart (ЕПОРД's rule).
+  startAt     DateTime
+  endAt       DateTime
+  /// `[{ productName, pppRegistrationNo?, dosePerDka, doseUnit? }]` — as typed,
+  /// matched to the ПРЗ register by name in ЕПОРД's own list.
+  products    Json
+  /// `[{ blockId, areaDka, crops[], parcels[{ id, name }], submittedAt? }]`.
+  blocks      Json
+  createdById String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@index([tenantId, startAt])
+}
+

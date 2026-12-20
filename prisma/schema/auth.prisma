@@ -161,6 +161,7 @@ model Tenant {
   locations                  Location[]
   parcels                    Parcel[]
   landscapeFeatures          LandscapeFeature[]
+  epordNotices               EpordNotice[]
   landscapeFeatureScans      LandscapeFeatureScan[]
   parcelNdviMonths           ParcelNdviMonth[]
   parcelCropSeasons          ParcelCropSeason[]
