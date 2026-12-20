@@ -53,6 +53,8 @@ import { getTranslations } from 'next-intl/server';
 import { Heading } from '@/components/ui/typography';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { buttonVariants } from '@/components/ui/button-variants';
+import { isFeatureEnabled } from '@/lib/feature-flags';
 import {
     accessGrantingTenantSlugs,
     slugsTheTokenDoesNotKnow,
@@ -81,6 +83,16 @@ export default async function NoTenantPage() {
     );
     const sessionIsStale = unknownToToken.length > 0;
 
+    // P3.6 — the page used to be a dead end for a person with no farm: an
+    // Apple or Google sign-in lands here and was told to find an administrator
+    // even though `/start` would let them register their own farm in two
+    // minutes. Offered only when that is TRUE for this person: never on the
+    // stale arm (they already have a farm), and only while
+    // `social.farm-registration` is on — the same global question `/start`
+    // asks, so the button never leads to a 404.
+    const canCreateFarm =
+        !sessionIsStale && (await isFeatureEnabled('social.farm-registration', null));
+
     return (
         <main className="min-h-screen bg-bg-page flex items-center justify-center p-4">
             <Card elevation="floating" className="max-w-md w-full text-center">
@@ -104,8 +116,21 @@ export default async function NoTenantPage() {
                     })}
                 </p>
                 <p className="text-content-muted mb-6" data-testid="no-tenant-body">
-                    {sessionIsStale ? t('staleBody') : t('body')}
+                    {sessionIsStale
+                        ? t('staleBody')
+                        : canCreateFarm
+                          ? t('bodyCreate')
+                          : t('body')}
                 </p>
+                {canCreateFarm && (
+                    <Link
+                        href="/start"
+                        id="no-tenant-create-farm"
+                        className={`${buttonVariants({ variant: 'primary' })} mb-3 min-h-[44px] w-full`}
+                    >
+                        {t('createFarm')}
+                    </Link>
+                )}
                 {/* P2.7 — before this, the only control on the page was
                     sign-out, so a user with no membership could not reach
                     their own account settings at all. The account shell is
@@ -118,6 +143,15 @@ export default async function NoTenantPage() {
                 >
                     {t('accountLink')}
                 </Link>
+                {/* The commonest way to arrive here by mistake: Sign in with
+                    Apple's «Hide My Email» mints a private-relay address that
+                    matches no existing account, so the person is signed into a
+                    NEW empty account rather than theirs. Measured 2026-12-20. */}
+                {!sessionIsStale && (
+                    <p className="text-sm text-content-muted mb-3" id="no-tenant-other-account">
+                        {t('otherAccountHint')}
+                    </p>
+                )}
 
                 <form
                     action={async () => {

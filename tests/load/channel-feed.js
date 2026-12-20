@@ -105,7 +105,38 @@ export const options = {
     },
 };
 
+/**
+ * The production hostnames this scenario must never be pointed at.
+ *
+ * NOT the seeder's guard restated. The seeder cannot use a hostname check —
+ * the throwaway VM's database is restored FROM a production dump, so nothing
+ * in a connection string separates them, and it takes a typed phrase instead.
+ * The k6 TARGET is different: production is reached by exactly these names
+ * (the live Caddy site block carries both), and a throwaway VM by its own
+ * address. A 2-minute, 50-VU read loop against `app.agrent.bg` would run on a
+ * 2-vCPU host it shares with another live product, so it is refused here,
+ * before the login, rather than documented and hoped for.
+ */
+const PRODUCTION_HOST = /(^|\.)agrent\.bg$|(^|\.)35-187-80-26\.sslip\.io$|^35\.187\.80\.26$/i;
+
+/** The host of a base URL, without port — k6 has no WHATWG `URL` global. */
+function hostOf(baseUrl) {
+    const m = /^[a-z][a-z0-9+.-]*:\/\/(\[[^\]]+\]|[^/:?#]+)/i.exec(String(baseUrl || ''));
+    return m ? m[1].toLowerCase() : '';
+}
+
+function isProductionTarget(baseUrl) {
+    return PRODUCTION_HOST.test(hostOf(baseUrl));
+}
+
 export function setup() {
+    if (isProductionTarget(cfg.baseUrl)) {
+        throw new Error(
+            `BASE_URL ${cfg.baseUrl} is PRODUCTION. This scenario runs only against a throwaway ` +
+                'VM or the load-test workflow\'s own runner — see tests/load/README.md, ' +
+                '"channel-feed.js — the 2,000-member channel".',
+        );
+    }
     if (!CHANNEL_ID) {
         throw new Error(
             'CHANNEL_ID is unset. Run scripts/seed-load-channels.ts first and pass the id it ' +

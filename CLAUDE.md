@@ -4757,6 +4757,29 @@ strict also buys forward compatibility — a newer client sending an extra field
 keeps working, the posture `bottom-tabs` takes toward tab ids it has never
 heard of.
 
+### P9.10 — a post's COST does not move with the channel's size
+
+#1200's standing rule — "one publish per post; no per-member DB reads in
+loops" — is held by an EXECUTING test since 2026-12-20, not only by D1.
+`tests/integration/p9-10-channel-fanout-cost.test.ts` counts the statements
+the `pg` driver sends during one `postToChannel` and requires them EQUAL at 6
+and 2,000 members, and equal for 1 and 5 mentions. D1 is a rule about source
+text; a per-member read one hop away passes it and fails this.
+
+**There is no channel-topic broadcast, so an ordinary post publishes NOTHING.**
+Events go to `channel-activity:<userId>` for the people a post is FOR — up to
+five mentions and a reply's parent author — so fan-out is bounded by six
+whatever the size. Do not add a "new post in #channel" publish to every member:
+that is the reachable-by-anyone-who-joined shape P9.3 refused, and the test
+fails on it. Recipient languages are ONE `in:` read; a per-recipient lookup is
+the N+1 the push half's docblock names, and it fails the test too. Measured:
+8 statements for an ordinary post, 14 with five mentions, at either size.
+
+`tests/load/channel-feed.js` refuses a production `BASE_URL` in `setup()`.
+Measured p95 262.3ms over 13,935 trips against 2,000 members, on the load-test
+workflow's runner. Runbook: `tests/load/README.md`. Note:
+`docs/implementation-notes/2026-12-20-p9-10-verification.md`.
+
 ### The farm-claim review console, and a SECOND DOOR for a person
 
 #2963. P3.9 shipped the farm-identity review mechanism — usecase, keyed queue,
