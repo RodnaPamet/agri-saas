@@ -44,6 +44,7 @@ import {
     ToggleRight,
     TrendingUp,
     type LucideIcon,
+    UserPlus,
     Warehouse,
     Wheat,
     X,
@@ -135,6 +136,8 @@ export function useNavSections(): NavSectionDef[] {
     // "my channels vanished" rather than an error.
     const channelsEnabled = tenant.channelsEnabled === true;
     const libraryEnabled = tenant.libraryEnabled === true;
+    // P10.5 — same inverted polarity as `channelsEnabled`: absent is FALSE.
+    const referralsEnabled = tenant.referralsEnabled === true;
 
     // R13-PR7 — tenant sidebar restructure.
     //
@@ -324,6 +327,17 @@ export function useNavSections(): NavSectionDef[] {
                     label: t('library'),
                     icon: BookOpen,
                     visible: libraryEnabled,
+                },
+                // «Покани земеделец» (P10.5, #1201) — invite another farmer to
+                // register a farm of their OWN, mainly by Viber. Never a
+                // membership: inviting a colleague INTO this farm is
+                // «Членове», a different act with a different noun.
+                // `pages-are-reachable` counts THIS line as the way in.
+                {
+                    href: tenantHref('/invite-farmer'),
+                    label: t('inviteFarmer'),
+                    icon: UserPlus,
+                    visible: referralsEnabled,
                 },
             ]),
         },

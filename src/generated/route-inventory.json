@@ -661,6 +661,11 @@
       "documented": true
     },
     {
+      "path": "/api/public/referrals/open",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/readyz",
       "status": "live",
       "documented": true
@@ -817,6 +822,11 @@
     },
     {
       "path": "/api/social/profile",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/social/referrals",
       "status": "live",
       "documented": true
     },

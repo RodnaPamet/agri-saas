@@ -64,7 +64,7 @@ export default async function TenantLayout({
     }
     const [
         planRaw, availableModules, promotionsAvailable, googleIntegrationEnabled,
-        channelsEnabled, libraryEnabled,
+        channelsEnabled, libraryEnabled, referralsEnabled,
     ] =
         await Promise.all([
             getTenantPlan(serverCtx.tenant.id),
@@ -94,6 +94,10 @@ export default async function TenantLayout({
             // gates itself on the same flag and answers 404, which is what
             // keeps a dark surface unreachable rather than merely unlinked.
             isFeatureEnabled('library.enabled', session.user.id),
+            // P10.5 (#1201) — «Покани земеделец», a sidebar item for the same
+            // reason as the two above: rendered by a client hook, no client
+            // flags hook by design.
+            isFeatureEnabled('social.referrals', session.user.id),
         ]);
     const plan = planRaw ?? undefined;
 
@@ -111,6 +115,7 @@ export default async function TenantLayout({
             googleIntegrationEnabled,
             channelsEnabled,
             libraryEnabled,
+            referralsEnabled,
             permissions: serverCtx.permissions,
             appPermissions: serverCtx.appPermissions,
         }}>

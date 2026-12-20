@@ -22029,6 +22029,43 @@ exports[`API contract — per-schema snapshots schema: OwnBlock 1`] = `
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: OwnReferral 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "code": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Ten opaque characters, or null until minted. Carries no name, id, email or farm, so a link built from it is safe to post in a public Viber group.",
+      "example": "k7q2m9xdh4"
+    },
+    "url": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The link to share, \`{origin}/r/{code}\`. Null with \`code\`. Clients share THIS rather than composing one, so web and phone cannot disagree on the address."
+    },
+    "opened": {
+      "type": "integer",
+      "description": "Times the landing page was opened by a browser that ran its script. A funnel number, not a count of people. Link-preview crawlers (Viber draws one for every group member) run no script and are not counted."
+    },
+    "registered": {
+      "type": "integer",
+      "description": "People who went on to register their FIRST farm from this link. Never who: the inviter is told how many, not which neighbour."
+    }
+  },
+  "required": [
+    "code",
+    "url",
+    "opened",
+    "registered"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: OwnReport 1`] = `
 "{
   "type": "object",

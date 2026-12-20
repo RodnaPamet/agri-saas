@@ -561,6 +561,14 @@ describe('New page token discipline', () => {
         // reason the «За Вас» note above gives: a launcher is not an
         // EntityListPage. MEASURED from the failing assertion on the merge
         // with main (104), not computed as +4 — main moved underneath twice.
+        // 104 -> 106 (P10.5, #1201): «Покани земеделец» —
+        // `invite-farmer/page.tsx` + `InviteFarmerClient.tsx`, the #1587
+        // page-and-client shape again. Not drift, checked rather than asserted:
+        // semantic vocabulary only (`space-y-section`, `space-y-default`,
+        // `text-content-muted`, `p-4`/`p-6` layout) over Card, FormField,
+        // Textarea, PageBreadcrumbs and the shared ShareKitPanel. Not promoted
+        // to MIGRATED_PAGES: a share form is not an EntityListPage. MEASURED
+        // from the failing assertion (106).
         // THE DENOMINATOR, BEFORE THE CAP — #2377.
         //
         // `unmigrated` derives from `allPages`, so a walk that found nothing
@@ -577,11 +585,11 @@ describe('New page token discipline', () => {
         // does not move it, and far above zero so an emptied walk fails.
         console.log(
             `[design-system-drift] ${allPages.length} page-ish file(s) under the tenant tree, `
-                + `${unmigrated.length} unmigrated (cap 104)`,
+                + `${unmigrated.length} unmigrated (cap 106)`,
         );
         expect(allPages.length).toBeGreaterThanOrEqual(80);
 
-        expect(unmigrated.length).toBeLessThanOrEqual(104);
+        expect(unmigrated.length).toBeLessThanOrEqual(106);
     });
 
     it('migrated page count is at least 4', () => {

@@ -43,6 +43,9 @@ import { assertFeatureEnabled } from '@/lib/feature-flags';
 import { createFarmForUser } from '@/app-layer/usecases/farm-creation';
 import { listMyFarms } from '@/app-layer/usecases/my-farms';
 import { CreateFarmSchema } from '@/lib/schemas';
+import { attributeReferral } from '@/app-layer/usecases/referrals';
+import { REFERRAL_COOKIE } from '@/lib/referrals/code';
+import { logger } from '@/lib/observability/logger';
 
 
 
@@ -83,6 +86,13 @@ export const POST = withApiErrorHandling(async (req: NextRequest) => {
     const parsed = CreateFarmSchema.safeParse(await req.json().catch(() => null));
     if (!parsed.success) throw codedBadRequest('INVALID_FARM_PAYLOAD', 'Invalid farm payload.');
 
+    // P10.5 — a referral cookie from `/r/{code}`. Whether this is the
+    // person's FIRST farm is measured BEFORE the farm exists; afterwards every
+    // caller "has a farm". Read only when a cookie is present, so an ordinary
+    // farm creation pays nothing.
+    const referralCode = req.cookies.get(REFERRAL_COOKIE)?.value ?? null;
+    const hadFarmBefore = referralCode ? (await listMyFarms(ctx.userId)).length > 0 : false;
+
     const result = await createFarmForUser(
         {
             requestId: getRequestContext()?.requestId ?? crypto.randomUUID(),
@@ -92,7 +102,29 @@ export const POST = withApiErrorHandling(async (req: NextRequest) => {
         { name: parsed.data.name, eik: parsed.data.eik ?? null },
     );
 
-    return jsonResponse(result, { status: 201 });
+    const response = jsonResponse(result, { status: 201 });
+    if (referralCode) {
+        // BEST-EFFORT, and after the farm exists. A referral is a count shown
+        // to the inviter; it grants nothing, so a failure to record one must
+        // never cost the invitee the farm they just created.
+        try {
+            const outcome = await attributeReferral({
+                inviteeUserId: ctx.userId,
+                rawCode: referralCode,
+                hadFarmBefore,
+            });
+            logger.info('referral.attribution_outcome', { component: 'referrals', outcome });
+        } catch (err) {
+            logger.warn('referral.attribution_failed', {
+                component: 'referrals',
+                error: err instanceof Error ? err.message : String(err),
+            });
+        }
+        // Spent either way: a cookie that outlived its first farm would
+        // attribute nothing (`had_farm`) and only cost a query next time.
+        response.cookies.delete(REFERRAL_COOKIE);
+    }
+    return response;
 });
 
 /**

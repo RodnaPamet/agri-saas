@@ -49,7 +49,8 @@
         "platformModeration": "Notices",
         "platformFeatures": "Features",
         "platformAccessKeys": "Access keys",
-        "platformPrices": "Manage prices"
+        "platformPrices": "Manage prices",
+        "inviteFarmer": "Invite a farmer"
     },
     "common": {
         "filterGroups": {
@@ -8126,5 +8127,30 @@
         "sources": "Sources",
         "sourceMeta": " — {publisher}, {year}",
         "backToIndex": "↑ Back to sections"
+    },
+    "referrals": {
+        "invite": {
+            "breadcrumbDashboard": "Dashboard",
+            "title": "Invite a farmer",
+            "lead": "Send a link to another farmer — easiest in Viber. They can register a farm of their own in Agrent.",
+            "ownFarm": "An invitation adds nobody to your farm and gives no access to it. The person you invite registers a farm of their own.",
+            "messageLabel": "Message",
+            "messageHint": "You can change it. The link is added at the end.",
+            "defaultMessage": "Hi! I run my farm in Agrent — a field diary, a marketplace and channels for farmers. Register your farm too, here:",
+            "shareHeading": "Send the invitation",
+            "qrTitle": "QR code for the invitation",
+            "counts": "Opened the link: {opened} · Registered a farm: {registered}",
+            "countsPrivacy": "You see only the numbers. Agrent does not show who opened the link or who registered.",
+            "failed": "We could not prepare the invitation. Please try again."
+        },
+        "landing": {
+            "title": "You are invited to Agrent",
+            "body": "Agrent is a field diary, a marketplace and channels for farmers in Bulgaria.",
+            "ownFarm": "You register a farm of your own. The invitation does not add you to anybody's farm.",
+            "accessKeyNote": "For now, new accounts get in with an access key from Agrent. If you do not have one, you will be asked for it after registering.",
+            "register": "Register a farm",
+            "registrationClosed": "Registration of new farms is not open yet.",
+            "signIn": "Already have an account? Sign in"
+        }
     }
 }

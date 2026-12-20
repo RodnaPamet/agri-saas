@@ -2238,6 +2238,16 @@ export const CreateChannelReplySchema = z.object({
 });
 
 /**
+ * P10.5 (#1201) — the `/r/{code}` landing page's beacon body. One field, and a
+ * value without the code's SHAPE is answered exactly like an unknown code
+ * (`204`, no cookie), so the schema is a bounded string and the route
+ * normalises it.
+ */
+export const ReferralOpenSchema = z.object({
+    code: z.string().max(32),
+});
+
+/**
  * A person's own display name — #2989.
  *
  * `null` is ACCEPTED and means "clear it", which is why this is `nullable()`

@@ -53,6 +53,7 @@ import { registerMeNewsPreferencesPaths } from './me-news-preferences.paths';
 import { registerMeStreamPaths } from './me-stream.paths';
 import { registerLibraryPaths } from './library.paths';
 import { registerChannelPaths } from './channels.paths';
+import { registerReferralPaths } from './referrals.paths';
 import { registerDirectMessagePaths } from './direct-messages.paths';
 import { registerTrustSafetyPaths } from './trust-safety.paths';
 import { registerTelemetryPaths } from './telemetry.paths';
@@ -148,6 +149,7 @@ export function registerAllPaths(registry: OpenAPIRegistry): void {
     registerMeStreamPaths(registry);
     registerLibraryPaths(registry);
     registerChannelPaths(registry);
+    registerReferralPaths(registry);
     registerDirectMessagePaths(registry);
     registerTrustSafetyPaths(registry);
     registerTelemetryPaths(registry);

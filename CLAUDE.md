@@ -3900,6 +3900,35 @@ the handle, the listing or a recipient. The panel records nothing itself: the
 public page has no tenant and no session, so a visitor's share is NOT counted
 — an event with neither is one the ingest would drop anyway.
 
+### P10.5 — referrals through Viber, and the one thing a referral may never do
+
+Owner ruling OD28: a farmer invites another farmer to register a farm of THEIR
+OWN, and **a referral never joins anybody to anything**. «Покани земеделец»
+(`/t/{slug}/invite-farmer`, sidebar, flag `social.referrals`, default OFF) mints
+one opaque code per person (`POST /api/social/referrals`, idempotent — a
+forwarded link must keep working) and shares `{origin}/r/{code}` through the
+#2772 share kit with an editable Bulgarian message. Note:
+`docs/implementation-notes/2026-12-20-p10-5-viber-referrals.md`.
+
+**It grants nothing**: no `TenantMembership`, no `AccessKey`, no
+`accessGrantedAt`. The invitee walks `/start` and is held at `/access-key`
+like anybody else, because a link posted in a Viber GROUP is public and a link
+that opened the gate would open it for the group. `referrals-grant-nothing`
+(source) and `p10-5-referrals` (counts before/after) hold it. This is NOT staff
+invitation — that is `TenantInvite` / `src/lib/invites/`, a membership grant.
+
+**The code resolves to nobody.** `/r/{code}` never names the inviter, and the
+inviter learns two COUNTS — opens and first-farm registrations — never who.
+Both tables are bypass-only, so there is no policy arm to widen into a "who".
+Opens are counted by the page's SCRIPT (`POST /api/public/referrals/open`),
+because Viber's link-preview crawler runs none; the beacon answers 204 for
+every input and sets the `agrent_referral` cookie for any well-formed code, so
+it is not a validity oracle. Attribution happens in `POST /api/me/farms`, only
+at a person's FIRST farm (measured before the create), best-effort, and never
+for one's own code. The flag is resolved for the code's OWNER, not the
+anonymous visitor — a cohort row answers off for a null user, and resolving it
+that way would 404 every link a cohort member shared.
+
 ### A shipped page nobody can FIND — `pages-are-reachable`
 
 `/admin/public-profile` shipped with P6: route resolving, flag on, robots

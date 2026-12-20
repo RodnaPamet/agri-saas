@@ -156,6 +156,15 @@ export const USAGE_EVENT_NAMES = [
     'listing_share_viber',
     'listing_share_whatsapp',
     'listing_share_copied',
+    // ── referrals (P10.5, #1201) ──
+    // The «shared» third of the referral funnel, per channel. Opens and
+    // registrations are counted server-side on the code itself, because the
+    // person opening a referral link has no farm or account to attach an
+    // event to. No name carries the code or the recipient.
+    'referral_share_native',
+    'referral_share_viber',
+    'referral_share_whatsapp',
+    'referral_share_copied',
 
     // ── assistant ──
     'assistant_asked',
@@ -194,9 +203,16 @@ export const SHARE_EVENT_NAMES = {
         whatsapp: 'listing_share_whatsapp',
         copy: 'listing_share_copied',
     },
+    referral: {
+        native: 'referral_share_native',
+        viber: 'referral_share_viber',
+        whatsapp: 'referral_share_whatsapp',
+        copy: 'referral_share_copied',
+    },
 } as const satisfies {
     profile: Record<'native' | 'viber' | 'whatsapp' | 'copy' | 'card', UsageEventName>;
     listing: Record<'native' | 'viber' | 'whatsapp' | 'copy', UsageEventName>;
+    referral: Record<'native' | 'viber' | 'whatsapp' | 'copy', UsageEventName>;
 };
 
 /**

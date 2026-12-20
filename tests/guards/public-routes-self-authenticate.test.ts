@@ -252,6 +252,13 @@ describe('credential-verifying routes are reachable, and public routes verify', 
                 + 'search is a database read, so a flood should cost a comparison and not a '
                 + 'query. Results are capped at 50 and the endpoint is deliberately not '
                 + 'pageable: a visitor who needs more narrows by oblast or crop.',
+            '/api/public/referrals/open':
+                'P10.5 — anonymous by design: the person following a farmer\'s Viber '
+                + 'invitation has no account yet. Writes a counter (+1 on a live code) '
+                + 'and sets an HttpOnly attribution cookie; returns a bare 204 for every '
+                + 'input, so it reads nothing back and is not a validity oracle for codes. '
+                + 'The cookie grants nothing — it is read once, at the person\'s first '
+                + 'farm, to bump a count. 20/min per IP.',
             '/api/public/notices':
                 'P5.2 — anonymous by design, and by LEGAL DUTY. DSA Art 16 requires a '
                 + 'mechanism any person or entity can use to notify illegal content, so '
