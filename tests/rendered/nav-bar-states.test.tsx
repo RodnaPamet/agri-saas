@@ -86,10 +86,10 @@ describe('<NavBar>', () => {
             });
             expect(link).not.toBeNull();
             const cls = link.className;
-            // Brand gradient (3 stops).
-            expect(cls).toContain('from-[var(--brand-default)]');
-            expect(cls).toContain('via-[var(--brand-muted)]');
-            expect(cls).toContain('to-[var(--brand-emphasis)]');
+            // The logo tile's fixed gold (3 stops), the same in every theme.
+            expect(cls).toContain('from-[var(--logo-tile-start)]');
+            expect(cls).toContain('via-[var(--logo-tile-mid)]');
+            expect(cls).toContain('to-[var(--logo-tile-end)]');
             // Outer glow.
             expect(cls).toContain('shadow-[var(--nav-band-glow)]');
             // 6s pulse via background-position pan.

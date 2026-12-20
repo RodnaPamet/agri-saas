@@ -2,7 +2,7 @@
 // Do not edit: `npm run tokens:check` fails on any hand edit.
 //
 // Every theme is FULLY RESOLVED, because Swift has no CSS cascade:
-// light overrides 122 of dark's 134 tokens and highContrast only 25, so emitting
+// light overrides 123 of dark's 135 tokens and highContrast only 25, so emitting
 // each theme's own block alone would leave an iOS build missing most of
 // its palette.
 //
@@ -345,6 +345,15 @@ public enum AgrentColor {
         case .dark: return Color(red: 0.8941, green: 0.7725, blue: 0.3608, opacity: 1.0)
         case .light: return Color(red: 0.8941, green: 0.7725, blue: 0.3608, opacity: 1.0)
         case .highContrast: return Color(red: 0.8941, green: 0.7725, blue: 0.3608, opacity: 1.0)
+        }
+    }
+
+    /// The seedling's gradient at the LEAVES: a mid green, from --logo-seedling at the stem (owner 2026-12-20). A lighter green (#3E8E5C) melted into the gold. The same in every theme.
+    static func logoSeedlingTop(_ theme: AgrentTheme) -> Color {
+        switch theme {
+        case .dark: return Color(red: 0.1843, green: 0.4784, blue: 0.298, opacity: 1.0)
+        case .light: return Color(red: 0.1843, green: 0.4784, blue: 0.298, opacity: 1.0)
+        case .highContrast: return Color(red: 0.1843, green: 0.4784, blue: 0.298, opacity: 1.0)
         }
     }
 

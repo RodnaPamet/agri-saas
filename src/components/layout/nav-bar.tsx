@@ -61,7 +61,7 @@
 
 import type { ReactNode } from 'react';
 import Link from 'next/link';
-import { AgrentMark } from './AgrentLogo';
+import { AgrentLogoMark } from './AgrentLogo';
 import { Menu } from 'lucide-react';
 
 // ─── Geometry tokens (R14-PR2) ─────────────────────────────────────
@@ -412,7 +412,7 @@ export function NavBarBrand({
             {/* The seedling mark inherits the box's `text-content-inverted`
                 (navy) via currentColor; it's decorative — the accessible name
                 is the Link's aria-label. */}
-            <AgrentMark className="h-[15px] w-[15px]" />
+            <AgrentLogoMark className="h-full w-full" />
         </Link>
     );
 }
