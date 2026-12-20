@@ -3923,10 +3923,18 @@ treatment field, and `usecases/photo-hint.ts` drops every sentence
 definition of a dose — and counts them in `withheld`. An unparseable answer is
 `cannot_tell`, never filled in; a `hint` with every cause withheld is downgraded.
 
-**It is NOT `classify-photo`.** That job runs automatically on every journal
-photo, is unflagged and English, and grounds a recommendation in the knowledge
-base. It is untouched here; whether to retire or gate it is open with the parent
-session.
+**`classify-photo` is RETIRED, and the hint REPLACED it** (owner ruling
+2026-12-20). That job ran automatically on every journal photo, unflagged, with
+an English disclaimer and no budget gate — #2596's ungated vision call. Nothing
+enqueues it, no executor is registered and `PestSuggestionCard` is gone. Three
+things deliberately stay: rows it wrote under `LogEntry.attributesJson.pestId`
+(0 in production per #2739, left alone, no migration, read by nothing); the
+`ai/vision/` stack it called, now CALLERLESS — deleting it also means removing
+the optional `onnxruntime-node` dependency and its image-build guards, which is
+its own decision; and the `identifyPhoto` entry in
+`ai-spend-gate-covers-embeddings` §5, so a caller added later is gated. A
+`classify-photo` job still queued in Redis at deploy finds no executor and
+fails once, harmlessly — the photo and entry were never touched by it.
 
 ### A shipped page nobody can FIND — `pages-are-reachable`
 

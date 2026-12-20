@@ -438,7 +438,11 @@ const ROOT = path.resolve(__dirname, '../..');
 // heirs register, banked for the duplicates flag and the holders panel.
 // 297 → 298 (#1201, P10.8): `photo-hint-dialog.test.tsx` — the AI photo hint,
 // banked for the «Предположение на ИИ» label and an honest «cannot tell».
-const RENDERED_TEST_FLOOR = 298;
+// Lowered 298 → 297 when the automatic `classify-photo` job was retired
+// (owner ruling 2026-12-20, P10.8 follow-up): `pest-suggestion-card.test.tsx`
+// went with the card it rendered, which nothing mounts any more. The
+// on-demand photo hint above is what replaced it.
+const RENDERED_TEST_FLOOR = 297;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,

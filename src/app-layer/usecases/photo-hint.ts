@@ -69,8 +69,8 @@ import { sniffMimeType } from '@/lib/storage/mime-sniff';
 import { scanOrRefuse } from '@/lib/upload/ingest';
 
 /**
- * Cap on the upload. A phone photo is 2–6 MB; 8 MB is `classify-photo`'s cap
- * and the image is downscaled before the model sees it, so a larger original
+ * Cap on the upload. A phone photo is 2–6 MB; 8 MB was the retired `classify-photo`
+ * job's cap too, and the image is downscaled before the model sees it, so a larger original
  * buys nothing but memory.
  */
 export const PHOTO_HINT_MAX_BYTES = 8 * 1024 * 1024;

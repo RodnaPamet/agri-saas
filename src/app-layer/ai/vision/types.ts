@@ -15,8 +15,8 @@
  *
  * AI here is a TRIAGE aid, NOT a diagnosis. The job that consumes a
  * `PestIdentification` always pairs it with a hard "verify with an
- * agronomist" disclaimer and gates low-confidence results — see
- * `app-layer/jobs/classify-photo.ts`.
+ * agronomist" disclaimer and gated low-confidence results — that was the
+ * `classify-photo` job, retired in the P10.8 follow-up.
  */
 
 /** The two vision backends a `VisionProvider` can be. */
@@ -24,9 +24,10 @@ export type VisionBackend = 'onnx' | 'claude';
 
 /**
  * The structured identification a `VisionProvider` returns. This is the
- * raw model output — NOT the persisted shape. The classify-photo job
- * augments it with `lowConfidence`, `disclaimer`, and `at` before
- * writing it to `LogEntry.attributesJson.pestId`.
+ * raw model output — NOT the persisted shape. The retired classify-photo
+ * job augmented it with `lowConfidence`, `disclaimer`, and `at` before
+ * writing it to `LogEntry.attributesJson.pestId`; rows it wrote are left in
+ * place and nothing reads them now.
  */
 export interface PestIdentification {
     /** Best-guess pest/disease/condition label, or `'unknown'`. */

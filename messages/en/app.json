@@ -3211,16 +3211,6 @@
         "creating": "Creating...",
         "create": "Create"
     },
-    "pestSuggestion": {
-        "fieldCaveat": "Field photos are noisier than lab images — treat low-confidence results with extra caution.",
-        "noPestDetected": "No pest or disease detected",
-        "inconclusive": "Photo analysed — inconclusive",
-        "onDevice": "on-device",
-        "cloud": "cloud",
-        "lowConfidence": "Low confidence",
-        "suggestionOnly": "Suggestion only",
-        "confidenceAria": "Classification confidence"
-    },
     "commandPalette": {
         "title": "Command palette",
         "description": "Search for pages, entities, and actions. Use arrow keys to navigate and Enter to activate.",
