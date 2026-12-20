@@ -57,6 +57,11 @@ const PRIMARY_BUDGET: Record<string, number> = {
     // («Запази» for the drawn feature). Starting one hides the other's
     // control, so a person never sees two primaries at once.
     "src/components/agro/LandscapeFeaturesSection.tsx": 2,
+    // P10.8 «Подсказка по снимка» — the dialog's footer has two
+    // mutually-exclusive modes: before a photo («Снимайте» is the primary)
+    // and after an answer («Друга снимка» is). Each is the single primary of
+    // its mode, the step-wizard shape; the static scanner counts both.
+    "src/components/ag/photo-hint-dialog.tsx": 2,
     // #12 support console — the list-create header "Promotion" button plus the
     // create/edit modal confirm live in the same client file, so the scanner
     // sees 2. Both are canonical: one create action per list page, one confirm
