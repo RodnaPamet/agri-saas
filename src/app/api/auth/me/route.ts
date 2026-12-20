@@ -8,6 +8,7 @@ import { appPermissionsFor, computePermissions } from '@/lib/tenant-context';
 import { hasPermission } from '@/lib/security/permission-middleware';
 import { env } from '@/env';
 import { resolveFlags } from '@/lib/feature-flags';
+import { NAV_HUB_TRIAL_FLAG, effectiveTrialLayout } from '@/lib/nav/hub-trial';
 import {
     DELETION_GRACE_DAYS,
     subjectMayCancelErasure,
@@ -35,6 +36,8 @@ export const GET = withApiErrorHandling(async () => {
             // the `bottom-tabs` reason: a settings switch should not need a
             // second round-trip before it can be drawn.
             channelDigestOptIn: true,
+            // ADR 0003 — the bottom-bar trial's layout choice, same query.
+            navTrialLayout: true,
             // P5.6b / agrent-ios — the pending-deletion state, on the query
             // this handler ALREADY runs, so the field costs no extra round
             // trip. See `deletion` in the response for why it lives here
@@ -343,6 +346,16 @@ export const GET = withApiErrorHandling(async () => {
             // "never chosen" state to represent, and a nullable field here
             // would invite a client to draw a third, unreachable one.
             channelDigestOptIn: user?.channelDigestOptIn ?? false,
+            // ADR 0003 — the bottom-bar layout under trial, or `null` when
+            // `nav.hub-trial` is off for this caller. ONE field decides
+            // whether a client draws a trial bar and which: non-null means
+            // draw that layout INSTEAD of resolving `bottomTabOrder` (which
+            // stays untouched); null means the normal bar. Derived from the
+            // SAME `featureFlags` map returned below, so the two cannot
+            // disagree. A stored null reads as `USAGE` (Layout A).
+            navTrialLayout: featureFlags[NAV_HUB_TRIAL_FLAG] === true
+                ? effectiveTrialLayout(user?.navTrialLayout)
+                : null,
             /**
              * A pending account deletion, or `null` (P5.6b, #1597).
              *

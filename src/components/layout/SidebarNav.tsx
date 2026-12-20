@@ -21,6 +21,7 @@ import {
     Calculator,
     Calendar as CalendarIcon,
     CalendarClock,
+    CalendarDays,
     ClipboardList,
     CloudSun,
     Coins,
@@ -430,6 +431,17 @@ export function useNavSections(): NavSectionDef[] {
                     href: tenantHref('/admin/farm-claims'),
                     label: t('platformFarmClaims'),
                     icon: BadgeCheck,
+                    visible: tenant.isPlatformTenant === true,
+                },
+                // «Каталог на събитията» (#3078) — the global events
+                // catalogue. Its keyed API existed since #15 and production
+                // held zero rows, because adding one meant composing a keyed
+                // request by hand; P9.4's EVENT card was dormant as a result.
+                // Same `=== true` and the same independent page/route checks.
+                {
+                    href: tenantHref('/admin/agri-events'),
+                    label: t('platformAgriEvents'),
+                    icon: CalendarDays,
                     visible: tenant.isPlatformTenant === true,
                 },
                 // «Сигнали» — the Art 16 triage queue and the Art 17 decision

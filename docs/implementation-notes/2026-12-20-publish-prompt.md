@@ -23,7 +23,7 @@ The card disappears when the farm is published or the column is set.
 
 | file | role |
 |---|---|
-| `prisma/schema/auth.prisma` + migration `20261220140000_…` | the dismissal column (additive, nullable) |
+| `prisma/schema/auth.prisma` + migration `20261220160000_…` | the dismissal column (additive, nullable) |
 | `src/app-layer/usecases/public-profile-prompt.ts` | `shouldPromptPublicProfile`, `dismissPublicProfilePrompt` |
 | `src/app/api/t/[tenantSlug]/farm-brand/prompt/route.ts` | `PUT` dismissal, flag-gated |
 | `src/lib/public-profile/publish-client.ts` | the four existing publish calls in the editor's order |

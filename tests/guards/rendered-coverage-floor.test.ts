@@ -424,13 +424,17 @@ const ROOT = path.resolve(__dirname, '../..');
 // day and no toast.
 // 288 → 289 (#3630): `fb-select-panel.test.tsx` — the web ФБ select panel,
 // banked for adding by search and downloading with the selection in the body.
+// 292 → 293 (#3078): `agri-events-console.test.tsx` — the owner events
+// console, banked for Sofia wall-clock times and delete through the undo window.
 // 290 → 292 (#2772): `share-kit-panel.test.tsx` and
 // `listing-share-button.test.tsx` — the share kit, banked for every channel
 // carrying one message and for a listing share refused when PAST_DUE.
-// 292 → 294 (#2782): `farm-wizard-publish-step.test.tsx` and
+// 293 → 294 (ADR 0003): `nav-trial-card.test.tsx` — the bottom-bar trial's
+// layout switch, banked for reverting the choice when the write is refused.
+// 294 → 296 (#2782): `farm-wizard-publish-step.test.tsx` and
 // `public-profile-prompt-card.test.tsx` — the publish prompt, banked for a
 // skip that is remembered and a card that never publishes on its own.
-const RENDERED_TEST_FLOOR = 294;
+const RENDERED_TEST_FLOOR = 296;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,

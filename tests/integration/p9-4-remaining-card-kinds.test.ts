@@ -8,7 +8,8 @@
  * dormant: false` means the rule ran and found nothing to say — the expected
  * state for LISTING in production, with 1 ACTIVE listing against 28 eligible
  * oblast channels. `created: 0, dormant: true` means the kind CANNOT fire,
- * which is EVENT until `AgriEvent` gets a producer (#3078). One number could
+ * which is EVENT while no upcoming `AgriEvent` has been entered (the owner
+ * console, #3078, is its only producer). One number could
  * not separate those, which is why both are asserted here.
  *
  * ## The LISTING cases are mostly about what must NOT appear
@@ -286,7 +287,7 @@ describeFn('#3063 — SCHEME and EVENT', () => {
         expect(cards.some((c) => c.channelId === OBLAST_CHANNEL)).toBe(false);
     });
 
-    it('EVENT reports DORMANT while AgriEvent has no producer (#3078)', async () => {
+    it('EVENT reports DORMANT while no upcoming AgriEvent exists (#3078)', async () => {
         const { runChannelCards } = await import('@/app-layer/jobs/channel-cards');
         const r = await runChannelCards();
 

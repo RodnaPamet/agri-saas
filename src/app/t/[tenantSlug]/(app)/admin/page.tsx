@@ -1,5 +1,5 @@
 import { getTranslations } from 'next-intl/server';
-import { Shield, CreditCard, KeyRound, ShieldCheck, ShieldPlus, Users, UserCog, CloudCog, Plug, Palette, Bell, ScrollText, ToggleLeft, Tractor, Globe } from 'lucide-react';
+import { Shield, CreditCard, KeyRound, ShieldCheck, ShieldPlus, Users, UserCog, CloudCog, Plug, Palette, Bell, ScrollText, ToggleLeft, Tractor, Globe, CalendarDays } from 'lucide-react';
 import Link from 'next/link';
 import { buttonVariants } from '@/components/ui/button-variants';
 import { ThemeToggle } from '@/components/theme/ThemeToggle';
@@ -210,6 +210,19 @@ export default async function AdminPage({
                     >
                         <ScrollText className="w-3.5 h-3.5" />
                         {t('hub.usage')}
+                    </Link>
+                ) : null}
+                {/* «Каталог на събитията» (#3078) — same server-side condition
+                    as the usage console above, and the page `notFound()`s
+                    on its own: another farm is told nothing. */}
+                {usageConsole ? (
+                    <Link
+                        href={tenantHref('/admin/agri-events')}
+                        className={buttonVariants({ variant: 'secondary' })}
+                        id="agri-events-pill-btn"
+                    >
+                        <CalendarDays className="w-3.5 h-3.5" />
+                        {t('hub.agriEvents')}
                     </Link>
                 ) : null}
                 <Link

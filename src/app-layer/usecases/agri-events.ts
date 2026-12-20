@@ -10,7 +10,13 @@
  *     staging only (never production; the dates there are synthetic).
  *   - `POST|PATCH|DELETE /api/admin/agri-events` — the platform-admin curation
  *     API, gated by `PLATFORM_ADMIN_API_KEY` (the `createTenantWithOwner`
- *     pattern). This is the only path that populates production.
+ *     pattern), for scripts.
+ *   - `/api/t/{slug}/admin/agri-events` — the SESSION door behind the owner
+ *     console «Събития» (#3078), gated by `admin.manage` + platform-tenant.
+ *
+ * Owner ruling 2026-12-20: production events are entered BY HAND by the owner
+ * or the moderation deputy — never seeded, invented or AI-extracted. The two
+ * doors are the only producers, and both write through the functions below.
  *
  * @module app-layer/usecases/agri-events
  */
@@ -18,7 +24,9 @@ import type { RequestContext } from '../types';
 import { assertCanRead } from '../policies/common';
 import { runInTenantContext } from '@/lib/db-context';
 import { logger } from '@/lib/observability';
-import { badRequest, notFound } from '@/lib/errors/types';
+import { codedBadRequest, codedNotFound } from '@/lib/errors/types';
+import { moderatorRefFor, type ModerationActor } from '@/lib/auth/platform-admin';
+import { sanitizePlainText } from '@/lib/security/sanitize';
 import type {
     CreateAgriEventBody,
     UpdateAgriEventBody,
@@ -132,10 +140,12 @@ export function invalidateAgriEventsCache(): void {
 /**
  * ── Platform-admin curation ──────────────────────────────────────────────
  *
- * These three take no `RequestContext` — they are called from
- * `PLATFORM_ADMIN_API_KEY`-gated routes with no user session, exactly like
- * `createTenantWithOwner` in `tenant-lifecycle.ts` (whose header documents the
- * same deliberate omission).
+ * These three take no `RequestContext`. They are called from TWO doors: the
+ * `PLATFORM_ADMIN_API_KEY`-gated routes, which have no user session (exactly
+ * like `createTenantWithOwner` in `tenant-lifecycle.ts`), and the session
+ * routes behind the owner console (#3078), which have one — but the table is
+ * tenantless, so a tenant context would scope nothing. Both pass a
+ * `PlatformActor`, so the log line names who decided on either door.
  *
  * **They are not written to `AuditLog`, and cannot be.** `AuditLog.tenantId` is
  * non-nullable with an FK to `Tenant`, and its hash chain is anchored per
@@ -151,18 +161,128 @@ export function invalidateAgriEventsCache(): void {
  * on its own scope, which is how the repo already solves "audit something that
  * isn't tenant-scoped".
  */
+/**
+ * Who is curating, and the request that carried it.
+ *
+ * `actor` is the ATTRIBUTION — `moderatorRefFor` turns it into
+ * `platform-key:<generation>` for the keyed door and `user:<id>` for the
+ * session door (#3078). It is never read from a body or a header: the keyed
+ * route takes it from `platformKeyGate`, the session route from `ctx.userId`.
+ *
+ * `requestId` is CORRELATION and nothing else. It used to be the only field
+ * here, which made `x-request-id` the de-facto "who" in these log lines — and
+ * `src/middleware.ts` preserves a client-supplied value, so that was a name the
+ * caller chose (#3358's finding, one catalogue over).
+ */
 export interface PlatformActor {
-    /** Propagated from `x-request-id`; falls back to 'platform-admin'. */
+    actor: ModerationActor;
     requestId: string;
 }
 
-export async function createAgriEvent(input: CreateAgriEventBody, actor: PlatformActor) {
-    const event = await (await globalDb()).agriEvent.create({ data: input });
+/** One event as the owner console shows it — the tenant-facing DTO. */
+function toDto(e: {
+    id: string;
+    title: string;
+    description: string | null;
+    category: string;
+    startsAt: Date;
+    endsAt: Date | null;
+    place: string | null;
+    url: string | null;
+}): AgriEventDto {
+    return {
+        id: e.id,
+        title: e.title,
+        description: e.description,
+        category: e.category,
+        startsAt: e.startsAt.toISOString(),
+        endsAt: e.endsAt ? e.endsAt.toISOString() : null,
+        place: e.place,
+        url: e.url,
+    };
+}
+
+/**
+ * The owner console's read (#3078): upcoming soonest-first, and the most
+ * recent past events newest-first.
+ *
+ * Both halves are BOUNDED. Upcoming at 100 because the catalogue is entered by
+ * hand and a hundred future fairs is far past anything a person types; past at
+ * `pastLimit` because the past only grows. The split uses the same predicate
+ * as the nav probe and the tenant calendar, so the console never files an
+ * event as "past" that a farmer still sees as upcoming.
+ *
+ * No `RequestContext`: the caller is either session route, which has already
+ * run `requirePermission('admin.manage')` AND `assertPlatformSupport`, and the
+ * table is tenantless — there is no tenant scope to read it under.
+ */
+export async function listAgriEventsForConsole(
+    opts: { now?: Date; pastLimit?: number } = {},
+): Promise<{ upcoming: AgriEventDto[]; past: AgriEventDto[] }> {
+    const now = opts.now ?? new Date();
+    const pastLimit = Math.min(Math.max(opts.pastLimit ?? 50, 1), 100);
+    const db = await globalDb();
+    const [upcoming, past] = await Promise.all([
+        db.agriEvent.findMany({
+            where: upcomingWhere(now),
+            orderBy: [{ startsAt: 'asc' }, { id: 'asc' }],
+            take: 100,
+        }),
+        db.agriEvent.findMany({
+            where: {
+                OR: [{ endsAt: { lt: now } }, { endsAt: null, startsAt: { lt: now } }],
+            },
+            orderBy: [{ startsAt: 'desc' }, { id: 'desc' }],
+            take: pastLimit,
+        }),
+    ]);
+    return { upcoming: upcoming.map(toDto), past: past.map(toDto) };
+}
+
+/**
+ * Sanitise the free-text fields at the USECASE (Epic C.5), so the keyed door,
+ * the session door and any future writer store the same thing. The row is read
+ * by every farm's calendar AND copied into channel EVENT cards, so it is the
+ * platform's own voice — a stray tag here would render in 43 channels.
+ *
+ * `undefined` stays `undefined` (a PATCH that did not touch the field), and an
+ * emptied optional field becomes NULL rather than `''`, so "no place" has one
+ * spelling.
+ */
+function cleanOptional(v: string | null | undefined): string | null | undefined {
+    if (v === undefined) return undefined;
+    if (v === null) return null;
+    const cleaned = sanitizePlainText(v);
+    return cleaned === '' ? null : cleaned;
+}
+
+function cleanTitle(v: string): string {
+    const title = sanitizePlainText(v);
+    // `sanitizePlainText` trims (#1825), so three spaces — or a title that was
+    // nothing but markup — is refused here rather than stored as an event
+    // with no name in every farm's calendar.
+    if (!title) throw codedBadRequest('AGRI_EVENT_TITLE_REQUIRED', 'An event needs a title.');
+    return title;
+}
+
+function notFoundEvent() {
+    return codedNotFound('AGRI_EVENT_NOT_FOUND', 'Agriculture event not found');
+}
+
+export async function createAgriEvent(input: CreateAgriEventBody, by: PlatformActor) {
+    const data = {
+        ...input,
+        title: cleanTitle(input.title),
+        description: cleanOptional(input.description),
+        place: cleanOptional(input.place),
+    };
+    const event = await (await globalDb()).agriEvent.create({ data });
     invalidateAgriEventsCache();
     logger.info('agri-events.event_created', {
         component: 'agri-events',
         actorType: 'PLATFORM_ADMIN',
-        requestId: actor.requestId,
+        actorRef: moderatorRefFor(by.actor),
+        requestId: by.requestId,
         agriEventId: event.id,
         category: event.category,
         startsAt: event.startsAt.toISOString(),
@@ -170,46 +290,50 @@ export async function createAgriEvent(input: CreateAgriEventBody, actor: Platfor
     return event;
 }
 
-export async function updateAgriEvent(
-    id: string,
-    input: UpdateAgriEventBody,
-    actor: PlatformActor,
-) {
+export async function updateAgriEvent(id: string, input: UpdateAgriEventBody, by: PlatformActor) {
     const existing = await (await globalDb()).agriEvent.findUnique({ where: { id } });
-    if (!existing) throw notFound('Agriculture event not found');
+    if (!existing) throw notFoundEvent();
 
     // The cross-field check the update schema can't make: a partial payload may
     // carry only one end of the span, so the other has to come from the row.
     const startsAt = input.startsAt ?? existing.startsAt;
     const endsAt = input.endsAt === undefined ? existing.endsAt : input.endsAt;
     if (endsAt && endsAt < startsAt) {
-        throw badRequest('endsAt must not precede startsAt');
+        throw codedBadRequest('AGRI_EVENT_ENDS_BEFORE_START', 'endsAt must not precede startsAt');
     }
 
-    const event = await (await globalDb()).agriEvent.update({ where: { id }, data: input });
+    const data = {
+        ...input,
+        ...(input.title !== undefined ? { title: cleanTitle(input.title) } : {}),
+        ...(input.description !== undefined ? { description: cleanOptional(input.description) } : {}),
+        ...(input.place !== undefined ? { place: cleanOptional(input.place) } : {}),
+    };
+    const event = await (await globalDb()).agriEvent.update({ where: { id }, data });
     invalidateAgriEventsCache();
     logger.info('agri-events.event_updated', {
         component: 'agri-events',
         actorType: 'PLATFORM_ADMIN',
-        requestId: actor.requestId,
+        actorRef: moderatorRefFor(by.actor),
+        requestId: by.requestId,
         agriEventId: event.id,
         fields: Object.keys(input),
     });
     return event;
 }
 
-export async function deleteAgriEvent(id: string, actor: PlatformActor): Promise<void> {
+export async function deleteAgriEvent(id: string, by: PlatformActor): Promise<void> {
     const existing = await (await globalDb()).agriEvent.findUnique({
         where: { id },
         select: { id: true },
     });
-    if (!existing) throw notFound('Agriculture event not found');
+    if (!existing) throw notFoundEvent();
     await (await globalDb()).agriEvent.delete({ where: { id } });
     invalidateAgriEventsCache();
     logger.info('agri-events.event_deleted', {
         component: 'agri-events',
         actorType: 'PLATFORM_ADMIN',
-        requestId: actor.requestId,
+        actorRef: moderatorRefFor(by.actor),
+        requestId: by.requestId,
         agriEventId: id,
     });
 }

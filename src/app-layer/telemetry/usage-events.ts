@@ -24,8 +24,10 @@
 /**
  * Where a `screen_opened` happened.
  *
- * The route-shaped values mirror iOS's `AppSurface` raw values; the three
- * without a leading slash are screens that are not routes. They are `surface`
+ * The route-shaped values mirror the iOS raw values (`AppSurface`, and
+ * `UsageEvents.Screen` for the screens that are not on the bottom bar); the
+ * values without a leading slash are screens that are not routes, or whose
+ * route carries a record id that must never reach this table. They are `surface`
  * VALUES rather than separate event names so the superuser page groups every
  * screen one way — a screen that is not a route is still a screen.
  */
@@ -41,6 +43,45 @@ export const USAGE_SURFACES = [
     '/dashboard',
     '/notifications',
     '/documents',
+    // «Промоции». iOS has emitted it since its `AppSurface` gained the case
+    // (#528) and the server dropped every one, because this list never did.
+    '/offers',
+
+    // ── social (P8/P9, owner ruling 2026-12-20: measured NOW, for OD9) ──
+    //
+    // The bottom-bar hub decision (P10.1, #1201) needs to know whether anybody
+    // opens these, and until this landed they were invisible to the evidence.
+    //
+    // A STATIC screen takes its route. A screen whose route carries an id — a
+    // channel, a post, a conversation — takes a fixed snake_case name instead,
+    // never the route with the id in it, and never the route with the id cut
+    // off: `/channels` is the directory, and filing every feed under it would
+    // make the directory look busier than it is by exactly the traffic it
+    // exists to lead to.
+    '/channels',
+    '/channels/for-you',
+    'channel_feed',
+    'channel_thread',
+    // «Съобщения»: one inbox for exchange threads AND direct messages (P8.4).
+    '/exchange/threads',
+    'exchange_conversation',
+    'dm_conversation',
+    // The farm's public profile: its editor, and somebody else's farm opened
+    // in the app. The person's display name has no screen of its own — it is
+    // set from the prompt on a channel feed, which `channel_feed` covers.
+    '/admin/public-profile',
+    'public_farm',
+
+    // ── the hub-navigation trial (P10.1) ──
+    //
+    // Accepted before the routes exist, so the trial is measured from its
+    // first day whichever PR lands first. Static routes: the web's prefix
+    // match reports them with no mapping of their own.
+    '/hubs/home',
+    '/hubs/field',
+    '/hubs/conversations',
+    '/hubs/profile',
+
     'mechanisator_home',
     'profile',
     'menu',

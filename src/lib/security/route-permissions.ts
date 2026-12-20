@@ -284,6 +284,20 @@ export const ROUTE_PERMISSIONS: readonly RoutePermissionRule[] = [
             'in-handler via assertPlatformSupport; admin.manage is the audited role ' +
             'floor, not the isolation practice.',
     },
+    // «Каталог на събитията» (#3078) — the owner console's SESSION door onto the global
+    // events catalogue. `AgriEvent` has no `tenantId` and every farm's calendar
+    // and every crop/topic channel's EVENT card reads it, so `admin.manage`
+    // alone would let any farm's ADMIN publish an event to all of them; the
+    // handler adds `assertPlatformSupport`. The keyed `/api/admin/agri-events`
+    // stays for scripts.
+    {
+        path: new RegExp(`^${T}\\/admin\\/agri-events(\\/.*)?$`),
+        permission: 'admin.manage',
+        note:
+            'Global events catalogue — an event here appears in every farm\'s calendar and ' +
+            'in the channel EVENT cards, and the table is tenantless. Platform-tenant gated ' +
+            'in-handler via assertPlatformSupport; admin.manage is the audited role floor.',
+    },
     // #3095 — the agro calendar's override console, the phone's SESSION door.
     // The calendar is the same for every farm (no tenant), so `admin.manage`
     // alone would let any farm's ADMIN rewrite every farm's agronomy; the

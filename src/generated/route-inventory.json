@@ -85,6 +85,11 @@
       "documented": true
     },
     {
+      "path": "/api/account/nav-trial",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/account/passkeys",
       "status": "live",
       "documented": true
@@ -883,6 +888,16 @@
     },
     {
       "path": "/api/t/{tenantSlug}/admin/access-keys/{id}/revoke",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/t/{tenantSlug}/admin/agri-events",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/t/{tenantSlug}/admin/agri-events/{eventId}",
       "status": "live",
       "documented": true
     },

@@ -12,6 +12,7 @@ export {};
 
 const mockAgriEvent = {
     create: jest.fn(),
+    findMany: jest.fn(),
     update: jest.fn(),
     delete: jest.fn(),
     findUnique: jest.fn(),
@@ -19,14 +20,16 @@ const mockAgriEvent = {
 };
 
 jest.mock('@/lib/prisma', () => ({ prisma: { agriEvent: mockAgriEvent } }));
+const mockLogInfo = jest.fn();
 jest.mock('@/lib/observability', () => ({
-    logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+    logger: { info: (...a: unknown[]) => mockLogInfo(...a), warn: jest.fn(), error: jest.fn() },
 }));
 
 import {
     createAgriEvent,
     updateAgriEvent,
     deleteAgriEvent,
+    listAgriEventsForConsole,
     hasUpcomingAgriEvents,
     invalidateAgriEventsCache,
 } from '@/app-layer/usecases/agri-events';
@@ -36,7 +39,7 @@ import {
     AGRI_EVENT_CATEGORIES,
 } from '@/app-layer/schemas/agri-event.schemas';
 
-const actor = { requestId: 'test-req' };
+const actor = { actor: { kind: 'platform-key' as const, generation: 'current' as const }, requestId: 'test-req' };
 
 beforeEach(() => {
     jest.clearAllMocks();
@@ -197,5 +200,82 @@ describe('hasUpcomingAgriEvents', () => {
             where: { OR: [{ endsAt: { gte: now } }, { endsAt: null, startsAt: { gte: now } }] },
             select: { id: true },
         });
+    });
+});
+
+describe('#3078 — the owner console path', () => {
+    it('sanitises free text at the usecase, so either door stores the same thing', async () => {
+        mockAgriEvent.create.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({
+            id: 'ev-1',
+            category: 'fair',
+            startsAt: new Date('2027-05-01T07:00:00.000Z'),
+            ...data,
+        }));
+        await createAgriEvent(
+            {
+                title: '  <b>Synthetic</b> fixture event ',
+                category: 'fair',
+                startsAt: new Date('2027-05-01T07:00:00.000Z'),
+                place: '<script>x</script>',
+                description: '   ',
+            },
+            actor,
+        );
+        const data = mockAgriEvent.create.mock.calls[0]![0].data;
+        expect(data.title).toBe('Synthetic fixture event');
+        // An optional field emptied by sanitising becomes NULL — one spelling
+        // of "no place", not an empty string beside a NULL.
+        expect(data.place).toBeNull();
+        expect(data.description).toBeNull();
+    });
+
+    it('refuses a title that sanitises to nothing, with a code', async () => {
+        await expect(
+            createAgriEvent(
+                { title: '<i></i>  ', category: 'fair', startsAt: new Date('2027-05-01T07:00:00.000Z') },
+                actor,
+            ),
+        ).rejects.toMatchObject({ code: 'AGRI_EVENT_TITLE_REQUIRED' });
+        expect(mockAgriEvent.create).not.toHaveBeenCalled();
+    });
+
+    it('logs WHO decided from the actor — user:<id> for a session, never the request id', async () => {
+        mockAgriEvent.findUnique.mockResolvedValue({ id: 'ev-1' });
+        mockAgriEvent.delete.mockResolvedValue({ id: 'ev-1' });
+        await deleteAgriEvent('ev-1', { actor: { kind: 'user', userId: 'u-owner' }, requestId: 'spoofed-by-caller' });
+        const fields = mockLogInfo.mock.calls.find((c) => c[0] === 'agri-events.event_deleted')![1];
+        expect(fields.actorRef).toBe('user:u-owner');
+        // The request id is still logged — as correlation, beside the actor.
+        expect(fields.requestId).toBe('spoofed-by-caller');
+    });
+
+    it('the keyed door logs the key generation', async () => {
+        mockAgriEvent.findUnique.mockResolvedValue({ id: 'ev-1' });
+        mockAgriEvent.delete.mockResolvedValue({ id: 'ev-1' });
+        await deleteAgriEvent('ev-1', actor);
+        const fields = mockLogInfo.mock.calls.find((c) => c[0] === 'agri-events.event_deleted')![1];
+        expect(fields.actorRef).toBe('platform-key:current');
+    });
+
+    it('a missing row is a CODED 404', async () => {
+        mockAgriEvent.findUnique.mockResolvedValue(null);
+        await expect(deleteAgriEvent('nope', actor)).rejects.toMatchObject({ code: 'AGRI_EVENT_NOT_FOUND' });
+    });
+
+    it('lists upcoming and past with the same "not yet ended" predicate, both bounded', async () => {
+        mockAgriEvent.findMany.mockResolvedValue([]);
+        const now = new Date('2027-01-10T10:00:00.000Z');
+        await listAgriEventsForConsole({ now });
+        const [upcomingArgs, pastArgs] = mockAgriEvent.findMany.mock.calls.map((c) => c[0]);
+        expect(upcomingArgs.where).toEqual({
+            OR: [{ endsAt: { gte: now } }, { endsAt: null, startsAt: { gte: now } }],
+        });
+        expect(pastArgs.where).toEqual({
+            OR: [{ endsAt: { lt: now } }, { endsAt: null, startsAt: { lt: now } }],
+        });
+        expect(upcomingArgs.take).toBe(100);
+        expect(pastArgs.take).toBe(50);
+        expect(upcomingArgs.orderBy[0]).toEqual({ startsAt: 'asc' });
+        expect(pastArgs.orderBy[0]).toEqual({ startsAt: 'desc' });
     });
 });

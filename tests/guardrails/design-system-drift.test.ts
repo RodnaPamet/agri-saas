@@ -551,6 +551,16 @@ describe('New page token discipline', () => {
         //
         // MEASURED from the failing assertion (101), for the reason the line
         // above gives.
+        // 101 -> 104 (ADR 0003): the bottom-bar trial's four hub pages,
+        // `hubs/{home,field,conversations,profile}/page.tsx`. Each is a
+        // one-line server wrapper over the shared `HubPage` component under
+        // `src/components/nav/hubs/`, so the four page files carry no
+        // className at all — the vocabulary lives in the component, and it is
+        // semantic (`space-y-section`, `gap-default`, `text-content-muted`,
+        // `border-border-default`, `bg-bg-default`). Not promoted to MIGRATED_PAGES for the
+        // reason the «За Вас» note above gives: a launcher is not an
+        // EntityListPage. MEASURED from the failing assertion on the merge
+        // with main (104), not computed as +4 — main moved underneath twice.
         // THE DENOMINATOR, BEFORE THE CAP — #2377.
         //
         // `unmigrated` derives from `allPages`, so a walk that found nothing
@@ -567,11 +577,11 @@ describe('New page token discipline', () => {
         // does not move it, and far above zero so an emptied walk fails.
         console.log(
             `[design-system-drift] ${allPages.length} page-ish file(s) under the tenant tree, `
-                + `${unmigrated.length} unmigrated (cap 101)`,
+                + `${unmigrated.length} unmigrated (cap 104)`,
         );
         expect(allPages.length).toBeGreaterThanOrEqual(80);
 
-        expect(unmigrated.length).toBeLessThanOrEqual(101);
+        expect(unmigrated.length).toBeLessThanOrEqual(104);
     });
 
     it('migrated page count is at least 4', () => {

@@ -135,9 +135,10 @@
  * fields lives. The write path deliberately does not become a second
  * projection that can disagree with it.
  *
- * The `AgriEvent` catalogue having no automatic producer is why P9.4's `EVENT`
- * channel-card kind reports itself dormant — tracked on #3078. This POST is
- * the manual door, and it is the only one.
+ * The `AgriEvent` catalogue is entered BY HAND (owner ruling 2026-12-20). This
+ * POST is the keyed door, for scripts; the owner console's session door is
+ * described in `agri-events-admin.paths.ts` (#3078). P9.4's `EVENT` channel
+ * card is dormant exactly while neither door has put an upcoming event in.
  */
 import { z } from '@/lib/openapi/zod';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
@@ -247,9 +248,10 @@ export function registerPlatformReviewPaths(registry: OpenAPIRegistry): void {
             + 'Answers `{ id }` only. The row is read back through the tenant-facing '
             + 'calendar, which owns the projection every consumer uses — this write path '
             + 'deliberately does not become a second one that can disagree with it.\n\n'
-            + 'This is the catalogue whose lack of an automatic producer makes the `EVENT` '
-            + 'channel-card kind report itself dormant (#3078). This operation is the '
-            + 'manual door, and the only one.',
+            + 'This is the KEYED door, for scripts; a person uses the owner console, whose '
+            + 'session door is `POST /api/t/{tenantSlug}/admin/agri-events` (#3078). Both '
+            + 'write through one usecase. The actor logged is the key GENERATION '
+            + '(`platform-key:<generation>`), never a header.',
         tags: TAGS,
         security: PLATFORM_KEY,
         body: CreateAgriEventSchema,
