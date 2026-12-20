@@ -22157,6 +22157,69 @@ exports[`API contract — per-schema snapshots schema: OwnBlock 1`] = `
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: OwnReferral 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "code": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Ten opaque characters, or null until minted. Carries no name, id, email or farm, so a link built from it is safe to post in a public Viber group.",
+      "example": "k7q2m9xdh4"
+    },
+    "url": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The link to share, \`{origin}/r/{code}\`. Null with \`code\`. Clients share THIS rather than composing one, so web and phone cannot disagree on the address."
+    },
+    "opened": {
+      "type": "integer",
+      "description": "Times the landing page was opened by a browser that ran its script. A funnel number, not a count of people. Link-preview crawlers (Viber draws one for every group member) run no script and are not counted."
+    },
+    "registered": {
+      "type": "integer",
+      "description": "People who went on to register their FIRST farm from this link. Counts every one; \`farms\` lists the most recent."
+    },
+    "farms": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The farm's PUBLISHED brand name, or null when it has published none — render a neutral placeholder («Стопанство (непубликувано)»). Never the registered name, which can be a sole trader's own name, and never the person."
+          },
+          "registeredAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the farm was registered (ISO 8601)."
+          }
+        },
+        "required": [
+          "name",
+          "registeredAt"
+        ]
+      },
+      "description": "The farms registered through this link, newest first, at most 50."
+    }
+  },
+  "required": [
+    "code",
+    "url",
+    "opened",
+    "registered",
+    "farms"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: OwnReport 1`] = `
 "{
   "type": "object",
@@ -28512,6 +28575,53 @@ exports[`API contract — per-schema snapshots schema: RedeemAccessKeyResponse 1
   "required": [
     "ok",
     "granted"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: ReferralLead 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "contactName": {
+      "type": "string"
+    },
+    "contactPhone": {
+      "type": "string"
+    },
+    "contactEmail": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "referred": {
+      "type": "boolean",
+      "description": "Came through a live invitation. The inviter is not named."
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "contactedAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "id",
+    "contactName",
+    "contactPhone",
+    "contactEmail",
+    "referred",
+    "createdAt",
+    "contactedAt"
   ]
 }"
 `;

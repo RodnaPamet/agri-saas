@@ -404,6 +404,17 @@ const PLATFORM_ONLY_RLS_MODELS: ReadonlyMap<string, readonly string[]> = new Map
     // other: a platform-key route runs privileged and would read these rows
     // fine, which is the moderation console the guard is about.
     ['NoticeScore', ['superuser_bypass']],
+    // P10.5 (#1201) — referrals. Bypass-only: every read and write is in
+    // `usecases/referrals.ts` on the privileged path, keyed on the caller's own
+    // id (the inviter's code and counts) or on a code arriving from the
+    // anonymous landing beacon. An `app_user` arm would serve nothing — and
+    // on `ReferralAttribution` a SELECT arm keyed on the inviter would be the
+    // way to learn WHO registered, which the inviter is deliberately never told.
+    ['ReferralCode', ['superuser_bypass']],
+    ['ReferralAttribution', ['superuser_bypass']],
+    // §1b — a would-be farm owner's contact details. Written by the anonymous
+    // form on the privileged path; read only by the platform console.
+    ['ReferralLead', ['superuser_bypass']],
     // #3020 — a person-scoped push quiet hours held back, waiting for the
     // 06:00 summary. Bypass-only, and this one is not a moderation internal:
     // it is written by a JOB (`person-push-send`) and drained by a JOB

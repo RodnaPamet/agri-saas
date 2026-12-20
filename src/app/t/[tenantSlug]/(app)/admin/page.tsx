@@ -225,6 +225,18 @@ export default async function AdminPage({
                         {t('hub.agriEvents')}
                     </Link>
                 ) : null}
+                {/* «Заявки за достъп» (P10.5 §1b) — same condition; the page
+                    and its route gate on the platform tenant on their own. */}
+                {usageConsole ? (
+                    <Link
+                        href={tenantHref('/admin/referral-leads')}
+                        className={buttonVariants({ variant: 'secondary' })}
+                        id="referral-leads-pill-btn"
+                    >
+                        <ScrollText className="w-3.5 h-3.5" />
+                        {t('hub.referralLeads')}
+                    </Link>
+                ) : null}
                 <Link
                     href={tenantHref('/admin/security')}
                     className={buttonVariants({ variant: 'secondary' })}

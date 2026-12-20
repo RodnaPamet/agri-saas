@@ -44,6 +44,7 @@ import {
     ToggleRight,
     TrendingUp,
     type LucideIcon,
+    UserPlus,
     Warehouse,
     Wheat,
     X,
@@ -135,6 +136,8 @@ export function useNavSections(): NavSectionDef[] {
     // "my channels vanished" rather than an error.
     const channelsEnabled = tenant.channelsEnabled === true;
     const libraryEnabled = tenant.libraryEnabled === true;
+    // P10.5 — same inverted polarity as `channelsEnabled`: absent is FALSE.
+    const referralsEnabled = tenant.referralsEnabled === true;
 
     // R13-PR7 — tenant sidebar restructure.
     //
@@ -325,6 +328,17 @@ export function useNavSections(): NavSectionDef[] {
                     icon: BookOpen,
                     visible: libraryEnabled,
                 },
+                // «Покани земеделец» (P10.5, #1201) — invite another farmer to
+                // register a farm of their OWN, mainly by Viber. Never a
+                // membership: inviting a colleague INTO this farm is
+                // «Членове», a different act with a different noun.
+                // `pages-are-reachable` counts THIS line as the way in.
+                {
+                    href: tenantHref('/invite-farmer'),
+                    label: t('inviteFarmer'),
+                    icon: UserPlus,
+                    visible: referralsEnabled,
+                },
             ]),
         },
         {
@@ -412,6 +426,16 @@ export function useNavSections(): NavSectionDef[] {
                 {
                     href: tenantHref('/admin/access-keys'),
                     label: t('platformAccessKeys'),
+                    icon: KeyRound,
+                    visible: tenant.isPlatformTenant === true,
+                },
+                // «Заявки за достъп» (P10.5 §1b) — invited would-be farm owners
+                // waiting for a call about a key. Next to the keys because
+                // that is what the call ends in. Same `=== true`; the page
+                // `notFound()`s and the route asserts platform support itself.
+                {
+                    href: tenantHref('/admin/referral-leads'),
+                    label: t('platformReferralLeads'),
                     icon: KeyRound,
                     visible: tenant.isPlatformTenant === true,
                 },

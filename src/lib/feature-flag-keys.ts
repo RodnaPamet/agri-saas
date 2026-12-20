@@ -239,6 +239,15 @@ export const REFERENCED_FLAG_KEYS = [
     'social.person-blocks',
     'social.public-profile',
     /**
+     * P10.5 (#1201) — referrals through Viber (OD28). Gates
+     * `GET`/`POST /api/social/referrals`, the «Покани земеделец» page, and
+     * whether a `/r/{code}` link is LIVE — resolved for the code's OWNER, so
+     * turning it off kills every outstanding link within the cache's 30s.
+     * Dark by default; the owner inserts the row. A referral grants nothing,
+     * so the flag gates a funnel, not an entry.
+     */
+    'social.referrals',
+    /**
      * #493 — product-usage telemetry ingest. Default OFF, and the ONLY way to
      * turn telemetry off without shipping an image, which is why it is a
      * runtime flag rather than a build-time constant.

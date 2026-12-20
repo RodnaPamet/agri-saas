@@ -117,6 +117,18 @@ export const ALL_SCHEDULES: ScheduleDefinition[] = [
     },
     {
         /**
+         * P10.5 §1b — tell platform staff that a would-be farm owner asked to
+         * be contacted about an access key. Batched every 10 minutes, one
+         * message per recipient per run, for `notice-triage-alert`'s reason:
+         * the form behind it needs no credential.
+         */
+        name: 'referral-lead-alert',
+        pattern: '*/10 * * * *',  // every 10 minutes
+        description: 'Mail platform staff about referral leads awaiting contact (P10.5)',
+        defaultPayload: {},
+    },
+    {
+        /**
          * #2495 step 5 — purge the documents whose retention period has run out.
          *
          * Daily, which only decides how long past its expiry day a document

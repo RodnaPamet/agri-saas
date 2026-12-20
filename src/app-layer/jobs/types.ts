@@ -464,6 +464,11 @@ export interface NoticeTriageAlertPayload {
     limit?: number;
 }
 
+/** P10.5 §1b — batched staff alert about referral leads. */
+export interface ReferralLeadAlertPayload {
+    limit?: number;
+}
+
 export interface AccountErasureSweepPayload {
     /** Cap for this run. Defaults to 25. */
     limit?: number;
@@ -1128,6 +1133,7 @@ export interface JobPayloadMap {
     'document-retention-sweep': DocumentRetentionSweepPayload;
     'document-drive-copy-sweep': DocumentDriveCopySweepPayload;
     'notice-triage-alert': NoticeTriageAlertPayload;
+    'referral-lead-alert': ReferralLeadAlertPayload;
     'sync-pull': SyncPullPayload;
     'compliance-snapshot': ComplianceSnapshotPayload;
     'key-rotation': KeyRotationPayload;
@@ -1607,6 +1613,15 @@ export const JOB_DEFAULTS: Record<JobName, {
     // sent nothing and the next scheduled run is the retry. `attempts: 2`
     // would mean two messages to the one mailbox that has to stay readable
     // during an incident.
+    // P10.5 §1b — ONE attempt, `notice-triage-alert`'s reason: a retry would
+    // re-mail staff, and the stamp only follows a send that resolved, so the
+    // next scheduled run is the retry.
+    'referral-lead-alert': {
+        attempts: 1,
+        backoff: { type: 'exponential', delay: 10000 },
+        removeOnComplete: 200,
+        removeOnFail: 500,
+    },
     'notice-triage-alert': {
         attempts: 1,
         // Inert — `attempts: 1` leaves nothing to delay.

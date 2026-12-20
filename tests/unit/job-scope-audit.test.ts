@@ -119,6 +119,10 @@ describe('Executor Registry — tenantId propagation audit', () => {
             // notices awaiting triage. A notice belongs to no farm — the
             // table is tenantless — and the recipient is a role mailbox from
             // `DSA_CONTACT_EMAIL`, not a tenant's compliance address.
+            // referral-lead-alert (P10.5 §1b) mails PLATFORM staff about
+            // referral leads. A lead is a person with no farm — the table is
+            // tenantless by ruling — and the recipients are the platform
+            // tenant's staff, resolved inside the job, not a tenant payload.
             // account-erasure-sweep (P5.6b) erases an ACCOUNT, which belongs to
             // a person rather than to a farm — and the person may hold several
             // farms or none. A tenantId would be contradictory rather than
@@ -231,7 +235,7 @@ describe('Executor Registry — tenantId propagation audit', () => {
             // (`DemTile` / `DemRaster`, no tenantId) for every farm's fields at
             // once — `cadastre-lookup-index`'s position: one published dataset,
             // no farm to have forgotten.
-            if (['dem-tile-sync', 'cadastre-lookup-index', 'cadastre-folder-map', 'person-push-send', 'person-push-summary', 'channel-cards', 'channel-digest', 'zarnoborsa-pull', 'mzh-prices-pull', 'source-document-watch', 'source-document-discovery', 'channel-auto-hide', 'usage-event-retention', 'machine-position-sweep', 'health-check', 'sync-pull', 'sharepoint-delta-sync-dispatch', 'sharepoint-subscription-renew', 'risk-appetite-monitor', 'risk-snapshot', 'report-delivery', 'exchange-expiry-sweep', 'market-prices-pull', 'market-prices-barchart', 'market-news-pull', 'news-event-extraction', 'support-scheme-extraction', 'promotion-lead-retention', 'insurance-lead-retention', 'process-outbox', 'zero-success-route-check', 'unverified-account-sweep', 'mail-canary', 'statement-dispatch', 'notice-score', 'account-erasure-sweep', 'notice-triage-alert', 'document-retention-sweep', 'document-drive-copy-sweep', 'memory-extract'].includes(jobName)) continue;
+            if (['dem-tile-sync', 'cadastre-lookup-index', 'cadastre-folder-map', 'person-push-send', 'person-push-summary', 'channel-cards', 'channel-digest', 'zarnoborsa-pull', 'mzh-prices-pull', 'source-document-watch', 'source-document-discovery', 'channel-auto-hide', 'usage-event-retention', 'machine-position-sweep', 'health-check', 'sync-pull', 'sharepoint-delta-sync-dispatch', 'sharepoint-subscription-renew', 'risk-appetite-monitor', 'risk-snapshot', 'report-delivery', 'exchange-expiry-sweep', 'market-prices-pull', 'market-prices-barchart', 'market-news-pull', 'news-event-extraction', 'support-scheme-extraction', 'promotion-lead-retention', 'insurance-lead-retention', 'process-outbox', 'zero-success-route-check', 'unverified-account-sweep', 'mail-canary', 'statement-dispatch', 'notice-score', 'account-erasure-sweep', 'notice-triage-alert', 'referral-lead-alert', 'document-retention-sweep', 'document-drive-copy-sweep', 'memory-extract'].includes(jobName)) continue;
 
             // If the parameter is named _payload, it means tenantId is being ignored
             if (paramName.startsWith('_')) {

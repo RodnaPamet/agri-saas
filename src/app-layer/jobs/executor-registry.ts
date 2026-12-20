@@ -1141,6 +1141,14 @@ executorRegistry.register('notice-triage-alert', async (payload) => {
     return result;
 });
 
+// ── referral-lead-alert (P10.5 §1b) ──────────────────────────────────
+
+executorRegistry.register('referral-lead-alert', async (payload) => {
+    const { runReferralLeadAlert } = await import('./referral-lead-alert');
+    const { result } = await runReferralLeadAlert({ limit: payload.limit });
+    return result;
+});
+
 // ── document-drive-copy-sweep («Документи», #2495 step 4) ────────────
 
 executorRegistry.register('document-drive-copy-sweep', async (payload) => {

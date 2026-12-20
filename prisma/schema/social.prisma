@@ -841,3 +841,91 @@ model MessageReaction {
   @@unique([messageId, userId, emoji])
   @@index([messageId])
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// P10.5 (#1201) — referrals: a farmer invites another farmer to register a
+// farm of THEIR OWN. OD28: a referral never joins anybody to anything. These
+// two tables grant nothing — no membership, no access key, no seat — and the
+// only reader of an attribution is a COUNT shown back to the inviter.
+//
+// Person-scoped and tenantless, like `UserBlock`: an invitation is from a
+// person, and the farm the invitee creates is not the inviter's business. No
+// FK to `User`, matching `UserBlock` / `MessageReaction` — erasure runs from
+// `PERSONAL_DATA_REGISTRY`, not from a cascade (P5.6 pseudonymises the user
+// rather than deleting it, so a `User` cascade would never fire anyway).
+//
+// `superuser_bypass` is the ONLY policy on both: every read and write is on the
+// privileged path in `usecases/referrals.ts`, keyed on the caller's own id.
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// One opaque invitation code per person. P10.5 (#1201).
+///
+/// The code is the ONLY thing in a referral URL (`/r/{code}`), so it must be
+/// safe to post in a public Viber group: random, carrying no name, id, email or
+/// farm, and not resolvable to the inviter by anybody but the server.
+model ReferralCode {
+  id        String   @id @default(cuid())
+  /// The inviter. One code per person — re-asking returns the same code.
+  userId    String   @unique
+  /// Ten characters of the access-key alphabet, lower case (~49 bits).
+  code      String   @unique
+  /// Times the landing page was opened by a browser that ran its script.
+  /// A FUNNEL number, not a count of people: one person opening twice counts
+  /// twice. Link-preview crawlers run no script, so they do not count.
+  openCount Int      @default(0)
+  createdAt DateTime @default(now())
+
+  attributions ReferralAttribution[]
+  leads        ReferralLead[]
+}
+
+/// "This person registered a farm after following that code." P10.5 (#1201).
+///
+/// Written ONCE, when the invitee creates their FIRST farm — never on a page
+/// view, never at sign-up, and never for a person who already had a farm.
+/// The inviter is told only how many such rows their code has, never who.
+model ReferralAttribution {
+  id             String   @id @default(cuid())
+  referralCodeId String
+  /// The person who registered. Unique: a person is referred at most once.
+  inviteeUserId  String   @unique
+  /// The farm the invitee registered (owner ruling 2026-12-20: the inviter
+  /// sees WHICH farms, by their PUBLISHED name only). No FK and not named
+  /// `tenantId`: this table is tenantless, and a farm deleted later leaves
+  /// the attribution counted with no name rather than cascading it away.
+  farmTenantId   String?
+  createdAt      DateTime @default(now())
+
+  referralCode ReferralCode @relation(fields: [referralCodeId], references: [id], onDelete: Cascade)
+
+  @@index([referralCodeId])
+}
+
+/// A would-be farm owner who followed a referral and asked to be contacted
+/// about an access key (owner ruling 2026-12-20, P10.5 §1b). Tenantless: the
+/// person has no account and no farm, and inventing one would file them under
+/// somebody else's. Read only by the platform console; contact fields are
+/// encrypted under the GLOBAL KEK (no tenant to hold a DEK) and the row is
+/// deleted once staff have dealt with it.
+model ReferralLead {
+  id                 String    @id @default(cuid())
+  /// The invitation followed, if it is still live. SetNull: a lead survives
+  /// its code (the person still asked to be called).
+  referralCodeId     String?
+  contactName        String
+  contactPhone       String
+  contactEmail       String?
+  /// The consent line they ticked, and which version of it.
+  consentAt          DateTime
+  consentTextVersion String
+  /// Stamped when the staff alert covering this lead was SENT.
+  alertedAt          DateTime?
+  /// Stamped by staff in the console once somebody has called.
+  contactedAt        DateTime?
+  createdAt          DateTime  @default(now())
+
+  referralCode ReferralCode? @relation(fields: [referralCodeId], references: [id], onDelete: SetNull)
+
+  @@index([referralCodeId])
+  @@index([createdAt])
+}

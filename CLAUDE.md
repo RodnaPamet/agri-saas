@@ -3900,6 +3900,47 @@ the handle, the listing or a recipient. The panel records nothing itself: the
 public page has no tenant and no session, so a visitor's share is NOT counted
 — an event with neither is one the ingest would drop anyway.
 
+### P10.5 — referrals through Viber: TWO invitations, and only one of them grants
+
+Owner rulings OD28 and 2026-12-20. «Покани земеделец» (`/t/{slug}/invite-farmer`,
+sidebar, flag `social.referrals`, default OFF) carries two invitations that
+must never be confused. Note:
+`docs/implementation-notes/2026-12-20-p10-5-viber-referrals.md`.
+
+| | farm-owner invitation | mechanisator invitation |
+|---|---|---|
+| grants | **nothing** | a МЕХАНИЗАТОР membership of the inviter's farm |
+| link | `/r/{code}`, one per PERSON, safe to post in a Viber group | `/invite/{token}`, one per invitee, single-use, 7 days, email-bound |
+| mechanism | `ReferralCode` (new) | the EXISTING `TenantInvite` via `POST /admin/members` |
+| access key | still needed — the page collects a phone number for staff to call | not needed: redeeming a MECHANISATOR invite already stamps `accessGrantedAt` (#3463) |
+| who may send | anybody with the flag | `admin.members` holders only |
+
+**The farm-owner invitation grants nothing**: no `TenantMembership`, no
+`AccessKey`, no `accessGrantedAt`, because a link posted in a group is public.
+`/r/{code}` shows the inviter's PUBLISHED `PersonProfile.displayName` (else no
+name — never `User.name`) and asks for a name, phone and explicit consent,
+which becomes a tenantless `ReferralLead` (global KEK, bypass-only RLS). Staff
+are the platform tenant's ACTIVE OWNER/ADMINs: `referral-lead-alert` mails them
+a COUNT every 10 minutes and they work the list at `/admin/referral-leads`
+(platform tenant only: `admin.manage` + `assertPlatformSupport`). A lead is
+never filed under any farm.
+
+**The mechanisator invitation is NOT a new grant path** — it is the staff
+invite with role MECHANISATOR, so it stays on `no-auto-join`'s allowlist and
+the access-key bypass applies only to redeeming one. Do not build a second
+membership mechanism for it. `referrals-grant-nothing` asserts both
+directions: no farm-owner file names `/admin/members`, and the mechanisator
+panel writes only there, only as MECHANISATOR.
+
+**The inviter sees** opens (a count, from the page's script beacon — Viber's
+preview crawler runs none) and the farms registered through the code, by the
+farm's PUBLISHED `FarmBrand.displayName` only, else «Стопанство
+(непубликувано)». The registered name can be a sole trader's own (OD2), so it
+is never shown. Attribution happens in `POST /api/me/farms`, at a person's FIRST
+farm, best-effort, never for one's own code, recording `farmTenantId`. The flag
+is resolved for the code's OWNER, not the anonymous visitor — a cohort row
+answers off for a null user.
+
 ### P10.8 — «Предположение на ИИ», and why the photo is never stored
 
 `POST /api/t/{slug}/photo-hint` (multipart `photo`) answers a cautious hint from

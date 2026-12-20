@@ -307,6 +307,14 @@ describe('§5 every ERASE entry says HOW, and no RETAIN entry pretends to', () =
             // undeliverable instruction addressed to a random id, which the
             // summary would then count for ever.
             'PersonPushDeferral',
+            // P10.5 (#1201) — a person's own referral code, and the fact that a
+            // person registered through somebody's link. Neither has a second
+            // owner: the inviter sees only a COUNT of attributions, so deleting
+            // the invitee's row lowers a number rather than destroying a
+            // record anybody else holds. Pseudonymising the code's `userId`
+            // would leave a live link pointing at nobody.
+            'ReferralAttribution',
+            'ReferralCode',
             'UserBlock',
         ]);
     });

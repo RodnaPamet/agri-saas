@@ -696,6 +696,16 @@ describe('CI Guard: No direct prisma in tenant-scoped code', () => {
         // like `AccessKey`: a sign-in happens before any farm. Classified in
         // rls-coverage; every read is keyed on the person or the credential id.
         'passkeys.ts',
+        // P10.5 (#1201) — `ReferralCode` / `ReferralAttribution` are tenantless
+        // and bypass-only (rls-coverage, PLATFORM_ONLY_RLS_MODELS): a referral
+        // is a PERSON's, and the beacon that counts an open runs before its
+        // caller has an account. Every statement is keyed on the session's own
+        // userId or on a code; nothing takes a person id from a request.
+        'referrals.ts',
+        // P10.5 §1b — `ReferralLead` is tenantless and bypass-only, the same
+        // posture: the anonymous form writes it before anybody has an account,
+        // and only the platform console (gated at its route) reads it.
+        'referral-leads.ts',
         // Trends (feat/trends-data-backbone) — `MarketPriceSeries` /
         // `MarketPricePoint` are GLOBAL market-price cache tables (no tenantId
         // / no RLS, like SoilSample / CadastreArchive / Framework), shared

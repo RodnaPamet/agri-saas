@@ -49,7 +49,9 @@
         "platformModeration": "Notices",
         "platformFeatures": "Features",
         "platformAccessKeys": "Access keys",
-        "platformPrices": "Manage prices"
+        "platformReferralLeads": "Access requests",
+        "platformPrices": "Manage prices",
+        "inviteFarmer": "Invite a farmer"
     },
     "common": {
         "filterGroups": {
@@ -1531,6 +1533,7 @@
             "riskAppetite": "Risk Appetite",
             "usage": "Usage",
             "agriEvents": "Event catalogue",
+            "referralLeads": "Access requests",
             "publicProfile": "Public profile",
             "notifications": "Notifications",
             "ledgerIntegrity": "Ledger Integrity"
@@ -7224,6 +7227,11 @@
             "failed": "That could not be changed. Please try again."
         }
     },
+    "referralLeadAlert": {
+        "subject": "Agrent — access-key requests: {total}",
+        "intro": "New requests from invited farmers who want to be contacted about an access key: {total}.",
+        "consoleHint": "Open the console to see names and phone numbers. They are deliberately left out of this message:"
+    },
     "noticeTriage": {
         "subject": "Agrent moderation — urgent: {urgent}, waiting: {total}",
         "intro": "Notices waiting in the moderation queue: {total}. Of those, urgent: {urgent}. They are listed oldest first — the handling time is measured from the moment each was filed.",
@@ -7360,6 +7368,30 @@
         "displayNameError": "Your name could not be saved.",
         "displayNameSkipped": "Your posts will be signed with your farm's name only.",
         "authorNameAndFarm": "{name}, {farm}"
+    },
+    "referralLeadsConsole": {
+        "breadcrumbAdmin": "Administration",
+        "breadcrumbCurrent": "Access requests",
+        "title": "Access requests",
+        "description": "Invited farmers who want to be contacted about an access key. Once you have reached them, mark the request and delete it.",
+        "colName": "Name",
+        "colPhone": "Phone",
+        "colEmail": "Email",
+        "colStatus": "Status",
+        "colCreated": "Received",
+        "waiting": "Awaiting a call",
+        "contacted": "Contacted",
+        "viaInvitation": "via an invitation",
+        "markContacted": "Mark as contacted",
+        "delete": "Delete request",
+        "deletedToast": "Request deleted",
+        "undo": "Undo",
+        "actionFailed": "That did not work. Please try again.",
+        "loadFailed": "The requests could not be loaded.",
+        "emptyTitle": "No requests",
+        "emptyDescription": "Farmers who ask for an access key through an invitation will appear here.",
+        "lead": "request",
+        "leads": "requests"
     },
     "agriEventsConsole": {
         "title": "Event catalogue",
@@ -7515,6 +7547,8 @@
         "AGRI_EVENT_TITLE_REQUIRED": "An event needs a title.",
         "AGRI_EVENT_ENDS_BEFORE_START": "The event cannot end before it starts.",
         "AGRI_EVENT_NOT_FOUND": "That event no longer exists.",
+        "REFERRAL_LEAD_INVALID": "Fill in a name and a phone number, and confirm your consent.",
+        "REFERRAL_LEAD_NOT_FOUND": "That request no longer exists.",
         "ACCOUNT_ALREADY_ERASED": "This account has already been erased, so there is nothing left to delete.",
         "ACCOUNT_DELETION_PENDING": "Your account is scheduled for deletion, so new records cannot be created.",
         "ACCOUNT_NOT_FOUND": "That account was not found.",
@@ -8170,6 +8204,54 @@
         "sources": "Sources",
         "sourceMeta": " — {publisher}, {year}",
         "backToIndex": "↑ Back to sections"
+    },
+    "referrals": {
+        "invite": {
+            "breadcrumbDashboard": "Dashboard",
+            "title": "Invite a farmer",
+            "lead": "Send a link to another farmer — easiest in Viber. They can register a farm of their own in Agrent.",
+            "ownFarm": "An invitation adds nobody to your farm and gives no access to it. The person you invite registers a farm of their own.",
+            "messageLabel": "Message",
+            "messageHint": "You can change it. The link is added at the end.",
+            "defaultMessage": "Hi! I run my farm in Agrent — a field diary, a marketplace and channels for farmers. Register your farm too, here:",
+            "shareHeading": "Send the invitation",
+            "qrTitle": "QR code for the invitation",
+            "counts": "Opened the link: {opened} · Registered a farm: {registered}",
+            "countsPrivacy": "You see how often the link was opened and the farms registered through your invitation — by their public name where they have published one. Agrent does not show who opened the link.",
+            "unpublishedFarm": "Farm (not published)",
+            "failed": "We could not prepare the invitation. Please try again."
+        },
+        "mechanisator": {
+            "title": "Invite a machine operator to the farm",
+            "lead": "A machine operator joins your farm and sees only their own tasks and machines. They need no access key.",
+            "personal": "This link is personal: it is for one person, the email given, once, for 7 days. Do not post it in a group — the invitation above is for that.",
+            "emailLabel": "Machine operator's email",
+            "emailHint": "They will sign in with this email. The link does not work for any other address.",
+            "create": "Create personal invitation",
+            "createdEmailed": "The invitation was emailed to {email}. You can also forward it to them in Viber.",
+            "createdNotEmailed": "The invitation for {email} was created, but the email was not sent. Send them the link in Viber.",
+            "shareHeading": "Send the personal invitation",
+            "message": "Hello! I am inviting you to our farm in Agrent as a machine operator. Sign in with {email} through this personal link (valid for 7 days):",
+            "failed": "The invitation could not be created. Check the email and try again."
+        },
+        "landing": {
+            "title": "You are invited to Agrent",
+            "invitedBy": "{name} invites you to Agrent.",
+            "body": "Agrent is a field diary, a marketplace and channels for farmers in Bulgaria.",
+            "ownFarm": "You will have a farm of your own. The invitation does not add you to anybody's farm.",
+            "staffWillCall": "For now, new farms get in with an access key. Leave your name and phone number and someone from Agrent will contact you shortly to give you one.",
+            "nameLabel": "Name",
+            "phoneLabel": "Phone",
+            "emailLabel": "Email (optional)",
+            "consent": "I agree that Agrent may use these details only to contact me about an access key.",
+            "privacyLink": "How we handle your data — Privacy notice",
+            "submit": "Please contact me",
+            "submitting": "Sending…",
+            "thanks": "Thank you! Someone from Agrent will contact you shortly.",
+            "failed": "The request could not be sent. Check the phone number and try again.",
+            "haveKey": "Already have an access key? Register a farm",
+            "signIn": "Already have an account? Sign in"
+        }
     },
     "photoHint": {
         "trigger": "Photo hint",
