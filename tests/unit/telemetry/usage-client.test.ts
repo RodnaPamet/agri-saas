@@ -54,6 +54,7 @@ describe('surfaceForPath', () => {
         expect(surfaceForPath('/t/acme/exchange/threads/th_1')).toBe('exchange_conversation');
         expect(surfaceForPath('/t/acme/exchange/threads/dm/cv_1')).toBe('dm_conversation');
         expect(surfaceForPath('/t/acme/admin/public-profile')).toBe('/admin/public-profile');
+        expect(surfaceForPath('/t/acme/hubs/conversations')).toBe('/hubs/conversations');
         // The exchange itself is unchanged by the inbox gaining a name.
         expect(surfaceForPath('/t/acme/exchange/my-listings')).toBe('/exchange');
     });

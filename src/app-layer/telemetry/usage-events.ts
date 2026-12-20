@@ -72,6 +72,16 @@ export const USAGE_SURFACES = [
     '/admin/public-profile',
     'public_farm',
 
+    // ── the hub-navigation trial (P10.1) ──
+    //
+    // Accepted before the routes exist, so the trial is measured from its
+    // first day whichever PR lands first. Static routes: the web's prefix
+    // match reports them with no mapping of their own.
+    '/hubs/home',
+    '/hubs/field',
+    '/hubs/conversations',
+    '/hubs/profile',
+
     'mechanisator_home',
     'profile',
     'menu',
