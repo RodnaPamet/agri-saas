@@ -35,6 +35,14 @@ jest.mock('@/auth', () => ({
     signOut: jest.fn(),
 }));
 
+// `social.farm-registration` decides whether the page offers `/start`. OFF by
+// default here, so every pre-existing case keeps asserting the copy it was
+// written about; the P3.6 block below turns it on.
+const flagOn = jest.fn(async (_key: string, _userId: string | null) => false);
+jest.mock('@/lib/feature-flags', () => ({
+    isFeatureEnabled: (key: string, userId: string | null) => flagOn(key, userId),
+}));
+
 jest.mock('next-intl/server', () => {
     const en = (require('../helpers/catalogue') as typeof import('../helpers/catalogue')).readCatalogue('en');
     return {
@@ -69,6 +77,8 @@ function dbGrants(...slugs: string[]) {
 beforeEach(() => {
     authMock.mockReset();
     findMany.mockReset();
+    flagOn.mockReset();
+    flagOn.mockImplementation(async () => false);
     setViewport('mobile');
 });
 
@@ -163,5 +173,65 @@ describe('it does not invent a diagnosis', () => {
             expect(screen.getByRole('button', { name: EN.signOut })).toBeInTheDocument();
             unmount();
         }
+    });
+});
+
+describe('P3.6 — a person with no farm can create one (no dead end)', () => {
+    function registrationOpen(open: boolean) {
+        flagOn.mockImplementation(async (key: string) => key === 'social.farm-registration' && open);
+    }
+
+    it.each(['mobile', 'desktop'] as const)('offers «create your farm» → /start on %s', async (viewport) => {
+        setViewport(viewport);
+        registrationOpen(true);
+        signedInAs('u-7', []);
+        dbGrants();
+
+        await renderPage();
+
+        const link = screen.getByRole('link', { name: EN.createFarm });
+        expect(link).toHaveAttribute('href', '/start');
+        expect(screen.getByTestId('no-tenant-body')).toHaveTextContent(EN.bodyCreate);
+        // The person was told to find an administrator; now they are told
+        // they can register, and only asked for an invite if they work on
+        // someone else's farm.
+        expect(screen.getByTestId('no-tenant-body')).not.toHaveTextContent(EN.body);
+        // Asked about the GLOBAL capability, exactly as `/start` asks it.
+        expect(flagOn).toHaveBeenCalledWith('social.farm-registration', null);
+    });
+
+    it('does NOT offer it while farm registration is off — /start would 404', async () => {
+        registrationOpen(false);
+        signedInAs('u-8', []);
+        dbGrants();
+
+        await renderPage();
+
+        expect(screen.queryByRole('link', { name: EN.createFarm })).not.toBeInTheDocument();
+        expect(screen.getByTestId('no-tenant-body')).toHaveTextContent(EN.body);
+    });
+
+    it('does NOT offer it on the stale arm — that person already has a farm', async () => {
+        registrationOpen(true);
+        signedInAs('u-9', []);
+        dbGrants('alpha');
+
+        await renderPage();
+
+        expect(screen.queryByRole('link', { name: EN.createFarm })).not.toBeInTheDocument();
+        expect(screen.getByTestId('no-tenant-body')).toHaveTextContent(EN.staleBody);
+        expect(screen.queryByText(EN.otherAccountHint)).not.toBeInTheDocument();
+    });
+
+    it('tells a person who may be in the wrong account how to get back to theirs', async () => {
+        // Sign in with Apple's «Hide My Email» mints a private-relay address
+        // matching no existing account — the case hit on production 2026-12-20.
+        registrationOpen(true);
+        signedInAs('u-10', []);
+        dbGrants();
+
+        await renderPage();
+
+        expect(screen.getByText(EN.otherAccountHint)).toBeInTheDocument();
     });
 });

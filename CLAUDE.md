@@ -3828,6 +3828,54 @@ other party reads every column of the row.
   fixture. An at-rest assertion needs two clients: the extended one writes, a
   bare one reads the column back.
 
+### #2772 — the share kit, and why a listing shares its FARM's page
+
+Owner ruling 2026-12-20: **share kit only**. There is no `/go` resolver, and
+`/f/*` stays withdrawn from the AASA file — the iOS app has no farm screen, so a
+claimed path would hijack a link that works in every browser. Do not add either
+back on the strength of this section.
+
+**ONE panel, `src/components/share/ShareKitPanel.tsx`, on three surfaces**: the
+public page `/f/[handle]`, the profile editor once published, and an exchange
+listing's Sheet. Native share (only after mount, only where `navigator.share`
+exists), Viber, WhatsApp, copy, a QR of the url, and the A6 card where the
+surface has one. Every message comes from `@/lib/public-profile/share-links`
+(`shareKit` / `shareKitForMessage`), so a forwarded link and a printed QR cannot
+disagree. **`viber://forward` is an anchor and never passes through
+`httpsUrl()`** — that helper would correctly refuse a scheme link.
+
+**The panel imports almost nothing, because `/f/[handle]` is checked for it.**
+`check-public-chunk-payload.mjs` fails the Lighthouse `public-farm` leg when a
+provider-only library reaches that page, so the panel takes its labels as
+STRINGS (resolved server-side there), uses `buttonVariants` on plain elements
+rather than `<Button>` (which imports `Tooltip`, i.e. Radix), shows "copied" in
+its own label rather than a toast, and imports `useCopyToClipboard` from its
+FILE rather than the hooks barrel. A `useTranslations` call added to it would
+pull the next-intl client runtime onto the anonymous page. Its copy lives in
+the `shareKit` namespace in the PUBLIC bundle, which the app surface loads too.
+
+**A listing has no public page, so its link is the SELLER's `/f/{handle}`** — or
+no link at all. A `/t/{slug}/exchange?listing=` url carries the SHARER's farm
+in its path and opens only for their colleagues. With no published farm the
+share is the listing's own text, with no QR and "copy text" in place of "copy
+link". **A listing has no A6 card**: paper outlives a listing that expires or is
+withdrawn, the reason `buildFarmShareCard` refuses an unpublished farm.
+
+**The target is ASKED for when the panel opens**:
+`GET /exchange/listings/{listingId}/share` → `getListingShareTarget`. It
+inherits PAST_DUE (`assertNotPastDueRestricted(ctx, 'exchange')` — sharing is
+market participation) and reads through `getShareableListing`, whose `where`
+carries ACTIVE, unexpired, `suppressedForDeletionAt: null` and
+`removedByModerationAt: null`. Unlike `getListing` there is **no owner
+exemption**: an owner may open and withdraw a hidden listing, not broadcast it.
+Every hidden state answers the same `LISTING_NOT_FOUND`.
+
+**Telemetry is per (subject, channel) and is the CALLER's.** Nine names in
+`USAGE_EVENT_NAMES` (`SHARE_EVENT_NAMES` maps a channel to one), never carrying
+the handle, the listing or a recipient. The panel records nothing itself: the
+public page has no tenant and no session, so a visitor's share is NOT counted
+— an event with neither is one the ingest would drop anyway.
+
 ### A shipped page nobody can FIND — `pages-are-reachable`
 
 `/admin/public-profile` shipped with P6: route resolving, flag on, robots

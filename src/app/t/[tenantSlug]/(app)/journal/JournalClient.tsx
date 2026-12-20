@@ -12,8 +12,8 @@ import { useOfflineSync, type ConflictResolution } from '@/lib/offline/use-offli
 import { OfflineConflictBanner } from '@/components/offline/OfflineConflictBanner';
 import { OfflineSyncBar } from '@/components/offline/OfflineSyncBar';
 import { Button, buttonVariants } from '@/components/ui/button';
-import { ArrowUpRight, CloudUpload, Download, Plus, Trash } from '@/components/ui/icons/nucleo';
-import { EPORD_URL } from '@/lib/regulatory/epord';
+import { CloudUpload, Download, Plus, Trash } from '@/components/ui/icons/nucleo';
+import Link from 'next/link';
 import { apiDelete } from '@/lib/api-client';
 import { parseContentDispositionFilename } from '@/lib/http/content-disposition';
 import { Tooltip } from '@/components/ui/tooltip';
@@ -781,19 +781,17 @@ function JournalPageInner({ initialEntries, initialNextCursor, initialFilters, t
                 actions: (
                     <>
                         {/* ЕПОРД (owner, 2026-12-19): a spraying is announced
-                            to beekeepers within 3 km on БАБХ's portal. A link
-                            for now — the prepared notice is #3620. */}
+                            to beekeepers within 3 km on БАБХ's portal. Agrent
+                            prepares the notice on its own page (#3620); the
+                            portal itself is linked from there. */}
                         <Tooltip content={t('epordHint')}>
-                            <a
-                                href={EPORD_URL}
-                                target="_blank"
-                                rel="noopener noreferrer"
+                            <Link
+                                href={tenantHref('/journal/epord')}
                                 className={buttonVariants({ variant: 'secondary' })}
                                 id="epord-link"
                             >
                                 {t('epordBtn')}
-                                <ArrowUpRight className="size-4" aria-hidden="true" />
-                            </a>
+                            </Link>
                         </Tooltip>
                         {permissions.canWrite && (
                             <Button

@@ -6,5 +6,20 @@
         "morePhotos": "Още {n} снимки",
         "oblast": "Област {oblast}",
         "photoAlt": "Снимка {n} от {farm}"
+    },
+    "shareKit": {
+        "heading": "Споделете",
+        "native": "Сподели…",
+        "viber": "Изпрати във Viber",
+        "whatsapp": "Изпрати в WhatsApp",
+        "copyLink": "Копирай връзката",
+        "copyText": "Копирай текста",
+        "copied": "Копирано",
+        "qrTitle": "QR код към страницата",
+        "shareListing": "Сподели обявата",
+        "listingMessage": "{side}: {commodity}, {quantity}, {price}",
+        "listingPastDue": "Споделянето на обяви е спряно, докато плащането за абонамента не бъде уредено.",
+        "listingUnavailable": "Тази обява вече не е активна и не може да бъде споделена.",
+        "failed": "Не успяхме да подготвим споделянето. Опитайте отново."
     }
 }

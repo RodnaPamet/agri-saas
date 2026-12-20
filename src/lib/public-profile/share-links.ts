@@ -63,15 +63,54 @@ export function viberForwardUrl(text: string): string {
     return `viber://forward?text=${encodeURIComponent(text)}`;
 }
 
+/**
+ * A WhatsApp share intent — #2772.
+ *
+ * `https://wa.me/?text=` with no phone number opens the chat picker with the
+ * text prefilled, which is the Viber forward's behaviour and for the same
+ * reason: the farmer chooses who receives it. Unlike Viber's this is an https
+ * URL, so it degrades to WhatsApp Web on a machine without the app instead of
+ * doing nothing.
+ */
+export function whatsappShareUrl(text: string): string {
+    return `https://wa.me/?text=${encodeURIComponent(text)}`;
+}
+
 export interface ShareKit {
-    /** The canonical public url. */
-    readonly url: string;
-    /** `viber://forward` with the message prefilled. */
+    /**
+     * The canonical public url, or null when the thing being shared has no
+     * public address (a listing whose farm has not published a page). A share
+     * with no url is still a share — the message carries the facts — but it
+     * has nothing for a QR to encode or for a "copy link" to copy.
+     */
+    readonly url: string | null;
+    /** `viber://forward` with the message prefilled. A scheme link, never `httpsUrl()`. */
     readonly viber: string;
-    /** What the QR encodes — the url, never the message. */
-    readonly qrValue: string;
+    /** `https://wa.me/?text=` with the message prefilled. */
+    readonly whatsapp: string;
+    /** What the QR encodes — the url, never the message. Null when there is no url. */
+    readonly qrValue: string | null;
     /** The prefilled message, exposed so a copy-to-clipboard matches Viber. */
     readonly message: string;
+}
+
+/**
+ * The kit for an already-composed message — #2772.
+ *
+ * The profile kit below builds its message from a name; a listing's message is
+ * a translated sentence the CLIENT composes (commodity, tonnes, price), so this
+ * takes the finished text and only does the part that must be one decision:
+ * the url goes LAST, and the QR encodes the url alone.
+ */
+export function shareKitForMessage(text: string, url: string | null): ShareKit {
+    const message = url ? `${text} — ${url}` : text;
+    return {
+        url,
+        viber: viberForwardUrl(message),
+        whatsapp: whatsappShareUrl(message),
+        qrValue: url,
+        message,
+    };
 }
 
 /**
@@ -83,11 +122,14 @@ export interface ShareKit {
  * whole string. The message is for Viber and for the clipboard, where a
  * human reads it.
  */
-export function shareKit(handle: string, displayName: string, baseUrl: string): ShareKit {
-    const url = publicProfileUrl(handle, baseUrl);
+export function shareKit(
+    handle: string,
+    displayName: string,
+    baseUrl: string,
+): ShareKit & { readonly url: string; readonly qrValue: string } {
     // Name then url, with an em dash. The url goes LAST because Viber and
     // most chat clients link-preview the final url in a message, and a
     // preview of the farm's own page is the point of sharing it.
-    const message = `${displayName} — ${url}`;
-    return { url, viber: viberForwardUrl(message), qrValue: url, message };
+    const url = publicProfileUrl(handle, baseUrl);
+    return { ...shareKitForMessage(displayName, url), url, qrValue: url };
 }
