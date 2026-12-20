@@ -61,7 +61,7 @@ const INVOICE_DOMAIN = 'cost-invoice';
 /**
  * Cap on the bytes read back for the `fileId` path.
  *
- * Mirrors `classify-photo`'s cap in purpose: the model call is bounded by the
+ * Mirrors the retired `classify-photo` job's cap in purpose: the model call is bounded by the
  * document, and a 60 MB scan is a request to spend an unbounded number of
  * tokens. Higher than the photo cap because a multi-page PDF invoice is
  * legitimately larger than one field photo.

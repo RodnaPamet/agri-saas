@@ -345,7 +345,7 @@ executorRegistry.register('push-send', async (payload) => {
     const startedAt = new Date().toISOString();
     const startMs = performance.now();
     const { runPushSend } = await import('../jobs/push-send');
-    // Destructured rather than spread, following `classify-photo`: naming the
+    // Destructured rather than spread, following the retired `classify-photo`: naming the
     // fields puts the TENANT AXIS at the executor, where
     // `tests/unit/job-scope-audit.test.ts` looks for it. Passing an opaque
     // `payload` scopes correctly one call away and reads, to that audit and to

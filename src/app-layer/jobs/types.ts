@@ -899,7 +899,7 @@ export interface EmbedChunksPayload {
  * KB agronomy structure PR — keep `KnowledgeChunk` in sync with a
  * `KnowledgeArticle`'s publish lifecycle. Enqueued by `publishArticle` /
  * `archiveArticle` / `unarchiveArticle` (never scheduled — purely
- * event-triggered, same shape as `classify-photo` / `soil-fetch`). The
+ * event-triggered, same shape as `soil-fetch` (and the retired `classify-photo`)). The
  * executor re-reads the article's CURRENT state: PUBLISHED with content →
  * paragraph-chunk + replace; anything else → remove the article's chunks
  * (archive must make its SOP stop being retrievable). See
