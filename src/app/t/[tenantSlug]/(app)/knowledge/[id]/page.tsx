@@ -8,6 +8,7 @@
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
+import { categoryLabel, cropTagsLabel, sourceLabel } from '@/lib/knowledge/article-labels';
 import dynamic from 'next/dynamic';
 import { useParams } from 'next/navigation';
 import {
@@ -99,6 +100,8 @@ export default function KnowledgeArticleDetailPage() {
     const { formatDate } = useDateFormat();
     const t = useTranslations('knowledge.detail');
     const tk = useTranslations('knowledge');
+    const tLabels = useTranslations('knowledge.labels');
+    const tCrops = useTranslations('crops');
     const params = useParams();
     const apiUrl = useTenantApiUrl();
     const tenantHref = useTenantHref();
@@ -371,7 +374,7 @@ export default function KnowledgeArticleDetailPage() {
                             ? [
                                   {
                                       label: t('metaCategory'),
-                                      value: article.category,
+                                      value: categoryLabel(tLabels, article.category),
                                   } as const,
                               ]
                             : []),
@@ -379,7 +382,7 @@ export default function KnowledgeArticleDetailPage() {
                             ? [
                                   {
                                       label: t('metaSource'),
-                                      value: article.source,
+                                      value: sourceLabel(tLabels, article.source),
                                   } as const,
                               ]
                             : []),
@@ -387,7 +390,7 @@ export default function KnowledgeArticleDetailPage() {
                             ? [
                                   {
                                       label: t('metaCrop'),
-                                      value: article.cropTags.join(', '),
+                                      value: cropTagsLabel(tCrops, article.cropTags),
                                   } as const,
                               ]
                             : []),

@@ -5233,6 +5233,15 @@
         }
     },
     "knowledge": {
+        "labels": {
+            "category": {
+                "growingGuide": "Ръководство за отглеждане",
+                "satelliteImagery": "Спътникови снимки"
+            },
+            "source": {
+                "agronomyDesk": "Агрономи на Agrent"
+            }
+        },
         "bcDashboard": "Табло",
         "bcKnowledge": "База знания",
         "title": "База знания",
