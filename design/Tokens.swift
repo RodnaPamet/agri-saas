@@ -2,7 +2,7 @@
 // Do not edit: `npm run tokens:check` fails on any hand edit.
 //
 // Every theme is FULLY RESOLVED, because Swift has no CSS cascade:
-// light overrides 118 of dark's 130 tokens and highContrast only 25, so emitting
+// light overrides 123 of dark's 135 tokens and highContrast only 25, so emitting
 // each theme's own block alone would leave an iOS build missing most of
 // its palette.
 //
@@ -318,6 +318,51 @@ public enum AgrentColor {
         case .dark: return Color(red: 0.8314, green: 0.6863, blue: 0.2157, opacity: 0.16)
         case .light: return Color(red: 0.8314, green: 0.6863, blue: 0.2157, opacity: 0.16)
         case .highContrast: return Color(red: 0.8314, green: 0.6863, blue: 0.2157, opacity: 0.16)
+        }
+    }
+
+    /// The logo tile's gold, the SAME in every theme (owner 2026-12-20): the mark is a brand asset, not a themed surface. Dark goldenrod start of the tile gradient.
+    static func logoTileStart(_ theme: AgrentTheme) -> Color {
+        switch theme {
+        case .dark: return Color(red: 0.7216, green: 0.5255, blue: 0.0431, opacity: 1.0)
+        case .light: return Color(red: 0.7216, green: 0.5255, blue: 0.0431, opacity: 1.0)
+        case .highContrast: return Color(red: 0.7216, green: 0.5255, blue: 0.0431, opacity: 1.0)
+        }
+    }
+
+    /// Metallic gold, the logo tile gradient's middle stop, every theme.
+    static func logoTileMid(_ theme: AgrentTheme) -> Color {
+        switch theme {
+        case .dark: return Color(red: 0.8314, green: 0.6863, blue: 0.2157, opacity: 1.0)
+        case .light: return Color(red: 0.8314, green: 0.6863, blue: 0.2157, opacity: 1.0)
+        case .highContrast: return Color(red: 0.8314, green: 0.6863, blue: 0.2157, opacity: 1.0)
+        }
+    }
+
+    /// Light gold, the logo tile gradient's end stop, every theme.
+    static func logoTileEnd(_ theme: AgrentTheme) -> Color {
+        switch theme {
+        case .dark: return Color(red: 0.8941, green: 0.7725, blue: 0.3608, opacity: 1.0)
+        case .light: return Color(red: 0.8941, green: 0.7725, blue: 0.3608, opacity: 1.0)
+        case .highContrast: return Color(red: 0.8941, green: 0.7725, blue: 0.3608, opacity: 1.0)
+        }
+    }
+
+    /// The seedling's gradient at the LEAVES: a mid green, from --logo-seedling at the stem (owner 2026-12-20). A lighter green (#3E8E5C) melted into the gold. The same in every theme.
+    static func logoSeedlingTop(_ theme: AgrentTheme) -> Color {
+        switch theme {
+        case .dark: return Color(red: 0.1843, green: 0.4784, blue: 0.298, opacity: 1.0)
+        case .light: return Color(red: 0.1843, green: 0.4784, blue: 0.298, opacity: 1.0)
+        case .highContrast: return Color(red: 0.1843, green: 0.4784, blue: 0.298, opacity: 1.0)
+        }
+    }
+
+    /// The seedling on the gold logo tile: the page gradient's first stop (--grad-page), dark field green (owner 2026-12-20). The same in every theme; on the tile it measures 4.26–8.21:1 across the stops (a graphic needs 3:1).
+    static func logoSeedling(_ theme: AgrentTheme) -> Color {
+        switch theme {
+        case .dark: return Color(red: 0.0392, green: 0.2, blue: 0.1529, opacity: 1.0)
+        case .light: return Color(red: 0.0392, green: 0.2, blue: 0.1529, opacity: 1.0)
+        case .highContrast: return Color(red: 0.0392, green: 0.2, blue: 0.1529, opacity: 1.0)
         }
     }
 

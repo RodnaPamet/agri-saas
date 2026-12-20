@@ -81,6 +81,22 @@ about anything they were not interrupted for, so the only thing the window
 moves is the interruption. `resolve-delivery.ts` carries that as an
 unconditional `inApp: true`.
 
+## Rulings of 2026-12-20
+
+Answered while planning the rest of the roadmap (#1203). They are numbered
+on from OD22, so earlier numbers still mean what they meant.
+
+| # | Decision |
+|---|---|
+| **OD23** | **`AgriEvent` rows are curated by the owner in a platform console** (#3078). There is no import from an outside feed. |
+| **OD24** | **P6.7 is the share kit only** (#2772): the share sheet, Viber, WhatsApp, copy link, QR and a printable card. **No `/go` resolver.** |
+| **OD25** | **Sign in with Apple on the web is enabled** with keys the owner supplied (OD4's service ID, now live). |
+| **OD26** | **Public-profile adoption comes from a publish prompt in onboarding** (#2782). It is not left to referrals alone. |
+| **OD27** | **The P10 bottom-bar hubs are chosen from usage evidence**, presented to the owner as two options. OD9 still applies: no hub decision without the data. |
+| **OD28** | **P10 covers referrals through Viber and AI photo hints.** «Near you» and regional disease cards are deferred. A referral never joins anyone automatically. |
+| **OD29** | **Launch opens all of Bulgaria at once**, not oblast by oblast. Rollback to the cohort is automatic when a launch threshold is crossed. |
+| **OD30** | **WAL archiving is approved**, which settles OD16's condition for the national launch. |
+
 ## Consequences worth stating
 
 **OD2 is the one with legal force.** ЕГН legally cannot be the sign-in identifier
@@ -112,5 +128,6 @@ reading receipts while withholding its own.
 
 ## Status of the decisions in code
 
-None of these are implemented yet beyond the P0 rails. Tracking is per phase:
-#1191 (P0) through #1202 (P11), indexed at #1203.
+Do not read implementation status from this file. Most of P0–P9 has shipped
+since it was written. Status is tracked per phase on #1191 (P0) through #1202
+(P11), indexed at #1203; that is where to check.

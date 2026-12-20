@@ -3835,6 +3835,53 @@ The dashboard card links to `/admin/public-profile` rather than publishing.
 because every publish write is `assertCanAdmin`, and for a flag that is off,
 because a prompt toward a dark surface advertises it. Funnel counters:
 `profile_prompt_shown`, `profile_published` — no ids.
+### #2772 — the share kit, and why a listing shares its FARM's page
+
+Owner ruling 2026-12-20: **share kit only**. There is no `/go` resolver, and
+`/f/*` stays withdrawn from the AASA file — the iOS app has no farm screen, so a
+claimed path would hijack a link that works in every browser. Do not add either
+back on the strength of this section.
+
+**ONE panel, `src/components/share/ShareKitPanel.tsx`, on three surfaces**: the
+public page `/f/[handle]`, the profile editor once published, and an exchange
+listing's Sheet. Native share (only after mount, only where `navigator.share`
+exists), Viber, WhatsApp, copy, a QR of the url, and the A6 card where the
+surface has one. Every message comes from `@/lib/public-profile/share-links`
+(`shareKit` / `shareKitForMessage`), so a forwarded link and a printed QR cannot
+disagree. **`viber://forward` is an anchor and never passes through
+`httpsUrl()`** — that helper would correctly refuse a scheme link.
+
+**The panel imports almost nothing, because `/f/[handle]` is checked for it.**
+`check-public-chunk-payload.mjs` fails the Lighthouse `public-farm` leg when a
+provider-only library reaches that page, so the panel takes its labels as
+STRINGS (resolved server-side there), uses `buttonVariants` on plain elements
+rather than `<Button>` (which imports `Tooltip`, i.e. Radix), shows "copied" in
+its own label rather than a toast, and imports `useCopyToClipboard` from its
+FILE rather than the hooks barrel. A `useTranslations` call added to it would
+pull the next-intl client runtime onto the anonymous page. Its copy lives in
+the `shareKit` namespace in the PUBLIC bundle, which the app surface loads too.
+
+**A listing has no public page, so its link is the SELLER's `/f/{handle}`** — or
+no link at all. A `/t/{slug}/exchange?listing=` url carries the SHARER's farm
+in its path and opens only for their colleagues. With no published farm the
+share is the listing's own text, with no QR and "copy text" in place of "copy
+link". **A listing has no A6 card**: paper outlives a listing that expires or is
+withdrawn, the reason `buildFarmShareCard` refuses an unpublished farm.
+
+**The target is ASKED for when the panel opens**:
+`GET /exchange/listings/{listingId}/share` → `getListingShareTarget`. It
+inherits PAST_DUE (`assertNotPastDueRestricted(ctx, 'exchange')` — sharing is
+market participation) and reads through `getShareableListing`, whose `where`
+carries ACTIVE, unexpired, `suppressedForDeletionAt: null` and
+`removedByModerationAt: null`. Unlike `getListing` there is **no owner
+exemption**: an owner may open and withdraw a hidden listing, not broadcast it.
+Every hidden state answers the same `LISTING_NOT_FOUND`.
+
+**Telemetry is per (subject, channel) and is the CALLER's.** Nine names in
+`USAGE_EVENT_NAMES` (`SHARE_EVENT_NAMES` maps a channel to one), never carrying
+the handle, the listing or a recipient. The panel records nothing itself: the
+public page has no tenant and no session, so a visitor's share is NOT counted
+— an event with neither is one the ingest would drop anyway.
 
 ### A shipped page nobody can FIND — `pages-are-reachable`
 
@@ -4733,6 +4780,29 @@ from the REQUIRED key. The claim was true and its mechanism was not. Not being
 strict also buys forward compatibility — a newer client sending an extra field
 keeps working, the posture `bottom-tabs` takes toward tab ids it has never
 heard of.
+
+### P9.10 — a post's COST does not move with the channel's size
+
+#1200's standing rule — "one publish per post; no per-member DB reads in
+loops" — is held by an EXECUTING test since 2026-12-20, not only by D1.
+`tests/integration/p9-10-channel-fanout-cost.test.ts` counts the statements
+the `pg` driver sends during one `postToChannel` and requires them EQUAL at 6
+and 2,000 members, and equal for 1 and 5 mentions. D1 is a rule about source
+text; a per-member read one hop away passes it and fails this.
+
+**There is no channel-topic broadcast, so an ordinary post publishes NOTHING.**
+Events go to `channel-activity:<userId>` for the people a post is FOR — up to
+five mentions and a reply's parent author — so fan-out is bounded by six
+whatever the size. Do not add a "new post in #channel" publish to every member:
+that is the reachable-by-anyone-who-joined shape P9.3 refused, and the test
+fails on it. Recipient languages are ONE `in:` read; a per-recipient lookup is
+the N+1 the push half's docblock names, and it fails the test too. Measured:
+8 statements for an ordinary post, 14 with five mentions, at either size.
+
+`tests/load/channel-feed.js` refuses a production `BASE_URL` in `setup()`.
+Measured p95 262.3ms over 13,935 trips against 2,000 members, on the load-test
+workflow's runner. Runbook: `tests/load/README.md`. Note:
+`docs/implementation-notes/2026-12-20-p9-10-verification.md`.
 
 ### The farm-claim review console, and a SECOND DOOR for a person
 

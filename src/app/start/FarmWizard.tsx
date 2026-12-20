@@ -569,7 +569,7 @@ export function FarmWizard({
             title: t('publishTitle'),
             primary: {
                 label: busy ? t('working') : t('publishSubmit'),
-                onClick: submitPublish,
+                onClick: () => void submitPublish(),
                 disabled: busy || !publishConsent || !publishHandle,
             },
         },

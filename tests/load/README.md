@@ -493,6 +493,61 @@ there because of the failure this directory's route guard was written about:
 proves the script, the seeder and the login flow still work; the criterion's
 thousand comes from the VM.
 
+## `channel-feed.js` — the 2,000-member channel
+
+P9.10 (#2944) asks for **a 2,000-member channel at p95 ≤ 2s**. The 2,000 is
+the channel's SIZE, not the reader count: `ChannelMembership.userId` has no
+relation to `User`, so `scripts/seed-load-channels.ts` writes 2,000 membership
+rows and no accounts, and the readers are the VUs logging in as the seeded
+default user.
+
+**Measured: p95 262.3ms over 13,935 round trips, 0 refusals** — run
+43849674970 (2026-11-16, commit `f4720ef73`), 50 VUs for 2 minutes against a
+2,000-member channel with 500 posts, on the workflow's own runner. The trip
+count is printed beside the percentile and thresholded (`count>=200`) because
+a p95 over four requests looks identical to one over four thousand.
+
+**It never runs against production, and the script refuses to.** `setup()`
+throws before logging in when `BASE_URL` names `agrent.bg`, the production
+VM's sslip.io name or its address — the same 2-vCPU host carries another live
+product, so a read loop there measures contention and costs somebody else's
+users. That refusal is executed by
+`tests/guards/load-channel-feed-refuses-production.test.ts`. The SEEDER's guard
+is a typed phrase rather than a hostname, because the throwaway VM's database
+is restored from a production dump and no connection string tells them apart.
+
+### Where it runs
+
+- **The load-test workflow** (the usual way): dispatch `Load Test (k6)` with
+  `scenario: channels`. Postgres is a service container on the runner, so the
+  whole stack is created and discarded with the job; the seeder enables
+  `social.channels`, and teardown deletes the channel by id and restores the
+  flag. The nightly `both` path does NOT include `channels`.
+- **A throwaway VM** — never the `agrent` instance:
+
+```bash
+# 1. On the throwaway VM — a 2,000-member channel, flag on, prior state recorded.
+LOAD_SEED_CONFIRM='yes-this-is-a-throwaway-vm' \
+  npx tsx scripts/seed-load-channels.ts --members 2000 --posts 500 --enable-flag
+#    → prints CHANNEL_ID=ch-load-p910-…
+
+# 2. The run, from anywhere that can reach the VM.
+BASE_URL=http://<throwaway-vm>:3006 \
+  k6 run -e VUS=50 -e DURATION=2m -e CHANNEL_ID=ch-load-p910-… tests/load/channel-feed.js
+
+# 3. Put the database back — deletes the channel by id, restores the flag.
+LOAD_SEED_CONFIRM='yes-this-is-a-throwaway-vm' \
+  npx tsx scripts/seed-load-channels.ts --teardown
+```
+
+### What a pass does and does not claim
+
+It claims the FEED READ stays under 2s with 2,000 members behind it. It says
+nothing about the write side, which is not a latency question but a cost one:
+that a post's statement count, publishes and push jobs do not grow with the
+member count is `tests/integration/p9-10-channel-fanout-cost.test.ts`, which
+runs in every PR's integration tier rather than on dispatch.
+
 ## Why these scenarios
 
 GAP-11 called out `auth` and `lists` as the highest-leverage starting

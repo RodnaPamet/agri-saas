@@ -360,7 +360,9 @@ describe('the public-profile editor', () => {
         mockFetch([{ ok: true, body: DRAFT }]);
         const { unmount } = render(<PublicProfileClient baseUrl={BASE} />);
         await visibilitySwitch();
-        expect(screen.queryByLabelText('QR code')).not.toBeInTheDocument();
+        // `qrTitle` — the share kit (#2772) labels its QR from the catalogue
+        // (`shareKit.qrTitle`), and this suite's `t` returns the key.
+        expect(screen.queryByLabelText('qrTitle')).not.toBeInTheDocument();
         unmount();
 
         mockFetch([
@@ -368,7 +370,15 @@ describe('the public-profile editor', () => {
         ]);
         render(<PublicProfileClient baseUrl={BASE} />);
         await waitFor(() => {
-            expect(screen.getByLabelText('QR code')).toBeInTheDocument();
+            expect(screen.getByLabelText('qrTitle')).toBeInTheDocument();
+        });
+        // The kit's messengers ride with the QR — the Viber forward
+        // `shareKit()` composed had no control using it before #2772.
+        expect(screen.getByRole('link', { name: 'viber' }).getAttribute('href')).toMatch(
+            /^viber:\/\/forward\?text=/,
+        );
+        await waitFor(() => {
+            expect(screen.getByRole('link', { name: 'whatsapp' })).toBeInTheDocument();
         });
     });
 

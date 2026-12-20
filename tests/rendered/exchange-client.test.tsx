@@ -24,6 +24,9 @@ jest.mock('next/navigation', () => ({
 jest.mock('@/lib/tenant-context-provider', () => ({
     useTenantApiUrl: () => (p: string) => `/api/t/acme${p}`,
     useTenantHref: () => (p: string) => `/t/acme${p}`,
+    // The listing Sheet's «Сподели обявата» (#2772) attributes its usage
+    // events to the farm, so it reads the slug.
+    useTenantContext: () => ({ tenantSlug: 'acme' }),
 }));
 
 /**
