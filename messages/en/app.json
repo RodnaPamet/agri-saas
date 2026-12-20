@@ -901,6 +901,17 @@
             "addMapping": "Add mapping"
         },
         "farmProfile": {
+            "logoHeading": "Farm logo",
+            "logoAbout": "Shown in the gold «Дом» button in the phone app, to everyone on the farm. Until you upload one, the Agrent icon is shown there.",
+            "logoUpload": "Upload logo",
+            "logoChange": "Change logo",
+            "logoRemove": "Remove",
+            "logoRemoveTitle": "Remove the logo?",
+            "logoRemoveDesc": "The «Дом» button on the farm's phones will show the Agrent icon again.",
+            "logoAlt": "The farm's logo",
+            "logoDefaultAlt": "The Agrent icon",
+            "logoUploadFailed": "The logo could not be uploaded. Try a JPEG, PNG or WebP up to 4 MB.",
+            "logoRemoveFailed": "The logo could not be removed.",
             "breadcrumbDashboard": "Dashboard",
             "breadcrumbAdmin": "Admin",
             "breadcrumbFarmProfile": "Farm profile",
@@ -7257,6 +7268,12 @@
         }
     },
     "errors": {
+        "FARM_LOGO_EMPTY": "The uploaded file was empty.",
+        "FARM_LOGO_FILE_MISSING": "No logo file was chosen.",
+        "FARM_LOGO_FORMAT_NOT_ALLOWED": "The logo must be a JPEG or WebP image.",
+        "FARM_LOGO_NOT_FOUND": "This farm has no logo.",
+        "FARM_LOGO_TOO_LARGE": "That image is too large. Pick a smaller one, up to 4 MB.",
+        "FARM_LOGO_UNREADABLE": "That image could not be read. Try a different one.",
         "STREET_NOT_FOUND": "That street was not found.",
         "GEOCODER_BUSY": "The street search is busy. Try again in a few seconds.",
         "PASSKEYS_UNAVAILABLE": "Signing in with a passkey is not available right now.",

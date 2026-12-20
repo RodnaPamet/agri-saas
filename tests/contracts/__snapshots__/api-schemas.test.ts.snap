@@ -12636,6 +12636,56 @@ exports[`API contract — per-schema snapshots schema: FarmIdentityClaimForRevie
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: FarmLogoRemoveResult 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "success": {
+      "type": "boolean",
+      "enum": [
+        true
+      ]
+    }
+  },
+  "required": [
+    "success"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: FarmLogoUpload 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "file": {
+      "type": "string",
+      "format": "binary",
+      "description": "JPEG or WebP bytes, at most 4 MB."
+    }
+  },
+  "required": [
+    "file"
+  ],
+  "description": "multipart/form-data body. One part, named \`file\`."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: FarmLogoUploadResult 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "logoUrl": {
+      "type": "string",
+      "description": "Where the logo is now served: ROOT-RELATIVE, \`/api/t/{tenantSlug}/farm-logo\`.",
+      "example": "/api/t/zlatno-pole/farm-logo"
+    }
+  },
+  "required": [
+    "logoUrl"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: FarmProfile 1`] = `
 "{
   "type": "object",
