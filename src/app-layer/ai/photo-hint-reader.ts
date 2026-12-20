@@ -2,15 +2,15 @@
  * «Предположение на ИИ» — read ONE crop photo into a hint (P10.8, OD28).
  *
  * SERVER-ONLY — the Anthropic SDK and its key must never enter a client
- * bundle. Mirrors `invoice-reader.ts` and `vision/claude-vision-provider.ts`
- * deliberately: one FORCED tool whose `input_schema` is a Zod schema, so the
+ * bundle. Mirrors `invoice-reader.ts` deliberately: one FORCED tool whose `input_schema` is a Zod schema, so the
  * model returns a validated object rather than prose we would have to parse.
  *
- * ## Why a provider of its own, and not `identifyPhoto`
+ * ## Why a schema with no recommendation slot
  *
- * `identifyPhoto`'s schema has a free-text `recommendation` and a single
- * `identifiedPest`, and its job grounds that recommendation in the knowledge
- * base — which is how a dose can reach a farmer. OD28 says the hint is a
+ * The pest classifier this replaced (`identifyPhoto`, removed with `ai/vision/`)
+ * had a free-text `recommendation` and a single `identifiedPest`, and its job
+ * grounded that recommendation in the knowledge base — which is how a dose
+ * could reach a farmer. OD28 says the hint is a
  * suggestion, never a diagnosis or a prescription, and never a pesticide dose.
  * That is a property of the SCHEMA, so this schema has no recommendation slot
  * at all: it carries what is visible, up to three POSSIBLE causes, and checks a
@@ -45,9 +45,9 @@ import { logger } from '@/lib/observability/logger';
 /**
  * The vision-capable model for this surface.
  *
- * Its own constant rather than an import of `DEFAULT_VISION_MODEL`, for the
- * reason `DEFAULT_INVOICE_MODEL` gives: each surface's model is free to move
- * for reasons that have nothing to do with the others.
+ * Its own constant rather than an import of `DEFAULT_INVOICE_MODEL`: each
+ * surface's model is free to move for reasons that have nothing to do with the
+ * others.
  */
 export const DEFAULT_PHOTO_HINT_MODEL = 'claude-sonnet-4-6';
 

@@ -5,8 +5,9 @@
  *
  * `tests/guards/image-build-install-resilience.test.ts` already asserts these
  * properties and CANNOT catch the failure: when the optional flags are gone,
- * `npm ci` dies on `onnxruntime-node`'s network postinstall before any test
- * runs. The guard is correct and unreachable — the signal arrives as a fully
+ * `npm ci` dies before any test runs — on `onnxruntime-node`'s network
+ * postinstall while that package existed, and on EBADPLATFORM for the other
+ * OSes' platform binaries since (measured 2026-12-20). The guard is correct and unreachable — the signal arrives as a fully
  * red PR whose stated cause (#1159 was an ESLint patch bump) has nothing to do
  * with the real one.
  *
@@ -15,7 +16,7 @@
  *
  * ## What it checks, and why each one
  *
- *   1. Every name in package.json's `optionalDependencies` has `optional: true`
+ *   1. Every name in package.json's `optionalDependencies` (none today) has `optional: true`
  *      on its LOCKFILE ENTRY. npm reads the flag there, not from the root
  *      declaration — a hand-patch that fixed only the declaration is exactly
  *      what shipped the first time (#1231).
@@ -59,14 +60,14 @@ if (entryCount < 500) {
     );
 }
 
+// None is declared since `onnxruntime-node` went with `ai/vision/` (owner
+// ruling 2026-12-20). That used to FAIL here, telling the remover to delete
+// this check; it was kept instead, because check 2 still guards something
+// real. Measured 2026-12-20: stripping `optional` from the platform-restricted
+// entries alone (sharp's `@img/*`, `@next/swc-*`, esbuild …) makes
+// `npm ci --ignore-scripts --dry-run` die with EBADPLATFORM — the same
+// before-any-test failure #1159 was, with no network involved.
 const optionalNames = Object.keys(pkg.optionalDependencies ?? {});
-if (optionalNames.length === 0) {
-    failures.push(
-        'package.json declares NO optionalDependencies. If that is deliberate, this ' +
-            'check and its jest counterpart should be deleted in the same diff; if it is ' +
-            'not, the declaration was lost.',
-    );
-}
 
 // ── 1. each named optional dependency is flagged on its ENTRY ────────
 for (const name of optionalNames) {
@@ -100,7 +101,7 @@ console.log('');
 console.log(`  ${'optional-closure check'.padEnd(width)} ${'actual'.padStart(8)} ${'floor'.padStart(8)}`);
 console.log(`  ${'-'.repeat(width)} ${'-'.repeat(8)} ${'-'.repeat(8)}`);
 console.log(`  ${'lockfile package entries'.padEnd(width)} ${String(entryCount).padStart(8)} ${'>500'.padStart(8)}`);
-console.log(`  ${'declared optionalDependencies'.padEnd(width)} ${String(optionalNames.length).padStart(8)} ${'>0'.padStart(8)}`);
+console.log(`  ${'declared optionalDependencies'.padEnd(width)} ${String(optionalNames.length).padStart(8)} ${'—'.padStart(8)}`);
 console.log(`  ${'entries flagged optional'.padEnd(width)} ${String(flagged.length).padStart(8)} ${String(floors.optionalEntries).padStart(8)}`);
 console.log('');
 
@@ -109,9 +110,10 @@ if (failures.length > 0) {
     for (const f of failures) console.error(`    - ${f}`);
     console.error('');
     console.error('  Why this blocks the build rather than warning: without these flags');
-    console.error('  `npm ci` treats onnxruntime-node\'s network postinstall as mandatory and');
-    console.error('  dies, which is the production-deploy blocker #1231 fixed. The jest guard');
-    console.error('  that also asserts this cannot run, because the install fails first.');
+    console.error('  `npm ci` treats every platform binary for another OS as mandatory and dies');
+    console.error('  with EBADPLATFORM — #1159\'s shape, which once came from onnxruntime-node\'s');
+    console.error('  network postinstall (#1231). The jest guard that also asserts this cannot');
+    console.error('  run, because the install fails first.');
     process.exit(1);
 }
 

@@ -95,35 +95,20 @@ if (existsSync(scope) && readdirSync(scope).length > 0) {
 }
 
 /**
- * #2582 — the unusable `onnxruntime-node` platform binaries are gone, and the
- * linux one is still here.
- *
- * Both halves are required. A check for the absence alone passes perfectly on
- * an image where the whole package failed to install, or where a path moved —
- * which is the failure that points TOWARD green, so the linux directory is the
- * positive control. If onnxruntime-node is absent entirely this is skipped
- * rather than failed: the package is an optional on-device accelerator, and a
- * build that legitimately omits it must not be reported as a prune failure.
+ * #2582 — `onnxruntime-node` carried ~220 MB of darwin/win32 binaries that
+ * exhausted the publish runner, and the Dockerfile pruned them. The package
+ * itself was removed with `ai/vision/` in the P10.8 follow-ups (owner ruling
+ * 2026-12-20), so the prune went too and the property is now stronger: the
+ * package is ABSENT. Its return — a stale lockfile, a re-added dependency —
+ * would bring the 329 MB back with no prune in front of it, so it fails here
+ * rather than on the runner's disk. `REQUIRED` above is the positive control.
  */
-const onnxBin = join(modules, 'onnxruntime-node', 'bin', 'napi-v6');
-if (existsSync(onnxBin)) {
-    const unusable = ['darwin', 'win32'].filter((p) => existsSync(join(onnxBin, p)));
-    if (unusable.length > 0) {
-        fail(
-            `onnxruntime-node still carries [${unusable.join(', ')}] — ~220 MB that cannot ` +
-                'execute in a linux container, and what exhausted the publish runner in #2582.',
-        );
-        process.exit(1);
-    }
-    if (!existsSync(join(onnxBin, 'linux'))) {
-        fail(
-            'onnxruntime-node/bin/napi-v6 exists but its `linux` directory does not — the ' +
-                'prune removed the wrong thing, or the layout moved. This is the positive ' +
-                'control: without it, an absent package reads as a successful prune.',
-        );
-        process.exit(1);
-    }
-    console.log('[verify-image-deps] OK — onnxruntime-node carries linux only');
+if (existsSync(join(modules, 'onnxruntime-node'))) {
+    fail(
+        'onnxruntime-node is in the image — it was removed with ai/vision/, and the ' +
+            'Dockerfile no longer prunes its ~220 MB of darwin/win32 binaries (#2582).',
+    );
+    process.exit(1);
 }
 
 console.log(`[verify-image-deps] OK — none of [${BANNED.join(', ')}] present`);

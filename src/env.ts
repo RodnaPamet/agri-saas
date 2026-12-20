@@ -572,26 +572,6 @@ export const env = createEnv({
         AI_EMBED_QUERY_PREFIX: z.string().max(64).optional(),
         AI_EMBED_PASSAGE_PREFIX: z.string().max(64).optional(),
 
-        // ── Vision subsystem (feat/ai-vision) — leaf/crop photo → pest/disease ──
-        //   VISION_BACKEND    — orchestrator policy. 'auto' (default) tries the
-        //                       on-device ONNX model first and falls back to
-        //                       Claude when the model is absent OR confidence
-        //                       is below the fallback threshold. 'onnx' /
-        //                       'claude' pin a single backend.
-        //   VISION_MODEL_PATH — absolute path to the ONNX classifier weights
-        //                       (CropNet / MobileNetV2-PlantVillage, Apache-2.0).
-        //                       Optional — when unset/missing the ONNX backend
-        //                       reports unavailable and the orchestrator uses
-        //                       Claude. The weights are NEVER vendored into the
-        //                       repo — see THIRD_PARTY_NOTICES.md for setup.
-        //   VISION_LABELS_PATH — optional newline-delimited labels file that
-        //                       overrides the bundled PlantVillage class list
-        //                       (use when pointing VISION_MODEL_PATH at a model
-        //                       with a different class taxonomy).
-        VISION_BACKEND: z.enum(['auto', 'onnx', 'claude']).default('auto'),
-        VISION_MODEL_PATH: z.string().optional(),
-        VISION_LABELS_PATH: z.string().optional(),
-
 
         // ── AI eval harness (feat/ai-evals-safety) ──
         // Opt-in flag for the LLM-judge rubric scorer in the offline eval
@@ -1012,9 +992,6 @@ export const env = createEnv({
         AI_EMBED_API_KEY: process.env.AI_EMBED_API_KEY,
         AI_EMBED_QUERY_PREFIX: process.env.AI_EMBED_QUERY_PREFIX,
         AI_EMBED_PASSAGE_PREFIX: process.env.AI_EMBED_PASSAGE_PREFIX,
-        VISION_BACKEND: process.env.VISION_BACKEND,
-        VISION_MODEL_PATH: process.env.VISION_MODEL_PATH,
-        VISION_LABELS_PATH: process.env.VISION_LABELS_PATH,
         AI_EVAL_LLM_JUDGE: process.env.AI_EVAL_LLM_JUDGE,
         AI_CACHE_TTL_SECONDS: process.env.AI_CACHE_TTL_SECONDS,
         AI_EMBED_CACHE_TTL_SECONDS: process.env.AI_EMBED_CACHE_TTL_SECONDS,

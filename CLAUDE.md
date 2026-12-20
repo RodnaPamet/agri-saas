@@ -3926,13 +3926,18 @@ definition of a dose — and counts them in `withheld`. An unparseable answer is
 **`classify-photo` is RETIRED, and the hint REPLACED it** (owner ruling
 2026-12-20). That job ran automatically on every journal photo, unflagged, with
 an English disclaimer and no budget gate — #2596's ungated vision call. Nothing
-enqueues it, no executor is registered and `PestSuggestionCard` is gone. Three
-things deliberately stay: rows it wrote under `LogEntry.attributesJson.pestId`
-(0 in production per #2739, left alone, no migration, read by nothing); the
-`ai/vision/` stack it called, now CALLERLESS — deleting it also means removing
-the optional `onnxruntime-node` dependency and its image-build guards, which is
-its own decision; and the `identifyPhoto` entry in
-`ai-spend-gate-covers-embeddings` §5, so a caller added later is gated. A
+enqueues it, no executor is registered and `PestSuggestionCard` is gone. Rows
+it wrote under `LogEntry.attributesJson.pestId` stay (0 in production per #2739,
+left alone, no migration, read by nothing). The `ai/vision/` stack it called is
+REMOVED too (owner ruling 2026-12-20, a further follow-up), with
+`onnxruntime-node` — the repo's only `optionalDependencies` entry, so
+`package.json` now declares none — its `VISION_*` env vars, the Dockerfile prune
+of its darwin/win32 binaries (#2582; `verify-image-deps.mjs` now asserts the
+package is ABSENT from the image), #1392's `optional-deps-do-not-gate-typecheck`
+guard and the loader half of `image-build-install-resilience`.
+`check-optional-closure.mjs` and the lockfile halves of that guard STAY: with
+the platform-restricted entries' `optional` flags stripped, `npm ci` still dies
+before any test, on EBADPLATFORM (measured). A
 `classify-photo` job still queued in Redis at deploy finds no executor and
 fails once, harmlessly — the photo and entry were never touched by it.
 
