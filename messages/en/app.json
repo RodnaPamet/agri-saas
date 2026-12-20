@@ -5233,6 +5233,15 @@
         }
     },
     "knowledge": {
+        "labels": {
+            "category": {
+                "growingGuide": "Growing guide",
+                "satelliteImagery": "Satellite imagery"
+            },
+            "source": {
+                "agronomyDesk": "Agrent agronomy desk"
+            }
+        },
         "bcDashboard": "Dashboard",
         "bcKnowledge": "Knowledge",
         "title": "Knowledge",

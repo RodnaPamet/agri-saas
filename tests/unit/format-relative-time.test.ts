@@ -61,4 +61,12 @@ describe('formatRelativeTime', () => {
         const out = formatRelativeTime(past, NOW);
         expect(out).toMatch(/2 hours ago/);
     });
+
+    // «База знания» read «4 months ago» on a Bulgarian screen (2026-12-20).
+    it('speaks Bulgarian when told the reader is Bulgarian', () => {
+        const past = new Date(NOW.getTime() - 120 * DAY);
+        expect(formatRelativeTime(past, NOW, { locale: 'bg' })).toBe('преди 4 месеца');
+        // Control: the same call with no locale is still English.
+        expect(formatRelativeTime(past, NOW)).toBe('4 months ago');
+    });
 });
