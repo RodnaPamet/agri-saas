@@ -10118,6 +10118,377 @@ exports[`API contract — per-schema snapshots schema: EntraProviderUpserted 1`]
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: EpordNotice 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "startAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "endAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "window": {
+      "$ref": "#/components/schemas/EpordWindow"
+    },
+    "products": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "productName": {
+            "type": "string"
+          },
+          "pppRegistrationNo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "dosePerDka": {
+            "type": "number",
+            "description": "Dose per decare, as ЕПОРД's «Доза на декар»."
+          },
+          "doseUnit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "productName",
+          "pppRegistrationNo",
+          "dosePerDka",
+          "doseUnit"
+        ]
+      }
+    },
+    "blocks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "blockId": {
+            "type": "string",
+            "description": "The ФБ number as ЕПОРД's map labels it."
+          },
+          "areaDka": {
+            "type": "number",
+            "description": "The chosen parcels' part inside this ФБ, decares, two decimals."
+          },
+          "crops": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The parcels' crops, as the farm names them; empty when none is set."
+          },
+          "parcels": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name"
+              ]
+            }
+          },
+          "submittedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the farmer marked it «Подадено в ЕПОРД»."
+          }
+        },
+        "required": [
+          "blockId",
+          "areaDka",
+          "crops",
+          "parcels",
+          "submittedAt"
+        ]
+      }
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "epordUrl": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "startAt",
+    "endAt",
+    "window",
+    "products",
+    "blocks",
+    "createdAt",
+    "epordUrl"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: EpordNoticeInput 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "startAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "endAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "parcelIds": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "minItems": 1,
+      "maxItems": 50
+    },
+    "products": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/EpordProduct"
+      },
+      "minItems": 1,
+      "maxItems": 10
+    }
+  },
+  "required": [
+    "startAt",
+    "endAt",
+    "parcelIds",
+    "products"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: EpordNoticePreview 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "window": {
+      "$ref": "#/components/schemas/EpordWindow"
+    },
+    "timeProblem": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "notWholeHours",
+        "endNotAfterStart",
+        "tooLong",
+        null
+      ]
+    },
+    "blocks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "blockId": {
+            "type": "string",
+            "description": "The ФБ number as ЕПОРД's map labels it."
+          },
+          "areaDka": {
+            "type": "number",
+            "description": "The chosen parcels' part inside this ФБ, decares, two decimals."
+          },
+          "crops": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The parcels' crops, as the farm names them; empty when none is set."
+          },
+          "parcels": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name"
+              ]
+            }
+          }
+        },
+        "required": [
+          "blockId",
+          "areaDka",
+          "crops",
+          "parcels"
+        ]
+      }
+    },
+    "unplaced": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "description": "Chosen parcels with no outline: they cannot be placed in a ФБ."
+    },
+    "blocksUnavailable": {
+      "type": "boolean",
+      "description": "МЗХ did not answer for some parcels; the blocks may be short."
+    },
+    "products": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "productName": {
+            "type": "string"
+          },
+          "pppRegistrationNo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "dosePerDka": {
+            "type": "number",
+            "description": "Dose per decare, as ЕПОРД's «Доза на декар»."
+          },
+          "doseUnit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "productName",
+          "pppRegistrationNo",
+          "dosePerDka",
+          "doseUnit"
+        ]
+      }
+    },
+    "epordUrl": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "window",
+    "timeProblem",
+    "blocks",
+    "unplaced",
+    "blocksUnavailable",
+    "products",
+    "epordUrl"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: EpordProduct 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "productName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "pppRegistrationNo": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 50
+    },
+    "dosePerDka": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 100000
+    },
+    "doseUnit": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 20
+    }
+  },
+  "required": [
+    "productName",
+    "dosePerDka"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: EpordWindow 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "state": {
+      "type": "string",
+      "enum": [
+        "open",
+        "tooEarly",
+        "tooLate"
+      ],
+      "description": "ЕПОРД takes a notice from 15 days to 72 hours before the start. \`tooEarly\`: prepare now, submit from \`opensAt\`. \`tooLate\`: ЕПОРД will refuse it."
+    },
+    "opensAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "closesAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "state",
+    "opensAt",
+    "closesAt"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: ErrorResponse 1`] = `
 "{
   "type": "object",
@@ -18798,6 +19169,20 @@ exports[`API contract — per-schema snapshots schema: MarkConversationRead 1`] 
     "readAt"
   ],
   "description": "Move the caller's read cursor to this instant. Forward only — a cursor already at or past it is left alone."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: MarkEpordBlock 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "submitted": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "submitted"
+  ]
 }"
 `;
 

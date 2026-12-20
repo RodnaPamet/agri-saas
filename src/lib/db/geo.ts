@@ -1835,3 +1835,49 @@ function footprintsSql(inner: Prisma.Sql): Prisma.Sql {
                (SELECT json_agg(ST_AsGeoJSON(ST_Transform(cells.c, z.epsg), 3)::json ORDER BY cells.i) FROM cells) AS "cells"
         FROM bb CROSS JOIN (VALUES (32634), (32635)) AS z(epsg)`;
 }
+
+/**
+ * The tenant's chosen parcels for a beekeepers' notice (#3620): each one's
+ * name, crop, box and area, so the ФБ under it can be asked for and the
+ * pieces measured. A parcel without an outline comes back with a NULL box —
+ * it cannot be placed in a block, and the caller says so.
+ */
+export function epordParcelsSql(tenantId: string, parcelIds: readonly string[]): Prisma.Sql {
+    return Prisma.sql`
+        SELECT "id", "name", "displayName", "cropType",
+               ST_XMin("geometry") AS "west", ST_YMin("geometry") AS "south",
+               ST_XMax("geometry") AS "east", ST_YMax("geometry") AS "north",
+               COALESCE(ST_Area("geometry"::geography), 0) AS "areaM2"
+        FROM "Parcel"
+        WHERE "tenantId" = ${tenantId}
+          AND "deletedAt" IS NULL
+          AND "id" = ANY(${parcelIds as string[]}::text[])`;
+}
+
+/**
+ * Each chosen parcel's overlap with each ФБ, in square metres (#3620). The
+ * blocks arrive as GeoJSON from МЗХ (`fetchOrthoBlocks`), passed as one JSON
+ * array and expanded here, so the measuring is PostGIS's and on the sphere.
+ * `ST_MakeValid` on both sides: a МЗХ block and a farmer-drawn outline are
+ * both allowed to be slightly wrong, and an invalid ring would otherwise
+ * abort the query rather than measure.
+ */
+export function epordPiecesSql(
+    tenantId: string,
+    parcelIds: readonly string[],
+    blocks: ReadonlyArray<{ id: string; geojson: string }>,
+): Prisma.Sql {
+    return Prisma.sql`
+        WITH b AS (
+            SELECT x."id" AS "blockId",
+                   ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON(x."geojson"), 4326)) AS g
+            FROM json_to_recordset(${JSON.stringify(blocks)}::json) AS x("id" text, "geojson" text)
+        )
+        SELECT p."id" AS "parcelId", b."blockId",
+               ST_Area(ST_Intersection(ST_MakeValid(p."geometry"), b.g)::geography) AS "areaM2"
+        FROM "Parcel" p
+        JOIN b ON ST_Intersects(p."geometry", b.g)
+        WHERE p."tenantId" = ${tenantId}
+          AND p."deletedAt" IS NULL
+          AND p."id" = ANY(${parcelIds as string[]}::text[])`;
+}
