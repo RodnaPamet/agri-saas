@@ -43,6 +43,21 @@ describe('surfaceForPath', () => {
         expect(surfaceForPath('/t/acme/journal/abc123')).toBe('/journal');
     });
 
+    it('names a screen whose route carries an id, and never sends the id', () => {
+        // The prefix match alone would file every channel feed under the
+        // directory and every conversation under the inbox.
+        expect(surfaceForPath('/t/acme/channels')).toBe('/channels');
+        expect(surfaceForPath('/t/acme/channels/for-you')).toBe('/channels/for-you');
+        expect(surfaceForPath('/t/acme/channels/ch_123')).toBe('channel_feed');
+        expect(surfaceForPath('/t/acme/channels/ch_123/posts/p_9')).toBe('channel_thread');
+        expect(surfaceForPath('/t/acme/exchange/threads')).toBe('/exchange/threads');
+        expect(surfaceForPath('/t/acme/exchange/threads/th_1')).toBe('exchange_conversation');
+        expect(surfaceForPath('/t/acme/exchange/threads/dm/cv_1')).toBe('dm_conversation');
+        expect(surfaceForPath('/t/acme/admin/public-profile')).toBe('/admin/public-profile');
+        // The exchange itself is unchanged by the inbox gaining a name.
+        expect(surfaceForPath('/t/acme/exchange/my-listings')).toBe('/exchange');
+    });
+
     it('returns null for a route the vocabulary has no name for', () => {
         // Not reported rather than reported under a guessed name. The server
         // would drop it anyway; refusing here keeps the two sides agreeing.
