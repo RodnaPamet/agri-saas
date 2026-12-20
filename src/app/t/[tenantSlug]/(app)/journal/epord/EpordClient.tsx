@@ -26,6 +26,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
+import { Heading } from '@/components/ui/typography';
 import { useToastWithUndo } from '@/components/ui/hooks';
 import { apiDelete, apiGet, apiPatch, apiPost } from '@/lib/api-client';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
@@ -214,9 +215,9 @@ function NoticeCard({
     return (
         <section className={cn(cardVariants(), 'space-y-default')} id={`epord-notice-${notice.id}`}>
             <div className="flex flex-wrap items-baseline justify-between gap-compact">
-                <h2 className="text-base font-semibold">
+                <Heading level={2}>
                     {epordDateTime(notice.startAt)} – {epordDateTime(notice.endAt).slice(-5)}
-                </h2>
+                </Heading>
                 <span className="text-sm text-content-muted">
                     {t('submittedCount', { done, all: notice.blocks.length })}
                 </span>
@@ -303,7 +304,7 @@ function BlockFacts({
             <dl className="space-y-tight">
                 {rows.map((row) => (
                     <div key={row.label} className="flex items-center gap-compact">
-                        <dt className="w-36 shrink-0 text-sm text-content-muted">{row.label}</dt>
+                        <dt className="w-28 shrink-0 text-sm text-content-muted sm:w-36">{row.label}</dt>
                         <dd className="min-w-0 flex-1 truncate font-medium tabular-nums">{row.value || '—'}</dd>
                         {row.value ? (
                             <CopyButton

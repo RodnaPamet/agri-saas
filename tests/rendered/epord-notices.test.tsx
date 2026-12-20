@@ -38,6 +38,7 @@ jest.mock('@/lib/hooks/use-tenant-swr', () => ({
 }));
 
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { mobileOnly, restoreViewport } from './viewport';
 import { EpordClient, type EpordNotice } from '@/app/t/[tenantSlug]/(app)/journal/epord/EpordClient';
 
 const COPY = readCatalogue('en').journal.epord;
@@ -63,11 +64,16 @@ function mount(canWrite = true) {
 }
 
 beforeEach(() => {
+    // Stated, not inherited: the page has no viewport branch of its own, and
+    // the phone is where a farmer copies these values into ЕПОРД.
+    mobileOnly('the notice page has no viewport branch; its confirm modal is not under test here');
     apiPatch.mockReset().mockResolvedValue({
         ...NOTICE,
         blocks: [{ ...NOTICE.blocks[0], submittedAt: '2026-12-20T11:00:00.000Z' }],
     });
 });
+
+afterEach(restoreViewport);
 
 describe('a prepared notice', () => {
     it("shows each ФБ value in ЕПОРД's format, each with its own copy button", () => {
