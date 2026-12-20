@@ -23,6 +23,18 @@ export const SetFarmBrandPublicationSchema = z.object({
 export type SetFarmBrandPublicationInput = z.infer<typeof SetFarmBrandPublicationSchema>;
 
 /**
+ * Declining the publish prompt — #2782.
+ *
+ * `dismissed: true` and nothing else: the decline is one-way by design (a
+ * farm that later wants a public page opens the editor, which is always
+ * offered), so a `false` that "un-declines" would be a way to re-ask a farm
+ * that already answered — the thing the ruling's "ONCE" forbids.
+ */
+export const DismissPublicProfilePromptSchema = z.object({
+    dismissed: z.literal(true),
+});
+
+/**
  * The public address an owner is claiming — P6.6 (#1815).
  *
  * The bound is a payload guard, NOT the rule. `checkHandleShape` decides

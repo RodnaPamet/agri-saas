@@ -410,6 +410,13 @@ model TenantOnboarding {
   stepData       Json             @default("{}")
   startedAt      DateTime?
   completedAt    DateTime?
+  /// When this farm declined the «Публикувайте стопанството си» prompt —
+  /// #2782. Skipping the end-of-wizard step and «Не сега» on the dashboard
+  /// card both write it, so a farm is prompted ONCE (owner ruling
+  /// 2026-12-20). PER FARM and server-side, not localStorage: the decision
+  /// is the farm's, and an owner on a second device must not be asked again.
+  /// Null on a farm that was never prompted or has not answered.
+  publicProfilePromptDismissedAt DateTime?
   createdAt      DateTime         @default(now())
   updatedAt      DateTime         @updatedAt
   tenant         Tenant           @relation(fields: [tenantId], references: [id])

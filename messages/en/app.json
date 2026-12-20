@@ -82,6 +82,13 @@
         "termsConsentLabel": "I have read and accept the <terms>terms of use</terms> and the <privacy>privacy notice</privacy>."
     },
     "dashboard": {
+        "publicProfilePrompt": {
+            "title": "Publish your farm",
+            "body": "A public page with your farm’s name, crops and region lets buyers and partners find you, and share the link on Viber or as a QR code.",
+            "membersOnly": "Until you publish it, the farm is visible only to its members. Your EIK, address and fields are never published.",
+            "open": "Go to the public profile",
+            "notNow": "Not now"
+        },
         "greeting": {
             "morning": "Good morning",
             "afternoon": "Good afternoon",
@@ -6956,6 +6963,15 @@
         }
     },
     "farmWizard": {
+        "publishTitle": "Publish your farm",
+        "publishHelp": "Optional. Your farm is visible only to its members until you decide otherwise. A public page lets buyers and partners find you through a link.",
+        "publishName": "Public name",
+        "publishAddress": "Public address",
+        "publishNoAddress": "No address can be made from this name. Choose one later under «Public profile».",
+        "publishSubmit": "Publish",
+        "publishSkip": "Skip for now",
+        "publishFailed": "Publishing failed. Your farm has been created — you can publish it later under «Public profile».",
+        "donePublished": "Your farm’s page is published: {url}",
         "stepOf": "Step {current} of {total}",
         "back": "Back",
         "next": "Next",

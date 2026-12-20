@@ -1,9 +1,11 @@
 import { auth } from '@/auth';
 import { getTenantCtx } from '@/app-layer/context';
 import { getHomeGreeting } from '@/app-layer/usecases/home-greeting';
+import { shouldPromptPublicProfile } from '@/app-layer/usecases/public-profile-prompt';
 
 import DashboardClient from './DashboardClient';
 import GreetingHeader from './GreetingHeader';
+import { PublicProfilePromptCard } from './PublicProfilePromptCard';
 
 export const dynamic = 'force-dynamic';
 
@@ -28,9 +30,12 @@ export default async function DashboardPage({
     const { tenantSlug } = await params;
     const ctx = await getTenantCtx({ tenantSlug });
 
-    const [greeting, session] = await Promise.all([
+    const [greeting, session, promptPublicProfile] = await Promise.all([
         getHomeGreeting(ctx),
         auth(),
+        // #2782 — the visibility rule is the usecase's, so the card and the
+        // wizard cannot disagree about whether this farm already answered.
+        shouldPromptPublicProfile(ctx),
     ]);
 
     return (
@@ -40,6 +45,7 @@ export default async function DashboardPage({
                 avatarUrl={session?.user?.image ?? null}
                 data={greeting}
             />
+            {promptPublicProfile && <PublicProfilePromptCard />}
             <DashboardClient />
         </div>
     );

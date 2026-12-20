@@ -134,6 +134,13 @@ export const USAGE_EVENT_NAMES = [
     'inquiry_sent',
     'message_sent',
 
+    // ── public profile (#2782) ──
+    // The publish prompt's funnel: how many farms were ASKED, and how many
+    // published. Shown once per prompt render (wizard step, dashboard card);
+    // published from any of the three places a farm can publish — the wizard,
+    // the dashboard card's way into the editor, or the editor itself.
+    'profile_prompt_shown',
+    'profile_published',
     // ── share kit (#2772) ──
     // One name per (subject, channel), because the question is WHICH channel
     // farmers actually use to spread a link — Viber or WhatsApp or the phone's
