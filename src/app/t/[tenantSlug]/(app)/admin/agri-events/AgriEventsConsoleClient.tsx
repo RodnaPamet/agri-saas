@@ -167,7 +167,7 @@ function AgriEventsConsoleInner({ tenantSlug }: { tenantSlug: string }) {
                     header: t('colWhen'),
                     accessorFn: (r) => r.startsAt,
                     cell: ({ row }) => (
-                        <span className="text-xs text-content-muted tabular-nums">{when(row.original)}</span>
+                        <span className="text-content-muted tabular-nums">{when(row.original)}</span>
                     ),
                     meta: { mobileCard: { slot: 'meta', label: t('colWhen') } },
                 },
@@ -176,7 +176,7 @@ function AgriEventsConsoleInner({ tenantSlug }: { tenantSlug: string }) {
                     header: t('colPlace'),
                     accessorFn: (r) => r.place ?? '',
                     cell: ({ row }) => (
-                        <span className="text-xs text-content-muted">{row.original.place ?? '—'}</span>
+                        <span className="text-content-muted">{row.original.place ?? '—'}</span>
                     ),
                     meta: { mobileCard: { slot: 'meta', label: t('colPlace'), hideWhenEmpty: true } },
                 },
