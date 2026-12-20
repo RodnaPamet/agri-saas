@@ -103,6 +103,8 @@ const DELIBERATELY_UNGATED: Readonly<Record<string, string>> = {
         'A provider implementation for the vision surface; its callers hold the RequestContext and are where a budget decision belongs.',
     'src/app-layer/ai/invoice-reader.ts':
         'A provider implementation for the invoice-scan surface (#482): it takes bytes and returns a parsed result, holding no RequestContext and making no budget decision. Its ONE caller, `usecases/invoice-scan.ts`, does both halves — `assertAiBudget(ctx)` before the call and `recordAiUsage(ctx, …)` after it, including when the read FAILS, since an unreadable document still spent the tokens. That is the arrangement this exemption asserts rather than assumes, and it is the difference from the sibling entry above, whose caller (`jobs/classify-photo.ts`) gates nothing — see #2596.',
+    'src/app-layer/ai/photo-hint-reader.ts':
+        'A provider implementation for «Предположение на ИИ» (P10.8): takes photo bytes and a locale, returns a parsed hint plus its usage, holding no RequestContext. Its ONE caller, `usecases/photo-hint.ts`, asserts `assertAiBudget(ctx)` — which carries OD11 — before the call and records `recordAiUsage(ctx, …)` after it, parsed or not. §5 below checks that caller.',
 
 };
 
@@ -379,6 +381,7 @@ describe('§4 the detector can tell gated from ungated', () => {
 const SPENDING_ENTRY_POINTS: Readonly<Record<string, string>> = {
     identifyPhoto: 'src/app-layer/ai/vision/claude-vision-provider.ts',
     readInvoice: 'src/app-layer/ai/invoice-reader.ts',
+    readPhotoHint: 'src/app-layer/ai/photo-hint-reader.ts',
 };
 
 /** The modules that DEFINE or orchestrate an entry point, not callers of it. */
@@ -387,6 +390,7 @@ const ENTRY_POINT_HOMES: readonly string[] = [
     'src/app-layer/ai/vision/claude-vision-provider.ts',
     'src/app-layer/ai/vision/onnx-provider.ts',
     'src/app-layer/ai/invoice-reader.ts',
+    'src/app-layer/ai/photo-hint-reader.ts',
 ];
 
 function callersOf(fn: string): string[] {

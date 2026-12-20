@@ -7740,6 +7740,7 @@
         "INVOICE_SCAN_MEDIA_UNSUPPORTED": "An invoice must be a photo (JPEG, PNG, GIF or WebP) or a PDF.",
         "INVOICE_SCAN_TOO_LARGE": "That invoice is too large to read.",
         "INVOICE_SCAN_UNAVAILABLE": "Invoice scanning is not set up on this installation.",
+        "PHOTO_HINT_UNAVAILABLE": "Photo hints are not set up on this installation.",
         "ITEM_NAME_ALREADY_EXISTS": "A product with that name already exists. Open it instead of creating a second one — two rows with one name split a product's history between them.",
         "JOURNAL_ENTRY_NOT_DELETED": "Journal entry is not deleted",
         "JOURNAL_ENTRY_NOT_FOUND": "Journal entry not found",
@@ -8126,5 +8127,30 @@
         "sources": "Sources",
         "sourceMeta": " — {publisher}, {year}",
         "backToIndex": "↑ Back to sections"
+    },
+    "photoHint": {
+        "trigger": "Photo hint",
+        "title": "Photo hint",
+        "intro": "Photograph the plant close up, in daylight. You will get a suggestion of what it might be — not a diagnosis.",
+        "takePhoto": "Take photo",
+        "pickPhoto": "Choose photo",
+        "analysing": "Looking at the photo…",
+        "label": "AI suggestion",
+        "observationsHeading": "What is visible",
+        "causesHeading": "Possible causes",
+        "likelihood": {
+            "possible": "possible",
+            "likely": "likely"
+        },
+        "checksHeading": "What to check",
+        "cannotTell": "This photo is not enough to tell.",
+        "notACrop": "The photo does not show a plant.",
+        "withheld": "Part of the answer was not shown because it contained a dose or a product mix. A hint never recommends a dose.",
+        "disclaimer": "This is a suggestion, not a diagnosis or a prescription. Consult an agronomist before treating.",
+        "notStored": "The photo is not kept.",
+        "unavailable": "Photo hints are not set up on this server.",
+        "error": "The hint could not be fetched. Please try again.",
+        "another": "Another photo",
+        "close": "Close"
     }
 }

@@ -64,6 +64,11 @@ const DELIBERATELY_EXCLUDED: readonly string[] = [
     // is a decision. Revisit only with an answer for what a machine would ask
     // it and who pays for the answer.
     'assistant',
+    // «Предположение на ИИ» (P10.8). Excluded for the assistant's reason: every
+    // POST is a paid vision call against the farm's monthly AI budget, so a key
+    // could drain it with no person asking. And the hint is written in the
+    // caller's `uiLanguage`, which an `iflk_` context does not carry.
+    'photo-hint',
     // «Документи» (#2495 Decision 4). The library holds the farm's own
     // contracts and, by design, lease agreements naming third parties —
     // `ParcelLease.lessorName` is in `ENCRYPTED_FIELDS` for exactly that

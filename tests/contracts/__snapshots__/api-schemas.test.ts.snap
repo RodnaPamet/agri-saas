@@ -25746,6 +25746,111 @@ exports[`API contract — per-schema snapshots schema: PersonalDataExport 1`] = 
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: PhotoHint 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "verdict": {
+      "type": "string",
+      "enum": [
+        "hint",
+        "cannot_tell",
+        "not_a_crop"
+      ],
+      "description": "\`hint\` — something specific is visible and \`possibleCauses\` is non-empty. \`cannot_tell\` — the photo is not enough (blurry, far, dark), OR the model gave no usable answer: an absent answer is reported as exactly that, never filled in. \`not_a_crop\` — no plant in the photo. All three are ordinary 200 outcomes, not errors."
+    },
+    "observations": {
+      "type": "string",
+      "description": "What is visible, described rather than diagnosed. May be empty."
+    },
+    "possibleCauses": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "likelihood": {
+            "type": "string",
+            "enum": [
+              "possible",
+              "likely"
+            ],
+            "description": "\`likely\` is the strongest word — there is no \\"certain\\"."
+          }
+        },
+        "required": [
+          "name",
+          "likelihood"
+        ]
+      },
+      "description": "At most three, most plausible first. Empty unless \`verdict\` is \`hint\`."
+    },
+    "checks": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "At most four things the farmer can CHECK. Never a treatment, product or dose."
+    },
+    "reasonIfCannotTell": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "What would make the photo readable. Null when \`verdict\` is \`hint\`."
+    },
+    "locale": {
+      "type": "string",
+      "description": "The language every string is written in — the caller's own (\`bg\` or \`en\`)."
+    },
+    "withheld": {
+      "type": "integer",
+      "description": "Sentences the server removed because they carried a dose or a product mix. The hint never shows one; a client may say that something was withheld."
+    }
+  },
+  "required": [
+    "verdict",
+    "observations",
+    "possibleCauses",
+    "checks",
+    "reasonIfCannotTell",
+    "locale",
+    "withheld"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: PhotoHintAvailability 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "available": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "available"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: PhotoHintRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "photo": {
+      "type": "string",
+      "format": "binary"
+    }
+  },
+  "required": [
+    "photo"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: PlanningAck 1`] = `
 "{
   "type": "object",
