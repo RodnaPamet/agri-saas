@@ -738,6 +738,19 @@ model User {
   /// same choice twice would be two sources of truth for one decision.
   channelDigestOptIn Boolean @default(false)
 
+  /// ADR 0003 — which bottom-bar layout this person is trialling, for the
+  /// `nav.hub-trial` cohort only. NULL means "never chose" and renders
+  /// Layout A (USAGE).
+  ///
+  /// Read ONLY while the flag is on for this person: outside the cohort the
+  /// bar resolves from `bottomTabOrder` exactly as before, and a stale value
+  /// here changes nothing. The trial never writes `bottomTabOrder`, so
+  /// flipping the flag either way strands nobody's saved arrangement.
+  ///
+  /// A column, not a device-local setting, so the web and the phone agree on
+  /// which layout is under test — `bottomTabOrder`'s argument.
+  navTrialLayout     NavTrialLayout?
+
   /// The last day a channel digest was sent to this person, in `Europe/Sofia`.
   ///
   /// The idempotence marker, and a DATE rather than a timestamp because the

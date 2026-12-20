@@ -11,6 +11,7 @@ import { cn } from '@/lib/cn';
 import { BreadcrumbsProvider } from './breadcrumbs-store';
 import { TopChrome } from './TopChrome';
 import { BottomTabBar } from './BottomTabBar';
+import type { NavTrialLayout } from '@/lib/nav/hub-trial';
 
 // ─── Types ───
 
@@ -66,6 +67,12 @@ interface AppShellUser {
      * is right in the first frame rather than re-ordering after hydration.
      */
     bottomTabOrder?: string[] | null;
+    /**
+     * ADR 0003 — the bottom-bar layout under trial, or null/absent outside
+     * the `nav.hub-trial` cohort. When set, the bar draws that layout
+     * INSTEAD of resolving `bottomTabOrder`, which is left untouched.
+     */
+    navTrialLayout?: NavTrialLayout | null;
 }
 
 export type AppShellVariant = 'tenant' | 'org';
@@ -291,7 +298,10 @@ export function AppShell({
                 MobileDrawer above keeps the long tail. Tenant variant only:
                 the bar resolves its tabs from the tenant nav. */}
             {variant === 'tenant' && !operator && (
-                <BottomTabBar savedOrder={user?.bottomTabOrder ?? null} />
+                <BottomTabBar
+                    savedOrder={user?.bottomTabOrder ?? null}
+                    trialLayout={user?.navTrialLayout ?? null}
+                />
             )}
         </div>
     );

@@ -250,6 +250,10 @@ export async function exportPersonalData(userId: string): Promise<PersonalDataEx
             // `OMITTED_BY_DECISION` entry in the export guard turns on.
             channelDigestOptIn: true,
             channelDigestSentOn: true,
+            // ADR 0003 — the bottom-bar layout this person chose to trial.
+            // A preference they set, about nobody else, beside
+            // `bottomTabOrder` for the same reason.
+            navTrialLayout: true,
             isPrivateRelay: true,
             deletionRequestedAt: true,
             deletionRequestedBy: true,

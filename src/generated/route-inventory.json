@@ -85,6 +85,11 @@
       "documented": true
     },
     {
+      "path": "/api/account/nav-trial",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/account/passkeys",
       "status": "live",
       "documented": true

@@ -2341,6 +2341,23 @@ character, so a naive literal matcher read a computed key as a static one.
 This is the SERVER half. The iOS flags store (P0.9) is the client half, and
 neither subsumes the other.
 
+### `nav.hub-trial` — two bottom-bar layouts, and the saved order they must not touch
+
+ADR 0003 (owner ruling 2026-12-20). The cohort (the owner's farm plus the test
+farm) sees Layout A ("by usage") or Layout B ("social hubs" — `/hubs/home`,
+`/hubs/field`, `/exchange`, `/hubs/conversations`, `/hubs/profile`), chosen per
+person on `User.navTrialLayout` (null ⇒ A) through `PUT /api/account/nav-trial`.
+The rules live in `src/lib/nav/hub-trial.ts`, which iOS mirrors.
+
+**The trial never reads or writes `User.bottomTabOrder`.** While the flag is on
+the layout REPLACES the bar's resolution; the saved arrangement is neither
+applied nor changed, so the flag flips as a pure render switch in both
+directions. `resolveTrialTabs` takes no saved order at all — keep it that way.
+`/api/auth/me` returns `user.navTrialLayout` already resolved against the flag
+(null outside the cohort), so a client needs one field. The four hub pages
+`notFound()` without the flag. Hub launchers filter against `useNavSections()`,
+like the bar itself, so a hub can never offer a screen the caller cannot reach.
+
 ### P5.1 — trust & safety tables, and the one policy arm that constrains a schema
 
 Four tenantless tables (#1553): `ContentReport`, `ModerationAction`,
