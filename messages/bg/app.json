@@ -901,6 +901,17 @@
             "addMapping": "Добави съответствие"
         },
         "farmProfile": {
+            "logoHeading": "Лого на стопанството",
+            "logoAbout": "Показва се в златния бутон «Дом» в приложението на телефона, за всички в стопанството. Докато не качите лого, там е иконата на Agrent.",
+            "logoUpload": "Качи лого",
+            "logoChange": "Смени логото",
+            "logoRemove": "Премахни",
+            "logoRemoveTitle": "Да премахнем ли логото?",
+            "logoRemoveDesc": "Бутонът «Дом» на телефоните в стопанството отново ще показва иконата на Agrent.",
+            "logoAlt": "Логото на стопанството",
+            "logoDefaultAlt": "Иконата на Agrent",
+            "logoUploadFailed": "Логото не можа да се качи. Опитайте с JPEG, PNG или WebP до 4 MB.",
+            "logoRemoveFailed": "Логото не можа да се премахне.",
             "breadcrumbDashboard": "Табло",
             "breadcrumbAdmin": "Администрация",
             "breadcrumbFarmProfile": "Профил на стопанството",
@@ -7257,6 +7268,12 @@
         }
     },
     "errors": {
+        "FARM_LOGO_EMPTY": "Каченият файл е празен.",
+        "FARM_LOGO_FILE_MISSING": "Не е избран файл с лого.",
+        "FARM_LOGO_FORMAT_NOT_ALLOWED": "Логото трябва да е снимка в JPEG или WebP.",
+        "FARM_LOGO_NOT_FOUND": "Стопанството няма качено лого.",
+        "FARM_LOGO_TOO_LARGE": "Снимката е твърде голяма. Изберете по-малка, до 4 MB.",
+        "FARM_LOGO_UNREADABLE": "Снимката не може да се прочете. Опитайте с друга.",
         "STREET_NOT_FOUND": "Тази улица не е намерена.",
         "GEOCODER_BUSY": "Търсенето на улици е заето. Опитайте пак след няколко секунди.",
         "PASSKEYS_UNAVAILABLE": "Входът с passkey не е наличен в момента.",

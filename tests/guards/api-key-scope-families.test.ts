@@ -145,6 +145,11 @@ const DELIBERATELY_EXCLUDED: readonly string[] = [
     // Revisit if МЗХ grants terms that cover redistribution to third-party
     // integrations, which is a different question from the one being asked.
     'ortho',
+    // The farm's own logo (#3634): the picture in the phone's «Дом» button.
+    // A person's surface — owner and admins set it from a photo, members see
+    // it on their phone — with no machine use case, and an upload route a key
+    // could fill with arbitrary images under the farm's name.
+    'farm-logo',
 ];
 
 /**

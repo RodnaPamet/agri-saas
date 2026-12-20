@@ -17,6 +17,8 @@ import { SkeletonInput } from '@/components/ui/skeleton';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
 import { cn } from '@/lib/cn';
 
+import { FarmLogoField } from './FarmLogoField';
+
 // БАБХ ДНЕВНИК — the one-per-tenant farm identity block. Every field is
 // optional; the paper form tolerates blanks. eik/urn are encrypted at rest
 // (Epic B manifest) — this page only ever sees plaintext.
@@ -208,6 +210,9 @@ export default function AdminFarmProfilePage() {
 
             {error && <InlineNotice variant="error">{error}</InlineNotice>}
             {success && <InlineNotice variant="success">{success}</InlineNotice>}
+
+            {/* The phone's gold «Дом» button shows it (#3634). */}
+            <FarmLogoField />
 
             <div className={cn(cardVariants(), 'space-y-default')}>
                 <div>

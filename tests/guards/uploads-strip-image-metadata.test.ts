@@ -81,6 +81,12 @@ const DELIBERATELY_UNSTRIPPED: ReadonlyArray<[file: string, why: string]> = [
             + 'format, which is why it does not share this module. '
             + '`tests/unit/account-avatar.test.ts` asserts the strip on its '
             + 'output bytes independently.',
+    ],    [
+        'src/lib/farm-identity/farm-logo.ts',
+        'The farm logo (#3634) strips as the avatar does: `reencodeToWebp` '
+            + 'decodes, rotates, squares and re-encodes to WebP, so no EXIF or GPS '
+            + 'survives. It owns its storage key and serve route. '
+            + '`tests/unit/farm-logo.test.ts` asserts the strip on its output bytes.',
     ],
 ];
 
@@ -144,6 +150,10 @@ const DELIBERATELY_UNSTRIPPED_PDF: ReadonlyArray<[file: string, why: string]> = 
             + 'not survive the path at all — it is refused by the decode rather '
             + 'than stored unstripped. It also owns its own storage key and '
             + 'serve route, and wants one canonical format.',
+    ],    [
+        'src/lib/farm-identity/farm-logo.ts',
+        'Decodes its input as an image and re-encodes to WebP, as the avatar; a '
+            + 'PDF is refused by the magic-number check before it is read at all.',
     ],
 ];
 

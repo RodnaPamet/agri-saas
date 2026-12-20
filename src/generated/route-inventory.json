@@ -1783,6 +1783,11 @@
       "documented": true
     },
     {
+      "path": "/api/t/{tenantSlug}/farm-logo",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/farm-tasks",
       "status": "live",
       "documented": true
