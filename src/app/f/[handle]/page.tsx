@@ -6,6 +6,9 @@ import { getTranslations } from 'next-intl/server';
 
 import { readPublicFarmProfile } from '@/app-layer/usecases/public-farm-profile';
 import { PublicFarmBody } from '@/components/public-profile/public-farm-body';
+import { ShareKitPanel } from '@/components/share/ShareKitPanel';
+import { getAppBaseUrl } from '@/lib/auth/app-base-url';
+import { shareKit } from '@/lib/public-profile/share-links';
 
 /**
  * A farm in public — `/f/[handle]` (P6.5, #1814).
@@ -101,6 +104,12 @@ export default async function PublicFarmProfilePage({ params }: PageProps) {
     if (!profile) notFound();
 
     const t = await getTranslations('publicFarm');
+    const tShare = await getTranslations('shareKit');
+    // The SAME composition the owner's editor uses (#2772), so a visitor
+    // forwarding the page sends exactly the link the farm printed. Built from
+    // the projection's own handle — never from the request path, which may be
+    // spelled differently and still resolve.
+    const kit = shareKit(profile.handle, profile.displayName, getAppBaseUrl());
 
     return (
         <main className="mx-auto max-w-2xl px-4 py-10" data-testid="public-farm-profile">
@@ -128,6 +137,28 @@ export default async function PublicFarmProfilePage({ params }: PageProps) {
                     photoAlt: (n: number) =>
                         t('photoAlt', { n, farm: profile.displayName }),
                     morePhotos: (n: number) => t('morePhotos', { n }),
+                }}
+            />
+            {/* The share kit (#2772). Labels are resolved HERE and passed as
+                strings, for the reason `PublicFarmBody` takes them that way:
+                this page ships no next-intl client runtime. No `onShared` —
+                a visitor has no farm and no session to count a usage event
+                against, and no `printHref`: the A6 card is the owner's, from
+                the editor, where the farm decides what goes on paper. */}
+            <ShareKitPanel
+                kit={kit}
+                className="mt-section"
+                idPrefix="public-share"
+                shareTitle={profile.displayName}
+                labels={{
+                    heading: tShare('heading'),
+                    nativeShare: tShare('native'),
+                    viber: tShare('viber'),
+                    whatsapp: tShare('whatsapp'),
+                    copyLink: tShare('copyLink'),
+                    copyText: tShare('copyText'),
+                    copied: tShare('copied'),
+                    qrTitle: tShare('qrTitle'),
                 }}
             />
         </main>

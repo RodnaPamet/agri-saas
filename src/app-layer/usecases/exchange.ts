@@ -17,6 +17,8 @@ import { publishListingChange } from '@/lib/realtime/listing-broadcast';
 import { sendInquiryEmail } from '@/lib/email/inquiry-email';
 import { assertWithinLimit } from '@/lib/billing/entitlements';
 import { assertNotPastDueRestricted } from '@/lib/billing/entitlements';
+import { publicProfileUrl } from '@/lib/public-profile/share-links';
+import { getAppBaseUrl } from '@/lib/auth/app-base-url';
 import { isLocale } from '@/lib/i18n/locales';
 import { resolveRecipientLocale } from '@/lib/email/recipient-locale';
 import { translateFor } from '@/lib/i18n/server-messages';
@@ -216,6 +218,54 @@ export async function getListing(ctx: RequestContext, id: string) {
     // rather than in the route, so every surface that can display a listing
     // gets attribution from ONE place and none of them can disagree.
     return (await withFarmAttribution([listing]))[0];
+}
+
+/**
+ * Where a shared listing should point — #2772.
+ *
+ * There is no public page for a LISTING: the exchange is members-only, and a
+ * `/t/{slug}/exchange?listing=` link carries the SHARER's farm in its path,
+ * so it opens for their colleagues and nobody else. What a stranger on Viber
+ * can open is the selling farm's public page, so that is the url — and null
+ * when the farm has not published one, in which case the share is the
+ * listing's own text with no link.
+ *
+ * Two inherited rules, both checked HERE rather than trusted to the screen
+ * that offers the button:
+ *
+ *   · **PAST_DUE** — exchange is a withheld capability (#1325), and sharing a
+ *     listing is participating in the market, so an unpaid tenant's share is
+ *     refused exactly as its feed is.
+ *   · **hidden listings** — the repository read carries every hidden state in
+ *     its `where`, so a withdrawn, expired, deletion-suppressed or moderated
+ *     listing answers the same not-found a missing one does. The seller-module
+ *     exclusion is the feed's too and is applied for the same reason.
+ */
+export async function getListingShareTarget(
+    ctx: RequestContext,
+    id: string,
+): Promise<{
+    listingId: string;
+    farm: { handle: string; displayName: string } | null;
+    url: string | null;
+}> {
+    assertCanRead(ctx);
+    await assertNotPastDueRestricted(ctx, 'exchange');
+    const row = await runInTenantContext(ctx, (db) =>
+        ExchangeRepository.getShareableListing(db, id),
+    );
+    if (!row || (await sellerTenantsWithExchangeOff()).includes(row.sellerTenantId)) {
+        throw codedNotFound('LISTING_NOT_FOUND', 'Listing not found');
+    }
+    const farm = (await farmAttributionFor([row.sellerTenantId])).get(row.sellerTenantId) ?? null;
+    // `publicProfileUrl` — the ONE definition every share surface uses — so
+    // a listing forwarded on Viber and the farm's printed card name the same
+    // address.
+    return {
+        listingId: row.id,
+        farm,
+        url: farm ? publicProfileUrl(farm.handle, getAppBaseUrl()) : null,
+    };
 }
 
 /** The buyer's outbox — inquiries this tenant has sent. */

@@ -62,10 +62,15 @@ export const PUBLIC_SURFACE_PREFIXES = ['/f'] as const;
  * — a withdrawn or missing handle renders `src/app/not-found.tsx`, which
  * translates — and omitting it would make the 404 page show raw keys, on the
  * one path a stranger is most likely to hit.
+ *
+ * `shareKit` is the share panel's copy (#2772). It lives in the PUBLIC bundle
+ * because `/f/[handle]` renders the panel, and the app surface loads every
+ * bundle — so the editor and the exchange read the same strings rather than a
+ * second copy that could word a share differently.
  */
 import { SHARED_NAMESPACES } from './shared-namespaces';
 
-export const PUBLIC_SURFACE_NAMESPACES = ['publicFarm'] as const;
+export const PUBLIC_SURFACE_NAMESPACES = ['publicFarm', 'shareKit'] as const;
 
 /** Request header the middleware sets so the root layout can branch. */
 export const PUBLIC_SURFACE_HEADER = 'x-agrent-public-surface';
