@@ -534,6 +534,7 @@ model Parcel {
   plantings            Planting[]
   cropPlans            CropPlan[]
   leases               ParcelLease[]
+  ownerShares          LandOwnerShare[]
   comments             ParcelComment[]
   indexReadings        ParcelIndexReading[]
   cropSeasons          ParcelCropSeason[]
@@ -1690,3 +1691,75 @@ model EpordNotice {
   @@index([tenantId, startAt])
 }
 
+
+
+/// A land owner or heir in a farm's «Аренда» register (#3636, owner
+/// 2026-12-20: the owners and heirs register first). NO ЕГН — the product
+/// stores none (owner 2026-10-24) — so a person is their full name, address
+/// and an optional phone, and the register FLAGS likely duplicates for the
+/// farmer to merge rather than refusing them. Name, address, phone and notes
+/// are personal data about a third party and are encrypted at rest, as
+/// `ParcelLease.lessorName` is.
+model LandOwner {
+  id         String    @id @default(cuid())
+  tenantId   String
+  fullName   String
+  address    String?
+  phone      String?
+  notes      String?
+  /// Set when the owner has died: their shares pass to `heirs` at the
+  /// fractions recorded there, and the register reads them through.
+  deceasedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  deletedAt  DateTime?
+
+  tenant   Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  shares   LandOwnerShare[]
+  heirs    LandOwnerHeir[]  @relation("deceased")
+  inherits LandOwnerHeir[]  @relation("heir")
+
+  @@unique([id, tenantId])
+  @@index([tenantId, deletedAt])
+}
+
+/// An owner's IDEAL share of a parcel, as the notary deed writes it: an
+/// exact fraction, never a decimal, so 1/3 + 1/3 + 1/3 is exactly whole.
+model LandOwnerShare {
+  id               String   @id @default(cuid())
+  tenantId         String
+  ownerId          String
+  parcelId         String
+  shareNumerator   Int
+  shareDenominator Int
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  tenant Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  owner  LandOwner @relation(fields: [ownerId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  parcel Parcel    @relation(fields: [parcelId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  @@unique([ownerId, parcelId])
+  @@index([tenantId, parcelId])
+  @@index([tenantId, ownerId])
+}
+
+/// An heir's part of a deceased owner's estate: a fraction OF THE DECEASED'S
+/// shares (a child of three inherits 1/3 of each of the parent's shares).
+model LandOwnerHeir {
+  id               String   @id @default(cuid())
+  tenantId         String
+  deceasedId       String
+  heirId           String
+  shareNumerator   Int
+  shareDenominator Int
+  createdAt        DateTime @default(now())
+
+  tenant   Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  deceased LandOwner @relation("deceased", fields: [deceasedId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  heir     LandOwner @relation("heir", fields: [heirId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  @@unique([deceasedId, heirId])
+  @@index([tenantId, deceasedId])
+  @@index([tenantId, heirId])
+}
