@@ -11,7 +11,10 @@
  *
  * The ACTIVE OWNER and ADMIN members of the platform tenant
  * (`PLATFORM_TENANT_SLUG`) — the people who run the access-key console, and
- * the same population the console route admits. No new env var: the
+ * the same population the console route admits. Each gets an e-mail AND a
+ * bell notification in the platform farm (coordinator-approved 2026-12-20),
+ * both batched per run; the bell row carries a per-run dedupe key so a
+ * re-run of the same run cannot ring twice. No new env var: the
  * deployment already names its staff that way. Unset slug ⇒ nobody is told,
  * WARN, and nothing is stamped, so configuring it later alerts on every lead
  * filed meanwhile.
@@ -94,10 +97,10 @@ async function sendLeadAlert(payload: ReferralLeadAlertPayload): Promise<{ resul
             tenant: { slug, deletedAt: null },
         },
         take: MAX_RECIPIENTS,
-        select: { user: { select: { email: true, uiLanguage: true } } },
+        select: { tenantId: true, userId: true, user: { select: { email: true, uiLanguage: true } } },
     });
     const recipients = staff.map((m) => m.user).filter((u) => !!u.email);
-    if (recipients.length === 0) {
+    if (staff.length === 0) {
         logger.warn('referral-lead-alert.no_staff', { component: 'referral-lead-alert', waiting: waiting.length });
         return finish(waiting.length, 0, waiting.length, { skippedReason: 'no_staff' });
     }
@@ -125,7 +128,38 @@ async function sendLeadAlert(payload: ReferralLeadAlertPayload): Promise<{ resul
             });
         }
     }
-    if (sent === 0) return finish(waiting.length, 0, waiting.length, { sendFailed: true });
+
+    // The bell, in the platform farm — the console's own tenant, never the
+    // person's (they have none). A count and a link, as in the mail.
+    let belled = 0;
+    if (staff.length > 0) {
+        const runKey = waiting[waiting.length - 1]!.id;
+        const rows = await Promise.all(
+            staff.map(async (m) => {
+                const locale = resolveRecipientLocale(m.user.uiLanguage);
+                return {
+                    tenantId: m.tenantId,
+                    userId: m.userId,
+                    type: 'GENERAL' as const,
+                    title: await translateFor(locale, 'referralLeadAlert.subject', { total: waiting.length }),
+                    message: await translateFor(locale, 'referralLeadAlert.intro', { total: waiting.length }),
+                    linkUrl: `/t/${slug}/admin/referral-leads`,
+                    dedupeKey: `${m.tenantId}:referral-lead:${runKey}:${m.userId}`,
+                };
+            }),
+        );
+        try {
+            belled = (await prisma.notification.createMany({ data: rows, skipDuplicates: true })).count;
+        } catch (err) {
+            logger.error('referral-lead-alert.bell_failed', {
+                component: 'referral-lead-alert',
+                error: err instanceof Error ? err.message : String(err),
+            });
+        }
+    }
+
+    // Stamped when SOMEBODY on staff was told, by mail or by the bell.
+    if (sent === 0 && belled === 0) return finish(waiting.length, 0, waiting.length, { sendFailed: true });
 
     const stamped = await prisma.referralLead.updateMany({
         where: { id: { in: waiting.map((r) => r.id) } },
@@ -136,7 +170,8 @@ async function sendLeadAlert(payload: ReferralLeadAlertPayload): Promise<{ resul
         waiting: waiting.length,
         recipients: recipients.length,
         sent,
+        belled,
         stamped: stamped.count,
     });
-    return finish(waiting.length, stamped.count, 0, { recipients: recipients.length, sent });
+    return finish(waiting.length, stamped.count, 0, { recipients: recipients.length, sent, belled });
 }
