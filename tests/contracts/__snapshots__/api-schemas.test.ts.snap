@@ -12056,6 +12056,48 @@ exports[`API contract — per-schema snapshots schema: ExchangeListingEdit 1`] =
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: ExchangeListingShareTarget 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "listingId": {
+      "type": "string"
+    },
+    "farm": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "handle": {
+          "type": "string"
+        },
+        "displayName": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "handle",
+        "displayName"
+      ],
+      "description": "The selling farm, when it has a published public page."
+    },
+    "url": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The selling farm’s public page, or null when it has none."
+    }
+  },
+  "required": [
+    "listingId",
+    "farm",
+    "url"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: ExchangeMessage 1`] = `
 "{
   "type": "object",

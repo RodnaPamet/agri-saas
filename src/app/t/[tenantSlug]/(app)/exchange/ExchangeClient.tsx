@@ -36,6 +36,7 @@ import { ListPageShell } from '@/components/layout/ListPageShell';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
 import { Button } from '@/components/ui/button';
 import { ReportButton } from '@/components/trust-safety/ReportButton';
+import { ListingShareButton } from '@/components/exchange/ListingShareButton';
 import { Plus } from '@/components/ui/icons/nucleo';
 import { Fab } from '@/components/ui/fab';
 import { PullToRefresh, useCursorPagination } from '@/components/ui/hooks';
@@ -141,6 +142,7 @@ function ExchangeInner({ publicProfileEnabled }: { publicProfileEnabled: boolean
     // `trends.commodities` — the Exchange just never consumed them, so a
     // Bulgarian operator read `wheat`.
     const tCommodity = useTranslations('trends.commodities');
+    const tShare = useTranslations('shareKit');
     const locale = useLocale();
     const tonne = t('unitTonne');
     const tenantHref = useTenantHref();
@@ -687,6 +689,35 @@ function ExchangeInner({ publicProfileEnabled }: { publicProfileEnabled: boolean
                             </dl>
                             {selectedOffer.description && (
                                 <p className="whitespace-pre-wrap text-content-muted">{selectedOffer.description}</p>
+                            )}
+                            {/* «Сподели» (#2772) — on every OPEN listing,
+                                own or not: a seller forwards their own offer to
+                                buyers they know, a buyer forwards one to a
+                                partner. Offered only while ACTIVE because a
+                                closed listing is not worth forwarding; the
+                                AUTHORITY on whether it may be shared is the
+                                server, asked when the panel opens. `key` resets
+                                an open panel when another listing is selected. */}
+                            {selectedIsOpen && (
+                                <ListingShareButton
+                                    key={selectedOffer.id}
+                                    listingId={selectedOffer.id}
+                                    message={tShare('listingMessage', {
+                                        side:
+                                            selectedOffer.side === 'SELL'
+                                                ? t('selling')
+                                                : t('buying'),
+                                        commodity: commodityLabel(tCommodity, selectedOffer.commodity),
+                                        quantity: `${selectedOffer.quantityTonnes} ${tonne}`,
+                                        price: selectedOffer.pricePerTonne
+                                            ? formatPricePerTonne(
+                                                  selectedOffer.pricePerTonne,
+                                                  selectedOffer.priceCurrency,
+                                                  tonne,
+                                              )
+                                            : t('marketNegotiable'),
+                                    })}
+                                />
                             )}
                             {/* Contact happens only through a mediated inquiry — and never
                                 on your own listing. */}

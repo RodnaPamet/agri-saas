@@ -281,6 +281,31 @@ export class ExchangeRepository {
         return db.exchangeListing.findUnique({ where: { id } });
     }
 
+    /**
+     * One listing that may be SHARED right now — #2772.
+     *
+     * Every hidden state is IN THE `where`, never checked after the read:
+     * ACTIVE, not expired, not suppressed for its seller's deletion (#1655),
+     * not removed by a moderator. The same four conditions the browse feed
+     * applies, because a share kit is a way to put a listing in front of
+     * people who are not looking at the feed — a row the feed withholds must
+     * not become forwardable through it. Unlike `getListing` there is no
+     * OWNER exemption: the owner may open and withdraw a hidden listing, but
+     * not broadcast one.
+     */
+    static async getShareableListing(db: PrismaTx, id: string) {
+        return db.exchangeListing.findFirst({
+            where: {
+                id,
+                status: ExchangeListingStatus.ACTIVE,
+                suppressedForDeletionAt: null,
+                removedByModerationAt: null,
+                OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
+            },
+            select: { id: true, sellerTenantId: true },
+        });
+    }
+
     /** Create a listing. Ownership fields (`sellerTenantId`/`sellerUserId`) are
      *  set by the usecase from the request context. */
     static async createListing(

@@ -176,6 +176,11 @@
   --brand-emphasis: #B8860B;  /* dark goldenrod — primary buttons, active brand */
   --brand-muted:    #E4C55C;  /* lighter gold — hover accent */
   --brand-subtle:   rgba(212, 175, 55, 0.16);  /* gold @ 16% — brand tint backgrounds */
+  --logo-tile-start: #B8860B;  /* The logo tile's gold, the SAME in every theme (owner 2026-12-20): the mark is a brand asset, not a themed surface. Dark goldenrod start of the tile gradient. */
+  --logo-tile-mid: #D4AF37;  /* Metallic gold, the logo tile gradient's middle stop, every theme. */
+  --logo-tile-end: #E4C55C;  /* Light gold, the logo tile gradient's end stop, every theme. */
+  --logo-seedling-top: #2F7A4C;  /* The seedling's gradient at the LEAVES: a mid green, from --logo-seedling at the stem (owner 2026-12-20). A lighter green (#3E8E5C) melted into the gold. The same in every theme. */
+  --logo-seedling: #0A3327;  /* The seedling on the gold logo tile: the page gradient's first stop (--grad-page), dark field green (owner 2026-12-20). The same in every theme; on the tile it measures 4.26–8.21:1 across the stops (a graphic needs 3:1). */
   /* Metallic-gold text gradient for featured dashboard numbers (.metric-gradient).
      Light-to-deep polished-gold sheen; reads bright on the green ground. */
   --grad-gold: linear-gradient(142deg, #F6E7AC 0%, #E4C55C 22%, #D4AF37 52%, #A9760B 100%);
@@ -796,6 +801,11 @@
   --brand-emphasis: #7A5800;  /* Deeper gold for emphasis. Text on --brand-subtle tiles in LIGHT and «Слънце» only (5.47 / 5.82) — it does NOT hold in dark, where it measures 3.17:1. Use --brand-default when one token must serve all three themes (#1331). */
   --brand-muted:    #D4AF37;  /* metallic gold — hover accent */
   --brand-subtle:   rgba(212, 175, 55, 0.16);  /* gold @ 16% — brand tint backgrounds */
+  --logo-tile-start: #B8860B;  /* The logo tile's gold, the SAME in every theme (owner 2026-12-20): the mark is a brand asset, not a themed surface. Dark goldenrod start of the tile gradient. */
+  --logo-tile-mid: #D4AF37;  /* Metallic gold, the logo tile gradient's middle stop, every theme. */
+  --logo-tile-end: #E4C55C;  /* Light gold, the logo tile gradient's end stop, every theme. */
+  --logo-seedling-top: #2F7A4C;  /* The seedling's gradient at the LEAVES: a mid green, from --logo-seedling at the stem (owner 2026-12-20). A lighter green (#3E8E5C) melted into the gold. The same in every theme. */
+  --logo-seedling: #0A3327;  /* The seedling on the gold logo tile: the page gradient's first stop (--grad-page), dark field green (owner 2026-12-20). The same in every theme; on the tile it measures 4.26–8.21:1 across the stops (a graphic needs 3:1). */
   /* Deep-gold gradient tuned for the cream ground (AA-legible bronze→gold). */
   --grad-gold: linear-gradient(142deg, #B98A22 0%, #9A6E12 45%, #6E4E08 100%);
 

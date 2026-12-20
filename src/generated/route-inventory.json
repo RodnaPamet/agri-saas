@@ -1738,6 +1738,11 @@
       "documented": true
     },
     {
+      "path": "/api/t/{tenantSlug}/exchange/listings/{listingId}/share",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/exchange/listings/{listingId}/thread",
       "status": "live",
       "documented": true
