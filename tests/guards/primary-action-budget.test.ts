@@ -68,6 +68,11 @@ const PRIMARY_BUDGET: Record<string, number> = {
     // promotions shape exactly. The modal covers the page, so a person never
     // sees both at once.
     "src/app/t/[tenantSlug]/(app)/journal/epord/EpordClient.tsx": 2,
+    // #3636 «Собственици и наследници» — the page's one create action
+    // («Човек») plus the confirms of its two modals, a person's details and
+    // their shares or heirs. One file, three regions, never open together:
+    // each modal covers the page and they cannot stack.
+    "src/app/t/[tenantSlug]/(app)/rent/owners/OwnersClient.tsx": 3,
     // #2963 farm-claim review — two REGIONS, disclosed one at a time. Each
     // claim row's primary is «Потвърди» (verify); pressing «Оспори» opens a
     // dispute FORM inside the row, whose own primary is «Запиши оспорването».
