@@ -530,6 +530,20 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
                                 + 'a `false` default, so there is no "never chosen" '
                                 + 'state. Write it with `setChannelDigestOptIn`.',
                         }),
+                        navTrialLayout: z.enum(['USAGE', 'HUBS']).nullable().openapi({
+                            description:
+                                'The bottom-bar layout under trial (ADR 0003), or `null` '
+                                + 'when the `nav.hub-trial` flag is off for the caller. '
+                                + 'Non-null means: draw THIS layout instead of resolving '
+                                + '`bottomTabOrder`, which is neither applied nor changed '
+                                + 'while the trial is on and comes back untouched when it '
+                                + 'ends. `USAGE` is Layout A (`/locations`, `/journal`, '
+                                + '`/exchange`, `/grain/calculator`, `/dashboard`); `HUBS` '
+                                + 'is Layout B (`/hubs/home`, `/hubs/field`, `/exchange`, '
+                                + '`/hubs/conversations`, `/hubs/profile`). A cohort member '
+                                + 'who never chose reads `USAGE`. Write it with '
+                                + '`setNavTrialLayout`.',
+                        }),
                         avatarUrl: AvatarUrl,
                         deletion: z
                             .object({
@@ -834,6 +848,34 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
         extraResponses: {
             ...rawErrorResponses({}),
             400: { description: '`INVALID_DIGEST_OPT_IN` — `optIn` is missing or not a boolean.' },
+        },
+    });
+
+    op(registry, {
+        method: 'put',
+        path: '/api/account/nav-trial',
+        operationId: 'setNavTrialLayout',
+        summary: "Choose the caller's own bottom-bar trial layout",
+        description:
+            'ADR 0003. Acts ONLY on the authenticated user. Send `{ "layout": "USAGE" }` '
+            + 'for Layout A or `{ "layout": "HUBS" }` for Layout B. Answers 404 when the '
+            + '`nav.hub-trial` flag is off for the caller, so nobody outside the trial '
+            + 'cohort can record a choice they will never see. Never touches '
+            + '`bottomTabOrder`. Read the value back from `getCurrentUser` as '
+            + '`user.navTrialLayout`; there is no GET here.',
+        tags: ['Account'],
+        body: z
+            .object({ layout: z.enum(['USAGE', 'HUBS']) })
+            .openapi('SetNavTrialLayoutRequest'),
+        success: {
+            status: 200,
+            description: 'The stored layout, as persisted.',
+            schema: z.object({ layout: z.enum(['USAGE', 'HUBS']) }),
+        },
+        extraResponses: {
+            ...rawErrorResponses({}),
+            400: { description: '`INVALID_NAV_TRIAL_LAYOUT` — `layout` is missing or not `USAGE`/`HUBS`.' },
+            404: { description: 'The `nav.hub-trial` flag is off for the caller.' },
         },
     });
 

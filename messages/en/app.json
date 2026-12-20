@@ -3268,6 +3268,21 @@
     "bottomTabBar": {
         "primary": "Primary"
     },
+    "hubNav": {
+        "home": "Home",
+        "field": "Field",
+        "conversations": "Conversations",
+        "profile": "Profile",
+        "homeIntro": "Your board, the news and the price trends.",
+        "fieldIntro": "The map, the journal and the tasks.",
+        "conversationsIntro": "Channels and your messages.",
+        "profileIntro": "Your account and your farm.",
+        "messages": "Messages",
+        "yourProfile": "Your profile",
+        "security": "Security",
+        "farmSettings": "Farm settings",
+        "empty": "There is nothing here for you yet."
+    },
     "environmentBadge": {
         "staging": "Staging",
         "dev": "Dev",
@@ -5761,6 +5776,16 @@
             "saving": "Saving…",
             "saveName": "Save name"
         },
+        "navTrial": {
+            "title": "Bottom bar trial",
+            "description": "You are trying out two layouts for the bottom bar on your phone. Switch between them here; your own tab order is kept and comes back when the trial ends.",
+            "label": "Layout",
+            "usage": "By usage",
+            "usageHint": "Map, Journal, Exchange, Calculator, Board",
+            "hubs": "Hubs",
+            "hubsHint": "Home, Field, Exchange, Conversations, Profile",
+            "saveFailed": "That layout was not saved. Please try again."
+        },
         "channelDigest": {
             "title": "Daily channel digest",
             "description": "One message each morning at 07:15 with what happened in your channels. It does not replace the individual notifications — those carry on as before.",
@@ -7414,6 +7439,7 @@
         "SEARCH_TOO_SHORT": "Type at least 2 characters.",
         "INVALID_SCOPE": "That search scope is not valid.",
 
+        "INVALID_NAV_TRIAL_LAYOUT": "Choose one of the two layouts.",
         "INVALID_DIGEST_OPT_IN": "The daily-digest setting must be on or off.",
         "VOICE_NOTE_TOO_LONG": "That recording is longer than two minutes.",
         "VOICE_NOTE_DURATION_REQUIRED": "That recording has no length.",

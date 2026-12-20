@@ -2,6 +2,8 @@ import { redirect } from 'next/navigation';
 import { auth } from '@/auth';
 import prisma from '@/lib/prisma';
 import { parseBottomTabOrder } from '@/lib/account/bottom-tabs';
+import { isFeatureEnabled } from '@/lib/feature-flags';
+import { effectiveTrialLayout } from '@/lib/nav/hub-trial';
 import { getTranslations } from 'next-intl/server';
 import { AppShell } from '@/components/layout/AppShell';
 import { ClientProviders } from '@/components/layout/ClientProviders';
@@ -55,16 +57,23 @@ export default async function AppLayout({
      * older-shaped row to `null` — "never chosen" — rather than throwing,
      * because this sits on the render path of every tenant page.
      */
-    const bottomTabOrder = session.user.id
-        ? parseBottomTabOrder(
-              (
-                  await prisma.user.findUnique({
-                      where: { id: session.user.id },
-                      select: { bottomTabOrder: true },
-                  })
-              )?.bottomTabOrder,
-          )
-        : null;
+    const [userRow, hubTrialOn] = session.user.id
+        ? await Promise.all([
+              prisma.user.findUnique({
+                  where: { id: session.user.id },
+                  // ADR 0003 — the trial layout rides the SAME select.
+                  select: { bottomTabOrder: true, navTrialLayout: true },
+              }),
+              // ADR 0003 — the bottom-bar trial. Per PERSON (cohorts resolve
+              // per user), on the server: there is no client flags hook.
+              isFeatureEnabled('nav.hub-trial', session.user.id),
+          ])
+        : [null, false];
+    const bottomTabOrder = parseBottomTabOrder(userRow?.bottomTabOrder);
+    // Non-null ONLY inside the trial cohort. `bottomTabOrder` above is read
+    // either way and never written here: while the trial is on it is simply
+    // not applied, and it comes back untouched when the flag goes off.
+    const navTrialLayout = hubTrialOn ? effectiveTrialLayout(userRow?.navTrialLayout) : null;
 
     // Operator (MECHANISATOR) mode → the app shell renders NO navigation.
     // The role is read from THIS tenant's membership (a user can hold
@@ -96,6 +105,7 @@ export default async function AppLayout({
                 // P2.5 — shared with iOS; see `@/lib/nav/resolve-bottom-tabs`
                 // for the rendering contract the two clients agreed on.
                 bottomTabOrder,
+                navTrialLayout,
             }}
             appName={tc('appName')}
         >

@@ -9366,6 +9366,18 @@ exports[`API contract — per-schema snapshots schema: CurrentUser 1`] = `
           "type": "boolean",
           "description": "Whether the caller receives the opt-in 07:15 (Europe/Sofia) channel digest (#2941). ADDITIVE: \`true\` means they ALSO get a morning recap of their channel mentions and replies, never that per-event pushes are suppressed — batching instead is the separate per-farm \`DAILY_DIGEST\` notification preference, so a client must not draw the two as one switch. Always a boolean: the column is NOT NULL with a \`false\` default, so there is no \\"never chosen\\" state. Write it with \`setChannelDigestOptIn\`."
         },
+        "navTrialLayout": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "USAGE",
+            "HUBS",
+            null
+          ],
+          "description": "The bottom-bar layout under trial (ADR 0003), or \`null\` when the \`nav.hub-trial\` flag is off for the caller. Non-null means: draw THIS layout instead of resolving \`bottomTabOrder\`, which is neither applied nor changed while the trial is on and comes back untouched when it ends. \`USAGE\` is Layout A (\`/locations\`, \`/journal\`, \`/exchange\`, \`/grain/calculator\`, \`/dashboard\`); \`HUBS\` is Layout B (\`/hubs/home\`, \`/hubs/field\`, \`/exchange\`, \`/hubs/conversations\`, \`/hubs/profile\`). A cohort member who never chose reads \`USAGE\`. Write it with \`setNavTrialLayout\`."
+        },
         "avatarUrl": {
           "type": [
             "string",
@@ -9405,6 +9417,7 @@ exports[`API contract — per-schema snapshots schema: CurrentUser 1`] = `
         "permissions",
         "bottomTabOrder",
         "channelDigestOptIn",
+        "navTrialLayout",
         "deletion"
       ]
     },
@@ -28961,6 +28974,24 @@ exports[`API contract — per-schema snapshots schema: SetInterestsRequest 1`] =
   },
   "required": [
     "keywords"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: SetNavTrialLayoutRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "layout": {
+      "type": "string",
+      "enum": [
+        "USAGE",
+        "HUBS"
+      ]
+    }
+  },
+  "required": [
+    "layout"
   ]
 }"
 `;

@@ -1092,3 +1092,12 @@ enum LandscapeSatelliteCheck {
   NO_DATA
 }
 
+
+/// The bottom-bar layout a `nav.hub-trial` cohort member has chosen
+/// (ADR 0003). USAGE = Layout A, the five most-opened screens; HUBS =
+/// Layout B, the social hubs. A TRIAL value — the follow-up ADR that picks a
+/// layout drops this enum with its column.
+enum NavTrialLayout {
+  USAGE
+  HUBS
+}
