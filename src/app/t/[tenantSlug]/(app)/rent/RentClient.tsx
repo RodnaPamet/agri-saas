@@ -17,6 +17,7 @@ import { ListPageShell } from '@/components/layout/ListPageShell';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
 import { DataTable, createColumns, useColumnsDropdown } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
+import { buttonVariants } from '@/components/ui/button-variants';
 import { Heading } from '@/components/ui/typography';
 import { Modal } from '@/components/ui/modal';
 import { FormField } from '@/components/ui/form-field';
@@ -390,6 +391,14 @@ export function RentClient({
                             {t('unpaidFilter')}
                         </Button>
                         {columnsDropdown}
+                        {/* The owners and heirs register (#3636). */}
+                        <a
+                            href={tenantHref('/rent/owners')}
+                            className={buttonVariants({ variant: 'secondary', size: 'sm' })}
+                            id="rent-owners-link"
+                        >
+                            {t('ownersLink')}
+                        </a>
                         {permissions.canWrite ? (
                             <Button variant="primary" size="sm" icon={<Plus />} onClick={openCreate}>
                                 {tl('lease')}

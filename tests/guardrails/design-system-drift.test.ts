@@ -561,14 +561,20 @@ describe('New page token discipline', () => {
         // reason the «За Вас» note above gives: a launcher is not an
         // EntityListPage. MEASURED from the failing assertion on the merge
         // with main (104), not computed as +4 — main moved underneath twice.
-        // 104 -> 106 (P10.5, #1201): «Покани земеделец» —
+        // 104 -> 106 (#3636): «Аренда»'s owners and heirs register,
+        // `rent/owners/{page,OwnersClient}.tsx`. No raw colour scale; the
+        // vocabulary is semantic (`text-content-muted`, `space-y-section`,
+        // `border-border-subtle`). Not promoted to MIGRATED_PAGES: a list of
+        // person cards with two editing modals, no filter toolbar, no
+        // DataTable — no EntityListPage shape to carry.
+        // 106 -> 108 (P10.5, #1201): «Покани земеделец» —
         // `invite-farmer/page.tsx` + `InviteFarmerClient.tsx`, the #1587
         // page-and-client shape again. Not drift, checked rather than asserted:
         // semantic vocabulary only (`space-y-section`, `space-y-default`,
         // `text-content-muted`, `p-4`/`p-6` layout) over Card, FormField,
         // Textarea, PageBreadcrumbs and the shared ShareKitPanel. Not promoted
         // to MIGRATED_PAGES: a share form is not an EntityListPage. MEASURED
-        // from the failing assertion (106).
+        // from the failing assertion (108).
         // THE DENOMINATOR, BEFORE THE CAP — #2377.
         //
         // `unmigrated` derives from `allPages`, so a walk that found nothing
@@ -585,11 +591,11 @@ describe('New page token discipline', () => {
         // does not move it, and far above zero so an emptied walk fails.
         console.log(
             `[design-system-drift] ${allPages.length} page-ish file(s) under the tenant tree, `
-                + `${unmigrated.length} unmigrated (cap 106)`,
+                + `${unmigrated.length} unmigrated (cap 108)`,
         );
         expect(allPages.length).toBeGreaterThanOrEqual(80);
 
-        expect(unmigrated.length).toBeLessThanOrEqual(106);
+        expect(unmigrated.length).toBeLessThanOrEqual(108);
     });
 
     it('migrated page count is at least 4', () => {

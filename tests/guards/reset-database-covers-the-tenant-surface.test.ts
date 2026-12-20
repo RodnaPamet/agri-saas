@@ -103,7 +103,7 @@ const SURVIVES_A_RESET: readonly string[] = [
     'FarmIdentityClaim', 'FarmProfile', 'GoogleOAuthState', 'GrainDelivery',
     'IntegrationConnection', 'IntegrationExecution', 'IntegrationSyncMapping', 'IntegrationWebhookEvent',
     'Item', 'KnowledgeAcknowledgement', 'KnowledgeArticle', 'KnowledgeArticleVersion',
-    'KnowledgeChunk', 'NativeAuthCode', 'NativeRefreshToken', 'Notification',
+    'KnowledgeChunk', 'LandOwner', 'LandOwnerHeir', 'NativeAuthCode', 'NativeRefreshToken', 'Notification',
     'NotificationOutbox', 'PushSubscription', 'ScimGroup', 'Season',
     'TaskKeySequence', 'TenantApiKey', 'TenantCustomRole', 'TenantDocumentSettings',
     'TenantEntraGroupMapping', 'TenantIdentityProvider', 'TenantInvite', 'TenantMembership',

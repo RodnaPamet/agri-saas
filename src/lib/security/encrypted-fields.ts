@@ -290,6 +290,9 @@ export const ENCRYPTED_FIELDS: Readonly<Record<string, readonly string[]>> = {
     //  `getRentRoll`). Raw SQL bypasses the decryption extension, so any
     //  future `$queryRaw` MUST NOT select these columns.
     ParcelLease: ['lessorName', 'lessorEik'],
+    // The «Аренда» register's people (#3636): third parties named on a farm's
+    // land records — the `ParcelLease.lessorName` reasoning. No ЕГН is stored.
+    LandOwner: ['fullName', 'address', 'phone', 'notes'],
 
     // ─── Compliance audits (model: Audit, not AuditLog) ────
 
