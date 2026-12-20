@@ -34,6 +34,12 @@ const TENANT_API_DIR = path.join(REPO_ROOT, 'src/app/api/t/[tenantSlug]');
  * whose IMAGERY is being redistributed.
  */
 const DELIBERATELY_EXCLUDED: readonly string[] = [
+    // The «Аренда» owners and heirs register (#3636). Excluded because every
+    // row is a THIRD PARTY's name, address and phone — people who own land the
+    // farm rents, not members of it — and no machine client has needed them.
+    // Fail-closed until one does; `leases` stays scopable because a lease's
+    // figures are the farm's own business data.
+    'arenda',
     // Usage telemetry (#493). Excluded because the events are statements about
     // a PERSON using the app — `screen_opened` on a phone, a treatment saved by
     // somebody standing in a field. An `iflk_` key is not a person and carries
