@@ -57,8 +57,31 @@ const SURFACES = new Set<string>(USAGE_SURFACES);
  * rather than reported under a guessed name. The server would drop it anyway;
  * dropping it here saves the round trip and keeps the two sides agreeing.
  */
+/**
+ * Screens whose route carries a record id, mapped to the fixed name the
+ * vocabulary gives them. Checked BEFORE the prefix match, because the prefix
+ * match would otherwise file `/channels/{id}` under the directory and
+ * `/exchange/threads/{id}` under the inbox — the right screen family, the wrong
+ * screen. Each pattern matches the WHOLE path: a child route this table does
+ * not name falls through to the prefix match rather than being guessed at.
+ *
+ * Order matters where one pattern is a prefix of another (`/dm/{id}` before
+ * `{threadId}`, a post before its channel); `for-you` is a static route that
+ * the channel pattern would otherwise read as a channel id.
+ */
+const PARAMETERISED_SURFACES: readonly (readonly [RegExp, UsageSurface])[] = [
+    [/^\/channels\/for-you$/, '/channels/for-you'],
+    [/^\/channels\/[^/]+\/posts\/[^/]+$/, 'channel_thread'],
+    [/^\/channels\/[^/]+$/, 'channel_feed'],
+    [/^\/exchange\/threads\/dm\/[^/]+$/, 'dm_conversation'],
+    [/^\/exchange\/threads\/[^/]+$/, 'exchange_conversation'],
+];
+
 export function surfaceForPath(pathname: string): UsageSurface | null {
     const withoutTenant = pathname.replace(/^\/t\/[^/]+/, '');
+    for (const [pattern, surface] of PARAMETERISED_SURFACES) {
+        if (pattern.test(withoutTenant)) return surface;
+    }
     // Longest match first: `/grain/calculator` must win over `/grain`.
     const candidates = [...SURFACES].sort((a, b) => b.length - a.length);
     for (const s of candidates) {

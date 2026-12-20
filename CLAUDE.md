@@ -4668,14 +4668,36 @@ so every number is queryable on its own.
 reported.** `created: 0, dormant: false` means the rule ran and found nothing
 to say — the expected state for LISTING, with 1 ACTIVE listing in production
 against 28 eligible oblast channels. `created: 0, dormant: true` means the kind
-CANNOT fire, which is EVENT until `AgriEvent` gets a producer (#3078). One
+CANNOT fire, which is EVENT whenever no upcoming `AgriEvent` exists. One
 number cannot separate those, and reading the first as the second is how a
 working rule gets "fixed".
 
 **EVENT computes `dormant` differently from its three siblings, deliberately.**
 For NEWS, LISTING and SCHEME the source exists and may be quiet, so dormancy is
-about the CHANNELS. EVENT's source is empty with no writer, so dormancy is
-about the SOURCE. The docblock says so; do not "unify" them.
+about the CHANNELS. EVENT's source is a hand-entered catalogue that is often
+simply empty, so dormancy is about the SOURCE. The docblock says so; do not
+"unify" them.
+
+**EVENT's producer is the owner console, and NOTHING else writes it (#3078).**
+Owner ruling 2026-12-20: fairs, exhibitions and field days are entered BY HAND
+by the owner or the moderation deputy — never seeded, scraped or AI-extracted,
+and never written as example data into production or into a fixture that could
+render as the platform's own (tests use obviously synthetic `TEST-ONLY`
+titles). The keyed `/api/admin/agri-events` routes had existed since #15 and
+production held ZERO rows, because nothing OFFERED them to a person — #2844's
+shape. The console is `/t/{platform}/admin/agri-events`, linked from the
+sidebar and the admin hub on the platform tenant only, over a SESSION door at
+`/api/t/{slug}/admin/agri-events` gated on `admin.manage` PLUS
+`assertPlatformSupport` — the farm-claims pattern, because `AgriEvent` is
+tenantless and every farm's admin holds `admin.manage`. Attribution is
+`moderatorRefFor` on the session actor, in the usecase's log line; neither door
+reads one from the body. Times are typed and shown as Europe/Sofia wall-clock
+(`farmWallClockToInstant` / `farmWallClockOf`), never through the browser's
+zone, which would be right on the owner's laptop and wrong on the deputy's.
+So a `dormant: true` EVENT reading in production now means "nobody has entered
+an upcoming event", which is an owner action rather than a defect;
+`tests/integration/agri-events-console-cards.test.ts` holds that one event
+entered through the console's usecase is enough to wake it.
 
 **Which channels take which kind is a product decision, not a property of the
 data.** LISTING is the ONLY route to the 28 oblast channels — the news
