@@ -259,6 +259,13 @@ describe('credential-verifying routes are reachable, and public routes verify', 
                 + 'input, so it reads nothing back and is not a validity oracle for codes. '
                 + 'The cookie grants nothing — it is read once, at the person\'s first '
                 + 'farm, to bump a count. 20/min per IP.',
+            '/api/public/referrals/lead':
+                'P10.5 §1b — anonymous by design: a would-be farm owner following an '
+                + 'invitation has no account, which is why they ask to be called about an '
+                + 'access key. Requires the literal consent flag, writes one encrypted, '
+                + 'tenantless row and answers `{ ok: true }` whatever the code was, so it is '
+                + 'not a validity oracle. Grants nothing; staff are alerted in a batch. '
+                + '5/hour per IP.',
             '/api/public/notices':
                 'P5.2 — anonymous by design, and by LEGAL DUTY. DSA Art 16 requires a '
                 + 'mechanism any person or entity can use to notify illegal content, so '

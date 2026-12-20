@@ -22,6 +22,10 @@ jest.mock('@/app-layer/usecases/referrals', () => ({
     readOwnReferral: (ctx: unknown) => readOwnReferral(ctx),
     ensureOwnReferral: (ctx: unknown) => ensureOwnReferral(ctx),
 }));
+const submitReferralLead = jest.fn(async (_input: unknown) => ({ id: 'lead-1' }));
+jest.mock('@/app-layer/usecases/referral-leads', () => ({
+    submitReferralLead: (input: unknown) => submitReferralLead(input),
+}));
 jest.mock('@/app-layer/context', () => ({
     ...jest.requireActual('@/app-layer/context'),
     getUserCtx: jest.fn(async () => ({ requestId: 'r', userId: 'u1', email: 'a@b.c' })),
@@ -33,6 +37,7 @@ jest.mock('@/lib/feature-flags', () => ({
 }));
 
 import { POST as openBeacon } from '@/app/api/public/referrals/open/route';
+import { POST as leadRoute } from '@/app/api/public/referrals/lead/route';
 import { GET, POST } from '@/app/api/social/referrals/route';
 import { REFERRAL_COOKIE } from '@/lib/referrals/code';
 
@@ -53,6 +58,7 @@ beforeEach(() => {
     recordReferralOpen.mockClear();
     readOwnReferral.mockClear();
     ensureOwnReferral.mockClear();
+    submitReferralLead.mockClear();
     assertFeatureEnabled.mockReset();
     assertFeatureEnabled.mockImplementation(async () => undefined);
 });
@@ -119,3 +125,39 @@ describe('/api/social/referrals', () => {
         expect(ensureOwnReferral).not.toHaveBeenCalled();
     });
 });
+
+describe('POST /api/public/referrals/lead (§1b)', () => {
+    async function lead(body: unknown, ip: string): Promise<Response> {
+        return leadRoute(
+            new NextRequest('http://localhost/api/public/referrals/lead', {
+                method: 'POST',
+                body: JSON.stringify(body),
+                headers: { 'content-type': 'application/json', 'x-forwarded-for': ip },
+            }),
+            params,
+        );
+    }
+    const ok = { code: 'k7q2m9xdh4', contactName: 'Петър', contactPhone: '+359 888 000 111', consent: true };
+
+    it('records a lead with consent and answers only { ok: true }', async () => {
+        const res = await lead(ok, '10.0.1.1');
+        expect(res.status).toBe(201);
+        expect(await res.json()).toEqual({ ok: true });
+        expect(submitReferralLead).toHaveBeenCalledWith(
+            expect.objectContaining({ contactName: 'Петър', contactPhone: '+359 888 000 111', consent: true }),
+        );
+    });
+
+    it.each([
+        ['no consent', { ...ok, consent: false }],
+        ['consent missing', { ...ok, consent: undefined }],
+        ['consent as a string', { ...ok, consent: 'true' }],
+        ['no name', { ...ok, contactName: ' ' }],
+        ['a phone with letters', { ...ok, contactPhone: 'call me maybe' }],
+    ])('refuses %s, and stores nothing', async (_label, body) => {
+        const res = await lead(body, `10.0.2.${Math.floor(Math.random() * 200)}`);
+        expect(res.status).toBe(400);
+        expect(submitReferralLead).not.toHaveBeenCalled();
+    });
+});
+

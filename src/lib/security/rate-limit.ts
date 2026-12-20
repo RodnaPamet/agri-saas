@@ -367,6 +367,17 @@ export const REFERRAL_CODE_LIMIT: RateLimitConfig = {
 };
 
 /**
+ * A request to be contacted from the referral welcome page — P10.5 §1b.
+ * 5 per hour per IP. Anonymous, and every accepted request is a row a person
+ * on staff has to read, so the cap is about keeping that list human-sized;
+ * the staff alert is batched separately so a flood is not also a mail flood.
+ */
+export const REFERRAL_LEAD_LIMIT: RateLimitConfig = {
+    maxAttempts: 5,
+    windowMs: 60 * 60 * 1000,
+};
+
+/**
  * Opening a direct conversation — P8.2 (#2796). 5 per hour per caller.
  *
  * The abusable act in a DM system is not SENDING, it is opening a thread with

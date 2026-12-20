@@ -16,6 +16,16 @@
  *
  * Comments are blanked first: these files EXPLAIN why they touch none of the
  * three, and an explanation is not a reference.
+ *
+ * ## The one invitation that DOES grant (owner ruling 2026-12-20, §1a)
+ *
+ * «Покани механизатор» on the same page is a membership grant, and it is
+ * held to the opposite rule: it may reach the grant ONLY through the existing
+ * staff-invite route (`/admin/members`, role `MECHANISATOR`), whose
+ * `TenantInvite` is single-use and email-bound and is already on
+ * `no-auto-join`'s allowlist. So the panel is outside the surface above, and a
+ * second block asserts both directions: no farm-owner file names the members
+ * route, and the panel names nothing else that writes.
  */
 import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
@@ -32,7 +42,23 @@ const REFERRAL_SURFACE = [
     'src/app/r/[code]/ReferralOpenBeacon.tsx',
     'src/app/t/[tenantSlug]/(app)/invite-farmer/page.tsx',
     'src/app/t/[tenantSlug]/(app)/invite-farmer/InviteFarmerClient.tsx',
+    // §1b — the farm-owner lead: a phone number for staff, never a grant.
+    'src/app-layer/usecases/referral-leads.ts',
+    'src/app/api/public/referrals/lead/route.ts',
+    'src/app/r/[code]/ReferralLeadForm.tsx',
+    'src/app/api/t/[tenantSlug]/admin/referral-leads/route.ts',
+    'src/app/api/t/[tenantSlug]/admin/referral-leads/[leadId]/route.ts',
 ];
+
+/**
+ * The staff alert READS the platform tenant's OWNER/ADMIN memberships to know
+ * whom to tell, so it is outside the token rule above and held to the narrower
+ * one that matters: it never WRITES a membership, key or grant.
+ */
+const LEAD_ALERT_JOB = 'src/app-layer/jobs/referral-lead-alert.ts';
+
+const MECHANISATOR_PANEL = 'src/app/t/[tenantSlug]/(app)/invite-farmer/MechanisatorInvitePanel.tsx';
+const MEMBERS_ROUTE = /['"`]\/admin\/members['"`]/;
 
 const FORBIDDEN = /\b(tenantMembership|accessKey|accessGrantedAt)\b/i;
 
@@ -58,4 +84,33 @@ describe('referrals grant nothing (OD28)', () => {
         expect(FORBIDDEN.test(code.split('\n')[0]!)).toBe(true);
         expect(FORBIDDEN.test(code.split('\n')[1]!)).toBe(false);
     });
+
+    it('no farm-owner file reaches the staff-invite route', () => {
+        for (const rel of REFERRAL_SURFACE) {
+            const code = blankNonCode(readFileSync(join(ROOT, rel), 'utf8'), { strings: false });
+            expect({ rel, reaches: MEMBERS_ROUTE.test(code) }).toEqual({ rel, reaches: false });
+        }
+    });
+
+    it('the mechanisator panel grants ONLY through the existing staff invite, as MECHANISATOR', () => {
+        const code = blankNonCode(readFileSync(join(ROOT, MECHANISATOR_PANEL), 'utf8'), { strings: false });
+        // The positive control: it does reach the members route…
+        expect(MEMBERS_ROUTE.test(code)).toBe(true);
+        // …with that role and no other…
+        expect(code).toMatch(/role:\s*'MECHANISATOR'/);
+        expect(code.match(/role:\s*'[A-Z]+'/g)).toEqual(["role: 'MECHANISATOR'"]);
+        // …and through no write of its own.
+        expect(code).not.toMatch(/\b(tenantMembership|accessKey|accessGrantedAt|prisma)\b/i);
+        // A generic between the name and the paren (`apiPost<T>(`) must count.
+        expect((code.match(/\bapi(Post|Put|Patch|Delete)\s*(<[^>(]*>)?\(/g) ?? []).length).toBe(1);
+        expect(code).not.toMatch(/\bfetch\(/);
+    });
+
+    it('the lead alert job only READS memberships, to find whom to tell', () => {
+        const code = blankNonCode(readFileSync(join(ROOT, LEAD_ALERT_JOB), 'utf8'), { strings: false });
+        expect(code).toMatch(/tenantMembership\.findMany\(/); // control: it is read
+        expect(code).not.toMatch(/tenantMembership\.(create|update|upsert|delete)/);
+        expect(code).not.toMatch(/\b(accessKey|accessGrantedAt)\b/i);
+    });
 });
+

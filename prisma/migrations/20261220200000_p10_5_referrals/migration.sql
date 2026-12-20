@@ -22,6 +22,7 @@ CREATE TABLE "ReferralAttribution" (
     "id"             TEXT NOT NULL,
     "referralCodeId" TEXT NOT NULL,
     "inviteeUserId"  TEXT NOT NULL,
+    "farmTenantId"   TEXT,
     "createdAt"      TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "ReferralAttribution_pkey" PRIMARY KEY ("id")
@@ -43,4 +44,35 @@ CREATE POLICY superuser_bypass ON "ReferralCode"
 ALTER TABLE "ReferralAttribution" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "ReferralAttribution" FORCE  ROW LEVEL SECURITY;
 CREATE POLICY superuser_bypass ON "ReferralAttribution"
+    USING (current_setting('role') != 'app_user');
+
+-- §1b (owner ruling 2026-12-20): a would-be farm owner's request to be
+-- contacted about an access key. Tenantless, encrypted contact fields under
+-- the global KEK, bypass-only like its siblings.
+CREATE TABLE "ReferralLead" (
+    "id"                 TEXT NOT NULL,
+    "referralCodeId"     TEXT,
+    "contactName"        TEXT NOT NULL,
+    "contactPhone"       TEXT NOT NULL,
+    "contactEmail"       TEXT,
+    "consentAt"          TIMESTAMP(3) NOT NULL,
+    "consentTextVersion" TEXT NOT NULL,
+    "alertedAt"          TIMESTAMP(3),
+    "contactedAt"        TIMESTAMP(3),
+    "createdAt"          TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "ReferralLead_pkey" PRIMARY KEY ("id")
+);
+
+CREATE INDEX "ReferralLead_referralCodeId_idx" ON "ReferralLead"("referralCodeId");
+CREATE INDEX "ReferralLead_createdAt_idx" ON "ReferralLead"("createdAt");
+
+ALTER TABLE "ReferralLead"
+    ADD CONSTRAINT "ReferralLead_referralCodeId_fkey"
+    FOREIGN KEY ("referralCodeId") REFERENCES "ReferralCode"("id")
+    ON DELETE SET NULL ON UPDATE CASCADE;
+
+ALTER TABLE "ReferralLead" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "ReferralLead" FORCE  ROW LEVEL SECURITY;
+CREATE POLICY superuser_bypass ON "ReferralLead"
     USING (current_setting('role') != 'app_user');

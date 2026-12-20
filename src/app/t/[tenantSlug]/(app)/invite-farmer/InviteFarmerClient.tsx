@@ -13,6 +13,8 @@ import { Heading } from '@/components/ui/typography';
 import { SHARE_EVENT_NAMES } from '@/app-layer/telemetry/usage-events';
 import { apiGet, apiPost } from '@/lib/api-client';
 import { shareKitForMessage } from '@/lib/public-profile/share-links';
+
+import { MechanisatorInvitePanel } from './MechanisatorInvitePanel';
 import { recordUsageEvent } from '@/lib/telemetry/usage-client';
 
 /** The shape `GET`/`POST /api/social/referrals` return. */
@@ -21,6 +23,8 @@ export interface OwnReferral {
     url: string | null;
     opened: number;
     registered: number;
+    /** Newest first. `name` is the farm's PUBLISHED brand name, else null. */
+    farms: { name: string | null; registeredAt: string }[];
 }
 
 /** The longest message the sender may write; Viber's own forward limit is far above it. */
@@ -46,7 +50,13 @@ type State =
  * Shows two COUNTS and nothing else about the people who followed the link —
  * see `usecases/referrals.ts`.
  */
-export function InviteFarmerClient({ tenantSlug }: { tenantSlug: string }) {
+export function InviteFarmerClient({
+    tenantSlug,
+    canInviteMechanisator = false,
+}: {
+    tenantSlug: string;
+    canInviteMechanisator?: boolean;
+}) {
     const t = useTranslations('referrals.invite');
     const tShare = useTranslations('shareKit');
     const [state, setState] = useState<State>({ kind: 'loading' });
@@ -138,9 +148,20 @@ export function InviteFarmerClient({ tenantSlug }: { tenantSlug: string }) {
                             registered: state.referral.registered,
                         })}
                     </p>
+                    {state.referral.farms.length > 0 ? (
+                        <ul className="space-y-default" id="invite-farmer-farms">
+                            {state.referral.farms.map((farm, i) => (
+                                <li key={`${farm.registeredAt}-${i}`} className={farm.name ? '' : 'text-content-muted'}>
+                                    {farm.name ?? t('unpublishedFarm')}
+                                </li>
+                            ))}
+                        </ul>
+                    ) : null}
                     <p className="text-sm text-content-muted">{t('countsPrivacy')}</p>
                 </Card>
             )}
+
+            {canInviteMechanisator && <MechanisatorInvitePanel />}
         </main>
     );
 }

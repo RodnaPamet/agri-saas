@@ -26,5 +26,12 @@ export default async function InviteFarmerPage({
     const { tenantSlug } = await params;
     const ctx = await getTenantCtx({ tenantSlug });
     if (!(await isFeatureEnabled('social.referrals', ctx.userId))) notFound();
-    return <InviteFarmerClient tenantSlug={tenantSlug} />;
+    // §1a: the personal mechanisator invitation is offered only to whoever the
+    // members route itself would accept it from.
+    return (
+        <InviteFarmerClient
+            tenantSlug={tenantSlug}
+            canInviteMechanisator={ctx.appPermissions.admin.members === true}
+        />
+    );
 }

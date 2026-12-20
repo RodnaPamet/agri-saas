@@ -9,8 +9,8 @@
 import { z } from '@/lib/openapi/zod';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 
-import { ReferralOpenSchema } from '@/lib/schemas';
-import { NO_AUTH, op } from './helpers';
+import { ReferralLeadSchema, ReferralOpenSchema } from '@/lib/schemas';
+import { codedErrorResponses, NO_AUTH, op } from './helpers';
 
 const TAGS = ['Referrals'];
 
@@ -31,8 +31,19 @@ const OwnReferralSchema = z
         }),
         registered: z.number().int().openapi({
             description:
-                'People who went on to register their FIRST farm from this link. Never who: the inviter is told how many, not which neighbour.',
+                'People who went on to register their FIRST farm from this link. Counts every one; `farms` lists the most recent.',
         }),
+        farms: z
+            .array(
+                z.object({
+                    name: z.string().nullable().openapi({
+                        description:
+                            'The farm\'s PUBLISHED brand name, or null when it has published none — render a neutral placeholder («Стопанство (непубликувано)»). Never the registered name, which can be a sole trader\'s own name, and never the person.',
+                    }),
+                    registeredAt: z.string().datetime().openapi({ description: 'When the farm was registered (ISO 8601).' }),
+                }),
+            )
+            .openapi({ description: 'The farms registered through this link, newest first, at most 50.' }),
     })
     .openapi('OwnReferral');
 
@@ -71,5 +82,74 @@ export function registerReferralPaths(registry: OpenAPIRegistry): void {
         tags: TAGS,
         body: ReferralOpenSchema,
         success: { status: 204, description: 'Recorded, or not — the answer is the same.' },
+    });
+
+    op(registry, {
+        method: 'post',
+        path: '/api/public/referrals/lead',
+        operationId: 'submitReferralLead',
+        security: NO_AUTH,
+        summary: 'Ask to be contacted about an access key',
+        description:
+            'Anonymous: the referral welcome page\'s form. A farm-owner invitation lets nobody in, so a would-be farm owner leaves a name and phone number for platform staff to call about an access key. `consent` must be the literal `true`. A stale or unknown `code` is dropped silently rather than refused, so the answer never says which codes are live. 5 per hour per IP.',
+        tags: TAGS,
+        body: ReferralLeadSchema,
+        extraResponses: codedErrorResponses({ 400: 'REFERRAL_LEAD_INVALID.' }),
+        success: { status: 201, description: 'Recorded.', schema: z.object({ ok: z.literal(true) }) },
+    });
+
+    const LeadSchema = z
+        .object({
+            id: z.string(),
+            contactName: z.string(),
+            contactPhone: z.string(),
+            contactEmail: z.string().nullable(),
+            referred: z.boolean().openapi({ description: 'Came through a live invitation. The inviter is not named.' }),
+            createdAt: z.string().datetime(),
+            contactedAt: z.string().datetime().nullable(),
+        })
+        .openapi('ReferralLead');
+    const TenantParams = z.object({
+        tenantSlug: z.string().openapi({ param: { name: 'tenantSlug', in: 'path' } }),
+    });
+    const LeadParams = TenantParams.extend({
+        leadId: z.string().openapi({ param: { name: 'leadId', in: 'path' } }),
+    });
+    const CONSOLE =
+        '\n\nPlatform tenant only: `admin.manage` plus `assertPlatformSupport`, 404 everywhere else.';
+
+    op(registry, {
+        method: 'get',
+        path: '/api/t/{tenantSlug}/admin/referral-leads',
+        operationId: 'listReferralLeads',
+        summary: 'Referral leads awaiting a call',
+        description: 'Newest first, at most 200.' + CONSOLE,
+        tags: ['Admin'],
+        params: TenantParams,
+        success: { status: 200, description: 'The leads.', schema: z.array(LeadSchema) },
+    });
+
+    op(registry, {
+        method: 'patch',
+        path: '/api/t/{tenantSlug}/admin/referral-leads/{leadId}',
+        operationId: 'markReferralLeadContacted',
+        summary: 'Mark a referral lead as contacted',
+        description: 'Idempotent: a second mark keeps the first date. No body.' + CONSOLE,
+        tags: ['Admin'],
+        params: LeadParams,
+        extraResponses: codedErrorResponses({ 404: '`REFERRAL_LEAD_NOT_FOUND`, or not the platform-support tenant.' }),
+        success: { status: 200, description: 'Marked.', schema: z.object({ id: z.string() }) },
+    });
+
+    op(registry, {
+        method: 'delete',
+        path: '/api/t/{tenantSlug}/admin/referral-leads/{leadId}',
+        operationId: 'deleteReferralLead',
+        summary: 'Delete a referral lead',
+        description: 'Removes the contact details for good once the person has been dealt with.' + CONSOLE,
+        tags: ['Admin'],
+        params: LeadParams,
+        extraResponses: codedErrorResponses({ 404: '`REFERRAL_LEAD_NOT_FOUND`, or not the platform-support tenant.' }),
+        success: { status: 200, description: 'Deleted.', schema: z.object({ id: z.string() }) },
     });
 }

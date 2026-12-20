@@ -21,10 +21,11 @@
  *   · **registered** — `ReferralAttribution` rows, written at the invitee's
  *     FIRST farm.
  *
- * The inviter sees the last two as COUNTS. Never who opened, never who
- * registered: a count is what a person needs to know their invitation worked,
- * and a name would tell them which neighbour signed up without that
- * neighbour's say.
+ * The inviter sees opens as a COUNT, and registrations as the FARMS that
+ * registered (owner ruling 2026-12-20) — by the farm's PUBLISHED brand name
+ * only, else a neutral placeholder. A farm's registered name can be a sole
+ * trader's own name (OD2), so the unpublished one is never shown; publishing a
+ * brand is the farm's own decision to be named. Never the person.
  *
  * ## Privileged path, so the `where` clause IS the control
  *
@@ -41,6 +42,12 @@ import { isFeatureEnabled } from '@/lib/feature-flags';
 import prisma from '@/lib/prisma';
 import { generateReferralCode, normaliseReferralCode, referralUrl } from '@/lib/referrals/code';
 
+export interface ReferredFarmView {
+    /** The farm's PUBLISHED brand name, or null — never the registered name. */
+    readonly name: string | null;
+    readonly registeredAt: string;
+}
+
 export interface OwnReferralView {
     /** Null until the caller asks for one with `ensureOwnReferral`. */
     readonly code: string | null;
@@ -49,23 +56,60 @@ export interface OwnReferralView {
     readonly opened: number;
     /** People who went on to register a farm of their own. */
     readonly registered: number;
+    /** The most recent of those farms, newest first (bounded). */
+    readonly farms: readonly ReferredFarmView[];
 }
 
-function view(row: { code: string; openCount: number; _count: { attributions: number } } | null): OwnReferralView {
-    if (!row) return { code: null, url: null, opened: 0, registered: 0 };
+/** How many referred farms the inviter's list shows; `registered` counts all. */
+export const REFERRED_FARMS_SHOWN = 50;
+
+const VIEW_SELECT = {
+    id: true,
+    code: true,
+    openCount: true,
+    _count: { select: { attributions: true } },
+} as const;
+
+/**
+ * The farms behind a code's attributions, named only where the farm itself
+ * published a brand. One `in:` read for the names — never a read per farm.
+ */
+async function referredFarms(referralCodeId: string): Promise<ReferredFarmView[]> {
+    const rows = await prisma.referralAttribution.findMany({
+        where: { referralCodeId },
+        orderBy: { createdAt: 'desc' },
+        take: REFERRED_FARMS_SHOWN,
+        select: { farmTenantId: true, createdAt: true },
+    });
+    const tenantIds = rows.map((r) => r.farmTenantId).filter((id): id is string => id != null);
+    const brands = tenantIds.length
+        ? await prisma.farmBrand.findMany({
+              // `published: true` IS the disclosure rule: an unpublished
+              // brand's name is the farm's private draft.
+              where: { tenantId: { in: tenantIds }, published: true },
+              select: { tenantId: true, displayName: true },
+              take: REFERRED_FARMS_SHOWN,
+          })
+        : [];
+    const names = new Map(brands.map((b) => [b.tenantId, b.displayName?.trim() || null]));
+    return rows.map((r) => ({
+        name: (r.farmTenantId && names.get(r.farmTenantId)) || null,
+        registeredAt: r.createdAt.toISOString(),
+    }));
+}
+
+async function view(
+    row: { id: string; code: string; openCount: number; _count: { attributions: number } } | null,
+): Promise<OwnReferralView> {
+    if (!row) return { code: null, url: null, opened: 0, registered: 0, farms: [] };
     return {
         code: row.code,
         url: referralUrl(row.code, getAppBaseUrl()),
         opened: row.openCount,
         registered: row._count.attributions,
+        farms: row._count.attributions > 0 ? await referredFarms(row.id) : [],
     };
 }
-
-const VIEW_SELECT = {
-    code: true,
-    openCount: true,
-    _count: { select: { attributions: true } },
-} as const;
 
 /** The caller's own code and its counts. Writes nothing. */
 export async function readOwnReferral(ctx: Pick<UserContext, 'userId'>): Promise<OwnReferralView> {
@@ -73,7 +117,7 @@ export async function readOwnReferral(ctx: Pick<UserContext, 'userId'>): Promise
         where: { userId: ctx.userId },
         select: VIEW_SELECT,
     });
-    return view(row);
+    return await view(row);
 }
 
 /**
@@ -126,6 +170,23 @@ export async function resolveLiveReferral(
 }
 
 /**
+ * The name the landing page shows for whoever sent the invitation (owner
+ * ruling 2026-12-20): their PUBLISHED `PersonProfile.displayName`, else none.
+ *
+ * Never `User.name`. That column is encrypted because it is personal data and
+ * is published nowhere; a person becomes nameable on a public page only by
+ * choosing a public name. `PersonProfile` has RLS disabled, so the
+ * `published: true` clause is the ONLY thing withholding an unpublished name.
+ */
+export async function readInviterPublicName(inviterUserId: string): Promise<string | null> {
+    const profile = await prisma.personProfile.findFirst({
+        where: { userId: inviterUserId, published: true },
+        select: { displayName: true },
+    });
+    return profile?.displayName?.trim() || null;
+}
+
+/**
  * The landing page was opened by a browser that ran its script.
  *
  * Answers nothing: an unknown code and a known one are indistinguishable to
@@ -166,6 +227,8 @@ export async function attributeReferral(input: {
     inviteeUserId: string;
     rawCode: unknown;
     hadFarmBefore: boolean;
+    /** The farm just created — shown to the inviter by its published name only. */
+    farmTenantId: string | null;
 }): Promise<AttributionOutcome> {
     if (!normaliseReferralCode(input.rawCode)) return 'no_code';
     if (input.hadFarmBefore) return 'had_farm';
@@ -179,7 +242,11 @@ export async function attributeReferral(input: {
 
     try {
         await prisma.referralAttribution.create({
-            data: { referralCodeId: referral.id, inviteeUserId: input.inviteeUserId },
+            data: {
+                referralCodeId: referral.id,
+                inviteeUserId: input.inviteeUserId,
+                farmTenantId: input.farmTenantId,
+            },
             select: { id: true },
         });
     } catch (err) {

@@ -89,6 +89,7 @@ export const PAGE_ROUTE_TEMPLATES: readonly string[] = [
     "/t/[tenantSlug]/admin/promotions",
     "/t/[tenantSlug]/admin/public-profile",
     "/t/[tenantSlug]/admin/rbac",
+    "/t/[tenantSlug]/admin/referral-leads",
     "/t/[tenantSlug]/admin/roles",
     "/t/[tenantSlug]/admin/scim",
     "/t/[tenantSlug]/admin/security",

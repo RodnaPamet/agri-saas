@@ -36,6 +36,8 @@ export interface EmailAttachment {
  */
 export type OutboundPurpose =
     | 'notice-triage-alert'
+    /** A would-be farm owner asked to be contacted (P10.5 §1b), to platform staff. */
+    | 'referral-lead-alert'
     | 'statement-dispatch'
     | 'invite'
     | 'inquiry'

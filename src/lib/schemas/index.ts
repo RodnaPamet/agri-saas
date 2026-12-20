@@ -2248,6 +2248,29 @@ export const ReferralOpenSchema = z.object({
 });
 
 /**
+ * P10.5 §1b — a would-be farm owner asking to be contacted about an access
+ * key, from the referral welcome page. Anonymous.
+ *
+ * `consent` is the literal `true`: the form's consent line is a precondition,
+ * not a preference, and a request without it is refused rather than stored.
+ * The code is optional and normalised by the usecase — a stale code still
+ * lets the person ask to be called.
+ */
+export const ReferralLeadSchema = z.object({
+    code: z.string().max(32).optional().nullable(),
+    contactName: z.string().trim().min(1).max(120),
+    contactPhone: z
+        .string()
+        .trim()
+        .min(6)
+        .max(32)
+        .regex(/^[0-9+()\s./-]+$/),
+    contactEmail: z.string().trim().email().max(254).optional().nullable().or(z.literal('')),
+    consent: z.literal(true),
+});
+export type ReferralLeadInput = z.infer<typeof ReferralLeadSchema>;
+
+/**
  * A person's own display name — #2989.
  *
  * `null` is ACCEPTED and means "clear it", which is why this is `nullable()`

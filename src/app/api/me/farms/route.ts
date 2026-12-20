@@ -112,6 +112,7 @@ export const POST = withApiErrorHandling(async (req: NextRequest) => {
                 inviteeUserId: ctx.userId,
                 rawCode: referralCode,
                 hadFarmBefore,
+                farmTenantId: result.farm.id,
             });
             logger.info('referral.attribution_outcome', { component: 'referrals', outcome });
         } catch (err) {

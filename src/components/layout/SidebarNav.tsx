@@ -429,6 +429,16 @@ export function useNavSections(): NavSectionDef[] {
                     icon: KeyRound,
                     visible: tenant.isPlatformTenant === true,
                 },
+                // «Заявки за достъп» (P10.5 §1b) — invited would-be farm owners
+                // waiting for a call about a key. Next to the keys because
+                // that is what the call ends in. Same `=== true`; the page
+                // `notFound()`s and the route asserts platform support itself.
+                {
+                    href: tenantHref('/admin/referral-leads'),
+                    label: t('platformReferralLeads'),
+                    icon: KeyRound,
+                    visible: tenant.isPlatformTenant === true,
+                },
                 // «Потвърждаване на стопанства» (#2963) — the farm-identity
                 // review queue. THIS LINE IS THE DELIVERABLE: P3.9 shipped the
                 // usecase and both keyed routes, all Edge-reachable, and one

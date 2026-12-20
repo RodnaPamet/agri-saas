@@ -3,38 +3,39 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 
-import { resolveLiveReferral } from '@/app-layer/usecases/referrals';
-import { buttonVariants } from '@/components/ui/button-variants';
+import { readInviterPublicName, resolveLiveReferral } from '@/app-layer/usecases/referrals';
 import { Card } from '@/components/ui/card';
 import { Heading } from '@/components/ui/typography';
 import { isFeatureEnabled } from '@/lib/feature-flags';
+import { ReferralLeadForm } from './ReferralLeadForm';
 import { ReferralOpenBeacon } from './ReferralOpenBeacon';
 
 /**
- * `/r/{code}` — where a farmer's Viber invitation lands. P10.5 (#1201).
+ * `/r/{code}` — where a farmer's invitation lands. P10.5 (#1201).
  *
- * ## It says nothing about who sent it
+ * ## Who sent it (owner ruling 2026-12-20)
  *
- * The code is opaque and this page does not resolve it to a person: no name,
- * no farm, no photo. A link posted in a public Viber group is read by people
- * the inviter never chose, and a page that turned a code into a name would
- * make every code a lookup. The sender's own message — which they wrote, and
- * which carries their name if they want it to — is where the "who" lives.
+ * The inviter's PUBLISHED `PersonProfile.displayName` is shown — «Иван Ви
+ * кани в Агрент» — and nothing else about them. A person with no published
+ * name is not named at all: never `User.name`, which is encrypted personal
+ * data published nowhere. Choosing a public name is choosing to be named here.
  *
- * ## A dead link is a 404, an unknown one is not distinguishable from it
+ * ## It lets nobody in (owner ruling 2026-12-20, §1b)
+ *
+ * A farm-owner invitation does not bypass the access-key gate. This page says
+ * that somebody from Agrent will be in touch to give them a key, and asks for
+ * a name and a phone number with an explicit consent line
+ * (`ReferralLeadForm`). The lead goes to the platform console, never to the
+ * inviter. A person who already holds a key can still go straight to `/start`.
+ *
+ * Joining somebody's farm as a МЕХАНИЗАТОР is a different invitation — the
+ * personal, single-use, email-bound `TenantInvite` at `/invite/{token}` —
+ * and nothing on this page can grant a membership.
+ *
+ * ## A dead link is a 404
  *
  * The page renders only for a LIVE code (it exists and `social.referrals` is
- * on for its owner); anything else is `notFound()`. That makes a code's
- * existence observable here, which costs nothing at 2^49 codes behind the
- * Edge read limit and buys an honest answer for a link whose owner's flag was
- * turned off.
- *
- * ## It joins nobody to anything (OD28)
- *
- * The CTA is the ordinary `/start` wizard. The invitee registers a farm of
- * their own and is held at `/access-key` like anybody else; the referral is a
- * cookie the beacon sets and `POST /api/me/farms` reads afterwards to bump the
- * inviter's «Регистрирали» count.
+ * on for its owner); anything else is `notFound()`.
  */
 export const dynamic = 'force-dynamic';
 
@@ -55,8 +56,8 @@ export default async function ReferralLandingPage({ params }: PageProps) {
     if (!referral) notFound();
 
     const t = await getTranslations('referrals.landing');
-    // The same global question `/start` asks, so the button never leads to a
-    // 404; with registration dark the page still explains and offers sign-in.
+    const inviterName = await readInviterPublicName(referral.userId);
+    // The same global question `/start` asks, so the link never leads to a 404.
     const canRegister = await isFeatureEnabled('social.farm-registration', null);
 
     return (
@@ -64,22 +65,37 @@ export default async function ReferralLandingPage({ params }: PageProps) {
             <ReferralOpenBeacon code={referral.code} />
             <Card elevation="floating" className="max-w-md w-full space-y-default">
                 <Heading level={1}>{t('title')}</Heading>
+                {inviterName ? (
+                    <p className="font-medium" id="referral-invited-by">
+                        {t('invitedBy', { name: inviterName })}
+                    </p>
+                ) : null}
                 <p className="text-content-muted">{t('body')}</p>
                 <p className="text-content-muted">{t('ownFarm')}</p>
-                <p className="text-sm text-content-muted" id="referral-access-key-note">
-                    {t('accessKeyNote')}
-                </p>
+                <p id="referral-staff-will-call">{t('staffWillCall')}</p>
+                <ReferralLeadForm
+                    code={referral.code}
+                    labels={{
+                        name: t('nameLabel'),
+                        phone: t('phoneLabel'),
+                        email: t('emailLabel'),
+                        consent: t('consent'),
+                        privacyLink: t('privacyLink'),
+                        submit: t('submit'),
+                        submitting: t('submitting'),
+                        thanks: t('thanks'),
+                        failed: t('failed'),
+                    }}
+                />
                 {canRegister ? (
                     <Link
                         href="/start"
                         id="referral-register"
-                        className={`${buttonVariants({ variant: 'primary' })} min-h-[44px] w-full`}
+                        className="block text-center text-sm underline underline-offset-2"
                     >
-                        {t('register')}
+                        {t('haveKey')}
                     </Link>
-                ) : (
-                    <p className="text-sm text-content-muted">{t('registrationClosed')}</p>
-                )}
+                ) : null}
                 <Link
                     href="/login"
                     id="referral-sign-in"

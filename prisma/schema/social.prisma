@@ -876,6 +876,7 @@ model ReferralCode {
   createdAt DateTime @default(now())
 
   attributions ReferralAttribution[]
+  leads        ReferralLead[]
 }
 
 /// "This person registered a farm after following that code." P10.5 (#1201).
@@ -888,9 +889,43 @@ model ReferralAttribution {
   referralCodeId String
   /// The person who registered. Unique: a person is referred at most once.
   inviteeUserId  String   @unique
+  /// The farm the invitee registered (owner ruling 2026-12-20: the inviter
+  /// sees WHICH farms, by their PUBLISHED name only). No FK and not named
+  /// `tenantId`: this table is tenantless, and a farm deleted later leaves
+  /// the attribution counted with no name rather than cascading it away.
+  farmTenantId   String?
   createdAt      DateTime @default(now())
 
   referralCode ReferralCode @relation(fields: [referralCodeId], references: [id], onDelete: Cascade)
 
   @@index([referralCodeId])
+}
+
+/// A would-be farm owner who followed a referral and asked to be contacted
+/// about an access key (owner ruling 2026-12-20, P10.5 §1b). Tenantless: the
+/// person has no account and no farm, and inventing one would file them under
+/// somebody else's. Read only by the platform console; contact fields are
+/// encrypted under the GLOBAL KEK (no tenant to hold a DEK) and the row is
+/// deleted once staff have dealt with it.
+model ReferralLead {
+  id                 String    @id @default(cuid())
+  /// The invitation followed, if it is still live. SetNull: a lead survives
+  /// its code (the person still asked to be called).
+  referralCodeId     String?
+  contactName        String
+  contactPhone       String
+  contactEmail       String?
+  /// The consent line they ticked, and which version of it.
+  consentAt          DateTime
+  consentTextVersion String
+  /// Stamped when the staff alert covering this lead was SENT.
+  alertedAt          DateTime?
+  /// Stamped by staff in the console once somebody has called.
+  contactedAt        DateTime?
+  createdAt          DateTime  @default(now())
+
+  referralCode ReferralCode? @relation(fields: [referralCodeId], references: [id], onDelete: SetNull)
+
+  @@index([referralCodeId])
+  @@index([createdAt])
 }

@@ -37,6 +37,11 @@ const MIGRATED_PAGES = [
     // counted as debt they do not owe.
     'admin/usage/page.tsx',
     'admin/usage/UsageConsoleClient.tsx',
+    // P10.5 §1b — «Заявки за достъп», the referral-lead console. Promoted on
+    // arrival rather than raising the cap: EntityListPage / StatusBadge /
+    // EmptyState and semantic tokens only, which the assertions below check.
+    'admin/referral-leads/page.tsx',
+    'admin/referral-leads/ReferralLeadsConsoleClient.tsx',
     // P6.6 public-profile editor (#1884) — design-system-native from birth:
     // cardVariants / Heading / FormField / Input / Textarea / Switch /
     // Checkbox / Button / InlineNotice / QrCode and semantic tokens only, no

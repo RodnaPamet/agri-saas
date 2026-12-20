@@ -661,6 +661,11 @@
       "documented": true
     },
     {
+      "path": "/api/public/referrals/lead",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/public/referrals/open",
       "status": "live",
       "documented": true
@@ -1158,6 +1163,16 @@
     },
     {
       "path": "/api/t/{tenantSlug}/admin/promotions/{id}/source",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/t/{tenantSlug}/admin/referral-leads",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/t/{tenantSlug}/admin/referral-leads/{leadId}",
       "status": "live",
       "documented": true
     },

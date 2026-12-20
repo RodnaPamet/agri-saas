@@ -10,7 +10,11 @@
  *     code, never twice — and the inviter learns a COUNT;
  *   · a referral GRANTS NOTHING: attributing writes no `TenantMembership`, no
  *     `AccessKey` and does not touch `User.accessGrantedAt` (OD28);
- *   · erasure and export follow the registry for both tables.
+ *   · erasure and export follow the registry for both tables;
+ *   · the inviter sees the registered farms by their PUBLISHED brand name
+ *     only (owner ruling 2026-12-20, §3);
+ *   · a farm-owner lead is stored encrypted with its consent version, linked
+ *     only to a LIVE code, and is the console's to mark and delete (§1b).
  */
 const flagOn = jest.fn(async (_key: string, _userId: string | null) => true);
 jest.mock('@/lib/feature-flags', () => ({
@@ -29,9 +33,17 @@ import {
     recordReferralOpen,
     resolveLiveReferral,
 } from '@/app-layer/usecases/referrals';
+import {
+    deleteReferralLead,
+    listReferralLeads,
+    markReferralLeadContacted,
+    REFERRAL_LEAD_CONSENT_VERSION,
+    submitReferralLead,
+} from '@/app-layer/usecases/referral-leads';
 import { eraseAccount } from '@/app-layer/usecases/account-erasure';
 import { exportPersonalData } from '@/app-layer/usecases/personal-data-export';
 import { encryptField, hashForLookup } from '@/lib/security/encryption';
+import { makeRequestContext } from '../helpers/make-context';
 import { DB_URL, DB_AVAILABLE } from './db-helper';
 
 const describeIfDb = DB_AVAILABLE ? describe : describe.skip;
@@ -39,6 +51,17 @@ const describeIfDb = DB_AVAILABLE ? describe : describe.skip;
 describeIfDb('P10.5 referrals', () => {
     const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: DB_URL }) });
     const users: string[] = [];
+    const tenants: string[] = [];
+    const leads: string[] = [];
+
+    /** A farm, optionally with a brand — published or not. */
+    async function aFarm(label: string, brand?: { displayName: string; published: boolean }): Promise<string> {
+        const id = `t-p105-${label}-${randomUUID()}`;
+        await db.tenant.create({ data: { id, name: `REGISTERED NAME ${label}`, slug: id.toLowerCase() } });
+        if (brand) await db.farmBrand.create({ data: { tenantId: id, ...brand } });
+        tenants.push(id);
+        return id;
+    }
 
     /** A real `User` row, for the erasure and export cases. */
     async function aUser(label: string): Promise<string> {
@@ -63,7 +86,9 @@ describeIfDb('P10.5 referrals', () => {
     beforeEach(() => flagOn.mockReset().mockResolvedValue(true));
 
     afterAll(async () => {
+        await db.referralLead.deleteMany({ where: { id: { in: leads } } });
         await db.referralCode.deleteMany({ where: { userId: { in: users } } });
+        await db.tenant.deleteMany({ where: { id: { in: tenants } } }).catch(() => undefined);
         await db.referralAttribution.deleteMany({ where: { inviteeUserId: { in: users } } });
         await db.user.deleteMany({ where: { id: { in: users } } }).catch(() => undefined);
         await db.$disconnect();
@@ -109,23 +134,26 @@ describeIfDb('P10.5 referrals', () => {
         const { code } = await ensureOwnReferral({ userId: inviter });
         const invitee = anId('invitee');
 
-        expect(await attributeReferral({ inviteeUserId: invitee, rawCode: code, hadFarmBefore: false }))
+        expect(await attributeReferral({ inviteeUserId: invitee, rawCode: code, hadFarmBefore: false, farmTenantId: null }))
             .toBe('attributed');
-        expect(await attributeReferral({ inviteeUserId: invitee, rawCode: code, hadFarmBefore: false }))
+        expect(await attributeReferral({ inviteeUserId: invitee, rawCode: code, hadFarmBefore: false, farmTenantId: null }))
             .toBe('already_attributed');
-        expect(await attributeReferral({ inviteeUserId: inviter, rawCode: code, hadFarmBefore: false }))
+        expect(await attributeReferral({ inviteeUserId: inviter, rawCode: code, hadFarmBefore: false, farmTenantId: null }))
             .toBe('own_code');
-        expect(await attributeReferral({ inviteeUserId: anId('second-farm'), rawCode: code, hadFarmBefore: true }))
+        expect(await attributeReferral({ inviteeUserId: anId('second-farm'), rawCode: code, hadFarmBefore: true, farmTenantId: null }))
             .toBe('had_farm');
-        expect(await attributeReferral({ inviteeUserId: anId('nocode'), rawCode: null, hadFarmBefore: false }))
+        expect(await attributeReferral({ inviteeUserId: anId('nocode'), rawCode: null, hadFarmBefore: false, farmTenantId: null }))
             .toBe('no_code');
-        expect(await attributeReferral({ inviteeUserId: anId('unknown'), rawCode: 'zzzzzzzzzz', hadFarmBefore: false }))
+        expect(await attributeReferral({ inviteeUserId: anId('unknown'), rawCode: 'zzzzzzzzzz', hadFarmBefore: false, farmTenantId: null }))
             .toBe('unknown_code');
 
-        // The inviter learns one number.
+        // The inviter learns the count and the farm — never the person.
         const view = await readOwnReferral({ userId: inviter });
         expect(view.registered).toBe(1);
-        expect(Object.keys(view).sort()).toEqual(['code', 'opened', 'registered', 'url']);
+        expect(Object.keys(view).sort()).toEqual(['code', 'farms', 'opened', 'registered', 'url']);
+        expect(view.farms).toHaveLength(1);
+        expect(Object.keys(view.farms[0]!).sort()).toEqual(['name', 'registeredAt']);
+        expect(JSON.stringify(view)).not.toContain(invitee);
     });
 
     it('grants NOTHING: no membership, no access key, no access grant (OD28)', async () => {
@@ -137,7 +165,7 @@ describeIfDb('P10.5 referrals', () => {
             memberships: await db.tenantMembership.count({ where: { userId: { in: [inviter, invitee] } } }),
             keys: await db.accessKey.count(),
         };
-        expect(await attributeReferral({ inviteeUserId: invitee, rawCode: code, hadFarmBefore: false }))
+        expect(await attributeReferral({ inviteeUserId: invitee, rawCode: code, hadFarmBefore: false, farmTenantId: null }))
             .toBe('attributed');
 
         expect(await db.tenantMembership.count({ where: { userId: { in: [inviter, invitee] } } }))
@@ -151,7 +179,7 @@ describeIfDb('P10.5 referrals', () => {
         const inviter = await aUser('export-inviter');
         const invitee = await aUser('export-invitee');
         const { code } = await ensureOwnReferral({ userId: inviter });
-        await attributeReferral({ inviteeUserId: invitee, rawCode: code, hadFarmBefore: false });
+        await attributeReferral({ inviteeUserId: invitee, rawCode: code, hadFarmBefore: false, farmTenantId: null });
 
         const mine = await exportPersonalData(inviter);
         expect(mine.referralCode.rows).toHaveLength(1);
@@ -171,7 +199,7 @@ describeIfDb('P10.5 referrals', () => {
         const inviter = await aUser('erase-inviter');
         const invitee = await aUser('erase-invitee');
         const { code } = await ensureOwnReferral({ userId: inviter });
-        await attributeReferral({ inviteeUserId: invitee, rawCode: code, hadFarmBefore: false });
+        await attributeReferral({ inviteeUserId: invitee, rawCode: code, hadFarmBefore: false, farmTenantId: null });
 
         await eraseAccount(invitee);
         expect(await db.referralAttribution.count({ where: { inviteeUserId: invitee } })).toBe(0);
@@ -183,4 +211,82 @@ describeIfDb('P10.5 referrals', () => {
         expect(await db.referralCode.count({ where: { userId: inviter } })).toBe(0);
         expect(await resolveLiveReferral(code)).toBeNull();
     });
+
+    it('names a referred farm only by its PUBLISHED brand (§3)', async () => {
+        const inviter = anId('names');
+        const { code } = await ensureOwnReferral({ userId: inviter });
+        const published = await aFarm('pub', { displayName: 'ЗК Победа', published: true });
+        const draft = await aFarm('draft', { displayName: 'Иван Иванов ЕТ', published: false });
+        const bare = await aFarm('bare');
+
+        for (const [label, farm] of [['p', published], ['d', draft], ['b', bare]] as const) {
+            expect(await attributeReferral({
+                inviteeUserId: anId(`names-${label}`), rawCode: code, hadFarmBefore: false, farmTenantId: farm,
+            })).toBe('attributed');
+        }
+
+        const view = await readOwnReferral({ userId: inviter });
+        expect(view.registered).toBe(3);
+        const names = view.farms.map((f) => f.name);
+        // The positive: a published brand is shown.
+        expect(names).toContain('ЗК Победа');
+        // An unpublished brand and a farm with none are a placeholder (null),
+        // and the REGISTERED name — possibly a sole trader's own — never shows.
+        expect(names.filter((n) => n === null)).toHaveLength(2);
+        const serialised = JSON.stringify(view);
+        expect(serialised).not.toContain('Иван Иванов ЕТ');
+        expect(serialised).not.toContain('REGISTERED NAME');
+    });
+
+    it('stores a farm-owner lead encrypted, with its consent version, linked only to a live code (§1b)', async () => {
+        const inviter = anId('lead');
+        const { code } = await ensureOwnReferral({ userId: inviter });
+
+        const linked = await submitReferralLead({
+            code, contactName: 'Петър Тест', contactPhone: '+359 888 000 111', contactEmail: null, consent: true,
+        });
+        flagOn.mockImplementation(async (_key, userId) => userId !== inviter);
+        const unlinked = await submitReferralLead({
+            code, contactName: 'Мария Тест', contactPhone: '0888 000 222', contactEmail: 'maria@example.test', consent: true,
+        });
+        leads.push(linked.id, unlinked.id);
+
+        // At rest: ciphertext, never the name or phone.
+        const raw = await db.$queryRawUnsafe<{ contactName: string; contactPhone: string; consentTextVersion: string }[]>(
+            `SELECT "contactName","contactPhone","consentTextVersion" FROM "ReferralLead" WHERE "id" = $1`, linked.id,
+        );
+        expect(raw[0]!.contactName).toMatch(/^v[12]:/);
+        expect(raw[0]!.contactPhone).toMatch(/^v[12]:/);
+        expect(raw[0]!.consentTextVersion).toBe(REFERRAL_LEAD_CONSENT_VERSION);
+
+        // A dead code is DROPPED, not refused: the person still asked to be called.
+        const ctx = makeRequestContext('ADMIN');
+        const listed = await listReferralLeads(ctx);
+        const a = listed.find((l) => l.id === linked.id)!;
+        const b = listed.find((l) => l.id === unlinked.id)!;
+        expect(a).toMatchObject({ contactName: 'Петър Тест', contactPhone: '+359 888 000 111', referred: true });
+        expect(b).toMatchObject({ contactEmail: 'maria@example.test', referred: false });
+        // The console never names the inviter.
+        expect(JSON.stringify(listed)).not.toContain(inviter);
+    });
+
+    it('lets the console mark a lead contacted once and then delete it (§1b)', async () => {
+        const ctx = makeRequestContext('ADMIN');
+        const { id } = await submitReferralLead({
+            code: null, contactName: 'Георги Тест', contactPhone: '0888 000 333', contactEmail: null, consent: true,
+        });
+        leads.push(id);
+
+        await markReferralLeadContacted(ctx, id);
+        const first = (await db.referralLead.findUnique({ where: { id }, select: { contactedAt: true } }))!.contactedAt;
+        expect(first).not.toBeNull();
+        await markReferralLeadContacted(ctx, id);
+        const second = (await db.referralLead.findUnique({ where: { id }, select: { contactedAt: true } }))!.contactedAt;
+        expect(second?.getTime()).toBe(first?.getTime());
+
+        await deleteReferralLead(ctx, id);
+        expect(await db.referralLead.count({ where: { id } })).toBe(0);
+        await expect(deleteReferralLead(ctx, id)).rejects.toMatchObject({ code: 'REFERRAL_LEAD_NOT_FOUND' });
+    });
 });
+

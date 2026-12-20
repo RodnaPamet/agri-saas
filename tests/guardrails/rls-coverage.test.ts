@@ -412,6 +412,9 @@ const PLATFORM_ONLY_RLS_MODELS: ReadonlyMap<string, readonly string[]> = new Map
     // way to learn WHO registered, which the inviter is deliberately never told.
     ['ReferralCode', ['superuser_bypass']],
     ['ReferralAttribution', ['superuser_bypass']],
+    // §1b — a would-be farm owner's contact details. Written by the anonymous
+    // form on the privileged path; read only by the platform console.
+    ['ReferralLead', ['superuser_bypass']],
     // #3020 — a person-scoped push quiet hours held back, waiting for the
     // 06:00 summary. Bypass-only, and this one is not a moderation internal:
     // it is written by a JOB (`person-push-send`) and drained by a JOB
