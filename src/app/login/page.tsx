@@ -272,7 +272,7 @@ function LoginForm() {
                     the same drawing as the phone's app icon. */}
                 <div className="text-center mb-8 animate-fadeIn">
                     <div className="inline-flex mb-3">
-                        <div className="w-16 h-16 rounded-2xl overflow-hidden bg-gradient-to-br from-[var(--logo-tile-start)] via-[var(--logo-tile-mid)] to-[var(--logo-tile-end)] shadow-[var(--nav-band-glow)]">
+                        <div className="w-16 h-16 rounded-lg overflow-hidden bg-gradient-to-br from-[var(--logo-tile-start)] via-[var(--logo-tile-mid)] to-[var(--logo-tile-end)] shadow-[var(--nav-band-glow)]">
                             <AgrentLogoMark className="h-full w-full" />
                         </div>
                     </div>
