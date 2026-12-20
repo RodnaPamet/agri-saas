@@ -85,9 +85,9 @@ export function FarmLogoField() {
 
     return (
         <div className={cn(cardVariants(), 'space-y-default')} data-testid="farm-logo-field">
-            <div>
+            <div className="space-y-1">
                 <Heading level={2}>{t('logoHeading')}</Heading>
-                <p className="text-sm text-content-muted mt-1">{t('logoAbout')}</p>
+                <p className="text-sm text-content-muted">{t('logoAbout')}</p>
             </div>
             <div className="flex items-center gap-default">
                 {/* The phone's ring, in small: the logo in a gold circle. */}
