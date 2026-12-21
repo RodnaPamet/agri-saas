@@ -20,7 +20,7 @@
  *
  * The cost of a photograph lands on the sender's own conversation, not on a
  * shared resource, so the per-caller key is the right one, and
- * `SOCIAL_MEDIA_UPLOAD_LIMIT` (10 per hour, P11.9) is what bounds it — the
+ * `SOCIAL_MEDIA_UPLOAD_LIMIT` (30 per hour, P11.9) is what bounds it — the
  * default 60/min tier let one account write gigabytes an hour. `DM_OPEN_LIMIT`'s 5-per-hour is
  * about OPENING threads with strangers — the abusable act there is reaching
  * people who never asked, which sending into an already-accepted conversation

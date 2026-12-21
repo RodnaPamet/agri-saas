@@ -713,7 +713,7 @@ cleared before the queue alert could even be created.
 ### What Scenario 6 tests since P11.9
 
 Until #3730 an aged notice under an open launch rolled the launch back, and
-this leg was planned to see that happen. **It no longer does.** The notice form
+this leg was planned to see that happen. **It no longer does (OD41).** The notice form
 is public and anonymous, so the queue on its own now only mails staff
 (`moderation_backlog`) and the launch stays open. This leg therefore proves:
 

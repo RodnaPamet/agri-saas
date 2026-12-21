@@ -32,7 +32,7 @@
  * the safe direction for a kill switch: the launch flags are forced off by the
  * same switch anyway.
  *
- * ## The notice queue alone mails; it does not roll back (P11.9)
+ * ## The notice queue alone mails; it does not roll back (OD41, amending OD29)
  *
  * The oldest-unhandled-notice signal stays on the verdict, on `/api/readyz`
  * and on its uptime alert. On its own it no longer closes the launch. Two

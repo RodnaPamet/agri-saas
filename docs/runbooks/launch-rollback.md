@@ -16,7 +16,8 @@ reads the same verdict `/api/readyz` reports as `capabilities.socialSlo`
 | oldest unhandled DSA notice | older than 24 h |
 | `/api/social/**` 5xx rate, 5-minute window | above 1% |
 
-**The notice queue alone does not roll back (P11.9).** When the oldest-notice
+**The notice queue alone does not roll back (OD41, owner ruling 2026-12-21,
+amending OD29).** When the oldest-notice
 signal is the ONLY breached trigger, the guard logs
 `launch-guard.moderation_backlog` and mails the same recipients once per streak
 (kind `moderation_backlog`), and the launch stays open. Its input is a public,

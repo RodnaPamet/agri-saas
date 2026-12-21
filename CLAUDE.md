@@ -5175,7 +5175,8 @@ re-opens. Dry run is the `launch.rollback-dry-run` FLAG, not an env var,
 because an env var needs a container recreate; its absence means enforce.
 Re-opening is a human call to the same `POST`.
 
-**The notice queue ALONE mails rather than rolling back (P11.9).** Its input is
+**The notice queue ALONE mails rather than rolling back (OD41, owner ruling
+2026-12-21, amending OD29).** Its input is
 `POST /api/public/notices`, which needs no credential, so a national rollback
 on that signal was reachable by one anonymous notice and a quiet day; and a
 stale queue is fixed by a moderator, not by closing registration. A queue-only

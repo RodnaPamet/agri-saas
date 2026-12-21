@@ -3,11 +3,11 @@
  * and the REAL limiter (owner ruling 2026-12-21).
  *
  *   - a channel post or reply: 20 per minute per person, ONE shared budget;
- *   - a photo / voice upload into a channel, and a DM photo: 10 per hour per
+ *   - a photo / voice upload into a channel, and a DM photo: 30 per hour per
  *     person, each route its own budget.
  *
  * Before P11.9 all four routes sat on the default `API_MUTATION_LIMIT`
- * (60/min), so the 21st post and the 11th upload were accepted.
+ * (60/min), so the 21st post and the 31st upload were accepted.
  *
  * Only the usecases, the session resolver and the flag check are stubbed —
  * `withApiErrorHandling`, `resolveRateLimitScope` and the in-process limiter
@@ -122,12 +122,12 @@ describe('channel posts and replies: 20 per minute per person', () => {
     });
 });
 
-describe('uploads: 10 per hour per person, per route', () => {
+describe('uploads: 30 per hour per person, per route', () => {
     it.each([
         ['channel media', channelMediaRoute, 'https://app.agrent.bg/api/social/channels/c1/media'],
         ['DM photo', dmPhotoRoute, 'https://app.agrent.bg/api/social/conversations/v1/photos'],
-    ] as const)('the 11th %s upload in an hour is a 429', async (_name, route, url) => {
-        for (let i = 0; i < 10; i++) {
+    ] as const)('the 31st %s upload in an hour is a 429', async (_name, route, url) => {
+        for (let i = 0; i < 30; i++) {
             const res = await route(bare(url), P('x'));
             expect(res.status).not.toBe(429);
         }
@@ -135,7 +135,7 @@ describe('uploads: 10 per hour per person, per route', () => {
     });
 
     it('the two upload routes do not share a budget', async () => {
-        for (let i = 0; i < 10; i++) {
+        for (let i = 0; i < 30; i++) {
             await channelMediaRoute(bare('https://app.agrent.bg/api/social/channels/c1/media'), P('c1'));
         }
         const dm = await dmPhotoRoute(bare('https://app.agrent.bg/api/social/conversations/v1/photos'), P('v1'));

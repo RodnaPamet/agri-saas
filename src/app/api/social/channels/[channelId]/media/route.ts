@@ -32,7 +32,7 @@
  * ## No `getBucket`
  *
  * The cost lands on the caller's own post, not on a shared resource, so the
- * per-caller key is right, and `SOCIAL_MEDIA_UPLOAD_LIMIT` (10 per hour,
+ * per-caller key is right, and `SOCIAL_MEDIA_UPLOAD_LIMIT` (30 per hour,
  * P11.9) bounds it. The channel's
  * own `slowModeSeconds` is the per-channel throttle and is checked in the
  * gate, which is where an operator can turn it up on a flooded channel.
