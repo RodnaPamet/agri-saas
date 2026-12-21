@@ -107,7 +107,7 @@ const ACCESS_REVIEW_RETIREMENT_SCHEMAS: readonly string[] = [
 ];
 
 /** The PR that moved the land register's shares onto имоти (#3636). */
-const LAND_PROPERTY_PR = 0;
+const LAND_PROPERTY_PR = 3700;
 
 const ACCESS_REVIEW_RETIREMENT_WHY =
     'Removed with the access-review campaigns surface. Owner ruling 2026-12-10 '
