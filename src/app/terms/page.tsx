@@ -65,6 +65,10 @@ export default async function TermsPage() {
         { key: 'who', body: ['whoBody'] },
         { key: 'service', body: ['serviceBody', 'serviceNoAdvice'] },
         { key: 'account', body: ['accountBody', 'accountAccuracy'] },
+        // OD33 (owner ruling 2026-12-21): 18+, declared at sign-up. Its own
+        // `ageReview` line marks it as awaiting legal review (OD10) on top of
+        // the page-wide draft banner, because it is the newest clause.
+        { key: 'age', body: ['ageBody', 'ageUnder', 'ageReview'] },
         { key: 'identity', body: ['identityBody', 'identityConflict'] },
         { key: 'yourData', body: ['yourDataBody', 'yourDataSuppliers'] },
         { key: 'rules', body: ['rulesList'] },
@@ -108,11 +112,20 @@ export default async function TermsPage() {
             {sections.map((section) => (
                 <section key={section.key} className="space-y-default">
                     <Heading level={2}>{t(`${section.key}Title`)}</Heading>
-                    {section.body.map((line) => (
-                        <p key={line} className="text-content-muted">
-                            {t(line)}
-                        </p>
-                    ))}
+                    {section.body.map((line) =>
+                        // A clause still awaiting legal review (OD10) is
+                        // marked where it stands, not only by the page-wide
+                        // banner, so a reader of one section cannot miss it.
+                        line === 'ageReview' ? (
+                            <InlineNotice key={line} variant="warning">
+                                {t(line)}
+                            </InlineNotice>
+                        ) : (
+                            <p key={line} className="text-content-muted">
+                                {t(line)}
+                            </p>
+                        ),
+                    )}
                 </section>
             ))}
 

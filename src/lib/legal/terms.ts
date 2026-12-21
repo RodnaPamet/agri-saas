@@ -29,8 +29,16 @@
  * so an old row stays readable after this constant moves on. Nothing
  * reads it back as "current" — compare against this value explicitly if
  * you need to know whether a user is behind.
+ *
+ * ── history ──
+ *
+ * `2026-10-07-draft` → `2026-12-21-draft`: the minimum-age clause (OD33,
+ * 18+). A meaning change — a new condition of using the service — which is
+ * the bar above. Bumping does NOT re-hold anyone at `/accept-terms` (nothing
+ * compares the stored version); existing accounts are asked about the new
+ * clause by the age declaration's own hold, `auth.age-confirmation`.
  */
-export const TERMS_VERSION = '2026-10-07-draft';
+export const TERMS_VERSION = '2026-12-21-draft';
 
 /**
  * Whether these terms have been reviewed by a lawyer.

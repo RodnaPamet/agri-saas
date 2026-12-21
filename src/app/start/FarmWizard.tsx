@@ -52,6 +52,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { InlineNotice } from '@/components/ui/inline-notice';
 import { TermsConsentCheckbox } from '@/components/auth/TermsConsentCheckbox';
+import { AgeDeclarationCheckbox } from '@/components/auth/AgeDeclarationCheckbox';
 import { Heading } from '@/components/ui/typography';
 import { Checkbox } from '@/components/ui/checkbox';
 import { proposedHandle, publishFarmProfile } from '@/lib/public-profile/publish-client';
@@ -158,6 +159,8 @@ export function FarmWizard({
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [acceptedTerms, setAcceptedTerms] = useState(false);
+    // OD33 — the 18+ declaration, required of every new account.
+    const [ageConfirmed, setAgeConfirmed] = useState(false);
     const [turnstileSitekey, setTurnstileSitekey] = useState<string | null>(null);
     const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
     const [turnstileReset, setTurnstileReset] = useState(0);
@@ -303,6 +306,8 @@ export function FarmWizard({
                     // open across a terms change cannot file a consent to a
                     // document nobody read.
                     termsVersion,
+                    // OD33 — `register/start` refuses without it.
+                    ageConfirmed,
                     ...(turnstileToken ? { turnstileToken } : {}),
                 }),
             });
@@ -535,7 +540,7 @@ export function FarmWizard({
                 // `acceptedTerms` belongs here and not only on the server:
                 // the server refusal is the control, but a button that submits
                 // and then fails is a worse way to say "tick the box".
-                disabled: busy || !email || !password || !name || !acceptedTerms,
+                disabled: busy || !email || !password || !name || !acceptedTerms || !ageConfirmed,
             },
         },
         code: {
@@ -622,6 +627,11 @@ export function FarmWizard({
                             id="w-terms"
                             checked={acceptedTerms}
                             onChange={setAcceptedTerms}
+                        />
+                        <AgeDeclarationCheckbox
+                            id="w-age"
+                            checked={ageConfirmed}
+                            onChange={setAgeConfirmed}
                         />
                         <TurnstileWidget
                             sitekey={turnstileSitekey}

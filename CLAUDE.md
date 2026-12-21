@@ -1265,6 +1265,26 @@ person, tenant access needs an explicit grant.
   A first-time Google sign-in creates its row inside NextAuth's
   `PrismaAdapter`, recording none — so an unconsented session is HELD by the
   Edge rather than stamped, which would file an agreement nobody gave.
+- **Minimum age is 18, by DECLARATION (OD33, owner ruling 2026-12-21;
+  supersedes OD20's 16+).** «Потвърждавам, че съм навършил 18 години» is a
+  required checkbox (`AgeDeclarationCheckbox`, one key:
+  `common.ageDeclarationLabel`), recorded as `User.ageConfirmedAt`. No date of
+  birth is collected. Every NEW account declares whatever any flag says:
+  `register/start` and `accept-terms` both refuse `400 age_not_confirmed`
+  without `ageConfirmed: true` — so a provider sign-in (Google/Apple/Entra)
+  declares at `/accept-terms`, where the terms gate already holds it. An
+  EXISTING account (`ageConfirmedAt` NULL) is held ONCE at `/confirm-age` —
+  `agePending` claim, `403 AGE_CONFIRMATION_REQUIRED` on an API, way out
+  `POST /api/auth/confirm-age` — only while the runtime flag
+  **`auth.age-confirmation`** (default OFF, resolved PER USER, so ON with no
+  cohorts asks everybody) is on. The claim is resolved at sign-in and in
+  `buildSessionClaims` (so native refresh picks it up), re-read only while
+  pending, and its flag lookup fails OPEN — the population is accounts already
+  consented and let in. `isAgeConfirmationAllowedPath` is DERIVED from the
+  terms allowlist plus `/confirm-age` and `/access-key`, so sign-out, deletion
+  cancel/export, the policy pages and `/api/auth/*` stay reachable. The Terms
+  clause carries its own «awaiting legal review» notice (OD10), and
+  `TERMS_VERSION` moved to `2026-12-21-draft`.
 
 **See [`docs/epic-1-access-control.md`](docs/epic-1-access-control.md)** for the
 runbook and the reasoning.

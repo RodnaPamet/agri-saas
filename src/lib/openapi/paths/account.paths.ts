@@ -114,7 +114,7 @@ const BottomTabOrder = z
  * The route answers two 400s and they are not the same shape:
  *
  *     { error: 'terms_not_accepted' }
- *     { error: 'terms_version_stale', currentVersion: '2026-10-07-draft' }
+ *     { error: 'terms_version_stale', currentVersion: '2026-12-21-draft' }
  *
  * `currentVersion` was already described in prose, on this operation and on
  * its 400, and prose is read by a person while the SCHEMA is read by a
@@ -140,7 +140,7 @@ const AcceptTermsErrorResponse = z
             .string()
             .optional()
             .openapi({
-                example: '2026-10-07-draft',
+                example: '2026-12-21-draft',
                 description:
                     'The terms version the server is serving. Present ONLY on ' +
                     '`terms_version_stale`, absent on `terms_not_accepted`. Re-fetch ' +
@@ -550,6 +550,23 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
                                 + 'who never chose reads `USAGE`. Write it with '
                                 + '`setNavTrialLayout`.',
                         }),
+                        ageConfirmedAt: z.string().datetime({ offset: true }).nullable().openapi({
+                            description:
+                                'When the caller declared they are 18 or older (OD33), or '
+                                + '`null` for an account that predates the declaration and '
+                                + 'has not made it. A declaration, not a verified age — no '
+                                + 'date of birth is held.',
+                        }),
+                        agePending: z.boolean().openapi({
+                            description:
+                                'Whether the account is held for the 18+ declaration right '
+                                + 'now: `ageConfirmedAt` is null AND the '
+                                + '`auth.age-confirmation` flag is on for the caller. While '
+                                + 'true, every tenant and person route answers 403 '
+                                + '`AGE_CONFIRMATION_REQUIRED`; present the declaration and '
+                                + 'call `confirmAge`, then refresh the token. Computed live, '
+                                + 'so it can lead the session claim after a flag flip.',
+                        }),
                         avatarUrl: AvatarUrl,
                         deletion: z
                             .object({
@@ -921,7 +938,7 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
             // `error` alone. Spread first so this wins.
             400: {
                 description:
-                    '`terms_not_accepted` or `terms_version_stale` — a BARE body, not the envelope. The latter carries `currentVersion`, DECLARED here rather than only described, so a generated client has a field to read it from.',
+                    '`terms_not_accepted`, `terms_version_stale` or `age_not_confirmed` — a BARE body, not the envelope. `terms_version_stale` carries `currentVersion`, DECLARED here rather than only described, so a generated client has a field to read it from.',
                 content: { 'application/json': { schema: AcceptTermsErrorResponse } },
             },
         },
@@ -947,6 +964,11 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
             'returns 200 and leaves the stored timestamp alone. That timestamp is the artifact ' +
             'the column exists for, so moving it on every replay would destroy the only thing ' +
             'it is good for.\n\n' +
+            'The 18+ declaration (OD33) rides along: `ageConfirmed` must be literally `true`, ' +
+            'or the call is `400 age_not_confirmed` and NOTHING is recorded. This is where an ' +
+            'account made by a provider sign-in (Google, Apple, Entra) declares, so it is ' +
+            'required whatever the `auth.age-confirmation` flag says. Recorded as ' +
+            '`User.ageConfirmedAt`, on its own no-re-stamp predicate.\n\n' +
             'The session must be refreshed before navigating: `termsPending` is a JWT claim, ' +
             'so a client that writes and redirects without re-minting bounces straight back ' +
             'to the gate.',
@@ -957,11 +979,20 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
                     description: 'Must be literally true. Absent or false is 400 terms_not_accepted.',
                 }),
                 termsVersion: z.string().min(1).max(64).openapi({
-                    example: '2026-10-07-draft',
+                    example: '2026-12-21-draft',
                     description:
                         'The version the client DISPLAYED. Compared for equality with the one ' +
                         'being served, so a page left open across a terms change cannot file a ' +
                         'consent to a document nobody read.',
+                }),
+                ageConfirmed: z.boolean().optional().openapi({
+                    description:
+                        'The 18+ declaration — «Потвърждавам, че съм навършил 18 години» / ' +
+                        '"I confirm that I am 18 or older". REQUIRED at runtime since 2026-12-21: ' +
+                        'send `true`, checked for identity. Absent or any other value is ' +
+                        '`400 age_not_confirmed`. Declared optional in the schema only so a ' +
+                        'client built before it is not refused by a generator; it is refused ' +
+                        'by the server.',
                 }),
             })
             .openapi('AcceptTermsRequest'),
@@ -973,6 +1004,51 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
             schema: z
                 .object({ ok: z.literal(true), version: z.string() })
                 .openapi('AcceptTermsResult'),
+        },
+    });
+
+    op(registry, {
+        method: 'post',
+        path: '/api/auth/confirm-age',
+        extraResponses: {
+            ...rawErrorResponses({
+                400: '`age_not_confirmed` — `ageConfirmed` was absent or not literally `true`. A BARE body, not the envelope.',
+                401: '`unauthenticated` — a BARE body, not the envelope.',
+            }),
+        },
+        operationId: 'confirmAge',
+        summary: 'Record the signed-in person\'s 18+ declaration',
+        description:
+            'The way OUT of the age hold (OD33, owner ruling 2026-12-21: minimum age 18). ' +
+            'An account made before the declaration existed is held while the ' +
+            '`auth.age-confirmation` flag is on for it: a page is redirected to `/confirm-age`, ' +
+            'and every tenant- and person-scoped API answers `403 AGE_CONFIRMATION_REQUIRED`. ' +
+            'Sign-in responses and `GET /api/auth/me` carry `agePending` so a client can ask ' +
+            'up front rather than discover it as a 403.\n\n' +
+            'A NEW account never needs this: it declares at `POST /api/auth/register/start` or ' +
+            '`POST /api/auth/accept-terms`. The route is open to any signed-in person, held or ' +
+            'not, so a client may record the declaration ahead of the flag.\n\n' +
+            'A DECLARATION, not a verification — the body is `{ "ageConfirmed": true }` and ' +
+            'no date of birth is collected. `ageConfirmed` is checked for identity with `true`. ' +
+            'IDEMPOTENT and never re-stamps: a replay answers 200 and leaves the recorded time ' +
+            'alone.\n\n' +
+            'Re-mint the session afterwards (web: refresh the session; native: ' +
+            '`POST /api/auth/token/refresh`) — `agePending` is a JWT claim and clears only on ' +
+            'the next mint.',
+        tags: ['Account'],
+        body: z
+            .object({
+                ageConfirmed: z.literal(true).openapi({
+                    description:
+                        'Must be literally true. The control reads «Потвърждавам, че съм ' +
+                        'навършил 18 години» / "I confirm that I am 18 or older".',
+                }),
+            })
+            .openapi('ConfirmAgeRequest'),
+        success: {
+            status: 200,
+            description: 'Recorded, or already recorded — both answer this.',
+            schema: z.object({ ok: z.literal(true) }).openapi('ConfirmAgeResult'),
         },
     });
 

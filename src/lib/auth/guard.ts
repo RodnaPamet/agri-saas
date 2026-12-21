@@ -941,6 +941,28 @@ export function isAccessKeyAllowedPath(pathname: string): boolean {
 }
 
 /**
+ * Paths a session held for the 18+ declaration may still reach (OD33).
+ *
+ * The declaration page and everything the terms gate admits — which is
+ * `/accept-terms` (a provider sign-in that owes both clears both there),
+ * every `/api/auth/` route (the declaration route, sign-out, the phone's
+ * token refresh), account deletion and export (the route out is never behind
+ * the thing it lets you escape, and cancelling a requested erasure is a
+ * `DELETE` on `/api/account/deletion`), the policy pages, `/dsa-contact` and
+ * the MFA paths. Plus `/access-key`, so the three holds cannot deadlock
+ * whatever order they are ever evaluated in.
+ *
+ * DERIVED from the terms allowlist rather than restated: this file has had
+ * the two-list bug four times (see `LEGAL_POLICY_PATHS`), and a third copy is
+ * where the fifth would come from.
+ */
+export function isAgeConfirmationAllowedPath(pathname: string): boolean {
+    if (pathname === '/confirm-age') return true;
+    if (pathname === '/access-key') return true;
+    return isTermsAllowedPath(pathname);
+}
+
+/**
  * Re-exported so every existing caller keeps ONE implementation.
  *
  * The body moved to `./safe-redirect` because this module imports
@@ -991,6 +1013,7 @@ export type ForbiddenCode =
     | 'MFA_REQUIRED'
     | 'TERMS_ACCEPTANCE_REQUIRED'
     | 'ACCESS_KEY_REQUIRED'
+    | 'AGE_CONFIRMATION_REQUIRED'
     | 'FORBIDDEN';
 
 /**

@@ -283,6 +283,10 @@ export function registerAuthNativePaths(registry: OpenAPIRegistry): void {
                     description:
                         'True for a new account nobody has let in yet (#3463). Every tenant and person route answers 403 `ACCESS_KEY_REQUIRED` until `POST /api/auth/access-key` spends a key. Asked before the terms.',
                 }),
+                agePending: z.boolean().openapi({
+                    description:
+                        'True when this account predates the 18+ declaration, has not made it, and the `auth.age-confirmation` flag is on for it (OD33). Every tenant and person route answers 403 `AGE_CONFIRMATION_REQUIRED` until `POST /api/auth/confirm-age` records it. Asked after the terms. A NEW account is never `agePending`: it declares with the terms.',
+                }),
             }).openapi('AppleSignInResponse'),
         },
     });
@@ -334,6 +338,10 @@ export function registerAuthNativePaths(registry: OpenAPIRegistry): void {
                 accessPending: z.boolean().openapi({
                     description:
                         'True for a new account nobody has let in yet (#3463). Every tenant and person route answers 403 `ACCESS_KEY_REQUIRED` until `POST /api/auth/access-key` spends a key. Asked before the terms.',
+                }),
+                agePending: z.boolean().openapi({
+                    description:
+                        'True when this account predates the 18+ declaration, has not made it, and the `auth.age-confirmation` flag is on for it (OD33). Every tenant and person route answers 403 `AGE_CONFIRMATION_REQUIRED` until `POST /api/auth/confirm-age` records it. Asked after the terms. A NEW account is never `agePending`: it declares with the terms.',
                 }),
             }).openapi('NativeMfaResponse'),
         },
@@ -533,7 +541,7 @@ export function registerAuthNativePaths(registry: OpenAPIRegistry): void {
             + '`202` ticket here and the session is MFA-satisfied.'
             + '\n\n**Every failure is `400 { "error": "invalid_grant" }`** — an unknown passkey, a '
             + 'bad signature and a spent or expired challenge are indistinguishable on purpose. Ask '
-            + 'for a fresh challenge and try again. `termsPending` and `accessPending` mean what they '
+            + 'for a fresh challenge and try again. `termsPending`, `accessPending` and `agePending` mean what they '
             + 'mean on `POST /api/auth/native/apple`.',
         tags: ['Auth'],
         security: NO_AUTH,
@@ -547,6 +555,7 @@ export function registerAuthNativePaths(registry: OpenAPIRegistry): void {
             schema: NativeTokenPair.extend({
                 termsPending: z.boolean(),
                 accessPending: z.boolean(),
+                agePending: z.boolean(),
             }).openapi('PasskeySignInTokens'),
         },
     });

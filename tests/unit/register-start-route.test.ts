@@ -144,6 +144,7 @@ const VALID = {
     name: 'Иван',
     acceptedTerms: true,
     termsVersion: TERMS_VERSION,
+    ageConfirmed: true,
 };
 
 beforeEach(() => {
@@ -240,7 +241,13 @@ describe('an existing account is not altered', () => {
         // The important half: "register again" must not be a password reset
         // that skips proving you own the mailbox.
         expect(mockUserUpdate).not.toHaveBeenCalled();
-        expect(mockUserUpdateMany).not.toHaveBeenCalled();
+        // The ONE write a resumed signup makes is the 18+ declaration this
+        // request carried (OD33), conditional on the row lacking one — and
+        // nothing about the credential rides along with it.
+        expect(mockUserUpdateMany).toHaveBeenCalledTimes(1);
+        const ageWrite = mockUserUpdateMany.mock.calls[0][0];
+        expect(ageWrite.where).toEqual({ id: 'u2', ageConfirmedAt: null });
+        expect(Object.keys(ageWrite.data)).toEqual(['ageConfirmedAt']);
         expect(mockUserCreate).not.toHaveBeenCalled();
     });
 });
@@ -428,6 +435,24 @@ describe('consent is required and the version is checked (P3.1)', () => {
         expect(res.status).toBe(400);
         expect((await res.json()).error).toBe('terms_version_stale');
         expect(mockUserCreate).not.toHaveBeenCalled();
+    });
+
+    it.each([undefined, false, 'yes', 1, {}, null])(
+        'an 18+ declaration of %p is refused with age_not_confirmed, before any work (OD33)',
+        async (value) => {
+            const res = await post({ ...VALID, ageConfirmed: value });
+            expect(res.status).toBe(400);
+            expect(await res.json()).toEqual({ error: 'age_not_confirmed' });
+            expect(mockHashPassword).not.toHaveBeenCalled();
+            expect(mockUserFindFirst).not.toHaveBeenCalled();
+            expect(mockUserCreate).not.toHaveBeenCalled();
+        },
+    );
+
+    it('a new account records WHEN it declared it is 18 or older', async () => {
+        await post(VALID);
+        const data = mockUserCreate.mock.calls[0][0].data;
+        expect(data.ageConfirmedAt).toBeInstanceOf(Date);
     });
 
     it('an accepted signup records WHEN and WHICH version', async () => {

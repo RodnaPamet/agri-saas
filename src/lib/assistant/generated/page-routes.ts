@@ -44,6 +44,7 @@ export const PAGE_ROUTE_TEMPLATES: readonly string[] = [
     "/account",
     "/account/profile",
     "/account/security",
+    "/confirm-age",
     "/cookies",
     "/dashboard",
     "/dsa-contact",

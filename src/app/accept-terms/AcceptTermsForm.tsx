@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl';
 
 import { Button } from '@/components/ui/button';
 import { TermsConsentCheckbox } from '@/components/auth/TermsConsentCheckbox';
+import { AgeDeclarationCheckbox } from '@/components/auth/AgeDeclarationCheckbox';
 import { signOutAndPurge } from '@/lib/auth/sign-out';
 import { InlineNotice } from '@/components/ui/inline-notice';
 
@@ -40,6 +41,10 @@ export function AcceptTermsForm({ termsVersion, next }: AcceptTermsFormProps) {
     const t = useTranslations('acceptTerms');
     const router = useRouter();
     const [accepted, setAccepted] = useState(false);
+    // OD33 — a provider sign-in's account declares here, required whatever
+    // the `auth.age-confirmation` flag says: that flag governs only the hold
+    // on accounts that predate the declaration.
+    const [ageConfirmed, setAgeConfirmed] = useState(false);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
@@ -50,7 +55,7 @@ export function AcceptTermsForm({ termsVersion, next }: AcceptTermsFormProps) {
             const res = await fetch('/api/auth/accept-terms', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ acceptedTerms: true, termsVersion }),
+                body: JSON.stringify({ acceptedTerms: true, termsVersion, ageConfirmed: true }),
             });
             if (!res.ok) {
                 const data = (await res.json().catch(() => null)) as { error?: string } | null;
@@ -85,11 +90,18 @@ export function AcceptTermsForm({ termsVersion, next }: AcceptTermsFormProps) {
                 disabled={busy}
             />
 
+            <AgeDeclarationCheckbox
+                id="accept-terms-age"
+                checked={ageConfirmed}
+                onChange={setAgeConfirmed}
+                disabled={busy}
+            />
+
             <Button
                 variant="primary"
                 size="sm"
                 className="w-full"
-                disabled={busy || !accepted}
+                disabled={busy || !accepted || !ageConfirmed}
                 onClick={submit}
             >
                 {busy ? t('working') : t('submit')}

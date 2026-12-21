@@ -1122,9 +1122,20 @@ export const AuthRegisterStartSchema = z
         /** Compared for equality with the served version in the handler. */
         termsVersion: z.unknown().optional().openapi({
             type: 'string',
-            example: '2026-10-07-draft',
+            example: '2026-12-21-draft',
             description:
                 'The terms version the client DISPLAYED. Compared for equality with the version the server is serving; a mismatch is `400 terms_version_stale`, whose body carries `currentVersion`. This exists so a page left open across a terms change cannot file a consent to a document nobody read — the stored record is of what the person actually saw. Read the current value by rendering `/terms`, or from the `currentVersion` field of a stale refusal.',
+        }),
+        /**
+         * The 18+ declaration (OD33). Checked for IDENTITY with `true` in the
+         * handler, for `acceptedTerms`'s reasons: permissive at runtime so a
+         * wrong value answers `age_not_confirmed` rather than
+         * `invalid_request`, typed `boolean` in the spec.
+         */
+        ageConfirmed: z.unknown().optional().openapi({
+            type: 'boolean',
+            description:
+                'The person\'s declaration that they are 18 or older (OD33, owner ruling 2026-12-21) — the control is a checkbox reading «Потвърждавам, че съм навършил 18 години» / "I confirm that I am 18 or older". Send `true`. Checked for IDENTITY with `true`; absent or any other value is `400 age_not_confirmed`, refused before the password is hashed. Recorded as `User.ageConfirmedAt`. No date of birth is collected. **Not declared required** for the reason `acceptedTerms` is not — a schema-level rejection would lose the code — but REQUIRED at runtime since 2026-12-21: a client built before then is refused until it renders the control.',
         }),
     })
     .strip()

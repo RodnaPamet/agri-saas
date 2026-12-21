@@ -53,7 +53,7 @@ export const POST = withApiErrorHandling(
         }
 
         const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
-        const { acceptedTerms, termsVersion } = body ?? {};
+        const { acceptedTerms, termsVersion, ageConfirmed } = body ?? {};
 
         // Identity, not truthiness — `'yes'`, `1` and `{}` are all truthy, and
         // a client that never rendered a control should not be able to satisfy
@@ -68,6 +68,15 @@ export const POST = withApiErrorHandling(
             );
         }
 
+        // The 18+ declaration (OD33). This page is where a PROVIDER sign-in
+        // (Google, Apple, Entra) is first asked anything, so it is where a new
+        // account made that way declares — required whatever the
+        // `auth.age-confirmation` flag says, because that flag governs only
+        // the hold on accounts that predate the declaration.
+        if (ageConfirmed !== true) {
+            return jsonResponse({ error: 'age_not_confirmed' }, { status: 400 });
+        }
+
         // Conditional on the column still being null, so a replay cannot move
         // the recorded timestamp. `updateMany` rather than `update` because the
         // predicate is the point: zero rows affected means "already accepted",
@@ -78,6 +87,13 @@ export const POST = withApiErrorHandling(
                 acceptedTermsAt: new Date(),
                 acceptedTermsVersion: TERMS_VERSION,
             },
+        });
+        // The declaration on its own predicate, for the same no-re-stamp
+        // reason — an account that accepted the terms long ago and declares
+        // only now must still be recorded.
+        await prisma.user.updateMany({
+            where: { id: session.user.id, ageConfirmedAt: null },
+            data: { ageConfirmedAt: new Date() },
         });
 
         logger.info('accept-terms.recorded', {

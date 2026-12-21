@@ -39,7 +39,7 @@ exports[`API contract — per-schema snapshots schema: AcceptTermsErrorResponse 
     },
     "currentVersion": {
       "type": "string",
-      "example": "2026-10-07-draft",
+      "example": "2026-12-21-draft",
       "description": "The terms version the server is serving. Present ONLY on \`terms_version_stale\`, absent on \`terms_not_accepted\`. Re-fetch \`GET /api/auth/terms\` and present the terms again — do not submit this value back, which would record consent to text the person has not read."
     }
   },
@@ -64,8 +64,12 @@ exports[`API contract — per-schema snapshots schema: AcceptTermsRequest 1`] = 
       "type": "string",
       "minLength": 1,
       "maxLength": 64,
-      "example": "2026-10-07-draft",
+      "example": "2026-12-21-draft",
       "description": "The version the client DISPLAYED. Compared for equality with the one being served, so a page left open across a terms change cannot file a consent to a document nobody read."
+    },
+    "ageConfirmed": {
+      "type": "boolean",
+      "description": "The 18+ declaration — «Потвърждавам, че съм навършил 18 години» / \\"I confirm that I am 18 or older\\". REQUIRED at runtime since 2026-12-21: send \`true\`, checked for identity. Absent or any other value is \`400 age_not_confirmed\`. Declared optional in the schema only so a client built before it is not refused by a generator; it is refused by the server."
     }
   },
   "required": [
@@ -2757,11 +2761,16 @@ exports[`API contract — per-schema snapshots schema: AppleSignInResponse 1`] =
         "accessPending": {
           "type": "boolean",
           "description": "True for a new account nobody has let in yet (#3463). Every tenant and person route answers 403 \`ACCESS_KEY_REQUIRED\` until \`POST /api/auth/access-key\` spends a key. Asked before the terms."
+        },
+        "agePending": {
+          "type": "boolean",
+          "description": "True when this account predates the 18+ declaration, has not made it, and the \`auth.age-confirmation\` flag is on for it (OD33). Every tenant and person route answers 403 \`AGE_CONFIRMATION_REQUIRED\` until \`POST /api/auth/confirm-age\` records it. Asked after the terms. A NEW account is never \`agePending\`: it declares with the terms."
         }
       },
       "required": [
         "termsPending",
-        "accessPending"
+        "accessPending",
+        "agePending"
       ]
     }
   ],
@@ -4242,8 +4251,12 @@ exports[`API contract — per-schema snapshots schema: AuthRegisterStartRequest 
     },
     "termsVersion": {
       "type": "string",
-      "example": "2026-10-07-draft",
+      "example": "2026-12-21-draft",
       "description": "The terms version the client DISPLAYED. Compared for equality with the version the server is serving; a mismatch is \`400 terms_version_stale\`, whose body carries \`currentVersion\`. This exists so a page left open across a terms change cannot file a consent to a document nobody read — the stored record is of what the person actually saw. Read the current value by rendering \`/terms\`, or from the \`currentVersion\` field of a stale refusal."
+    },
+    "ageConfirmed": {
+      "type": "boolean",
+      "description": "The person's declaration that they are 18 or older (OD33, owner ruling 2026-12-21) — the control is a checkbox reading «Потвърждавам, че съм навършил 18 години» / \\"I confirm that I am 18 or older\\". Send \`true\`. Checked for IDENTITY with \`true\`; absent or any other value is \`400 age_not_confirmed\`, refused before the password is hashed. Recorded as \`User.ageConfirmedAt\`. No date of birth is collected. **Not declared required** for the reason \`acceptedTerms\` is not — a schema-level rejection would lose the code — but REQUIRED at runtime since 2026-12-21: a client built before then is refused until it renders the control."
     }
   },
   "required": [
@@ -6634,6 +6647,41 @@ exports[`API contract — per-schema snapshots schema: CompanyUpdated 1`] = `
   },
   "required": [
     "id"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: ConfirmAgeRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "ageConfirmed": {
+      "type": "boolean",
+      "enum": [
+        true
+      ],
+      "description": "Must be literally true. The control reads «Потвърждавам, че съм навършил 18 години» / \\"I confirm that I am 18 or older\\"."
+    }
+  },
+  "required": [
+    "ageConfirmed"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: ConfirmAgeResult 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "ok": {
+      "type": "boolean",
+      "enum": [
+        true
+      ]
+    }
+  },
+  "required": [
+    "ok"
   ]
 }"
 `;
@@ -9455,6 +9503,18 @@ exports[`API contract — per-schema snapshots schema: CurrentUser 1`] = `
           ],
           "description": "The bottom-bar layout under trial (ADR 0003), or \`null\` when the \`nav.hub-trial\` flag is off for the caller. Non-null means: draw THIS layout instead of resolving \`bottomTabOrder\`, which is neither applied nor changed while the trial is on and comes back untouched when it ends. \`USAGE\` is Layout A (\`/locations\`, \`/journal\`, \`/exchange\`, \`/grain/calculator\`, \`/dashboard\`); \`HUBS\` is Layout B (\`/hubs/home\`, \`/hubs/field\`, \`/exchange\`, \`/hubs/conversations\`, \`/hubs/profile\`). A cohort member who never chose reads \`USAGE\`. Write it with \`setNavTrialLayout\`."
         },
+        "ageConfirmedAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time",
+          "description": "When the caller declared they are 18 or older (OD33), or \`null\` for an account that predates the declaration and has not made it. A declaration, not a verified age — no date of birth is held."
+        },
+        "agePending": {
+          "type": "boolean",
+          "description": "Whether the account is held for the 18+ declaration right now: \`ageConfirmedAt\` is null AND the \`auth.age-confirmation\` flag is on for the caller. While true, every tenant and person route answers 403 \`AGE_CONFIRMATION_REQUIRED\`; present the declaration and call \`confirmAge\`, then refresh the token. Computed live, so it can lead the session claim after a flag flip."
+        },
         "avatarUrl": {
           "type": [
             "string",
@@ -9496,6 +9556,8 @@ exports[`API contract — per-schema snapshots schema: CurrentUser 1`] = `
         "channelDigestOptIn",
         "epordReminder",
         "navTrialLayout",
+        "ageConfirmedAt",
+        "agePending",
         "deletion"
       ]
     },
@@ -20831,11 +20893,16 @@ exports[`API contract — per-schema snapshots schema: NativeMfaResponse 1`] = `
         "accessPending": {
           "type": "boolean",
           "description": "True for a new account nobody has let in yet (#3463). Every tenant and person route answers 403 \`ACCESS_KEY_REQUIRED\` until \`POST /api/auth/access-key\` spends a key. Asked before the terms."
+        },
+        "agePending": {
+          "type": "boolean",
+          "description": "True when this account predates the 18+ declaration, has not made it, and the \`auth.age-confirmation\` flag is on for it (OD33). Every tenant and person route answers 403 \`AGE_CONFIRMATION_REQUIRED\` until \`POST /api/auth/confirm-age\` records it. Asked after the terms. A NEW account is never \`agePending\`: it declares with the terms."
         }
       },
       "required": [
         "termsPending",
-        "accessPending"
+        "accessPending",
+        "agePending"
       ]
     }
   ],
@@ -25738,11 +25805,15 @@ exports[`API contract — per-schema snapshots schema: PasskeySignInTokens 1`] =
         },
         "accessPending": {
           "type": "boolean"
+        },
+        "agePending": {
+          "type": "boolean"
         }
       },
       "required": [
         "termsPending",
-        "accessPending"
+        "accessPending",
+        "agePending"
       ]
     }
   ],
@@ -33654,7 +33725,7 @@ exports[`API contract — per-schema snapshots schema: TermsInfo 1`] = `
     "version": {
       "type": "string",
       "description": "Send this back verbatim as \`termsVersion\`. It is a DATE plus a \`-draft\` suffix while these terms are unreviewed, and the suffix is deliberate — a stored row reading \`…-draft\` can never be mistaken for acceptance of a reviewed document. Treat it as an opaque string: do not parse the date, and do not compare versions for ordering.",
-      "example": "2026-10-07-draft"
+      "example": "2026-12-21-draft"
     },
     "url": {
       "type": "string",

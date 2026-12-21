@@ -149,6 +149,15 @@ export const REFERENCED_FLAG_KEYS = [
     // the only difference is whether the probe can see that somebody decided.
     'assistant.memory',
     /**
+     * The once-only 18+ declaration for EXISTING accounts (OD33, owner ruling
+     * 2026-12-21) — see `@/lib/legal/age`. NEW sign-ups declare regardless of
+     * this flag; it decides only whether an account that predates the
+     * declaration is held at `/confirm-age` at its next sign-in. Resolved per
+     * user, so ON with no cohorts asks everybody and ON with a cohort asks
+     * that cohort. The row goes in DISABLED.
+     */
+    'auth.age-confirmation',
+    /**
      * The national launch's registration switch (P11.8, #1202). ON lets a new
      * account in without an access key and stamps `accessGrantedAt`
      * (`isAccessPending`). Written ONLY by `POST /api/admin/launch` and its

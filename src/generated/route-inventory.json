@@ -305,6 +305,11 @@
       "documented": true
     },
     {
+      "path": "/api/auth/confirm-age",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/auth/forgot-password",
       "status": "live",
       "documented": true
