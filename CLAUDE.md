@@ -3277,13 +3277,22 @@ behaviour in the exit criteria.
 - **Not visible to other farms** — `ExchangeListing.suppressedForDeletionAt`,
   set at request and cleared at cancel.
 
-**The exemption is a PREFIX rule, and that is load-bearing.** `/api/auth/` and
-`/api/account/` are exempt because session lifecycle and self-service account
-management are not "content". Nine wrapped mutation routes would otherwise each
-need to remember an opt-out — `account/deletion` (both methods), `auth/logout`,
-`auth/token`, `auth/token/refresh`, and the four native sign-in POSTs. A
-forgotten one does not fail a test; it strands a person inside the freeze. Write
-the trailing slash.
+**`/api/auth/` is exempt by PREFIX; `/api/account/` by an explicit list
+(P11.9).** Every route under `/api/auth/` is session lifecycle — `auth/logout`,
+`auth/token`, `auth/token/refresh`, the four native sign-in POSTs — and a
+forgotten opt-out would strand a person inside the freeze, so a prefix is the
+right shape there. Write the trailing slash. `/api/account/` was a prefix too
+until P11.9, and that exempted `PATCH /api/account/profile` (the display name)
+and `POST /api/account/avatar` (the photo) — both shown to other farms, while
+the notice promised the account had stopped being visible. Both are frozen
+now; `src/lib/auth/deletion-freeze-exempt.ts` lists the account routes that
+stay open as `[path, methods]` — the way out (`account/deletion`, both
+methods), lifecycle (`sessions`, `passkeys`), private settings
+(`language`, `bottom-tabs`, …) and REMOVING one's own data (avatar DELETE,
+assistant memory). The inversion of risk is handled by
+`privacy-notice-freeze-is-enforced`, which derives every account mutation from
+the filesystem and requires each to be exempt there or named as deliberately
+frozen, so a new account route fails CI until somebody decides.
 
 **`status: 'ACTIVE'` in the suppression's `where` is the correctness argument.**
 The restore clears every row the column marks, so the suppression must mark only

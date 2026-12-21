@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isDeletionFreezeExempt } from '@/lib/auth/deletion-freeze-exempt';
 import { toApiErrorResponse, codedForbidden } from './types';
 import { localizeErrorPayload } from './localize';
 import { runWithRequestContext, getRequestContext } from '@/lib/observability/context';
@@ -41,38 +42,10 @@ function generateRequestId(): string {
 
 const MUTATION_METHODS = new Set(['POST', 'PUT', 'DELETE', 'PATCH']);
 
-/**
- * Surfaces the deletion freeze does NOT cover (#1655).
- *
- * The owner's ruling is "no new content" during the 30-day grace period, and
- * these two prefixes are not content by construction: `/api/auth/` is session
- * lifecycle (getting in, getting out, proving who you are, rotating a
- * password) and `/api/account/` is self-service account management.
- *
- * **A PREFIX rule, not a per-route opt-out, and that is the load-bearing
- * choice.** Nine wrapped mutation routes would otherwise each need to remember
- * a flag — `account/deletion` (both methods), `auth/logout`, `auth/token`,
- * `auth/token/refresh`, and the four native `auth/native/*` POSTs the phone
- * signs in through. A forgotten one does not fail a test; it traps a person
- * inside the freeze with no way out. This file's own rate-limit comment records
- * the same lesson from the other side: the mechanism was opt-in and 343 of 346
- * routes keyed `anon`, because "an invariant that holds only when 346 authors
- * each remember it is not an invariant".
- *
- * The trailing slash is deliberate, per the `PUBLIC_PATH_PREFIXES` convention:
- * `/api/accountsomething` must not be exempted by `/api/account`.
- *
- * `GET /api/account/export` needs no entry — it is a GET, and the freeze only
- * ever applies to `MUTATION_METHODS`. It is named here anyway because Art 15
- * does not lapse because Art 17 was invoked, and a future reader wondering
- * whether the export survives the freeze should find the answer next to the
- * rule rather than have to derive it.
- */
-const DELETION_FREEZE_EXEMPT_PREFIXES = ['/api/auth/', '/api/account/'] as const;
-
-function isDeletionFreezeExempt(route: string): boolean {
-    return DELETION_FREEZE_EXEMPT_PREFIXES.some((p) => route.startsWith(p));
-}
+// The deletion freeze's exemptions (#1655) live in
+// `@/lib/auth/deletion-freeze-exempt`: `/api/auth/` by prefix, `/api/account/`
+// as an explicit method-aware list, so the profile name and avatar upload —
+// both visible to other farms — stay frozen.
 
 export interface ApiWrapperOptions {
     /**
@@ -371,7 +344,7 @@ export function withApiErrorHandling<Context = unknown>(
                         // own.
                         if (
                             MUTATION_METHODS.has(method) &&
-                            !isDeletionFreezeExempt(route)
+                            !isDeletionFreezeExempt(route, method)
                         ) {
                             // `callerUserId`, never `userId` — see
                             // `resolveRateLimitScope`. The own-decode branch is
@@ -400,7 +373,7 @@ export function withApiErrorHandling<Context = unknown>(
                                 // who asked to leave must not be told a
                                 // moderator stopped them. The remedy is
                                 // `DELETE /api/account/deletion`, which the
-                                // prefix rule above keeps reachable.
+                                // exemption list keeps reachable.
                                 throw codedForbidden(
                                     'ACCOUNT_DELETION_PENDING',
                                     // #1677 — the fallback was the code itself.

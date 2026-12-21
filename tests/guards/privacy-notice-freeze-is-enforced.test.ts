@@ -28,6 +28,11 @@
  */
 import { readCatalogue } from '../helpers/catalogue';
 import { readFileSync } from 'fs';
+import { collectSourceFiles } from '../helpers/collect-files';
+import {
+    DELETION_FREEZE_EXEMPT_PREFIXES,
+    isDeletionFreezeExempt,
+} from '@/lib/auth/deletion-freeze-exempt';
 import { join } from 'path';
 
 const ROOT = join(__dirname, '..', '..');
@@ -112,15 +117,75 @@ describe('the deletion-freeze claim and its enforcement move together', () => {
     it('the escape hatch is exempt from the mutation freeze', () => {
         // The behavioural proof is `deletion-freeze-blocks-mutations.test.ts`,
         // which executes the real wrapper. This is the structural half: the
-        // prefix list must still contain the account surface, because that is
-        // what keeps `DELETE /api/account/deletion` reachable.
-        const api = read('src/lib/errors/api.ts');
-        const listMatch = api.match(/DELETION_FREEZE_EXEMPT_PREFIXES\s*=\s*\[([^\]]+)\]/);
-        expect(listMatch).not.toBeNull();
-        const list = listMatch![1];
-        expect(list).toContain("'/api/account/'");
-        expect(list).toContain("'/api/auth/'");
-        // Trailing slashes, so `/api/accountsomething` is not exempted too.
-        expect(list).not.toMatch(/'\/api\/account'/);
+        // wrapper must ask the exemption module, and the module must keep
+        // `/api/auth/` (session lifecycle) as a prefix and the account cancel.
+        expect(read('src/lib/errors/api.ts')).toMatch(/!isDeletionFreezeExempt\(route, method\)/);
+        expect(DELETION_FREEZE_EXEMPT_PREFIXES).toContain('/api/auth/');
+        // Trailing slash, so `/api/authsomething` is not exempted too.
+        for (const p of DELETION_FREEZE_EXEMPT_PREFIXES) expect(p.endsWith('/')).toBe(true);
+        // The account surface is NOT a prefix any more (P11.9): two routes
+        // under it are content other people see.
+        expect(DELETION_FREEZE_EXEMPT_PREFIXES).not.toContain('/api/account/');
+        expect(isDeletionFreezeExempt('/api/account/deletion', 'DELETE')).toBe(true);
+    });
+});
+
+/**
+ * P11.9 — every mutation under `/api/account/` is CLASSIFIED.
+ *
+ * The account surface was exempt by prefix, which silently covered the two
+ * routes there whose output other farms see. An explicit list fails the
+ * other way — a new account route would be frozen without anybody deciding —
+ * so the population is derived from the filesystem and each (route, method)
+ * must be either exempt in `deletion-freeze-exempt.ts` or named here as
+ * deliberately FROZEN, with the reason.
+ */
+const FROZEN_ACCOUNT_MUTATIONS: Record<string, string> = {
+    'PATCH /api/account/profile': 'the display name is shown to other farms',
+    'POST /api/account/avatar': 'the photo is shown to other farms',
+};
+
+function accountMutations(): string[] {
+    const out: string[] = [];
+    const appRoot = join(ROOT, 'src/app');
+    for (const full of collectSourceFiles({ roots: ['src/app/api/account'], extensions: ['.ts'] })) {
+        if (!full.endsWith('/route.ts')) continue;
+        const src = readFileSync(full, 'utf8');
+        const urlPath = full
+            .slice(appRoot.length)
+            .replace(/\/route\.ts$/, '')
+            .replace(/\[([^\]]+)\]/g, 'x');
+        for (const m of src.matchAll(/export\s+(?:const|async\s+function)\s+(POST|PUT|PATCH|DELETE)\b/g)) {
+            out.push(`${m[1]} ${urlPath}`);
+        }
+    }
+    return out.sort();
+}
+
+describe('every account mutation is classified for the deletion freeze', () => {
+    const population = accountMutations();
+
+    it('the population is non-trivial (the walker selects something)', () => {
+        console.log(`[deletion-freeze-account] ${population.length} account mutations`);
+        expect(population.length).toBeGreaterThanOrEqual(15);
+        expect(population).toContain('DELETE /api/account/deletion');
+        expect(population).toContain('PATCH /api/account/profile');
+    });
+
+    it('each is exempt XOR deliberately frozen', () => {
+        const unclassified: string[] = [];
+        const both: string[] = [];
+        for (const entry of population) {
+            const [method, path] = entry.split(' ');
+            const exempt = isDeletionFreezeExempt(path, method);
+            const frozen = entry in FROZEN_ACCOUNT_MUTATIONS;
+            if (!exempt && !frozen) unclassified.push(entry);
+            if (exempt && frozen) both.push(entry);
+        }
+        expect({ unclassified, both }).toEqual({ unclassified: [], both: [] });
+    });
+
+    it('no stale FROZEN entries', () => {
+        for (const k of Object.keys(FROZEN_ACCOUNT_MUTATIONS)) expect(population).toContain(k);
     });
 });
