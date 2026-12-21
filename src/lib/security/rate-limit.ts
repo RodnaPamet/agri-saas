@@ -440,9 +440,9 @@ export const PHOTO_HINT_LIMIT: RateLimitConfig = {
  *
  * Per CALLER (no `getBucket`): the harm is one person flooding, and a channel
  * is a shared space whose own `slowModeSeconds` is the per-channel lever.
- * An explicit config takes the route out of slow mode's population (P5.5a);
- * that is fine, because 20/min is already tighter than slow mode's 15/min is
- * loose for this act, and the channel's own slow mode still applies.
+ * Slow mode (P5.5a) still applies: this preset is looser than its 15/min, and
+ * `resolveRateLimitScope` narrows any per-caller tier looser than that. The
+ * channel's own slow mode applies as well.
  */
 export const CHANNEL_POST_LIMIT: RateLimitConfig = {
     maxAttempts: 20,
@@ -450,7 +450,7 @@ export const CHANNEL_POST_LIMIT: RateLimitConfig = {
 };
 
 /**
- * Photo / voice uploads into a channel or a direct conversation — 10 per HOUR
+ * Photo / voice uploads into a channel or a direct conversation — 30 per HOUR
  * per person (P11.9, owner ruling 2026-12-21).
  *
  * Every upload is bytes on disk and a malware scan, so the default 60/min tier
@@ -464,7 +464,7 @@ export const CHANNEL_POST_LIMIT: RateLimitConfig = {
  * sharing photos in a conversation does not lose their channel budget.
  */
 export const SOCIAL_MEDIA_UPLOAD_LIMIT: RateLimitConfig = {
-    maxAttempts: 10,
+    maxAttempts: 30,
     windowMs: 60 * 60 * 1000,
 };
 

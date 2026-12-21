@@ -149,6 +149,23 @@ describe('the notice queue alone mails and never rolls back (P11.9)', () => {
         );
     });
 
+    it('a standing backlog does not pre-arm the guard: a platform breach still needs two readings', async () => {
+        verdictState = 'breached';
+        breachedSignals = ['moderationQueue'];
+        for (let i = 0; i < 3; i++) await evaluateLaunchGuard();
+        breachedSignals = ['delivery', 'moderationQueue'];
+        expect((await evaluateLaunchGuard()).outcome).toBe('breach_pending');
+        expect(rollbackLaunch).not.toHaveBeenCalled();
+        // One blip, then back to the backlog: not consecutive, and not re-mailed.
+        breachedSignals = ['moderationQueue'];
+        expect((await evaluateLaunchGuard()).outcome).toBe('backlog_alerted');
+        expect(notify).toHaveBeenCalledTimes(1);
+        breachedSignals = ['delivery', 'moderationQueue'];
+        expect((await evaluateLaunchGuard()).outcome).toBe('breach_pending');
+        expect((await evaluateLaunchGuard()).outcome).toBe('rolled_back');
+        expect(rollbackLaunch).toHaveBeenCalledTimes(1);
+    });
+
     it('without Redis a queue-only breach still does not roll back', async () => {
         redis = null;
         verdictState = 'breached';

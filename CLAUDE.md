@@ -5175,13 +5175,16 @@ re-opens. Dry run is the `launch.rollback-dry-run` FLAG, not an env var,
 because an env var needs a container recreate; its absence means enforce.
 Re-opening is a human call to the same `POST`.
 
-**The notice queue ALONE mails rather than rolling back (P11.9).** Its input is
+**The notice queue ALONE mails rather than rolling back (OD41, owner ruling
+2026-12-21, amending OD29).** Its input is
 `POST /api/public/notices`, which needs no credential, so a national rollback
 on that signal was reachable by one anonymous notice and a quiet day; and a
 stale queue is fixed by a moderator, not by closing registration. A queue-only
 breach is mailed once per streak as `moderation_backlog`, and the signal stays
 on readyz and its uptime alert. With delivery or the error rate breached too,
-the guard rolls back as before.
+the guard rolls back as before. The two count on SEPARATE streaks
+(`BACKLOG_STREAK_KEY`): on a shared one a standing backlog pre-armed the guard,
+so one bad delivery reading closed the launch without the second.
 
 **Transitions are serialised (P11.9).** `openLaunch` and `rollbackLaunch` take
 a transaction-scoped advisory lock (`LAUNCH_LOCK_KEY`, deliberately NOT the

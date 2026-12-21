@@ -105,7 +105,7 @@ scheduled work this exercise would collide with or misread:
 
 **The launch must be CLOSED** for the whole session (`api GET /api/admin/launch`
 → `closed`), and the national launch must not be planned for the 26 hours
-after it if the [overnight leg](#overnight-leg--scenario-5b--6-the-real-alert-and-an-automatic-guard-trip)
+after it if the [overnight leg](#overnight-leg--scenario-5b--6-the-real-alert-and-the-guards-backlog-mail)
 runs.
 
 ---
@@ -213,7 +213,7 @@ Do all of it, and write every value into the results file, before Scenario 1.
 | 2:05–2:15 | Wrap-up: notice decision (overnight or reject), clean-up check, playerz diff | |
 
 Scenario 6 has no in-session slot; see the
-[overnight leg](#overnight-leg--scenario-5b--6-the-real-alert-and-an-automatic-guard-trip).
+[overnight leg](#overnight-leg--scenario-5b--6-the-real-alert-and-the-guards-backlog-mail).
 
 ---
 
@@ -700,7 +700,7 @@ cleared before the queue alert could even be created.
 
 ---
 
-## Overnight leg — Scenario 5b + 6: the real alert, and an automatic guard trip
+## Overnight leg — Scenario 5b + 6: the real alert, and the guard's backlog mail
 
 **Optional; the owner decides at wrap-up.** Run it only if ALL hold:
 
@@ -710,19 +710,33 @@ cleared before the queue alert could even be created.
 - somebody can act at **T_notice + 24 h 30 min** (the next day, same hour);
 - no real notice is waiting in the queue.
 
-### Why Scenario 6 belongs here and nowhere else
+### What Scenario 6 tests since P11.9
 
-The P11.8 rehearsal (`launch-rollback.md`) proved snapshot, chain, restore
-and mail — but through the MANUAL rollback. The one path never executed in
-production is the GUARD deciding on its own. It reads three signals; two
-(delivery p95, social 5xx rate) cannot be breached on purpose without
-degrading real users, and the third is this queue. The guard acts whenever a
-launch is open, **in either mode**, and a rehearsal launch switches only
-`launch.rehearsal`, a flag that gates nothing. So an aged test notice under
-an open rehearsal is a genuine breach that trips the guard with nothing a
-user can see. Without the overnight leg, Scenario 6 is skipped: no other
-signal can be breached safely, and repeating the manual rehearsal adds no
-coverage.
+Until #3730 an aged notice under an open launch rolled the launch back, and
+this leg was planned to see that happen. **It no longer does (OD41).** The notice form
+is public and anonymous, so the queue on its own now only mails staff
+(`moderation_backlog`) and the launch stays open. This leg therefore proves:
+
+- the guard, running on its own schedule in production, sees the breach, counts
+  two consecutive readings and mails staff **once**;
+- the launch is **not** closed by it, which is the P11.9 fix observed live.
+
+A rehearsal launch switches only `launch.rehearsal`, a flag that gates nothing,
+so no user can see any of this.
+
+**The automatic rollback itself is not exercised, and nothing on this game day
+exercises it.** It now needs delivery p95 or the social 5xx rate to breach, and
+neither can be made to breach for real without degrading real users. What holds
+it instead: `tests/unit/launch/launch-rollback-guard.test.ts` runs the guard's
+decision, `tests/integration/launch-transition-lock.test.ts` runs the rollback
+against Postgres, and the P11.8 manual rehearsal ran the same `rollbackLaunch`
+and the staff mail in production.
+
+One candidate exists for a later exercise: under a REHEARSAL launch only, write
+synthetic slow samples into the delivery window in Redis. It is **not** a step
+here. It has never been tried, it puts false figures into the readyz delivery
+reading for five minutes, and with a real launch open it would close
+registration. It needs its own rehearsed procedure and an owner go first.
 
 ### Steps
 
@@ -730,7 +744,7 @@ At wrap-up — [DESTRUCTIVE: changes the launch state] [OWNER GO]:
 
 ```bash
 api GET /api/admin/launch                       # closed; guard.mode recorded
-api GET /api/admin/feature-flags                # launch.rollback-dry-run: enabled false (enforce) — the point is a REAL trip
+api GET /api/admin/feature-flags                # launch.rollback-dry-run: enabled false or absent (enforce) — so "not rolled back" is the rule, not the dry run
 api POST /api/admin/launch '{"mode":"rehearsal"}'
 ```
 
@@ -744,30 +758,37 @@ Expected the next day, with no human action:
 | around | signal |
 |---|---|
 | T_notice + 24 h + 1 min | `moderationQueue.state: "breached"` in readyz; guard reading 1 → `launch-guard.breach_pending` (`sudo docker logs agrent-worker \| grep launch-guard`) |
-| + 2 min | reading 2 → **`rolled_back`**: `LAUNCH_ROLLED_BACK` in the `launch` chain with actor `launch-rollback-guard` and reason `moderationQueue`; staff mailed "rolled back automatically" |
+| + 2 min | reading 2 → `launch-guard.moderation_backlog` in the same log, reason `moderationQueue`; platform owners and admins mailed "DSA notices are waiting for triage (… still open)" |
+| after that | **no second mail** while the breach lasts, and **no** `LAUNCH_ROLLED_BACK` in the `launch` chain |
 | + 5–20 min | the live alert **`agrent DSA notice waiting over 24h (OD10, #1202)`** emails the alert inbox |
 
 Then — [OWNER GO]:
 
-1. `api GET /api/admin/launch` → `closed`, `lastRolledBackAt` set.
+1. `api GET /api/admin/launch` → still `open`, mode `rehearsal`. If it reads
+   `closed`, the guard rolled back: read the reason in the chain. `delivery` or
+   `apiErrors` in it is a genuine platform breach to investigate; the queue
+   alone is a regression of #3730, and the launch must wait.
+2. **Close the rehearsal by hand. Nothing closes it for you any more**, and
+   while it is open the real launch answers `409 LAUNCH_ALREADY_OPEN`:
+   `api POST /api/admin/launch/rollback '{"reason":"game day overnight leg finished"}'`
+   → `result.rolledBack: true`. Then `api GET /api/admin/launch` → `closed`, and
    `api GET /api/admin/feature-flags` → `launch.rehearsal` `enabled: false`;
    `auth.open-registration` untouched.
-2. The chain query from [`launch-rollback.md`](launch-rollback.md) step 7
-   shows the pair: `LAUNCH_OPENED` (rehearsal) and the guard's
-   `LAUNCH_ROLLED_BACK`.
-3. Reject the notice (the call above). The queue state returns to `empty`
+3. The chain query from [`launch-rollback.md`](launch-rollback.md) step 7
+   shows the pair: `LAUNCH_OPENED` (rehearsal) and your own
+   `LAUNCH_ROLLED_BACK`, with nothing from the guard between them.
+4. Reject the notice (the call above). The queue state returns to `empty`
    and the GCP incident auto-closes.
-4. Confirm the guard did NOT re-open anything (it never does).
 
-**Abort.** At any time before the trip — a real notice arrives, the launch
+**Abort.** At any time — a real notice arrives, the launch
 date moves, nobody can be there tomorrow — reject the test notice and close
 the rehearsal by hand:
 `api POST /api/admin/launch/rollback '{"reason":"game day overnight leg aborted"}'`.
 
-**Record.** T_breached (first readyz `breached`), T_pending, T_rolled_back
-(trip latency from the crossing — OD29 allows 5 min), T_staff_email,
-T_alert_email (end-to-end alert latency from the crossing), T_rejected,
-T_alert_closed.
+**Record.** T_breached (first readyz `breached`), T_pending, T_backlog_email
+(guard latency from the crossing), the number of backlog mails (expect one per
+recipient), T_alert_email (end-to-end alert latency from the crossing),
+T_closed_by_hand, T_rejected, T_alert_closed.
 
 ---
 
@@ -849,7 +870,7 @@ Copy into the results note and fill in. Times in UTC.
 | 3 | database restart | | first 503 → T_ready | outage s, paged: y/n | | | |
 | 4 | PITR to side volume | | T_start → T_promoted | **RTO**, effective RPO, peak disk % | | | |
 | 5a | notice → triage mail | | T_notice → T_triage_email | | | | |
-| 5b/6 | overnight real alert + guard trip | | T_breached → T_rolled_back → T_alert_email | trip latency, alert latency | | | |
+| 5b/6 | overnight real alert + guard backlog mail | | T_breached → T_backlog_email → T_alert_email → T_closed_by_hand | mail latency, alert latency, rolled back: n | | | |
 | 7 | bad deploy | | | tag resolved, digest match | | | |
 | — | playerz untouched | | | `diff` empty after every scenario: y/n | | | |
 | — | clean-up | | | side volume gone, throwaway checks gone, notice rejected, launch closed | | | |
@@ -866,7 +887,8 @@ Copy into the results note and fill in. Times in UTC.
 - [ ] All agrent containers `healthy`; readyz `ready`, `worker: "beating"`.
 - [ ] The test notice is REJECTED, or the overnight leg is running with a
       named person and a time to finish it.
-- [ ] The launch is `closed`, or open in REHEARSAL only for the overnight leg.
+- [ ] The launch is `closed`, or open in REHEARSAL only for the overnight leg,
+      with a named person who will close it by hand.
 - [ ] `pg_stat_archiver.failed_count` unchanged since pre-flight.
 - [ ] `rm ~/gameday-others.*` on the VM.
 

@@ -32,7 +32,7 @@
  * the safe direction for a kill switch: the launch flags are forced off by the
  * same switch anyway.
  *
- * ## The notice queue alone mails; it does not roll back (P11.9)
+ * ## The notice queue alone mails; it does not roll back (OD41, amending OD29)
  *
  * The oldest-unhandled-notice signal stays on the verdict, on `/api/readyz`
  * and on its uptime alert. On its own it no longer closes the launch. Two
@@ -46,7 +46,8 @@
  * So when the moderation queue is the ONLY breached trigger, the guard mails
  * staff once per streak (kind `moderation_backlog`) and changes nothing. When
  * it is breached together with delivery or the API error rate, those signals
- * are platform health, and the rollback proceeds as before.
+ * are platform health, and the rollback proceeds as before. The two kinds count
+ * on separate streaks, so a standing backlog never pre-arms a rollback.
  *
  * This was chosen over "count only notices with a snapshot" because a snapshot
  * says the capture ran, not that the notice is genuine, so filtering on it
@@ -75,6 +76,13 @@ import type { JobRunResult, LaunchRollbackGuardPayload } from './types';
 
 export const DRY_RUN_FLAG = 'launch.rollback-dry-run';
 export const STREAK_KEY = 'launch:rollback-guard:breach-streak:v1';
+/**
+ * The queue-only breach counts HERE, never on {@link STREAK_KEY}. On a shared
+ * counter a standing backlog kept the streak above the trip point, so the first
+ * bad delivery or error reading after it closed the launch with no second
+ * reading, and an anonymous notice could remove that debounce.
+ */
+export const BACKLOG_STREAK_KEY = 'launch:rollback-guard:backlog-streak:v1';
 /** Consecutive breached readings before a trip. */
 export const TRIP_AFTER_READINGS = 2;
 /** A streak survives a missed beat, not a missed hour. */
@@ -97,21 +105,21 @@ export function isQueueOnlyBreach(v: SocialSloVerdict): boolean {
 }
 
 /** Bump the streak; `null` when Redis cannot count, which trips at once. */
-async function bumpStreak(): Promise<number | null> {
+async function bumpStreak(key: string): Promise<number | null> {
     try {
         const redis = getRedis();
         if (!redis) return null;
-        const n = await redis.incr(STREAK_KEY);
-        await redis.expire(STREAK_KEY, STREAK_TTL_SECONDS);
+        const n = await redis.incr(key);
+        await redis.expire(key, STREAK_TTL_SECONDS);
         return n;
     } catch {
         return null;
     }
 }
 
-async function clearStreak(): Promise<void> {
+async function clearStreaks(...keys: string[]): Promise<void> {
     try {
-        await getRedis()?.del(STREAK_KEY);
+        await getRedis()?.del(...keys);
     } catch {
         // a stale streak expires on its own
     }
@@ -168,17 +176,21 @@ export async function evaluateLaunchGuard(): Promise<{
 }> {
     const launch = await readLaunchState();
     if (launch.state !== 'open') {
-        await clearStreak();
+        await clearStreaks(STREAK_KEY, BACKLOG_STREAK_KEY);
         return { outcome: 'closed' };
     }
 
     const verdict = evaluateSocialSlo(await readSocialSlo(getRedis(), prisma));
     if (verdict.state !== 'breached') {
-        await clearStreak();
+        await clearStreaks(STREAK_KEY, BACKLOG_STREAK_KEY);
         return { outcome: 'healthy', verdict };
     }
 
-    const streak = await bumpStreak();
+    const queueOnly = isQueueOnlyBreach(verdict);
+    // A queue-only reading is healthy for the platform signals, so it ends
+    // their streak: "consecutive" means consecutive PLATFORM breaches.
+    if (queueOnly) await clearStreaks(STREAK_KEY);
+    const streak = await bumpStreak(queueOnly ? BACKLOG_STREAK_KEY : STREAK_KEY);
     if (streak !== null && streak < TRIP_AFTER_READINGS) {
         logger.warn('launch-guard.breach_pending', {
             component: 'launch-guard',
@@ -193,7 +205,7 @@ export async function evaluateLaunchGuard(): Promise<{
     // trip point mails, and a sustained backlog is not mailed every minute.
     const firstAtTrip = streak === null || streak === TRIP_AFTER_READINGS;
 
-    if (isQueueOnlyBreach(verdict)) {
+    if (queueOnly) {
         if (firstAtTrip) {
             logger.warn('launch-guard.moderation_backlog', {
                 component: 'launch-guard',
@@ -231,7 +243,7 @@ export async function evaluateLaunchGuard(): Promise<{
         actor: 'launch-rollback-guard',
         evidence: evidenceOf(verdict),
     });
-    await clearStreak();
+    await clearStreaks(STREAK_KEY, BACKLOG_STREAK_KEY);
     if (result.rolledBack) {
         await notifyLaunchRollback({
             kind: 'rolled_back',

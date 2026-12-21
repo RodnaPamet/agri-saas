@@ -94,7 +94,7 @@ on from OD22, so earlier numbers still mean what they meant.
 | **OD26** | **Public-profile adoption comes from a publish prompt in onboarding** (#2782). It is not left to referrals alone. |
 | **OD27** | **The P10 bottom-bar hubs are chosen from usage evidence**, presented to the owner as two options. OD9 still applies: no hub decision without the data. |
 | **OD28** | **P10 covers referrals through Viber and AI photo hints.** «Near you» and regional disease cards are deferred. A referral never joins anyone automatically. |
-| **OD29** | **Launch opens all of Bulgaria at once**, not oblast by oblast. Rollback to the cohort is automatic when a launch threshold is crossed. |
+| **OD29** | **Launch opens all of Bulgaria at once**, not oblast by oblast. Rollback to the cohort is automatic when a launch threshold is crossed. **Amended by OD41: not when the notice queue is the only one.** |
 | **OD30** | **WAL archiving is approved**, which settles OD16's condition for the national launch. |
 
 ## Rulings of 2026-12-21
@@ -113,6 +113,7 @@ Answered while writing the P11.4 compliance pack (#1202, `docs/compliance/`).
 | **OD38** | **Processors with DPAs accepted:** Google Cloud, Anthropic (standard commercial API terms — NOT zero data retention), Resend (EU region), Sentry (EU region). |
 | **OD39** | **The national launch waits until Агрент ООД is registered** and `/privacy` and the Terms name it — a hard precondition in `docs/runbooks/launch.md`. |
 | **OD40** | **Linked enterprise and launch gates.** The owner controls «Инфлект» ЕООД (>50%), a linked enterprise; combined, the two are still MICRO. Neither a deputy moderator nor the lawyer's review of the compliance pack blocks the launch — both are known gaps closed after it. The only P11.4 launch precondition stays OD39. |
+| **OD41** | **A stale DSA notice queue alone does not close the launch**, amending OD29. When the oldest unhandled notice is the ONLY crossed threshold, platform staff get one backlog email and registration stays open. Delivery p95 or the `/api/social/**` error rate still rolls the launch back, with or without the queue. Reason: the notice form is public and anonymous, so one notice left for a day could otherwise close registration nationally, and a stale queue needs a moderator rather than a closed door (#3730). |
 
 ## Consequences worth stating
 
