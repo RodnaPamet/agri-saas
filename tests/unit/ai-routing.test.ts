@@ -114,6 +114,8 @@ jest.mock('@/app-layer/ai/provider/openai-compatible-provider', () => {
 });
 
 import { routeTask, completeWithRouting, type AiTask } from '@/app-layer/ai/routing';
+import { recordAiUsage } from '@/app-layer/ai/usage';
+import { noteSpent } from '@/app-layer/ai/provider/spent-usage';
 import { isOwnHostUrl } from '@/app-layer/ai/provider/own-host';
 import { AiProviderError } from '@/app-layer/ai/provider/openai-compatible-provider';
 
@@ -401,5 +403,49 @@ describe('caller abort', () => {
 
         expect(claudeInstances[0].complete).toHaveBeenCalledTimes(1);
         expect(openaiInstances.length).toBe(0);
+    });
+});
+
+describe('a call that was paid for and gave no answer', () => {
+    const ctx = makeRequestContext('EDITOR');
+    const messages = [{ role: 'user' as const, content: 'Кога да сея?' }];
+    const record = recordAiUsage as jest.Mock;
+    beforeEach(() => record.mockClear());
+
+    it('writes one usage row when the reader leaves, and still throws their error', async () => {
+        const abort = new AbortController();
+        const closed = new Error('Request was aborted.');
+        completeQueue = [
+            jest.fn(async () => {
+                abort.abort();
+                noteSpent(closed, { promptTokens: 300, completionTokens: 100, totalTokens: 400 });
+                throw closed;
+            }),
+        ];
+        await expect(
+            completeWithRouting(ctx, 'copilot-chat', { messages, signal: abort.signal }),
+        ).rejects.toBe(closed);
+        expect(record).toHaveBeenCalledTimes(1);
+        expect(record.mock.calls[0][1]).toMatchObject({
+            task: 'copilot-chat',
+            promptTokens: 300,
+            totalTokens: 400,
+            costMicros: 300 * 3 + 100 * 15,
+            cacheHit: false,
+        });
+    });
+
+    it('writes none when nothing was spent', async () => {
+        const abort = new AbortController();
+        completeQueue = [
+            jest.fn(async () => {
+                abort.abort();
+                throw new Error('Request was aborted.');
+            }),
+        ];
+        await expect(
+            completeWithRouting(ctx, 'copilot-chat', { messages, signal: abort.signal }),
+        ).rejects.toThrow('aborted');
+        expect(record).not.toHaveBeenCalled();
     });
 });

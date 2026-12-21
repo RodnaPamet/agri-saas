@@ -10,11 +10,12 @@ jest.mock('@/lib/observability/logger', () => ({
 
 // ── Mock the Anthropic SDK ──
 const anthropicCreate = jest.fn();
+const anthropicStream = jest.fn();
 jest.mock('@anthropic-ai/sdk', () => {
     return {
         __esModule: true,
         default: class Anthropic {
-            messages = { create: anthropicCreate, stream: jest.fn() };
+            messages = { create: anthropicCreate, stream: (...a: unknown[]) => anthropicStream(...a) };
             models = { list: jest.fn() };
         },
     };
@@ -33,11 +34,15 @@ jest.mock('openai', () => {
     };
 });
 
+import { z } from 'zod';
+
 import { ClaudeProvider } from '@/app-layer/ai/provider/claude-provider';
+import { spentUsage } from '@/app-layer/ai/provider/spent-usage';
 import { OpenAiCompatibleProvider } from '@/app-layer/ai/provider/openai-compatible-provider';
 
 beforeEach(() => {
     anthropicCreate.mockReset();
+    anthropicStream.mockReset();
     openaiCreate.mockReset();
 });
 
@@ -303,5 +308,117 @@ describe('OpenAiCompatibleProvider usage', () => {
         const out = await provider.complete({ messages: [{ role: 'user', content: 'hi' }] });
         expect(out.usage!.estimated).toBe(true);
         expect(out.usage!.completionTokens).toBe(1);
+    });
+});
+
+describe('ClaudeProvider counts what a call cost, however it ended', () => {
+    const provider = () => new ClaudeProvider({ apiKey: 'k', model: 'claude-sonnet-4-6' });
+    const ask = { messages: [{ role: 'user' as const, content: 'Кога да сея?' }] };
+    const start = {
+        type: 'message_start',
+        message: {
+            usage: {
+                input_tokens: 300,
+                output_tokens: 1,
+                cache_read_input_tokens: 9000,
+                cache_creation_input_tokens: 12,
+            },
+        },
+    };
+    const delta = (text: string) => ({
+        type: 'content_block_delta',
+        index: 0,
+        delta: { type: 'text_delta', text },
+    });
+    const failure = async (p: Promise<unknown>) => p.then(() => null, (e: unknown) => e);
+
+    it('a stream reports the cached part of its prompt, as a plain call does', async () => {
+        anthropicStream.mockReturnValue(
+            (async function* () {
+                yield start;
+                yield delta('Скоро.');
+                yield { type: 'message_delta', usage: { output_tokens: 7 } };
+            })(),
+        );
+        const out = await provider().complete({ ...ask, stream: true });
+        expect(out.usage).toEqual({
+            promptTokens: 300,
+            completionTokens: 7,
+            totalTokens: 307,
+            cacheReadTokens: 9000,
+            cacheWriteTokens: 12,
+        });
+    });
+
+    it('a stream the reader closed keeps its error and carries what was spent', async () => {
+        const abort = new AbortController();
+        const closed = new Error('Request was aborted.');
+        anthropicStream.mockReturnValue(
+            (async function* () {
+                yield start;
+                yield delta('а'.repeat(400));
+                abort.abort();
+                throw closed;
+            })(),
+        );
+        const err = await failure(provider().complete({ ...ask, stream: true, signal: abort.signal }));
+        expect(err).toBe(closed);
+        expect(spentUsage(err)).toMatchObject({ promptTokens: 300, cacheReadTokens: 9000 });
+        // 400 characters arrived; the running count still said 1.
+        expect(spentUsage(err)!.completionTokens).toBeGreaterThanOrEqual(100);
+    });
+
+    it('a call that never reached the model costs nothing', async () => {
+        const refused = new Error('connect ECONNREFUSED');
+        // eslint-disable-next-line require-yield
+        anthropicStream.mockReturnValue((async function* () { throw refused; })());
+        anthropicCreate.mockRejectedValue(refused);
+        expect(spentUsage(await failure(provider().complete({ ...ask, stream: true })))).toBeUndefined();
+        const plain = new Error('connect ECONNREFUSED');
+        anthropicCreate.mockRejectedValue(plain);
+        expect(spentUsage(await failure(provider().complete(ask)))).toBeUndefined();
+    });
+
+    it('a plain call we timed out carries an estimate of its prompt', async () => {
+        const abort = new AbortController();
+        anthropicCreate.mockImplementation(async () => {
+            abort.abort();
+            throw new Error('Request was aborted.');
+        });
+        const err = await failure(provider().complete({ ...ask, signal: abort.signal }));
+        expect(spentUsage(err)).toMatchObject({ estimated: true, completionTokens: 0 });
+        expect(spentUsage(err)!.promptTokens).toBeGreaterThan(0);
+    });
+
+    describe('a structured call that needed a repair', () => {
+        const schema = z.object({ days: z.number() });
+        const answer = (input: unknown, tokens: number) => ({
+            content: [{ type: 'tool_use', id: 't', name: 'respond', input }],
+            usage: { input_tokens: tokens, output_tokens: 10 },
+            stop_reason: 'tool_use',
+        });
+
+        it('reports both calls', async () => {
+            anthropicCreate
+                .mockResolvedValueOnce(answer({ days: 'много' }, 100))
+                .mockResolvedValueOnce(answer({ days: 3 }, 150));
+            const out = await provider().complete({ ...ask, schema });
+            expect(out.parsed).toEqual({ days: 3 });
+            expect(out.usage).toMatchObject({ promptTokens: 250, completionTokens: 20, totalTokens: 270 });
+        });
+
+        it('reports both when neither was usable', async () => {
+            anthropicCreate.mockResolvedValue(answer({ days: 'много' }, 100));
+            const err = await failure(provider().complete({ ...ask, schema }));
+            expect(spentUsage(err)).toMatchObject({ promptTokens: 200, completionTokens: 20 });
+        });
+
+        it('reports the first when the second failed outright', async () => {
+            anthropicCreate
+                .mockResolvedValueOnce(answer({ days: 'много' }, 100))
+                .mockRejectedValueOnce(new Error('connect ECONNREFUSED'));
+            const err = await failure(provider().complete({ ...ask, schema }));
+            expect(spentUsage(err)).toMatchObject({ promptTokens: 100, completionTokens: 10 });
+        });
     });
 });

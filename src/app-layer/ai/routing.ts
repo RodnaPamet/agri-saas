@@ -58,6 +58,7 @@ import { httpStatusOf, isProviderRejection } from './provider/error-status';
 import { ClaudeProvider } from './provider/claude-provider';
 import { OpenAiCompatibleProvider } from './provider/openai-compatible-provider';
 import { isOwnHostUrl } from './provider/own-host';
+import { spentUsage } from './provider/spent-usage';
 import type {
     AiBackend,
     AiCompleteOptions,
@@ -728,6 +729,23 @@ async function completeWithinBudget<T>(
                         return result;
                     } catch (err) {
                         noteFailure(err);
+                        // A call that was stopped or gave an unusable answer
+                        // still cost its tokens, so it counts toward the month
+                        // like any other. Retries included: each is its own call.
+                        const spent = spentUsage(err);
+                        if (spent) {
+                            await finishCompletion(ctx, {
+                                task,
+                                tier: route.tier,
+                                model: target.model,
+                                backend: target.backend,
+                                usage: spent,
+                                latencyMs: Date.now() - started,
+                                cacheHit: false,
+                                promptHash,
+                                failed: true,
+                            });
+                        }
                         const transient = isTransient(err);
                         const moreRetries = attempt < route.retries;
                         const moreTargets = t < targets.length - 1;
@@ -799,10 +817,12 @@ interface FinishInput {
     cacheHit: boolean;
     promptHash: string;
     citations?: unknown;
+    /** The call was paid for and gave no answer. */
+    failed?: boolean;
 }
 
 /**
- * Post-success pipeline: cost estimate, span attributes, metrics, usage
+ * What every PAID call leaves behind, answered or not: cost estimate, span attributes, metrics, usage
  * ledger, immutable audit. Best-effort for the side-channels — a failed
  * ledger/audit write must NOT fail the user's already-computed completion.
  */
@@ -883,17 +903,20 @@ async function finishCompletion(ctx: RequestContext, input: FinishInput): Promis
         });
     }
 
-    // Metrics.
-    recordAiCompletion({
-        task: input.task,
-        model: input.model,
-        backend: input.backend,
-        usage,
-        costMicros,
-        latencyMs: input.latencyMs,
-        cacheHit: input.cacheHit,
-        outcome: 'success',
-    });
+    // Metrics. A failed attempt has none: the instrument counts completions,
+    // and a turn whose every target failed is already counted once by its caller.
+    if (!input.failed) {
+        recordAiCompletion({
+            task: input.task,
+            model: input.model,
+            backend: input.backend,
+            usage,
+            costMicros,
+            latencyMs: input.latencyMs,
+            cacheHit: input.cacheHit,
+            outcome: 'success',
+        });
+    }
 
     // Usage ledger (RLS-scoped insert) — best-effort.
     try {
@@ -927,6 +950,7 @@ async function finishCompletion(ctx: RequestContext, input: FinishInput): Promis
             totalTokens: usage.totalTokens,
             costMicros,
             cacheHit: input.cacheHit,
+            ...(input.failed ? { outcome: 'failed' } : {}),
         };
         if (input.citations !== undefined) data.citations = input.citations;
         await runInTenantContext(ctx, (db) =>

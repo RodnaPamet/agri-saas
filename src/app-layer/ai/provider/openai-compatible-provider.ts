@@ -25,6 +25,7 @@ import { z, type ZodType } from 'zod';
 import { zodToJsonSchema } from 'zod-to-json-schema';
 import { logger } from '@/lib/observability/logger';
 import { estimateTokens, estimateMessageTokens } from '../token-estimate';
+import { addUsage } from './spent-usage';
 import type {
     AiBackend,
     AiCapabilities,
@@ -376,7 +377,7 @@ export class OpenAiCompatibleProvider implements AiProvider {
             signal: opts.signal,
         });
         const repairedParse = this.tryParse(schema, repaired.text);
-        if (repairedParse.ok) return { text: repaired.text, parsed: repairedParse.value, usage: repaired.usage };
+        if (repairedParse.ok) return { text: repaired.text, parsed: repairedParse.value, usage: addUsage(first.usage, repaired.usage) };
 
         throw new AiProviderError(
             this.backend,
