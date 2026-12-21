@@ -15,9 +15,11 @@
 import { readFileSync } from 'fs';
 import path from 'path';
 import { resolveLoginCallback, LOGIN_DEFAULT_DESTINATION } from '@/lib/auth/safe-redirect';
+import { blankNonCode } from '../helpers/blank-non-code';
 
 const ORIGIN = 'https://app.agrent.bg';
-const src = readFileSync(path.join(process.cwd(), 'src/app/login/page.tsx'), 'utf8');
+// Comments blanked, so a docblock naming the expression cannot satisfy the pin.
+const src = blankNonCode(readFileSync(path.join(process.cwd(), 'src/app/login/page.tsx'), 'utf8'));
 
 /** The page's own derivation, run against a query string. */
 function derive(query: string): string {
