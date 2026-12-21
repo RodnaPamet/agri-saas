@@ -1,10 +1,10 @@
 /**
- * Ideal shares in a parcel, read down the inheritance chain (#3636).
+ * Ideal shares in a cadastral имот, read down the inheritance chain (#3636).
  *
- * A deed gives each owner an exact fraction of a parcel — 1/3, 2/9 — and a
+ * A deed gives each owner an exact fraction of an имот — 1/3, 2/9 — and a
  * deceased owner's fraction passes to the heirs at the fractions recorded for
  * them: a child of three inherits 1/3 OF EACH of the parent's shares. So the
- * holder of record of a parcel today is whoever is at the end of that chain,
+ * holder of record of an имот today is whoever is at the end of that chain,
  * and the parts must still add up exactly, which is why this works in
  * integer fractions and never in decimals (0.333… × 3 is not 1).
  *
@@ -24,7 +24,7 @@ export interface OwnerNode {
 
 export interface ShareRow {
     ownerId: string;
-    parcelId: string;
+    propertyId: string;
     n: number;
     d: number;
 }
@@ -38,15 +38,15 @@ export interface HeirRow {
 
 export interface Holding {
     ownerId: string;
-    parcelId: string;
+    propertyId: string;
     share: Fraction;
     /** The deceased owners the share came through, nearest first; empty when held by deed. */
     via: string[];
 }
 
-export interface ParcelReading {
+export interface PropertyReading {
     holdings: Holding[];
-    /** The parcel's total as recorded: 1/1 when the deeds and heirs are complete. */
+    /** The имот's total as recorded: 1/1 when the deeds and heirs are complete. */
     total: Fraction;
     /** A deceased owner with no heirs recorded: their part has nobody to pass to. */
     unresolved: string[];
@@ -80,46 +80,46 @@ export function add(a: Fraction, b: Fraction): Fraction {
 const MAX_DEPTH = 12;
 
 /**
- * Who holds each parcel today, and how much. Shares of the same person
+ * Who holds each имот today, and how much. Shares of the same person
  * reached by two paths (a deed AND an inheritance, or two inheritances) are
- * summed into one holding per (owner, parcel), keeping the first path.
+ * summed into one holding per (owner, имот), keeping the first path.
  */
-export function holdingsByParcel(
+export function holdingsByProperty(
     owners: OwnerNode[],
     shares: ShareRow[],
     heirs: HeirRow[],
-): Map<string, ParcelReading> {
+): Map<string, PropertyReading> {
     const deceased = new Set(owners.filter((o) => o.deceased).map((o) => o.id));
     const heirsOf = new Map<string, HeirRow[]>();
     for (const h of heirs) heirsOf.set(h.deceasedId, [...(heirsOf.get(h.deceasedId) ?? []), h]);
 
-    const out = new Map<string, ParcelReading>();
-    const reading = (parcelId: string): ParcelReading => {
-        let r = out.get(parcelId);
+    const out = new Map<string, PropertyReading>();
+    const reading = (propertyId: string): PropertyReading => {
+        let r = out.get(propertyId);
         if (!r) {
             r = { holdings: [], total: { n: 0, d: 1 }, unresolved: [] };
-            out.set(parcelId, r);
+            out.set(propertyId, r);
         }
         return r;
     };
 
-    const place = (ownerId: string, parcelId: string, share: Fraction, via: string[], depth: number) => {
-        const r = reading(parcelId);
+    const place = (ownerId: string, propertyId: string, share: Fraction, via: string[], depth: number) => {
+        const r = reading(propertyId);
         const passes = deceased.has(ownerId) && depth < MAX_DEPTH;
         const next = passes ? heirsOf.get(ownerId) ?? [] : [];
         if (passes && next.length > 0) {
             for (const h of next) {
-                place(h.heirId, parcelId, multiply(share, { n: h.n, d: h.d }), [ownerId, ...via], depth + 1);
+                place(h.heirId, propertyId, multiply(share, { n: h.n, d: h.d }), [ownerId, ...via], depth + 1);
             }
             return;
         }
         if (deceased.has(ownerId) && !r.unresolved.includes(ownerId)) r.unresolved.push(ownerId);
         const existing = r.holdings.find((x) => x.ownerId === ownerId);
         if (existing) existing.share = add(existing.share, share);
-        else r.holdings.push({ ownerId, parcelId, share, via });
+        else r.holdings.push({ ownerId, propertyId, share, via });
     };
 
-    for (const s of shares) place(s.ownerId, s.parcelId, reduce({ n: s.n, d: s.d }), [], 0);
+    for (const s of shares) place(s.ownerId, s.propertyId, reduce({ n: s.n, d: s.d }), [], 0);
     for (const r of out.values()) {
         r.total = r.holdings.reduce((acc, h) => add(acc, h.share), { n: 0, d: 1 });
     }

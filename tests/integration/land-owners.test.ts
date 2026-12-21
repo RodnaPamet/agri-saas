@@ -1,7 +1,7 @@
 /**
  * The «Аренда» owners and heirs register (#3636), against a real database:
- * people encrypted at rest, deed shares that may not exceed a parcel, heirs
- * that may not exceed an estate or loop back, the holders of a parcel read
+ * people encrypted at rest, deed shares that may not exceed an имот, heirs
+ * that may not exceed an estate or loop back, the holders of an имот read
  * down the chain, likely duplicates flagged, and another farm seeing none of
  * it.
  */
@@ -18,12 +18,20 @@ import { hashForLookup } from '@/lib/security/encryption';
 import {
     createLandOwner,
     deleteLandOwner,
-    getParcelOwners,
+    getPropertyOwners,
     listLandOwners,
     setLandOwnerHeirs,
     setLandOwnerShares,
     updateLandOwner,
 } from '@/app-layer/usecases/land-owners';
+import {
+    createLandProperty,
+    deleteLandProperty,
+    getLeaseProperties,
+    listLandProperties,
+    setLeaseProperties,
+    updateLandProperty,
+} from '@/app-layer/usecases/land-properties';
 
 const globalPrisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: DB_URL }) });
 const describeFn = DB_AVAILABLE ? describe : describe.skip;
@@ -46,6 +54,9 @@ describeFn('land owners — real database', () => {
     const A = makeRequestContext('ADMIN', { tenantId: TENANT_A, userId: USER_ID });
     const B = makeRequestContext('ADMIN', { tenantId: TENANT_B, userId: USER_ID });
     let parcelId = '';
+    /** The имот the shares are of (owner, 2026-12-21: an имот, not a field). */
+    let propertyId = '';
+    let leaseId = '';
 
     beforeAll(async () => {
         for (const id of [TENANT_A, TENANT_B]) await globalPrisma.tenant.create({ data: { id, name: id, slug: id } });
@@ -56,12 +67,19 @@ describeFn('land owners — real database', () => {
             data: { tenantId: TENANT_A, locationId: loc.id, name: 'SYNTH-1', areaHa: 2 },
         });
         parcelId = parcel.id;
+        propertyId = (await createLandProperty(A, { cadastralId: '99871-13-2', areaDca: 12.5, locality: 'СИНТЕТИЧНА', parcelId })).id;
+        leaseId = (await globalPrisma.parcelLease.create({
+            data: { tenantId: TENANT_A, parcelId, lessorName: 'Синтетичен наемодател' },
+        })).id;
     });
 
     afterAll(async () => {
         await globalPrisma.landOwnerHeir.deleteMany({ where: { tenantId: { in: [TENANT_A, TENANT_B] } } });
         await globalPrisma.landOwnerShare.deleteMany({ where: { tenantId: { in: [TENANT_A, TENANT_B] } } });
         await globalPrisma.landOwner.deleteMany({ where: { tenantId: { in: [TENANT_A, TENANT_B] } } });
+        await globalPrisma.leaseProperty.deleteMany({ where: { tenantId: { in: [TENANT_A, TENANT_B] } } });
+        await globalPrisma.landProperty.deleteMany({ where: { tenantId: { in: [TENANT_A, TENANT_B] } } });
+        await globalPrisma.parcelLease.deleteMany({ where: { tenantId: { in: [TENANT_A, TENANT_B] } } });
         await globalPrisma.parcel.deleteMany({ where: { tenantId: { in: [TENANT_A, TENANT_B] } } });
         await globalPrisma.location.deleteMany({ where: { tenantId: { in: [TENANT_A, TENANT_B] } } });
         await globalPrisma.auditLog.deleteMany({ where: { tenantId: { in: [TENANT_A, TENANT_B] } } }).catch(() => undefined);
@@ -93,17 +111,41 @@ describeFn('land owners — real database', () => {
         expect(owners.find((o) => o.fullName === 'Синт Синтев')!.possibleDuplicateOf).toEqual([]);
     });
 
-    it('records deed shares and refuses a parcel that would add up to more than the whole', async () => {
+    it('keeps an имот by its dotted КИ, once per farm, and refuses a malformed one', async () => {
+        const listed = (await listLandProperties(A)).find((p) => p.id === propertyId)!;
+        expect(listed).toMatchObject({ cadastralId: '99871.13.2', areaDca: 12.5, locality: 'СИНТЕТИЧНА', parcelId });
+        await expect(createLandProperty(A, { cadastralId: '99871.13.2' })).rejects.toMatchObject({ code: 'LAND_PROPERTY_EXISTS' });
+        await expect(createLandProperty(A, { cadastralId: '13.2' })).rejects.toMatchObject({ code: 'LAND_PROPERTY_CADASTRAL_ID_INVALID' });
+        const other = await createLandProperty(A, { cadastralId: '99871.13.9' });
+        await expect(updateLandProperty(A, other.id, { cadastralId: '99871.13.2' })).rejects.toMatchObject({ code: 'LAND_PROPERTY_EXISTS' });
+        // Off the register, the same КИ may come back.
+        await deleteLandProperty(A, other.id);
+        expect((await listLandProperties(A)).map((p) => p.id)).not.toContain(other.id);
+        const again = await createLandProperty(A, { cadastralId: '99871.13.9' });
+        await deleteLandProperty(A, again.id);
+    });
+
+    it('lists a lease contract\'s имоти, and only this farm\'s', async () => {
+        await setLeaseProperties(A, leaseId, { propertyIds: [propertyId] });
+        expect((await getLeaseProperties(A, leaseId)).map((p) => p.id)).toEqual([propertyId]);
+        expect((await listLandProperties(A)).find((p) => p.id === propertyId)!.leaseIds).toEqual([leaseId]);
+        await expect(getLeaseProperties(B, leaseId)).rejects.toMatchObject({ code: 'LEASE_NOT_FOUND' });
+        const theirs = await createLandProperty(B, { cadastralId: '99872.1.1' });
+        await expect(setLeaseProperties(A, leaseId, { propertyIds: [theirs.id] }))
+            .rejects.toMatchObject({ code: 'LAND_PROPERTY_NOT_FOUND' });
+    });
+
+    it('records deed shares of an имот and refuses more than the whole', async () => {
         const a = await createLandOwner(A, { fullName: 'Притежател А' });
         const b = await createLandOwner(A, { fullName: 'Притежател Б' });
-        await setLandOwnerShares(A, a.id, { shares: [{ parcelId, numerator: 2, denominator: 4 }] });
-        await setLandOwnerShares(A, b.id, { shares: [{ parcelId, numerator: 1, denominator: 2 }] });
+        await setLandOwnerShares(A, a.id, { shares: [{ propertyId, numerator: 2, denominator: 4 }] });
+        await setLandOwnerShares(A, b.id, { shares: [{ propertyId, numerator: 1, denominator: 2 }] });
         // Stored reduced: 2/4 is 1/2.
         const stored = (await listLandOwners(A)).find((o) => o.id === a.id)!.shares;
-        expect(stored).toEqual([{ parcelId, parcelName: 'SYNTH-1', numerator: 1, denominator: 2 }]);
+        expect(stored).toEqual([{ propertyId, cadastralId: '99871.13.2', locality: 'СИНТЕТИЧНА', numerator: 1, denominator: 2 }]);
         const c = await createLandOwner(A, { fullName: 'Притежател В' });
-        await expect(setLandOwnerShares(A, c.id, { shares: [{ parcelId, numerator: 1, denominator: 10 }] }))
-            .rejects.toMatchObject({ code: 'LAND_SHARES_EXCEED_PARCEL' });
+        await expect(setLandOwnerShares(A, c.id, { shares: [{ propertyId, numerator: 1, denominator: 10 }] }))
+            .rejects.toMatchObject({ code: 'LAND_SHARES_EXCEED_PROPERTY' });
 
         // Heirs: A dies; two children take half each of A's half.
         const k1 = await createLandOwner(A, { fullName: 'Наследник 1' });
@@ -118,7 +160,7 @@ describeFn('land owners — real database', () => {
             heirs: [{ heirId: k1.id, numerator: 1, denominator: 2 }, { heirId: k2.id, numerator: 1, denominator: 2 }],
         });
 
-        const holders = await getParcelOwners(A, parcelId);
+        const holders = await getPropertyOwners(A, propertyId);
         const byName = Object.fromEntries(holders.holders.map((h) => [h.fullName, `${h.numerator}/${h.denominator}`]));
         expect(byName).toEqual({ 'Притежател Б': '1/2', 'Наследник 1': '1/4', 'Наследник 2': '1/4' });
         expect(holders.total).toEqual({ numerator: 1, denominator: 1 });
@@ -129,9 +171,9 @@ describeFn('land owners — real database', () => {
         await expect(setLandOwnerHeirs(A, k1.id, { heirs: [{ heirId: a.id, numerator: 1, denominator: 1 }] }))
             .rejects.toMatchObject({ code: 'LAND_HEIR_CYCLE' });
 
-        // Removing a person takes their shares with them, so the parcel still adds up.
+        // Removing a person takes their shares with them, so the имот still adds up.
         await deleteLandOwner(A, b.id);
-        expect((await getParcelOwners(A, parcelId)).total).toEqual({ numerator: 1, denominator: 2 });
+        expect((await getPropertyOwners(A, propertyId)).total).toEqual({ numerator: 1, denominator: 2 });
     });
 
     it('another farm sees none of it — and the farm itself does', async () => {
@@ -139,9 +181,9 @@ describeFn('land owners — real database', () => {
         expect(await listLandOwners(B)).toEqual([]);
         const someone = (await listLandOwners(A))[0];
         await expect(updateLandOwner(B, someone.id, { fullName: 'Чужд' })).rejects.toMatchObject({ code: 'LAND_OWNER_NOT_FOUND' });
-        await expect(getParcelOwners(B, parcelId)).rejects.toMatchObject({ code: 'LAND_SHARE_PARCEL_NOT_FOUND' });
+        await expect(getPropertyOwners(B, propertyId)).rejects.toMatchObject({ code: 'LAND_PROPERTY_NOT_FOUND' });
         const theirs = await createLandOwner(B, { fullName: 'Друг' });
-        await expect(setLandOwnerShares(B, theirs.id, { shares: [{ parcelId, numerator: 1, denominator: 2 }] }))
-            .rejects.toMatchObject({ code: 'LAND_SHARE_PARCEL_NOT_FOUND' });
+        await expect(setLandOwnerShares(B, theirs.id, { shares: [{ propertyId, numerator: 1, denominator: 2 }] }))
+            .rejects.toMatchObject({ code: 'LAND_PROPERTY_NOT_FOUND' });
     });
 });

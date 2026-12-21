@@ -534,7 +534,6 @@ model Parcel {
   plantings            Planting[]
   cropPlans            CropPlan[]
   leases               ParcelLease[]
-  ownerShares          LandOwnerShare[]
   comments             ParcelComment[]
   indexReadings        ParcelIndexReading[]
   cropSeasons          ParcelCropSeason[]
@@ -590,6 +589,8 @@ model ParcelLease {
   parcel      Parcel         @relation(fields: [parcelId, tenantId], references: [id, tenantId], onDelete: Cascade)
   payments    LeasePayment[]
   costEntries CostEntry[]
+  /// The имоти this contract covers, from the land register (#3636).
+  properties  LeaseProperty[]
 
   /// Cross-tenant row barrier — lets LeasePayment carry the composite
   /// [leaseId, tenantId] FK so a payment can never point at another tenant's lease.
@@ -1756,7 +1757,8 @@ model LandOwnerShare {
   id               String   @id @default(cuid())
   tenantId         String
   ownerId          String
-  parcelId         String
+  /// The имот (owner, 2026-12-21: a cadastral имот, not a field).
+  propertyId       String
   shareNumerator   Int
   shareDenominator Int
   createdAt        DateTime @default(now())
@@ -1764,10 +1766,10 @@ model LandOwnerShare {
 
   tenant Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   owner  LandOwner @relation(fields: [ownerId, tenantId], references: [id, tenantId], onDelete: Cascade)
-  parcel Parcel    @relation(fields: [parcelId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  property LandProperty @relation(fields: [propertyId, tenantId], references: [id, tenantId], onDelete: Cascade)
 
-  @@unique([ownerId, parcelId])
-  @@index([tenantId, parcelId])
+  @@unique([ownerId, propertyId])
+  @@index([tenantId, propertyId])
   @@index([tenantId, ownerId])
 }
 
@@ -1789,4 +1791,47 @@ model LandOwnerHeir {
   @@unique([deceasedId, heirId])
   @@index([tenantId, deceasedId])
   @@index([tenantId, heirId])
+}
+
+/// A cadastral имот in the land register (#3636; owner, 2026-12-21): what an
+/// owner holds an ideal share of, as аренда contracts list land — one of the
+/// farm's fields often spans several, with different owners. `parcelId` is
+/// the field it lies in, when known: a plain id the usecase checks, not a
+/// relation, so deleting a field never takes the register with it.
+model LandProperty {
+  id           String    @id @default(cuid())
+  tenantId     String
+  /// The КИ number, dotted (ЕКАТТЕ.масив.имот).
+  cadastralId  String
+  areaDca      Decimal?  @db.Decimal(12, 4)
+  locality     String?
+  landCategory String?
+  parcelId     String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  deletedAt    DateTime?
+
+  tenant Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  shares LandOwnerShare[]
+  leases LeaseProperty[]
+
+  @@unique([id, tenantId])
+  @@index([tenantId, cadastralId])
+}
+
+/// An имот a lease contract covers (#3636: «contracts gain owners»). A lease
+/// made before the register keeps its `lessorName` until someone links it.
+model LeaseProperty {
+  id         String   @id @default(cuid())
+  tenantId   String
+  leaseId    String
+  propertyId String
+  createdAt  DateTime @default(now())
+
+  tenant   Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  lease    ParcelLease  @relation(fields: [leaseId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  property LandProperty @relation(fields: [propertyId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  @@unique([leaseId, propertyId])
+  @@index([tenantId, propertyId])
 }

@@ -172,6 +172,8 @@ model Tenant {
   taskTemplates              TaskTemplate[]
   landOwnerShares            LandOwnerShare[]
   landOwnerHeirs             LandOwnerHeir[]
+  landProperties             LandProperty[]
+  leaseProperties            LeaseProperty[]
   leasePayments              LeasePayment[]
   items                      Item[]
   operationParcels           OperationParcel[]

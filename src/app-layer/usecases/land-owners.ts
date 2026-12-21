@@ -12,8 +12,10 @@
  * The comparison runs over the decrypted names in memory — a farm's register
  * is hundreds of people — so no blind index on a name is introduced.
  *
- * Shares are exact fractions (`lib/arenda/ideal-shares.ts`), and the parcel's
- * holders today are read down the inheritance chain.
+ * Shares are exact fractions (`lib/arenda/ideal-shares.ts`) of a cadastral
+ * ИМОТ (owner, 2026-12-21 — not of a field: one field often spans several
+ * имоти with different owners), and an имот's holders today are read down the
+ * inheritance chain. The имоти themselves are `land-properties.ts`.
  */
 import type { RequestContext } from '../types';
 import { assertCanRead, assertCanWrite } from '../policies/common';
@@ -21,7 +23,7 @@ import { runInTenantContext } from '@/lib/db-context';
 import { logEvent } from '../events/audit';
 import { sanitizePlainText } from '@/lib/security/sanitize';
 import { codedBadRequest, codedNotFound } from '@/lib/errors/types';
-import { add, holdingsByParcel, reduce, type Fraction, type HeirRow, type ShareRow } from '@/lib/arenda/ideal-shares';
+import { add, holdingsByProperty, reduce, type Fraction, type HeirRow, type ShareRow } from '@/lib/arenda/ideal-shares';
 import type { LandOwnerHeirsInput, LandOwnerInput, LandOwnerSharesInput } from '../schemas/land-owner.schemas';
 
 /** A register this size is a large estate; a bound keeps every read cheap. */
@@ -36,13 +38,13 @@ export interface LandOwnerView {
     deceasedAt: string | null;
     /** Another record with the same name, for the farmer to compare. */
     possibleDuplicateOf: string[];
-    shares: Array<{ parcelId: string; parcelName: string; numerator: number; denominator: number }>;
+    shares: Array<{ propertyId: string; cadastralId: string; locality: string | null; numerator: number; denominator: number }>;
     heirs: Array<{ heirId: string; numerator: number; denominator: number }>;
     heirOf: Array<{ deceasedId: string; numerator: number; denominator: number }>;
 }
 
-export interface ParcelOwnersView {
-    parcelId: string;
+export interface PropertyOwnersView {
+    propertyId: string;
     holders: Array<{
         ownerId: string;
         fullName: string;
@@ -82,11 +84,13 @@ const OWNER_SELECT = {
     notes: true,
     deceasedAt: true,
     shares: {
+        // A deleted имот's shares are not read: its row stays for the record.
+        where: { property: { deletedAt: null } },
         select: {
-            parcelId: true,
+            propertyId: true,
             shareNumerator: true,
             shareDenominator: true,
-            parcel: { select: { name: true } },
+            property: { select: { cadastralId: true, locality: true } },
         },
     },
     heirs: { select: { heirId: true, shareNumerator: true, shareDenominator: true } },
@@ -119,8 +123,9 @@ export async function listLandOwners(ctx: RequestContext): Promise<LandOwnerView
             deceasedAt: r.deceasedAt?.toISOString() ?? null,
             possibleDuplicateOf: (byKey.get(nameKey(r.fullName)) ?? []).filter((id) => id !== r.id),
             shares: r.shares.map((s) => ({
-                parcelId: s.parcelId,
-                parcelName: s.parcel.name,
+                propertyId: s.propertyId,
+                cadastralId: s.property.cadastralId,
+                locality: s.property.locality,
                 numerator: s.shareNumerator,
                 denominator: s.shareDenominator,
             })),
@@ -232,8 +237,8 @@ export async function deleteLandOwner(ctx: RequestContext, ownerId: string): Pro
 }
 
 /**
- * Replace an owner's deed shares. Each parcel's recorded shares, this
- * owner's new ones included, may not exceed the whole parcel.
+ * Replace an owner's deed shares. Each имот's recorded shares, this owner's
+ * new ones included, may not exceed the whole имот.
  */
 export async function setLandOwnerShares(
     ctx: RequestContext,
@@ -241,45 +246,45 @@ export async function setLandOwnerShares(
     input: LandOwnerSharesInput,
 ): Promise<{ id: string; shares: number }> {
     assertCanWrite(ctx);
-    const parcelIds = [...new Set(input.shares.map((s) => s.parcelId))];
-    if (parcelIds.length !== input.shares.length) {
-        throw codedBadRequest('LAND_SHARE_PARCEL_TWICE', 'A parcel is listed twice for the same owner.');
+    const propertyIds = [...new Set(input.shares.map((s) => s.propertyId))];
+    if (propertyIds.length !== input.shares.length) {
+        throw codedBadRequest('LAND_SHARE_PROPERTY_TWICE', 'An имот is listed twice for the same owner.');
     }
     for (const s of input.shares) {
         if (s.numerator > s.denominator) {
-            throw codedBadRequest('LAND_SHARE_OVER_WHOLE', 'A share cannot be more than the whole parcel.');
+            throw codedBadRequest('LAND_SHARE_OVER_WHOLE', 'A share cannot be more than the whole имот.');
         }
     }
     return runInTenantContext(ctx, async (db) => {
         await requireOwner(db, ctx, ownerId);
-        const parcels = await db.parcel.findMany({
-            where: { tenantId: ctx.tenantId, id: { in: parcelIds }, deletedAt: null },
-            select: { id: true, name: true },
-            take: parcelIds.length,
+        const properties = await db.landProperty.findMany({
+            where: { tenantId: ctx.tenantId, id: { in: propertyIds }, deletedAt: null },
+            select: { id: true, cadastralId: true },
+            take: propertyIds.length,
         });
-        if (parcels.length !== parcelIds.length) {
-            throw codedNotFound('LAND_SHARE_PARCEL_NOT_FOUND', 'A parcel in the list is not on this farm.');
+        if (properties.length !== propertyIds.length) {
+            throw codedNotFound('LAND_PROPERTY_NOT_FOUND', 'An имот in the list is not on this farm\'s register.');
         }
-        // Everybody else's shares of the same parcels, to check the sum.
+        // Everybody else's shares of the same имоти, to check the sum.
         const others = await db.landOwnerShare.findMany({
             where: {
                 tenantId: ctx.tenantId,
-                parcelId: { in: parcelIds },
+                propertyId: { in: propertyIds },
                 ownerId: { not: ownerId },
                 owner: { deletedAt: null },
             },
-            select: { parcelId: true, shareNumerator: true, shareDenominator: true },
+            select: { propertyId: true, shareNumerator: true, shareDenominator: true },
             take: 5_000,
         });
-        for (const p of parcels) {
-            const mine = input.shares.find((s) => s.parcelId === p.id)!;
+        for (const p of properties) {
+            const mine = input.shares.find((s) => s.propertyId === p.id)!;
             const total = others
-                .filter((o) => o.parcelId === p.id)
+                .filter((o) => o.propertyId === p.id)
                 .reduce<Fraction>((acc, o) => add(acc, { n: o.shareNumerator, d: o.shareDenominator }),
                     reduce({ n: mine.numerator, d: mine.denominator }));
             if (total.n > total.d) {
-                throw codedBadRequest('LAND_SHARES_EXCEED_PARCEL', 'The shares of a parcel add up to more than the whole.', {
-                    parcel: p.name,
+                throw codedBadRequest('LAND_SHARES_EXCEED_PROPERTY', 'The shares of an имот add up to more than the whole.', {
+                    property: p.cadastralId,
                     total: `${total.n}/${total.d}`,
                 });
             }
@@ -289,7 +294,7 @@ export async function setLandOwnerShares(
             await db.landOwnerShare.createMany({
                 data: input.shares.map((s) => {
                     const f = reduce({ n: s.numerator, d: s.denominator });
-                    return { tenantId: ctx.tenantId, ownerId, parcelId: s.parcelId, shareNumerator: f.n, shareDenominator: f.d };
+                    return { tenantId: ctx.tenantId, ownerId, propertyId: s.propertyId, shareNumerator: f.n, shareDenominator: f.d };
                 }),
             });
         }
@@ -297,8 +302,8 @@ export async function setLandOwnerShares(
             action: 'LAND_OWNER_SHARES_SET',
             entityType: 'LandOwner',
             entityId: ownerId,
-            details: `Recorded ${input.shares.length} parcel share(s)`,
-            detailsJson: { category: 'entity_lifecycle', entityName: 'LandOwner', operation: 'updated', summary: 'Recorded parcel shares' },
+            details: `Recorded ${input.shares.length} имот share(s)`,
+            detailsJson: { category: 'entity_lifecycle', entityName: 'LandOwner', operation: 'updated', summary: 'Recorded имот shares' },
         });
         return { id: ownerId, shares: input.shares.length };
     });
@@ -380,15 +385,15 @@ export async function setLandOwnerHeirs(
     });
 }
 
-/** Who holds a parcel today, read down the inheritance chain. */
-export async function getParcelOwners(ctx: RequestContext, parcelId: string): Promise<ParcelOwnersView> {
+/** Who holds an имот today, read down the inheritance chain. */
+export async function getPropertyOwners(ctx: RequestContext, propertyId: string): Promise<PropertyOwnersView> {
     assertCanRead(ctx);
     return runInTenantContext(ctx, async (db) => {
-        const parcel = await db.parcel.findFirst({
-            where: { id: parcelId, tenantId: ctx.tenantId, deletedAt: null },
+        const property = await db.landProperty.findFirst({
+            where: { id: propertyId, tenantId: ctx.tenantId, deletedAt: null },
             select: { id: true },
         });
-        if (!parcel) throw codedNotFound('LAND_SHARE_PARCEL_NOT_FOUND', 'Parcel not found.');
+        if (!property) throw codedNotFound('LAND_PROPERTY_NOT_FOUND', 'This имот is not on the register.');
         const [owners, shares, heirs] = await Promise.all([
             db.landOwner.findMany({
                 where: { tenantId: ctx.tenantId, deletedAt: null },
@@ -396,8 +401,8 @@ export async function getParcelOwners(ctx: RequestContext, parcelId: string): Pr
                 take: MAX_OWNERS,
             }),
             db.landOwnerShare.findMany({
-                where: { tenantId: ctx.tenantId, parcelId, owner: { deletedAt: null } },
-                select: { ownerId: true, parcelId: true, shareNumerator: true, shareDenominator: true },
+                where: { tenantId: ctx.tenantId, propertyId, owner: { deletedAt: null } },
+                select: { ownerId: true, propertyId: true, shareNumerator: true, shareDenominator: true },
                 take: 500,
             }),
             db.landOwnerHeir.findMany({
@@ -407,14 +412,14 @@ export async function getParcelOwners(ctx: RequestContext, parcelId: string): Pr
             }),
         ]);
         const name = new Map(owners.map((o) => [o.id, o.fullName]));
-        const reading = holdingsByParcel(
+        const reading = holdingsByProperty(
             owners.map((o) => ({ id: o.id, deceased: o.deceasedAt != null })),
-            shares.map<ShareRow>((s) => ({ ownerId: s.ownerId, parcelId: s.parcelId, n: s.shareNumerator, d: s.shareDenominator })),
+            shares.map<ShareRow>((s) => ({ ownerId: s.ownerId, propertyId: s.propertyId, n: s.shareNumerator, d: s.shareDenominator })),
             heirs.map<HeirRow>((h) => ({ deceasedId: h.deceasedId, heirId: h.heirId, n: h.shareNumerator, d: h.shareDenominator })),
-        ).get(parcelId);
+        ).get(propertyId);
         const who = (id: string) => ({ ownerId: id, fullName: name.get(id) ?? '' });
         return {
-            parcelId,
+            propertyId,
             holders: (reading?.holdings ?? []).map((h) => ({
                 ownerId: h.ownerId,
                 fullName: name.get(h.ownerId) ?? '',

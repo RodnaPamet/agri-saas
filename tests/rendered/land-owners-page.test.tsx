@@ -29,7 +29,7 @@ const OWNERS = [
     {
         id: 'o1', fullName: 'Синт Синтев', address: 'с. Синтово', phone: null, notes: null,
         deceasedAt: '2025-03-01T00:00:00.000Z', possibleDuplicateOf: ['o2'],
-        shares: [{ parcelId: 'p1', parcelName: 'SYNTH-1', numerator: 1, denominator: 2 }],
+        shares: [{ propertyId: 'lp1', cadastralId: '99871.13.2', locality: 'СИНТЕТИЧНА', numerator: 1, denominator: 2 }],
         heirs: [{ heirId: 'o3', numerator: 1, denominator: 1 }], heirOf: [],
     },
     {
@@ -42,9 +42,17 @@ const OWNERS = [
     },
 ];
 
+/** The register's имоти (owner, 2026-12-21: shares are of an имот, not a field). */
+const PROPERTIES = [
+    { id: 'lp1', cadastralId: '99871.13.2', areaDca: 12.5, locality: 'СИНТЕТИЧНА', landCategory: null, parcelId: null,
+      shares: [{ ownerId: 'o1', numerator: 1, denominator: 2 }], leaseIds: [] },
+];
+
 jest.mock('@/lib/hooks/use-tenant-swr', () => ({
     useTenantSWR: (key: string | null) => ({
-        data: key === '/arenda/owners' ? { owners: OWNERS } : key === '/leases/parcel-options' ? { parcels: [] } : undefined,
+        data: key === '/arenda/owners' ? { owners: OWNERS }
+            : key === '/arenda/properties' ? { properties: PROPERTIES }
+            : key === '/leases/parcel-options' ? { parcels: [] } : undefined,
         isLoading: false,
         mutate: jest.fn(),
     }),
@@ -72,7 +80,7 @@ describe('the owners and heirs register', () => {
         mount(true);
         const first = document.getElementById('land-owner-o1')!;
         expect(within(first).getByText('Синт Синтев')).toBeInTheDocument();
-        expect(within(first).getByText(COPY.sharesLine.replace('{list}', 'SYNTH-1 1/2'))).toBeInTheDocument();
+        expect(within(first).getByText(COPY.sharesLine.replace('{list}', '99871.13.2 1/2'))).toBeInTheDocument();
         expect(within(first).getByText(COPY.heirsLine.replace('{list}', 'Наследник Синтев 1/1'))).toBeInTheDocument();
         expect(within(first).getByText(COPY.possibleDuplicate)).toBeInTheDocument();
         // Control: the heir is not flagged as anybody's duplicate.
@@ -85,10 +93,19 @@ describe('the owners and heirs register', () => {
         expect(within(document.getElementById('land-owner-o2')!).queryByRole('button', { name: COPY.heirs })).toBeNull();
     });
 
+    it('lists the имоти by КИ, with their местност, and offers to add one to a writer', () => {
+        mount(true);
+        const list = document.getElementById('land-property-list')!;
+        expect(within(list).getByText('99871.13.2')).toBeInTheDocument();
+        expect(list.textContent).toContain('СИНТЕТИЧНА');
+        expect(document.getElementById('land-property-new')).not.toBeNull();
+    });
+
     it('a reader sees the register and no controls', () => {
         mount(false);
         expect(screen.getByText('Наследник Синтев')).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: COPY.edit })).toBeNull();
         expect(screen.queryByRole('button', { name: COPY.person })).toBeNull();
+        expect(document.getElementById('land-property-new')).toBeNull();
     });
 });
