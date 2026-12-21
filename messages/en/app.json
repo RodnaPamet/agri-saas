@@ -6445,6 +6445,7 @@
             "nothing": "We found no shared photo. It may already have been used, or it has expired.",
             "lost": "The photo did not reach Agrent. Open it in your gallery and share it again.",
             "failed": "The photo could not be received. Try sharing it again.",
+            "unsupported": "This file cannot be used. Share a JPEG, PNG or WebP photo of up to 8 MB.",
             "toDashboard": "To the dashboard",
             "title": "Shared photo",
             "subtitle": "What should we do with this photo?",

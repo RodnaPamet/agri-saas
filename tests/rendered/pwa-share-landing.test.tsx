@@ -117,6 +117,12 @@ describe.each(['mobile', 'desktop'] as const)('on %s', (viewport) => {
         expect(await screen.findByText(/did not reach Agrent/i)).toBeInTheDocument();
     });
 
+    it('says a refused file (too large, or not a photo) cannot be used — P11.9', async () => {
+        read.mockResolvedValue(null);
+        render(<ShareClient tenantSlug="acme" photoHint={{ available: true }} arrival="unsupported" />);
+        expect(await screen.findByText(/JPEG, PNG or WebP/i)).toBeInTheDocument();
+    });
+
     it('CONTROL: with no stash and no arrival state it reports plain absence', async () => {
         read.mockResolvedValue(null);
         render(<ShareClient tenantSlug="acme" photoHint={{ available: true }} arrival={null} />);
