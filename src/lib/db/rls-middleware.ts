@@ -102,6 +102,15 @@ export type RlsBypassReason =
      * only where `PublicFarmProfile` confirms the page is published.
      */
     | 'channel-author-farm-handle'
+    /**
+     * The LIVE state of the listings a page of LISTING channel cards names —
+     * owner ruling 2026-12-21. `ExchangeListing` is tenant-scoped and the
+     * channel reads run in a USER context, so a scoped read returns zero rows
+     * silently and every card would read as unavailable. Bounded by the page's
+     * listing ids, and the answer is four displayable facts: no seller, no
+     * tenant, no description.
+     */
+    | 'channel-listing-card-state'
     | 'channel-card-generation'
     | 'channel-digest'
     /** NextAuth JWT callback discovering a user's tenant memberships. */
@@ -422,6 +431,7 @@ const REASON_REGISTRY: Record<RlsBypassReason, true> = {
     'farm-handle-availability': true,
     'exchange-farm-attribution': true,
     'channel-author-farm-handle': true,
+    'channel-listing-card-state': true,
     'channel-card-generation': true,
     'channel-digest': true,
     'auth-tenant-discovery': true,

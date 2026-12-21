@@ -7387,7 +7387,9 @@
 
                 "line": "{commodity}, {quantity} т",
 
-                "withPrice": "{commodity}, {quantity} т — {price}/т"
+                "withPrice": "{commodity}, {quantity} т — {price}/т",
+
+                "unavailable": "Обявата вече не е налична"
 
             },
 
