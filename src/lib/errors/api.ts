@@ -160,8 +160,9 @@ async function resolveRateLimitScope(
     // new account would have gained budget on the channel routes by their
     // getting a preset at all. Comparing RATES keeps the original property —
     // slow mode never loosens anything — without depending on every future
-    // preset happening to be tight.
-    const slowTierIsTighter =
+    // preset happening to be tight. A function, evaluated only for a slow-mode
+    // caller, so an established account's request never reads the slow tier.
+    const slowTierIsTighter = (): boolean =>
         SLOW_MODE_MUTATION_LIMIT.maxAttempts / SLOW_MODE_MUTATION_LIMIT.windowMs
         < config.maxAttempts / config.windowMs;
     let effectiveConfig = config;
@@ -194,7 +195,7 @@ async function resolveRateLimitScope(
             const identity = await resolveRequestIdentity(req);
             userId = identity.userId;
             callerUserId = identity.userId ?? null;
-            if (slowTierIsTighter && identity.slowMode) {
+            if (identity.slowMode && slowTierIsTighter()) {
                 effectiveConfig = SLOW_MODE_MUTATION_LIMIT;
             }
         }
