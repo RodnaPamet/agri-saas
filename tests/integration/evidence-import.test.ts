@@ -116,11 +116,45 @@ function ctxFor(
     };
 }
 
+/** CSV-like text of at least `size` bytes that does not compress past 100:1. */
+function lines(size: number): Buffer {
+    const out: string[] = [];
+    for (let n = 0, i = 0; n < size; i++) {
+        const line = `${i},${(i * 7919) % 100003},поле\n`;
+        out.push(line);
+        n += line.length;
+    }
+    return Buffer.from(out.join(''));
+}
+
+/**
+ * Make every entry whose name matches state a size about 80 times its
+ * compressed one, in both headers. That is under the ratio bound, so only a
+ * COUNTED inflate can tell what the entry really holds.
+ */
+function understateSizes(matching: RegExp): (zip: Buffer) => void {
+    return (zip) => {
+        for (const [sig, sizeAt, nameLenAt, nameAt] of [
+            [0x04034b50, 18, 26, 30],
+            [0x02014b50, 20, 28, 46],
+        ]) {
+            for (let i = 0; i + nameAt < zip.length; i++) {
+                if (zip.readUInt32LE(i) !== sig) continue;
+                const name = zip.toString('utf8', i + nameAt, i + nameAt + zip.readUInt16LE(i + nameLenAt));
+                if (matching.test(name)) {
+                    zip.writeUInt32LE(zip.readUInt32LE(i + sizeAt) * 80, i + sizeAt + 4);
+                }
+            }
+        }
+    };
+}
+
 async function stageZip(
     tenantId: string,
     userId: string,
     entries: ZipEntry[],
     fileNamePrefix = 'evidence-import-test',
+    tamper: (zip: Buffer) => void = () => undefined,
 ): Promise<BuiltZip> {
     const zip = new JSZip();
     for (const e of entries) {
@@ -130,6 +164,7 @@ async function stageZip(
         type: 'nodebuffer',
         compression: 'DEFLATE',
     });
+    tamper(buffer);
 
     const storage = getStorageProvider();
     const pathKey = buildTenantObjectKey(
@@ -358,6 +393,65 @@ describeFn('evidence-import — integration', () => {
                 (s) => s.reason === 'extension-not-allowed',
             ),
         ).toBe(true);
+    });
+
+    test.each([
+        ['states its real size', undefined],
+        ['states a size far below its real one', understateSizes(/^big/)],
+    ])('an entry over the single-file limit that %s is skipped, and its siblings import', async (_n, tamper) => {
+        const staged = await stageZip(tenantA, adminUserId, [
+            // Compressible, but not past the 100:1 ratio when honestly stated.
+            { name: 'big.csv', body: tamper ? Buffer.alloc(12 * 1024 * 1024, 0x20) : lines(12 * 1024 * 1024) },
+            { name: 'after.csv', body: `sibling,${Date.now()},${Math.random()}` },
+        ], 'evidence-import-big', tamper);
+
+        const result = await runEvidenceImport({
+            tenantId: tenantA,
+            initiatedByUserId: adminUserId,
+            stagingPathKey: staged.pathKey,
+            stagingFileRecordId: staged.fileRecordId,
+        });
+
+        expect(result.skipReasons).toEqual([{ path: 'big.csv', reason: 'too-large' }]);
+        expect(result.errored).toBe(0);
+        expect(result.extracted).toBe(1);
+    });
+
+    test('bytes read from abandoned entries count toward the archive total, which stops the archive', async () => {
+        const bytes = Buffer.alloc(11 * 1024 * 1024, 0x20);
+        const staged = await stageZip(tenantA, adminUserId, [
+            ...Array.from({ length: 60 }, (_, i) => ({ name: `big-${i}.csv`, body: bytes })),
+            { name: 'after.csv', body: 'never,reached' },
+        ], 'evidence-import-many', understateSizes(/^big/));
+
+        const result = await runEvidenceImport({
+            tenantId: tenantA,
+            initiatedByUserId: adminUserId,
+            stagingPathKey: staged.pathKey,
+            stagingFileRecordId: staged.fileRecordId,
+        });
+
+        expect(result.extracted).toBe(0);
+        // 500 MB of total over 10 MB each: about fifty are read, then it stops.
+        const read = result.skipReasons.filter((s) => s.reason === 'too-large').length;
+        expect(read).toBeGreaterThanOrEqual(45);
+        expect(read).toBeLessThanOrEqual(50);
+        expect(result.errored).toBe(1);
+        expect(result.skipped).toBe(60);
+    }, 90_000);
+
+    test('a refused archive leaves neither its staged bytes nor its row behind', async () => {
+        const staged = await stageZip(tenantA, readerUserId, [{ name: 'a.pdf', body: REAL_PDF }]);
+        // The control: both are really there before the job runs.
+        await expect(getStorageProvider().head(staged.pathKey)).resolves.toBeDefined();
+        await expect(runEvidenceImport({
+            tenantId: tenantA,
+            initiatedByUserId: readerUserId,
+            stagingPathKey: staged.pathKey,
+            stagingFileRecordId: staged.fileRecordId,
+        })).rejects.toThrow();
+        await expect(getStorageProvider().head(staged.pathKey)).rejects.toThrow();
+        expect(await testPrisma.fileRecord.count({ where: { id: staged.fileRecordId, deletedAt: null } })).toBe(0);
     });
 
     test('throws on permission denied (READER user)', async () => {
