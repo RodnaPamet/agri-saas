@@ -269,9 +269,13 @@ gcloud compute snapshots list --sort-by=~creationTimestamp \
 
 ### What this buys, and what it does not
 
-- **RPO is up to 24 hours.** The snapshot is daily and there is no
-  transaction-log archive, so a failure at 01:59 UTC loses nearly a
-  full day of work. `docs/slos.md` SLO 6 states 24 hours as the
+- **RPO is up to 24 hours from the dump alone.** The dump is daily, so on
+  its own a failure just before 01:15 UTC loses nearly a full day of work.
+  Since P11.3 a WAL archive sits beside it (see
+  [WAL archiving](#wal-archiving-pitr--p113) below) and is DESIGNED for about
+  five minutes. It counts as the achieved figure only once the PITR leg of the
+  drill has passed against the live bucket, so until then 24 hours is still
+  the honest answer. `docs/slos.md` SLO 6 states 24 hours as the
   objective too — the 1-hour target it used to carry was **retired** on
   2026-09-10 (#842), not met; SLO 6 keeps the history and the cost of
   tightening it.
@@ -288,6 +292,93 @@ gcloud compute snapshots list --sort-by=~creationTimestamp \
   drill asserts the key is present on the restored disk, searching the
   stack directory rather than naming one file, precisely because the
   two stacks put it in differently-named files.
+
+---
+
+## WAL archiving (PITR) — P11.3
+
+Owner decisions OD16 and OD30 (`docs/adr/0002-social-network-owner-decisions.md`):
+the 24-hour recovery point was accepted for the beta, and WAL archiving is
+approved and required before the national launch (#1202).
+
+| Property | value |
+|---|---|
+| Tool | **pgBackRest**, from PGDG, installed in `deploy/postgres/Dockerfile`, so the archiver, production and the drill run one version |
+| Config | `deploy/postgres/pgbackrest.conf`, mounted read-only at `/etc/pgbackrest/pgbackrest.conf` in `agrent-db`. It holds no secret |
+| Repository | `gs://agrent-wal-hazel/agrent`, `eu` multi-region, uniform access, public access prevention enforced, soft-delete 30 days |
+| WAL push | `archive_command = pgbackrest --stanza=agrent archive-push %p`, `archive_timeout = 300`, both on the db service's command line |
+| Base backups | `agrent-pgbackrest-backup.timer`, 02:45 UTC daily: **full on Sunday, differential otherwise**. Tracked in `deploy/backup/`, drift-checked by `deploy/check-drift.sh` |
+| Retention | `repo1-retention-full=2`, so two fulls and the WAL to replay from the older: a **7 to 14 day** point-in-time window |
+| Identity | `agrent-wal-archive@hazel-design-419410.iam.gserviceaccount.com`, `roles/storage.objectAdmin` on THIS bucket only, nothing at project level |
+| Key | `/etc/agrent-wal/gcs-key.json` on the VM, owner uid 999, mode 0400, bind-mounted read-only into `agrent-db`. **Never in this repository** |
+| Designed RPO | about **5 minutes**: `archive_timeout` forces a segment closed at least that often, and a closed segment is pushed at once |
+
+**Why a key and not the metadata server.** The same reason as the dump: this
+VM's OAuth scope is `devstorage.read_only`, which caps a metadata token
+whatever IAM grants, and widening it needs the VM stopped, which is downtime
+for playerz too. `deploy/postgres/pgbackrest.conf` says `repo1-gcs-key-type=service`
+for that reason.
+
+**Why this identity CAN delete, unlike the dump's.** pgBackRest rewrites its
+`backup.info` / `archive.info` on every backup and expires old backups itself.
+Both need delete on GCS, where overwriting an object IS a delete. So the
+protection against a compromised VM destroying the history is the bucket's
+**30-day soft-delete**, not the role: a deleted object stays restorable for 30
+days.
+
+**The safety valve: `archive-push-queue-max=4GiB`.** If archiving breaks (a
+revoked key, a deleted bucket), Postgres keeps every unarchived segment in
+`pg_wal`, and this disk is shared with playerz. Past 4 GiB queued, pgBackRest
+reports the segment archived and DROPS it. PITR is broken past that point until
+the next full backup, and the database stays up. Watch for it:
+
+```bash
+# Archiving health: failed_count rising, or last_failed_time newer than
+# last_archived_time, means WAL is NOT reaching the bucket.
+sudo docker exec agrent-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "select archived_count, last_archived_wal, last_archived_time, failed_count, last_failed_time from pg_stat_archiver"'
+sudo docker exec -u postgres agrent-db pgbackrest --stanza=agrent info
+sudo journalctl -u agrent-pgbackrest-backup.service -n 50 --no-pager
+```
+
+### Enabling it (first time) — the ORDER matters
+
+1. Bucket, service account and key first. The key bind mount uses
+   `create_host_path: false`, so `up` REFUSES while the key is missing, rather
+   than mounting an empty directory (#2319).
+2. Ship `deploy/postgres/` and `docker compose build db` BEFORE the apply.
+   `deploy/apply.sh` never rebuilds an image, so applying first would recreate
+   the db with `archive_command` pointing at a binary the old image lacks, and
+   every segment would fail to archive. pgbackrest is a separate layer, so the
+   extension layer is reused from cache. Compare the postgis/pgvector package
+   versions of the new image against the running container before going on.
+3. `deploy/apply.sh`. This recreates `agrent-db` (archive_mode needs a restart).
+4. `pgbackrest --stanza=agrent stanza-create`, then `check`, then a first
+   `--type=full backup`. Until stanza-create runs, archive-push fails and
+   segments wait in `pg_wal`, so do it promptly.
+5. Install the backup timer (`deploy/backup/README.md`) and dispatch the drill.
+
+### Recovering to a point in time
+
+On a FRESH stack, never over the live `agrent-pgdata`. Stop `app` and `worker`
+first, so nothing writes into the cluster you are about to replace:
+
+```bash
+# 1. An empty volume, restored as the postgres user, archiving OFF so the
+#    restored timeline can never be pushed back into the bucket.
+sudo docker volume create agrent-pgdata-pitr
+sudo docker run --rm -u postgres \
+  -v /opt/agrent/deploy/postgres/pgbackrest.conf:/etc/pgbackrest/pgbackrest.conf:ro \
+  -v /etc/agrent-wal/gcs-key.json:/etc/pgbackrest/gcs-key.json:ro \
+  -v agrent-pgdata-pitr:/var/lib/postgresql/data \
+  --entrypoint pgbackrest agrent-db:local --stanza=agrent \
+  --type=time "--target=2026-12-21 09:30:00+00" --target-action=promote \
+  --archive-mode=off restore
+# 2. Point the db service at agrent-pgdata-pitr (or swap the volumes), start db
+#    ALONE, and check the data before starting app and worker.
+```
+
+The monthly drill performs exactly this restore (to the newest point rather
+than a time), so a passing drill is the rehearsal.
 
 ---
 
@@ -310,6 +401,35 @@ and `pg_trgm` extension objects — and then runs the validation battery:
 `SELECT 1`, `Tenant` and `User` readable, migrations applied,
 `tenant_isolation` policies present, `app_user` present **and holding table
 grants**.
+
+### The PITR leg (P11.3)
+
+A second step in the same job, `infra/scripts/restore-test-pitr.sh`, restores
+the newest pgBackRest base backup from `gs://$WAL_BUCKET` and replays every WAL
+segment archived after it. It fails unless the highest segment recovery
+fetched is at least the archive's newest (`pgbackrest info`'s `archive max`),
+so a restore that stopped at the base backup cannot pass on the strength of the
+backup alone. It runs whether or not the dump leg passed, because the two
+backups are independent. Both legs then assert the **social tables**
+(`DirectMessage`, `Conversation`, `ChannelPost`, `ChannelMembership`,
+`ContentReport`, `StatementOfReasons`, `ReferralLead`) are present and
+answer `count(*)`, from one list in `infra/scripts/restore-battery-social.sh`.
+The counts are printed rather than floored: several are legitimately zero
+before launch.
+
+The CI identity needs `roles/storage.objectViewer` on the WAL bucket and
+nothing that writes, and the repo variable `WAL_BUCKET`. The preflight fails
+by name when the variable is missing.
+
+Runnable by hand against a local `posix` repository, which is how it was
+built:
+
+```bash
+PG_IMAGE=$(docker build -q deploy/postgres) \
+PGBACKREST_REPO1_TYPE=posix PGBACKREST_REPO1_PATH=/repo \
+PITR_DOCKER_ARGS="-v my-repo-volume:/repo:ro" \
+  ./infra/scripts/restore-test-pitr.sh
+```
 
 ### What it asserts, and what it deliberately does not
 

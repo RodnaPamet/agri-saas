@@ -61,3 +61,21 @@ RUN apt-get update \
         postgresql-16-pgvector \
         postgresql-16-postgis-tiger-geocoder \
     && rm -rf /var/lib/apt/lists/*
+
+# `pgbackrest` (P11.3, #1202) — continuous WAL archiving to GCS, from the same
+# PGDG repository as the extensions above, so there is no third-party binary to
+# download and pin by hash. It is in THIS image rather than a sidecar because
+# `archive_command` runs as a child of the postmaster, inside this container.
+# The restore drill builds this same image, so it restores with the pgBackRest
+# version that archived. The directories are postgres-owned because pgBackRest
+# refuses to run as root.
+#
+# A SEPARATE layer on purpose. The extension layer above is cached on the VM,
+# and leaving its instruction byte-identical lets a rebuild reuse it. Folding
+# pgbackrest into that RUN would re-resolve postgis/pgvector from apt during
+# what should be an archiving change, and could swap the extension libraries
+# under a live cluster.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends pgbackrest \
+    && rm -rf /var/lib/apt/lists/* \
+    && install -d -o postgres -g postgres -m 0750 /var/log/pgbackrest /var/lib/pgbackrest /var/spool/pgbackrest

@@ -208,7 +208,7 @@ gcloud compute ssh agrent --zone europe-west1-b --command "df -h /; free -h"
 | Container up, `/api/readyz` reports `database` failed | → [Database Unavailable / Slow](#2-database-unavailable--slow) |
 | Container up, `/api/readyz` reports `redis` failed | → [Redis OOM / Degraded Queueing](#3-redis-oom--degraded-queueing) |
 | Disk at or near 100% | `sudo docker image prune -a` buys room immediately; then resize the disk (`docs/runbooks/production-vm.md` § 3) |
-| Instance `status` is not `RUNNING` | Start it: `gcloud compute instances start agrent --zone europe-west1-b`. If it will not boot, the recovery path is the disk snapshot — `docs/backup-restore.md` |
+| Instance `status` is not `RUNNING` | Start it: `gcloud compute instances start agrent --zone europe-west1-b`. If it will not boot, there is no disk snapshot (owner ruling 2026-12-21): rebuild the host and restore the database from the nightly dump or, once live, the WAL archive — `docs/backup-restore.md` |
 | App version is not the commit you expect | Watchtower did not roll, or rolled something else. `sudo docker logs --tail 50 agrent-watchtower`, and check `Image tip check` |
 
 ### Mitigate

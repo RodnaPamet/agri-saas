@@ -210,6 +210,30 @@ gremote="$(gcloud storage objects describe "$globals_object" --format='value(siz
 gcloud storage cp --quiet "$globals_object" "$work/roundtrip.globals.sql"
 cmp -s "$local_globals" "$work/roundtrip.globals.sql" || { log "FAILED: downloaded $globals_object differs from the local globals"; exit 1; }
 
+# ── The live Caddyfile, beside the dump (P11.3, owner ruling 2026-12-21) ──
+#
+# The posture is the dump plus the WAL archive, with NO disk snapshots, so
+# nothing else captures non-database state on this disk. The Caddyfile is the
+# piece that matters most. It is hand-edited, untracked, and serves playerz's
+# sites too, and `deploy/Caddyfile` is deliberately only a partial copy of it.
+# So it rides along nightly, under `agrent/config/`, where the drill and the
+# `Backup exists` probe never look (they select `*.dump`). It uses the same
+# key and gets the same 30-day lifecycle.
+#
+# AFTER the dump is verified, so a missing Caddyfile can never cost the
+# database backup. It still FAILS the unit, though: a copy that silently
+# stopped is the thing this ruling exists to prevent. `.env` is deliberately
+# NOT copied: it holds the production secrets, and #2357 owns where the
+# encryption key is kept.
+CADDYFILE="${AGRENT_BACKUP_CADDYFILE:-/opt/agrent/Caddyfile}"
+step="upload the live Caddyfile"
+[ -r "$CADDYFILE" ] || { log "FAILED: $CADDYFILE is missing or unreadable — the dump above IS uploaded and verified"; exit 1; }
+caddy_object="gs://$BUCKET/agrent/config/$(date -u +%Y/%m/%d)/Caddyfile-$now_utc"
+gcloud storage cp --quiet "$CADDYFILE" "$caddy_object"
+cremote="$(gcloud storage objects describe "$caddy_object" --format='value(size)')"
+[ "$cremote" = "$(stat -c %s "$CADDYFILE")" ] || { log "FAILED: $caddy_object is $cremote bytes, the live Caddyfile is not"; exit 1; }
+
 step="done"
 log "OK $object size=${size}B toc_entries=$toc_remote (local $toc_local) db=$db"
 log "OK $globals_object size=${gsize}B roles_required_by_grants=${nroles}"
+log "OK $caddy_object size=${cremote}B"

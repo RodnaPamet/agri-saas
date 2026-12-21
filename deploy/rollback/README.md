@@ -16,9 +16,11 @@ the *schema*. After a destructive or renaming migration, the old image
 is querying objects that no longer exist — so an image-only rollback
 does not degrade gracefully, it fails outright.
 
-That leaves a snapshot restore, and the snapshot schedule is daily at
-02:00 UTC (`docs/backup-restore.md`). Undoing a UI-level regression
-would cost up to 24 hours of farm data. A rollback script turns that
+That leaves a database restore (`docs/backup-restore.md`): the nightly
+`pg_dump`, or, once the P11.3 WAL archive is live, a point-in-time
+recovery to just before the deploy. Either one rewinds EVERY table, so
+undoing a UI-level regression costs the farm data written since that
+point, up to 24 hours from a dump. A rollback script turns that
 into a rename that moves no rows.
 
 ## When to add one
