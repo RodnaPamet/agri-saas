@@ -16,13 +16,18 @@ import type { NextRequest } from 'next/server';
 import { submitReferralLead } from '@/app-layer/usecases/referral-leads';
 import { jsonResponse } from '@/lib/api-response';
 import { withApiErrorHandling } from '@/lib/errors/api';
+import { isSameSiteJsonPost } from '@/lib/http/same-site-json';
 import { codedBadRequest } from '@/lib/errors/types';
 import { ReferralLeadSchema } from '@/lib/schemas';
 import { REFERRAL_LEAD_LIMIT } from '@/lib/security/rate-limit';
 
 export const POST = withApiErrorHandling(
     async (req: NextRequest) => {
-        const parsed = ReferralLeadSchema.safeParse(await req.json().catch(() => null));
+        // P11.9 — a cross-site `text/plain` form would otherwise file staff a
+        // lead with no preflight. Refused with the SAME code as a malformed
+        // body, so the answer stays uniform.
+        const body = isSameSiteJsonPost(req) ? await req.json().catch(() => null) : null;
+        const parsed = ReferralLeadSchema.safeParse(body);
         if (!parsed.success) {
             throw codedBadRequest('REFERRAL_LEAD_INVALID', 'The request could not be accepted.');
         }

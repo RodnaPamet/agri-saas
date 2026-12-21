@@ -242,7 +242,7 @@ export function registerDirectMessagePaths(registry: OpenAPIRegistry): void {
         }),
         extraResponses: codedErrorResponses({
             400: 'INVALID_LIMIT (not a positive integer) or INVALID_CURSOR (unreadable `before`). A broken cursor is refused rather than treated as the start of the conversation, because silently restarting a backwards scroll duplicates a page the client already has.',
-            404: 'CONVERSATION_NOT_FOUND — no such conversation, the caller is not a participant, or the caller is blocked by one. Identical in every observable, by design.',
+            404: 'CONVERSATION_NOT_FOUND — no such conversation, the caller is not a participant, the caller is blocked by the other participant (whether or not that person ever wrote in it), or the caller opened a request that was declined. Identical in every observable, by design.',
         }),
         success: {
             status: 200,
@@ -286,7 +286,7 @@ export function registerDirectMessagePaths(registry: OpenAPIRegistry): void {
         body: RespondToConversationSchema,
         extraResponses: codedErrorResponses({
             400: 'INVALID_JSON, INVALID_BODY, or DM_REQUEST_ALREADY_ANSWERED.',
-            404: 'CONVERSATION_NOT_FOUND — no such conversation, not a participant, or the caller is the one who opened it.',
+            404: 'CONVERSATION_NOT_FOUND — no such conversation, not a participant, the caller is the one who opened it, or the caller is blocked by the person who did.',
         }),
         success: {
             status: 200,
@@ -320,8 +320,8 @@ export function registerDirectMessagePaths(registry: OpenAPIRegistry): void {
         params: MessageIdParam,
         body: EditDirectMessageSchema,
         extraResponses: codedErrorResponses({
-            400: 'INVALID_JSON, INVALID_BODY, DM_BODY_REQUIRED or DM_BODY_TOO_LONG.',
-            404: 'MESSAGE_NOT_FOUND — no such message, it was sent by somebody else, or it is deleted. A deleted message is not editable: the row is kept as a record, not as a draft.',
+            400: 'INVALID_JSON, INVALID_BODY, DM_BODY_REQUIRED, DM_BODY_TOO_LONG, or DM_REQUEST_NOT_ACCEPTED — the conversation is still a request, and nobody edits inside a request until it is accepted.',
+            404: 'MESSAGE_NOT_FOUND — no such message, it was sent by somebody else, it is deleted, a block stands between the participants, or the request was declined. A deleted message is not editable: the row is kept as a record, not as a draft.',
         }),
         success: { status: 204, description: 'The message was edited.' },
     });
@@ -352,8 +352,8 @@ export function registerDirectMessagePaths(registry: OpenAPIRegistry): void {
         params: MessageIdParam,
         body: MessageReactionSchema,
         extraResponses: codedErrorResponses({
-            400: 'INVALID_JSON, INVALID_BODY, DM_REACTION_REQUIRED or DM_REACTION_TOO_LONG.',
-            404: 'MESSAGE_NOT_FOUND — no such message, or the caller cannot see it.',
+            400: 'INVALID_JSON, INVALID_BODY, DM_REACTION_REQUIRED, DM_REACTION_TOO_LONG, DM_REQUEST_NOT_ACCEPTED (the conversation is still a request — neither side reacts until it is accepted) or DM_REACTION_LIMIT (the caller already has the maximum number of distinct reactions on that message; re-adding one they already have is not refused).',
+            404: 'MESSAGE_NOT_FOUND — no such message, the caller cannot see it, a block stands between the participants, or the request was declined.',
         }),
         success: { status: 204, description: 'The reaction is present.' },
     });
@@ -396,7 +396,7 @@ export function registerDirectMessagePaths(registry: OpenAPIRegistry): void {
         extraResponses: codedErrorResponses({
             411: UPLOAD_LENGTH_REQUIRED_411,
             413: UPLOAD_BODY_LIMIT_413,
-            400: 'INVALID_BODY, FILE_TOO_LARGE, FILE_EMPTY, FILE_TYPE_NOT_ALLOWED or DM_PHOTO_NEEDS_ACCEPTED.',
+            400: 'INVALID_BODY, FILE_TOO_LARGE, FILE_EMPTY, FILE_TYPE_NOT_ALLOWED, DM_PHOTO_NEEDS_ACCEPTED, IMAGE_UNREADABLE or IMAGE_ANIMATED_NOT_ALLOWED — an animated or multi-page image is refused, because its metadata is not stripped frame by frame and would reach the other person.',
             404: 'CONVERSATION_NOT_FOUND — no such conversation, not a participant, or a block in either direction.',
         }),
         success: {
@@ -420,7 +420,7 @@ export function registerDirectMessagePaths(registry: OpenAPIRegistry): void {
             + 'A RETRACTED message serves nothing. Deleting clears the attachment columns and removes the object, in that order, so the key stops resolving before the bytes go.',
         tags: TAGS,
         extraResponses: codedErrorResponses({
-            404: 'CONVERSATION_NOT_FOUND. Four causes, one answer: no such message, not a participant, no photograph on it, or retracted.',
+            404: 'CONVERSATION_NOT_FOUND. Five causes, one answer: no such message, not a participant, blocked by the other participant, no photograph on it, or retracted.',
         }),
         success: {
             status: 200,

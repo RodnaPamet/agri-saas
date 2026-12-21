@@ -6568,7 +6568,11 @@ exports[`API contract — per-schema snapshots schema: ChannelPost 1`] = `
             "null"
           ],
           "additionalProperties": {},
-          "description": "The card's FACTS, locale-independent — a NEWS card carries \`{ tag, title, url, source, publishedAt }\`. The framing copy is the reader's, from \`channels.card.*\`, because one channel is read in both languages and a sentence composed at generation time would pick a language for every future reader."
+          "description": "The card's FACTS, locale-independent — a NEWS card carries \`{ tag, title, url, source, publishedAt }\`. The framing copy is the reader's, from \`channels.card.*\`, because one channel is read in both languages and a sentence composed at generation time would pick a language for every future reader. A LISTING card's facts are resolved from the LIVE listing on every read, and are NULL (same keys) when \`unavailable\` is true."
+        },
+        "unavailable": {
+          "type": "boolean",
+          "description": "True on a LISTING card whose listing is no longer available — withdrawn, sold, expired, removed by moderation or frozen by a deletion request. Resolved at read time; the card then carries no listing facts and \`body\` is a «no longer available» sentence. Always false for other kinds. Absent from older servers, where it reads as false."
         }
       },
       "required": [
@@ -18255,6 +18259,95 @@ exports[`API contract — per-schema snapshots schema: LaunchState 1`] = `
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: LeaseLandProperty 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "cadastralId": {
+      "type": "string",
+      "description": "Dotted: ЕКАТТЕ.масив.имот.",
+      "example": "20688.13.2"
+    },
+    "areaDca": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "locality": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "landCategory": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "parcelId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The farm's field it lies in, when known."
+    },
+    "shares": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "ownerId": {
+            "type": "string"
+          },
+          "numerator": {
+            "type": "integer"
+          },
+          "denominator": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ownerId",
+          "numerator",
+          "denominator"
+        ]
+      },
+      "description": "The deed shares on record — not read down the heirs; that is \`…/owners\`."
+    },
+    "leaseIds": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "The lease contracts that list it."
+    },
+    "leaseRentAmount": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "description": "This contract's own rent per дка for the имот, in the contract's unit; null reads the contract's rate."
+    }
+  },
+  "required": [
+    "id",
+    "cadastralId",
+    "areaDca",
+    "locality",
+    "landCategory",
+    "parcelId",
+    "shares",
+    "leaseIds",
+    "leaseRentAmount"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: LeasePayment 1`] = `
 "{
   "type": "object",
@@ -23110,6 +23203,316 @@ exports[`API contract — per-schema snapshots schema: OwnReport 1`] = `
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: OwnerRent 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "ownerId": {
+      "type": "string"
+    },
+    "fullName": {
+      "type": "string"
+    },
+    "deceased": {
+      "type": "boolean",
+      "description": "A deceased owner with no heirs recorded keeps their share."
+    },
+    "lines": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "leaseId": {
+            "type": "string"
+          },
+          "propertyId": {
+            "type": "string"
+          },
+          "cadastralId": {
+            "type": "string"
+          },
+          "locality": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "landCategory": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "numerator": {
+            "type": "integer"
+          },
+          "denominator": {
+            "type": "integer"
+          },
+          "areaDca": {
+            "type": "number",
+            "description": "The person's part of the имот: its area × their share."
+          },
+          "rate": {
+            "type": "number"
+          },
+          "unit": {
+            "type": "string",
+            "enum": [
+              "€/дка",
+              "кг/дка"
+            ]
+          },
+          "rent": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "leaseId",
+          "propertyId",
+          "cadastralId",
+          "locality",
+          "landCategory",
+          "numerator",
+          "denominator",
+          "areaDca",
+          "rate",
+          "unit",
+          "rent"
+        ]
+      }
+    },
+    "areaDca": {
+      "type": "number"
+    },
+    "rentEur": {
+      "type": "number"
+    },
+    "rentKg": {
+      "type": "number"
+    },
+    "rentKgInEur": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "description": "The rent in kind at the season's typed price; null when none is typed."
+    },
+    "paidEur": {
+      "type": "number"
+    },
+    "paidKg": {
+      "type": "number"
+    },
+    "dueEur": {
+      "type": "number"
+    },
+    "dueKg": {
+      "type": "number"
+    }
+  },
+  "required": [
+    "ownerId",
+    "fullName",
+    "deceased",
+    "lines",
+    "areaDca",
+    "rentEur",
+    "rentKg",
+    "rentKgInEur",
+    "paidEur",
+    "paidKg",
+    "dueEur",
+    "dueKg"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: OwnerRentRoll 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "seasonYear": {
+      "type": "integer"
+    },
+    "producePricePerTonneEur": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "owners": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/OwnerRent"
+      }
+    },
+    "totals": {
+      "type": "object",
+      "properties": {
+        "areaDca": {
+          "type": "number"
+        },
+        "rentEur": {
+          "type": "number"
+        },
+        "rentKg": {
+          "type": "number"
+        },
+        "rentKgInEur": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "paidEur": {
+          "type": "number"
+        },
+        "paidKg": {
+          "type": "number"
+        },
+        "dueEur": {
+          "type": "number"
+        },
+        "dueKg": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "areaDca",
+        "rentEur",
+        "rentKg",
+        "rentKgInEur",
+        "paidEur",
+        "paidKg",
+        "dueEur",
+        "dueKg"
+      ]
+    },
+    "unresolved": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "enum": [
+              "NO_RATE",
+              "UNIT_NOT_PER_DCA",
+              "NO_AREA",
+              "SHARES_INCOMPLETE",
+              "NO_HEIRS"
+            ]
+          },
+          "leaseId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lessorName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "propertyId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cadastralId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ownerId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fullName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "reason",
+          "leaseId",
+          "lessorName",
+          "propertyId",
+          "cadastralId",
+          "ownerId",
+          "fullName"
+        ]
+      },
+      "description": "What could not be counted, never silently dropped."
+    },
+    "options": {
+      "type": "object",
+      "properties": {
+        "leases": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "lessorName": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "lessorName"
+            ]
+          }
+        },
+        "localities": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "landCategories": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "leases",
+        "localities",
+        "landCategories"
+      ]
+    },
+    "truncated": {
+      "type": "boolean"
+    },
+    "leaseCap": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "seasonYear",
+    "producePricePerTonneEur",
+    "owners",
+    "totals",
+    "unresolved",
+    "options",
+    "truncated",
+    "leaseCap"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: Parcel 1`] = `
 "{
   "type": "object",
@@ -26277,6 +26680,30 @@ exports[`API contract — per-schema snapshots schema: PersonalDataExport 1`] = 
               "createdAt": {
                 "type": "string",
                 "format": "date-time"
+              },
+              "deliveryAttempts": {
+                "type": "integer"
+              },
+              "lastAttemptAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "deliveryFailedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "Set when we stopped trying to deliver this statement (#2574)."
+              },
+              "lastFailureReason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [

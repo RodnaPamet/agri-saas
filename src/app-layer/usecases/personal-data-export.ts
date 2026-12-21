@@ -271,6 +271,10 @@ export async function exportPersonalData(userId: string): Promise<PersonalDataEx
             deletionRequestedBy: true,
             terminatedAt: true,
             pseudonymisedAt: true,
+            // #2574 — whether OUR erasure sweep tried and was refused. A fact
+            // about this person's own request and nobody else's.
+            erasureAttempts: true,
+            erasureLastAttemptAt: true,
         },
     });
 
@@ -334,7 +338,20 @@ export async function exportPersonalData(userId: string): Promise<PersonalDataEx
             // policy arm, and withholding a copy of a letter we wrote to them
             // would be indefensible under Art 15. `actionId` is omitted, so
             // nothing here reaches another party's decision record.
-            select: { id: true, locale: true, bodyRendered: true, deliveredAt: true, createdAt: true },
+            // #2574's delivery record is included too: whether we tried to send
+            // them this letter and FAILED is our record about them, and the
+            // reason is a code, never a provider message.
+            select: {
+                id: true,
+                locale: true,
+                bodyRendered: true,
+                deliveredAt: true,
+                createdAt: true,
+                deliveryAttempts: true,
+                lastAttemptAt: true,
+                deliveryFailedAt: true,
+                lastFailureReason: true,
+            },
             orderBy: { createdAt: 'desc' },
             take,
         }),

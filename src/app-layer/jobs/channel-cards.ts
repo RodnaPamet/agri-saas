@@ -54,8 +54,7 @@ import { Prisma } from '@prisma/client';
 import { logger } from '@/lib/observability/logger';
 import { getRedis } from '@/lib/redis';
 import { recordCardHealth } from '@/lib/channels/card-health-record';
-import { translateFor } from '@/lib/i18n/server-messages';
-import { RECIPIENT_FALLBACK_LOCALE } from '@/lib/email/recipient-locale';
+import { composeListingCardBody } from '@/lib/channels/listing-card-body';
 import { getMarketNews } from '@/app-layer/usecases/trends';
 
 /** How fresh a news item must be to become today's card. */
@@ -433,7 +432,6 @@ async function generateListingCards(
                 quantityTonnes: true,
                 pricePerTonne: true,
                 priceCurrency: true,
-                description: true,
             },
             // Bounded like every repository read here. Generous against 28
             // regions, so the per-region pick below is never starved.
@@ -448,47 +446,26 @@ async function generateListingCards(
     }
 
     /*
-     * THE FALLBACK BODY, and why it reuses the client's own catalogue keys.
+     * THE FALLBACK BODY is composed from FACTS — never the seller's own
+     * description (owner ruling 2026-12-21).
      *
      * `ChannelPost` carries a CHECK constraint, `channel_post_says_something`,
-     * so a null body is refused outright — the schema already encodes the
-     * "empty bubble" concern the NEWS card's comment names. The first draft of
-     * this generator wrote `body: l.description` and relied on null being
-     * acceptable; the database said otherwise, which is the better answer.
-     *
-     * So a description-less listing needs a sentence, and composing one here
-     * means choosing a language before any reader is known. Three things make
-     * `RECIPIENT_FALLBACK_LOCALE` the honest choice rather than a shrug:
-     *
-     *   • it is the decision this product already made for exactly this
-     *     problem — every outbound email resolves to `bg` when the reader's
-     *     preference cannot be read, and 4 of 5 users carry `bg`;
-     *   • the NEWS card's body is the SOURCE's headline, so that fallback was
-     *     never matched to the reader's language either. This is no worse;
-     *   • and it is only a FALLBACK. `composeCardText` builds the sentence
-     *     from `cardPayloadJson` in the reader's own language, so a current
-     *     client never sees this string.
-     *
-     * The keys are the ones the client composes with, not a second set, so
-     * the two cannot word a listing differently — the #1664 class.
+     * so a card needs SOME body. It used to be the seller's description, which
+     * then outlived the listing: a card is written once and never updated, so a
+     * listing later withdrawn, expired, removed or frozen for deletion kept its
+     * seller's words in an oblast channel and in channel search. The read
+     * paths now re-resolve every LISTING card against the live listing and
+     * never serve the stored body (`usecases/channels.ts`), and this writes a
+     * body that carries nothing the payload does not — see
+     * `@/lib/channels/listing-card-body` for the locale choice.
      */
-    const fallbackBody = async (l: (typeof listings)[number]): Promise<string> => {
-        if (l.description && l.description.trim().length > 0) return l.description;
-        const loc = RECIPIENT_FALLBACK_LOCALE;
-        // The slug's own catalogue entry, falling back to the slug: a missing
-        // commodity is a thin card, never a failed run.
-        const named = await translateFor(loc, `trends.commodities.${l.commodity}`);
-        const commodity = named === `trends.commodities.${l.commodity}` ? l.commodity : named;
-        const quantity = l.quantityTonnes.toString();
-        if (l.pricePerTonne !== null) {
-            return translateFor(loc, 'channels.card.listing.withPrice', {
-                commodity,
-                quantity,
-                price: `${l.pricePerTonne.toString()} ${l.priceCurrency}`,
-            });
-        }
-        return translateFor(loc, 'channels.card.listing.line', { commodity, quantity });
-    };
+    const fallbackBody = (l: (typeof listings)[number]): Promise<string> =>
+        composeListingCardBody({
+            commodity: l.commodity,
+            quantityTonnes: l.quantityTonnes.toString(),
+            pricePerTonne: l.pricePerTonne === null ? null : l.pricePerTonne.toString(),
+            priceCurrency: l.priceCurrency,
+        });
 
     /*
      * TYPED, because `const rows = []` is an implicit `any[]` and this file
@@ -521,25 +498,7 @@ async function generateListingCards(
                 pricePerTonne: l.pricePerTonne === null ? null : l.pricePerTonne.toString(),
                 priceCurrency: l.priceCurrency,
             },
-            /*
-             * NULL when the seller wrote no description, and that is
-             * deliberate rather than a gap.
-             *
-             * The NEWS card's `body` is the headline — the source's own text,
-             * which belongs to no language we chose. A listing has no such
-             * text, so the only fallback available would be a sentence
-             * composed here from the commodity and the quantity — and
-             * `commodityLabel` needs a TRANSLATOR, which means picking a
-             * language at generation time for every future reader of a
-             * channel that is read in both. That is exactly the mistake
-             * `DueItem.reason` was corrected for, and the reason
-             * `cardPayloadJson` holds facts at all.
-             *
-             * So a client one release behind shows an empty bubble for a
-             * description-less listing. That is the lesser evil against
-             * baking `bg` into a row, and `composeCardText` is where the
-             * sentence belongs.
-             */
+            // Composed from facts; never the seller's description.
             body: await fallbackBody(l),
         });
     }
@@ -593,9 +552,19 @@ async function generateSchemeCards(
      * a scheme with no stated deadline is the common case for an announcement
      * and reading it as closed would hide exactly the news a farmer wants.
      */
+    /*
+     * APPROVED ONLY (P11.9). `listSupportSchemes` calls this clause "the single
+     * most important clause in this file": an unreviewed AI extraction is a
+     * guess, and a farmer acting on a wrong ДФЗ date can lose money. This read
+     * runs privileged and its `where` is the only control, so without it a
+     * PROPOSED (the column default) or REJECTED scheme was broadcast into every
+     * crop and topic channel as the platform's own data — the one path that
+     * published an extraction no human had checked.
+     */
     const schemes = await runWithoutRls({ reason: 'channel-card-generation' }, (db) =>
         db.supportScheme.findMany({
             where: {
+                reviewStatus: 'APPROVED',
                 OR: [
                     { applicationClosesAt: null },
                     { applicationClosesAt: { gte: ctx.cardDay } },

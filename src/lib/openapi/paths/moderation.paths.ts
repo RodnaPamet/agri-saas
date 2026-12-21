@@ -75,9 +75,10 @@ export function registerModerationPaths(registry: OpenAPIRegistry): void {
             + '\n\n**The moderator is taken from the verified key and is never read from the body.** It records which key GENERATION authorised the action (current or previous), which narrows a compromise window to one side of a rotation. It is deliberately **not a person**: there is one platform key for every operator, so a regulator asking "who decided this" gets "somebody holding the key". Per-moderator attribution needs per-moderator credentials — tracked in #2735. (P5.8 was expected to own this and closed without it: `verifyPlatformApiKey` still returns a key generation and no person.)'
             + '\n\nThe subject is denormalised from the notice, so an action cannot be recorded against content it was not about. `rationale` is REQUIRED — unlike a notice’s `detail`, because a decision without a reason is what Art 17 exists to prevent, and it is the text the statement is built from.'
             + '\n\n**`CONTENT_REMOVED` REMOVES THE CONTENT**, in the same transaction as the decision (#2865). It did not until then: the action row was written, the notice read ACTIONED, and `statement-dispatch` delivered an Art 17 statement saying «Премахнахме съдържанието.» while the listing or message stayed live and visible. The rule P5.9 set for the account kinds applies here verbatim — the outcome cannot be recorded without being performed.'
-            + '\n\nSo two outcomes can be REFUSED, and a refusal writes nothing at all:'
+            + '\n\nSo three outcomes can be REFUSED, and a refusal writes nothing at all:'
             + '\n- `MODERATION_ACTION_NOT_PERFORMABLE` — `CONTENT_REMOVED` on a `PROFILE` or `THREAD`, whose removable surface nobody has decided. It is a property of the action/subject PAIR, which is why no enum can express it. `NONE` is always available and is what "looked and could do nothing" means.'
             + '\n- `MODERATION_SUBJECT_GONE` — the notice names content that is not there. A notice may name an id nothing has (`captureSnapshot` records `SUBJECT_NOT_FOUND` for exactly that, and the reporter cannot tell it from success), and recording a removal against it would deliver a statement about content we never had.'
+            + '\n- `SUSPEND_TARGET_NOT_FOUND` — `ACCOUNT_SUSPENDED` naming a `suspendUserId` no account has. Recording it would mark the notice ACTIONED and queue a statement to nobody while suspending nobody (P11.9).'
             + '\n\nRemoving twice is IDEMPOTENT: two notices about one listing is the ordinary case and the second moderator must be able to close theirs. A removal is a nullable timestamp rather than a delete, because an Art 17 statement carries redress — the restore ROUTE is #2867.'
             + '\n\n404 when the notice does not exist. Unlike the public notice route, a platform admin is entitled to that difference — there it would be an enumeration oracle.'
             + '\n\n**A notice is decided ONCE.** One already ACTIONED or REJECTED is refused with 409 `NOTICE_ALREADY_DECIDED` and nothing is written — a double submit, or two moderators on one notice, used to record a second action and queue a second statement of reasons about one decision. The check is repeated inside the transaction, so two concurrent decisions record exactly one. Reversing a removal is the restore route, which is its own decision.'
@@ -137,6 +138,7 @@ export function registerModerationPaths(registry: OpenAPIRegistry): void {
             'Art 17 statements written and not yet sent, oldest first.'
             + '\n\n**This is the drain queue, and surfacing it is part of the duty.** A statement that never went out is a compliance failure, and what makes it dangerous is that nothing else would show it: the action is recorded, the notice reads ACTIONED, and the recipient simply never heard. The lag from `createdAt` to `deliveredAt` is also how P5’s median-handling criterion is measured rather than asserted.'
             + '\n\n`bodyRendered` is NOT returned. It is the delivered text, encrypted at rest, and this view needs to know THAT something is stuck rather than to re-read what it says.'
+            + '\n\n**Dispatch\u2019s failure record (#2574).** `deliveryAttempts`, `lastAttemptAt`, `lastFailureReason` and `deliveryFailedAt` say whether a row is waiting its turn or has stopped being tried. A row with `deliveryFailedAt` set is TERMINAL — its recipient or action is gone, the account has no mailbox, or the send failed five times — and stays here on purpose, because it was never delivered. `lastFailureReason` is a code (`no_recipient`, `no_recipient_mailbox`, `action_missing`, `send_failed`), never a provider message.'
             + KEY_GATE,
         tags: ['Moderation'],
         success: {
@@ -150,6 +152,10 @@ export function registerModerationPaths(registry: OpenAPIRegistry): void {
                         recipientUserId: z.string(),
                         locale: z.string(),
                         createdAt: z.string().datetime({ offset: true }),
+                        deliveryAttempts: z.number().int().optional(),
+                        lastAttemptAt: z.string().datetime({ offset: true }).nullable().optional(),
+                        deliveryFailedAt: z.string().datetime({ offset: true }).nullable().optional(),
+                        lastFailureReason: z.string().nullable().optional(),
                     }),
                 ),
             }),
@@ -216,6 +222,9 @@ export function registerModerationPaths(registry: OpenAPIRegistry): void {
             + KEY_GATE,
         tags: ['Moderation'],
         body: QueueStatementSchema,
+        extraResponses: codedErrorResponses({
+            400: '`STATEMENT_ACTION_NOT_FOUND` — no moderation action has `actionId`; `STATEMENT_RECIPIENT_NOT_FOUND` — no account has `recipientUserId`. Refused before anything is written: a statement naming either could never be sent, and would sit in the undelivered view as if it were merely waiting.',
+        }),
         success: {
             status: 201,
             description: 'The statement is queued for delivery.',

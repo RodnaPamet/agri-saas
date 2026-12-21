@@ -16,6 +16,20 @@ import path from 'node:path';
 import { PHOTO_HINT_MEDIA } from '@/app-layer/ai/photo-hint-reader';
 import { discardSharedPhoto, readSharedPhoto, SHARE_STASH_MAX_AGE_MS } from '@/lib/pwa/share-stash';
 import { FakeCacheStorage } from './fake-cache-storage';
+import { blankNonCode } from '../../helpers/blank-non-code';
+
+/**
+ * `PHOTO_HINT_MAX_BYTES`, read from the usecase's SOURCE: importing the
+ * usecase would load Prisma into a worker test. The worker mirrors it by hand
+ * (it cannot import `src/`), and the last describe holds the two equal.
+ */
+function constantFrom(file: string, name: string): number {
+    const src = blankNonCode(fs.readFileSync(path.join(process.cwd(), file), 'utf8'));
+    const m = src.match(new RegExp(`const ${name} = ([0-9 *]+);`));
+    if (!m) throw new Error(`${name} not found in ${file}`);
+    return Function(`return (${m[1]});`)() as number;
+}
+const PHOTO_HINT_MAX_BYTES = constantFrom('src/app-layer/usecases/photo-hint.ts', 'PHOTO_HINT_MAX_BYTES');
 
 const ROOT = process.cwd();
 const SW_SRC = fs.readFileSync(path.join(ROOT, 'public/sw.js'), 'utf8');
@@ -134,6 +148,38 @@ describe('public/sw.js — the share target POST', () => {
         expect(res!.headers.get('location')).toContain('state=empty');
     });
 
+    // P11.9 — the stash used to take any size and any declared type, so
+    // anything POSTed to /share-target sat on the phone until swept.
+    it.each([
+        ['a type the manifest does not accept', new File([JPEG], 'x.svg', { type: 'image/svg+xml' })],
+        ['an undeclared type', new File([JPEG], 'x.bin')],
+        ['HTML', new File(['<script>1</script>'], 'x.html', { type: 'text/html' })],
+    ])('refuses %s: nothing stashed, an older share cleared, state=unsupported', async (_l, file) => {
+        const handlers = loadWorker(storage);
+        await dispatch(handlers, sharePost(new File([JPEG], 'old.jpg', { type: 'image/jpeg' })));
+        const res = await dispatch(handlers, sharePost(file));
+        expect(res!.headers.get('location')).toContain('/share?state=unsupported');
+        expect(await readSharedPhoto()).toBeNull();
+    });
+
+    it('refuses a photo larger than the photo hint accepts', async () => {
+        const handlers = loadWorker(storage);
+        const big = new File([new Uint8Array(PHOTO_HINT_MAX_BYTES + 1)], 'big.jpg', { type: 'image/jpeg' });
+        const res = await dispatch(handlers, sharePost(big));
+        expect(res!.headers.get('location')).toContain('/share?state=unsupported');
+        expect(await readSharedPhoto()).toBeNull();
+    });
+
+    it('CONTROL: a photo of exactly the maximum size, of every accepted type, is stashed', async () => {
+        const handlers = loadWorker(storage);
+        for (const type of MANIFEST.share_target.params.files[0].accept) {
+            const edge = new File([new Uint8Array(PHOTO_HINT_MAX_BYTES)], 'edge', { type });
+            const res = await dispatch(handlers, sharePost(edge));
+            expect(res!.headers.get('location')).not.toContain('state=');
+            expect((await readSharedPhoto())!.file.size).toBe(PHOTO_HINT_MAX_BYTES);
+        }
+    });
+
     it('leaves every OTHER POST to the network — the worker is not an upload path', async () => {
         const handlers = loadWorker(storage);
         const fd = new FormData();
@@ -171,5 +217,14 @@ describe('the manifest declares a share target the destination can accept', () =
         // Offering a type the only destination refuses would land a farmer on a
         // page that can do nothing with their photo.
         expect([...MANIFEST.share_target.params.files[0].accept].sort()).toEqual([...PHOTO_HINT_MEDIA].sort());
+    });
+
+    it('the worker caps a share at the photo hint maximum and the manifest types (mirrored by hand)', () => {
+        expect(constantFrom('public/sw.js', 'SHARE_MAX_BYTES')).toBe(PHOTO_HINT_MAX_BYTES);
+        expect(PHOTO_HINT_MAX_BYTES).toBeGreaterThan(1024 * 1024);
+        const accept = SW_SRC.match(/const SHARE_ACCEPT = \[([^\]]+)\]/);
+        expect(accept).not.toBeNull();
+        const types = accept![1].split(',').map((x) => x.trim().replace(/^'|'$/g, '')).filter(Boolean);
+        expect(types.sort()).toEqual([...MANIFEST.share_target.params.files[0].accept].sort());
     });
 });

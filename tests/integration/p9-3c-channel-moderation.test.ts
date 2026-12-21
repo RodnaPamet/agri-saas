@@ -37,6 +37,7 @@ import { randomUUID } from 'crypto';
 
 import { joinChannel, postToChannel, readChannelFeed } from '@/app-layer/usecases/channels';
 import { fileNotice } from '@/app-layer/usecases/trust-safety';
+import { encryptField, hashForLookup } from '@/lib/security/encryption';
 import { actOnNotice, restoreRemovedContent } from '@/app-layer/usecases/moderation';
 import type { UserContext } from '@/app-layer/types';
 
@@ -66,6 +67,14 @@ describeFn('P9.3c — channel post moderation (#2937)', () => {
             select: { id: true },
         });
         channelId = c.id;
+        // The author is a REAL account since #2574: the statement queue now
+        // refuses a recipient that does not exist, because it could never be
+        // delivered.
+        const email = `${AUTHOR}@example.test`;
+        await prisma.$executeRawUnsafe(
+            `INSERT INTO "User"("id","emailEncrypted","emailHash","updatedAt") VALUES ($1,$2,$3,NOW())`,
+            AUTHOR, encryptField(email), hashForLookup(email),
+        );
         await joinChannel(ctxFor(AUTHOR), channelId);
     });
 
@@ -87,6 +96,7 @@ describeFn('P9.3c — channel post moderation (#2937)', () => {
         await prisma.moderationAction.deleteMany({ where: { subjectId: { in: ids } } });
         await prisma.contentReport.deleteMany({ where: { subjectId: { in: ids } } });
         await prisma.channel.deleteMany({ where: { id: channelId } });
+        await prisma.$executeRawUnsafe(`DELETE FROM "User" WHERE "id" = $1`, AUTHOR);
         await prisma.$disconnect();
     });
 

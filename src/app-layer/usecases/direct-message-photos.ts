@@ -52,7 +52,7 @@ import { scanOrRefuse } from '@/lib/upload/ingest';
 import { runInUserContext } from '@/lib/db-context';
 import { publishPersonEvent } from '@/lib/notifications/notification-bus';
 import type { UserContext } from '@/app-layer/types';
-import { assertMayWriteToConversation, cleanCaption } from './direct-messages';
+import { assertMaySeeMessage, assertMayWriteToConversation, cleanCaption } from './direct-messages';
 
 /**
  * Cap on what a caller may upload, mirroring `AVATAR_UPLOAD_MAX_BYTES`.
@@ -184,8 +184,13 @@ export async function sendDirectPhoto(
     // stored `image/webp` for every photograph — so a JPEG was served with a
     // WebP content type and, behind the `nosniff` header the egress route
     // sets, would simply have failed to render. The test caught it.
+    //
+    // An animated or multi-page image is REFUSED rather than passed through:
+    // the helper's pass-through stores such a file with its metadata intact,
+    // and here that metadata would be delivered to the other person.
     const stripped = await stripImageMetadata(input.bytes, sniffed, {
         component: 'direct-message-photos',
+        refuseMultiPage: true,
     });
 
     const id = randomUUID();
@@ -254,11 +259,21 @@ export async function sendDirectPhoto(
  * It also makes an ORPHANED object unreachable: a key is resolved only through
  * a row, so bytes written by a transaction that then failed can never be
  * served.
+ *
+ * ## A BLOCK hides the photograph like it hides the timeline
+ *
+ * RLS knows participation and nothing about blocks, so the block half is
+ * `assertMaySeeMessage` — the same participant-based predicate
+ * `readConversation` uses, read before the user-context transaction opens. A
+ * person the other participant has blocked gets the same not-found here that
+ * the timeline gives them; until P11.9 they could still fetch the bytes of a
+ * photograph by its message id.
  */
 export async function readDirectPhoto(
     ctx: UserContext,
     messageId: string,
 ): Promise<{ stream: Readable; mime: string; sha256: string | null }> {
+    await assertMaySeeMessage(ctx, messageId, notThere);
     const row = await runInUserContext(ctx, async (db) =>
         db.directMessage.findUnique({
             where: { id: messageId },

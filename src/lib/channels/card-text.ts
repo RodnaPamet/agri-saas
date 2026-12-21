@@ -51,6 +51,8 @@ export interface CardCopy {
     listingLineWithPrice: (
         vars: { commodity: string; quantity: string; price: string },
     ) => string;
+    /** «Обявата вече не е налична» — a LISTING card whose listing is gone. */
+    listingUnavailable: string;
     schemeHeading: string;
     schemeDeadline: (vars: { date: string }) => string;
     eventHeading: string;
@@ -64,6 +66,12 @@ export interface CardCopy {
 export interface CardView {
     kind: string;
     payload: Record<string, unknown> | null;
+    /**
+     * Set by the server on a LISTING card whose listing is no longer available
+     * (owner ruling 2026-12-21). Optional so an older payload without it reads
+     * as available, which is what it was.
+     */
+    unavailable?: boolean;
 }
 
 /** A non-empty string from an unknown payload field, or null. */
@@ -141,6 +149,12 @@ export function composeCardText(
         };
     }
     if (card.kind === 'LISTING') {
+        // A listing withdrawn, expired, removed or frozen since the card was
+        // written. The server has already nulled its facts; saying so is
+        // better than the null-card fallback, which would show a bare body.
+        if (card.unavailable === true) {
+            return { senderLabel: copy.listingHeading, body: copy.listingUnavailable };
+        }
         const commodity = text(card.payload, 'commodity');
         const quantity = decimalText(card.payload, 'quantityTonnes');
         // NO COMMODITY OR NO QUANTITY, NO CARD — the NEWS arm's rule. A

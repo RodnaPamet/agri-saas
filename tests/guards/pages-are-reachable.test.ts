@@ -467,6 +467,10 @@ describe('every page is reachable from inside the product (#2844, #3037)', () =>
         'src/app/robots.ts',
         'src/app/sitemap.ts',
         'src/lib/auth/guard.ts',
+        // The public read tier's prefix list CLASSIFIES paths for a rate
+        // limit, exactly as `guard.ts` classifies them for the Edge: naming
+        // `/r/` there budgets the referral landing and sends nobody to it.
+        'src/lib/rate-limit/publicReadRateLimit.ts',
         'src/lib/nav/page-segregation.ts',
         'src/components/nav/BackAffordance.tsx',
     ];

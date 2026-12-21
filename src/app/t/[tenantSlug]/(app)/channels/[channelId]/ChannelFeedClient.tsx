@@ -99,7 +99,7 @@ interface PostWire {
      * sentence composed when the card was generated would pick a language for
      * every future reader.
      */
-    card: { kind: string; payload: Record<string, unknown> | null } | null;
+    card: { kind: string; payload: Record<string, unknown> | null; unavailable?: boolean } | null;
 }
 
 interface FeedWire {
@@ -146,6 +146,7 @@ export function ChannelFeedClient({
             listingHeading: t('card.listing.heading'),
             listingLine: (vars) => t('card.listing.line', vars),
             listingLineWithPrice: (vars) => t('card.listing.withPrice', vars),
+            listingUnavailable: t('card.listing.unavailable'),
             schemeHeading: t('card.scheme.heading'),
             schemeDeadline: (vars) => t('card.scheme.deadline', vars),
             eventHeading: t('card.event.heading'),

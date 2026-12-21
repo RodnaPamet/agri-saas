@@ -332,6 +332,31 @@ export function sanitizePlainText(input: string | null | undefined): string {
     return decodeCanonicalEntitiesOnce(stripped).trim();
 }
 
+/**
+ * Remove invisible formatting controls from a short display string — P11.9.
+ *
+ * `sanitizePlainText` strips MARKUP; it leaves Unicode format characters
+ * alone, and for a NAME shown to other people they are a spoofing tool rather
+ * than content: an RLO (U+202E) reverses everything after it, an isolate can
+ * make one farm's name render inside another's, and a zero-width character
+ * makes two visually identical names different strings (and a blank-looking
+ * name non-empty).
+ *
+ * Removed: the bidi embeddings/overrides U+202A–U+202E, the bidi isolates
+ * U+2066–U+2069, zero-width space / non-joiner / joiner U+200B–U+200D, word
+ * joiner U+2060 and the BOM / zero-width no-break space U+FEFF.
+ *
+ * For NAMES, not prose: a ZWJ also builds compound emoji, which a display
+ * name can do without and a long text might not. Apply it after
+ * `sanitizePlainText`, then re-check blankness — a value of only these
+ * characters is empty once they go.
+ */
+const INVISIBLE_CONTROLS = /[\u202A-\u202E\u2066-\u2069\u200B-\u200D\u2060\uFEFF]/g;
+
+export function stripInvisibleControls(input: string): string {
+    return input.replace(INVISIBLE_CONTROLS, '');
+}
+
 // ─── Convenience helpers ────────────────────────────────────────────
 
 /**

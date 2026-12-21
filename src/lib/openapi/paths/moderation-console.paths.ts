@@ -102,6 +102,7 @@ export function registerModerationConsolePaths(registry: OpenAPIRegistry): void 
             + '`GET /api/t/{tenantSlug}/admin/moderation/unexplained-decisions` (#2996). '
             + 'This sentence read "Nothing answers that; it is a separate gap" until that '
             + 'view landed.'
+            + '\n\n**Dispatch\u2019s failure record (#2574).** `deliveryAttempts`, `lastAttemptAt`, `lastFailureReason` and `deliveryFailedAt` say whether a row is waiting its turn or has stopped being tried. A row with `deliveryFailedAt` set is TERMINAL — its recipient or action is gone, the account has no mailbox, or the send failed five times — and stays here on purpose, because it was never delivered. `lastFailureReason` is a code (`no_recipient`, `no_recipient_mailbox`, `action_missing`, `send_failed`), never a provider message.'
             + TWO_DOORS,
         tags: ['Admin'],
         params: TenantParams,
@@ -124,6 +125,10 @@ export function registerModerationConsolePaths(registry: OpenAPIRegistry): void 
                     recipientUserId: z.string(),
                     locale: z.string(),
                     createdAt: z.string().datetime({ offset: true }),
+                    deliveryAttempts: z.number().int().optional(),
+                    lastAttemptAt: z.string().datetime({ offset: true }).nullable().optional(),
+                    deliveryFailedAt: z.string().datetime({ offset: true }).nullable().optional(),
+                    lastFailureReason: z.string().nullable().optional(),
                 })),
             }),
         },
@@ -160,7 +165,7 @@ export function registerModerationConsolePaths(registry: OpenAPIRegistry): void 
             bodyRendered: z.string().min(1),
         }),
         extraResponses: codedErrorResponses({
-            400: 'INVALID_JSON or INVALID_BODY.',
+            400: 'INVALID_JSON, INVALID_BODY, `STATEMENT_ACTION_NOT_FOUND` (no moderation action has `actionId`) or `STATEMENT_RECIPIENT_NOT_FOUND` (no account has `recipientUserId`). The last two are refused before anything is written, because such a statement could never be sent.',
             404: 'Not the platform-support tenant.',
         }),
         success: {
@@ -424,7 +429,8 @@ export function registerModerationConsolePaths(registry: OpenAPIRegistry): void 
             }),
         }),
         extraResponses: codedErrorResponses({
-            400: 'SUSPEND_TARGET_REQUIRED, MODERATION_ACTION_NOT_PERFORMABLE, INVALID_JSON '
+            400: 'SUSPEND_TARGET_REQUIRED, SUSPEND_TARGET_NOT_FOUND (the named account does '
+                + 'not exist; nothing is recorded), MODERATION_ACTION_NOT_PERFORMABLE, INVALID_JSON '
                 + '(unparseable body) or INVALID_BODY (a required field missing). The last two '
                 + 'are separate codes because a malformed body and a well-formed one missing '
                 + 'its rationale are different faults with different fixes.',

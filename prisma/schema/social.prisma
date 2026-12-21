@@ -422,9 +422,37 @@ model StatementOfReasons {
   /// the Art 17 delivery lag, which is a thing a regulator can ask about.
   deliveredAt DateTime?
 
+  /// How many times dispatch has tried and failed to send this row (#2574).
+  ///
+  /// The queue was `deliveredAt IS NULL` ordered oldest-first with nothing
+  /// recording a failure, so a row that could never be sent was re-read at
+  /// the head of every batch and, once 50 of them existed, no newer statement
+  /// was ever reached. Dispatch now orders by this column first, so a row that
+  /// has never been tried is always ahead of one that keeps failing.
+  deliveryAttempts Int @default(0)
+
+  /// When dispatch last failed on this row. A row is not retried until a
+  /// backoff has passed since then.
+  lastAttemptAt DateTime?
+
+  /// TERMINAL: dispatch has stopped trying. Set at once when the row can never
+  /// succeed (the recipient or the action is gone, or the account has no
+  /// mailbox) and after `STATEMENT_MAX_ATTEMPTS` failed sends otherwise.
+  ///
+  /// The row stays UNDELIVERED on purpose — `deliveredAt` stays NULL, so it
+  /// remains in the undelivered view, which is where a statement that never
+  /// went out has to stay visible. This column only stops the retries.
+  deliveryFailedAt DateTime?
+
+  /// Why the last attempt failed, as a CODE (`no_recipient`,
+  /// `no_recipient_mailbox`, `action_missing`, `send_failed`). Never the
+  /// provider's message, which may quote the address.
+  lastFailureReason String?
+
   @@index([actionId])
   @@index([recipientUserId])
   @@index([deliveredAt])
+  @@index([deliveredAt, deliveryFailedAt, deliveryAttempts, createdAt])
 }
 
 /// One person refusing another. ADDITIONAL to `ExchangeBlock`, not a

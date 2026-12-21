@@ -155,3 +155,29 @@ describe('resolvePublicMedia — what it refuses', () => {
         expect(out?.mimeType).toBe('image/png');
     });
 });
+
+describe('resolvePublicMedia — which file a published hash may serve (P11.9)', () => {
+    it('looks the bytes up in the farm-media domain only, not by hash alone', async () => {
+        // The same bytes uploaded elsewhere (evidence, a journal photo) share
+        // the hash. Publishing a logo must serve the logo's record, never one
+        // filed under a domain nobody published.
+        await resolvePublicMedia(HASH);
+        const args = (fakeDb.fileRecord.findFirst.mock.calls as unknown as Array<[{ where: Record<string, unknown> }]>)[0][0];
+        expect(args.where).toMatchObject({ sha256: HASH, domain: 'farm-media' });
+    });
+
+    it.each(['image/svg+xml', 'text/html', 'application/pdf', 'application/octet-stream'])(
+        'refuses to serve a record typed %s',
+        async (mimeType) => {
+            fileRow = { ...fileRow!, mimeType };
+            expect(await resolvePublicMedia(HASH)).toBeNull();
+            expect(mockReadStream).not.toHaveBeenCalled();
+        },
+    );
+
+    it.each(['image/jpeg', 'image/png', 'image/webp'])('CONTROL: serves %s', async (mimeType) => {
+        fileRow = { ...fileRow!, mimeType };
+        const out = await resolvePublicMedia(HASH);
+        expect(out?.mimeType).toBe(mimeType);
+    });
+});

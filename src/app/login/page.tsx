@@ -13,6 +13,7 @@ import { Card } from '@/components/ui/card';
 import { InlineNotice } from '@/components/ui/inline-notice';
 import { Heading } from '@/components/ui/typography';
 import { AgrentLogoMark } from '@/components/layout/AgrentLogo';
+import { resolveLoginCallback } from '@/lib/auth/safe-redirect';
 /**
  * Reserves the credentials-form footprint while the provider list is
  * still resolving (`credentialsEnabled === null`). The login card is
@@ -53,7 +54,15 @@ function LoginForm() {
     const searchParams = useSearchParams();
     // R-1: default post-sign-in destination is /tenants so the picker logic
     // takes over (0 → /no-tenant, 1 → direct, >1 → picker list).
-    const callbackUrl = searchParams?.get('callbackUrl') || '/tenants';
+    //
+    // P11.9: never navigate to the raw query value — `resolveLoginCallback`
+    // refuses anything that leaves this origin (open redirect after sign-in).
+    // `next` is the spelling `buildLoginRedirect`, `/share` and `/account`
+    // send; `callbackUrl` is NextAuth's. Both go through the same resolver.
+    const callbackUrl = resolveLoginCallback(
+        searchParams?.get('callbackUrl') ?? searchParams?.get('next'),
+        typeof window === 'undefined' ? '' : window.location.origin,
+    );
     const verifyStatusParam = searchParams?.get('verifyStatus');
     const verifyStatus: VerifyStatus | null =
         verifyStatusParam === 'verified' ||

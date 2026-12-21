@@ -40,7 +40,8 @@ import {
 import { Fab } from '@/components/ui/fab';
 import { PullToRefresh, useToastWithUndo } from '@/components/ui/hooks';
 import { ScrollToTop } from '@/components/ui/scroll-to-top';
-import { Plus, PenWriting, Trash } from '@/components/ui/icons/nucleo';
+import { GridIcon, Plus, PenWriting, Trash } from '@/components/ui/icons/nucleo';
+import { LeaseParcelsModal, type LeaseParcelsTarget } from './LeaseParcelsModal';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 
 interface LeaseRow {
@@ -127,6 +128,8 @@ export function RentClient({
     );
 
     const [showModal, setShowModal] = useState(false);
+    // «Парцели по договора» (#3636): which register parcels the lease covers.
+    const [parcelsFor, setParcelsFor] = useState<LeaseParcelsTarget | null>(null);
     const [editingId, setEditingId] = useState<string | null>(null);
     const [form, setForm] = useState<FormState>(EMPTY_FORM);
     const [busy, setBusy] = useState(false);
@@ -309,6 +312,17 @@ export function RentClient({
                                 type="button"
                                 onClick={(e) => {
                                     e.stopPropagation();
+                                    setParcelsFor(row.original);
+                                }}
+                                aria-label={t('parcelsAction')}
+                                className="text-content-subtle hover:text-content-default"
+                            >
+                                <GridIcon className="size-4" aria-hidden="true" />
+                            </button>
+                            <button
+                                type="button"
+                                onClick={(e) => {
+                                    e.stopPropagation();
                                     openEdit(row.original);
                                 }}
                                 aria-label={tc('edit')}
@@ -391,6 +405,14 @@ export function RentClient({
                             {t('unpaidFilter')}
                         </Button>
                         {columnsDropdown}
+                        {/* Each owner's rent for a season, from the register (#3636). */}
+                        <a
+                            href={tenantHref('/rent/year')}
+                            className={buttonVariants({ variant: 'secondary', size: 'sm' })}
+                            id="rent-year-link"
+                        >
+                            {t('yearLink')}
+                        </a>
                         {/* The owners and heirs register (#3636). */}
                         <a
                             href={tenantHref('/rent/owners')}
@@ -443,6 +465,7 @@ export function RentClient({
                 </div>
             </ListPageShell.Body>
 
+            {parcelsFor ? <LeaseParcelsModal lease={parcelsFor} onClose={() => setParcelsFor(null)} /> : null}
             <Modal
                 showModal={showModal}
                 setShowModal={setShowModal}

@@ -239,12 +239,18 @@ describeFn('#3063 — the LISTING card and the three ways to be hidden', () => {
         expect((mine[0].cardPayloadJson as Record<string, unknown>).listingId).toBe(live);
     });
 
-    it('carries the seller description as the body, or NULL when there is none', async () => {
+    it('NEVER copies the seller description into the body — a composed sentence instead', async () => {
+        // Owner ruling 2026-12-21: a card is written once and never updated,
+        // so a description copied into `body` outlived the listing it came
+        // from. The body is composed from facts whether or not the seller
+        // wrote a description.
         await mkListing({ description: 'Чиста пшеница, реколта 2026.' });
         const { runChannelCards } = await import('@/app-layer/jobs/channel-cards');
         await runChannelCards();
         let mine = (await cardsOf('LISTING')).filter((c) => c.channelId === OBLAST_CHANNEL);
-        expect(mine[0].body).toBe('Чиста пшеница, реколта 2026.');
+        expect(mine).toHaveLength(1);
+        expect(mine[0].body).not.toContain('реколта');
+        expect(mine[0].body).toContain('Пшеница');
 
         await clearCards();
         await prisma.exchangeListing.deleteMany({ where: { sellerTenantId: TENANT } });
@@ -252,10 +258,9 @@ describeFn('#3063 — the LISTING card and the three ways to be hidden', () => {
         await runChannelCards();
         mine = (await cardsOf('LISTING')).filter((c) => c.channelId === OBLAST_CHANNEL);
         /*
-         * A SENTENCE at the fallback locale, not null — and the first draft of
-         * this suite expected null until the database refused it.
+         * A SENTENCE at the fallback locale, not null —
          * `channel_post_says_something` is a CHECK constraint, so a post must
-         * say something; the schema had already decided the question.
+         * say something.
          *
          * It is composed from the CLIENT's own catalogue keys at
          * `RECIPIENT_FALLBACK_LOCALE`, which is what every outbound email does
@@ -285,6 +290,45 @@ describeFn('#3063 — SCHEME and EVENT', () => {
         }
         expect(cards.some((c) => c.channelId === CROP_CHANNEL)).toBe(true);
         expect(cards.some((c) => c.channelId === OBLAST_CHANNEL)).toBe(false);
+    });
+
+    /*
+     * P11.9 — a SCHEME card is the platform speaking, so it may only carry a
+     * scheme a human APPROVED. The three schemes close TODAY and carry ids
+     * that sort before any cuid, so the generator's "soonest deadline, then
+     * id" order reaches the unreviewed ones FIRST: without the
+     * `reviewStatus` clause the PROPOSED one is the card. The APPROVED one is
+     * the control — "no unreviewed card" is also what a broken generator
+     * produces.
+     */
+    it('P11.9 — never broadcasts a PROPOSED or REJECTED scheme; the APPROVED one is the card', async () => {
+        const { dayKeyToInstant, farmToday } = await import('@/lib/calendar-day-key');
+        const today = dayKeyToInstant(farmToday(new Date()));
+        const ids = {
+            proposed: `0000-p119-${TAG}-a`,
+            rejected: `0000-p119-${TAG}-b`,
+            approved: `0000-p119-${TAG}-c`,
+        };
+        await prisma.supportScheme.createMany({
+            data: [
+                { id: ids.proposed, title: `TEST-ONLY unreviewed ${TAG}`, authority: 'DFZ', applicationClosesAt: today, reviewStatus: 'PROPOSED' },
+                { id: ids.rejected, title: `TEST-ONLY rejected ${TAG}`, authority: 'DFZ', applicationClosesAt: today, reviewStatus: 'REJECTED' },
+                { id: ids.approved, title: `TEST-ONLY approved ${TAG}`, authority: 'DFZ', applicationClosesAt: today, reviewStatus: 'APPROVED' },
+            ],
+        });
+        try {
+            const { runChannelCards } = await import('@/app-layer/jobs/channel-cards');
+            await runChannelCards();
+
+            const cards = await cardsOf('SCHEME');
+            const schemeIds = cards.map((c) => (c.cardPayloadJson as { schemeId?: string } | null)?.schemeId);
+            expect(schemeIds).not.toContain(ids.proposed);
+            expect(schemeIds).not.toContain(ids.rejected);
+            const crop = cards.find((c) => c.channelId === CROP_CHANNEL);
+            expect((crop?.cardPayloadJson as { schemeId?: string } | null)?.schemeId).toBe(ids.approved);
+        } finally {
+            await prisma.supportScheme.deleteMany({ where: { id: { in: Object.values(ids) } } });
+        }
     });
 
     it('EVENT reports DORMANT while no upcoming AgriEvent exists (#3078)', async () => {

@@ -46,7 +46,7 @@ import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 
 import { actOnNotice, REMOVABLE_SUBJECT_KINDS } from '@/app-layer/usecases/moderation';
-import { encryptField } from '@/lib/security/encryption';
+import { encryptField, hashForLookup } from '@/lib/security/encryption';
 
 import { DB_URL, DB_AVAILABLE } from './db-helper';
 
@@ -59,8 +59,24 @@ const SFX = randomUUID().slice(0, 8);
 const made: Record<string, string[]> = {
     ModerationAction: [], StatementOfReasons: [], ContentReport: [],
     ChannelPost: [], Channel: [], ExchangeMessage: [], ExchangeThread: [], ExchangeListing: [],
+    User: [],
 };
 const track = (table: string, id: string) => { made[table].push(id); return id; };
+
+/**
+ * The owner is a REAL account since #2574: `queueStatement` refuses a
+ * recipient that does not exist, because such a statement could never be
+ * delivered — and in production an owner's `User` row always survives
+ * (erasure pseudonymises it rather than deleting it).
+ */
+async function makeOwner(id: string): Promise<string> {
+    const email = `${id}@example.test`;
+    await db.$executeRawUnsafe(
+        `INSERT INTO "User"("id","emailEncrypted","emailHash","updatedAt") VALUES ($1,$2,$3,NOW())`,
+        id, encryptField(email), hashForLookup(email),
+    );
+    return track('User', id);
+}
 
 /** What one removable subject looks like to this test. */
 interface Subject {
@@ -74,6 +90,7 @@ interface Subject {
 async function makeListing(): Promise<Subject> {
     const id = track('ExchangeListing', `el-p910-${SFX}-${randomUUID().slice(0, 8)}`);
     const ownerUserId = `u-p910-${SFX}-seller-${randomUUID().slice(0, 8)}`;
+    await makeOwner(ownerUserId);
     await db.$executeRawUnsafe(
         `INSERT INTO "ExchangeListing"
            ("id","sellerTenantId","sellerUserId","side","kind","commodity",
@@ -99,6 +116,7 @@ async function makeMessage(): Promise<Subject> {
     // The SENDER is the recipient of the statement — not the listing's seller.
     // Getting this wrong tells the wrong farm their message was removed.
     const ownerUserId = `u-p910-${SFX}-sender-${randomUUID().slice(0, 8)}`;
+    await makeOwner(ownerUserId);
     await db.$executeRawUnsafe(
         `INSERT INTO "ExchangeMessage"
            ("id","threadId","senderTenantId","senderUserId","body")
@@ -118,6 +136,7 @@ async function makeChannelPost(): Promise<Subject> {
     );
     const id = track('ChannelPost', `cp-p910-${SFX}-${randomUUID().slice(0, 8)}`);
     const ownerUserId = `u-p910-${SFX}-author-${randomUUID().slice(0, 8)}`;
+    await makeOwner(ownerUserId);
     await db.$executeRawUnsafe(
         `INSERT INTO "ChannelPost"("id","channelId","authorUserId","body","updatedAt")
          VALUES ($1,$2,$3,'добра реколта',NOW())`,
@@ -160,6 +179,7 @@ describeFn('P9.10 — every removal carries a statement of reasons (#2944)', () 
         for (const table of [
             'StatementOfReasons', 'ModerationAction', 'ContentReport',
             'ChannelPost', 'Channel', 'ExchangeMessage', 'ExchangeThread', 'ExchangeListing',
+            'User',
         ]) {
             const ids = made[table];
             if (table === 'StatementOfReasons' || table === 'ModerationAction') {

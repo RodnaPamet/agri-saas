@@ -55,6 +55,7 @@ import { canonicaliseRegionName } from '@/lib/geo/bulgaria-regions';
 import { assertCanAdmin } from '../policies/common';
 import { logEvent } from '../events/audit';
 import { codedBadRequest, codedNotFound } from '@/lib/errors/types';
+import { sanitizePlainText, stripInvisibleControls } from '@/lib/security/sanitize';
 import { projectionPayload, HIDEABLE_FIELDS } from '../projections/public-farm-profile.allowlist';
 import {
     assertPublishableMediaHashes,
@@ -802,18 +803,47 @@ export async function updateFarmBrand(
     // Only the keys the caller sent. `crops` is absent-or-replaced rather
     // than nullable: an empty array IS the cleared state for a list, so a
     // separate null would be a second spelling of the same thing.
+    //
+    // Sanitised HERE (Epic C.5, P11.9), not at render: every field below is
+    // projected onto `/f/{handle}`, the A6 card and share messages, and those
+    // read the stored value. zod only trims and caps length.
     const data: Record<string, unknown> = {};
-    if (input.displayName !== undefined) data.displayName = input.displayName;
-    if (input.tagline !== undefined) data.tagline = input.tagline;
-    if (input.about !== undefined) data.about = input.about;
+    if (input.displayName !== undefined) {
+        // The name is shown to other farms, so invisible / bidi controls go
+        // too (`stripInvisibleControls`). Blank once sanitised is refused —
+        // `null` is how a draft clears its name, and the schema already
+        // refuses an empty string.
+        const displayName =
+            input.displayName === null
+                ? null
+                : stripInvisibleControls(sanitizePlainText(input.displayName)).trim();
+        if (displayName === '') {
+            throw codedBadRequest('FARM_BRAND_DISPLAY_NAME_REQUIRED', 'A public name cannot be blank.');
+        }
+        data.displayName = displayName;
+    }
+    // Optional prose: what sanitises to nothing is stored as cleared.
+    if (input.tagline !== undefined) {
+        const tagline = input.tagline === null ? '' : sanitizePlainText(input.tagline);
+        data.tagline = tagline || null;
+    }
+    if (input.about !== undefined) {
+        const about = input.about === null ? '' : sanitizePlainText(input.about);
+        data.about = about || null;
+    }
     // Canonicalised, never rejected (#2068). The web editor picks from the 28
     // names and the iOS client sends one, but nothing structurally stops a
     // spelling drifting by case — which is precisely what forced #1909 to make
     // the browse filter case-insensitive. Repairing it HERE means the stored
     // value is the one the filter offers, instead of two readers agreeing to
     // be tolerant of each other.
-    if (input.oblast !== undefined) data.oblast = canonicaliseRegionName(input.oblast);
-    if (input.crops !== undefined) data.crops = input.crops;
+    if (input.oblast !== undefined) {
+        const oblast = input.oblast === null ? null : sanitizePlainText(input.oblast) || null;
+        data.oblast = canonicaliseRegionName(oblast);
+    }
+    if (input.crops !== undefined) {
+        data.crops = input.crops.map((crop) => sanitizePlainText(crop)).filter((crop) => crop !== '');
+    }
     if (input.indexable !== undefined) data.indexable = input.indexable;
     // The eye toggles (P6.6, #1815). Same `!== undefined` treatment as every
     // field above: an omitted flag is untouched, so saving a tagline cannot

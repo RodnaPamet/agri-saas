@@ -1,0 +1,48 @@
+/**
+ * The national launch's ONE compliance precondition, and the two gaps the
+ * owner ruled do NOT block it (ADR 0002 OD39, OD40).
+ *
+ * The launch opens registration to the whole country (OD29), and from that
+ * moment the population reading `/privacy` stops being a cohort. So the
+ * runbook must keep "Агрент ООД is registered and named on /privacy and the
+ * Terms" as step 0 — before any console call. Equally, the owner ruled that a
+ * deputy moderator (G-16) and the lawyer's review (G-17) are closed AFTER
+ * launch: a gaps table that silently reads them as blocking would stall a
+ * launch the owner authorised, and one that drops them would lose the gap.
+ */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const ROOT = join(__dirname, '..', '..');
+const read = (p: string) => readFileSync(join(ROOT, p), 'utf8');
+
+describe('launch compliance gate (OD39, OD40)', () => {
+    const runbook = read('docs/runbooks/launch.md');
+    const gaps = read('docs/compliance/gaps.md');
+
+    it('step 0 of the launch checklist is the controller-registration precondition', () => {
+        const checklist = runbook.slice(runbook.indexOf('## Launch-day checklist'));
+        expect(checklist.length).toBeGreaterThan(0);
+        const step0 = checklist.slice(0, checklist.indexOf('\n1. '));
+        expect(step0).toMatch(/^## Launch-day checklist[\s\S]*\n0\. \*\*HARD PRECONDITION/);
+        expect(step0).toContain('Агрент ООД');
+        expect(step0).toContain('/privacy');
+        expect(step0).toContain('/terms');
+    });
+
+    it('step 0 says it is the ONLY compliance precondition', () => {
+        expect(runbook).toMatch(/ONLY compliance precondition/);
+    });
+
+    it.each(['G-16', 'G-17'])('%s is recorded as a known gap that does not block the launch', (id) => {
+        const row = gaps.split('\n').find((l) => l.startsWith(`| ${id} |`));
+        expect(row).toBeDefined();
+        expect(row).toMatch(/does not block it/);
+        expect(row).toMatch(/AFTER launch/);
+    });
+
+    it('G-15 (registration) stays the blocking one', () => {
+        const row = gaps.split('\n').find((l) => l.startsWith('| G-15 |'));
+        expect(row).toMatch(/Blocks the national launch/);
+    });
+});

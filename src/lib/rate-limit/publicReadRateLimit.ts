@@ -143,6 +143,12 @@ const PUBLIC_READ_PREFIXES: readonly string[] = [
     // 60/min page budget workable where the exclusion note above says it is
     // not for `/login` — there the assets were the problem.
     '/f/',
+    // P11.9 — the referral landing `/r/{code}` (P10.5). The same shape as
+    // `/f/`: anonymous, `force-dynamic`, a database read per view (the code,
+    // then the inviter's published name). The trailing slash is load-bearing
+    // for the `/f/` reason: a bare `/r` would claim `/robots.txt`,
+    // `/register` and `/reset-password`.
+    '/r/',
 ];
 
 /**

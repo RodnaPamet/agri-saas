@@ -58,6 +58,7 @@ import { runWithoutRls } from '@/lib/db/rls-middleware';
 import { getStorageProvider } from '@/lib/storage';
 import { isDownloadAllowed } from '@/lib/storage/av-scan';
 import { logger } from '@/lib/observability/logger';
+import { FARM_MEDIA_DOMAIN, FARM_MEDIA_TYPES } from '@/lib/public-profile/farm-media';
 
 /**
  * A hex sha256 and nothing else.
@@ -129,9 +130,14 @@ export async function resolvePublicMedia(hash: string): Promise<PublicMediaObjec
     if (!published) return null;
 
     // 2 — the bytes. Reached ONLY because step 1 said this hash is published.
+    //
+    // `domain` as well as the hash (P11.9): identical bytes uploaded to any
+    // other surface share the hash, and the record that may be served is the
+    // one filed for PUBLICATION, never whichever record of those bytes the
+    // database returns first.
     const file = await runWithoutRls({ reason: 'public-media-read' }, (db) =>
         db.fileRecord.findFirst({
-            where: { sha256: hash, deletedAt: null, status: 'STORED' },
+            where: { sha256: hash, domain: FARM_MEDIA_DOMAIN, deletedAt: null, status: 'STORED' },
             select: { pathKey: true, mimeType: true, sizeBytes: true, scanStatus: true },
         }),
     );
@@ -155,6 +161,16 @@ export async function resolvePublicMedia(hash: string): Promise<PublicMediaObjec
         logger.warn('public-media.refused_by_scan_gate', {
             component: 'public-farm-media',
             scanStatus: file.scanStatus,
+        });
+        return null;
+    }
+
+    // The egress Content-Type is the record's, so it is allowlisted: an
+    // anonymous, indexable route serves a raster image or nothing (P11.9).
+    if (!FARM_MEDIA_TYPES.includes(file.mimeType)) {
+        logger.warn('public-media.refused_type', {
+            component: 'public-farm-media',
+            mimeType: file.mimeType,
         });
         return null;
     }

@@ -921,3 +921,60 @@ describe('rich-text sanitiser coverage — structural completeness', () => {
         },
     );
 });
+
+/**
+ * P11.9 — PUBLIC plaintext fields, registered by hand.
+ *
+ * Everything above is derived from `ENCRYPTED_FIELDS`, so a field that is
+ * deliberately NOT encrypted is outside its inventory — and the public farm
+ * profile is plaintext precisely because it is published. Those fields are
+ * the MOST exposed free text in the product (an anonymous, indexable page, the
+ * A6 card, share messages), so they are held to the same field-level rule
+ * here: each must be bound to a sanitiser at its write path, by name, with
+ * the same detector.
+ *
+ * Hand-registered rather than derived, because "user-supplied, public,
+ * plaintext" is not a property the schema records. A new public text column
+ * on one of these models belongs here in the same diff.
+ */
+const PUBLIC_PLAINTEXT_COVERAGE: Readonly<
+    Record<string, { usecases: readonly string[]; schemaFile: string; fields: readonly string[] }>
+> = {
+    FarmBrand: {
+        usecases: ['src/app-layer/usecases/public-farm-profile.ts'],
+        schemaFile: 'prisma/schema/public-profile.prisma',
+        fields: ['displayName', 'tagline', 'about', 'oblast', 'crops'],
+    },
+};
+
+describe('public plaintext fields are sanitised at the usecase (P11.9)', () => {
+    const entries = Object.entries(PUBLIC_PLAINTEXT_COVERAGE).flatMap(([model, e]) =>
+        e.fields.map((field) => [model, field, e] as const),
+    );
+
+    it('the registry selects something, and every usecase file exists', () => {
+        expect(entries.length).toBeGreaterThanOrEqual(5);
+        for (const [, , e] of entries) {
+            for (const u of e.usecases) expect(fileExists(u)).toBe(true);
+        }
+    });
+
+    it.each(entries)('%s.%s is still a column of the model (no stale entry)', (model, field, e) => {
+        const schema = readFile(e.schemaFile);
+        const body = schema.match(new RegExp(String.raw`model ${model} \{([\s\S]*?)\n\}`))?.[1] ?? '';
+        expect(body.length).toBeGreaterThan(0);
+        expect(body).toMatch(new RegExp(String.raw`\n\s*${field}\s+String`));
+    });
+
+    it.each(entries)('%s.%s is bound to a sanitiser at its write path', (_model, field, e) => {
+        const src = e.usecases.map((u) => readFile(u)).join('\n');
+        expect(findFieldBinding(src, field)).not.toBeNull();
+    });
+
+    it('CONTROL: the detector misses a field once its sanitiser call is removed', () => {
+        const real = readFile('src/app-layer/usecases/public-farm-profile.ts');
+        const mutated = real.replace(/sanitizePlainText\(input\.about\)/g, 'input.about');
+        expect(mutated).not.toBe(real);
+        expect(findFieldBinding(mutated, 'about')).toBeNull();
+    });
+});

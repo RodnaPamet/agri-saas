@@ -125,7 +125,18 @@ const ChannelPostSchema = z
                     + '`{ tag, title, url, source, publishedAt }`. The framing copy is '
                     + 'the reader\'s, from `channels.card.*`, because one channel is '
                     + 'read in both languages and a sentence composed at generation '
-                    + 'time would pick a language for every future reader.',
+                    + 'time would pick a language for every future reader. A LISTING '
+                    + 'card\'s facts are resolved from the LIVE listing on every read, '
+                    + 'and are NULL (same keys) when `unavailable` is true.',
+            }),
+            unavailable: z.boolean().optional().openapi({
+                description:
+                    'True on a LISTING card whose listing is no longer available — '
+                    + 'withdrawn, sold, expired, removed by moderation or frozen by a '
+                    + 'deletion request. Resolved at read time; the card then carries no '
+                    + 'listing facts and `body` is a «no longer available» sentence. '
+                    + 'Always false for other kinds. Absent from older servers, where it '
+                    + 'reads as false.',
             }),
         }).nullable().openapi({
             description:
@@ -342,8 +353,16 @@ export function registerChannelPaths(registry: OpenAPIRegistry): void {
         description:
             'Idempotent: leaving something you are not in is not an error. Reporting one '
             + 'would tell a caller whether a membership exists, which is not theirs to '
-            + 'know.',
+            + 'know.\n\n'
+            + 'A BANNED member cannot leave: the ban lives on the membership row, so '
+            + 'deleting it would let a leave-and-rejoin escape the ban. That is a 403 '
+            + '`CHANNEL_BANNED_CANNOT_LEAVE`, and the channel stays in the caller\'s list '
+            + 'with `banned: true`.',
         tags: TAGS,
+        extraResponses: codedErrorResponses({
+            403: 'CHANNEL_BANNED_CANNOT_LEAVE — the caller is banned from this channel, '
+                + 'and the membership row that carries the ban is kept.',
+        }),
         success: {
             status: 200,
             description: 'Left, or was never a member.',
@@ -734,10 +753,11 @@ export function registerChannelPaths(registry: OpenAPIRegistry): void {
             + 'Readable by a NON-MEMBER, exactly as the feed is: `channel_post_select` '
             + 'admits any authenticated caller, so a narrower rule here would be a second '
             + 'and disagreeing answer to one question, and a wider one is not available.\n\n'
-            + 'A HIDDEN parent still serves its thread. The feed already shows a hidden '
-            + 'post as `deleted` rather than omitting it, precisely so its replies do not '
-            + 'dangle, and withholding the thread would let the moderation of one post '
-            + 'silently remove other people\'s words. Each reply is collapsed by the same '
+            + 'A parent the AUTHOR retracted still serves its thread — the replies are '
+            + 'other people\'s words. A parent REMOVED by a moderator or AUTO-HIDDEN by '
+            + 'the report threshold does not: the answer is an empty page with '
+            + '`parentHidden: true` (absent otherwise), never a 404, because the feed '
+            + 'still shows that parent as `deleted`. Each reply is collapsed by the same '
             + 'rule as a feed post, so an auto-hidden reply comes back empty rather than '
             + 'serving text the moderation path took down.',
         tags: TAGS,
@@ -761,6 +781,11 @@ export function registerChannelPaths(registry: OpenAPIRegistry): void {
             schema: z.object({
                 replies: z.array(ChannelPostSchema),
                 hasMore: z.boolean(),
+                parentHidden: z.literal(true).optional().openapi({
+                    description:
+                        'Present (and true) only when the parent was removed by a '
+                        + 'moderator or auto-hidden; `replies` is then empty.',
+                }),
             }),
         },
     });
@@ -801,7 +826,7 @@ export function registerChannelPaths(registry: OpenAPIRegistry): void {
             }),
         }),
         extraResponses: codedErrorResponses({
-            400: 'CHANNEL_POST_REQUIRED, CHANNEL_POST_TOO_LONG, CHANNEL_ARCHIVED, CHANNEL_SLOW_MODE, CHANNEL_TOO_MANY_MENTIONS, CHANNEL_THREAD_TOO_DEEP (replying to a reply) or CHANNEL_POST_DELETED (the parent was retracted, so a reply would render beneath «изтрито» with no context).',
+            400: 'CHANNEL_POST_REQUIRED, CHANNEL_POST_TOO_LONG, CHANNEL_ARCHIVED, CHANNEL_SLOW_MODE, CHANNEL_TOO_MANY_MENTIONS, CHANNEL_THREAD_TOO_DEEP (replying to a reply) or CHANNEL_POST_DELETED (the parent was retracted, removed by a moderator or auto-hidden, so a reply would render beneath «изтрито» with no context).',
             403: 'CHANNEL_NOT_A_MEMBER or CHANNEL_BANNED; or NOT_A_MEMBER_OF_THAT_FARM for a `tenantSlug` the caller is not an ACTIVE member of (#2989).',
             404: 'CHANNEL_POST_NOT_FOUND, or the flag is off.',
         }),
@@ -918,7 +943,7 @@ export function registerChannelPaths(registry: OpenAPIRegistry): void {
         extraResponses: codedErrorResponses({
             411: UPLOAD_LENGTH_REQUIRED_411,
             413: UPLOAD_BODY_LIMIT_413,
-            400: 'INVALID_BODY, FILE_TOO_LARGE, FILE_EMPTY, FILE_TYPE_NOT_ALLOWED, VOICE_NOTE_DURATION_REQUIRED, VOICE_NOTE_TOO_LONG, VOICE_NOTE_HAS_LOCATION or CHANNEL_ARCHIVED.',
+            400: 'INVALID_BODY, FILE_TOO_LARGE, FILE_EMPTY, FILE_TYPE_NOT_ALLOWED, IMAGE_UNREADABLE, IMAGE_ANIMATED_NOT_ALLOWED (an animated or multi-page photograph — its metadata is not stripped frame by frame), VOICE_NOTE_DURATION_REQUIRED, VOICE_NOTE_TOO_LONG, VOICE_NOTE_HAS_LOCATION or CHANNEL_ARCHIVED.',
             403: 'CHANNEL_NOT_A_MEMBER, CHANNEL_BANNED or CHANNEL_SLOW_MODE.',
             404: 'CHANNEL_NOT_FOUND, or the flag is off.',
         }),

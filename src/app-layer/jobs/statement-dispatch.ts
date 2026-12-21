@@ -47,6 +47,29 @@
  *
  * One failure does not abort the batch either. A single unreachable mailbox
  * must not stop every other statement that day.
+ *
+ * ## A failure is RECORDED, so it cannot hold the head of the queue (#2574)
+ *
+ * The queue used to be `deliveredAt IS NULL`, oldest first, with nothing
+ * remembering a failure. A row that could never be sent — its recipient or its
+ * action gone, or an account with no mailbox — was therefore read again at the
+ * front of every run, and once a batch's worth of them existed no newer
+ * statement was ever reached. Every new decision went unexplained behind rows
+ * that could not be explained either.
+ *
+ * Now each failure increments `deliveryAttempts` and stamps `lastAttemptAt`:
+ *
+ *   - the batch is ordered by attempts FIRST, so a row never tried is always
+ *     ahead of one that keeps failing, and only then oldest-first;
+ *   - a row is not retried until `RETRY_BACKOFF_MS` has passed since its last
+ *     failure, so a transient outage is retried without spinning;
+ *   - a row that CANNOT succeed is made terminal at once (`deliveryFailedAt`),
+ *     and one that fails to send `STATEMENT_MAX_ATTEMPTS` times becomes
+ *     terminal too.
+ *
+ * Terminal is NOT delivered. `deliveredAt` stays NULL, so the row stays in the
+ * undelivered view with its failure reason beside it — the compliance gap
+ * stays visible; only the retrying stops.
  */
 import { randomUUID } from 'node:crypto';
 
@@ -60,6 +83,52 @@ import type { JobRunResult } from './types';
 
 /** How many to attempt per run. Bounded so one run cannot hold the queue. */
 const DEFAULT_BATCH = 50;
+
+/** Failed sends before a row stops being retried. Exported for the tests. */
+export const STATEMENT_MAX_ATTEMPTS = 5;
+
+/**
+ * How long after a failed send before the row is tried again. An hour, so the
+ * five attempts span a provider outage of several hours rather than five
+ * consecutive 10-minute runs.
+ */
+export const STATEMENT_RETRY_BACKOFF_MS = 60 * 60 * 1000;
+
+/** Why the last attempt failed — a code, never a provider message. */
+type FailureReason = 'no_recipient' | 'no_recipient_mailbox' | 'action_missing' | 'send_failed';
+
+/**
+ * Record a failed attempt. `terminal` stops the retries now; otherwise the row
+ * becomes terminal once it reaches `STATEMENT_MAX_ATTEMPTS`.
+ *
+ * Its own try/catch: a failure to RECORD a failure must not stop the batch,
+ * and the row is then simply retried as it would have been before #2574.
+ */
+async function recordFailure(
+    row: { id: string; deliveryAttempts: number },
+    reason: FailureReason,
+    terminal: boolean,
+    now: Date,
+): Promise<void> {
+    const attempts = row.deliveryAttempts + 1;
+    try {
+        await prisma.statementOfReasons.update({
+            where: { id: row.id },
+            data: {
+                deliveryAttempts: attempts,
+                lastAttemptAt: now,
+                lastFailureReason: reason,
+                ...(terminal || attempts >= STATEMENT_MAX_ATTEMPTS ? { deliveryFailedAt: now } : {}),
+            },
+        });
+    } catch (err) {
+        logger.warn('statement-dispatch.record_failure_failed', {
+            component: 'statement-dispatch',
+            statementId: row.id,
+            error: err instanceof Error ? err.message : String(err),
+        });
+    }
+}
 
 export interface StatementDispatchPayload {
     /** Cap for this run. Defaults to 50. */
@@ -79,13 +148,30 @@ export async function runStatementDispatch(
 
     // The privileged client: `StatementOfReasons` denies `app_user` for every
     // command, so there is no session context that could read this queue.
+    const now = new Date();
     const pending = await prisma.statementOfReasons.findMany({
-        where: { deliveredAt: null },
-        // Oldest first — the lag is the thing being measured, and P5's exit
-        // criterion is a median handling time.
-        orderBy: { createdAt: 'asc' },
+        where: {
+            deliveredAt: null,
+            // Terminal rows are not retried; they stay in the undelivered VIEW.
+            deliveryFailedAt: null,
+            // A failed row waits out its backoff before it is tried again.
+            OR: [
+                { lastAttemptAt: null },
+                { lastAttemptAt: { lt: new Date(now.getTime() - STATEMENT_RETRY_BACKOFF_MS) } },
+            ],
+        },
+        // FEWEST attempts first, so a row never tried is ahead of one that
+        // keeps failing (#2574); then oldest first — the lag is the thing being
+        // measured, and P5's exit criterion is a median handling time.
+        orderBy: [{ deliveryAttempts: 'asc' }, { createdAt: 'asc' }],
         take,
-        select: { id: true, actionId: true, recipientUserId: true, createdAt: true },
+        select: {
+            id: true,
+            actionId: true,
+            recipientUserId: true,
+            createdAt: true,
+            deliveryAttempts: true,
+        },
     });
     scanned = pending.length;
 
@@ -117,8 +203,11 @@ export async function runStatementDispatch(
             if (!recipient?.email) {
                 // No mailbox to send to. Left UNDELIVERED on purpose: this is
                 // a compliance gap, not a row to tidy away, and the console's
-                // undelivered view is where it has to remain visible.
+                // undelivered view is where it has to remain visible. TERMINAL,
+                // because no retry can make a mailbox appear — retrying it is
+                // exactly what used to hold the head of the queue (#2574).
                 skipped += 1;
+                await recordFailure(row, recipient ? 'no_recipient_mailbox' : 'no_recipient', true, now);
                 logger.warn('statement-dispatch.no_recipient_mailbox', {
                     component: 'statement-dispatch',
                     statementId: row.id,
@@ -134,6 +223,7 @@ export async function runStatementDispatch(
             const action = actions.get(row.actionId);
             if (!action) {
                 skipped += 1;
+                await recordFailure(row, 'action_missing', true, now);
                 logger.warn('statement-dispatch.action_missing', {
                     component: 'statement-dispatch',
                     statementId: row.id,
@@ -199,8 +289,10 @@ export async function runStatementDispatch(
             });
         } catch (err) {
             // One unreachable mailbox must not stop the batch, and the row
-            // stays undelivered so the next run retries it.
+            // stays undelivered so a later run retries it — after the
+            // backoff, and behind every row not yet tried.
             skipped += 1;
+            await recordFailure(row, 'send_failed', false, now);
             logger.warn('statement-dispatch.send_failed', {
                 component: 'statement-dispatch',
                 statementId: row.id,

@@ -26,6 +26,7 @@ import { appendPlatformAuditEntry } from '@/lib/audit/platform-audit-writer';
 import { sanitizePlainText } from '@/lib/security/sanitize';
 import { resolveRecipientLocale } from '@/lib/email/recipient-locale';
 import { env } from '@/env';
+import { codedBadRequest } from '@/lib/errors/types';
 
 import { composeStatementBody } from './statement-body';
 
@@ -67,6 +68,41 @@ export async function queueStatement(input: {
     actor: ModerationActor;
     bodyRendered: string;
 }): Promise<{ statementId: string }> {
+    // Both ids must name something, before a row is written (#2574's shape).
+    //
+    // Neither is an FK — `StatementOfReasons` references by id only — so a
+    // mistyped id on the console used to queue a statement that dispatch could
+    // never send: no action to read the rationale from, or no person to send
+    // it to. Such a row holds a place in the queue and reads as "pending" in
+    // the undelivered view, which is a false account of a legal obligation.
+    // Refusing at the door is the honest answer, and the moderator can correct
+    // the id while they still have it in front of them.
+    //
+    // Every automatic caller queues AFTER its own transaction commits, so the
+    // action it just recorded is visible to this read.
+    const [action, recipient] = await Promise.all([
+        prisma.moderationAction.findUnique({
+            where: { id: input.actionId },
+            select: { id: true },
+        }),
+        prisma.user.findUnique({
+            where: { id: input.recipientUserId },
+            select: { id: true },
+        }),
+    ]);
+    if (!action) {
+        throw codedBadRequest(
+            'STATEMENT_ACTION_NOT_FOUND',
+            'No moderation action has that id.',
+        );
+    }
+    if (!recipient) {
+        throw codedBadRequest(
+            'STATEMENT_RECIPIENT_NOT_FOUND',
+            'No account has that id.',
+        );
+    }
+
     const statementId = `sor-${randomUUID()}`;
     await prisma.statementOfReasons.create({
         data: {

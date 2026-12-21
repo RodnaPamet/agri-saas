@@ -2774,9 +2774,23 @@ and the retry lives per-ROW instead.** The job stamps `deliveredAt` only after a
 send resolves, so retrying the RUN would re-send every statement that already
 went out in the failed batch. A per-row failure is caught, counted as
 `itemsSkipped`, and left undelivered — which is a retry at the right
-granularity, because the queue IS `deliveredAt IS NULL` and the next scheduled
-run picks it up. The run therefore reports `success: true` with a non-zero skip
+granularity, because the queue IS `deliveredAt IS NULL` and a later run picks
+it up. The run therefore reports `success: true` with a non-zero skip
 count: the RUN worked, and the undelivered rows are the finding.
+
+**A failure is RECORDED, so it cannot hold the head of the queue (#2574).**
+"Oldest undelivered first" with no memory of failure meant a row that could
+never be sent — recipient or action gone, no mailbox — was re-read at the front
+of every batch, and once 50 existed no newer statement was ever reached. Each
+failure now bumps `deliveryAttempts` and stamps `lastAttemptAt`; the batch is
+ordered by attempts FIRST, a failed row waits an hour before a retry, and a row
+that cannot succeed (or has failed five sends) gets `deliveryFailedAt` —
+TERMINAL, but still `deliveredAt IS NULL`, so it stays in the undelivered view
+with its `lastFailureReason`. `queueStatement` also refuses an `actionId` or
+`recipientUserId` that names nothing (`STATEMENT_ACTION_NOT_FOUND` /
+`STATEMENT_RECIPIENT_NOT_FOUND`), so such a row is not written in the first
+place. The erasure sweep has the same shape on `User.erasureAttempts`: a
+blocked erasure goes behind every request not yet refused, and is never dropped.
 
 **A failed send must leave the row undelivered**, and that is the assertion
 worth protecting. A row marked delivered on a failed send is the worst available
@@ -3241,7 +3255,8 @@ because verifying an empty chain proves nothing. The verdict is
 **A blocked erasure is a RETRY, not a partial success.** `eraseAccount` is one
 transaction and Postgres aborts on the first error, so tripping the last-OWNER
 trigger rolls the whole thing back: `pseudonymisedAt` stays NULL and tomorrow's
-sweep tries again. Catching per statement would need a savepoint per model and
+sweep tries again — behind every request not yet refused, because the sweep
+counts the refusal on `User.erasureAttempts` and orders by it (#2574). Catching per statement would need a savepoint per model and
 would leave half-erased accounts — data still present, and nothing left saying
 it should go.
 
@@ -3293,13 +3308,22 @@ behaviour in the exit criteria.
 - **Not visible to other farms** — `ExchangeListing.suppressedForDeletionAt`,
   set at request and cleared at cancel.
 
-**The exemption is a PREFIX rule, and that is load-bearing.** `/api/auth/` and
-`/api/account/` are exempt because session lifecycle and self-service account
-management are not "content". Nine wrapped mutation routes would otherwise each
-need to remember an opt-out — `account/deletion` (both methods), `auth/logout`,
-`auth/token`, `auth/token/refresh`, and the four native sign-in POSTs. A
-forgotten one does not fail a test; it strands a person inside the freeze. Write
-the trailing slash.
+**`/api/auth/` is exempt by PREFIX; `/api/account/` by an explicit list
+(P11.9).** Every route under `/api/auth/` is session lifecycle — `auth/logout`,
+`auth/token`, `auth/token/refresh`, the four native sign-in POSTs — and a
+forgotten opt-out would strand a person inside the freeze, so a prefix is the
+right shape there. Write the trailing slash. `/api/account/` was a prefix too
+until P11.9, and that exempted `PATCH /api/account/profile` (the display name)
+and `POST /api/account/avatar` (the photo) — both shown to other farms, while
+the notice promised the account had stopped being visible. Both are frozen
+now; `src/lib/auth/deletion-freeze-exempt.ts` lists the account routes that
+stay open as `[path, methods]` — the way out (`account/deletion`, both
+methods), lifecycle (`sessions`, `passkeys`), private settings
+(`language`, `bottom-tabs`, …) and REMOVING one's own data (avatar DELETE,
+assistant memory). The inversion of risk is handled by
+`privacy-notice-freeze-is-enforced`, which derives every account mutation from
+the filesystem and requires each to be exempt there or named as deliberately
+frozen, so a new account route fails CI until somebody decides.
 
 **`status: 'ACTIVE'` in the suppression's `where` is the correctness argument.**
 The restore clears every row the column marks, so the suppression must mark only
@@ -4535,6 +4559,18 @@ is the shape that recurses. **The ban keeps its membership row** — deleting it
 would let the person rejoin and post again, and `@@unique([channelId, userId])`
 stops a second row being minted to escape through.
 
+**The policies restrict ROWS; two BEFORE triggers hold the moderation COLUMNS
+(P11.9).** `channel_membership_update`/`_delete` let a member touch their own
+row and `channel_post_update` lets an author touch their own post, and a policy
+cannot compare OLD with NEW — so `channel_membership_moderation_guard` refuses
+an `app_user` write to `bannedAt` and an `app_user` DELETE of a banned row, and
+`channel_post_moderation_guard` refuses `app_user` writes to
+`removedByModerationAt`, `autoHiddenAt`, the card columns and `kind = 'CARD'`.
+They key on `current_setting('role')`, the `superuser_bypass` predicate, and are
+plain (not `SECURITY DEFINER`) functions. `leaveChannel` refuses a banned
+member with `CHANNEL_BANNED_CANNOT_LEAVE` for the same reason: leaving used to
+delete the row that carries the ban.
+
 **Mentions are a TABLE and are READ-ONLY to a session.** A cap of five is only
 enforceable if mentions are constrained rather than derived from body text, and
 there is no `app_user` INSERT arm because a mention is a NOTIFICATION TRIGGER:
@@ -4956,12 +4992,28 @@ down — the freeze most seriously, because nobody would look there.
 CHECK constraint, so a card always needs a `body` — which is the plain-text
 FALLBACK for a client that does not render cards, while `composeCardText`
 builds the real sentence from `cardPayloadJson` in the reader's language. For
-NEWS, SCHEME and EVENT that fallback is the source's own title. A
-description-less LISTING has no such text, so its fallback is composed from the
-CLIENT's own `channels.card.*` keys at `RECIPIENT_FALLBACK_LOCALE` — the
-decision this product already makes for every outbound email whose reader is
-unknown. One set of keys, so the two surfaces cannot word a listing
-differently.
+NEWS, SCHEME and EVENT that fallback is the source's own title. A LISTING's
+fallback is composed from the CLIENT's own `channels.card.*` keys at
+`RECIPIENT_FALLBACK_LOCALE` (`@/lib/channels/listing-card-body`) — the decision
+this product already makes for every outbound email whose reader is unknown.
+One set of keys, so the two surfaces cannot word a listing differently.
+
+**A LISTING card resolves at READ time, and its stored body is never served**
+(owner ruling 2026-12-21). A card is written once and nothing updates it, and
+until then its `body` was the seller's DESCRIPTION — so a listing later
+withdrawn, expired, removed or frozen for deletion stayed advertised in its
+oblast channel and findable by its seller's words in channel search. Now every
+read path re-reads the live listings of a page's LISTING cards in ONE
+privileged `in:` query after the transaction closes
+(`channel-listing-card-state`, beside the farm-handle read for the same two
+reasons), against the SAME four conditions the generator writes with. A live
+listing's card carries its CURRENT facts and a composed body; any other reads
+`card.unavailable: true`, every fact NULL (same payload keys, `listingId`
+included) and «Обявата вече не е налична». The generator no longer copies the
+description, and channel search excludes LISTING cards from its body match —
+the live state cannot be joined in a user-context `where`, and pre-ruling rows
+still hold descriptions. Do not reintroduce the stored body or the description:
+the read path is what covers the rows written before the ruling.
 
 **`CardCopy` carries two RESOLVERS** — `commodityName` and `dayLabel` — because
 a LISTING payload holds `commodity: "wheat"` and a SCHEME payload a day key:
