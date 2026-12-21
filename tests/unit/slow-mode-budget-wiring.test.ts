@@ -51,6 +51,7 @@ import {
     API_MUTATION_LIMIT,
     SLOW_MODE_MUTATION_LIMIT,
     LOGIN_LIMIT,
+    CHANNEL_POST_LIMIT,
 } from '@/lib/security/rate-limit';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -182,6 +183,34 @@ describe('slow mode does NOT reach the three places it would be wrong', () => {
         expect(lastConfig().maxAttempts).toBe(LOGIN_LIMIT.maxAttempts);
         expect(lastConfig().maxAttempts)
             .not.toBe(SLOW_MODE_MUTATION_LIMIT.maxAttempts);
+    });
+
+    it('NARROWS an explicit preset that is LOOSER than the slow tier (P11.9)', async () => {
+        // `CHANNEL_POST_LIMIT` (20/min) is the first explicit preset looser
+        // than slow mode's 15/min. Under the old "default tier only" rule a new
+        // account gained budget on the channel routes merely because they got
+        // a preset; slow mode must never LOOSEN anything, in either direction.
+        getToken.mockResolvedValue(newToken());
+        const handler = withApiErrorHandling(ok, {
+            rateLimit: { config: CHANNEL_POST_LIMIT, scope: 'channel-post' },
+        });
+
+        await handler(post(), { params: Promise.resolve({}) });
+
+        expect(CHANNEL_POST_LIMIT.maxAttempts).toBeGreaterThan(SLOW_MODE_MUTATION_LIMIT.maxAttempts);
+        expect(lastConfig().maxAttempts).toBe(SLOW_MODE_MUTATION_LIMIT.maxAttempts);
+        expect(lastKey()).toContain('channel-post-slow');
+    });
+
+    it('control: the same looser preset is untouched for an ESTABLISHED account', async () => {
+        getToken.mockResolvedValue(establishedToken());
+        const handler = withApiErrorHandling(ok, {
+            rateLimit: { config: CHANNEL_POST_LIMIT, scope: 'channel-post' },
+        });
+
+        await handler(post(), { params: Promise.resolve({}) });
+
+        expect(lastConfig().maxAttempts).toBe(CHANNEL_POST_LIMIT.maxAttempts);
     });
 
     it('leaves a BUCKETED route alone', async () => {

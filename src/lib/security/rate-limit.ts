@@ -429,6 +429,46 @@ export const PHOTO_HINT_LIMIT: RateLimitConfig = {
 };
 
 /**
+ * Channel posts AND replies — 20 per minute per person (P11.9, owner ruling
+ * 2026-12-21).
+ *
+ * The default tier is 60/min, which lets one account fill a channel's feed
+ * faster than anybody can read it. Posts and replies share ONE scope
+ * (`channel-post`), because a reply is a post — a separate budget for each
+ * would make the way round the cap "reply to anything", the same argument
+ * slow mode's `assertNotSlowed` makes for applying to both.
+ *
+ * Per CALLER (no `getBucket`): the harm is one person flooding, and a channel
+ * is a shared space whose own `slowModeSeconds` is the per-channel lever.
+ * An explicit config takes the route out of slow mode's population (P5.5a);
+ * that is fine, because 20/min is already tighter than slow mode's 15/min is
+ * loose for this act, and the channel's own slow mode still applies.
+ */
+export const CHANNEL_POST_LIMIT: RateLimitConfig = {
+    maxAttempts: 20,
+    windowMs: 60 * 1000,
+};
+
+/**
+ * Photo / voice uploads into a channel or a direct conversation — 10 per HOUR
+ * per person (P11.9, owner ruling 2026-12-21).
+ *
+ * Every upload is bytes on disk and a malware scan, so the default 60/min tier
+ * lets one account write gigabytes an hour. An hour rather than a minute for
+ * `DM_OPEN_LIMIT`'s reason: a per-minute cap of any size is defeated by
+ * patience, and storage accrues over hours. The per-file byte caps
+ * (`CHANNEL_PHOTO_MAX_BYTES`, `VOICE_NOTE_MAX_BYTES`, `DM_PHOTO_MAX_BYTES`) are
+ * already under the owner's 10 MB ceiling and are not raised here.
+ *
+ * The channel route and the DM photo route use separate scopes, so a person
+ * sharing photos in a conversation does not lose their channel budget.
+ */
+export const SOCIAL_MEDIA_UPLOAD_LIMIT: RateLimitConfig = {
+    maxAttempts: 10,
+    windowMs: 60 * 60 * 1000,
+};
+
+/**
  * SCIM provisioning: 300/min per bearer, 600/min per IP.
  *
  * `/api/scim/` is in `PUBLIC_PATH_PREFIXES`, so these requests are NOT

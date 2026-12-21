@@ -2849,12 +2849,16 @@ population is already-authenticated users and the window is one token lifetime.
 Only an explicit `null` means "never confirmed"; collapsing `null` and
 `undefined` would make every old session look unverified.
 
-**Slow mode narrows the DEFAULT tier ONLY**, and the exclusions are the
-existing semantics of those options rather than new exceptions:
+**Slow mode narrows a per-caller tier LOOSER than itself, and never a tighter
+one.** It read "the DEFAULT tier ONLY" until P11.9, which held because every
+explicit preset was tighter than 15/min; `CHANNEL_POST_LIMIT` (20/min) is the
+first that is not, so `resolveRateLimitScope` now compares RATES. The
+exclusions are the existing semantics of those options rather than new
+exceptions:
 
 | | why it is excluded |
 |---|---|
-| a route with an explicit `config` | every such preset today is already tighter, so overriding would LOOSEN the route |
+| a route with an explicit `config` at or below 15/min | overriding it would LOOSEN the route |
 | a `getBucket` route | the bucket REPLACES the per-caller key and caps a SHARED resource; narrowing it throttles everyone sharing it |
 | a `getUserId` override route | the id bounding that budget is the TARGET user, not the caller |
 | an anonymous or unreadable caller | slow mode is a statement about an ACCOUNT; applying it to a per-IP key punishes a whole CGNAT egress |
@@ -4497,8 +4501,8 @@ hour, caller-keyed — and NOT slow mode.** The route declares an explicit
 REPLACE the per-caller key to cap a shared resource, which is wrong when the
 harm is spread across 100 unrelated people, and it would also put the route
 outside slow mode's population. Slow mode does not apply either way — it
-narrows the DEFAULT tier only, and a route with an explicit config is excluded
-because every such preset is already tighter. Asserted on the SOURCE, because
+narrows only a tier looser than its own 15/min, and `DM_OPEN_LIMIT`'s 5 per
+hour is far tighter. Asserted on the SOURCE, because
 a response cannot show which key bounded it.
 
 **The property test compares SETS, not counts of leaks.** 40 people × 200
@@ -5074,7 +5078,9 @@ exists" cannot be read as "there is somebody to notify".
 over an empty population for ever — green, silent and indistinguishable from
 working. That is #2844 and P9.3's entry-point rule. The card gates on
 `social.channels` rather than a flag of its own, so the control cannot be dark
-while the feature needing it is live.
+while the feature needing it is live — and since P11.9 the `PUT` route gates on
+the same flag (404 when off), where it used to write the column with the card
+hidden.
 
 **Its schema is NOT strict, and that was a correction.** The docblock credited
 `.strict()` with refusing a misspelled `optin`; a mutation removing it left
