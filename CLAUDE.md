@@ -3131,8 +3131,8 @@ had to be fixed in the same change.
 
 ### P5.6a — one registry for export and erasure, derived from the DMMF
 
-`src/lib/privacy/personal-data-registry.ts` classifies every tenantless
-person-naming column (#1597). `GET /api/account/export` is its first consumer;
+`src/lib/privacy/personal-data-registry.ts` classifies every person-naming
+column (#1597). `GET /api/account/export` is its first consumer;
 the erasure is the second.
 
 **ONE registry, two consumers, and that is the whole design.** A column
@@ -3142,13 +3142,17 @@ drift, so there is one, and each entry carries a `Disposition` both consumers
 read: `ERASE_AND_EXPORT`, `ERASE_ONLY`, `RETAIN_AND_EXPORT`, `RETAIN_ONLY`.
 
 **It is DERIVED-complete.** `tests/guards/personal-data-registry-complete.test.ts`
-walks `Prisma.dmmf.datamodel.models` and fails when a tenantless model gains a
+walks `Prisma.dmmf.datamodel.models` and fails when a model gains a
 person-naming column that nobody has classified — which is what #1597 asked
 for, because pseudonymisation is an UPDATE across enumerated columns rather
 than a cascade and "a new table holding a person id is a new place to forget".
-Measured: **67 models carry a person column, 18 tenantless** (this registry's
-population) and **49 tenant-scoped** (farm records, out of scope). The guard
-prints both so the split is visible rather than implied.
+**A `tenantId` does not make a row a farm record.** The guard looked only at
+tenantless models until 2026-12-21, so sessions with IP addresses, push
+endpoints, notifications and assistant conversations (all tenant-scoped, all
+one person's own data) outlived an erasure. Every person-naming model is now
+in the registry or in `FARM_RECORD_MODELS` with a reason. Rows that name a
+person by ADDRESS (outbox, invites, verification codes) carry no `*UserId`, so
+`deleteRowsKeyedByEmail` in `account-erasure.ts` handles them.
 
 **The person column is matched by SUFFIX, not by a list of spellings.** The
 schema uses at least seven — `reporterUserId`, `blockerUserId`, `blockedUserId`,

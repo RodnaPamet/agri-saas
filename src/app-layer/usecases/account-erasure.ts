@@ -176,9 +176,12 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
     const applied = await prisma.$transaction(async (tx) => {
         const existing = await tx.user.findUnique({
             where: { id: userId },
-            select: { id: true, pseudonymisedAt: true },
+            select: { id: true, email: true, emailHash: true, pseudonymisedAt: true },
         });
         if (!existing || existing.pseudonymisedAt) return false;
+
+        // While the row still holds the address — the update below replaces it.
+        await deleteRowsKeyedByEmail(tx, existing.email, existing.emailHash);
 
         // BEFORE the registry loop, which overwrites the very authorship
         // columns these reads select by.
@@ -240,12 +243,6 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
         // the one asserting the hash is gone — it received a hash of the
         // tombstone instead of null, which is the right OUTCOME by a mechanism
         // I had wrong.
-        // What the registry cannot reach (#3211). `UserIdentityLink` is
-        // tenant-scoped, so it is outside the TENANTLESS registry above, and it
-        // carries the original e-mail (`emailAtLinkTime`) and lets that farm's
-        // IdP keep resolving to this row — the `Account` entry's own reason.
-        await tx.userIdentityLink.deleteMany({ where: { userId } });
-
         await tx.user.update({
             where: { id: userId },
             data: {
@@ -310,6 +307,35 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
     });
 
     return { userId, applied, deleted, pseudonymised, blocked };
+}
+
+/**
+ * Rows that name the person by ADDRESS rather than by id.
+ *
+ * The registry is derived from `*UserId` columns, so it cannot see these: a
+ * mail in the outbox (address, subject and rendered text), an invitation sent
+ * to them, a verification code. Each would keep the original address after the
+ * account's own copy of it is gone.
+ *
+ * Matched on the address as stored and lower-cased, by equality. A
+ * case-insensitive match compiles to a pattern match, in which `_` and `%` are
+ * wildcards and `_` is common in addresses, so it could remove somebody else's
+ * rows. Both invite kinds store the address lower-cased.
+ */
+async function deleteRowsKeyedByEmail(
+    tx: TxClient,
+    email: string | null,
+    emailHash: string | null,
+): Promise<void> {
+    if (email) {
+        const addresses = [...new Set([email, email.toLowerCase()])];
+        await tx.notificationOutbox.deleteMany({ where: { toEmail: { in: addresses } } });
+        await tx.tenantInvite.deleteMany({ where: { email: { in: addresses } } });
+        await tx.orgInvite.deleteMany({ where: { email: { in: addresses } } });
+    }
+    if (emailHash) {
+        await tx.emailVerificationCode.deleteMany({ where: { emailHash } });
+    }
 }
 
 /**
