@@ -28,6 +28,7 @@ jest.mock('next/navigation', () => ({
 import { AI_CONSENT_URL, forgetAiConsentThisPage, useAiConsentGate } from '@/components/ai/ai-consent';
 import { AiConsentCard } from '@/app/account/profile/AiConsentCard';
 import messages from '../../messages/en/app.json';
+import { restoreViewport, setViewport } from './viewport';
 
 const REQUIRED = { consentedAt: null, version: null, currentVersion: 'v-test', provider: 'Anthropic', required: true };
 const GIVEN = { ...REQUIRED, consentedAt: '2026-12-21T10:00:00.000Z', version: 'v-test', required: false };
@@ -68,72 +69,79 @@ beforeEach(() => {
     apiDelete.mockReset();
 });
 
-it('asks once: Agree posts the version the screen showed and lets the feature run', async () => {
-    apiGet.mockResolvedValue(REQUIRED);
-    apiPost.mockResolvedValue(GIVEN);
-    const onResult = jest.fn();
-    wrap(<Harness onResult={onResult} />);
+// The consent screen is a <Modal>, which is a drawer on a phone and a dialog
+// on a desktop — so every case runs on both.
+describe.each(['mobile', 'desktop'] as const)('on %s', (viewport) => {
+    beforeEach(() => setViewport(viewport));
+    afterEach(restoreViewport);
 
-    fireEvent.click(screen.getByText('use AI'));
-    const agree = await screen.findByText(messages.aiConsent.dialog.agree);
-    // The screen names the provider.
-    expect(document.body.textContent).toContain('Anthropic');
-    fireEvent.click(agree);
+    it('asks once: Agree posts the version the screen showed and lets the feature run', async () => {
+        apiGet.mockResolvedValue(REQUIRED);
+        apiPost.mockResolvedValue(GIVEN);
+        const onResult = jest.fn();
+        wrap(<Harness onResult={onResult} />);
 
-    await waitFor(() => expect(onResult).toHaveBeenCalledWith(true));
-    expect(apiPost).toHaveBeenCalledWith(AI_CONSENT_URL, { agree: true, version: 'v-test' });
+        fireEvent.click(screen.getByText('use AI'));
+        const agree = await screen.findByText(messages.aiConsent.dialog.agree);
+        // The screen names the provider.
+        expect(document.body.textContent).toContain('Anthropic');
+        fireEvent.click(agree);
 
-    // Asked ONCE: a second use on the same page neither re-fetches nor re-asks.
-    apiGet.mockClear();
-    fireEvent.click(screen.getByText('use AI'));
-    await waitFor(() => expect(onResult).toHaveBeenCalledTimes(2));
-    expect(onResult).toHaveBeenLastCalledWith(true);
-    expect(apiGet).not.toHaveBeenCalled();
-});
+        await waitFor(() => expect(onResult).toHaveBeenCalledWith(true));
+        expect(apiPost).toHaveBeenCalledWith(AI_CONSENT_URL, { agree: true, version: 'v-test' });
 
-it('«Not now» records nothing and keeps the feature from running', async () => {
-    apiGet.mockResolvedValue(REQUIRED);
-    const onResult = jest.fn();
-    wrap(<Harness onResult={onResult} />);
-
-    fireEvent.click(screen.getByText('use AI'));
-    fireEvent.click(await screen.findByText(messages.aiConsent.dialog.notNow));
-
-    await waitFor(() => expect(onResult).toHaveBeenCalledWith(false));
-    expect(apiPost).not.toHaveBeenCalled();
-});
-
-it('does not show the screen to a person who already agreed', async () => {
-    apiGet.mockResolvedValue(GIVEN);
-    const onResult = jest.fn();
-    wrap(<Harness onResult={onResult} />);
-
-    fireEvent.click(screen.getByText('use AI'));
-    await waitFor(() => expect(onResult).toHaveBeenCalledWith(true));
-    expect(screen.queryByText(messages.aiConsent.dialog.agree)).toBeNull();
-});
-
-it('settings: withdrawing calls DELETE and the next AI use asks again', async () => {
-    // Prime the in-page memo with an agreement, as an earlier feature would.
-    apiGet.mockResolvedValue(GIVEN);
-    const onResult = jest.fn();
-    wrap(
-        <>
-            <AiConsentCard initialConsentedAt="2026-12-21T10:00:00.000Z" provider="Anthropic" />
-            <Harness onResult={onResult} />
-        </>,
-    );
-    fireEvent.click(screen.getByText('use AI'));
-    await waitFor(() => expect(onResult).toHaveBeenCalledWith(true));
-
-    apiDelete.mockResolvedValue(REQUIRED);
-    await act(async () => {
-        fireEvent.click(screen.getByText(messages.aiConsent.settings.withdraw));
+        // Asked ONCE: a second use on the same page neither re-fetches nor re-asks.
+        apiGet.mockClear();
+        fireEvent.click(screen.getByText('use AI'));
+        await waitFor(() => expect(onResult).toHaveBeenCalledTimes(2));
+        expect(onResult).toHaveBeenLastCalledWith(true);
+        expect(apiGet).not.toHaveBeenCalled();
     });
-    await waitFor(() => expect(apiDelete).toHaveBeenCalledWith(AI_CONSENT_URL));
-    expect(await screen.findByText(messages.aiConsent.settings.agree)).toBeTruthy();
 
-    apiGet.mockResolvedValue(REQUIRED);
-    fireEvent.click(screen.getByText('use AI'));
-    expect(await screen.findByText(messages.aiConsent.dialog.agree)).toBeTruthy();
+    it('«Not now» records nothing and keeps the feature from running', async () => {
+        apiGet.mockResolvedValue(REQUIRED);
+        const onResult = jest.fn();
+        wrap(<Harness onResult={onResult} />);
+
+        fireEvent.click(screen.getByText('use AI'));
+        fireEvent.click(await screen.findByText(messages.aiConsent.dialog.notNow));
+
+        await waitFor(() => expect(onResult).toHaveBeenCalledWith(false));
+        expect(apiPost).not.toHaveBeenCalled();
+    });
+
+    it('does not show the screen to a person who already agreed', async () => {
+        apiGet.mockResolvedValue(GIVEN);
+        const onResult = jest.fn();
+        wrap(<Harness onResult={onResult} />);
+
+        fireEvent.click(screen.getByText('use AI'));
+        await waitFor(() => expect(onResult).toHaveBeenCalledWith(true));
+        expect(screen.queryByText(messages.aiConsent.dialog.agree)).toBeNull();
+    });
+
+    it('settings: withdrawing calls DELETE and the next AI use asks again', async () => {
+        // Prime the in-page memo with an agreement, as an earlier feature would.
+        apiGet.mockResolvedValue(GIVEN);
+        const onResult = jest.fn();
+        wrap(
+            <>
+                <AiConsentCard initialConsentedAt="2026-12-21T10:00:00.000Z" provider="Anthropic" />
+                <Harness onResult={onResult} />
+            </>,
+        );
+        fireEvent.click(screen.getByText('use AI'));
+        await waitFor(() => expect(onResult).toHaveBeenCalledWith(true));
+
+        apiDelete.mockResolvedValue(REQUIRED);
+        await act(async () => {
+            fireEvent.click(screen.getByText(messages.aiConsent.settings.withdraw));
+        });
+        await waitFor(() => expect(apiDelete).toHaveBeenCalledWith(AI_CONSENT_URL));
+        expect(await screen.findByText(messages.aiConsent.settings.agree)).toBeTruthy();
+
+        apiGet.mockResolvedValue(REQUIRED);
+        fireEvent.click(screen.getByText('use AI'));
+        expect(await screen.findByText(messages.aiConsent.dialog.agree)).toBeTruthy();
+    });
 });
