@@ -88,3 +88,39 @@ export function sanitizeRedirectPath(next: string | null | undefined): string {
     // backslash variant before it.
     return next.startsWith('/') ? next : decoded;
 }
+
+/** Where `/login` sends a browser when the caller named nowhere usable. */
+export const LOGIN_DEFAULT_DESTINATION = '/tenants';
+
+/**
+ * The post-sign-in destination for `/login?callbackUrl=…` (P11.9).
+ *
+ * `/login` read `callbackUrl` straight off the query and assigned it to
+ * `window.location.href` after a successful password or passkey sign-in, so
+ * `/login?callbackUrl=https://evil.example` signed somebody in on the real
+ * site and then handed them to a page of the attacker's choosing — the most
+ * convincing moment to show a fake "session expired, sign in again". NextAuth's
+ * own same-origin check only covers its OAuth redirect; both credential paths
+ * use `redirect: false` and navigate themselves.
+ *
+ * NextAuth itself puts an ABSOLUTE same-origin URL into `callbackUrl` when it
+ * bounces a failed OAuth flow back to `pages.signIn`, so a same-origin
+ * absolute URL is reduced to its path rather than refused; everything else
+ * goes through `sanitizeRedirectPath`. `/` — what that returns for anything it
+ * refuses — becomes the page's existing default, `/tenants`.
+ */
+export function resolveLoginCallback(raw: string | null | undefined, origin: string): string {
+    if (!raw) return LOGIN_DEFAULT_DESTINATION;
+    let candidate = raw;
+    if (!raw.startsWith('/')) {
+        try {
+            const url = new URL(raw);
+            if (url.origin !== origin) return LOGIN_DEFAULT_DESTINATION;
+            candidate = `${url.pathname}${url.search}${url.hash}`;
+        } catch {
+            return LOGIN_DEFAULT_DESTINATION;
+        }
+    }
+    const safe = sanitizeRedirectPath(candidate);
+    return safe === '/' ? LOGIN_DEFAULT_DESTINATION : safe;
+}
