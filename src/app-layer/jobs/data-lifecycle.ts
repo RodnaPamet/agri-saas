@@ -18,6 +18,7 @@
  */
 import { Prisma } from '@prisma/client';
 import { purgeEvidenceBytes } from '@/app-layer/usecases/evidence-bytes';
+import { appendAuditEntry } from '@/lib/audit/audit-writer';
 import { prisma as defaultPrisma } from '@/lib/prisma';
 import { SOFT_DELETE_MODELS, withDeleted } from '@/lib/soft-delete';
 import { runJob } from '@/lib/observability/job-runner';
@@ -91,6 +92,38 @@ export interface RetentionSweepResult {
     expired: number;
 }
 
+/**
+ * Delete one row for good and record it, in one transaction.
+ *
+ * The DATA_PURGED entry is the only trace an irreversible delete leaves, so it
+ * goes through the hash chain like every other entry — a row inserted beside
+ * the chain is one that verification cannot vouch for — and it commits with
+ * the delete or not at all.
+ */
+async function purgeRow(
+    db: typeof defaultPrisma,
+    model: string,
+    record: { id: string; tenantId: string },
+    details: Record<string, unknown>,
+): Promise<void> {
+    await db.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe(`DELETE FROM "${model}" WHERE "id" = $1`, record.id);
+        await appendAuditEntry(
+            {
+                tenantId: record.tenantId,
+                userId: null,
+                actorType: 'SYSTEM',
+                action: 'DATA_PURGED',
+                entity: model,
+                entityId: record.id,
+                details: JSON.stringify(details),
+            },
+            tx,
+            { onCallerTransaction: true },
+        );
+    });
+}
+
 // ═══════════════════════════════════════════════════════════════════
 // 1. Purge Soft-Deleted Records (across all models)
 // ═══════════════════════════════════════════════════════════════════
@@ -154,24 +187,10 @@ export async function purgeSoftDeletedOlderThan(
                 }
 
                 for (const record of candidates) {
-                    await db.$executeRawUnsafe(
-                        `DELETE FROM "${model}" WHERE "id" = $1`,
-                        record.id,
-                    );
-
-                    // Emit audit event
-                    await db.auditLog.create({
-                        data: {
-                            tenantId: record.tenantId,
-                            action: 'DATA_PURGED',
-                            entity: model,
-                            entityId: record.id,
-                            details: JSON.stringify({
-                                reason: 'soft_delete_grace_expired',
-                                graceDays,
-                                purgedAt: now.toISOString(),
-                            }),
-                        },
+                    await purgeRow(db, model, record, {
+                        reason: 'soft_delete_grace_expired',
+                        graceDays,
+                        purgedAt: now.toISOString(),
                     });
 
                     purged++;
@@ -250,24 +269,11 @@ export async function purgeExpiredEvidenceOlderThan(
             }
 
             for (const ev of candidates) {
-                await db.$executeRawUnsafe(
-                    'DELETE FROM "Evidence" WHERE "id" = $1',
-                    ev.id,
-                );
-
-                await db.auditLog.create({
-                    data: {
-                        tenantId: ev.tenantId,
-                        action: 'DATA_PURGED',
-                        entity: 'Evidence',
-                        entityId: ev.id,
-                        details: JSON.stringify({
-                            title: ev.title,
-                            reason: 'expired_evidence_grace_exceeded',
-                            graceDays,
-                            purgedAt: now.toISOString(),
-                        }),
-                    },
+                await purgeRow(db, 'Evidence', ev, {
+                    title: ev.title,
+                    reason: 'expired_evidence_grace_exceeded',
+                    graceDays,
+                    purgedAt: now.toISOString(),
                 });
 
                 purged++;
@@ -341,17 +347,17 @@ export async function runRetentionSweep(
                     });
 
                     // Emit audit event
-                    await db.auditLog.create({
-                        data: {
-                            tenantId: record.tenantId,
-                            action: 'DATA_EXPIRED',
-                            entity: model,
-                            entityId: record.id,
-                            details: JSON.stringify({
-                                reason: 'retention_period_elapsed',
-                                expiredAt: now.toISOString(),
-                            }),
-                        },
+                    await appendAuditEntry({
+                        tenantId: record.tenantId,
+                        userId: null,
+                        actorType: 'SYSTEM',
+                        action: 'DATA_EXPIRED',
+                        entity: model,
+                        entityId: record.id,
+                        details: JSON.stringify({
+                            reason: 'retention_period_elapsed',
+                            expiredAt: now.toISOString(),
+                        }),
                     });
 
                     expired++;
