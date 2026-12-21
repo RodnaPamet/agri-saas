@@ -4068,6 +4068,42 @@ farm, best-effort, never for one's own code, recording `farmTenantId`. The flag
 is resolved for the code's OWNER, not the anonymous visitor — a cohort row
 answers off for a null user.
 
+### P10.4 — the «Начало» blocks live INSIDE «Табло», and each answers for itself
+
+Owner ruling 2026-12-21: four blocks on the existing dashboard — «Чакат
+отговор», grain prices, «Днес в стопанството», «Активни теми» — and NO
+"followed farms". They are not a nav destination and not a page; «Табло»
+stays the screen's name. One read, `GET /api/t/{slug}/dashboard/home`
+(`getHomeBlocks`), serves the web and iOS. Note:
+`docs/implementation-notes/2026-12-21-p10-4-home-blocks.md`.
+
+**Every block carries a `state`, and a failing block never fails the read.**
+`off` (a flag or module says the block does not exist for this person — render
+NOTHING), `restricted` (PAST_DUE closed it), `unavailable` (could not read;
+logged) and `ok`. Only an `ok` with an empty list may render as "nothing here".
+Collapsing `unavailable` into an empty list is the silent-degrade shape the
+cadastre overlay shipped for weeks.
+
+**Two contexts.** DMs and channels are person-scoped (`app.user_id`, #1664), so
+the route resolves a `UserContext` beside the tenant one; an API key is not a
+person and gets both person blocks `off` rather than a refused read. The DM
+block depends on NO module (P8.4) — only `social.direct-messages`. Top threads
+gates on `social.channels` and reads ONLY channels the person has joined
+(unbanned, not archived): it never suggests one, which is P9.2's rule.
+
+**Prices are dated and never hidden when stale.** The block reuses
+`getMarketReferences` (which already lets a stale ZarnoBorsa yield to a
+fresher source, #3550) and adds `stale` from `STALE_AFTER_DAYS`, so a feed
+that stopped shows its last price with its date and «Неактуална» rather than
+vanishing or posing as today's. A crop with no price at all is named in
+`missing`. PAST_DUE is honoured through `assertNotPastDueRestricted(ctx,
+'trends')`, caught into `restricted`.
+
+**Not persisted, `no-store`.** The DM block carries another person's words, so
+`/dashboard/home` is not in `PERSISTABLE_PATHS`. The MECHANISATOR persona never
+reaches it: `/dashboard/` is outside `isOperatorAllowedPath`, and the usecase
+refuses the role too.
+
 ### P10.8 — «Предположение на ИИ», and why the photo is never stored
 
 `POST /api/t/{slug}/photo-hint` (multipart `photo`) answers a cautious hint from

@@ -277,7 +277,135 @@ const FieldBriefingPayload = z
             '`briefing: null` alone cannot tell these apart.',
     });
 
+// ─── /dashboard/home (P10.4) ──────────────────────────────────────────
+
+const HomeBlockState = z.enum(['ok', 'off', 'restricted', 'unavailable']).openapi({
+    description:
+        '`ok` — read; an empty list then means "nothing to show". `off` — a flag or module ' +
+        'says this block does not exist for the caller: render NOTHING, not an empty card. ' +
+        '`restricted` — the account payment is outstanding (PAST_DUE). `unavailable` — the ' +
+        'server could not read this block; the other blocks are unaffected. Treat an ' +
+        'unrecognised value as `unavailable`.',
+});
+
+const HomeAwaitingAnswer = z
+    .object({
+        state: HomeBlockState,
+        items: z.array(
+            z.object({
+                conversationId: z.string().openapi({ description: 'A direct conversation id; open it at the DM thread.' }),
+                lastMessageAt: z.string().datetime(),
+                preview: z.string().nullable().openapi({ description: 'The newest message text, or null when it was deleted.' }),
+            }),
+        ),
+        truncated: z.boolean().openapi({
+            description: 'True when only the caller\'s newest 20 conversations were checked and more exist.',
+        }),
+    })
+    .openapi('HomeAwaitingAnswerBlock');
+
+const HomePrices = z
+    .object({
+        state: HomeBlockState,
+        items: z.array(
+            z.object({
+                commodity: z.string(),
+                pricePerTonne: z.number(),
+                currency: z.string(),
+                observedAt: z.string().openapi({ description: '`YYYY-MM-DD` of the observation — show it.' }),
+                source: z.string(),
+                stale: z.boolean().openapi({
+                    description: 'True when the newest price is older than its source\'s freshness window. Show it as not current; never hide the date.',
+                }),
+            }),
+        ),
+        missing: z.array(z.string()).openapi({ description: 'Headline crops with no usable price at all.' }),
+    })
+    .openapi('HomePricesBlock');
+
+const HomeFarmToday = z
+    .object({
+        state: HomeBlockState,
+        tasks: z.object({
+            dueToday: z.number().int(),
+            overdue: z.number().int(),
+            items: z.array(
+                z.object({
+                    id: z.string(),
+                    title: z.string(),
+                    status: z.string(),
+                    dueAt: z.string().datetime(),
+                    overdue: z.boolean(),
+                }),
+            ),
+        }),
+        journal: z.object({
+            state: HomeBlockState,
+            count: z.number().int(),
+            items: z.array(
+                z.object({
+                    id: z.string(),
+                    type: z.string(),
+                    title: z.string(),
+                    occurredAt: z.string().datetime(),
+                }),
+            ),
+        }),
+    })
+    .openapi('HomeFarmTodayBlock');
+
+const HomeTopThreads = z
+    .object({
+        state: HomeBlockState,
+        items: z.array(
+            z.object({
+                postId: z.string(),
+                channelId: z.string(),
+                channelNameBg: z.string(),
+                channelNameEn: z.string(),
+                kind: z.string(),
+                body: z.string().openapi({ description: 'Empty for a photo-only post.' }),
+                replyCount: z.number().int(),
+                createdAt: z.string().datetime(),
+                resolved: z.boolean(),
+            }),
+        ),
+    })
+    .openapi('HomeTopThreadsBlock');
+
+const HomeBlocksPayload = z
+    .object({
+        today: z.string().openapi({ description: 'The Europe/Sofia day the blocks describe, `YYYY-MM-DD`.' }),
+        generatedAt: z.string().datetime(),
+        awaitingAnswer: HomeAwaitingAnswer,
+        prices: HomePrices,
+        farmToday: HomeFarmToday,
+        topThreads: HomeTopThreads,
+    })
+    .openapi('HomeBlocks');
+
 export function registerDashboardPaths(registry: OpenAPIRegistry): void {
+    op(registry, {
+        method: 'get',
+        path: '/api/t/{tenantSlug}/dashboard/home',
+        operationId: 'getHomeBlocks',
+        summary: 'The «Начало» blocks on the farm dashboard',
+        description:
+            'P10.4. One read for four blocks: direct-message requests awaiting the caller\'s ' +
+            'answer, the benchmark grain prices, the farm\'s tasks and journal for today ' +
+            '(Europe/Sofia), and the busiest threads in channels the caller has JOINED.\n\n' +
+            '**Every block carries its own `state`, and one block failing never fails the ' +
+            'others.** `off` means render nothing for that block. The two person-scoped blocks ' +
+            '(`awaitingAnswer`, `topThreads`) are `off` when their flag ' +
+            '(`social.direct-messages`, `social.channels`) is off for the caller, or when the ' +
+            'credential is an API key. `awaitingAnswer` depends on no module; ' +
+            '`farmToday.journal` needs JOURNAL. Top threads never suggests a channel the caller ' +
+            'has not joined. `Cache-Control: no-store` — the DM block carries message text.',
+        tags: ['Dashboard'],
+        params: TenantParams,
+        success: { status: 200, description: 'The four blocks.', schema: HomeBlocksPayload },
+    });
+
     op(registry, {
         method: 'get',
         path: '/api/t/{tenantSlug}/dashboard/ag',
