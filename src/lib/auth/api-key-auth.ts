@@ -333,11 +333,13 @@ export interface ApiKeyAuthResult {
     valid: true;
     apiKey: TenantApiKey & { tenant: Tenant };
     ctx: RequestContext;
+    /** The key's creator asked to be deleted: reads work, new records do not. */
+    creatorDeletionPending: boolean;
 }
 
 export interface ApiKeyAuthError {
     valid: false;
-    reason: 'not_found' | 'expired' | 'revoked' | 'invalid_format';
+    reason: 'not_found' | 'expired' | 'revoked' | 'inactive' | 'invalid_format';
 }
 
 export type ApiKeyVerifyResult = ApiKeyAuthResult | ApiKeyAuthError;
@@ -363,7 +365,19 @@ export async function verifyApiKey(
     // Look up by hash (unique index — fast)
     const apiKey = await prisma.tenantApiKey.findUnique({
         where: { keyHash },
-        include: { tenant: true },
+        include: {
+            tenant: true,
+            createdBy: {
+                select: {
+                    suspendedAt: true,
+                    deletionRequestedAt: true,
+                    tenantMemberships: {
+                        where: { status: 'ACTIVE' },
+                        select: { tenantId: true, role: true, customRole: { select: { baseRole: true } } },
+                    },
+                },
+            },
+        },
     });
 
     if (!apiKey) {
@@ -378,6 +392,25 @@ export async function verifyApiKey(
     // Check expiry
     if (apiKey.expiresAt && apiKey.expiresAt < new Date()) {
         return { valid: false, reason: 'expired' };
+    }
+
+    // A key acts AS its creator — that is whose id every row it writes carries —
+    // so it stands only while the farm exists and that person could still mint
+    // it: not suspended, and an ACTIVE admin of this farm. Computed here rather
+    // than by revoking on each of those events, so there is no path that can
+    // forget to, and a reinstated person's integrations resume.
+    //
+    // One reason for all of them: which one applies is about a person, and a
+    // machine caller has no use for it.
+    const membership = apiKey.createdBy.tenantMemberships.find((m) => m.tenantId === apiKey.tenantId);
+    const creatorRole = membership?.customRole?.baseRole ?? membership?.role;
+    if (
+        apiKey.tenant.deletedAt ||
+        apiKey.createdBy.suspendedAt ||
+        !creatorRole ||
+        !computePermissions(creatorRole).canAdmin
+    ) {
+        return { valid: false, reason: 'inactive' };
     }
 
     // Update lastUsedAt (fire-and-forget — don't block auth)
@@ -410,7 +443,12 @@ export async function verifyApiKey(
         apiKeyScopes: scopes,
     };
 
-    return { valid: true, apiKey, ctx };
+    return {
+        valid: true,
+        apiKey,
+        ctx,
+        creatorDeletionPending: apiKey.createdBy.deletionRequestedAt !== null,
+    };
 }
 
 // ─── Internal Helpers ───

@@ -2962,7 +2962,8 @@ carries no user — and delete the rowless entry in the same change.
 ### P5.9 — suspension, and why the check is in `getSessionOrThrow` of all places
 
 `User.suspendedAt` is read on every authenticated request but ONE, so a suspension takes
-effect on the next one (#1600). Policy in `src/lib/auth/suspension.ts`, the
+effect on the next one (#1600), and `verifyApiKey` reads it for a key's creator,
+together with their ACTIVE admin membership. Policy in `src/lib/auth/suspension.ts`, the
 platform verbs in `src/app-layer/usecases/account-suspension.ts`.
 
 **It closes #1635, which is the thing to understand first.**

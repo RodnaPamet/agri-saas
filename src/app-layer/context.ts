@@ -583,6 +583,15 @@ async function tryApiKeyAuth(
         throw unauthorized('API key does not belong to this tenant');
     }
 
+    // The deletion freeze (#1655). Its own seam reads the SESSION's person and
+    // a key has none, so the person behind the key is asked about here.
+    if (result.creatorDeletionPending && !['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
+        throw codedForbidden(
+            'ACCOUNT_DELETION_PENDING',
+            'The account that created this API key is scheduled for deletion, so it cannot create new records.',
+        );
+    }
+
     // Override requestId from the header if available
     const requestId = getRequestId(req);
     result.ctx.requestId = requestId;

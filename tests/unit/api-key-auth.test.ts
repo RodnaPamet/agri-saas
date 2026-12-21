@@ -157,6 +157,11 @@ describe('API Key — Verification', () => {
                 createdAt: new Date(),
                 updatedAt: new Date(),
                 tenant: MOCK_TENANT,
+                createdBy: {
+                    suspendedAt: null,
+                    deletionRequestedAt: null,
+                    tenantMemberships: [{ tenantId: 'tenant-1', role: 'ADMIN', customRole: null }],
+                },
                 ...overrides,
             },
         };
