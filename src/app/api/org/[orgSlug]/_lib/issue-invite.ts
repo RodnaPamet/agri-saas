@@ -13,6 +13,7 @@ import type { OrgContext } from '@/app-layer/types';
 import { createOrgInviteToken } from '@/app-layer/usecases/org-invites';
 import { inviterLocale } from '@/lib/email/inviter-locale';
 import { sendInviteEmail } from '@/lib/email/invite-email';
+import { enforceInviteLimit } from '@/lib/invites/invite-rate-limit';
 import { resolvePublicOrigin } from '@/lib/http/request-origin';
 
 const ORG_ROLE_LABEL: Record<OrgRole, string> = {
@@ -25,6 +26,9 @@ export async function issueOrgInvite(
     ctx: OrgContext,
     input: { email: string; role: OrgRole },
 ): Promise<NextResponse> {
+    const limited = await enforceInviteLimit(req, ctx.userId);
+    if (limited) return limited;
+
     const result = await createOrgInviteToken(ctx, input);
 
     // Email the acceptance link to the recipient. Best-effort: the invite is

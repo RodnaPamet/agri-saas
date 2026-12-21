@@ -606,13 +606,14 @@ export const SIGNUP_LIMIT: RateLimitConfig = {
 };
 
 /**
- * Tenant invite creation: 20 per hour per tenant.
+ * Invite creation: 20 per hour per PERSON, across every farm and
+ * organization they invite into (`enforceInviteLimit`).
  *
  * Threat model: a compromised ADMIN account flooding the TenantInvite
  * table (storage abuse) or sending phishing invites at scale. 20/hr is
  * comfortable for legitimate batch onboarding while creating a tight
- * audit trail for abuse. Keyed by (tenant, IP) so a multi-browser
- * attacker with one session still burns the same budget.
+ * audit trail for abuse. Not keyed by farm: creating another farm is
+ * free, so a per-farm budget is as large as the inviter wants it.
  */
 export const TENANT_INVITE_CREATE_LIMIT: RateLimitConfig = {
     maxAttempts: 20,
