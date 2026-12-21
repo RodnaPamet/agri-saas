@@ -803,28 +803,12 @@ describe('a Bulgarian reader gets Bulgarian (#1918 batch 5)', () => {
         // is EXACT, so fixing the string made the test demand the entry be
         // deleted. That is the property an allowlist needs — it shrank because
         // it had to, not because anyone remembered.
-        // Owner ruling 2026-12-21: the land register's CADASTRAL unit is an
-        // «имот» — the word deeds and аренда contracts use — because it sits
-        // on the same page as the farm's fields («парцел») and one word cannot
-        // name both. The exception is these strings only; a field is still
-        // «парцел» everywhere.
+        // Owner ruling 2026-12-21 (later the same day): the land register
+        // says «парцел» too, reversing the morning's «имот» exception. One
+        // entry is left: the КИ number's own format, ЕКАТТЕ.масив.имот, which
+        // is the cadastre's notation rather than a word for the land.
         const ALLOWED_имот: readonly string[] = [
-            'ag.landOwners.holdersTitle',
-            'ag.landOwners.incomplete',
-            'ag.landOwners.newPropertyTitle',
-            'ag.landOwners.noneBody',
-            'ag.landOwners.propertiesEmpty',
-            'ag.landOwners.propertiesHint',
-            'ag.landOwners.propertiesTitle',
-            'ag.landOwners.property',
-            'ag.landOwners.propertyPick',
-            'ag.landOwners.propertyRemoved',
             'errors.LAND_PROPERTY_CADASTRAL_ID_INVALID',
-            'errors.LAND_PROPERTY_EXISTS',
-            'errors.LAND_PROPERTY_NOT_FOUND',
-            'errors.LAND_SHARE_OVER_WHOLE',
-            'errors.LAND_SHARE_PROPERTY_TWICE',
-            'errors.LAND_SHARES_EXCEED_PROPERTY',
         ];
         const offenders: string[] = [];
         const walk = (node: unknown, path: string): void => {
