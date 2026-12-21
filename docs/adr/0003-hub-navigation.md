@@ -1,8 +1,9 @@
 # ADR 0003 — The bottom bar: a two-layout trial before OD9 is decided
 
-**Status:** accepted for TRIAL (owner ruling 2026-12-20). The trial does not
-decide anything. The owner picks one layout after two rounds on a device. A
-follow-up ADR records that choice and retires the loser.
+**Status:** not adopted, retired (owner ruling 2026-12-21, ADR 0002 OD52). The
+trial was accepted on 2026-12-20 and closed without adopting the social-hubs
+layout. The `nav.hub-trial` flag and the four `/hubs/*` pages remain in code
+until a change removes them; nothing below is a live decision.
 
 **Refs:** #1201 (P10), #1203 (roadmap index), ADR 0002 OD9 ("decide the five
 tabs only from usage data"), OD14 (the beta cohort).
