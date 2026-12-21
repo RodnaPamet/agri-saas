@@ -356,7 +356,10 @@ sudo journalctl -u agrent-pgbackrest-backup.service -n 50 --no-pager
    PostGIS 3.6.4→3.7.0. The version gate caught it, and nothing running
    changed. Diff the FULL `dpkg-query -W` list of the running container
    against the new image. Only added packages are acceptable; any changed
-   version is a stop.
+   version is a stop. Expect exactly two additions: `pgbackrest` and
+   `ca-certificates`. The base image has no CA bundle, and without it
+   `stanza-create` aborts with error [095] "unable to get local issuer
+   certificate" (measured 2026-12-21).
 3. `deploy/apply.sh`. This recreates `agrent-db` (archive_mode needs a restart).
 4. `pgbackrest --stanza=agrent stanza-create`, then `check`, then a first
    `--type=full backup`. Until stanza-create runs, archive-push fails and

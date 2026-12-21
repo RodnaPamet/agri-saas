@@ -76,7 +76,12 @@ RUN apt-get update \
 # PostGIS 3.6.4→3.7.0, because there was no cached base to reuse. Production
 # adds pgbackrest with `Dockerfile.pgbackrest-overlay`, on top of the image it
 # already runs. This file is what a FRESH host and the restore drill build.
+#
+# `ca-certificates` is required, and only a Recommends of pgbackrest, so
+# `--no-install-recommends` drops it. The base image has no CA bundle, and
+# without one every GCS call fails TLS verification (error [095]). That was
+# measured on production 2026-12-21; the overlay carries the same line.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends pgbackrest \
+    && apt-get install -y --no-install-recommends pgbackrest ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
     && install -d -o postgres -g postgres -m 0750 /var/log/pgbackrest /var/lib/pgbackrest /var/spool/pgbackrest

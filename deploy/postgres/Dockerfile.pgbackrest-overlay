@@ -22,10 +22,18 @@
 # packages. A dependency pgbackrest pulls in can still arrive NEW, which is why
 # the procedure diffs the FULL package list before and after, and stops on any
 # CHANGED version, not merely on the three extension packages.
+#
+# `ca-certificates` is named explicitly. The postgres base image ships no CA
+# bundle, and for pgbackrest it is only a Recommends, which
+# `--no-install-recommends` drops. Without it every call to
+# oauth2.googleapis.com fails with "unable to get local issuer certificate".
+# That was measured on 2026-12-21 when the first stanza-create aborted with
+# error [095]. So the diff after this build shows TWO added packages:
+# pgbackrest and ca-certificates.
 ARG BASE_IMAGE
 FROM ${BASE_IMAGE}
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends --no-upgrade pgbackrest \
+    && apt-get install -y --no-install-recommends --no-upgrade pgbackrest ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
     && install -d -o postgres -g postgres -m 0750 /var/log/pgbackrest /var/lib/pgbackrest /var/spool/pgbackrest
