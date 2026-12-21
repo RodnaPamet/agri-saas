@@ -20,22 +20,34 @@ import { withApiErrorHandling } from '@/lib/errors/api';
 import { jsonResponse } from '@/lib/api-response';
 import { platformKeyGate } from '@/lib/auth/platform-key-gate';
 import { moderatorRefFor } from '@/lib/auth/platform-admin';
-import { LOGIN_LIMIT } from '@/lib/security/rate-limit';
+import { API_READ_LIMIT, LOGIN_LIMIT } from '@/lib/security/rate-limit';
+import { enforceRateLimit } from '@/lib/security/rate-limit-middleware';
 import { OpenLaunchBody } from '@/app-layer/schemas/launch.schemas';
 import { openLaunch, readLaunchState } from '@/app-layer/usecases/launch';
 import { readLaunchGuardStatus } from '@/app-layer/jobs/launch-rollback-guard';
 
 export const runtime = 'nodejs';
 
-export const GET = withApiErrorHandling(async (req: NextRequest) => {
-    const gate = platformKeyGate(req);
-    if (!gate.ok) return gate.response;
+export const GET = withApiErrorHandling(
+    async (req: NextRequest) => {
+        const gate = platformKeyGate(req);
+        if (!gate.ok) return gate.response;
 
-    return jsonResponse({
-        launch: await readLaunchState(),
-        guard: await readLaunchGuardStatus(),
-    });
-});
+        // Enforced HERE, after the gate (#3155 shape): the wrapper's limiter
+        // cannot act on a GET. API_READ_LIMIT (120/min, no lockout) rather
+        // than LOGIN_LIMIT, because this is an incident console an operator
+        // polls while something is wrong, and a lockout would cost them the
+        // screen. It still bounds how fast a leaked key can read it.
+        const limited = await enforceRateLimit(req, { scope: 'platform-launch-console-read', config: API_READ_LIMIT });
+        if (limited.response) return limited.response;
+
+        return jsonResponse({
+            launch: await readLaunchState(),
+            guard: await readLaunchGuardStatus(),
+        });
+    },
+    { rateLimit: false },
+);
 
 export const POST = withApiErrorHandling(
     async (req: NextRequest) => {

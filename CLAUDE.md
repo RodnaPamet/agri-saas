@@ -2505,6 +2505,14 @@ told a real id from a made-up one would be an enumeration oracle on an
 unauthenticated route. `tests/unit/trust-safety-routes.test.ts` pins the
 response to exactly `{id, status}`.
 
+**A HIDDEN listing is not copied (P11.9).** The LISTING capture reads through
+the same visibility as the marketplace — ACTIVE, unexpired, not
+`suppressedForDeletionAt`, not `removedByModerationAt` — and a listing that
+exists but fails it records `SUBJECT_NOT_VISIBLE` with an empty body. Copying
+it would hand a moderator content the notifier could never have seen, and the
+deletion freeze promises that a leaving seller stops being visible at once.
+The response is unchanged, so this is not an oracle either.
+
 **Neither reporting route is flag-gated**, and both exemptions are the same
 legal duty rather than two judgement calls: a flag defaulting OFF means an Art
 16 obligation is unmet until someone flips it. `FLAG_EXEMPT` keys are
@@ -2722,6 +2730,14 @@ the notifier being identifiable at all.
 an action beside a notice still RECEIVED, are states a queue cannot tell from a
 crash. `actionKind: NONE` is a decision (→ REJECTED), not a no-op: "looked and
 did nothing" must be distinguishable from "never looked".
+
+**A notice is decided ONCE (P11.9).** Acting on one already ACTIONED or
+REJECTED answers 409 `NOTICE_ALREADY_DECIDED` and writes nothing. The check is
+made twice — before the transaction for a clean answer, and as a conditional
+`updateMany` inside it, because two moderators submitting together both pass
+the first read. Without the second, a double submit recorded two actions and
+queued two statements of reasons about one decision. Reversal is the restore
+route, never a second decision.
 
 **`/api/admin/moderation/` needed a `PUBLIC_PATH_PREFIXES` entry**, and
 `public-routes-self-authenticate` caught its absence within minutes. The Edge
@@ -4211,6 +4227,14 @@ gates at zero now, which is the rule that prevents the next one — the earlier
 pair-only rule was right while thirteen of them were harmless duplication, and
 is kept beside it because the two fail on different mistakes: a route can use
 the gate and still take its attribution from somewhere else.
+
+**"Hand-rolled" had a FOURTH shape the count could not see (P11.9):** a route
+calling `verifyPlatformApiKey` inline inside a `try`/`catch` matched none of the
+three local-helper patterns, so nine routes still did — including
+`moderation/unexplained-decisions`, written after the count reached zero. The
+guard now also refuses any direct `verifyPlatformApiKey(` call under
+`src/app/api`, so `platformKeyGate` is the one door by construction rather than
+by enumeration of the ways around it.
 
 **It lives in `lib/auth/platform-key-gate.ts`, NOT in `platform-admin.ts`**, and
 `worker-bundle-imports-resolve` is why: that module is reachable from

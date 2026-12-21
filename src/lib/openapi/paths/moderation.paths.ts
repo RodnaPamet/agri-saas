@@ -41,7 +41,7 @@ const QueuedNoticeSchema = z
             .nullable()
             .openapi({
                 description:
-                    'Whether evidence was captured and, if not, why. `SUBJECT_NOT_FOUND` means the content was gone before the capture ran — the normal case for a notice about something real — and `SUBJECT_KIND_NOT_CAPTURABLE` means that surface has no capture path yet. The two are distinct so a deleted listing is not confused with a gap in our own code.',
+                    'Whether evidence was captured and, if not, why. `SUBJECT_NOT_FOUND` means the content was gone before the capture ran — the normal case for a notice about something real — and `SUBJECT_KIND_NOT_CAPTURABLE` means that surface has no capture path yet. The two are distinct so a deleted listing is not confused with a gap in our own code. `SUBJECT_NOT_VISIBLE` means a LISTING exists but was hidden when the notice arrived — withdrawn, expired, suppressed for its seller\u2019s account deletion, or removed by a moderator — so its content was deliberately NOT copied: the notifier could not have seen it.',
             }),
     })
     .openapi('QueuedNotice', { description: 'A notice as the triage queue shows it.' });
@@ -81,9 +81,13 @@ export function registerModerationPaths(registry: OpenAPIRegistry): void {
             + '\n- `SUSPEND_TARGET_NOT_FOUND` — `ACCOUNT_SUSPENDED` naming a `suspendUserId` no account has. Recording it would mark the notice ACTIONED and queue a statement to nobody while suspending nobody (P11.9).'
             + '\n\nRemoving twice is IDEMPOTENT: two notices about one listing is the ordinary case and the second moderator must be able to close theirs. A removal is a nullable timestamp rather than a delete, because an Art 17 statement carries redress — the restore ROUTE is #2867.'
             + '\n\n404 when the notice does not exist. Unlike the public notice route, a platform admin is entitled to that difference — there it would be an enumeration oracle.'
+            + '\n\n**A notice is decided ONCE.** One already ACTIONED or REJECTED is refused with 409 `NOTICE_ALREADY_DECIDED` and nothing is written — a double submit, or two moderators on one notice, used to record a second action and queue a second statement of reasons about one decision. The check is repeated inside the transaction, so two concurrent decisions record exactly one. Reversing a removal is the restore route, which is its own decision.'
             + KEY_GATE,
         tags: ['Moderation'],
         body: ActOnNoticeSchema,
+        extraResponses: codedErrorResponses({
+            409: '`NOTICE_ALREADY_DECIDED` — the notice is already ACTIONED or REJECTED. Nothing was written.',
+        }),
         success: {
             status: 201,
             description: 'The action was recorded and the notice moved.',

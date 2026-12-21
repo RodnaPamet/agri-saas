@@ -1,11 +1,7 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest } from 'next/server';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { jsonResponse } from '@/lib/api-response';
-import {
-    verifyPlatformApiKey,
-    PlatformAdminError,
-    type PlatformKeyGeneration,
-} from '@/lib/auth/platform-admin';
+import { platformKeyGate } from '@/lib/auth/platform-key-gate';
 import { rejectNewsDerivedEvent } from '@/app-layer/usecases/news-derived-events';
 
 /**
@@ -19,24 +15,17 @@ import { rejectNewsDerivedEvent } from '@/app-layer/usecases/news-derived-events
  */
 export const POST = withApiErrorHandling(
     async (req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
-        let key: { readonly generation: PlatformKeyGeneration };
-        try {
-            // The RETURN attributes the decision: it says which key generation
-            // authorised it. Discarding it is how this route came to write a
-            // caller-supplied header into the review record (#3358).
-            key = verifyPlatformApiKey(req);
-        } catch (err) {
-            if (err instanceof PlatformAdminError) {
-                return NextResponse.json({ error: err.message }, { status: err.status });
-            }
-            throw err;
-        }
+        // The RETURN attributes the decision: it says which key generation
+        // authorised it. Discarding it is how this route came to write a
+        // caller-supplied header into the review record (#3358).
+        const gate = platformKeyGate(req);
+        if (!gate.ok) return gate.response;
 
         const { id } = await params;
         const event = await rejectNewsDerivedEvent(id, {
             // Attribution and correlation, kept apart: the actor is stored,
             // the request id is only logged.
-            actor: { kind: 'platform-key', generation: key.generation },
+            actor: { kind: 'platform-key', generation: gate.actor.generation },
             requestId: req.headers.get('x-request-id') ?? 'platform-admin',
         });
 

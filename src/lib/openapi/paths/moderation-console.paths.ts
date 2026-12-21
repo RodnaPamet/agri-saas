@@ -435,6 +435,10 @@ export function registerModerationConsolePaths(registry: OpenAPIRegistry): void 
                 + 'are separate codes because a malformed body and a well-formed one missing '
                 + 'its rationale are different faults with different fixes.',
             404: 'MODERATION_NOTICE_NOT_FOUND, or not the platform-support tenant.',
+            409: '`NOTICE_ALREADY_DECIDED` — the notice is already ACTIONED or REJECTED, so a '
+                + 'second decision (a double submit, or another moderator first) is refused and '
+                + 'nothing is written. Checked again inside the transaction, so two concurrent '
+                + 'decisions record exactly one.',
         }),
         success: {
             status: 201,

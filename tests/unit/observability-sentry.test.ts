@@ -405,6 +405,35 @@ describe('#1158 — Sentry privacy opt-out is explicit', () => {
         expect(result.request.headers['user-agent']).toBe('probe/1.0');
     });
 
+    it('beforeSend drops the platform-admin key and the other inbound secrets, in any case', () => {
+        process.env.SENTRY_DSN = 'https://abc@sentry.io/123';
+        initSentry();
+        const config = mockInit.mock.calls[0][0];
+
+        const result = config.beforeSend(
+            {
+                request: {
+                    headers: {
+                        'x-platform-admin-key': 'platform-secret',
+                        'X-Platform-Admin-Key': 'platform-secret-mixed-case',
+                        'x-seed-token': 'seed',
+                        'x-av-signature': 'sig',
+                        'stripe-signature': 'sig',
+                        'svix-signature': 'sig',
+                        'Proxy-Authorization': 'Basic x',
+                        'content-type': 'application/json',
+                    },
+                },
+            },
+            {},
+        );
+
+        const kept = result.request.headers as Record<string, string>;
+        expect(JSON.stringify(kept)).not.toMatch(/secret|seed|sig|Basic/);
+        // Control: a harmless header survives, so this is not "drop all".
+        expect(kept['content-type']).toBe('application/json');
+    });
+
     it('beforeSend keeps the opaque user id and drops everything else', () => {
         process.env.SENTRY_DSN = 'https://abc@sentry.io/123';
         initSentry();

@@ -7631,6 +7631,7 @@
         "FARM_LOGO_NOT_FOUND": "This farm has no logo.",
         "FARM_LOGO_TOO_LARGE": "That image is too large. Pick a smaller one, up to 4 MB.",
         "FARM_LOGO_UNREADABLE": "That image could not be read. Try a different one.",
+        "NOTICE_ALREADY_DECIDED": "This notice has already been decided.",
         "STATEMENT_ACTION_NOT_FOUND": "No moderation action has that id.",
         "STATEMENT_RECIPIENT_NOT_FOUND": "No account has that id.",
         "STREET_NOT_FOUND": "That street was not found.",
@@ -8280,6 +8281,7 @@
             "ACTED": "The decision is recorded and the statement of reasons is queued.",
             "NOT_PERFORMABLE": "That measure is not possible for this kind of subject. Choose another.",
             "SUSPEND_TARGET_REQUIRED": "Name the account the measure applies to.",
+            "ALREADY_DECIDED": "This notice was already decided, so nothing was recorded. The queue has been refreshed.",
             "NOT_FOUND": "That notice no longer exists.",
             "FAILED": "The decision was not recorded. Try again."
         }

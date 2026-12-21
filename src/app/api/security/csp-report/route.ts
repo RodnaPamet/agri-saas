@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { verifyPlatformApiKey, PlatformAdminError } from '@/lib/auth/platform-admin';
+import { platformKeyGate } from '@/lib/auth/platform-key-gate';
 import {
     checkReportRateLimit,
     storeViolation,
@@ -138,14 +138,8 @@ export async function POST(request: Request): Promise<NextResponse> {
  * `tests/guards/public-routes-self-authenticate.test.ts` without an exemption.
  */
 export async function GET(request: NextRequest): Promise<NextResponse> {
-    try {
-        verifyPlatformApiKey(request);
-    } catch (err) {
-        if (err instanceof PlatformAdminError) {
-            return NextResponse.json({ error: err.message }, { status: err.status });
-        }
-        throw err;
-    }
+    const gate = platformKeyGate(request);
+    if (!gate.ok) return gate.response;
 
     const summary = getViolationSummary(50);
     return jsonResponse(summary);

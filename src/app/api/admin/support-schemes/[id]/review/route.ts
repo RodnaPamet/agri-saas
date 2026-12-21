@@ -1,11 +1,7 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest } from 'next/server';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { jsonResponse } from '@/lib/api-response';
-import {
-    verifyPlatformApiKey,
-    PlatformAdminError,
-    type PlatformKeyGeneration,
-} from '@/lib/auth/platform-admin';
+import { platformKeyGate } from '@/lib/auth/platform-key-gate';
 import { reviewSupportScheme } from '@/app-layer/usecases/support-schemes';
 import { ReviewSupportSchemeSchema } from '@/app-layer/schemas/support-scheme.schemas';
 
@@ -35,18 +31,11 @@ import { ReviewSupportSchemeSchema } from '@/app-layer/schemas/support-scheme.sc
  */
 export const POST = withApiErrorHandling(
     async (req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
-        let key: { readonly generation: PlatformKeyGeneration };
-        try {
-            // The RETURN is what attributes the review — it says which key
-            // generation authorised it. Discarding it is how this route came
-            // to reach for a header instead.
-            key = verifyPlatformApiKey(req);
-        } catch (err) {
-            if (err instanceof PlatformAdminError) {
-                return NextResponse.json({ error: err.message }, { status: err.status });
-            }
-            throw err;
-        }
+        // The RETURN is what attributes the review — it says which key
+        // generation authorised it. Discarding it is how this route came
+        // to reach for a header instead.
+        const gate = platformKeyGate(req);
+        if (!gate.ok) return gate.response;
 
         const { id } = await params;
         const body = ReviewSupportSchemeSchema.parse(await req.json());
@@ -54,7 +43,7 @@ export const POST = withApiErrorHandling(
         return jsonResponse({
             scheme: await reviewSupportScheme(id, body.decision, {
                 kind: 'platform-key',
-                generation: key.generation,
+                generation: gate.actor.generation,
             }),
         });
     },

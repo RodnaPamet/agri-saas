@@ -52,7 +52,7 @@ import { ROOT, routeFiles } from '../../scripts/lib/api-routes';
  *
  * `/api/admin/*` is excluded from the Edge read tier and the wrapper cannot
  * limit a GET, so an admin GET is throttled only if its handler does it
- * itself. Six are deliberately not, and the reason is the same one
+ * itself. Four are deliberately not, and the reason is the same one
  * `publicReadRateLimit` already gives for the health probes:
  *
  *   > An operator needs these to answer WHILE an attacker hammers the API;
@@ -65,6 +65,12 @@ import { ROOT, routeFiles } from '../../scripts/lib/api-routes';
  * ten-per-fifteen-minutes lockout there could turn a bad hour into a worse
  * one. They are platform-key gated, so this is a decision about a key-holder's
  * ceiling, not an open door.
+ *
+ * The flag console, its cohorts and the launch console WERE on this list
+ * (P11.9). They now limit themselves at API_READ_LIMIT, 120/min with no
+ * lockout: generous enough to poll through an incident, and still a bound on
+ * a leaked key. A ceiling with no lockout answers the incident argument that
+ * put them here; a lockout would not have.
  *
  * Shrink-only in spirit: an entry here is a decision, and the existence test
  * below removes its cover the moment the route is deleted or renamed.
@@ -92,29 +98,6 @@ const DELIBERATELY_UNTHROTTLED: ReadonlyArray<readonly [string, string]> = [
         'src/app/api/admin/lookup-rehash/route.ts',
         'The P1.3 rehash sweep, inspected while it runs. A migration surface, '
             + 'polled, and not reachable without the platform key.',
-    ],
-    [
-        'src/app/api/admin/feature-flags/route.ts',
-        'The kill-switch console. `FEATURE_FLAGS_FORCE_OFF` exists for the case '
-            + 'where the application is the thing going wrong, and this is the '
-            + 'screen an operator reads to find out which flag to flip. Throttling '
-            + 'the way out of an incident is the shape `slow-mode-escape-is-not-'
-            + 'throttled` refuses one level over.',
-    ],
-    [
-        'src/app/api/admin/feature-flags/cohorts/route.ts',
-        'Cohort membership behind the same console, read in the same breath as '
-            + 'the flag table — a flag naming a cohort with zero members reads as '
-            + 'a live rollout and is off for everyone, so this is part of the same '
-            + 'diagnosis.',
-    ],
-    [
-        'src/app/api/admin/launch/route.ts',
-        'The launch console (P11.8). Polled during the first hour of a national '
-            + 'launch and during a breach, to read the guard\'s streak and the SLO '
-            + 'verdict before deciding to close by hand. A lockout there is the '
-            + 'operator losing sight of the rollback while it matters. Its POST, '
-            + 'which changes state, keeps LOGIN_LIMIT.',
     ],
 ];
 

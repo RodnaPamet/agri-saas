@@ -96,19 +96,44 @@ async function captureSnapshot(
     try {
         switch (subjectKind) {
             case 'LISTING': {
-                const row = await prisma.exchangeListing.findUnique({
-                    where: { id: subjectId },
+                // ONLY a listing the reporter could have seen. This runs on the
+                // privileged client and the anonymous route reaches it, so a
+                // read by id alone copied a WITHDRAWN, expired, deletion-
+                // suppressed or moderator-removed listing into a durable
+                // snapshot — content its seller had taken down, or that we
+                // had, kept on behalf of somebody who could not see it.
+                //
+                // The same four conditions the browse feed and the share kit
+                // (`getShareableListing`) apply, IN THE `where`: a hidden
+                // listing is never read, rather than read and discarded.
+                const row = await prisma.exchangeListing.findFirst({
+                    where: {
+                        id: subjectId,
+                        status: 'ACTIVE',
+                        suppressedForDeletionAt: null,
+                        removedByModerationAt: null,
+                        OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
+                    },
                     select: { commodity: true, description: true, sellerDisplayName: true },
                 });
-                body = row
-                    ? [
-                        `commodity: ${row.commodity}`,
-                        `seller: ${row.sellerDisplayName ?? '(anonymous)'}`,
-                        '',
-                        row.description ?? '',
-                    ].join('\n')
-                    : null;
-                if (!row) captureError = 'SUBJECT_NOT_FOUND';
+                if (!row) {
+                    // Hidden or absent — told apart for the MODERATOR only
+                    // (`ReportSnapshot` denies `app_user`; the notifier still
+                    // gets `{ id, status }`), and by an id-only read, so no
+                    // hidden content is loaded to make the distinction.
+                    const exists = await prisma.exchangeListing.findUnique({
+                        where: { id: subjectId },
+                        select: { id: true },
+                    });
+                    captureError = exists ? 'SUBJECT_NOT_VISIBLE' : 'SUBJECT_NOT_FOUND';
+                    break;
+                }
+                body = [
+                    `commodity: ${row.commodity}`,
+                    `seller: ${row.sellerDisplayName ?? '(anonymous)'}`,
+                    '',
+                    row.description ?? '',
+                ].join('\n');
                 break;
             }
             case 'CHANNEL_POST': {
