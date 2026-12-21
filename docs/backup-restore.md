@@ -656,6 +656,9 @@ deletion. Widening that scope for any reason, including to have the VM read
 this secret at boot, grants a compromised box both keys. That is why the app
 still reads its env file and this is only a copy.
 
+The scope blocks deletion and secret access, not READING a bucket: see
+"The same table answers for READING" in `deploy/backup/README.md`.
+
 ### Rotation must update the secret, or the copy goes stale silently
 
 The stored copy is a snapshot of a value that can change. `DATA_ENCRYPTION_KEY`
