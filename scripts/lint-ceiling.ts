@@ -274,7 +274,12 @@ export const LIMITS: Limits = {
     // check caught separately — nine suppressions and seventeen unjustified
     // ones left with two retirements in two days, and neither number would
     // have moved if the deletion had been the only thing recorded.
-    suppressionCeiling: 1443,
+    // 1443 -> 1444 (#3664): the map marker's photo in `FarmMarkers.tsx` is
+    // an `<img>` of an authenticated API route — `next/image` would proxy it
+    // through the optimiser, which carries no session — so it disables
+    // `@next/next/no-img-element` WITH a reason, as the farm logo and the
+    // promotion image already do. Justified, so `unjustifiedCeiling` stays.
+    suppressionCeiling: 1444,
     /**
      * `eslint-disable` directives that suppress nothing. ZERO, and it stays.
      *
