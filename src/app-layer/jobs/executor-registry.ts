@@ -894,6 +894,20 @@ executorRegistry.register('insurance-lead-retention', async (payload) => {
     );
 });
 
+// ── referral-lead-retention ──────────────────────────────────────────
+
+executorRegistry.register('referral-lead-retention', async (payload) => {
+    const startedAt = new Date().toISOString();
+    const startMs = performance.now();
+    const { runReferralLeadRetentionSweep } = await import('./referral-lead-retention');
+    const r = await runReferralLeadRetentionSweep({ dryRun: payload.dryRun });
+    return makeResult(
+        'referral-lead-retention', startedAt, startMs,
+        r.deleted, r.deleted, 0,
+        { deleted: r.deleted, dryRun: r.dryRun },
+    );
+});
+
 // ── lease-expiry-sweep (land administration) ─────────────────────────
 
 executorRegistry.register('lease-expiry-sweep', async (payload) => {

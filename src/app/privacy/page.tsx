@@ -10,6 +10,7 @@ import { DELETION_GRACE_DAYS } from '@/app-layer/usecases/account-erasure';
 import { USAGE_EVENT_RETENTION_DAYS } from '@/app-layer/telemetry/usage-events';
 import { RAW_POSITION_RETENTION_DAYS } from '@/lib/machines/fleet-view';
 import { INSURANCE_LEAD_RETENTION_DAYS } from '@/app-layer/jobs/insurance-lead-retention';
+import { REFERRAL_LEAD_RETENTION_DAYS } from '@/app-layer/jobs/referral-lead-retention';
 
 /**
  * Privacy notice — a PUBLIC route (no tenant, no auth), because the promotions
@@ -179,6 +180,11 @@ export default async function PrivacyPage() {
                     job reads, for the reason given below for usage events. */}
                 <p className="text-content-muted">
                     {t('keepInsurance', { months: Math.round(INSURANCE_LEAD_RETENTION_DAYS / 30) })}
+                </p>
+                {/* #3653 (owner, 2026-12-21): a «Покани земеделец» contact
+                    request, 180 days, from the constant its sweep reads. */}
+                <p className="text-content-muted">
+                    {t('keepReferral', { days: REFERRAL_LEAD_RETENTION_DAYS })}
                 </p>
                 {/* INTERPOLATED from the same constant the sweep reads, never
                     written as a literal. The notice promising one period while
