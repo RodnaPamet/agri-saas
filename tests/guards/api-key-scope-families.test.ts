@@ -34,6 +34,10 @@ const TENANT_API_DIR = path.join(REPO_ROOT, 'src/app/api/t/[tenantSlug]');
  * whose IMAGERY is being redistributed.
  */
 const DELIBERATELY_EXCLUDED: readonly string[] = [
+    // A farm's map markers (#3661): pins with a note and a photo, drawn by
+    // the web and the phone. No machine client has asked for them;
+    // fail-closed until one does.
+    'map-markers',
     // The task library (#3656): the new-task form's catalogue of standard
     // tasks, read by the web and the phone as they open that form. No
     // machine client has asked for it; fail-closed until one does.

@@ -58,6 +58,12 @@ const BYTE_PRIMITIVES = ['readStream', 'createSignedDownloadUrl', 'getSignedUrl'
  */
 const USECASE_SEAMS: ReadonlyArray<{ fn: string; file: string; reason: string }> = [
     {
+        fn: 'downloadFarmMarkerPhoto',
+        file: 'src/app-layer/usecases/farm-markers.ts',
+        reason:
+            'Owns the STORED check, the INFECTED refusal ahead of the gate, `isDownloadAllowed(scanStatus)` with NO default, and assertTenantKey on the RESOLVED pathKey. #3661.',
+    },
+    {
         fn: 'downloadFarmDocument',
         file: 'src/app-layer/usecases/farm-documents.ts',
         reason:

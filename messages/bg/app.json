@@ -7738,6 +7738,7 @@
         "FILE_TYPE_NOT_ALLOWED": {
             "declared": "Този тип файл не се приема.",
             "content": "Съдържанието на файла не съответства на обявения тип и не се приема.",
+            "marker_photo": "Снимката към маркер трябва да е JPEG, PNG или WebP.",
             "profile_image": "Профилната снимка трябва да е JPEG, PNG или WebP.",
             "default": "Този тип файл не се приема."
         },
@@ -7826,6 +7827,9 @@
         "LEASE_PAYMENT_NOT_FOUND": "Плащането не беше намерено.",
         "TASK_TEMPLATE_TITLE_REQUIRED": "Дайте име на шаблона.",
         "TASK_TEMPLATE_NOT_FOUND": "Шаблонът не е намерен.",
+        "MARKER_NOT_FOUND": "Няма такъв маркер.",
+        "MARKER_PHOTO_NOT_FOUND": "Маркерът няма снимка.",
+        "MARKER_POINT_INVALID": "Маркерът трябва да има точка на картата.",
         "LAND_OWNER_NAME_REQUIRED": "Въведете името на човека.",
         "LAND_OWNER_NOT_FOUND": "Този човек не е в регистъра.",
         "LAND_SHARE_PARCEL_TWICE": "Парцелът е посочен два пъти за същия собственик.",

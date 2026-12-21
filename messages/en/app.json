@@ -7738,6 +7738,7 @@
         "FILE_TYPE_NOT_ALLOWED": {
             "declared": "That file type is not accepted.",
             "content": "The file's content does not match its declared type, so it is not accepted.",
+            "marker_photo": "A marker photo must be a JPEG, PNG or WebP image.",
             "profile_image": "A profile image must be a JPEG, PNG or WebP photograph.",
             "default": "That file type is not accepted."
         },
@@ -7826,6 +7827,9 @@
         "LEASE_PAYMENT_NOT_FOUND": "Payment not found.",
         "TASK_TEMPLATE_TITLE_REQUIRED": "Give the template a name.",
         "TASK_TEMPLATE_NOT_FOUND": "Template not found.",
+        "MARKER_NOT_FOUND": "That marker was not found.",
+        "MARKER_PHOTO_NOT_FOUND": "That marker has no photo.",
+        "MARKER_POINT_INVALID": "A marker needs a point on the map.",
         "LAND_OWNER_NAME_REQUIRED": "Enter the person’s name.",
         "LAND_OWNER_NOT_FOUND": "This person is not on the register.",
         "LAND_SHARE_PARCEL_TWICE": "A parcel is listed twice for the same owner.",

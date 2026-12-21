@@ -13175,6 +13175,71 @@ exports[`API contract — per-schema snapshots schema: FarmLogoUploadResult 1`] 
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: FarmMarker 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "lat": {
+      "type": "number"
+    },
+    "lon": {
+      "type": "number"
+    },
+    "note": {
+      "type": "string",
+      "description": "The farm's note; may be empty."
+    },
+    "hasPhoto": {
+      "type": "boolean",
+      "description": "Whether \`…/photo\` serves an image."
+    },
+    "createdByUserId": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "updatedAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "id",
+    "lat",
+    "lon",
+    "note",
+    "hasPhoto",
+    "createdByUserId",
+    "createdAt",
+    "updatedAt"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: FarmMarkerPhotoUpload 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "file": {
+      "type": "string",
+      "format": "binary",
+      "description": "A JPEG, PNG or WebP."
+    }
+  },
+  "required": [
+    "file"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: FarmProfile 1`] = `
 "{
   "type": "object",
