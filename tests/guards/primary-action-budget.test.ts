@@ -52,6 +52,11 @@ const EXEMPT_FILE_PATTERNS: RegExp[] = [
  * as a separate visual zone.
  */
 const PRIMARY_BUDGET: Record<string, number> = {
+    // #3664 map markers — two REGIONS, never open together: the marker's
+    // sheet («Запази» for an edited note) and the new-marker form («Запази»
+    // for the new marker). Opening a marker and holding the map are separate
+    // acts, so a person never sees both.
+    "src/components/locations/FarmMarkers.tsx": 2,
     // #3619 landscape features — two REGIONS, never open together: redrawing
     // a feature («Запази» for the new outline) and marking a new one
     // («Запази» for the drawn feature). Starting one hides the other's

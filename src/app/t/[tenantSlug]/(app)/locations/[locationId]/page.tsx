@@ -18,6 +18,7 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/
 import { ToggleGroup } from '@/components/ui/toggle-group';
 import { FilterProvider, useFilterContext, useFilters } from '@/components/ui/filter';
 import { ParcelOverviewMap } from '@/components/locations/ParcelOverviewMap';
+import { useFarmMarkers } from '@/components/locations/FarmMarkers';
 import {
     encodeClusterToken,
     parseClusterToken,
@@ -208,6 +209,8 @@ function LocationDetailBody() {
     const { tenantSlug, locationId } = useParams<{ tenantSlug: string; locationId: string }>();
     const buildUrl = useTenantApiUrl();
     const tenantHref = useTenantHref();
+    // The farm's map markers (#3664): pins, and where a writer adds one.
+    const farmMarkers = useFarmMarkers();
     const { isMobile } = useMediaQuery();
     const toast = useToast();
     const searchParams = useSearchParams();
@@ -1161,6 +1164,9 @@ function LocationDetailBody() {
                             flyToOnSelect
                             zoneOverlay={zoneOverlay}
                             slopeLabel={slopeLabel}
+                            farmMarkers={farmMarkers.pins}
+                            onFarmMarkerOpen={farmMarkers.onOpen}
+                            onMapHold={redrawPolygon || addingHere ? undefined : farmMarkers.onHold}
                             landscapeOverlay={landscapeOverlay(landscapeQ.data, landscapeHidden)}
                             mode={redrawPolygon ? 'edit' : addingHere ? 'draw' : 'select'}
                             editTargets={redrawPolygon && redrawingId ? [{ id: redrawingId, geometry: redrawPolygon }] : null}
@@ -1493,6 +1499,7 @@ function LocationDetailBody() {
                 </Modal.Form>
             </Modal>
 
+            {farmMarkers.dialogs}
         </EntityDetailLayout>
     );
 }

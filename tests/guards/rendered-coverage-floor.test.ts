@@ -449,7 +449,10 @@ const ROOT = path.resolve(__dirname, '../..');
 // 298 → 301 (P11.5, #1202): `pwa-app-badge-sync`, `pwa-share-landing` and
 // `pwa-whats-new-sheet` — the icon badge, the share-target landing and the
 // «Какво ново» sheet, each at both viewports.
-const RENDERED_TEST_FLOOR = 302;
+// 302 → 303 (#3664): `farm-markers` — a reader cannot add, a writer's hold
+// posts the held point, and removal goes through the undo window; at both
+// viewports.
+const RENDERED_TEST_FLOOR = 303;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,

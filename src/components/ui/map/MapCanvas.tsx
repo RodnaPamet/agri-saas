@@ -25,13 +25,13 @@
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { useTranslations } from 'next-intl';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import Map, { Layer, Marker, Source, type MapLayerMouseEvent, type MapRef } from 'react-map-gl/maplibre';
+import Map, { Layer, Marker, Source, type MapLayerMouseEvent, type MapLayerTouchEvent, type MapRef } from 'react-map-gl/maplibre';
 import type { Feature, FeatureCollection, Geometry, LineString, MultiPolygon, Polygon } from 'geojson';
 import { validatePolygonGeometry, type PolygonValidity } from '@/lib/geo/polygon-validity';
 import { SOIL_TILE_MAX_ZOOM } from '@/lib/geo/soil-tiles';
 import bbox from '@turf/bbox';
 import type { CadastreOverlayStatus } from '@/lib/dto/cadastre-overlay.dto';
-import { CircleInfo, Crosshairs3, MapPosition, Minus, Plus } from '@/components/ui/icons/nucleo';
+import { CircleInfo, Crosshairs3, LocationPin, MapPosition, Minus, Plus } from '@/components/ui/icons/nucleo';
 import { useReducedMotion } from '@/components/ui/hooks';
 import { cn } from '@/lib/cn';
 import { OrthoLayers, type OrthoLayersProps } from './OrthoLayers';
@@ -189,6 +189,17 @@ export interface MapCanvasProps {
      */
     routeOverlay?: { lines: Array<Array<[number, number]>>; highlight?: Array<[number, number]> | null } | null;
     /**
+     * The farm's own map markers (#3664, from #3661): a pin each, a button that
+     * opens the marker. Drawn on top, never while drawing a field.
+     */
+    farmMarkers?: Array<{ id: string; lon: number; lat: number; label: string }> | null;
+    onFarmMarkerOpen?: (id: string) => void;
+    /**
+     * A right-click, or a one-finger hold on a touch screen, on the map — not
+     * on a pin: where a writer adds a marker. Absent, the map ignores both.
+     */
+    onMapHold?: (point: { lon: number; lat: number }) => void;
+    /**
      * On-map thumb practices (zoom ±, find-my-field). Opt-in so the read-only
      * operator/prescription paths are unchanged unless they ask for it.
      * Each button is a 36px target (comfortably above the WCAG 2.5.8 AA
@@ -322,6 +333,11 @@ const BASEMAP_STYLE: string | StyleSpecification = resolveBasemapStyle();
 // phone, for nothing. Do not inline this into the useMemo body.
 const NO_BASEMAP_STYLE: StyleSpecification = buildFixtureBasemapStyle();
 
+/** How long a still finger must rest to add a marker (#3664). */
+export const MAP_HOLD_MS = 600;
+/** How far it may drift and still be a hold rather than a scroll. */
+const MAP_HOLD_SLOP_PX = 10;
+
 export function MapCanvas({
     parcels,
     bounds,
@@ -343,6 +359,9 @@ export function MapCanvas({
     editTargets = null,
     slopeLabel = null,
     routeOverlay = null,
+    farmMarkers = null,
+    onFarmMarkerOpen,
+    onMapHold,
     showPractices = false,
     practicesBottomInset = 12,
     liveTracking = false,
@@ -618,6 +637,35 @@ export function MapCanvas({
             if (cadastreRetryTimer.current) clearTimeout(cadastreRetryTimer.current);
         };
     }, [cadastreParcelsActive, fetchCadastreParcels]);
+
+    // A one-finger hold, as a right-click is on a mouse (#3664). Cooperative
+    // gestures leave one finger to the PAGE, so a hold that moves is a scroll
+    // and is let go; one that stays put for HOLD_MS is the gesture.
+    const holdRef = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number } | null>(null);
+    const cancelHold = useCallback(() => {
+        if (holdRef.current) clearTimeout(holdRef.current.timer);
+        holdRef.current = null;
+    }, []);
+    useEffect(() => cancelHold, [cancelHold]);
+    const handleTouchStart = useCallback((e: MapLayerTouchEvent) => {
+        cancelHold();
+        if (!onMapHold || drawing || e.points.length !== 1) return;
+        const { lng, lat } = e.lngLat;
+        const timer = setTimeout(() => {
+            holdRef.current = null;
+            onMapHold({ lon: lng, lat });
+        }, MAP_HOLD_MS);
+        holdRef.current = { timer, x: e.point.x, y: e.point.y };
+    }, [cancelHold, drawing, onMapHold]);
+    const handleTouchMove = useCallback((e: MapLayerTouchEvent) => {
+        const hold = holdRef.current;
+        if (hold && Math.hypot(e.point.x - hold.x, e.point.y - hold.y) > MAP_HOLD_SLOP_PX) cancelHold();
+    }, [cancelHold]);
+    const handleContextMenu = useCallback((e: MapLayerMouseEvent) => {
+        if (!onMapHold || drawing) return;
+        e.preventDefault();
+        onMapHold({ lon: e.lngLat.lng, lat: e.lngLat.lat });
+    }, [drawing, onMapHold]);
 
     const handleClick = useCallback((e: MapLayerMouseEvent) => {
         if (!interactive || !onSelectionChange || drawing) return;
@@ -947,6 +995,12 @@ export function MapCanvas({
                 mapStyle={activeStyle}
                 interactiveLayerIds={interactive && !drawing ? ['parcel-fill'] : []}
                 onClick={handleClick}
+                onContextMenu={onMapHold ? handleContextMenu : undefined}
+                onTouchStart={onMapHold ? handleTouchStart : undefined}
+                onTouchMove={onMapHold ? handleTouchMove : undefined}
+                onTouchEnd={onMapHold ? cancelHold : undefined}
+                onTouchCancel={onMapHold ? cancelHold : undefined}
+                onDragStart={onMapHold ? cancelHold : undefined}
                 onZoomEnd={(e) => setZoom(e.viewState.zoom)}
                 // Cadastre vector parcels: fetch the current viewport on first
                 // load, and (debounced) whenever a pan/zoom settles. No-ops when
@@ -1279,6 +1333,25 @@ export function MapCanvas({
                         </button>
                     </Marker>
                 )}
+
+                {/* The farm's markers (#3664): a pin each, labelled by its note. */}
+                {!drawing && farmMarkers?.map((m) => (
+                    <Marker key={m.id} longitude={m.lon} latitude={m.lat} anchor="bottom">
+                        <button
+                            type="button"
+                            data-marker-id={m.id}
+                            aria-label={m.label}
+                            title={m.label}
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                onFarmMarkerOpen?.(m.id);
+                            }}
+                            className="flex size-8 items-center justify-center rounded-full bg-[var(--brand-default)] text-content-inverted shadow-md ring-2 ring-bg-default"
+                        >
+                            <LocationPin aria-hidden="true" className="size-4" />
+                        </button>
+                    </Marker>
+                ))}
 
                 {/* GPS breadcrumb (live-tracking) — drawn under the dot. */}
                 {tracking && trail.length > 1 && (
