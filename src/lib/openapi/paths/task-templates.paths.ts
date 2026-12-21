@@ -3,7 +3,8 @@
  */
 import { z } from '@/lib/openapi/zod';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
-import { op } from './helpers';
+import { codedErrorResponses, op } from './helpers';
+import { TaskTemplateSchema } from '@/app-layer/schemas/task-template.schemas';
 
 const TenantParams = z.object({
     tenantSlug: z.string().openapi({ param: { name: 'tenantSlug', in: 'path' }, example: 'acme' }),
@@ -24,6 +25,21 @@ const StandardTask = z
     })
     .openapi('StandardTask');
 
+const OwnTemplate = z
+    .object({
+        id: z.string(),
+        farmTaskType: z.string(),
+        operationType: z.enum(['SPRAY', 'FERTILIZE', 'SEED', 'OTHER']).nullable(),
+        title: z.string(),
+        description: z.string().nullable(),
+        createdAt: z.string().datetime(),
+    })
+    .openapi('TaskTemplate');
+
+const TemplateParams = TenantParams.extend({
+    templateId: z.string().openapi({ param: { name: 'templateId', in: 'path' } }),
+});
+
 export function registerTaskTemplatePaths(registry: OpenAPIRegistry): void {
     op(registry, {
         method: 'get',
@@ -31,14 +47,37 @@ export function registerTaskTemplatePaths(registry: OpenAPIRegistry): void {
         operationId: 'getTaskLibrary',
         summary: 'The task library',
         description:
-            'The 50 standard tasks, most used first, in Bulgarian and English; the farm\'s own templates (empty until they ship). '
-            + 'A client opens the new-task form filled from the one chosen.',
+            'The farm\'s own templates, newest first, and the 50 standard tasks, most used first, in Bulgarian and English. '
+            + 'A client offers «Празна задача» above both and opens the new-task form filled from the one chosen.',
         tags: ['Farm tasks'],
         params: TenantParams,
         success: {
             status: 200,
             description: 'The library.',
-            schema: z.object({ standard: z.array(StandardTask), own: z.array(z.object({ id: z.string() })) }),
+            schema: z.object({ standard: z.array(StandardTask), own: z.array(OwnTemplate) }),
         },
+    });
+    op(registry, {
+        method: 'post',
+        path: '/api/t/{tenantSlug}/task-templates',
+        operationId: 'saveTaskTemplate',
+        summary: 'Save a task template',
+        description: '«Запази като шаблон»: a name, a task type and a description. A template never holds a day, an assignee or blocks.',
+        tags: ['Farm tasks'],
+        params: TenantParams,
+        body: TaskTemplateSchema,
+        extraResponses: codedErrorResponses({ 400: 'INVALID_JSON, INVALID_BODY, TASK_TEMPLATE_TITLE_REQUIRED, INVALID_FARM_TASK_TYPE.' }),
+        success: { status: 201, description: 'Saved.', schema: z.object({ id: z.string() }) },
+    });
+    op(registry, {
+        method: 'delete',
+        path: '/api/t/{tenantSlug}/task-templates/{templateId}',
+        operationId: 'deleteTaskTemplate',
+        summary: 'Delete a task template',
+        description: 'Removes one of the farm\'s own templates. Tasks made from it are untouched.',
+        tags: ['Farm tasks'],
+        params: TemplateParams,
+        extraResponses: codedErrorResponses({ 404: 'TASK_TEMPLATE_NOT_FOUND.' }),
+        success: { status: 200, description: 'Deleted.', schema: z.object({ id: z.string() }) },
     });
 }

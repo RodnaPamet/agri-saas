@@ -32209,6 +32209,54 @@ exports[`API contract — per-schema snapshots schema: TaskSetStatusRequest 1`] 
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: TaskTemplate 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "farmTaskType": {
+      "type": "string"
+    },
+    "operationType": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "SPRAY",
+        "FERTILIZE",
+        "SEED",
+        "OTHER",
+        null
+      ]
+    },
+    "title": {
+      "type": "string"
+    },
+    "description": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "id",
+    "farmTaskType",
+    "operationType",
+    "title",
+    "description",
+    "createdAt"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: TaskUpdateRequest 1`] = `
 "{
   "type": "object",

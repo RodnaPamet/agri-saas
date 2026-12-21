@@ -24,7 +24,7 @@
 
 import { useMemo, useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
-import { useLocale, useTranslations } from 'next-intl';
+import { useTranslations } from 'next-intl';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useThresholdLoadMore, PullToRefresh } from '@/components/ui/hooks';
 import { ScrollToTop } from '@/components/ui/scroll-to-top';
@@ -44,7 +44,7 @@ import { Modal } from '@/components/ui/modal';
 import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { TaskLibraryModal, type LibraryTask } from '@/components/tasks/TaskLibraryModal';
+import { TaskLibraryModal, type ChosenTask } from '@/components/tasks/TaskLibraryModal';
 import { Combobox, type ComboboxOption } from '@/components/ui/combobox';
 import { UserCombobox } from '@/components/ui/user-combobox';
 import { DatePicker } from '@/components/ui/date-picker';
@@ -208,7 +208,6 @@ function FarmTasksInner({ tenantSlug, currentUserId }: { tenantSlug: string; cur
     const [title, setTitle] = useState('');
     const [farmTaskType, setFarmTaskType] = useState('');
     const [description, setDescription] = useState('');
-    const locale = useLocale();
     // The library opens first on «Задача» (#3656).
     const [libraryOpen, setLibraryOpen] = useState(false);
     const [dueAt, setDueAt] = useState<Date | null>(null);
@@ -245,14 +244,13 @@ function FarmTasksInner({ tenantSlug, currentUserId }: { tenantSlug: string; cur
         setAssigneeUserId(null); setLocationIds([]); setEquipmentIds([]); setError(null);
     };
     const openCreate = () => { setLibraryOpen(true); };
-    // A standard task fills the form; «Празна задача» (null) leaves it empty.
-    const chooseFromLibrary = (task: LibraryTask | null) => {
+    // A library task fills the form; «Празна задача» (null) leaves it empty.
+    const chooseFromLibrary = (task: ChosenTask | null) => {
         resetForm();
         if (task) {
-            const lang = locale === 'bg' ? 'bg' : 'en';
-            setTitle(task.title[lang]);
+            setTitle(task.title);
             setFarmTaskType(task.farmTaskType);
-            setDescription(task.description[lang]);
+            setDescription(task.description ?? '');
         }
         setIsCreateOpen(true);
     };
