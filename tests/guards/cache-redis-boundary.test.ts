@@ -148,7 +148,7 @@ describe('cache Redis boundary (P11.1)', () => {
     const files: Record<string, string> = {};
     // The shared collector refuses an empty result, so a broken scan fails
     // instead of passing over nothing.
-    for (const abs of collectSourceFiles({ roots: ['src'] })) {
+    for (const abs of collectSourceFiles({ roots: ['src'], skipDirs: ['node_modules'] })) {
         files[path.relative(ROOT, abs).split(path.sep).join('/')] = fs.readFileSync(abs, 'utf8');
     }
     const callers = cacheCallers(files);
