@@ -37,6 +37,7 @@ import * as path from 'path';
 import * as yaml from 'js-yaml';
 
 import { blankNonCode } from '../helpers/blank-non-code';
+import { collectSourceFiles } from '../helpers/collect-files';
 
 const ROOT = path.resolve(__dirname, '../..');
 const COMPOSE_PATH = path.join(ROOT, 'deploy/docker-compose.vm.yml');
@@ -75,17 +76,6 @@ const DURABLE_ONLY: Record<string, string> = {
     'src/lib/observability/usage-counter.ts': 'usage counters',
     'src/lib/observability/route-outcomes.ts': 'route outcome counters',
 };
-
-function walk(dir: string, out: string[] = []): string[] {
-    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-        const p = path.join(dir, e.name);
-        if (e.isDirectory()) {
-            if (e.name === 'node_modules' || e.name === '__tests__') continue;
-            walk(p, out);
-        } else if (/\.(ts|tsx)$/.test(e.name)) out.push(p);
-    }
-    return out;
-}
 
 /** Files whose CODE (comments and strings blanked) names getCacheRedis. */
 function cacheCallers(files: Record<string, string>): string[] {
@@ -156,7 +146,9 @@ function redisProblems(src: string): string[] {
 
 describe('cache Redis boundary (P11.1)', () => {
     const files: Record<string, string> = {};
-    for (const abs of walk(path.join(ROOT, 'src'))) {
+    // The shared collector refuses an empty result, so a broken scan fails
+    // instead of passing over nothing.
+    for (const abs of collectSourceFiles({ roots: ['src'] })) {
         files[path.relative(ROOT, abs).split(path.sep).join('/')] = fs.readFileSync(abs, 'utf8');
     }
     const callers = cacheCallers(files);
