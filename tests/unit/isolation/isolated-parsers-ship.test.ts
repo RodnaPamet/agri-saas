@@ -19,7 +19,7 @@ const ROOT = path.resolve(__dirname, '../../..');
 const read = (rel: string) => readFileSync(path.join(ROOT, rel), 'utf8');
 
 /** Every module that runs a program, and so every place a package is named. */
-const PROGRAM_FILES = ['src/lib/files/strip-pdf-metadata.ts'];
+const PROGRAM_FILES = ['src/lib/files/strip-pdf-metadata.ts', 'src/lib/spatial/parse.ts'];
 
 function loadedPackages(source: string): string[] {
     return [...source.matchAll(/\bload\('((?:@[^/']+\/)?[^/']+)/g)].map((m) => m[1]);
@@ -30,7 +30,7 @@ describe('isolated parsers ship', () => {
         const pkg = JSON.parse(read('package.json')) as { dependencies: Record<string, string> };
         const loaded = PROGRAM_FILES.flatMap((f) => loadedPackages(read(f)));
         // The control: the matcher finds what we know is there.
-        expect(loaded).toEqual(expect.arrayContaining(['pdf-lib']));
+        expect(loaded).toEqual(expect.arrayContaining(['pdf-lib', '@xmldom/xmldom', '@tmcw/togeojson']));
         for (const name of loaded) expect(Object.keys(pkg.dependencies)).toContain(name);
     });
 

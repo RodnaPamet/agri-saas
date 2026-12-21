@@ -40,7 +40,7 @@ export const EXIT_UNREADABLE = 41;
  */
 const PRELUDE = `
 'use strict';
-const load = require('node:module').createRequire(process.argv[1] + '/package.json');
+const load = process.getBuiltinModule('node:module').createRequire(process.argv[1] + '/package.json');
 const limits = JSON.parse(process.argv[2]);
 for (const k of ['log', 'info', 'warn', 'error', 'debug']) console[k] = () => {};
 const readInput = async () => {
@@ -61,6 +61,15 @@ export type IsolatedOutcome =
     | { kind: 'unreadable'; detail: string }
     /** It read as valid so far and needs more than it may have. */
     | { kind: 'over-limit'; bound: 'work' | 'memory' | 'time' };
+
+/** The program could not be run at all. A server fault, never a bad file. */
+export class IsolatedRunError extends Error {
+    constructor(message: string, cause?: unknown) {
+        super(message);
+        this.name = 'IsolatedRunError';
+        if (cause !== undefined) this.cause = cause;
+    }
+}
 
 export interface IsolatedParser {
     /** JavaScript run after `PRELUDE`, inside an async function. */
@@ -123,7 +132,7 @@ function spawnParser(input: Buffer, parser: IsolatedParser): Promise<IsolatedOut
 
         child.on('error', (err) => {
             clearTimeout(deadline);
-            reject(err);
+            reject(new IsolatedRunError('isolated parser could not be started', err));
         });
         child.on('close', (code, signal) => {
             clearTimeout(deadline);
@@ -136,7 +145,7 @@ function spawnParser(input: Buffer, parser: IsolatedParser): Promise<IsolatedOut
             if (signal !== null || (code !== null && code >= 128)) {
                 return resolve({ kind: 'over-limit', bound: 'memory' });
             }
-            reject(new Error(`isolated parser failed to run (exit ${code}): ${detail.slice(0, 500)}`));
+            reject(new IsolatedRunError(`isolated parser failed to run (exit ${code}): ${detail.slice(0, 500)}`));
         });
     });
 }

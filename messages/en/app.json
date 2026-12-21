@@ -2973,6 +2973,7 @@
                     "CADASTRE_SOURCE_CRS_UNRESOLVED": "The cadastre data arrived in a projection we could not identify. Nothing is wrong with your identifiers — try again later.",
                     "SPATIAL_ARCHIVE_UNPACKS_TOO_LARGE": "The archive is small but unpacks to {unpackedBytes}, over the {limitBytes} the server will hold. Export fewer parcels, or split the layer.",
                     "SPATIAL_COORDINATES_OUT_OF_RANGE": "The coordinates are neither WGS84 degrees nor Bulgarian cadastre metres. This usually means a projected layer exported without its .prj — re-export as WGS84 (EPSG:4326), or include the .prj.",
+                    "SPATIAL_FILE_TOO_COMPLEX": "The file holds more elements than the server can read at once. Export only the parcel layer, or split the upload.",
                     "SPATIAL_FILE_UNREADABLE": "The file could not be read as {format}. Re-export it from your GIS and upload it again.",
                     "SPATIAL_GEOMETRY_INVALID": "Some outlines are not valid — most often a boundary that crosses itself. Repair the geometry in your GIS and upload again.",
                     "SPATIAL_GEOMETRY_UNPARSEABLE": "The outlines could not be read as map geometry. Re-export the layer and try again.",
