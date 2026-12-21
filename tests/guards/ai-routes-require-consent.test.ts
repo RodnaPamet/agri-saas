@@ -23,6 +23,9 @@
 import fs from 'fs';
 import path from 'path';
 
+import { blankNonCode } from '../helpers/blank-non-code';
+import { collectSourceFiles } from '../helpers/collect-files';
+
 const ROOT = path.resolve(__dirname, '../..');
 const SRC = path.join(ROOT, 'src');
 
@@ -32,15 +35,6 @@ const EXEMPT: Record<string, string> = {
     'src/app/api/t/[tenantSlug]/mzh/documents/[id]/key-points/route.ts':
         'Summarises a public МЗХ document, written once onto the row and shared by every reader; nothing of the person is sent.',
 };
-
-function walk(dir: string, out: string[] = []): string[] {
-    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-        const p = path.join(dir, e.name);
-        if (e.isDirectory()) walk(p, out);
-        else if (/\.tsx?$/.test(e.name) && !/\.test\./.test(e.name)) out.push(p);
-    }
-    return out;
-}
 
 const rel = (p: string) => path.relative(ROOT, p).split(path.sep).join('/');
 
@@ -55,8 +49,15 @@ function resolveSpec(from: string, spec: string): string | null {
     return null;
 }
 
-const files = walk(SRC);
-const source = new Map(files.map((f) => [f, fs.readFileSync(f, 'utf8')]));
+const files = collectSourceFiles({
+    roots: ['src'],
+    exclude: (r) => /\.test\.tsx?$/.test(r),
+    // ~2,400 source files on 2026-12-21; far below this is a broken walk.
+    floor: 1000,
+});
+// Comments blanked, strings KEPT: an import specifier is a string literal, and
+// a docblock naming `from '@anthropic-ai/sdk'` must not make a module a seed.
+const source = new Map(files.map((f) => [f, blankNonCode(fs.readFileSync(f, 'utf8'))]));
 
 const IMPORT_RE = /^(?:import|export)\s+(?!type\b)[^;]*?from\s+'([^']+)'/gms;
 const importsOf = new Map<string, string[]>();
@@ -131,7 +132,9 @@ describe('AI routes require the person\'s consent', () => {
     it.each([...aiRoutes.keys()].filter((r) => !(r in EXEMPT)))(
         '%s calls assertAiConsent(ctx.userId)',
         (route) => {
-            const text = fs.readFileSync(path.join(ROOT, route), 'utf8');
+            // Strings blanked too: the subject is a CALL, so a comment or a
+            // string literal naming the gate must not count as calling it.
+            const text = blankNonCode(fs.readFileSync(path.join(ROOT, route), 'utf8'), { strings: true });
             expect({ route, chain: aiRoutes.get(route), gated: CONSENT_CALL.test(text) }).toEqual({
                 route,
                 chain: aiRoutes.get(route),
