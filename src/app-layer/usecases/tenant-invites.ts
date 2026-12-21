@@ -75,15 +75,15 @@ export async function createInviteToken(
         }
     }
 
-    // Plan gate: cap active team members (seats) on the startup-farmer
-    // (FREE) tier; ENTERPRISE is unlimited.
-    await assertWithinLimit(ctx, 'user');
-
     const normalizedEmail = input.email.toLowerCase().trim();
     const token = randomBytes(32).toString('base64url');
     const expiresAt = new Date(Date.now() + INVITE_TTL_MS);
 
     const invite = await runInTenantContext(ctx, async (db) => {
+        // Plan gate: cap active team members (seats) on the startup-farmer
+        // (FREE) tier; ENTERPRISE is unlimited. Redemption re-checks it.
+        await assertWithinLimit(ctx, 'user', db);
+
         // Guard: reject if there's already an ACTIVE membership for this email.
         const existingUser = await db.user.findFirst({
             where: { emailHash: { in: hashForLookupCandidates(normalizedEmail) } },

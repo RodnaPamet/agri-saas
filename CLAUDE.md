@@ -1449,9 +1449,12 @@ The codebase has two billing modes, decided by a single env var:
     `BillingAccount` row resolve to `FREE`.
 
   • `STRIPE_SECRET_KEY` unset/empty → **self-hosted mode**.
-    Every tenant resolves to `ENTERPRISE`, and three of the four
-    per-resource limits are unlimited. No DB query happens for plan
-    resolution.
+    Every tenant resolves to `ENTERPRISE`, and `user` and `location` are
+    unlimited. `ai_tokens` and `exchange_listing` keep a mode-scoped
+    ceiling in `getLimit`: the listing one is `EXCHANGE_MAX_ACTIVE_LISTINGS`,
+    default **100** ACTIVE per farm, because the marketplace feed is shared
+    and nothing else bounded one farm's share of it. No DB query happens for
+    plan resolution.
     **`ai_tokens` is NOT unlimited here any more (#2666).** It was,
     and that was the defect: the declared caps bound nobody, so the
     only live bound on assistant spend was a per-minute burst limit.
@@ -1476,12 +1479,14 @@ The codebase has two billing modes, decided by a single env var:
 The decision is read once at module load. Four resources are gated
 today — `user` (FREE 3 / working tiers 25), `location` (5 / 50),
 `exchange_listing` (5 / 50) and `ai_tokens` (a monthly token budget:
-50k / 1M / 5M) — with ENTERPRISE unlimited on three of the four and
-CAPPED on `ai_tokens` in self-hosted mode (see above). The fifth,
+50k / 1M / 5M) — with ENTERPRISE unlimited on SaaS and CAPPED on
+`ai_tokens` and `exchange_listing` in self-hosted mode (see above). The fifth,
 `practice`, went with the GRC teardown.
 Adding a new gated resource is a one-line change in `PLAN_LIMITS`,
 a `switch` arm in `getCurrentCount`, and one
-`await assertWithinLimit(ctx, '<resource>')` call at the create-site.
+`await assertWithinLimit(ctx, '<resource>', db)` call at the create-site,
+inside the create's transaction: the gate takes a per-(tenant, resource)
+advisory lock there, which is what makes the cap exact under concurrency.
 
 **A failed payment is a SECOND, separate gate, and it is not a plan (#1325).**
 `BillingAccount.status = 'PAST_DUE'` keeps full access for **14 days**

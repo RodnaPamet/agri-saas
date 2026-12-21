@@ -113,9 +113,10 @@ export async function getLocationParcelTile(
 
 export async function createLocation(ctx: RequestContext, data: CreateLocationInput) {
     assertCanWrite(ctx);
-    // Plan gate: a startup-farmer (FREE) tenant caps the number of farms/fields.
-    await assertWithinLimit(ctx, 'location');
     return runInTenantContext(ctx, async (db) => {
+        // Plan gate: a startup-farmer (FREE) tenant caps the number of
+        // farms/fields. In the create's own transaction, so it is exact.
+        await assertWithinLimit(ctx, 'location', db);
         // #1222: `description` is encrypted at rest (it is in
         // `ENCRYPTED_FIELDS` as of the fan-out narrowing, and production holds
         // a `v2:` row), so it owes the D.2 pairing — encryption protects it

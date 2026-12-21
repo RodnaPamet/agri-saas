@@ -632,6 +632,13 @@ export const env = createEnv({
         //                               Ignored in SaaS mode, where the plan
         //                               ladder decides.
         AI_MONTHLY_TOKEN_CAP: z.coerce.number().int().positive().optional(),
+        //   EXCHANGE_MAX_ACTIVE_LISTINGS — SELF-HOSTED ceiling on ACTIVE
+        //                               exchange listings per farm. Same rule
+        //                               as the cap above: unset means the
+        //                               default in `entitlements.ts` (100),
+        //                               never unlimited, and it is ignored in
+        //                               SaaS mode.
+        EXCHANGE_MAX_ACTIVE_LISTINGS: z.coerce.number().int().positive().optional(),
         // ── Dhenu2 A/B eval hook (feat/ai-guardrails, OPTIONAL) ──
         // When set to a base URL + model (`<baseURL>|<model>`), the offline
         // eval harness runs the agronomy suites a SECOND time against this
@@ -1029,6 +1036,7 @@ export const env = createEnv({
         AI_EMBED_CACHE_TTL_SECONDS: process.env.AI_EMBED_CACHE_TTL_SECONDS,
         AI_RATE_LIMIT_PER_MIN: process.env.AI_RATE_LIMIT_PER_MIN,
         AI_MONTHLY_TOKEN_CAP: process.env.AI_MONTHLY_TOKEN_CAP,
+        EXCHANGE_MAX_ACTIVE_LISTINGS: process.env.EXCHANGE_MAX_ACTIVE_LISTINGS,
         AI_EVAL_AB_BACKEND: process.env.AI_EVAL_AB_BACKEND,
         AGRO_DATASTREAMS_ENABLED: process.env.AGRO_DATASTREAMS_ENABLED,
         GEE_PROJECT_ID: process.env.GEE_PROJECT_ID,

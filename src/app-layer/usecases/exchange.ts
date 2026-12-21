@@ -305,15 +305,12 @@ async function createListingRow(ctx: RequestContext, input: CreateListingInput) 
 
     return runInTenantContext(ctx, async (db) => {
         // Per-tenant ACTIVE-listing quota — the real spam control, since the
-        // EXCHANGE module is available on the FREE plan. Self-hosted mode
-        // resolves to ENTERPRISE (unlimited) and short-circuits without a DB
-        // count.
+        // EXCHANGE module is available on the FREE plan. Self-hosted mode has
+        // its own ceiling (`EXCHANGE_MAX_ACTIVE_LISTINGS`, default 100).
         //
-        // Run INSIDE the create's own transaction (`db`), not before it. As a
-        // standalone call it committed and released before the insert began,
-        // so two concurrent creates on a tenant at limit-1 both counted
-        // limit-1, both passed, and both wrote — the cap was advisory under
-        // precisely the burst it exists to stop.
+        // Run INSIDE the create's own transaction (`db`), not before it: the
+        // check holds a per-farm lock until COMMIT, so concurrent creates at
+        // limit-1 queue and only the first one fits.
         // In good standing first, then within plan. Two different
         // problems with two different fixes — a payment failure must not
         // send somebody to a plan picker (#1325).

@@ -10,7 +10,7 @@
  *   4. Pre-mutation gate (`assertWithinLimit`):
  *        - refuses with `PLAN_LIMIT_EXCEEDED` + params at the cap,
  *        - lets the call through under the cap,
- *        - never throws under ENTERPRISE / SELFHOSTED.
+ *        - never throws for an unlimited pair.
  *
  * The mode decision is read at module load, so each test's mode
  * scenario is exercised by setting `STRIPE_SECRET_KEY` and then
@@ -93,14 +93,25 @@ describe('getLimit', () => {
         }).toEqual({ selfHosted: 1_000_000, saas: null });
     });
 
-    it('the other three ENTERPRISE resources stay unlimited in BOTH modes', async () => {
+    it('ENTERPRISE exchange_listing is CAPPED self-hosted and UNLIMITED on SaaS', async () => {
+        // Same asymmetry, same reason: self-hosted has no ladder, so without a
+        // mode-scoped ceiling the listing quota bounded no farm at all.
+        const selfHosted = await loadEntitlements(undefined);
+        const saas = await loadEntitlements('sk_test_123');
+        expect({
+            selfHosted: selfHosted.getLimit('ENTERPRISE', 'exchange_listing'),
+            saas: saas.getLimit('ENTERPRISE', 'exchange_listing'),
+        }).toEqual({ selfHosted: 100, saas: null });
+    });
+
+    it('the other two ENTERPRISE resources stay unlimited in BOTH modes', async () => {
         // The blast-radius assertion. `PLAN_LIMITS.ENTERPRISE` is an explicit
-        // per-resource record with no spread, so capping `ai_tokens` must not
-        // touch its neighbours — and a reader should not have to take that on
+        // per-resource record with no spread, so capping two of them must not
+        // touch their neighbours — and a reader should not have to take that on
         // trust from the shape of an object literal.
         for (const key of [undefined, 'sk_test_123'] as const) {
             const mod = await loadEntitlements(key);
-            for (const r of ['user', 'location', 'exchange_listing'] as const) {
+            for (const r of ['user', 'location'] as const) {
                 expect(mod.getLimit('ENTERPRISE', r)).toBeNull();
             }
         }
@@ -138,25 +149,30 @@ describe('getLimit', () => {
         expect(mod.getLimit('ENTERPRISE', 'user')).toBeNull();
         expect(mod.getLimit('ENTERPRISE', 'location')).toBeNull();
     });
-    it('caps exchange listings: FREE 5, PRO/TRIAL 50, ENTERPRISE unlimited', async () => {
+    it('caps exchange listings: FREE 5, PRO/TRIAL 50', async () => {
         const mod = await loadEntitlements(undefined);
         expect(mod.getLimit('FREE', 'exchange_listing')).toBe(5);
         expect(mod.getLimit('PRO', 'exchange_listing')).toBe(50);
         expect(mod.getLimit('TRIAL', 'exchange_listing')).toBe(50);
-        expect(mod.getLimit('ENTERPRISE', 'exchange_listing')).toBeNull();
     });
 });
 
 describe('assertWithinLimit — exchange_listing', () => {
-    it('SELFHOSTED: unlimited — never queries the ACTIVE-listing count', async () => {
+    it.each([
+        { current: 99, refused: false },
+        { current: 100, refused: true },
+    ])('SELFHOSTED: at $current ACTIVE listings, refused = $refused', async ({ current, refused }) => {
         const mod = await loadEntitlements(undefined);
         const dbCtx = (await import('@/lib/db-context')) as unknown as {
             __stub: { exchangeListing: { count: jest.MockedFunction<(args: unknown) => Promise<number>> } };
         };
-        await expect(
-            mod.assertWithinLimit(makeRequestContext('ADMIN'), 'exchange_listing'),
-        ).resolves.toBeUndefined();
-        expect(dbCtx.__stub.exchangeListing.count).not.toHaveBeenCalled();
+        dbCtx.__stub.exchangeListing.count.mockResolvedValue(current);
+        const call = mod.assertWithinLimit(makeRequestContext('ADMIN'), 'exchange_listing');
+        if (refused) {
+            await expect(call).rejects.toMatchObject({ status: 403, code: 'PLAN_LIMIT_EXCEEDED' });
+        } else {
+            await expect(call).resolves.toBeUndefined();
+        }
     });
 
     it('SAAS FREE: passes below the 5-listing cap', async () => {
