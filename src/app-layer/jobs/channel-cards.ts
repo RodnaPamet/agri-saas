@@ -219,8 +219,9 @@ export async function runChannelCards(now: Date = new Date()): Promise<ChannelCa
         // means the rule ran and found nothing to say — the expected state for
         // LISTING today, with 1 ACTIVE listing in production against 28
         // eligible oblast channels. `created: 0, dormant: true` means the kind
-        // cannot fire at all, which is EVENT until #3078 gives `AgriEvent` a
-        // producer. One number could not tell those apart.
+        // cannot fire at all, which is EVENT whenever nobody has entered an
+        // upcoming `AgriEvent` through the owner console (#3078). One number
+        // could not tell those apart.
         newsChannels: news.channels,
         newsEligible: news.eligible,
         newsWithContent: news.withContent,
@@ -656,13 +657,16 @@ async function generateSchemeCards(
 /**
  * One EVENT card per crop and topic channel, for the next upcoming event.
  *
- * ## It is DORMANT by construction, and that is the point of shipping it
+ * ## DORMANT means "nothing upcoming has been entered", and says so
  *
  * Owner ruling 2026-11-15: EVENT reads `AgriEvent`, not `NewsDerivedEvent`.
- * `AgriEvent` holds ZERO rows in production because nothing has ever written
- * one (#3078 is its missing producer), so this kind produces nothing until
- * that lands — and the reading says `dormant: true` every run rather than
- * letting `created: 0` read as "the rule works and nothing was due".
+ * `AgriEvent` held ZERO rows in production because nothing offered a person a
+ * way to write one. #3078 built that: the owner console «Каталог на
+ * събитията», where the owner or the moderation deputy enter events BY HAND
+ * (owner ruling 2026-12-20 — nothing seeded, invented or AI-extracted). Until
+ * an upcoming event exists the reading says `dormant: true` rather than
+ * letting `created: 0` read as "the rule works and nothing was due"; the first
+ * upcoming event flips it, which `agri-events-console-cards` asserts.
  *
  * `NewsDerivedEvent` was the alternative and holds 19 rows, every one
  * `PROPOSED` — no row has ever been reviewed. P9.3 settled the principle for
@@ -712,10 +716,10 @@ async function generateEventCards(
          * this field, and deliberate.
          *
          * For NEWS, LISTING and SCHEME the source exists and may be quiet, so
-         * dormancy is about the CHANNELS. Here the source itself is empty with
-         * no producer, so `created: 0` would otherwise be ambiguous between
-         * "no event is coming up" and "nothing can ever write one". #3078 is
-         * what makes this flip to false.
+         * dormancy is about the CHANNELS. Here the source is a hand-entered
+         * catalogue (#3078's console) that is often simply empty, so
+         * `created: 0` would otherwise be ambiguous between "no event is
+         * coming up" and "the generator is broken".
          */
         dormant: eligible.length === 0 || events.length === 0,
     };

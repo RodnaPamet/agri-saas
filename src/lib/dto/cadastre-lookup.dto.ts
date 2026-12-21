@@ -67,6 +67,13 @@ export const CadastreLookupFeatureSchema = z
                     'when the archive has none. A code, not a label: map it yourself or do not show it.',
                 example: '2500',
             }),
+            locality: z.string().nullable().optional().openapi({
+                description:
+                    'The местност the КАИС archive names for the parcel (its `place` column, as published — ' +
+                    'usually capitals), or null when it names none. Sent by `/cadastre/parcels/by-locality`; ' +
+                    'absent from the reads that do not select it (#3666).',
+                example: 'ДИНИЩЕТО',
+            }),
         }),
     })
     .openapi('CadastreLookupFeature', {

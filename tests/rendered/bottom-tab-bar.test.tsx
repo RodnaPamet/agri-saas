@@ -231,3 +231,75 @@ describe('BottomTabBar — badges and touch targets', () => {
         restoreViewport();
     });
 });
+
+/**
+ * ADR 0003 — the trial layouts. The rules are unit-tested against the pure
+ * module in `tests/unit/nav/hub-trial.test.ts`; what is proved HERE is that the
+ * component draws them, and that a trial layout REPLACES the saved order
+ * rather than merging with it.
+ */
+describe('BottomTabBar — the nav.hub-trial layouts', () => {
+    const hrefs = () =>
+        Array.from(
+            screen.getByRole('navigation', { name: 'Primary' }).querySelectorAll('a'),
+        ).map((a) => a.getAttribute('href'));
+
+    const TRIAL_NAV = [
+        {
+            items: [
+                { href: '/t/acme/dashboard', label: 'Board', icon: LayoutDashboard },
+                { href: '/t/acme/locations', label: 'Location', icon: MapPin },
+                { href: '/t/acme/journal', label: 'Journal', icon: NotebookPen },
+                { href: '/t/acme/farm-tasks', label: 'Tasks', icon: ClipboardList },
+                { href: '/t/acme/grain/calculator', label: 'Calculator', icon: LayoutDashboard },
+                { href: '/t/acme/exchange', label: 'Exchange', icon: LayoutDashboard },
+                { href: '/t/acme/channels', label: 'Channels', icon: LayoutDashboard },
+            ],
+        },
+    ];
+
+    beforeEach(() => {
+        mockSections = TRIAL_NAV;
+    });
+
+    it('Layout A ignores the saved order and draws the usage ranking', () => {
+        render(<BottomTabBar savedOrder={['/farm-tasks']} trialLayout="USAGE" />);
+        expect(hrefs()).toEqual([
+            '/t/acme/locations',
+            '/t/acme/journal',
+            '/t/acme/exchange',
+            '/t/acme/grain/calculator',
+            '/t/acme/dashboard',
+        ]);
+    });
+
+    it('Layout B draws the hubs, and an absent trial restores the saved order', () => {
+        const b = render(<BottomTabBar savedOrder={['/farm-tasks']} trialLayout="HUBS" />);
+        expect(hrefs()).toEqual([
+            '/t/acme/hubs/home',
+            '/t/acme/hubs/field',
+            '/t/acme/exchange',
+            '/t/acme/hubs/conversations',
+            '/t/acme/hubs/profile',
+        ]);
+        b.unmount();
+
+        // The flag going off: the very same saved value resolves as before.
+        render(<BottomTabBar savedOrder={['/farm-tasks']} trialLayout={null} />);
+        expect(hrefs()).toEqual(['/t/acme/farm-tasks']);
+    });
+
+    it('lights a hub on a screen it holds', () => {
+        mockPath = '/t/acme/journal/entry-1';
+        render(<BottomTabBar trialLayout="HUBS" />);
+        expect(screen.getByTestId('bottom-tab-field')).toHaveAttribute('aria-current', 'page');
+        expect(screen.getByTestId('bottom-tab-exchange')).toHaveAttribute('data-active', 'false');
+    });
+
+    it('gives the message inbox to Разговори, not Борса', () => {
+        mockPath = '/t/acme/exchange/threads/t-1';
+        render(<BottomTabBar trialLayout="HUBS" />);
+        expect(screen.getByTestId('bottom-tab-conversations')).toHaveAttribute('aria-current', 'page');
+        expect(screen.getByTestId('bottom-tab-exchange')).not.toHaveAttribute('aria-current');
+    });
+});

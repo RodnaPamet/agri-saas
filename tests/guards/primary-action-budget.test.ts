@@ -57,12 +57,27 @@ const PRIMARY_BUDGET: Record<string, number> = {
     // («Запази» for the drawn feature). Starting one hides the other's
     // control, so a person never sees two primaries at once.
     "src/components/agro/LandscapeFeaturesSection.tsx": 2,
+    // P10.8 «Подсказка по снимка» — the dialog's footer has two
+    // mutually-exclusive modes: before a photo («Снимайте» is the primary)
+    // and after an answer («Друга снимка» is). Each is the single primary of
+    // its mode, the step-wizard shape; the static scanner counts both.
+    "src/components/ag/photo-hint-dialog.tsx": 2,
     // #12 support console — the list-create header "Promotion" button plus the
     // create/edit modal confirm live in the same client file, so the scanner
     // sees 2. Both are canonical: one create action per list page, one confirm
     // per modal. (The companies client keeps the default 1 — it is edit-only,
     // with no create action.)
     "src/app/t/[tenantSlug]/(app)/admin/promotions/PromotionsAdminClient.tsx": 2,
+    // #3620 «Пчелари (ЕПОРД)» — the page's one create action («Ново
+    // известие») plus the create modal's confirm, in one client file: the
+    // promotions shape exactly. The modal covers the page, so a person never
+    // sees both at once.
+    "src/app/t/[tenantSlug]/(app)/journal/epord/EpordClient.tsx": 2,
+    // #3636 «Собственици и наследници» — the page's one create action
+    // («Човек») plus the confirms of its two modals, a person's details and
+    // their shares or heirs. One file, three regions, never open together:
+    // each modal covers the page and they cannot stack.
+    "src/app/t/[tenantSlug]/(app)/rent/owners/OwnersClient.tsx": 3,
     // #2963 farm-claim review — two REGIONS, disclosed one at a time. Each
     // claim row's primary is «Потвърди» (verify); pressing «Оспори» opens a
     // dispute FORM inside the row, whose own primary is «Запиши оспорването».

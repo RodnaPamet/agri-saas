@@ -131,6 +131,8 @@ function square(dx: number, metres = false): Array<[number, number]> {
 interface Feature {
     cadnum: string;
     usecode?: string;
+    /** The archive's местност column (#3666). */
+    place?: string;
     dx?: number;
 }
 function archive(features: Feature[], opts: { prj?: boolean; metres?: boolean } = {}) {
@@ -138,10 +140,10 @@ function archive(features: Feature[], opts: { prj?: boolean; metres?: boolean } 
         features: features.map((f, i) => ({
             ring: square(f.dx ?? i * 0.01, opts.metres),
             cadnum: f.cadnum,
-            extra: { usecode: f.usecode ?? '' },
+            extra: { usecode: f.usecode ?? '', place: f.place ?? '' },
         })),
         prjWkt: opts.prj ? PRJ_WKT_7801 : undefined,
-        extraFields: [{ name: 'usecode', length: 6 }],
+        extraFields: [{ name: 'usecode', length: 6 }, { name: 'place', length: 30 }],
     });
 }
 
@@ -207,7 +209,7 @@ async function claimed() {
 describe('indexes a settlement', () => {
     it('from the archive the import already holds — no portal traffic — keeping only this settlement\'s ids', async () => {
         await cached([
-            { cadnum: `${EK}.10.1`, usecode: '2500' },
+            { cadnum: `${EK}.10.1`, usecode: '2500', place: 'SINTETICHNO' },
             { cadnum: `${EK}.10.2` },
             { cadnum: `${OTHER}.1.1`, usecode: '2500' }, // another settlement's prefix
             { cadnum: `${EK}.10.3.1` }, // four parts: a building, never a lookup id
@@ -236,6 +238,8 @@ describe('indexes a settlement', () => {
                 ekatte: EK,
                 geometry: expect.objectContaining({ type: 'MultiPolygon' }),
                 nusetype: '2500',
+                // The местност, from its own column (#3666); blank is null.
+                locality: 'SINTETICHNO',
                 minLon: expect.closeTo(25.5, 6),
                 minLat: expect.closeTo(42.7, 6),
                 maxLon: expect.closeTo(25.502, 6),
@@ -246,6 +250,7 @@ describe('indexes a settlement', () => {
                 ekatte: EK,
                 geometry: expect.objectContaining({ type: 'MultiPolygon' }),
                 nusetype: null,
+                locality: null,
                 minLon: expect.closeTo(25.51, 6),
                 minLat: expect.closeTo(42.7, 6),
                 maxLon: expect.closeTo(25.512, 6),

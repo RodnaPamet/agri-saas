@@ -34,6 +34,20 @@ const TENANT_API_DIR = path.join(REPO_ROOT, 'src/app/api/t/[tenantSlug]');
  * whose IMAGERY is being redistributed.
  */
 const DELIBERATELY_EXCLUDED: readonly string[] = [
+    // A farm's map markers (#3661): pins with a note and a photo, drawn by
+    // the web and the phone. No machine client has asked for them;
+    // fail-closed until one does.
+    'map-markers',
+    // The task library (#3656): the new-task form's catalogue of standard
+    // tasks, read by the web and the phone as they open that form. No
+    // machine client has asked for it; fail-closed until one does.
+    'task-templates',
+    // The «Аренда» owners and heirs register (#3636). Excluded because every
+    // row is a THIRD PARTY's name, address and phone — people who own land the
+    // farm rents, not members of it — and no machine client has needed them.
+    // Fail-closed until one does; `leases` stays scopable because a lease's
+    // figures are the farm's own business data.
+    'arenda',
     // Usage telemetry (#493). Excluded because the events are statements about
     // a PERSON using the app — `screen_opened` on a phone, a treatment saved by
     // somebody standing in a field. An `iflk_` key is not a person and carries
@@ -64,6 +78,11 @@ const DELIBERATELY_EXCLUDED: readonly string[] = [
     // is a decision. Revisit only with an answer for what a machine would ask
     // it and who pays for the answer.
     'assistant',
+    // «Предположение на ИИ» (P10.8). Excluded for the assistant's reason: every
+    // POST is a paid vision call against the farm's monthly AI budget, so a key
+    // could drain it with no person asking. And the hint is written in the
+    // caller's `uiLanguage`, which an `iflk_` context does not carry.
+    'photo-hint',
     // «Документи» (#2495 Decision 4). The library holds the farm's own
     // contracts and, by design, lease agreements naming third parties —
     // `ParcelLease.lessorName` is in `ENCRYPTED_FIELDS` for exactly that

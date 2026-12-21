@@ -86,18 +86,16 @@ describe('Roadmap-14 PR-3 — NavBar brand mark discipline', () => {
             expect(brandRegion).toContain('rounded-lg');
         });
 
-        it('paints the 3-stop brand gradient (same hue family as the band)', () => {
-            // `from-default → via-muted → to-emphasis` — same R13
-            // recipe. Direction `bg-gradient-to-r` (horizontal) so
-            // the pan animation reads as left-to-right "breath".
+        it('paints the logo tile\'s fixed 3-stop gold (the same in every theme)', () => {
+            // Owner 2026-12-20: the logo is a brand asset, the same tile as the
+            // phone's app icon, so it takes the LOGO's tokens rather than the
+            // themed brand gold — in light those were a dark ochre the green
+            // seedling could not be read on. Direction `bg-gradient-to-r`
+            // (horizontal) so the pan animation reads left-to-right.
             expect(brandRegion).toMatch(/bg-gradient-to-r/);
-            expect(brandRegion).toMatch(
-                /from-\[var\(--brand-default\)\]/,
-            );
-            expect(brandRegion).toMatch(/via-\[var\(--brand-muted\)\]/);
-            expect(brandRegion).toMatch(
-                /to-\[var\(--brand-emphasis\)\]/,
-            );
+            expect(brandRegion).toMatch(/from-\[var\(--logo-tile-start\)\]/);
+            expect(brandRegion).toMatch(/via-\[var\(--logo-tile-mid\)\]/);
+            expect(brandRegion).toMatch(/to-\[var\(--logo-tile-end\)\]/);
         });
 
         it('sets background-size to 200% 100% (gives the pan room)', () => {
@@ -185,11 +183,13 @@ describe('Roadmap-14 PR-3 — NavBar brand mark discipline', () => {
             // #16: the placeholder "AG" initials were replaced by the
             // Agrent seedling logo. The mark is a SIGNATURE, not the
             // accessible name — screen readers announce the Link's
-            // aria-label ("Agrent — go to dashboard"). `<AgrentMark>` is
+            // aria-label ("Agrent — go to dashboard"). The mark is
             // aria-hidden by default, so it adds no a11y noise. This
-            // assertion replaces the former `{initials}` span lock.
+            // assertion replaces the former `{initials}` span lock. Since
+            // 2026-12-20 it is `<AgrentLogoMark>`, the full logo (furrows and
+            // the green seedling) the phone's app icon also carries.
             expect(NAV_BAR_SRC).toMatch(/from ['"]\.\/AgrentLogo['"]/);
-            expect(NAV_BAR_SRC).toMatch(/<AgrentMark\b/);
+            expect(NAV_BAR_SRC).toMatch(/<AgrentLogoMark\b/);
             // The old initials span must be gone — no text mark left behind.
             expect(NAV_BAR_SRC).not.toMatch(/>\{initials\}</);
         });

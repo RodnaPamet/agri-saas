@@ -37,6 +37,11 @@ const MIGRATED_PAGES = [
     // counted as debt they do not owe.
     'admin/usage/page.tsx',
     'admin/usage/UsageConsoleClient.tsx',
+    // P10.5 §1b — «Заявки за достъп», the referral-lead console. Promoted on
+    // arrival rather than raising the cap: EntityListPage / StatusBadge /
+    // EmptyState and semantic tokens only, which the assertions below check.
+    'admin/referral-leads/page.tsx',
+    'admin/referral-leads/ReferralLeadsConsoleClient.tsx',
     // P6.6 public-profile editor (#1884) — design-system-native from birth:
     // cardVariants / Heading / FormField / Input / Textarea / Switch /
     // Checkbox / Button / InlineNotice / QrCode and semantic tokens only, no
@@ -551,6 +556,30 @@ describe('New page token discipline', () => {
         //
         // MEASURED from the failing assertion (101), for the reason the line
         // above gives.
+        // 101 -> 104 (ADR 0003): the bottom-bar trial's four hub pages,
+        // `hubs/{home,field,conversations,profile}/page.tsx`. Each is a
+        // one-line server wrapper over the shared `HubPage` component under
+        // `src/components/nav/hubs/`, so the four page files carry no
+        // className at all — the vocabulary lives in the component, and it is
+        // semantic (`space-y-section`, `gap-default`, `text-content-muted`,
+        // `border-border-default`, `bg-bg-default`). Not promoted to MIGRATED_PAGES for the
+        // reason the «За Вас» note above gives: a launcher is not an
+        // EntityListPage. MEASURED from the failing assertion on the merge
+        // with main (104), not computed as +4 — main moved underneath twice.
+        // 104 -> 106 (#3636): «Аренда»'s owners and heirs register,
+        // `rent/owners/{page,OwnersClient}.tsx`. No raw colour scale; the
+        // vocabulary is semantic (`text-content-muted`, `space-y-section`,
+        // `border-border-subtle`). Not promoted to MIGRATED_PAGES: a list of
+        // person cards with two editing modals, no filter toolbar, no
+        // DataTable — no EntityListPage shape to carry.
+        // 106 -> 108 (P10.5, #1201): «Покани земеделец» —
+        // `invite-farmer/page.tsx` + `InviteFarmerClient.tsx`, the #1587
+        // page-and-client shape again. Not drift, checked rather than asserted:
+        // semantic vocabulary only (`space-y-section`, `space-y-default`,
+        // `text-content-muted`, `p-4`/`p-6` layout) over Card, FormField,
+        // Textarea, PageBreadcrumbs and the shared ShareKitPanel. Not promoted
+        // to MIGRATED_PAGES: a share form is not an EntityListPage. MEASURED
+        // from the failing assertion (108).
         // THE DENOMINATOR, BEFORE THE CAP — #2377.
         //
         // `unmigrated` derives from `allPages`, so a walk that found nothing
@@ -567,11 +596,11 @@ describe('New page token discipline', () => {
         // does not move it, and far above zero so an emptied walk fails.
         console.log(
             `[design-system-drift] ${allPages.length} page-ish file(s) under the tenant tree, `
-                + `${unmigrated.length} unmigrated (cap 101)`,
+                + `${unmigrated.length} unmigrated (cap 108)`,
         );
         expect(allPages.length).toBeGreaterThanOrEqual(80);
 
-        expect(unmigrated.length).toBeLessThanOrEqual(101);
+        expect(unmigrated.length).toBeLessThanOrEqual(108);
     });
 
     it('migrated page count is at least 4', () => {

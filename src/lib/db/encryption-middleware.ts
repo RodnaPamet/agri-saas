@@ -257,6 +257,9 @@ export const GLOBAL_KEK_MODELS: ReadonlySet<string> = new Set([
     // while serving a reporter's request, read only by platform admins — so
     // there is no tenant whose key could serve either side.
     'ReportSnapshot',
+    // P10.5 §1b — a would-be farm owner's contact request. No tenant: the
+    // person has no farm yet, and the only reader is the platform console.
+    'ReferralLead',
     // P5.5b (#1596). Tenantless and encrypted, written by a scheduled job with
     // no tenant in scope and read only by a human evaluating the scorer. No
     // tenant's DEK could serve either side — and unlike the four above there

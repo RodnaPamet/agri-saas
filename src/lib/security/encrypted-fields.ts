@@ -205,6 +205,11 @@ export const ENCRYPTED_FIELDS: Readonly<Record<string, readonly string[]>> = {
 
     PromotionLead: ['requestMessage'],
 
+    // P10.5 §1b — the contact a would-be farm owner left so staff can call
+    // them about an access key. Personal data of somebody with no account;
+    // global KEK (see `GLOBAL_KEK_MODELS`).
+    ReferralLead: ['contactName', 'contactPhone', 'contactEmail'],
+
     // ─── Tenant security settings ──────────────────────
     //  Epic C.4 — audit-stream HMAC secret. URL stays plaintext so DBAs
     //  can audit which tenants are forwarding to which SIEM without
@@ -290,6 +295,14 @@ export const ENCRYPTED_FIELDS: Readonly<Record<string, readonly string[]>> = {
     //  `getRentRoll`). Raw SQL bypasses the decryption extension, so any
     //  future `$queryRaw` MUST NOT select these columns.
     ParcelLease: ['lessorName', 'lessorEik'],
+    // The «Аренда» register's people (#3636): third parties named on a farm's
+    // land records — the `ParcelLease.lessorName` reasoning. No ЕГН is stored.
+    LandOwner: ['fullName', 'address', 'phone', 'notes'],
+    // A farm's map marker note (#3661) — farm free text, like a journal note.
+    FarmMarker: ['note'],
+    // A farm's task template (#3656) — its description is copied from, and
+    // copied into, `Task.description`, which is encrypted.
+    TaskTemplate: ['description'],
 
     // ─── Compliance audits (model: Audit, not AuditLog) ────
 

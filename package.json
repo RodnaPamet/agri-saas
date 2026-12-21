@@ -1,6 +1,6 @@
 {
     "name": "inflect-compliance",
-    "version": "16.46.0",
+    "version": "16.59.0",
     "private": true,
     "engines": {
         "node": ">=22.0.0 <23.0.0",
@@ -216,9 +216,6 @@
         "web-vitals": "^6.2.2",
         "zod": "^4.6.7",
         "zod-to-json-schema": "^3.25.2"
-    },
-    "optionalDependencies": {
-        "onnxruntime-node": "^1.31.1"
     },
     "devDependencies": {
         "@axe-core/playwright": "^4.14.1",

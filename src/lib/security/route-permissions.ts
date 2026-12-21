@@ -284,6 +284,32 @@ export const ROUTE_PERMISSIONS: readonly RoutePermissionRule[] = [
             'in-handler via assertPlatformSupport; admin.manage is the audited role ' +
             'floor, not the isolation practice.',
     },
+    // «Каталог на събитията» (#3078) — the owner console's SESSION door onto the global
+    // events catalogue. `AgriEvent` has no `tenantId` and every farm's calendar
+    // and every crop/topic channel's EVENT card reads it, so `admin.manage`
+    // alone would let any farm's ADMIN publish an event to all of them; the
+    // handler adds `assertPlatformSupport`. The keyed `/api/admin/agri-events`
+    // stays for scripts.
+    {
+        path: new RegExp(`^${T}\\/admin\\/agri-events(\\/.*)?$`),
+        permission: 'admin.manage',
+        note:
+            'Global events catalogue — an event here appears in every farm\'s calendar and ' +
+            'in the channel EVENT cards, and the table is tenantless. Platform-tenant gated ' +
+            'in-handler via assertPlatformSupport; admin.manage is the audited role floor.',
+    },
+    // P10.5 §1b — would-be farm owners who asked to be contacted about an
+    // access key. `ReferralLead` is tenantless and holds strangers' phone
+    // numbers, so `admin.manage` (held by every farm's ADMIN) is only the role
+    // floor; the handler adds `assertPlatformSupport`.
+    {
+        path: new RegExp(`^${T}\\/admin\\/referral-leads(\\/.*)?$`),
+        permission: 'admin.manage',
+        note:
+            'Referral leads — contact details of people with no account, tenantless. ' +
+            'Platform-tenant gated in-handler via assertPlatformSupport; admin.manage is ' +
+            'the audited role floor.',
+    },
     // #3095 — the agro calendar's override console, the phone's SESSION door.
     // The calendar is the same for every farm (no tenant), so `admin.manage`
     // alone would let any farm's ADMIN rewrite every farm's agronomy; the
@@ -492,6 +518,17 @@ export const ROUTE_PERMISSIONS: readonly RoutePermissionRule[] = [
         note:
             'RAG Q&A over the tenant + GLOBAL knowledge base — gated so a ' +
             'denial audits cleanly, on top of the KNOWLEDGE_ASK_LIMIT rate limit.',
+    },
+
+    // ── «Предположение на ИИ» (P10.8) ────────────────────────────────
+    // Same class as `/knowledge/ask`: a paid model call per request whose
+    // answer is advisory, so the same READ-tier key.
+    {
+        path: new RegExp(`^${T}\\/photo-hint$`),
+        permission: 'knowledge.view',
+        note:
+            'AI photo hint — a vision call per POST against the farm budget, ' +
+            'on top of the PHOTO_HINT_LIMIT rate limit.',
     },
 ] as const;
 

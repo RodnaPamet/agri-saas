@@ -458,8 +458,8 @@ for (const file of files) {
         // the pattern even though a JS identifier cannot contain a backslash:
         // the binding name comes from a regex capture over source text, so the
         // safety argument rests on the OTHER pattern staying narrow rather
-        // than on this line being correct. Same idiom as
-        // `tests/guards/optional-deps-do-not-gate-typecheck.test.ts:90`.
+        // than on this line being correct. Same idiom the since-deleted
+        // `optional-deps-do-not-gate-typecheck` guard used (#1392).
         const esc = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         // <var>('key') / <var>("key")
         for (const m of code.matchAll(new RegExp(`\\b${esc}\\(\\s*['"]([^'"]+)['"]`, 'g'))) {

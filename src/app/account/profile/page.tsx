@@ -12,6 +12,8 @@ import { FeedbackPrefsCard } from './FeedbackPrefsCard';
 import { AssistantMemoryCard } from './AssistantMemoryCard';
 import { AssistantConversationsCard } from './AssistantConversationsCard';
 import { ChannelDigestCard } from './ChannelDigestCard';
+import { NavTrialCard } from '@/components/nav/NavTrialCard';
+import { effectiveTrialLayout } from '@/lib/nav/hub-trial';
 
 /**
  * Account → Profile. Avatar roadmap P3 — the first home for the
@@ -46,6 +48,21 @@ export default async function AccountProfilePage() {
           }))?.channelDigestOptIn ?? false)
         : false;
 
+    /*
+     * ADR 0003 — the bottom-bar trial's layout switch, for the cohort only.
+     * Here because this page is reachable in BOTH layouts (Layout A has no
+     * Профил tab). Outside the cohort it renders nothing.
+     */
+    const hubTrialOn = await isFeatureEnabled('nav.hub-trial', session.user.id);
+    const trialLayout = hubTrialOn
+        ? effectiveTrialLayout(
+              (await prisma.user.findUnique({
+                  where: { id: session.user.id },
+                  select: { navTrialLayout: true },
+              }))?.navTrialLayout,
+          )
+        : null;
+
     return (
         <div className="w-full max-w-md">
             {/* P2.7: the full-screen centred wrapper and its background
@@ -77,6 +94,8 @@ export default async function AccountProfilePage() {
                     disabled switch — P5.3's rule: a disabled control
                     advertises a feature that does not exist. */}
                 {channelsEnabled && <ChannelDigestCard initialOptIn={digestOptIn} />}
+
+                {trialLayout && <NavTrialCard initialLayout={trialLayout} />}
         </div>
     );
 }

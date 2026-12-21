@@ -21,6 +21,7 @@ import {
     Calculator,
     Calendar as CalendarIcon,
     CalendarClock,
+    CalendarDays,
     ClipboardList,
     CloudSun,
     Coins,
@@ -43,6 +44,7 @@ import {
     ToggleRight,
     TrendingUp,
     type LucideIcon,
+    UserPlus,
     Warehouse,
     Wheat,
     X,
@@ -53,7 +55,7 @@ import { useCalendarBadge } from './use-calendar-badge';
 import { useSwipeToClose } from './use-swipe-to-close';
 import { NavItem } from './nav-item';
 import { NavSection } from './nav-section';
-import { AgrentMark } from './AgrentLogo';
+import { AgrentLogoMark } from './AgrentLogo';
 import { useSidebarCollapsed } from './sidebar-collapse-context';
 
 // ─── Types ───
@@ -134,6 +136,8 @@ export function useNavSections(): NavSectionDef[] {
     // "my channels vanished" rather than an error.
     const channelsEnabled = tenant.channelsEnabled === true;
     const libraryEnabled = tenant.libraryEnabled === true;
+    // P10.5 — same inverted polarity as `channelsEnabled`: absent is FALSE.
+    const referralsEnabled = tenant.referralsEnabled === true;
 
     // R13-PR7 — tenant sidebar restructure.
     //
@@ -324,6 +328,17 @@ export function useNavSections(): NavSectionDef[] {
                     icon: BookOpen,
                     visible: libraryEnabled,
                 },
+                // «Покани земеделец» (P10.5, #1201) — invite another farmer to
+                // register a farm of their OWN, mainly by Viber. Never a
+                // membership: inviting a colleague INTO this farm is
+                // «Членове», a different act with a different noun.
+                // `pages-are-reachable` counts THIS line as the way in.
+                {
+                    href: tenantHref('/invite-farmer'),
+                    label: t('inviteFarmer'),
+                    icon: UserPlus,
+                    visible: referralsEnabled,
+                },
             ]),
         },
         {
@@ -414,6 +429,16 @@ export function useNavSections(): NavSectionDef[] {
                     icon: KeyRound,
                     visible: tenant.isPlatformTenant === true,
                 },
+                // «Заявки за достъп» (P10.5 §1b) — invited would-be farm owners
+                // waiting for a call about a key. Next to the keys because
+                // that is what the call ends in. Same `=== true`; the page
+                // `notFound()`s and the route asserts platform support itself.
+                {
+                    href: tenantHref('/admin/referral-leads'),
+                    label: t('platformReferralLeads'),
+                    icon: KeyRound,
+                    visible: tenant.isPlatformTenant === true,
+                },
                 // «Потвърждаване на стопанства» (#2963) — the farm-identity
                 // review queue. THIS LINE IS THE DELIVERABLE: P3.9 shipped the
                 // usecase and both keyed routes, all Edge-reachable, and one
@@ -430,6 +455,17 @@ export function useNavSections(): NavSectionDef[] {
                     href: tenantHref('/admin/farm-claims'),
                     label: t('platformFarmClaims'),
                     icon: BadgeCheck,
+                    visible: tenant.isPlatformTenant === true,
+                },
+                // «Каталог на събитията» (#3078) — the global events
+                // catalogue. Its keyed API existed since #15 and production
+                // held zero rows, because adding one meant composing a keyed
+                // request by hand; P9.4's EVENT card was dormant as a result.
+                // Same `=== true` and the same independent page/route checks.
+                {
+                    href: tenantHref('/admin/agri-events'),
+                    label: t('platformAgriEvents'),
+                    icon: CalendarDays,
                     visible: tenant.isPlatformTenant === true,
                 },
                 // «Сигнали» — the Art 16 triage queue and the Art 17 decision
@@ -505,8 +541,10 @@ export function SidebarContent({ user, onLogout, onNavClick, onToggleCollapse }:
             {/* Logo */}
             <div className="p-4 border-b border-border-subtle">
                 <div className={collapsed ? 'flex items-center justify-center' : 'flex items-center gap-tight'}>
-                    <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-[var(--brand-emphasis)] to-[var(--brand-default)] flex items-center justify-center flex-shrink-0 text-content-inverted">
-                        <AgrentMark className="h-5 w-5" />
+                    {/* The logo tile: fixed brand gold and the green seedling, the same in
+                        every theme and on the phone's app icon (owner, 2026-12-20). */}
+                    <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-[var(--logo-tile-start)] via-[var(--logo-tile-mid)] to-[var(--logo-tile-end)] flex items-center justify-center flex-shrink-0 text-[var(--logo-seedling)]">
+                        <AgrentLogoMark className="h-full w-full" />
                     </div>
                     {!collapsed && (
                         <span className="text-sm font-semibold text-content-emphasis truncate">{tc('appName')}</span>

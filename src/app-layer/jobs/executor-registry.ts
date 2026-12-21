@@ -345,7 +345,7 @@ executorRegistry.register('push-send', async (payload) => {
     const startedAt = new Date().toISOString();
     const startMs = performance.now();
     const { runPushSend } = await import('../jobs/push-send');
-    // Destructured rather than spread, following `classify-photo`: naming the
+    // Destructured rather than spread, following the retired `classify-photo`: naming the
     // fields puts the TENANT AXIS at the executor, where
     // `tests/unit/job-scope-audit.test.ts` looks for it. Passing an opaque
     // `payload` scopes correctly one call away and reads, to that audit and to
@@ -939,24 +939,6 @@ executorRegistry.register('agronomy-copilot', async (payload) => {
     return result;
 });
 
-// ── classify-photo (AI vision — async LogEntry photo classification) ──
-//
-// Reads the image bytes, runs the vision orchestrator (on-device ONNX →
-// Claude fallback), gates low confidence, grounds the recommendation via
-// the RAG knowledge base, and writes the advisory result under
-// LogEntry.attributesJson.pestId. tenantId scopes the persist + RAG read
-// via runInTenantContext inside runClassifyPhoto.
-
-executorRegistry.register('classify-photo', async (payload) => {
-    const { runClassifyPhoto } = await import('./classify-photo');
-    const { result } = await runClassifyPhoto({
-        tenantId: payload.tenantId,
-        logEntryId: payload.logEntryId,
-        fileId: payload.fileId,
-    });
-    return result;
-});
-
 // ── dem-tile-sync (#3549) ────────────────────────────────────────────
 //
 // Tenantless: elevation is one global catalogue, read for every farm's fields.
@@ -1156,6 +1138,33 @@ executorRegistry.register('evidence-stale-review-sweep', async (payload) => {
 executorRegistry.register('notice-triage-alert', async (payload) => {
     const { runNoticeTriageAlert } = await import('./notice-triage-alert');
     const { result } = await runNoticeTriageAlert({ limit: payload.limit });
+    return result;
+});
+
+// ── epord-reminder (#3654) ────────────────────────────────────────────
+
+executorRegistry.register('epord-reminder', async (payload) => {
+    const startedAt = new Date().toISOString();
+    const startMs = performance.now();
+    const { processEpordReminders } = await import('./epord-reminder');
+    const { prisma } = await import('@/lib/prisma');
+    const r = await processEpordReminders(prisma, { tenantId: payload.tenantId });
+    return makeResult(
+        'epord-reminder',
+        startedAt,
+        startMs,
+        r.scanned,
+        r.created,
+        r.skippedDuplicate + r.skippedNoticed,
+        { inWindow: r.inWindow, skippedNoticed: r.skippedNoticed },
+    );
+});
+
+// ── referral-lead-alert (P10.5 §1b) ──────────────────────────────────
+
+executorRegistry.register('referral-lead-alert', async (payload) => {
+    const { runReferralLeadAlert } = await import('./referral-lead-alert');
+    const { result } = await runReferralLeadAlert({ limit: payload.limit });
     return result;
 });
 

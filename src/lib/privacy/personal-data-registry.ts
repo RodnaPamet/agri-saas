@@ -516,6 +516,36 @@ export const PERSONAL_DATA_REGISTRY: readonly PersonalDataEntry[] = [
             + 'actually removes it.',
     },
     {
+        model: 'ReferralCode',
+        columns: ['userId'],
+        disposition: 'ERASE_AND_EXPORT',
+        action: 'DELETE_ROW',
+        reason:
+            'P10.5 (#1201) — this person\u2019s own referral code and its two funnel '
+            + 'counts. DELETE_ROW because the row has no meaning without the person: '
+            + 'it names no second party (opens are a bare counter, never who), so '
+            + 'nothing else loses its subject — the Account test, not the '
+            + 'ExchangeBlock one. Deleting it kills the link wherever it was '
+            + 'forwarded, which is right for a person who asked to leave, and its '
+            + 'FK cascade removes the attributions that hung off it. Exported: the '
+            + 'code and the counts are what the in-product page shows them.',
+    },
+    {
+        model: 'ReferralAttribution',
+        columns: ['inviteeUserId'],
+        disposition: 'ERASE_AND_EXPORT',
+        action: 'DELETE_ROW',
+        reason:
+            'P10.5 (#1201) — "this person registered a farm after following a '
+            + 'referral link". DELETE_ROW for the same reason as ReferralCode: it '
+            + 'is a fact about the invitee alone, and the inviter only ever sees a '
+            + 'COUNT, so removing the row lowers a number rather than erasing '
+            + 'anybody else\u2019s record. Exported as the date alone — WITHOUT the '
+            + 'code or its owner: the invitee was never shown who invited them, and '
+            + 'an export is not the place to start (the referralCodeId column is '
+            + 'withheld by decision in the export guard).',
+    },
+    {
         model: 'PersonPushDeferral',
         columns: ['recipientUserId'],
         disposition: 'ERASE_ONLY',

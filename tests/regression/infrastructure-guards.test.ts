@@ -280,7 +280,13 @@ describe('Infrastructure Regression Guards', () => {
             // 42 -> 43 by #3582: `sentinel-ndvi-sync`, 02:40 UTC — 12 months of
             // Sentinel-2 NDVI per parcel from the public AWS archive (owner: our
             // own pipeline, not Earth Engine).
-            expect(SCHEDULED_JOBS).toHaveLength(43);
+            // 43 -> 44 by P10.5: `referral-lead-alert`, every 10 minutes —
+            // one mail and one bell per platform staff member per RUN about
+            // farm-owner contact requests from /r/{code}, never one per lead.
+            // 44 -> 45 by #3654: `epord-reminder`, 07:30 Europe/Sofia daily —
+            // asks whether a ЕПОРД beekeepers' notice is needed for planned
+            // sprayings 3–15 days ahead, once per task per person.
+            expect(SCHEDULED_JOBS).toHaveLength(45);
         });
 
         test('scheduled job names match expected set', () => {
@@ -326,6 +332,9 @@ describe('Infrastructure Regression Guards', () => {
                 // tombstone honest.
                 'document-drive-copy-sweep',
                 'document-retention-sweep',
+                // #3654 — daily 07:30 Sofia: the ЕПОРД notice question for
+                // planned sprayings 3–15 days ahead.
+                'epord-reminder',
                 // Flips APPROVED evidence past its nextReviewDate to
                 // NEEDS_REVIEW. The usecase existed since 2026-05 with zero
                 // callers; registering it closes the review-cadence loop
@@ -403,6 +412,9 @@ describe('Infrastructure Regression Guards', () => {
                 // reconciliation (hash chain + lot quantityOnHand vs
                 // SUM(transactions)); logs + alerts on drift.
                 'reconcile-inventory-ledgers',
+                // P10.5 — every 10 minutes, batches waiting referral leads
+                // into one alert per staff member (the P5.8 triage shape).
+                'referral-lead-alert',
                 // RQ-10 — daily cross-tenant scheduled-report delivery.
                 'retention-sweep',
                 // #3582 — monthly Sentinel-2 NDVI per parcel.

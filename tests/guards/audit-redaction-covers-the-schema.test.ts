@@ -214,6 +214,10 @@ const NOT_A_CREDENTIAL: ReadonlyArray<[reason: string, columns: readonly string[
         'The non-secret handle an operator uses to recognise WHICH key a row is about. Deliberately stored: refusing it makes the trail less useful for no security gain, and it was the one match a whole-expression rule produced across 220 logEvent calls in #1784.',
         ['keyPrefix'],
     ],
+    [
+        'A FOREIGN KEY to a `ReferralCode` row (P10.5) — "Code" in the English sense of a referral, not key material. The code STRING it points at is a public link anybody in a Viber group can read; this column is the row id behind it and opens nothing.',
+        ['referralCodeId'],
+    ],
 ];
 
 const EXCUSED = new Set(NOT_A_CREDENTIAL.flatMap(([, cols]) => cols));

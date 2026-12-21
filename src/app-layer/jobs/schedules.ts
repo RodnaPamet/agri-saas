@@ -11,6 +11,7 @@
  *   - data-lifecycle:          daily at 03:00 UTC (purge + retention)
  *   - policy-review-reminder:  daily at 08:00 UTC (overdue review audit)
  *   - task-due-notification:   daily at 08:00 local (NOTIFICATIONS_TZ) (in-app task deadline reminders)
+ *   - epord-reminder:          daily at 07:30 Europe/Sofia (ЕПОРД notice question, #3654)
  *   - retention-sweep:         daily at 04:00 UTC (evidence archival)
  *   - evidence-stale-review-sweep: daily at 04:30 UTC (APPROVED → NEEDS_REVIEW)
  *   - notification-dispatch:   daily at 07:00 UTC (single-pass: monitors + digest dispatch)
@@ -113,6 +114,18 @@ export const ALL_SCHEDULES: ScheduleDefinition[] = [
         name: 'notice-triage-alert',
         pattern: '*/10 * * * *',  // every 10 minutes
         description: 'Mail the DSA contact point about notices awaiting triage (#1599)',
+        defaultPayload: {},
+    },
+    {
+        /**
+         * P10.5 §1b — tell platform staff that a would-be farm owner asked to
+         * be contacted about an access key. Batched every 10 minutes, one
+         * message per recipient per run, for `notice-triage-alert`'s reason:
+         * the form behind it needs no credential.
+         */
+        name: 'referral-lead-alert',
+        pattern: '*/10 * * * *',  // every 10 minutes
+        description: 'Mail platform staff about referral leads awaiting contact (P10.5)',
         defaultPayload: {},
     },
     {
@@ -663,6 +676,19 @@ export const ALL_SCHEDULES: ScheduleDefinition[] = [
         tz: env.NOTIFICATIONS_TZ,
         description:
             'Create in-app TASK_DUE notifications for tasks one week before, one day before, and on their due date.',
+        defaultPayload: {},
+    },
+    {
+        /**
+         * #3654 — «Нужно ли е уведомление в ЕПОРД?» for planned sprayings
+         * whose day is 3–15 days ahead. Daily at 07:30 Sofia, in the morning
+         * before a farmer plans the week; once per task per person, so the
+         * schedule only decides WHEN the first and only notice lands.
+         */
+        name: 'epord-reminder',
+        pattern: '30 7 * * *',
+        tz: 'Europe/Sofia',
+        description: 'Ask whether a ЕПОРД beekeepers\' notice is needed for planned sprayings 3–15 days ahead (#3654)',
         defaultPayload: {},
     },
     {

@@ -1,0 +1,262 @@
+# Records of processing activities (GDPR Art 30(1))
+
+> **DRAFT for the owner and their lawyer (OD10). Not legal advice.**
+> Derived 2026-12-21 from the code at `main`. Anything that cannot be verified
+> from the repository is **TO CONFIRM**; nothing has been guessed. The Art 30(5)
+> exemption for organisations under 250 staff does not apply where processing
+> is not occasional, which is the case here — **lawyer to confirm**.
+
+## Controller
+
+| | |
+|---|---|
+| Name | ____ (rendered on `/privacy` from `PRIVACY_CONTROLLER_NAME`) |
+| Address | ____ (`PRIVACY_CONTROLLER_ADDRESS`) |
+| Contact for data protection | ____ (`PRIVACY_CONTACT_EMAIL`) |
+| DSA single point of contact | ____ (`DSA_CONTACT_EMAIL`; `/dsa-contact`) |
+| DPO | ____ / none appointed — **TO CONFIRM** |
+| Representative (Art 27) | not applicable if the controller is established in the EU — **TO CONFIRM** |
+
+## Where the categories come from
+
+Person-naming **tenantless** columns are enumerated, guard-enforced, in
+`src/lib/privacy/personal-data-registry.ts` (`PERSONAL_DATA_REGISTRY`). That
+file is the authority; the "Registry models" column below restates it per
+purpose. Tenant-scoped farm records (49 models carrying a person column, per
+the registry's own docblock) are covered by purpose P2 as a class rather than
+listed table by table.
+
+## Processors and other recipients the code actually uses
+
+Only those with a code path in this repository are listed. **Whether each is
+switched on in production is configuration in `/opt/agrent/.env`, which this
+repository cannot see — every "configured?" cell is therefore TO CONFIRM
+unless it cites a measurement.**
+
+| # | Recipient | Role | Code path | Configured in production? | DPA in place? | Location / transfer |
+|---|---|---|---|---|---|---|
+| X1 | **Google Cloud** (Compute Engine VM `agrent`, persistent disk, snapshots) | processor (hosting) | `deploy/docker-compose.vm.yml`, `docs/runbooks/production-vm.md` | yes — documented in `CLAUDE.md` | **TO CONFIRM** (Google Cloud DPA acceptance) | `europe-west1-b` (Belgium); snapshots `eu` |
+| X2 | **Anthropic** (Messages API) | processor | `src/app-layer/ai/photo-hint-reader.ts`, `notice-scorer.ts`, `invoice-reader.ts`, `memory-extractor.ts` (via `routing.ts`), `field-briefing.ts`, `promotion-leaflet-reader.ts`, `support-scheme-extractor.ts`, news/МЗХ readers | `ANTHROPIC_API_KEY` is listed uncommented in `deploy/env.prod.example`; **TO CONFIRM** it is set, and whether the assistant runs on `AI_BACKEND=claude` | **TO CONFIRM** | USA — **TO CONFIRM** mechanism |
+| X3 | **Resend** (email API) | processor | `src/lib/mailer.ts` (`https://api.resend.com/emails`), delivery webhooks | **TO CONFIRM** (preferred over SMTP when `RESEND_API_KEY` is set) | **TO CONFIRM** | **TO CONFIRM** |
+| X4 | **SMTP relay** (fallback mailer, `nodemailer`) | processor | `src/lib/mailer.ts` | **TO CONFIRM** which host, if any | **TO CONFIRM** | **TO CONFIRM** |
+| X5 | **Sentry** (`@sentry/nextjs`) | processor | `src/lib/observability/sentry.ts` (server — sets an opaque user id), `sentry-client.ts` (browser — no replay), iOS app | **TO CONFIRM** `NEXT_PUBLIC_SENTRY_DSN`; the privacy notice already discloses iOS diagnostics | **TO CONFIRM** | **TO CONFIRM** (depends on DSN host) |
+| X6 | **Google** (OAuth sign-in; Drive integration) | independent controller for sign-in; processor-like for Drive copies — **lawyer to classify** | `src/auth.ts`; `farm-record-drive-export.ts` | **TO CONFIRM** | Google API terms — **TO CONFIRM** | USA |
+| X7 | **Apple** (Sign in with Apple; APNs push; Apple Weather from the iOS app) | independent controller for sign-in; processor for push — **lawyer to classify** | `src/auth.ts`, `src/lib/notifications/apns.ts` | sign-in on web enabled (OD25); APNs **TO CONFIRM** | **TO CONFIRM** | USA |
+| X8 | **Microsoft Entra ID** (OAuth sign-in) | independent controller | `src/auth.ts` (`azure-ad`) | **TO CONFIRM** | n/a / **TO CONFIRM** | **TO CONFIRM** |
+| X9 | **Browser push services** (Web Push via VAPID — Google FCM, Mozilla, Apple) | processor-like transport | `src/lib/notifications/web-push.ts` | **TO CONFIRM** `VAPID_*` | none possible per vendor — **lawyer** | varies |
+| X10 | **Stripe** | processor (billing) | `src/lib/stripe.ts` | **TO CONFIRM** — unset ⇒ self-hosted mode, no data sent | **TO CONFIRM** | USA / IE |
+| X11 | **OpenRouter** or another OpenAI-compatible LLM endpoint | processor | `src/app-layer/ai/llm-client.ts`, `provider/openai-compatible-provider.ts` | **TO CONFIRM** (`OPENROUTER_API_KEY`, `AI_BASE_URL`) | **TO CONFIRM** | **TO CONFIRM** |
+| X12 | **MapTiler** (basemap tiles) | recipient of IP address via the browser | `src/lib/geo/basemap-style.ts` | **TO CONFIRM** `NEXT_PUBLIC_MAPTILER_KEY` | **TO CONFIRM** | **TO CONFIRM** |
+| X13 | **Have I Been Pwned** (password range API) | recipient of a 5-character SHA-1 prefix only (k-anonymity) | `checkPasswordAgainstHIBP` | yes by code; **TO CONFIRM** whether a prefix is personal data at all (**lawyer**) | n/a | **TO CONFIRM** |
+| X14 | **Google Earth Engine** | processor (parcel geometry, not person data) | `GEE_*` | **TO CONFIRM** | **TO CONFIRM** | USA |
+| X15 | **agrozastrahovane.bg** (insurance partner) | independent recipient | insurance lead hand-over | disclosed in the privacy notice (`useInsurance`) | **TO CONFIRM** data-sharing agreement | Bulgaria |
+| X16 | **Suppliers** receiving a consented offer request | independent recipient | `PromotionLead` | disclosed (`useSuppliers`) | per-consent | EU |
+| X17 | **ClamAV, Redis, PgBouncer, Ollama** | run on the same VM, no third party | `deploy/docker-compose.vm.yml` | yes (ClamAV, Redis, PgBouncer) | n/a | VM |
+
+Not used, verified: Upstash (production pins `RATE_LIMIT_MODE: redis` on the
+VM), S3 (production pins `STORAGE_PROVIDER: local`).
+
+## Records, one per purpose
+
+Retention: "**no automated deletion**" means no job in `src/app-layer/jobs/`
+deletes the rows; they live until account erasure (if a registry entry erases
+them) or for ever.
+
+### P1 — Accounts, sign-in and sessions
+
+| | |
+|---|---|
+| Subjects | users |
+| Categories | name, email (+ blind-index hash), password hash, UI language, OAuth linkage, passkeys, sessions (`UserSession`, including IP address and user agent), suspension and deletion timestamps |
+| Registry models | `Account`, `AuthSession`, `PasskeyCredential`, `PasskeyChallenge`, `PasswordResetToken`, `OrgMembership` |
+| Basis | Art 6(1)(b) — **lawyer** |
+| Recipients | X1, X3/X4 (verification and reset mail), X6/X7/X8 (sign-in) |
+| Retention | while the account exists; unverified accounts swept after 7 days (`UNVERIFIED_GRACE_DAYS`); reset tokens expire after 1 hour; erasure 30 days after request (`DELETION_GRACE_DAYS`); web sessions 14 days |
+| Transfers | X6/X7/X8 — **TO CONFIRM** |
+
+### P2 — Farm records (tenant data)
+
+| | |
+|---|---|
+| Subjects | farm members; third parties named in records (lessors, workers) |
+| Categories | journal, parcels, leases (`lessorName`/`lessorEik` encrypted), tasks, documents and photos, contracts |
+| Basis | Art 6(1)(b) for the farm's own use; the farm's own legal duties (БАБХ ДНЕВНИК) — **lawyer** |
+| Recipients | X1; X6 if the farm connects Google Drive |
+| Retention | while the farm exists; evidence retention per `retentionUntil` (`jobs/retention.ts`); **no general deletion on account erasure** — authorship becomes unattributable |
+| Transfers | X6 only on opt-in |
+
+### P3 — Direct messages
+
+| | |
+|---|---|
+| Subjects | sender, recipient |
+| Categories | message body (encrypted, global KEK), photo, link card, reactions, read cursor, request state |
+| Registry models | `Conversation`, `ConversationParticipant`, `DirectMessage`, `MessageReaction` |
+| Basis | Art 6(1)(b) |
+| Recipients | X1; X7/X9 (push with catalogue copy only, no message text); moderators when a message is reported (`ReportSnapshot`) |
+| Retention | **no automated deletion.** On erasure: authorship pseudonymised, body kept for the counterparty, reactions deleted |
+| Transfers | push only — no content |
+
+### P4 — Channels
+
+| | |
+|---|---|
+| Subjects | members, authors, mentioned persons |
+| Categories | membership, mute/read state, post body (**plaintext**), attachments (photo/voice), reactions, mentions, author's recorded farm |
+| Registry models | `ChannelMembership`, `ChannelPost`, `ChannelPostReaction`, `ChannelPostMention` |
+| Basis | Art 6(1)(b) |
+| Recipients | every authenticated user (public within the platform); X7/X9 for mention/reply push and the 07:15 digest (catalogue copy) |
+| Retention | **no automated deletion.** On erasure: authorship and membership pseudonymised; posts stay readable |
+| Transfers | push only |
+
+### P5 — Public farm profile and person profile
+
+| | |
+|---|---|
+| Subjects | farm owner/members; the person whose display name is published |
+| Categories | farm display name, handle, tagline, about, oblast, crops, logo/photos, consent timestamp + text version, indexing opt-in; person display name and about |
+| Registry models | `PersonProfile` (`FarmBrand` / `PublicFarmProfile` are tenant / projection data) |
+| Basis | Art 6(1)(a) consent (farm); setting a name publishes it (person) — **lawyer** |
+| Recipients | the public at `/f/{handle}`; search engines only if `indexable` |
+| Retention | until unpublished or deleted; person profile deleted on erasure |
+| Transfers | public web |
+
+### P6 — Referrals and referral leads
+
+| | |
+|---|---|
+| Subjects | the inviter; the prospective farmer (not yet a user) |
+| Categories | inviter's code and open count; lead's name, phone, optional email, consent time + version; attribution of invitee to farm |
+| Registry models | `ReferralCode`, `ReferralAttribution` (`ReferralLead` is tenantless but names no user — see gap G-09) |
+| Basis | Art 6(1)(a) consent captured on `/r/{code}` |
+| Recipients | platform OWNER/ADMINs; X3/X4 for the count-only alert |
+| Retention | **no automated deletion** of leads — staff delete by hand (`deleteReferralLead`); tracked in #3653. Code and attributions deleted on the inviter's erasure |
+| Transfers | none beyond X1 |
+
+### P7 — AI photo hint
+
+| | |
+|---|---|
+| Subjects | the farmer; anyone incidentally in the photo |
+| Categories | one image (metadata stripped, downscaled), locale; `AiUsageEvent` (token counts, model, random correlation id, `userId`) |
+| Basis | Art 6(1)(b) at the user's request — **lawyer** |
+| Recipients | X2 |
+| Retention | photo and hint: not stored. `AiUsageEvent`: **no automated deletion** — **TO CONFIRM** intended period |
+| Transfers | USA via X2 — **TO CONFIRM** mechanism |
+
+### P8 — AI assistant, memory and document readers
+
+| | |
+|---|---|
+| Subjects | users; persons named in invoices or documents |
+| Categories | prompts, farm context, assistant memory facts (`AssistantMemoryFact`, exported and erased), invoice images |
+| Basis | Art 6(1)(b) — **lawyer** |
+| Recipients | X2 or X11 depending on `AI_BACKEND` — **TO CONFIRM** |
+| Retention | memory facts until erased; usage ledger **no automated deletion** |
+| Transfers | **TO CONFIRM** |
+
+### P9 — Trust & safety: notices, moderation, statements, suspension
+
+| | |
+|---|---|
+| Subjects | notifiers (named or anonymous); persons whose content is reported; moderators (by key generation or user id) |
+| Categories | reason code, subject reference, free-text detail (encrypted), snapshot of reported content, decision, rationale (encrypted), statement body (encrypted), delivery time, suspension timestamps |
+| Registry models | `ContentReport` (RETAIN_AND_EXPORT), `StatementOfReasons` (RETAIN_AND_EXPORT), `PlatformAuditLog` (RETAIN_ONLY) |
+| Basis | Art 6(1)(c) — DSA Arts 16, 17, 23 |
+| Recipients | the two moderators (OD10); X3/X4 for statements and the count-only triage alert; competent authorities on order |
+| Retention | **no automated deletion** of `ContentReport`, `ReportSnapshot`, `ModerationAction`, `StatementOfReasons`. Retained past erasure under Art 17(3)(b) — **an end date is needed** (gap G-07) |
+| Transfers | none beyond email |
+
+### P10 — Notice scoring (shadow)
+
+| | |
+|---|---|
+| Subjects | persons described in a notice; the notifier (anonymous flag only) |
+| Categories | notice detail text, reason code, anonymous flag; output score + rationale (`NoticeScore`) |
+| Basis | Art 6(1)(f) — **an LIA is needed** |
+| Recipients | X2; nobody reads the output |
+| Retention | **no automated deletion** |
+| Transfers | USA via X2 |
+
+### P11 — Notifications (push and email)
+
+| | |
+|---|---|
+| Subjects | users |
+| Categories | push subscription endpoints and APNs tokens, delivery preferences, deferral rows for quiet hours, outbound email copies (`NotificationOutbox`) |
+| Registry models | `PersonPushDeferral` (ERASE_ONLY) |
+| Basis | Art 6(1)(b) |
+| Recipients | X3/X4, X7, X9 |
+| Retention | deferrals until the 06:00 summary; outbox **TO CONFIRM** |
+| Transfers | X7/X9 |
+
+### P12 — Usage telemetry
+
+| | |
+|---|---|
+| Subjects | users |
+| Categories | screen and action events linked to the account; no typed content, no position |
+| Basis | Art 6(1)(f) — **lawyer** |
+| Recipients | X1 only |
+| Retention | 90 days (`USAGE_EVENT_RETENTION_DAYS`) |
+
+### P13 — Error diagnostics and logs
+
+| | |
+|---|---|
+| Subjects | users |
+| Categories | Sentry events (stack, device, opaque user id on the server; no bodies, headers, cookies, query strings); container logs (`json-file`, 10 MB × 3 per container) |
+| Basis | Art 6(1)(f) |
+| Recipients | X5 |
+| Retention | Sentry: **TO CONFIRM** (project setting); container logs rotate by size |
+| Transfers | **TO CONFIRM** |
+
+### P14 — Audit trails
+
+| | |
+|---|---|
+| Subjects | users and operators |
+| Categories | tenant `AuditLog` (hash-chained), `OrgAuditLog`, `PlatformAuditLog` |
+| Basis | Art 6(1)(c)/(f) — **lawyer** |
+| Recipients | X1; SIEM stream only if configured (opaque actor id, no free text) |
+| Retention | **no automated deletion**; never rewritten on erasure |
+
+### P15 — Insurance and supplier leads
+
+| | |
+|---|---|
+| Subjects | requesting farmer |
+| Categories | parcel name/crop/area, risk reading, quote, message; supplier offer request with consent |
+| Registry models | `InsuranceLead`, `PromotionLead` |
+| Basis | Art 6(1)(a)/(b) — **lawyer** |
+| Recipients | X15 / X16 |
+| Retention | insurance 730 days; promotion 730 days + 90-day purge grace — both automated and disclosed |
+
+### P16 — Machine positions
+
+| | |
+|---|---|
+| Subjects | drivers of tracked machines |
+| Categories | position, speed, engine state (machine-keyed) |
+| Basis | farm's legitimate interest — **lawyer** |
+| Retention | 30 days raw (`RAW_POSITION_RETENTION_DAYS`) |
+
+### P17 — Backups
+
+| | |
+|---|---|
+| Subjects | all |
+| Categories | whole-disk snapshot including the encryption key file |
+| Recipients | X1 |
+| Retention | 14 days (`agrent-daily-snapshot`) |
+| Transfers | `eu` multi-region |
+
+## Security measures (Art 30(1)(g)), by reference
+
+- Field encryption at rest with per-tenant DEKs and a global KEK —
+  `docs/epic-b-encryption.md`.
+- Postgres row-level security, FORCEd — `docs/rls-tenant-isolation.md`.
+- Rate limiting, brute-force protection, HIBP — `docs/epic-a-security.md`.
+- Session rows, revocation, suspension — `docs/epic-c-security.md`, P5.9.
+- AV scanning of every upload — `src/lib/upload/ingest.ts`.
+- Backups and monthly restore drill — `docs/backup-restore.md`.

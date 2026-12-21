@@ -1,0 +1,151 @@
+/**
+ * The «Аренда» owners and heirs register (#3636).
+ */
+import { z } from '@/lib/openapi/zod';
+import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
+import { codedErrorResponses, op } from './helpers';
+import {
+    LandOwnerHeirsSchema,
+    LandOwnerSchema,
+    LandOwnerSharesSchema,
+} from '@/app-layer/schemas/land-owner.schemas';
+
+const TenantParams = z.object({
+    tenantSlug: z.string().openapi({ param: { name: 'tenantSlug', in: 'path' }, example: 'acme' }),
+});
+const OwnerParams = TenantParams.extend({
+    ownerId: z.string().openapi({ param: { name: 'ownerId', in: 'path' } }),
+});
+const ParcelParams = TenantParams.extend({
+    parcelId: z.string().openapi({ param: { name: 'parcelId', in: 'path' } }),
+});
+
+const Owner = z
+    .object({
+        id: z.string(),
+        fullName: z.string(),
+        address: z.string().nullable(),
+        phone: z.string().nullable(),
+        notes: z.string().nullable(),
+        deceasedAt: z.string().datetime().nullable(),
+        possibleDuplicateOf: z.array(z.string()).openapi({
+            description: 'Other people on the register with the same name, for the farmer to compare. No ЕГН is stored, so a namesake is flagged, never refused.',
+        }),
+        shares: z.array(z.object({
+            parcelId: z.string(),
+            parcelName: z.string(),
+            numerator: z.number().int(),
+            denominator: z.number().int(),
+        })),
+        heirs: z.array(z.object({ heirId: z.string(), numerator: z.number().int(), denominator: z.number().int() })),
+        heirOf: z.array(z.object({ deceasedId: z.string(), numerator: z.number().int(), denominator: z.number().int() })),
+    })
+    .openapi('LandOwner');
+
+const Person = z.object({ ownerId: z.string(), fullName: z.string() });
+const ParcelOwners = z
+    .object({
+        parcelId: z.string(),
+        holders: z.array(Person.extend({
+            numerator: z.number().int(),
+            denominator: z.number().int(),
+            via: z.array(Person).openapi({ description: 'The deceased owners the share came through, nearest first.' }),
+        })),
+        total: z.object({ numerator: z.number().int(), denominator: z.number().int() }),
+        unresolved: z.array(Person).openapi({ description: 'Deceased owners with no heirs recorded.' }),
+    })
+    .openapi('ParcelOwners');
+
+const Ack = z.object({ id: z.string() });
+
+export function registerLandOwnerPaths(registry: OpenAPIRegistry): void {
+    op(registry, {
+        method: 'get',
+        path: '/api/t/{tenantSlug}/arenda/owners',
+        operationId: 'listLandOwners',
+        summary: 'The owners and heirs register',
+        description: 'Every person on the farm\'s land register with their deed shares and inheritance links, by name.',
+        tags: ['Leases'],
+        params: TenantParams,
+        success: { status: 200, description: 'The register.', schema: z.object({ owners: z.array(Owner) }) },
+    });
+    op(registry, {
+        method: 'post',
+        path: '/api/t/{tenantSlug}/arenda/owners',
+        operationId: 'createLandOwner',
+        summary: 'Add a person to the register',
+        description: 'Name, address and an optional phone. No ЕГН is taken.',
+        tags: ['Leases'],
+        params: TenantParams,
+        body: LandOwnerSchema,
+        extraResponses: codedErrorResponses({ 400: 'INVALID_JSON, INVALID_BODY, LAND_OWNER_NAME_REQUIRED.' }),
+        success: { status: 201, description: 'Added.', schema: Ack },
+    });
+    op(registry, {
+        method: 'patch',
+        path: '/api/t/{tenantSlug}/arenda/owners/{ownerId}',
+        operationId: 'updateLandOwner',
+        summary: 'Change a person on the register',
+        description: 'Any subset of the fields; `deceasedAt: null` records them as alive.',
+        tags: ['Leases'],
+        params: OwnerParams,
+        body: LandOwnerSchema.partial(),
+        extraResponses: codedErrorResponses({
+            400: 'INVALID_JSON, INVALID_BODY, LAND_OWNER_NAME_REQUIRED.',
+            404: 'LAND_OWNER_NOT_FOUND.',
+        }),
+        success: { status: 200, description: 'Changed.', schema: Ack },
+    });
+    op(registry, {
+        method: 'delete',
+        path: '/api/t/{tenantSlug}/arenda/owners/{ownerId}',
+        operationId: 'deleteLandOwner',
+        summary: 'Remove a person from the register',
+        description: 'Their shares and inheritance links go with them, so the parcels still add up.',
+        tags: ['Leases'],
+        params: OwnerParams,
+        extraResponses: codedErrorResponses({ 404: 'LAND_OWNER_NOT_FOUND.' }),
+        success: { status: 200, description: 'Removed.', schema: Ack },
+    });
+    op(registry, {
+        method: 'put',
+        path: '/api/t/{tenantSlug}/arenda/owners/{ownerId}/shares',
+        operationId: 'setLandOwnerShares',
+        summary: 'A person\'s deed shares, as a whole list',
+        description: 'Replaces the list. Each parcel\'s shares, everybody\'s together, may not exceed the whole.',
+        tags: ['Leases'],
+        params: OwnerParams,
+        body: LandOwnerSharesSchema,
+        extraResponses: codedErrorResponses({
+            400: 'INVALID_JSON, INVALID_BODY, LAND_SHARE_PARCEL_TWICE, LAND_SHARE_OVER_WHOLE, LAND_SHARES_EXCEED_PARCEL (`params.parcel`, `params.total`).',
+            404: 'LAND_OWNER_NOT_FOUND, LAND_SHARE_PARCEL_NOT_FOUND.',
+        }),
+        success: { status: 200, description: 'Recorded.', schema: z.object({ id: z.string(), shares: z.number().int() }) },
+    });
+    op(registry, {
+        method: 'put',
+        path: '/api/t/{tenantSlug}/arenda/owners/{ownerId}/heirs',
+        operationId: 'setLandOwnerHeirs',
+        summary: 'A deceased person\'s heirs, as a whole list',
+        description: 'Each heir\'s part is a fraction of the deceased\'s shares. Record the date of death first.',
+        tags: ['Leases'],
+        params: OwnerParams,
+        body: LandOwnerHeirsSchema,
+        extraResponses: codedErrorResponses({
+            400: 'INVALID_JSON, INVALID_BODY, LAND_HEIR_TWICE, LAND_HEIR_CYCLE, LAND_HEIRS_EXCEED_ESTATE (`params.total`), LAND_HEIR_OWNER_ALIVE.',
+            404: 'LAND_OWNER_NOT_FOUND.',
+        }),
+        success: { status: 200, description: 'Recorded.', schema: z.object({ id: z.string(), heirs: z.number().int() }) },
+    });
+    op(registry, {
+        method: 'get',
+        path: '/api/t/{tenantSlug}/arenda/parcels/{parcelId}/owners',
+        operationId: 'getParcelOwners',
+        summary: 'Who holds a parcel today',
+        description: 'The deed shares read down the inheritance chain, in exact fractions.',
+        tags: ['Leases'],
+        params: ParcelParams,
+        extraResponses: codedErrorResponses({ 404: 'LAND_SHARE_PARCEL_NOT_FOUND.' }),
+        success: { status: 200, description: 'The holders.', schema: ParcelOwners },
+    });
+}

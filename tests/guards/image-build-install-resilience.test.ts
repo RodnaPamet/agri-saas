@@ -31,6 +31,21 @@
  * takes no capability away — which matters because the vision work is
  * groundwork for a roadmap item rather than dead code.
  *
+ * ## 2026-12-20 — the package is gone, the lockfile halves stay
+ *
+ * The P10.8 follow-ups (owner ruling 2026-12-20) removed `ai/vision/` and with
+ * it `onnxruntime-node`, its only consumer. The loader assertions that used to
+ * live here went with the provider they read, and so did #1392's
+ * `optional-deps-do-not-gate-typecheck` guard, whose population was
+ * `optionalDependencies` and is now empty. Recover both from history if an
+ * optional native package ever returns.
+ *
+ * What stays is about the LOCKFILE, which still carries ~200 optional entries
+ * (platform binaries of `sharp`, `@next/swc-*`, esbuild …) and the `libc`
+ * discrimination: those are what a careless regeneration destroys, with or
+ * without onnx. And `onnxruntime-node` stays named below, because re-adding it
+ * as a REQUIRED dependency is exactly the 2026-10-01 build failure.
+ *
  * ## What this guard is for
  *
  * The Dockerfile is the one file with no CI job reading its text, which is
@@ -40,9 +55,6 @@
  */
 import * as fs from 'fs';
 import * as path from 'path';
-
-import { collectSourceFiles } from '../helpers/collect-files';
-import { blankNonCode } from '../helpers/blank-non-code';
 
 const ROOT = path.resolve(__dirname, '../..');
 const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -74,7 +86,10 @@ const lock = JSON.parse(read('package-lock.json')) as {
     >;
 };
 
-/** Packages whose install reaches the NETWORK for a platform binary. */
+/**
+ * Packages whose install reaches the NETWORK for a platform binary. None is
+ * declared today; each must be absent or OPTIONAL, never a required edge.
+ */
 const NETWORK_POSTINSTALL = ['onnxruntime-node'];
 
 describe('image build survives a failed optional native download', () => {
@@ -87,55 +102,35 @@ describe('image build survives a failed optional native download', () => {
     });
 
     it.each(NETWORK_POSTINSTALL)(
-        '%s is OPTIONAL, so a failed download cannot fail the build',
+        '%s is absent, or OPTIONAL — never a required dependency',
         (name) => {
-            expect(pkg.optionalDependencies?.[name]).toBeDefined();
-            // Not in BOTH — npm resolves a duplicate unpredictably and the
-            // required edge would win.
+            // A required edge makes every image build depend on an external
+            // host answering first time (the 2026-10-01 ETIMEDOUT above).
             expect(pkg.dependencies?.[name]).toBeUndefined();
+            expect(lock.packages[''].dependencies?.[name]).toBeUndefined();
+            if (pkg.optionalDependencies?.[name] === undefined) {
+                // Absent: the lockfile must not carry it either, or `npm ci`
+                // would install a package nothing declares.
+                expect(lock.packages[`node_modules/${name}`]).toBeUndefined();
+                return;
+            }
+            // Present: npm reads `"optional": true` on the ENTRY, not the root
+            // declaration — the first fix set the root and missed the entry,
+            // and a production deploy failed on it.
+            expect(lock.packages[''].optionalDependencies?.[name]).toBeDefined();
+            expect(lock.packages[`node_modules/${name}`]?.optional).toBe(true);
         },
     );
-
-    it('the lockfile root agrees with package.json', () => {
-        // An out-of-sync lock does not fail quietly: `npm ci` refuses. This
-        // catches a package.json edit landed without the lock.
-        const root = lock.packages[''];
-        for (const name of NETWORK_POSTINSTALL) {
-            expect(root.optionalDependencies?.[name]).toBeDefined();
-            expect(root.dependencies?.[name]).toBeUndefined();
-        }
-    });
-
-    it('the lockfile ENTRY is flagged optional, not just the root declaration', () => {
-        // THE DEFECT THIS GUARD MISSED THE FIRST TIME.
-        //
-        // The assertions above check `package.json` and the lockfile ROOT. npm
-        // reads neither at install time to decide a failure is tolerable — it
-        // reads `"optional": true` on the PACKAGE ENTRY. My first fix moved the
-        // root declaration (hand-patched, because
-        // `npm install --package-lock-only` strips all 26 `libc` entries) and
-        // never set the entry flag, so `npm ci` still treated the package as
-        // required and the postinstall download was still fatal.
-        //
-        // It blocked a production deploy: `ghcr-publish` failed on main's tip
-        // with the identical ETIMEDOUT signature AFTER the "fix" had merged,
-        // leaving three merged PRs unpublished. Declaring a property is not
-        // delivering it, and this guard proved the declaration.
-        for (const name of NETWORK_POSTINSTALL) {
-            const entry = lock.packages[`node_modules/${name}`] as { optional?: boolean } | undefined;
-            expect(entry).toBeDefined();
-            expect(entry!.optional).toBe(true);
-        }
-    });
 
     it('the optional CLOSURE is flagged, not only the named package', () => {
         // npm marks the whole subtree reachable only through an optional edge,
         // and it needs all of it: a dependency of an optional package left
         // unflagged is itself required, so its install failure is fatal and the
-        // tolerance is defeated one level down. Measured here — the eight
-        // entries the first hand-patch missed were `onnxruntime-node` plus its
-        // closure (`onnxruntime-common`, `adm-zip`, `global-agent`, `matcher`,
-        // `escape-string-regexp`, `serialize-error`, `type-fest`).
+        // tolerance is defeated one level down. Measured when it happened —
+        // the eight entries the first hand-patch missed were the then-optional
+        // `onnxruntime-node` plus its closure (`onnxruntime-common`, `adm-zip`,
+        // `global-agent`, `matcher`, `escape-string-regexp`, `serialize-error`,
+        // `type-fest`). That package is gone; the platform binaries remain.
         //
         // A FLOOR rather than an exact set: the closure is npm's to compute and
         // a legitimate dependency change moves it. What a floor catches is the
@@ -156,92 +151,5 @@ describe('image build survives a failed optional native download', () => {
             (p) => p && typeof p === 'object' && 'libc' in p,
         );
         expect(withLibc.length).toBeGreaterThanOrEqual(26);
-    });
-
-    it('the ONLY loader of a network-postinstall module is dynamic and guarded', () => {
-        // A STATIC import would pull the native addon into the module graph at
-        // build time, which is what makes the optional classification safe to
-        // begin with.
-        //
-        // #1392 CHANGED THE MECHANISM, so this test changed with it. It used to
-        // REQUIRE `import type { … } from 'onnxruntime-node'`, on the reasoning
-        // that `import type` is erased while a value import is not. True, and
-        // beside the point: a type-only import still needs the package ON DISK
-        // at compile time, so it made `Typecheck` fail at random whenever npm
-        // skipped the optional install. The property worth asserting was never
-        // "an `import type` exists" — it was "nothing forces the compiler to
-        // resolve this package", and the old assertion pinned a means as if it
-        // were the end. Improving the means broke it.
-        const raw = read('src/app-layer/ai/vision/onnx-provider.ts');
-        // Comments blanked, because the provider's docblock now QUOTES all
-        // three banned forms to explain them. The previous version of the
-        // dynamic-import count read raw source and would have scored that
-        // prose as a call — the same mistake its own comment records making
-        // once already, in the other direction (`typeof` in type position).
-        const provider = blankNonCode(raw);
-
-        // No compile-time reference in ANY of the three forms that resolve.
-        expect(provider).not.toMatch(/import\s+type\s[^;]*from\s*'onnxruntime-node'/);
-        expect(provider).not.toMatch(/typeof\s+import\('onnxruntime-node'\)/);
-        expect(provider).not.toMatch(/import\('onnxruntime-node'\)/);
-        expect(provider).not.toMatch(/^import\s[^;]*from\s*'onnxruntime-node'/m);
-
-        // EXACTLY ONE dynamic load, through the `string`-typed id. This counts
-        // the CALL rather than looking for the helper's name: a mutation that
-        // reverted both call sites to a bare `import()` and left the now-unused
-        // helper in place SURVIVED a `toContain` assertion, because the token
-        // was still in the file. The property is "every load goes through the
-        // guarded path", not "the word appears".
-        const dynamicImports = provider.match(/import\(ONNX_MODULE_ID\)/g) ?? [];
-        expect(dynamicImports).toHaveLength(1);
-        const calls = provider.match(/loadOnnxRuntime\(\)/g) ?? [];
-        expect(calls.length).toBeGreaterThanOrEqual(2); // both load sites
-
-        // The id must stay a BINDING — that indirection is what stops the
-        // compiler resolving the module. Measured with the package removed:
-        // an inline `import('onnxruntime-node')` gives 3 × TS2307, while both
-        // `const ID = '…'` and `const ID: string = '…'` give 0. So the
-        // assertion above (no literal specifier anywhere) is the one carrying
-        // the property; this one pins the declaration's SHAPE so the intent
-        // survives a tidy-up that inlines it.
-        //
-        // The `: string` annotation is deliberately part of that shape even
-        // though it is not load-bearing today: it makes the specifier
-        // non-literal by type as well as by position, so the property does not
-        // rest on TypeScript continuing to decline to follow a const-narrowed
-        // literal. Asserted rather than assumed, because the first draft of
-        // this comment claimed the annotation WAS the mechanism and the
-        // measurement said otherwise.
-        expect(provider).toMatch(/const ONNX_MODULE_ID:\s*string\s*=\s*'onnxruntime-node'/);
-
-        // The failure names the cause rather than surfacing MODULE_NOT_FOUND.
-        expect(raw).toMatch(/not installed/);
-    });
-
-    it('no source file outside the provider imports it at all', () => {
-        // Derived, so a new consumer is caught the moment it exists — a second
-        // importer could reintroduce a static edge and nothing else here would
-        // notice.
-        //
-        // `collectSourceFiles` rather than a hand-rolled walk: it REFUSES an
-        // empty result, which is the hazard this assertion has. Measured on
-        // the first draft of this file — narrowing the walk root to one small
-        // directory left the test green, because `expect([]).toEqual([])` is
-        // satisfied by a scan that visited nothing. `floor` is the population
-        // control, and `file-collection-is-not-silently-empty` is the guard
-        // that rejected the hand-rolled version.
-        const files = collectSourceFiles({
-            roots: ['src'],
-            extensions: ['.ts', '.tsx'],
-            exclude: (rel) => rel.endsWith('src/app-layer/ai/vision/onnx-provider.ts'),
-            floor: 1000,
-        });
-
-        const offenders = files.filter((full) =>
-            /from 'onnxruntime-node'|import\('onnxruntime-node'\)/.test(
-                fs.readFileSync(full, 'utf8'),
-            ),
-        );
-        expect(offenders.map((f) => path.relative(ROOT, f))).toEqual([]);
     });
 });

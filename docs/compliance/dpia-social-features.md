@@ -1,0 +1,254 @@
+# DPIA — Agrent social features (GDPR Art 35)
+
+> **DRAFT for the owner and their lawyer (OD10). Not legal advice.**
+> Written 2026-12-21 from the code at `main`. Facts that cannot be verified from
+> the repository are marked **TO CONFIRM**; figures only the owner can supply
+> are blanks (`____`). Nothing here has been reviewed by a lawyer or consulted
+> with the CPDP (КЗЛД).
+
+| | |
+|---|---|
+| **Controller** | ____ (the operator of the `agrent` deployment — the privacy notice reads it from `PRIVACY_CONTROLLER_NAME`; **TO CONFIRM** that the legal entity named there is the controller for the social features too) |
+| **DPO** | ____ (**TO CONFIRM** whether one is appointed; Art 37 is likely not mandatory at this scale, but the lawyer should say so) |
+| **Assessor** | ____ |
+| **Scope** | direct messages, channels, public farm and person profiles, the AI photo hint, referrals and referral leads, trust & safety (notices, moderation, statements of reasons, suspension, notice scoring) |
+| **Out of scope** | farm records (journal, parcels, tasks, leases) — assessed separately if needed; they are tenant data and not part of the social roadmap |
+| **Review date** | before national launch (OD29), then annually or on any change listed in §9 |
+
+## 1. Why a DPIA
+
+Art 35(1) requires one where processing is "likely to result in a high risk".
+Against the EDPB criteria (WP248 rev.01), the social features meet several at
+once, which is the usual threshold for doing one:
+
+| EDPB criterion | Present? | Where |
+|---|---|---|
+| Evaluation or scoring | **Yes** | `notice-score` asks a model to score each DSA notice for abuse likelihood (shadow mode, §3.6) |
+| Innovative use of technology | **Yes** | AI photo hint and notice scoring send content to a third-party large language model |
+| Data concerning vulnerable data subjects | **Possibly** | minimum age is 16+ (OD20), so 16- and 17-year-olds may use DMs and channels; see gap G-06 — no age gate exists in code |
+| Large scale | **Not yet** | national launch (OD29) opens all of Bulgaria; recipient numbers are ____ |
+| Matching or combining datasets | **Partly** | referral attribution links a person's code to farms that later register |
+| Communications content | **Yes** | DMs and channel posts are content of communications between natural persons |
+| Data processed outside the EU | **Yes** | Anthropic, and other processors **TO CONFIRM** (§6) |
+| Systematic monitoring | No for the social features (machine positions are out of scope here) |
+
+**TO CONFIRM (lawyer):** whether the CPDP's published list of processing
+operations requiring a DPIA (Art 35(4)) names any of these operations
+specifically.
+
+## 2. Description of the processing
+
+### 2.1 Direct messages (P8)
+
+- **What:** one-to-one conversations between two people
+  (`Conversation`, `ConversationParticipant`, `DirectMessage`,
+  `MessageReaction` in `prisma/schema/social.prisma`). A message may carry text,
+  one photo (`attachmentKey`/`attachmentMime`), and a link card fetched by the
+  server (`linkUrl`, `linkTitle`, `linkDescription`).
+- **Who:** members of verified farms may message directly; everyone else lands
+  in a request bucket and gets one message until accepted (OD13). Exactly two
+  participants per conversation (`p8-9-hardening` asserts it).
+- **Gate:** runtime flag `social.direct-messages`, default OFF.
+- **Storage:** Postgres on the `agrent` VM; photos on the VM's disk
+  (`STORAGE_PROVIDER: local` in `deploy/docker-compose.vm.yml`).
+
+### 2.2 Channels (P9)
+
+- **What:** 43 official channels (15 crop/input, 28 oblast; OD17), posts,
+  replies, reactions and @mentions (`Channel`, `ChannelMembership`,
+  `ChannelPost`, `ChannelPostReaction`, `ChannelPostMention`). Posts may carry
+  an attachment (photo or voice, `attachmentDurationMs`). Machine-written
+  "cards" (news, listings, schemes, events) are also posts.
+- **Who:** any authenticated person may READ any channel; only members may
+  post (`channel_post_insert` RLS policy). This makes channels dissemination to
+  the public within the platform.
+- **Attribution:** «Name, Farm» where the author has PUBLISHED a
+  `PersonProfile`; otherwise the farm alone (`toPostView`,
+  `src/app-layer/usecases/channels.ts`).
+- **Gate:** runtime flag `social.channels` (**on in production since
+  2026-11-13**, per `CLAUDE.md` P9.5 measurement).
+
+### 2.3 Public farm profiles and person profiles (P6)
+
+- **Farm profile:** `FarmBrand` (editable) projected into `PublicFarmProfile`
+  (what `/f/{handle}` serves). Public fields are limited by OD3: name, handle,
+  logo/cover, bio, oblast, crops, size band, verified seal. **Never public:**
+  ЕГН, УРН, address, exact hectares, parcels.
+- **Consent:** publishing records `consentedAt` + `consentTextVersion`
+  (`src/lib/public-profile/consent.ts`). Default members-only; search-engine
+  indexing is a separate opt-in (`indexable`, default false; OD15).
+- **Person profile:** `PersonProfile.displayName` / `about`. Setting a display
+  name PUBLISHES it (`PUT /api/social/profile`); the copy says so.
+- **ЕИК:** a farm-identity claim stores a blind index, not the ЕИК in clear, and
+  a reviewer types the ЕИК found in the registry (`verifyFarmClaim`). OD2 notes
+  that a 9-digit БУЛСТАТ of a self-insured farmer is itself personal data.
+
+### 2.4 AI photo hint (P10.8)
+
+- **What:** a farmer uploads ONE crop photo; the server returns up to three
+  possible causes. `POST /api/t/{slug}/photo-hint`.
+- **Flow** (`src/app-layer/usecases/photo-hint.ts`): sniff type →
+  `scanOrRefuse` (ClamAV) → `stripImageMetadata` + downscale **in memory** →
+  Anthropic Messages API (`src/app-layer/ai/photo-hint-reader.ts`, model
+  `claude-sonnet-4-6`) → dose filter → response with `Cache-Control: no-store`.
+- **Nothing is stored:** no photo, no hint. One `AiUsageEvent` row survives,
+  keyed by a random correlation id (not a hash of the photo).
+- **Personal data in the photo:** incidental — a face, a hand, a number plate,
+  a house in the background. Location metadata is stripped before sending.
+- **Gate:** flag `ai.photo-hint` (default OFF), permission `knowledge.view`,
+  `PHOTO_HINT_LIMIT` 10/hour per caller, and the farm's AI budget, which refuses
+  an unverified farm outright (OD11).
+
+### 2.5 Referrals and referral leads (P10.5)
+
+- **Farm-owner invitation:** one `ReferralCode` per person, link `/r/{code}`.
+  The page asks a prospective farmer for name, phone and explicit consent and
+  writes a tenantless `ReferralLead` (`contactName`, `contactPhone`,
+  `contactEmail?`, `consentAt`, `consentTextVersion`). It grants nothing.
+- **Who reads leads:** the platform tenant's active OWNER/ADMINs at
+  `/admin/referral-leads`. `referral-lead-alert` mails them a COUNT, never
+  contact details.
+- **Inviter sees:** an open count and the PUBLISHED display name of farms that
+  registered through the code, never the registered name (which can be a sole
+  trader's own name — OD2).
+- **Attribution:** `ReferralAttribution` links the code to an invitee's first
+  farm.
+- **Mechanisator invitation:** the existing `TenantInvite` path (single-use,
+  email-bound). No new processing.
+- **Gate:** flag `social.referrals`, default OFF.
+
+### 2.6 Trust & safety (P5)
+
+- **Notices** (DSA Art 16): `ContentReport` — signed-in via
+  `/api/social/reports`, anonymous via `/api/public/notices`. `detail` is
+  encrypted (global KEK). A `ReportSnapshot` captures the reported content at
+  filing time for the moderator.
+- **Decisions:** `ModerationAction` (kind, rationale, `moderatorRef`).
+  `moderatorRef` records a platform-key GENERATION or a session user id, never
+  a caller-supplied name (`moderatorRefFor`, `src/lib/auth/platform-admin.ts`).
+- **Statements of reasons** (Art 17): `StatementOfReasons`, composed in the
+  recipient's language at send time and emailed by `statement-dispatch`.
+- **Suspension and termination:** `User.suspendedAt`, enforced on every
+  authenticated request through `getSessionOrThrow` and the session gates.
+- **Notice scoring (shadow):** `notice-score` sends each notice's `detail`
+  text, its reason code and an `anonymous` flag — never the reporter's id — to
+  Anthropic, and stores a `NoticeScore` that **nothing reads**
+  (`tests/guards/notice-score-is-shadow-only.test.ts`; RLS denies every
+  request-path read).
+- **Auto-hide:** three distinct VERIFIED reporters hide a channel post
+  provisionally (`channel-auto-hide`). Dormant while no farm is verified.
+
+## 3. Necessity and proportionality
+
+| Feature | Purpose | Lawful basis (**lawyer to confirm**) | Why this data and no more |
+|---|---|---|---|
+| DMs | let farmers talk to each other | Art 6(1)(b) — the service the person signed up for | only participants, body, optional photo/link; no read of contacts or address book |
+| Channels | official topic and regional discussion | Art 6(1)(b) | membership, posts, mentions. Body plaintext by design so P9.7 can search it (`DELIBERATELY_PLAINTEXT`) |
+| Public profiles | let a farm be found | Art 6(1)(a) consent, recorded with version | OD3 allowlist; never exact hectares, parcels, address, ЕГН |
+| Photo hint | cautious agronomic hint | Art 6(1)(b) on request | one photo, metadata stripped, not stored, no dose |
+| Referral leads | let staff call a farmer who asked | Art 6(1)(a) consent captured on the page | name + phone (+ optional email); no farm data |
+| Notices / moderation | DSA Arts 16, 17, 23 | Art 6(1)(c) legal obligation | report reason code, subject, optional free text; reporter id kept for audit (Art 17(3)(b) ruling of 2026-10-11) |
+| Notice scoring | evaluate whether automated triage would be safe, before using it | Art 6(1)(f) legitimate interest — **needs an LIA** | detail text only, no reporter id; output read by nobody |
+
+**Data minimisation controls in code:**
+
+- Push payloads carry no free text — catalogue copy only
+  (`push-payload-carries-no-free-text`).
+- The triage queue returns `anonymous: boolean`, never `reporterUserId`.
+- The anonymous notice response is exactly `{id, status}` — it discloses
+  nothing about the subject (`tests/unit/trust-safety-routes.test.ts`).
+- A social block reveals nothing to the blocked person
+  (`tests/unit/person-block-is-silent.test.ts`).
+- Sentry's `dataCollection` is pinned off for bodies, headers, cookies, query
+  params and user info (`src/lib/observability/sentry-data-collection.ts`);
+  no session replay.
+- The SWR disk cache is an ALLOWLIST and excludes DMs, channels and leads
+  (`src/lib/swr/persistent-cache.ts`, `tests/guards/swr-persist-allowlist.test.ts`).
+
+## 4. Risks to data subjects
+
+Scored **likelihood × severity**, each Low / Medium / High, BEFORE mitigation.
+
+| # | Risk | L | S |
+|---|---|---|---|
+| R1 | Operator or an attacker with database + key access reads private DMs | M | H |
+| R2 | A person sees another person's DM, channel-membership or block data (access-control defect) | M | H |
+| R3 | Harassment, scams or unwanted contact through DMs or channels | H | M |
+| R4 | A public profile discloses more than the farm meant to — e.g. a sole trader's own name or a 9-digit БУЛСТАТ | M | M |
+| R5 | Photo sent to a US AI provider contains a face, plate or location; provider retains or trains on it | M | M |
+| R6 | A referral lead is contacted without valid consent, or kept indefinitely | M | M |
+| R7 | A false or malicious notice gets lawful content removed or an account suspended | M | H |
+| R8 | A notice's free text (which may describe a third party) leaves the EU to an AI provider | M | M |
+| R9 | A person believes they are erased when they are only pseudonymised | H | M |
+| R10 | Minors (16–17, or under 16 against OD20) use DMs without age-appropriate safeguards | M | H |
+| R11 | A data subject cannot get a copy of their data, or the copy omits something | L | M |
+| R12 | Data persists on a shared or lost phone | M | M |
+| R13 | Backups retain erased data | H | L |
+
+## 5. Mitigations, citing the controls
+
+| Risk | Controls in place | Residual |
+|---|---|---|
+| **R1** | `DirectMessage.body` encrypted at rest under the global KEK (`src/lib/security/encrypted-fields.ts`, `GLOBAL_KEK_MODELS`); KEK required in production by three independent startup checks; the key sits in `/opt/agrent/.env`, not in the database. Moderation access is two people (OD10). | **HIGH, accepted by OD6.** Not end-to-end encrypted. The operator — and anyone holding the VM — can decrypt every DM. The key sits on the same disk as the ciphertext, so a whole-disk snapshot holds both (`docs/backup-restore.md`). **This must be said plainly in the privacy notice** (gap G-02). |
+| **R2** | Postgres RLS on every DM and channel table; `conversation_participant_select` admits the caller's own row only; block predicates in `person-blocks.ts`; property test over 8,000 pairs (P8.9); integration tests run in the production caller's context (#1664 lesson); `getSessionOrThrow` suspension gate. | Low. P11.9 adds a manual cross-user sweep before launch. |
+| **R3** | Request bucket (one message until accepted, OD13), `DM_OPEN_LIMIT` 5/hour, slow mode for unverified or <7-day-old accounts (`src/lib/security/slow-mode.ts`), person blocks, report control on every message and post, mention cap of five, channel bans that keep the membership row. | Medium. Moderation is two people (OD10); a flood depends on them meeting the 24h target. |
+| **R4** | OD3 allowlist enforced by the projection (`PublicFarmProfile` has no hectares/parcel/address columns); per-field hide toggles; publish needs explicit consent recorded with text version; `noindex` default (OD15); the referral page never shows the registered name. | Medium. A sole trader who types their own name as the farm's display name publishes it by choice. The consent copy should say so (**lawyer**). |
+| **R5** | Metadata stripped and image downscaled before sending; not stored; `no-store`; one photo per call; 10/hour; unverified farms refused; flag default OFF. | Medium. Transfer to the US (§6). **TO CONFIRM:** Anthropic's API terms on retention and training under the operator's account, and the transfer mechanism. The privacy notice does not mention the photo hint or Anthropic at all (gap G-03). |
+| **R6** | Consent checkbox + `consentAt` + `consentTextVersion` stored; staff alert carries a count, never contact data; staff can delete a lead (`deleteReferralLead`); only platform OWNER/ADMIN can read leads (`admin.manage` + `assertPlatformSupport`). | **Medium — no automatic retention.** A lead nobody deletes is kept for ever. Tracked as #3653. |
+| **R7** | Every decision is a human act with a written rationale and an Art 17 statement in the recipient's language; auto-hide needs three VERIFIED reporters and is provisional; `CONTENT_RESTORED` exists; suspension does not decrement `sessionVersion` but can be lifted; the notice score is read by nothing. | Medium. **No internal complaint-handling system (DSA Art 20)** — micro/small exemption applies if the size determination holds (see `dsa-size-determination.md`), but an appeal route is still good practice. |
+| **R8** | Reporter id is never sent; anonymous flag only; `isPlatformAiSpendAllowed('notice-score')` caps spend; output unused. | Medium. Notice text may describe a third party and goes to the US. **Lawyer:** is shadow scoring proportionate before launch, or should it stay off until there is a decision to use the score? |
+| **R9** | The privacy notice already says erasure is incomplete and why (`privacy.deleteIncomplete`); the registry guards that the notice discloses every `RETAINED_MODELS` survival (`privacy-notice-matches-erasure`). | Medium. The notice does not say that **channel posts remain readable in plaintext**, attributed to nobody (gap G-04). |
+| **R10** | None in code. | **HIGH.** OD20 sets 16+, but there is no age declaration at sign-up and the Terms do not state a minimum age (gap G-06). |
+| **R11** | `GET /api/account/export` built from the same registry as erasure; derived-complete guard over the DMMF; second-person-absent tests. | Low. |
+| **R12** | `sweepClientStores()` once per launch (24h); persistence allowlist; installed-PWA storage persistence. | Low–Medium. |
+| **R13** | GCE snapshots retained 14 days (`docs/backup-restore.md`). | Low, accepted: an erased person's identifying content survives in snapshots for up to 14 days after the 30-day grace. The privacy notice does not say so (gap G-05). |
+
+## 6. Transfers outside the EEA
+
+| Recipient | Data in the social scope | Location | Mechanism |
+|---|---|---|---|
+| Anthropic (Messages API) | photo-hint images; notice `detail` text | United States (**TO CONFIRM** region) | **TO CONFIRM** — SCCs in Anthropic's DPA, or DPF certification |
+| Email provider (Resend, or SMTP relay) | Art 17 statements, notification emails, alert counts | **TO CONFIRM** which provider is configured and its region | **TO CONFIRM** |
+| Apple (APNs, Sign in with Apple) | push token, catalogue-copy notification; sign-in identity | United States | **TO CONFIRM** |
+| Browser push services (Google FCM, Mozilla, Apple) | push endpoint + catalogue-copy notification | United States / varies | **TO CONFIRM** |
+| Sentry | error events with an opaque user id (server), no bodies | **TO CONFIRM** — depends on the DSN host | **TO CONFIRM** |
+| Google Cloud (GCE VM, snapshots) | everything at rest | VM in `europe-west1-b`; snapshots in `eu` multi-region | within EU; **TO CONFIRM** Google Cloud DPA acceptance and Art 48/US-access analysis |
+
+## 7. Residual risks stated plainly
+
+1. **The operator can read every direct message.** Bodies are encrypted at rest
+   under a key the operator holds; there is no end-to-end encryption (OD6). This
+   is a deliberate trade so that a reported message can be moderated.
+2. **Channel posts are not encrypted at all.** They are plaintext so they can be
+   searched (P9.7). After erasure they stay readable, attributed to nobody.
+3. **Erasure is pseudonymisation, not deletion.** The `User` row survives;
+   identifying columns are cleared or replaced with a random pseudonym that is
+   stored nowhere. Notices a person FILED stay linked to them, and the platform
+   audit chain is never rewritten (Art 17(3)(b), owner ruling 2026-10-11).
+4. **Backups keep erased data for up to 14 days.**
+5. **Two people moderate.** A notice flood can push handling beyond 24h.
+6. **No age gate.** A person under 16 can sign up today.
+7. **Photos and notice text go to a US AI provider** under terms that are
+   **TO CONFIRM**.
+8. **Several retention periods are undefined** — DMs, channel posts, notices,
+   moderation actions, statements, snapshots, referral leads and attributions
+   are kept until erasure or for ever (see `records-of-processing.md` and
+   `gaps.md`).
+
+## 8. Conclusion (to be completed by the controller)
+
+- [ ] Residual risk acceptable without prior consultation (Art 36)? ____
+- [ ] Measures required before national launch: ____ (suggested: G-02, G-03,
+      G-06 from `gaps.md`, and a decision on R8)
+- [ ] Signed off by ____ on ____
+- [ ] DPO / lawyer opinion recorded: ____
+
+## 9. When to review this DPIA
+
+- a new processor, or a change of AI provider or model family;
+- group conversations (breaks the two-party assumption in R2/R3 — see
+  `CLAUDE.md` P8.9);
+- the notice score being READ by anything (it stops being shadow mode);
+- auto-hide becoming reachable (first verified farms);
+- end-to-end encryption, or any change to OD6;
+- crossing any threshold in `dsa-size-determination.md`.

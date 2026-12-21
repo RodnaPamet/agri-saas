@@ -82,7 +82,7 @@ async function settlementState(ctx: RequestContext, ekatte: string): Promise<Cad
 function featuresFor(
     ids: readonly string[],
     ekatte: string,
-    rows: ReadonlyArray<{ cadastralId: string; geometry: unknown; nusetype: string | null }>,
+    rows: ReadonlyArray<{ cadastralId: string; geometry: unknown; nusetype: string | null; locality?: string | null }>,
 ): CadastreLookupFeature[] {
     const features: CadastreLookupFeature[] = [];
     let unusable = 0;
@@ -135,6 +135,71 @@ export async function searchCadastreByPrefix(
         state,
         features: featuresFor(page, ekatte, rows),
         truncated: ids.length > PARTIAL_SEARCH_MAX,
+    };
+}
+
+/** The most settlements one местност search reads. A farm's fields lie in a few. */
+export const LOCALITY_MAX_SETTLEMENTS = 10;
+/** The most distinct местности named back. */
+const LOCALITY_MAX_NAMES = 20;
+/** Rows read for one search, before the first fifty parcels are chosen. */
+const LOCALITY_MAX_ROWS = 5_000;
+
+export interface CadastreLocalityOutcome extends CadastreSearchOutcome {
+    localities: string[];
+}
+
+/**
+ * Имоти by местност (#3666; owner, 2026-12-21): every indexed parcel of the
+ * named settlements whose `locality` CONTAINS `query`, case-insensitively —
+ * «динищ» finds «ДИНИЩЕТО». The settlements are the caller's (the phone sends
+ * its fields' settlements), each indexed on demand like every other search,
+ * so the answer's `state` reads as theirs: `ok` once any is indexed.
+ */
+export async function searchCadastreByLocality(
+    ctx: RequestContext,
+    query: string,
+    ekattes: readonly string[],
+): Promise<CadastreLocalityOutcome> {
+    if (!isCadastreLookupConfigured()) return { ...notConfigured, localities: [] };
+    const wanted = [...new Set(ekattes)].slice(0, LOCALITY_MAX_SETTLEMENTS);
+    const settlements = await resolveSettlementIndexes(ctx, wanted);
+    const fresh = wanted.filter((e) => settlements.fresh.has(e));
+    if (fresh.length === 0) {
+        const state: CadastreSearchState = wanted.some((e) => settlements.pending.has(e))
+            ? 'pending'
+            : wanted.every((e) => settlements.absent.has(e)) ? 'noSettlement' : 'unavailable';
+        return { configured: true, state, features: [], truncated: false, localities: [] };
+    }
+
+    const matched = await prisma.cadastreLookupParcel.findMany({
+        where: { ekatte: { in: fresh }, locality: { contains: query, mode: 'insensitive' } },
+        select: { cadastralId: true, ekatte: true, locality: true },
+        take: LOCALITY_MAX_ROWS,
+    });
+    const localities = [...new Set(matched.map((m) => m.locality).filter((l): l is string => !!l))]
+        .sort((a, b) => a.localeCompare(b, 'bg'))
+        .slice(0, LOCALITY_MAX_NAMES);
+    const ids = [...new Set(matched.map((m) => m.cadastralId))].sort(compareNumberParts);
+    const page = ids.slice(0, PARTIAL_SEARCH_MAX);
+    if (page.length === 0) return { configured: true, state: 'ok', features: [], truncated: false, localities };
+
+    const rows = await prisma.cadastreLookupParcel.findMany({
+        where: { cadastralId: { in: page } },
+        select: { cadastralId: true, ekatte: true, geometry: true, nusetype: true, locality: true },
+        take: page.length * 4,
+    });
+    const features = fresh.flatMap((ekatte) => {
+        const mine = rows.filter((r) => r.ekatte === ekatte);
+        return featuresFor(page.filter((id) => id.startsWith(`${ekatte}.`)), ekatte, mine);
+    });
+    features.sort((a, b) => compareNumberParts(a.properties.upi, b.properties.upi));
+    return {
+        configured: true,
+        state: 'ok',
+        features,
+        truncated: ids.length > PARTIAL_SEARCH_MAX || matched.length >= LOCALITY_MAX_ROWS,
+        localities,
     };
 }
 

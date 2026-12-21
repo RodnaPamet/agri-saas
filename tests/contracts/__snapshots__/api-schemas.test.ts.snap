@@ -1228,6 +1228,69 @@ exports[`API contract — per-schema snapshots schema: AgDashboardTaskItem 1`] =
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: AgriEventConsoleRow 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "title": {
+      "type": "string"
+    },
+    "description": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "category": {
+      "type": "string",
+      "enum": [
+        "fair",
+        "training",
+        "webinar",
+        "subsidy-deadline"
+      ]
+    },
+    "startsAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "An INSTANT. The console types it as Bulgarian wall-clock time and converts with the \`Europe/Sofia\` offset of that day."
+    },
+    "endsAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "place": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "url": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "id",
+    "title",
+    "description",
+    "category",
+    "startsAt",
+    "endsAt",
+    "place",
+    "url"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: AgroBenchmarks 1`] = `
 "{
   "type": "object",
@@ -4589,6 +4652,71 @@ exports[`API contract — per-schema snapshots schema: CadastreImportSettings 1`
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: CadastreLocalitySearchResponse 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "configured": {
+      "type": "boolean",
+      "description": "False when this deployment has no КАИС OpenData source. Everything else is then empty — hide the search rather than report nothing found."
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "ok",
+        "pending",
+        "unavailable",
+        "noSettlement"
+      ],
+      "description": "The settlement’s state, one per answer: \`ok\` — its КАИС index was read, and \`features\` is the whole answer (empty means nothing matches); \`pending\` — its archive is being fetched or indexed, ask again after \`retryAfterSeconds\`; \`unavailable\` — it could not be read just now, so say the cadastre did not answer, never that nothing matches; \`noSettlement\` — КАИС publishes no such settlement, or (for a field) the parcel names none and has no outline to intersect."
+    },
+    "features": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/CadastreLookupFeature"
+      },
+      "description": "In the numbers’ NUMERIC order, part by part (\`…13.2\` before \`…13.10\`). A parcel stored as several rows arrives as several features with one \`upi\`: join them."
+    },
+    "truncated": {
+      "type": "boolean",
+      "description": "More matched than were sent. **Read it**: a cut list must say so."
+    },
+    "retryAfterSeconds": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "exclusiveMinimum": 0,
+      "description": "Whole seconds before asking again, exactly when \`state\` is \`pending\`; else null.",
+      "example": 5
+    },
+    "localities": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "The distinct местности that matched, as КАИС publishes them, in alphabetical order (at most 20). \`features\` are the parcels of these, the first 50 in numeric order.",
+      "example": [
+        "ДИНИЩЕТО"
+      ]
+    },
+    "invalid": {
+      "type": "boolean",
+      "description": "True when \`q\` has fewer than two letters or \`ekatte\` names no valid settlement. Nothing was searched."
+    }
+  },
+  "required": [
+    "configured",
+    "state",
+    "features",
+    "truncated",
+    "retryAfterSeconds",
+    "localities",
+    "invalid"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: CadastreLookupFeature 1`] = `
 "{
   "type": "object",
@@ -4715,6 +4843,14 @@ exports[`API contract — per-schema snapshots schema: CadastreLookupFeature 1`]
           ],
           "description": "The land-use code (НТП) — the КАИС archive’s \`usecode\` column, verbatim — or null when the archive has none. A code, not a label: map it yourself or do not show it.",
           "example": "2500"
+        },
+        "locality": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The местност the КАИС archive names for the parcel (its \`place\` column, as published — usually capitals), or null when it names none. Sent by \`/cadastre/parcels/by-locality\`; absent from the reads that do not select it (#3666).",
+          "example": "ДИНИЩЕТО"
         }
       },
       "required": [
@@ -9303,6 +9439,22 @@ exports[`API contract — per-schema snapshots schema: CurrentUser 1`] = `
           "type": "boolean",
           "description": "Whether the caller receives the opt-in 07:15 (Europe/Sofia) channel digest (#2941). ADDITIVE: \`true\` means they ALSO get a morning recap of their channel mentions and replies, never that per-event pushes are suppressed — batching instead is the separate per-farm \`DAILY_DIGEST\` notification preference, so a client must not draw the two as one switch. Always a boolean: the column is NOT NULL with a \`false\` default, so there is no \\"never chosen\\" state. Write it with \`setChannelDigestOptIn\`."
         },
+        "epordReminder": {
+          "type": "boolean",
+          "description": "«Напомняне за ЕПОРД» (#3654): whether a planned spraying entering ЕПОРД's 3–15 day window notifies the caller. ON by default; write it with \`setEpordReminder\`."
+        },
+        "navTrialLayout": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "USAGE",
+            "HUBS",
+            null
+          ],
+          "description": "The bottom-bar layout under trial (ADR 0003), or \`null\` when the \`nav.hub-trial\` flag is off for the caller. Non-null means: draw THIS layout instead of resolving \`bottomTabOrder\`, which is neither applied nor changed while the trial is on and comes back untouched when it ends. \`USAGE\` is Layout A (\`/locations\`, \`/journal\`, \`/exchange\`, \`/grain/calculator\`, \`/dashboard\`); \`HUBS\` is Layout B (\`/hubs/home\`, \`/hubs/field\`, \`/exchange\`, \`/hubs/conversations\`, \`/hubs/profile\`). A cohort member who never chose reads \`USAGE\`. Write it with \`setNavTrialLayout\`."
+        },
         "avatarUrl": {
           "type": [
             "string",
@@ -9342,6 +9494,8 @@ exports[`API contract — per-schema snapshots schema: CurrentUser 1`] = `
         "permissions",
         "bottomTabOrder",
         "channelDigestOptIn",
+        "epordReminder",
+        "navTrialLayout",
         "deletion"
       ]
     },
@@ -11993,6 +12147,48 @@ exports[`API contract — per-schema snapshots schema: ExchangeListingEdit 1`] =
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: ExchangeListingShareTarget 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "listingId": {
+      "type": "string"
+    },
+    "farm": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "handle": {
+          "type": "string"
+        },
+        "displayName": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "handle",
+        "displayName"
+      ],
+      "description": "The selling farm, when it has a published public page."
+    },
+    "url": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The selling farm’s public page, or null when it has none."
+    }
+  },
+  "required": [
+    "listingId",
+    "farm",
+    "url"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: ExchangeMessage 1`] = `
 "{
   "type": "object",
@@ -13053,6 +13249,71 @@ exports[`API contract — per-schema snapshots schema: FarmLogoUploadResult 1`] 
   },
   "required": [
     "logoUrl"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: FarmMarker 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "lat": {
+      "type": "number"
+    },
+    "lon": {
+      "type": "number"
+    },
+    "note": {
+      "type": "string",
+      "description": "The farm's note; may be empty."
+    },
+    "hasPhoto": {
+      "type": "boolean",
+      "description": "Whether \`…/photo\` serves an image."
+    },
+    "createdByUserId": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "updatedAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "id",
+    "lat",
+    "lon",
+    "note",
+    "hasPhoto",
+    "createdByUserId",
+    "createdAt",
+    "updatedAt"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: FarmMarkerPhotoUpload 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "file": {
+      "type": "string",
+      "format": "binary",
+      "description": "A JPEG, PNG or WebP."
+    }
+  },
+  "required": [
+    "file"
   ]
 }"
 `;
@@ -16992,6 +17253,134 @@ exports[`API contract — per-schema snapshots schema: KnowledgeVersionCreateReq
     "contentText"
   ],
   "description": "Add a version to an article. Creating a version does NOT publish it — see \`POST /{id}/publish\`."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: LandOwner 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "fullName": {
+      "type": "string"
+    },
+    "address": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "phone": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "notes": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "deceasedAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "possibleDuplicateOf": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Other people on the register with the same name, for the farmer to compare. No ЕГН is stored, so a namesake is flagged, never refused."
+    },
+    "shares": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "parcelId": {
+            "type": "string"
+          },
+          "parcelName": {
+            "type": "string"
+          },
+          "numerator": {
+            "type": "integer"
+          },
+          "denominator": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "parcelId",
+          "parcelName",
+          "numerator",
+          "denominator"
+        ]
+      }
+    },
+    "heirs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "heirId": {
+            "type": "string"
+          },
+          "numerator": {
+            "type": "integer"
+          },
+          "denominator": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "heirId",
+          "numerator",
+          "denominator"
+        ]
+      }
+    },
+    "heirOf": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "deceasedId": {
+            "type": "string"
+          },
+          "numerator": {
+            "type": "integer"
+          },
+          "denominator": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "deceasedId",
+          "numerator",
+          "denominator"
+        ]
+      }
+    }
+  },
+  "required": [
+    "id",
+    "fullName",
+    "address",
+    "phone",
+    "notes",
+    "deceasedAt",
+    "possibleDuplicateOf",
+    "shares",
+    "heirs",
+    "heirOf"
+  ]
 }"
 `;
 
@@ -21911,6 +22300,69 @@ exports[`API contract — per-schema snapshots schema: OwnBlock 1`] = `
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: OwnReferral 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "code": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Ten opaque characters, or null until minted. Carries no name, id, email or farm, so a link built from it is safe to post in a public Viber group.",
+      "example": "k7q2m9xdh4"
+    },
+    "url": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The link to share, \`{origin}/r/{code}\`. Null with \`code\`. Clients share THIS rather than composing one, so web and phone cannot disagree on the address."
+    },
+    "opened": {
+      "type": "integer",
+      "description": "Times the landing page was opened by a browser that ran its script. A funnel number, not a count of people. Link-preview crawlers (Viber draws one for every group member) run no script and are not counted."
+    },
+    "registered": {
+      "type": "integer",
+      "description": "People who went on to register their FIRST farm from this link. Counts every one; \`farms\` lists the most recent."
+    },
+    "farms": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The farm's PUBLISHED brand name, or null when it has published none — render a neutral placeholder («Стопанство (непубликувано)»). Never the registered name, which can be a sole trader's own name, and never the person."
+          },
+          "registeredAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the farm was registered (ISO 8601)."
+          }
+        },
+        "required": [
+          "name",
+          "registeredAt"
+        ]
+      },
+      "description": "The farms registered through this link, newest first, at most 50."
+    }
+  },
+  "required": [
+    "code",
+    "url",
+    "opened",
+    "registered",
+    "farms"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: OwnReport 1`] = `
 "{
   "type": "object",
@@ -23621,6 +24073,103 @@ exports[`API contract — per-schema snapshots schema: ParcelMergeRequest 1`] = 
     "name"
   ],
   "description": "Union ≥2 of the location’s parcels into one new parcel. The originals are SOFT-DELETED and their ids stop resolving — the response carries the new parcel only."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: ParcelOwners 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "parcelId": {
+      "type": "string"
+    },
+    "holders": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "ownerId": {
+            "type": "string"
+          },
+          "fullName": {
+            "type": "string"
+          },
+          "numerator": {
+            "type": "integer"
+          },
+          "denominator": {
+            "type": "integer"
+          },
+          "via": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "ownerId": {
+                  "type": "string"
+                },
+                "fullName": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "ownerId",
+                "fullName"
+              ]
+            },
+            "description": "The deceased owners the share came through, nearest first."
+          }
+        },
+        "required": [
+          "ownerId",
+          "fullName",
+          "numerator",
+          "denominator",
+          "via"
+        ]
+      }
+    },
+    "total": {
+      "type": "object",
+      "properties": {
+        "numerator": {
+          "type": "integer"
+        },
+        "denominator": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "numerator",
+        "denominator"
+      ]
+    },
+    "unresolved": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "ownerId": {
+            "type": "string"
+          },
+          "fullName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ownerId",
+          "fullName"
+        ]
+      },
+      "description": "Deceased owners with no heirs recorded."
+    }
+  },
+  "required": [
+    "parcelId",
+    "holders",
+    "total",
+    "unresolved"
+  ]
 }"
 `;
 
@@ -25628,6 +26177,111 @@ exports[`API contract — per-schema snapshots schema: PersonalDataExport 1`] = 
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: PhotoHint 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "verdict": {
+      "type": "string",
+      "enum": [
+        "hint",
+        "cannot_tell",
+        "not_a_crop"
+      ],
+      "description": "\`hint\` — something specific is visible and \`possibleCauses\` is non-empty. \`cannot_tell\` — the photo is not enough (blurry, far, dark), OR the model gave no usable answer: an absent answer is reported as exactly that, never filled in. \`not_a_crop\` — no plant in the photo. All three are ordinary 200 outcomes, not errors."
+    },
+    "observations": {
+      "type": "string",
+      "description": "What is visible, described rather than diagnosed. May be empty."
+    },
+    "possibleCauses": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "likelihood": {
+            "type": "string",
+            "enum": [
+              "possible",
+              "likely"
+            ],
+            "description": "\`likely\` is the strongest word — there is no \\"certain\\"."
+          }
+        },
+        "required": [
+          "name",
+          "likelihood"
+        ]
+      },
+      "description": "At most three, most plausible first. Empty unless \`verdict\` is \`hint\`."
+    },
+    "checks": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "At most four things the farmer can CHECK. Never a treatment, product or dose."
+    },
+    "reasonIfCannotTell": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "What would make the photo readable. Null when \`verdict\` is \`hint\`."
+    },
+    "locale": {
+      "type": "string",
+      "description": "The language every string is written in — the caller's own (\`bg\` or \`en\`)."
+    },
+    "withheld": {
+      "type": "integer",
+      "description": "Sentences the server removed because they carried a dose or a product mix. The hint never shows one; a client may say that something was withheld."
+    }
+  },
+  "required": [
+    "verdict",
+    "observations",
+    "possibleCauses",
+    "checks",
+    "reasonIfCannotTell",
+    "locale",
+    "withheld"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: PhotoHintAvailability 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "available": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "available"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: PhotoHintRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "photo": {
+      "type": "string",
+      "format": "binary"
+    }
+  },
+  "required": [
+    "photo"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: PlanningAck 1`] = `
 "{
   "type": "object",
@@ -27069,6 +27723,21 @@ exports[`API contract — per-schema snapshots schema: PublicFarmSearchHit 1`] =
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: PublicProfilePromptDismissal 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "dismissedAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "dismissedAt"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: QueueStatement 1`] = `
 "{
   "type": "object",
@@ -28237,6 +28906,53 @@ exports[`API contract — per-schema snapshots schema: RedeemAccessKeyResponse 1
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: ReferralLead 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "contactName": {
+      "type": "string"
+    },
+    "contactPhone": {
+      "type": "string"
+    },
+    "contactEmail": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "referred": {
+      "type": "boolean",
+      "description": "Came through a live invitation. The inviter is not named."
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "contactedAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "id",
+    "contactName",
+    "contactPhone",
+    "contactEmail",
+    "referred",
+    "createdAt",
+    "contactedAt"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: RegisterStartResult 1`] = `
 "{
   "type": "object",
@@ -29026,6 +29742,20 @@ exports[`API contract — per-schema snapshots schema: SetDisplayName 1`] = `
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: SetEpordReminderRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "enabled": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "enabled"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: SetInterestsRequest 1`] = `
 "{
   "type": "object",
@@ -29040,6 +29770,24 @@ exports[`API contract — per-schema snapshots schema: SetInterestsRequest 1`] =
   },
   "required": [
     "keywords"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: SetNavTrialLayoutRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "layout": {
+      "type": "string",
+      "enum": [
+        "USAGE",
+        "HUBS"
+      ]
+    }
+  },
+  "required": [
+    "layout"
   ]
 }"
 `;
@@ -30268,6 +31016,78 @@ exports[`API contract — per-schema snapshots schema: StaleDataError 1`] = `
     "error"
   ],
   "description": "A 409 \`STALE_DATA\` from the optimistic lock. \`error.details.currentVersion\` carries the version the server holds — read it from \`error.details\`, NOT from the body root. A client that treats this as success loses the operator’s edit (#921/#922).\\n\\nThe code is named here because this response had the only 409 in the spec that did not name one (#1391). It explained the semantics and the field to read, and never wrote the literal a client switches on — so the only \`code\` value visible was this schema's inherited \`example: \\"NOT_FOUND\\"\`, which is a plausible thing to code against and wrong. Four sibling 409s already name theirs in prose exactly like this: see \`FarmProfileStaleDataError\`, \`OperationParcelStaleDataError\` and \`ItemNameConflictError\`."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: StandardTask 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "key": {
+      "type": "string",
+      "example": "SPRAY"
+    },
+    "rank": {
+      "type": "integer",
+      "description": "1 is the most used."
+    },
+    "farmTaskType": {
+      "type": "string",
+      "description": "A key of the farm-task-type catalogue, for the task made from it."
+    },
+    "operationType": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "SPRAY",
+        "FERTILIZE",
+        "SEED",
+        null
+      ],
+      "description": "Set where the task is a field operation with products."
+    },
+    "title": {
+      "type": "object",
+      "properties": {
+        "bg": {
+          "type": "string"
+        },
+        "en": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "bg",
+        "en"
+      ]
+    },
+    "description": {
+      "type": "object",
+      "properties": {
+        "bg": {
+          "type": "string"
+        },
+        "en": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "bg",
+        "en"
+      ],
+      "description": "What to fill in or check — a starting point the farmer edits."
+    }
+  },
+  "required": [
+    "key",
+    "rank",
+    "farmTaskType",
+    "operationType",
+    "title",
+    "description"
+  ]
 }"
 `;
 
@@ -31727,6 +32547,54 @@ exports[`API contract — per-schema snapshots schema: TaskSetStatusRequest 1`] 
     "status"
   ],
   "description": "Lifecycle transition for a task. resolution is required (by convention) when moving to RESOLVED/CLOSED to provide context for the audit trail."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: TaskTemplate 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "farmTaskType": {
+      "type": "string"
+    },
+    "operationType": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "SPRAY",
+        "FERTILIZE",
+        "SEED",
+        "OTHER",
+        null
+      ]
+    },
+    "title": {
+      "type": "string"
+    },
+    "description": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "id",
+    "farmTaskType",
+    "operationType",
+    "title",
+    "description",
+    "createdAt"
+  ]
 }"
 `;
 

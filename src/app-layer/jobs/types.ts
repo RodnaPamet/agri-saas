@@ -470,6 +470,16 @@ export interface NoticeTriageAlertPayload {
     limit?: number;
 }
 
+/** P10.5 §1b — batched staff alert about referral leads. */
+export interface ReferralLeadAlertPayload {
+    limit?: number;
+}
+
+/** «Нужно ли е уведомление в ЕПОРД?» (#3654). Omit `tenantId` for every farm. */
+export interface EpordReminderPayload {
+    tenantId?: string;
+}
+
 export interface AccountErasureSweepPayload {
     /** Cap for this run. Defaults to 25. */
     limit?: number;
@@ -761,20 +771,6 @@ export interface AgronomyCopilotPayload {
 }
 
 /**
- * AI vision (feat/ai-vision) — async leaf/crop photo → likely pest/disease
- * + grounded recommendation. Enqueued from the LogEntry photo-upload path;
- * the worker reads the image bytes, runs the vision orchestrator
- * (on-device ONNX → Claude fallback), gates low confidence, grounds the
- * recommendation via the RAG knowledge base, and writes the advisory
- * result under `LogEntry.attributesJson.pestId`. Never mutates the entry.
- */
-export interface ClassifyPhotoPayload {
-    tenantId: string;
-    logEntryId: string;
-    fileId: string;
-}
-
-/**
  * Agro-intel — daily cross-tenant weather pull (Open-Meteo) + agro-signal
  * evaluation. Scoped to one tenant when `tenantId` is set, else every
  * tenant that owns a Location.
@@ -919,7 +915,7 @@ export interface EmbedChunksPayload {
  * KB agronomy structure PR — keep `KnowledgeChunk` in sync with a
  * `KnowledgeArticle`'s publish lifecycle. Enqueued by `publishArticle` /
  * `archiveArticle` / `unarchiveArticle` (never scheduled — purely
- * event-triggered, same shape as `classify-photo` / `soil-fetch`). The
+ * event-triggered, same shape as `soil-fetch` (and the retired `classify-photo`)). The
  * executor re-reads the article's CURRENT state: PUBLISHED with content →
  * paragraph-chunk + replace; anything else → remove the article's chunks
  * (archive must make its SOP stop being retrievable). See
@@ -1148,6 +1144,8 @@ export interface JobPayloadMap {
     'document-retention-sweep': DocumentRetentionSweepPayload;
     'document-drive-copy-sweep': DocumentDriveCopySweepPayload;
     'notice-triage-alert': NoticeTriageAlertPayload;
+    'referral-lead-alert': ReferralLeadAlertPayload;
+    'epord-reminder': EpordReminderPayload;
     'sync-pull': SyncPullPayload;
     'compliance-snapshot': ComplianceSnapshotPayload;
     'key-rotation': KeyRotationPayload;
@@ -1160,7 +1158,6 @@ export interface JobPayloadMap {
     'contract-delivery-window-sweep': ContractDeliveryWindowSweepPayload;
     'reconcile-inventory-ledgers': ReconcileInventoryLedgersPayload;
     'agronomy-copilot': AgronomyCopilotPayload;
-    'classify-photo': ClassifyPhotoPayload;
     'weather-pull': WeatherPullPayload;
     'sentinel-ndvi-sync': SentinelNdviSyncPayload;
     'dem-tile-sync': DemTileSyncPayload;
@@ -1486,16 +1483,6 @@ export const JOB_DEFAULTS: Record<JobName, {
         removeOnComplete: 100,
         removeOnFail: 200,
     },
-    'classify-photo': {
-        // Async vision classification; one retry. Idempotent — overwrites
-        // attributesJson.pestId on a re-run. A transient inference / RAG /
-        // DB blip retries once; beyond that the photo + entry stand
-        // untouched (the suggestion is advisory, never load-bearing).
-        attempts: 2,
-        backoff: { type: 'exponential', delay: 15000 },
-        removeOnComplete: 100,
-        removeOnFail: 200,
-    },
     'dem-tile-sync': {
         // Idempotent: a tile is written once and then counted as held, so a
         // retry re-fetches only what the failed run did not finish. A tile
@@ -1638,6 +1625,23 @@ export const JOB_DEFAULTS: Record<JobName, {
     // sent nothing and the next scheduled run is the retry. `attempts: 2`
     // would mean two messages to the one mailbox that has to stay readable
     // during an incident.
+    // P10.5 §1b — ONE attempt, `notice-triage-alert`'s reason: a retry would
+    // re-mail staff, and the stamp only follows a send that resolved, so the
+    // next scheduled run is the retry.
+    // #3654 — idempotent by `Notification.dedupeKey`, so a retry re-sends
+    // nothing already written; three attempts ride out a transient DB error.
+    'epord-reminder': {
+        attempts: 3,
+        backoff: { type: 'exponential', delay: 10000 },
+        removeOnComplete: 200,
+        removeOnFail: 500,
+    },
+    'referral-lead-alert': {
+        attempts: 1,
+        backoff: { type: 'exponential', delay: 10000 },
+        removeOnComplete: 200,
+        removeOnFail: 500,
+    },
     'notice-triage-alert': {
         attempts: 1,
         // Inert — `attempts: 1` leaves nothing to delay.

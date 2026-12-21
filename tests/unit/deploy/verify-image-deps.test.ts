@@ -75,6 +75,15 @@ describe('verify-image-deps — what actually shipped in the image', () => {
         expect(out).toContain(pkg);
     });
 
+    it('FAILS when onnxruntime-node is back in the image (#2582, removed with ai/vision/)', () => {
+        // Its ~220 MB of darwin/win32 binaries exhausted the publish runner, and
+        // the Dockerfile prune that handled them went with the package. A
+        // return must fail here rather than on the runner's disk.
+        const { code, out } = run(tree([...REQUIRED, 'onnxruntime-node']));
+        expect(code).toBe(1);
+        expect(out).toContain('onnxruntime-node is in the image');
+    });
+
     it('FAILS on an empty node_modules instead of certifying it — the positive control', () => {
         // The whole point: without this, a verifier resolving the wrong path
         // reports a clean image forever, and does so in the reassuring

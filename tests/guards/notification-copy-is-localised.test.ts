@@ -113,17 +113,10 @@ const WRITES_NOTIFICATION = /\bnotification\s*\.\s*create(?:Many)?\s*\(/;
  * and is not expected to leave.
  */
 const DELIBERATELY_UNLOCALISED: Record<string, string> = {
-    'src/app-layer/jobs/classify-photo.ts':
-        'OWNER RULING 2026-11-01: the pest notification stays Bulgarian for every recipient. '
-        + 'Its TITLE is a Bulgarian frame around `stored.identifiedPest`, which a key could '
-        + 'carry — but its MESSAGE is `${recommendation} ${disclaimer}`, entirely MODEL output '
-        + 'with no frame at all, so the only way to localise the body is to pin the vision '
-        + 'prompt\'s output language (the `generateCopilotExplanation` precedent). The owner was '
-        + 'offered that and chose not to: the advice is explicitly PROVISIONAL pending an '
-        + 'agronomist, and four of five users read Bulgarian. Keying the title alone was offered '
-        + 'and refused for the right reason — it gives an `en` recipient an English heading over '
-        + 'Bulgarian advice, which reads as a defect rather than a limitation. So this is a '
-        + 'decision, not debt: do NOT "finish" it by keying the title.',
+    // Empty since the P10.8 follow-up retired `classify-photo`, the one
+    // producer the owner's 2026-11-01 ruling had left Bulgarian on purpose
+    // (its message was model output with no frame to key). The map stays for
+    // the next such decision, as `STAGED_UNLOCALISED` does below.
 };
 
 /**
@@ -282,7 +275,11 @@ describe('notification copy is written in the recipient language', () => {
         // with the rule engine. Measured on this branch — the executor was the
         // one DELIBERATELY unlocalised entry that also wrote notifications, so
         // the two floors do NOT drop by the same amount.
-        expect(producers.length).toBeGreaterThanOrEqual(13);
+        // 12 since the P10.8 follow-up retired `classify-photo` (owner ruling
+        // 2026-12-20): it wrote pest notifications and was the last
+        // DELIBERATELY unlocalised producer, so this floor drops by one and the
+        // localising floor below does not move. Measured on this branch.
+        expect(producers.length).toBeGreaterThanOrEqual(12);
         // At the MEASURED value, so it ratchets: localising one more producer
         // raises this line in the same diff, and losing one goes red. 11 → 12
         // with the lease sweep (#2592), 12 → 14 with the contract-delivery
@@ -295,16 +292,23 @@ describe('notification copy is written in the recipient language', () => {
         // deliberate exemption (the action executor, which wrote a tenant's own
         // rule name — there was nothing to translate it to). So one
         // deliberately-unlocalised producer remains, not two.
+        // And none since the P10.8 follow-up: `classify-photo` WAS that one,
+        // and retiring it removed a non-localising producer, so the count of
+        // localising ones is unchanged.
         expect(localisingProducers.length).toBeGreaterThanOrEqual(12);
     });
 
-    it.each(Object.keys({ ...DELIBERATELY_UNLOCALISED, ...STAGED_UNLOCALISED }))(
+    // jest refuses `.each` over an empty table, and both maps are empty
+    // today; the stale check has nothing to check until an entry exists.
+    const exempted = Object.keys({ ...DELIBERATELY_UNLOCALISED, ...STAGED_UNLOCALISED });
+    it.each(exempted.length > 0 ? exempted : ['(no exemptions)'])(
         '%s is still unlocalised — the entry has not gone stale',
         (file) => {
             // Without this, a producer that GAINED a `translateFor` would keep
             // its exemption, and the map would rot into a permanent allowlist
             // — which is the one thing an exemption map must not become. Same
             // assertion `STILL_ENGLISH` carries, for the same reason.
+            if (exempted.length === 0) return;
             const src = fs.readFileSync(path.join(REPO, file), 'utf8');
             expect(src.includes('translateFor')).toBe(false);
         },

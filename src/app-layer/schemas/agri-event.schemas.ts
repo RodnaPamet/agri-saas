@@ -62,3 +62,19 @@ export const UpdateAgriEventSchema = z
     .strip()
     .refine((v) => Object.keys(v).length > 0, { message: 'No fields to update' });
 export type UpdateAgriEventBody = z.infer<typeof UpdateAgriEventSchema>;
+
+/**
+ * Did a failed parse of an event body fail on the span rule (#3078)?
+ *
+ * The session door renders a sentence from the code, and a ZodError's English
+ * issue list is nothing to show a person. The one cross-field rule gets its
+ * own code because it is the one mistake a person makes with two date pickers
+ * and it has a specific remedy; everything else is a malformed request.
+ *
+ * A predicate rather than a code-returning helper, so each route spells both
+ * codes as LITERALS — the error-code contracts read the code at the call site,
+ * and a computed one would be a site they cannot see.
+ */
+export function isAgriEventSpanError(error: z.ZodError): boolean {
+    return error.issues.some((i) => i.path[0] === 'endsAt' && i.code === 'custom');
+}

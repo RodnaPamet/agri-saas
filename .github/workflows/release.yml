@@ -76,7 +76,7 @@ jobs:
 
       - name: Install dependencies
         # CI hardening — retry npm ci so a flaky postinstall binary
-        # download (e.g. onnxruntime-node ETIMEDOUT from an external
+        # download (e.g. the since-removed onnxruntime-node's ETIMEDOUT from an external
         # CDN) doesn't fail the job.
         #
         # `timeout` is load-bearing, not decoration. Without a

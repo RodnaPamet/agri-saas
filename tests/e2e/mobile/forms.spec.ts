@@ -85,8 +85,13 @@ test.describe('mobile forms — FAB launches create @mobile', () => {
         const createBtn = main.locator('#new-farm-task-btn');
         await expect(createBtn).toBeVisible({ timeout: 30_000 });
 
-        // Tap it → the create modal opens as a bottom drawer (role=dialog).
+        // Tap it → the task library opens first (#3656); «Празна задача» is
+        // its first choice, then the create modal opens as a bottom drawer
+        // (role=dialog).
         await createBtn.click();
+        const blank = page.locator('#task-library-empty');
+        await expect(blank).toBeVisible({ timeout: 15_000 });
+        await blank.click();
         const dialog = createDialog(page);
         await expect(dialog).toBeVisible({ timeout: 15_000 });
 

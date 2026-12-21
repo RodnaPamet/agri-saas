@@ -79,6 +79,8 @@ export interface TenantContextValue {
      * an absent one.
      */
     channelsEnabled?: boolean;
+    /** P10.5 — «Покани земеделец». Resolved server-side; see `channelsEnabled`. */
+    referralsEnabled?: boolean;
     /** #2980 — «Вдъхновение». Resolved server-side; see `channelsEnabled`. */
     libraryEnabled?: boolean;
     permissions: {

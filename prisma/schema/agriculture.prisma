@@ -534,6 +534,7 @@ model Parcel {
   plantings            Planting[]
   cropPlans            CropPlan[]
   leases               ParcelLease[]
+  ownerShares          LandOwnerShare[]
   comments             ParcelComment[]
   indexReadings        ParcelIndexReading[]
   cropSeasons          ParcelCropSeason[]
@@ -1148,6 +1149,10 @@ model CadastreLookupParcel {
   geometry    Json?
   /// The archive's land-use code (НТП, the `usecode` column), verbatim.
   nusetype    String?
+  /// The местност the archive's `place` column names («ДИНИЩЕТО») — #3666,
+  /// owner 2026-12-21. Its OWN column in КАИС, so the address column stays
+  /// dropped as before. Null for a parcel the archive names none for.
+  locality    String?
   /// Bounding box of `geometry` in WGS84 degrees, DERIVED from it when the
   /// settlement is indexed (`lib/cadastre/parcel-bbox.ts`) — four numbers, not
   /// a second copy of the outline. The viewport overlay (#3325) filters on
@@ -1166,6 +1171,7 @@ model CadastreLookupParcel {
   /// extent. `ekatte` leads because the overlay only ever asks about the
   /// settlements the farm has a field in, so it is the selective column.
   @@index([ekatte, minLon, maxLon])
+  @@index([ekatte, locality])
 }
 
 /// One row per settlement whose lookup index is in `CadastreLookupParcel` —
@@ -1670,6 +1676,28 @@ model ParcelNdviMonth {
 ///
 /// The cards are a SNAPSHOT, not a join: a notice says what was announced,
 /// and a parcel redrawn or a block renumbered afterwards must not change it.
+/// A farm's own map pin (agri-saas #3661; owner, 2026-12-20/21): a point, a
+/// note and an optional photo, seen by every member on the farm's maps. The
+/// note is farm free text, encrypted like a journal note; the photo is a
+/// `FileRecord` from the scanned upload pipeline, served only through
+/// `downloadFarmMarkerPhoto`'s gate. No foreign key to `FileRecord`: the read
+/// resolves it through `FileRepository.getByIdForTenant`, which is the check.
+model FarmMarker {
+  id                String   @id @default(cuid())
+  tenantId          String
+  lat               Float
+  lon               Float
+  note              String
+  photoFileRecordId String?
+  createdByUserId   String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, createdAt])
+}
+
 model EpordNotice {
   id          String   @id @default(cuid())
   tenantId    String
@@ -1690,3 +1718,75 @@ model EpordNotice {
   @@index([tenantId, startAt])
 }
 
+
+
+/// A land owner or heir in a farm's «Аренда» register (#3636, owner
+/// 2026-12-20: the owners and heirs register first). NO ЕГН — the product
+/// stores none (owner 2026-10-24) — so a person is their full name, address
+/// and an optional phone, and the register FLAGS likely duplicates for the
+/// farmer to merge rather than refusing them. Name, address, phone and notes
+/// are personal data about a third party and are encrypted at rest, as
+/// `ParcelLease.lessorName` is.
+model LandOwner {
+  id         String    @id @default(cuid())
+  tenantId   String
+  fullName   String
+  address    String?
+  phone      String?
+  notes      String?
+  /// Set when the owner has died: their shares pass to `heirs` at the
+  /// fractions recorded there, and the register reads them through.
+  deceasedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  deletedAt  DateTime?
+
+  tenant   Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  shares   LandOwnerShare[]
+  heirs    LandOwnerHeir[]  @relation("deceased")
+  inherits LandOwnerHeir[]  @relation("heir")
+
+  @@unique([id, tenantId])
+  @@index([tenantId, deletedAt])
+}
+
+/// An owner's IDEAL share of a parcel, as the notary deed writes it: an
+/// exact fraction, never a decimal, so 1/3 + 1/3 + 1/3 is exactly whole.
+model LandOwnerShare {
+  id               String   @id @default(cuid())
+  tenantId         String
+  ownerId          String
+  parcelId         String
+  shareNumerator   Int
+  shareDenominator Int
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  tenant Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  owner  LandOwner @relation(fields: [ownerId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  parcel Parcel    @relation(fields: [parcelId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  @@unique([ownerId, parcelId])
+  @@index([tenantId, parcelId])
+  @@index([tenantId, ownerId])
+}
+
+/// An heir's part of a deceased owner's estate: a fraction OF THE DECEASED'S
+/// shares (a child of three inherits 1/3 of each of the parent's shares).
+model LandOwnerHeir {
+  id               String   @id @default(cuid())
+  tenantId         String
+  deceasedId       String
+  heirId           String
+  shareNumerator   Int
+  shareDenominator Int
+  createdAt        DateTime @default(now())
+
+  tenant   Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  deceased LandOwner @relation("deceased", fields: [deceasedId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  heir     LandOwner @relation("heir", fields: [heirId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  @@unique([deceasedId, heirId])
+  @@index([tenantId, deceasedId])
+  @@index([tenantId, heirId])
+}

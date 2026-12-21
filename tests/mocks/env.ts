@@ -68,7 +68,6 @@ export const DECLARED_DEFAULTS: Readonly<Record<string, string>> = {
     AI_API_KEY: 'ollama',
     AI_MODEL: 'qwen3:1.7b',
     AI_EMBED_MODEL: 'nomic-embed-text',
-    VISION_BACKEND: 'auto',
     AI_EVAL_LLM_JUDGE: '0',
     // Cadastre WMS layer list.
     CADASTRE_WMS_LAYERS: 'CP.CadastralParcel',

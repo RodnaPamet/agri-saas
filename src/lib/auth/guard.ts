@@ -101,6 +101,16 @@ export const PUBLIC_PATH_PREFIXES = [
     // requires each such handler to be deliberately anonymous.
     '/api/public/farms/',
     '/f',
+    // P10.5 (#1201) — a referral landing page, `/r/{code}`. Public for the
+    // `/f` reason: the person following a farmer's Viber invitation has no
+    // account yet. A prefix because the code is in the path; segment-bounded
+    // by `matchesPublicPrefix`, so `/reports`, `/r-x` stay gated. The page
+    // reads nothing private — it renders the same invitation for every code.
+    '/r',
+    // ...and its beacon, `POST /api/public/referrals/open`, which counts the
+    // open and sets the attribution cookie. Exports POST only; anonymous by
+    // design, recorded in `public-routes-self-authenticate`.
+    '/api/public/referrals/',
     '/invite/',          // Invite preview page (tenant + org) — public so unauthenticated users can see invite details
     '/api/auth',         // Auth.js callbacks, session, csrf, providers
     '/api/invites/',     // Tenant invite redemption API (public) + start-signin cookie setter
@@ -1131,7 +1141,11 @@ export function isOperatorAllowedPath(pathname: string, slug: string): boolean {
         // already use are untouched.
         if (/^\/api\/t\/[^/]+\/locations\/[^/]+\/(cadastre-import|spatial-import|farm-record|farm-records)(\/|$|\?)/.test(pathname)) return false;
         if (/^\/api\/t\/[^/]+\/locations\/bulk(\/|$|\?)/.test(pathname)) return false;
-        return /^\/api\/t\/[^/]+\/(farm-tasks|field-operations|tasks|locations|agro)(\/|$|\?)/.test(pathname);
+        // map-markers — the farm's own pins on that map (agrent-ios #833,
+        //   owner 2026-12-21: READ-ONLY for this persona). The path is
+        //   allowed; every marker write is `assertCanWrite`, which a
+        //   MECHANISATOR (level 1) never passes.
+        return /^\/api\/t\/[^/]+\/(farm-tasks|field-operations|tasks|locations|agro|map-markers)(\/|$|\?)/.test(pathname);
     }
     return (
         pathname === `/t/${slug}/my-work` ||

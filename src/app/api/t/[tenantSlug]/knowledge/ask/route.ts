@@ -16,7 +16,8 @@ import { AskKnowledgeBaseSchema } from '@/lib/schemas';
  *
  * Thin HTTP boundary over the existing `askKnowledgeBase(ctx, query)`
  * usecase (`src/app-layer/usecases/rag.ts`) — its only prior caller was
- * the `classify-photo` job; this is the first user-facing surface.
+ * the `classify-photo` job (since retired); this was the first user-facing
+ * surface.
  *
  * `askKnowledgeBase` already returns the fixed "not in my sources" answer
  * WITHOUT calling the model when retrieval finds nothing (see

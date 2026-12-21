@@ -179,6 +179,11 @@ const RICH_TEXT_COVERAGE: Readonly<
     // Lease counterparty PII — sanitised at the single `mapLeaseData` write
     // seam that both create and update route through.
     ParcelLease: { usecases: ['src/app-layer/usecases/parcel-lease.ts'], sanitizer: 'sanitizePlainText' },
+    // «Аренда» owners and heirs (#3636): name, address, phone and notes,
+    // each through `sanitizePlainText` in the usecase's `clean`.
+    LandOwner: { usecases: ['src/app-layer/usecases/land-owners.ts'], sanitizer: 'sanitizePlainText' },
+    FarmMarker: { usecases: ['src/app-layer/usecases/farm-markers.ts'], sanitizer: 'sanitizePlainText' },
+    TaskTemplate: { usecases: ['src/app-layer/usecases/task-templates.ts'], sanitizer: 'sanitizePlainText' },
     // Supplier contact PII + support notes (#12) — sanitised at the single
     // `sanitizeCompanyInput` seam that both create and update route through,
     // mirroring ParcelLease's `mapLeaseData`.
@@ -188,6 +193,13 @@ const RICH_TEXT_COVERAGE: Readonly<
     // the ciphertext the supplier's digest later decrypts is already clean.
     PromotionLead: {
         usecases: ['src/app-layer/usecases/promotions.ts'],
+        sanitizer: 'sanitizePlainText',
+    },
+    // P10.5 §1b — a would-be farm owner's contact (name, phone, email) from
+    // the anonymous referral form. One write path, `submitReferralLead`, which
+    // sanitises before the row is created; the platform console renders it.
+    ReferralLead: {
+        usecases: ['src/app-layer/usecases/referral-leads.ts'],
         sanitizer: 'sanitizePlainText',
     },
     // RQ3-6 — loss-event narrative + reviewer justification; sanitised

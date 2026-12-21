@@ -2,13 +2,14 @@
  * Reading an invoice into proposed cost-sheet lines (#482).
  *
  * SERVER-ONLY — the Anthropic SDK and its key must never enter a client
- * bundle. Mirrors `ai/vision/claude-vision-provider.ts` deliberately: one
- * FORCED tool whose `input_schema` is a Zod schema, so the model returns a
- * validated object rather than JSON we have to reprompt for. That provider's
- * docblock is the reference for the pattern; what differs here is the input.
+ * bundle. One FORCED tool whose `input_schema` is a Zod schema, so the model
+ * returns a validated object rather than JSON we have to reprompt for — the
+ * pattern `photo-hint-reader.ts` shares (the pest provider under `ai/vision/`
+ * that first used it was removed with that stack). What differs here is the
+ * input.
  *
  * **PDFs do not ride an `image` block.** The Messages API takes an image only
- * as one of four raster types (`SUPPORTED_MEDIA` in the pest provider), and the
+ * as one of four raster types (`SUPPORTED_IMAGE_MEDIA` below), and the
  * owner's spec for this feature says "the invoice image or PDF" — a scan from
  * «Документи» is routinely one PDF. A PDF goes in a `document` block with
  * `media_type: 'application/pdf'` (`Anthropic.Messages.Base64PDFSource`), which
@@ -31,8 +32,8 @@ import { logger } from '@/lib/observability/logger';
 /**
  * The vision-capable model for this surface.
  *
- * Its own constant rather than an import of `DEFAULT_VISION_MODEL`: that one
- * is the pest classifier's choice and is free to move for agronomic reasons
+ * Its own constant rather than shared with the photo hint's
+ * (`DEFAULT_PHOTO_HINT_MODEL`): that one is free to move for agronomic reasons
  * that have nothing to do with reading a table of numbers.
  */
 export const DEFAULT_INVOICE_MODEL = 'claude-sonnet-4-6';

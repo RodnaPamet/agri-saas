@@ -1,0 +1,110 @@
+# DSA size determination — micro or small enterprise
+
+> **DRAFT for the owner and their lawyer (OD10). Not legal advice.**
+> The figures that decide this are the owner's and are left as blanks
+> (`____`). The legal reading of Arts 15, 19 and 29 below is a summary for the
+> lawyer to check, not a conclusion.
+
+| | |
+|---|---|
+| Provider | ____ (legal entity operating `app.agrent.bg`) |
+| ЕИК | ____ |
+| Determination date | ____ |
+| Reference period | last two closed financial years: ____ and ____ |
+| Prepared by / reviewed by | ____ / ____ |
+
+## 1. What kind of service Agrent is under the DSA
+
+| Question | Reading from the code | Consequence |
+|---|---|---|
+| Intermediary service? | Yes — it stores information provided by recipients (listings, posts, messages, profiles). | Chapter III Section 1 applies (Arts 11–15). |
+| Hosting service (Art 3(g)(iii))? | Yes. | Section 2 applies (Arts 16–18): notice and action, statements of reasons, notifying suspected criminal offences. **No size exemption.** |
+| Online platform (Art 3(i))? | **Likely yes.** Channels are readable by every authenticated user and are joined without the author's say (P9); public farm profiles are on the open web (P6); exchange listings are visible to every farm. Direct messages alone would not make it one — interpersonal communication is not dissemination to the public. | Section 3 (Arts 19–28) applies **unless** the micro/small exemption below holds. |
+| Marketplace allowing consumers to conclude distance contracts with traders (Section 4)? | **TO CONFIRM (lawyer).** The exchange is farm-to-farm; whether a natural-person farmer buying through it is a "consumer" decides this. | Section 4 (Arts 29–32) applies unless the same exemption holds. |
+| Very large (≥45 million average monthly active recipients in the EU)? | No — orders of magnitude below. | Section 5 does not apply. |
+
+## 2. The thresholds — Commission Recommendation 2003/361/EC
+
+Applied through DSA Art 19(1) and Art 29(1).
+
+| Category | Staff headcount (AWU) | AND annual turnover | OR annual balance-sheet total |
+|---|---|---|---|
+| **Micro** | < 10 | ≤ €2 million | ≤ €2 million |
+| **Small** | < 50 | ≤ €10 million | ≤ €10 million |
+| Medium | < 250 | ≤ €50 million | ≤ €43 million |
+
+Rules that matter here:
+
+- **Linked and partner enterprises are added in** (Annex, Art 3 and Art 6). The
+  same owner runs other products — another product's VM shares this GCP
+  project and a third shares this host (`CLAUDE.md`, "Production VM"). If those
+  products sit in the **same legal entity, or in entities linked through
+  >50% control**, their staff and money count toward Agrent's figures.
+  **TO CONFIRM (owner):** the corporate structure.
+- **Status changes only after two consecutive accounting periods** over or
+  under a ceiling (Annex Art 4(2)).
+- **Losing the status keeps the exemption for 12 months** after it is lost
+  (DSA Art 19(1) second subparagraph), unless designated very large.
+
+## 3. The owner's figures
+
+| Figure | Year ____ | Year ____ | Source |
+|---|---|---|---|
+| Staff headcount, annual work units (incl. linked/partner enterprises) | ____ | ____ | payroll / НОИ |
+| Annual turnover (€) | ____ | ____ | annual financial statements |
+| Annual balance-sheet total (€) | ____ | ____ | annual financial statements |
+| Linked or partner enterprises included | ____ | ____ | Търговски регистър |
+| Average monthly active recipients in the EU (DSA Art 24(2) method, last 6 months) | ____ | — | see §6 |
+
+**Result:** ☐ micro ☐ small ☐ neither — signed ____ on ____
+
+## 4. What the exemption removes — if micro or small
+
+Per Art 19(1), Section 3 does not apply **except Art 24(3)**; per Art 29(1),
+Section 4 does not apply. Art 15(2) removes the Art 15 transparency report.
+**Lawyer to confirm each line.**
+
+| Obligation | Applies anyway? | Agrent today |
+|---|---|---|
+| Art 11–12 points of contact (authorities, recipients) | **Yes** | `/dsa-contact`, `DSA_CONTACT_EMAIL` PRESENT since 2026-10-13 (`docs/runbooks/dsa-moderation-contact.md`); not yet a role mailbox (#1760) |
+| Art 14 terms and conditions, incl. moderation policy | **Yes** | `/terms` — an unreviewed draft (banner says so); OD10 lawyer review pending |
+| Art 15 transparency report | **No** (Art 15(2)) | template in this folder, for voluntary publication |
+| Art 16 notice and action | **Yes** | `/api/public/notices` (anonymous) and `/api/social/reports` |
+| Art 17 statement of reasons | **Yes** | `StatementOfReasons`, `statement-dispatch` every 10 minutes, in the recipient's language |
+| Art 18 notifying suspicion of criminal offences | **Yes** | no code path — a manual procedure is needed (gap G-13) |
+| Art 20 internal complaint handling | No | not built |
+| Art 21 out-of-court dispute settlement info | No | not built |
+| Art 22 trusted flaggers | No | not built |
+| Art 23 measures against misuse | No | suspension exists anyway (P5.9) |
+| Art 24(1) extra report items; 24(2) publishing average monthly active recipients; 24(5) submitting statements to the DSA Transparency Database | No | not built |
+| **Art 24(3)** giving the recipient number to the DSC / Commission **on request** | **Yes** | needs a counting method (§6) |
+| Art 25 dark patterns, 26 advertising, 27 recommender transparency, 28 minors | No | — but Art 28 aside, GDPR and consumer law still apply to minors (see DPIA R10) |
+| Arts 30–32 trader traceability, compliance by design, informing consumers | No | — |
+
+**TO CONFIRM (lawyer):** the Commission's position on whether micro and small
+platforms must still publish average monthly active recipients under Art 24(2).
+Art 19(1) as written exempts them from all of Section 3 except Art 24(3); the
+point should be settled before launch rather than assumed.
+
+## 5. If the status is lost
+
+Crossing a ceiling for two consecutive periods, plus the 12-month run-off,
+turns on Arts 20–28 and the Art 15 report. The ones with the longest build
+time in this codebase are Art 20 (an appeal flow with its own UI and audit) and
+Art 24(5) (submitting every statement of reasons to the EU database). Plan for
+both a year ahead.
+
+## 6. Counting average monthly active recipients (for Art 24(3))
+
+**Not computable from the trust & safety tables.** Options in this codebase,
+for the owner to choose:
+
+- `UsageEvent` — distinct `userId` per calendar month, averaged over six months.
+  Retained only 90 days (`USAGE_EVENT_RETENTION_DAYS`), so a six-month average
+  needs monthly figures recorded as they occur.
+- `UserSession.lastActiveAt` — distinct `userId` whose session was active in
+  the month. Revoked and expired rows must be kept long enough to count.
+- Anonymous visitors to `/f/{handle}` are recipients too and are not counted by
+  either; the Commission's guidance on counting them should be read.
+
+Whichever is chosen, record the method here: ____

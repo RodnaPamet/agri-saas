@@ -254,6 +254,9 @@ describe('Executor Registry — structural tenant-scope guards', () => {
         // belongs to no farm, and the recipient is a role mailbox rather than
         // a tenant's compliance address.
         'notice-triage-alert',
+        // referral-lead-alert (P10.5 §1b) mails PLATFORM staff about tenantless
+        // referral leads — people who have no farm yet.
+        'referral-lead-alert',
         // PromotionLead is CROSS-tenant (inquirerTenantId, not tenantId) and is
         // swept globally in one pass — see job-scope-audit for the full reason.
         'promotion-lead-retention',
@@ -457,6 +460,8 @@ describe('Payload Type Contract — tenantId field audit', () => {
         // Platform-scoped: the alert is about tenantless notices and goes to a
         // role mailbox. See 'notice-triage-alert' above.
         'NoticeTriageAlertPayload',
+        // Platform-scoped: tenantless referral leads, mailed to platform staff.
+        'ReferralLeadAlertPayload',
         // Calendar roadmap PR 3 — same GLOBAL shape as MarketNewsPullPayload
         // above; NewsDerivedEvent/MarketNewsItem carry no tenantId.
         'NewsEventExtractionPayload',

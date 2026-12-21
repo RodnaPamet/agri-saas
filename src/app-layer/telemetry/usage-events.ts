@@ -24,8 +24,10 @@
 /**
  * Where a `screen_opened` happened.
  *
- * The route-shaped values mirror iOS's `AppSurface` raw values; the three
- * without a leading slash are screens that are not routes. They are `surface`
+ * The route-shaped values mirror the iOS raw values (`AppSurface`, and
+ * `UsageEvents.Screen` for the screens that are not on the bottom bar); the
+ * values without a leading slash are screens that are not routes, or whose
+ * route carries a record id that must never reach this table. They are `surface`
  * VALUES rather than separate event names so the superuser page groups every
  * screen one way — a screen that is not a route is still a screen.
  */
@@ -41,6 +43,45 @@ export const USAGE_SURFACES = [
     '/dashboard',
     '/notifications',
     '/documents',
+    // «Промоции». iOS has emitted it since its `AppSurface` gained the case
+    // (#528) and the server dropped every one, because this list never did.
+    '/offers',
+
+    // ── social (P8/P9, owner ruling 2026-12-20: measured NOW, for OD9) ──
+    //
+    // The bottom-bar hub decision (P10.1, #1201) needs to know whether anybody
+    // opens these, and until this landed they were invisible to the evidence.
+    //
+    // A STATIC screen takes its route. A screen whose route carries an id — a
+    // channel, a post, a conversation — takes a fixed snake_case name instead,
+    // never the route with the id in it, and never the route with the id cut
+    // off: `/channels` is the directory, and filing every feed under it would
+    // make the directory look busier than it is by exactly the traffic it
+    // exists to lead to.
+    '/channels',
+    '/channels/for-you',
+    'channel_feed',
+    'channel_thread',
+    // «Съобщения»: one inbox for exchange threads AND direct messages (P8.4).
+    '/exchange/threads',
+    'exchange_conversation',
+    'dm_conversation',
+    // The farm's public profile: its editor, and somebody else's farm opened
+    // in the app. The person's display name has no screen of its own — it is
+    // set from the prompt on a channel feed, which `channel_feed` covers.
+    '/admin/public-profile',
+    'public_farm',
+
+    // ── the hub-navigation trial (P10.1) ──
+    //
+    // Accepted before the routes exist, so the trial is measured from its
+    // first day whichever PR lands first. Static routes: the web's prefix
+    // match reports them with no mapping of their own.
+    '/hubs/home',
+    '/hubs/field',
+    '/hubs/conversations',
+    '/hubs/profile',
+
     'mechanisator_home',
     'profile',
     'menu',
@@ -93,9 +134,47 @@ export const USAGE_EVENT_NAMES = [
     'inquiry_sent',
     'message_sent',
 
+    // ── public profile (#2782) ──
+    // The publish prompt's funnel: how many farms were ASKED, and how many
+    // published. Shown once per prompt render (wizard step, dashboard card);
+    // published from any of the three places a farm can publish — the wizard,
+    // the dashboard card's way into the editor, or the editor itself.
+    'profile_prompt_shown',
+    'profile_published',
+    // ── share kit (#2772) ──
+    // One name per (subject, channel), because the question is WHICH channel
+    // farmers actually use to spread a link — Viber or WhatsApp or the phone's
+    // own sheet — and `surface` is reserved for `screen_opened`. Never the
+    // handle, the listing or the recipient: the name says that a share
+    // happened and how, and nothing about what or to whom.
+    'profile_share_native',
+    'profile_share_viber',
+    'profile_share_whatsapp',
+    'profile_share_copied',
+    'profile_card_downloaded',
+    'listing_share_native',
+    'listing_share_viber',
+    'listing_share_whatsapp',
+    'listing_share_copied',
+    // ── referrals (P10.5, #1201) ──
+    // The «shared» third of the referral funnel, per channel. Opens and
+    // registrations are counted server-side on the code itself, because the
+    // person opening a referral link has no farm or account to attach an
+    // event to. No name carries the code or the recipient.
+    'referral_share_native',
+    'referral_share_viber',
+    'referral_share_whatsapp',
+    'referral_share_copied',
+
     // ── assistant ──
     'assistant_asked',
     'assistant_entry_opened',
+    // ── photo hint (P10.8, OD28) ──
+    // Requested = a photo was sent; shown = a hint (any verdict) reached the
+    // screen. The gap is failures and abandons. Never the photo, the verdict
+    // or a cause: the names say a hint happened, nothing about the crop.
+    'photo_hint_requested',
+    'photo_hint_shown',
 
     // ── misc ──
     'notification_opened',
@@ -109,6 +188,38 @@ export const USAGE_EVENT_NAMES = [
 ] as const;
 
 export type UsageEventName = (typeof USAGE_EVENT_NAMES)[number];
+
+/**
+ * The share kit's channel → event name, per subject — #2772.
+ *
+ * A listing has no `card`: a printed sheet outlives the listing it describes
+ * (listings expire and are withdrawn), so the kit offers no A6 card for one.
+ */
+export const SHARE_EVENT_NAMES = {
+    profile: {
+        native: 'profile_share_native',
+        viber: 'profile_share_viber',
+        whatsapp: 'profile_share_whatsapp',
+        copy: 'profile_share_copied',
+        card: 'profile_card_downloaded',
+    },
+    listing: {
+        native: 'listing_share_native',
+        viber: 'listing_share_viber',
+        whatsapp: 'listing_share_whatsapp',
+        copy: 'listing_share_copied',
+    },
+    referral: {
+        native: 'referral_share_native',
+        viber: 'referral_share_viber',
+        whatsapp: 'referral_share_whatsapp',
+        copy: 'referral_share_copied',
+    },
+} as const satisfies {
+    profile: Record<'native' | 'viber' | 'whatsapp' | 'copy' | 'card', UsageEventName>;
+    listing: Record<'native' | 'viber' | 'whatsapp' | 'copy', UsageEventName>;
+    referral: Record<'native' | 'viber' | 'whatsapp' | 'copy', UsageEventName>;
+};
 
 /**
  * The shape every name must satisfy: lowercase snake_case, nothing else.

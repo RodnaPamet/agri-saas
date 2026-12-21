@@ -2341,6 +2341,23 @@ character, so a naive literal matcher read a computed key as a static one.
 This is the SERVER half. The iOS flags store (P0.9) is the client half, and
 neither subsumes the other.
 
+### `nav.hub-trial` — two bottom-bar layouts, and the saved order they must not touch
+
+ADR 0003 (owner ruling 2026-12-20). The cohort (the owner's farm plus the test
+farm) sees Layout A ("by usage") or Layout B ("social hubs" — `/hubs/home`,
+`/hubs/field`, `/exchange`, `/hubs/conversations`, `/hubs/profile`), chosen per
+person on `User.navTrialLayout` (null ⇒ A) through `PUT /api/account/nav-trial`.
+The rules live in `src/lib/nav/hub-trial.ts`, which iOS mirrors.
+
+**The trial never reads or writes `User.bottomTabOrder`.** While the flag is on
+the layout REPLACES the bar's resolution; the saved arrangement is neither
+applied nor changed, so the flag flips as a pure render switch in both
+directions. `resolveTrialTabs` takes no saved order at all — keep it that way.
+`/api/auth/me` returns `user.navTrialLayout` already resolved against the flag
+(null outside the cohort), so a client needs one field. The four hub pages
+`notFound()` without the flag. Hub launchers filter against `useNavSections()`,
+like the bar itself, so a hub can never offer a screen the caller cannot reach.
+
 ### P5.1 — trust & safety tables, and the one policy arm that constrains a schema
 
 Four tenantless tables (#1553): `ContentReport`, `ModerationAction`,
@@ -3811,6 +3828,160 @@ other party reads every column of the row.
   fixture. An at-rest assertion needs two clients: the extended one writes, a
   bare one reads the column back.
 
+### #2782 — the publish prompt, and why "once" is a column
+
+Owner ruling 2026-12-20: every new farm is asked ONCE to publish its public
+profile — a skippable last step in the `/start` wizard and a dismissible card
+on the dashboard. Members-only stays the default (OD3); the prompt never
+publishes on its own.
+
+**"Once" is `TenantOnboarding.publicProfilePromptDismissedAt`, written by BOTH
+declines.** Skipping the wizard step writes it, so the dashboard does not ask a
+farm that just said no. It is per FARM and server-side (`PUT
+/farm-brand/prompt`), never localStorage: an owner on a second device must not
+be asked again. The card also disappears once `FarmBrand.published` is true.
+
+**There is no second publish path.** The wizard step calls the editor's four
+`farm-brand` writes in the editor's order (`src/lib/public-profile/publish-client.ts`)
+— content, handle, consent, publication — because consent is a legal artefact
+recorded against `CONSENT_TEXT_VERSION`, which now lives in
+`src/lib/public-profile/consent.ts` so both surfaces record the same version.
+The dashboard card links to `/admin/public-profile` rather than publishing.
+
+`shouldPromptPublicProfile` answers `false` (not a refusal) for a non-admin,
+because every publish write is `assertCanAdmin`, and for a flag that is off,
+because a prompt toward a dark surface advertises it. Funnel counters:
+`profile_prompt_shown`, `profile_published` — no ids.
+### #2772 — the share kit, and why a listing shares its FARM's page
+
+Owner ruling 2026-12-20: **share kit only**. There is no `/go` resolver, and
+`/f/*` stays withdrawn from the AASA file — the iOS app has no farm screen, so a
+claimed path would hijack a link that works in every browser. Do not add either
+back on the strength of this section.
+
+**ONE panel, `src/components/share/ShareKitPanel.tsx`, on three surfaces**: the
+public page `/f/[handle]`, the profile editor once published, and an exchange
+listing's Sheet. Native share (only after mount, only where `navigator.share`
+exists), Viber, WhatsApp, copy, a QR of the url, and the A6 card where the
+surface has one. Every message comes from `@/lib/public-profile/share-links`
+(`shareKit` / `shareKitForMessage`), so a forwarded link and a printed QR cannot
+disagree. **`viber://forward` is an anchor and never passes through
+`httpsUrl()`** — that helper would correctly refuse a scheme link.
+
+**The panel imports almost nothing, because `/f/[handle]` is checked for it.**
+`check-public-chunk-payload.mjs` fails the Lighthouse `public-farm` leg when a
+provider-only library reaches that page, so the panel takes its labels as
+STRINGS (resolved server-side there), uses `buttonVariants` on plain elements
+rather than `<Button>` (which imports `Tooltip`, i.e. Radix), shows "copied" in
+its own label rather than a toast, and imports `useCopyToClipboard` from its
+FILE rather than the hooks barrel. A `useTranslations` call added to it would
+pull the next-intl client runtime onto the anonymous page. Its copy lives in
+the `shareKit` namespace in the PUBLIC bundle, which the app surface loads too.
+
+**A listing has no public page, so its link is the SELLER's `/f/{handle}`** — or
+no link at all. A `/t/{slug}/exchange?listing=` url carries the SHARER's farm
+in its path and opens only for their colleagues. With no published farm the
+share is the listing's own text, with no QR and "copy text" in place of "copy
+link". **A listing has no A6 card**: paper outlives a listing that expires or is
+withdrawn, the reason `buildFarmShareCard` refuses an unpublished farm.
+
+**The target is ASKED for when the panel opens**:
+`GET /exchange/listings/{listingId}/share` → `getListingShareTarget`. It
+inherits PAST_DUE (`assertNotPastDueRestricted(ctx, 'exchange')` — sharing is
+market participation) and reads through `getShareableListing`, whose `where`
+carries ACTIVE, unexpired, `suppressedForDeletionAt: null` and
+`removedByModerationAt: null`. Unlike `getListing` there is **no owner
+exemption**: an owner may open and withdraw a hidden listing, not broadcast it.
+Every hidden state answers the same `LISTING_NOT_FOUND`.
+
+**Telemetry is per (subject, channel) and is the CALLER's.** Nine names in
+`USAGE_EVENT_NAMES` (`SHARE_EVENT_NAMES` maps a channel to one), never carrying
+the handle, the listing or a recipient. The panel records nothing itself: the
+public page has no tenant and no session, so a visitor's share is NOT counted
+— an event with neither is one the ingest would drop anyway.
+
+### P10.5 — referrals through Viber: TWO invitations, and only one of them grants
+
+Owner rulings OD28 and 2026-12-20. «Покани земеделец» (`/t/{slug}/invite-farmer`,
+sidebar, flag `social.referrals`, default OFF) carries two invitations that
+must never be confused. Note:
+`docs/implementation-notes/2026-12-20-p10-5-viber-referrals.md`.
+
+| | farm-owner invitation | mechanisator invitation |
+|---|---|---|
+| grants | **nothing** | a МЕХАНИЗАТОР membership of the inviter's farm |
+| link | `/r/{code}`, one per PERSON, safe to post in a Viber group | `/invite/{token}`, one per invitee, single-use, 7 days, email-bound |
+| mechanism | `ReferralCode` (new) | the EXISTING `TenantInvite` via `POST /admin/members` |
+| access key | still needed — the page collects a phone number for staff to call | not needed: redeeming a MECHANISATOR invite already stamps `accessGrantedAt` (#3463) |
+| who may send | anybody with the flag | `admin.members` holders only |
+
+**The farm-owner invitation grants nothing**: no `TenantMembership`, no
+`AccessKey`, no `accessGrantedAt`, because a link posted in a group is public.
+`/r/{code}` shows the inviter's PUBLISHED `PersonProfile.displayName` (else no
+name — never `User.name`) and asks for a name, phone and explicit consent,
+which becomes a tenantless `ReferralLead` (global KEK, bypass-only RLS). Staff
+are the platform tenant's ACTIVE OWNER/ADMINs: `referral-lead-alert` mails them
+a COUNT every 10 minutes and they work the list at `/admin/referral-leads`
+(platform tenant only: `admin.manage` + `assertPlatformSupport`). A lead is
+never filed under any farm.
+
+**The mechanisator invitation is NOT a new grant path** — it is the staff
+invite with role MECHANISATOR, so it stays on `no-auto-join`'s allowlist and
+the access-key bypass applies only to redeeming one. Do not build a second
+membership mechanism for it. `referrals-grant-nothing` asserts both
+directions: no farm-owner file names `/admin/members`, and the mechanisator
+panel writes only there, only as MECHANISATOR.
+
+**The inviter sees** opens (a count, from the page's script beacon — Viber's
+preview crawler runs none) and the farms registered through the code, by the
+farm's PUBLISHED `FarmBrand.displayName` only, else «Стопанство
+(непубликувано)». The registered name can be a sole trader's own (OD2), so it
+is never shown. Attribution happens in `POST /api/me/farms`, at a person's FIRST
+farm, best-effort, never for one's own code, recording `farmTenantId`. The flag
+is resolved for the code's OWNER, not the anonymous visitor — a cohort row
+answers off for a null user.
+
+### P10.8 — «Предположение на ИИ», and why the photo is never stored
+
+`POST /api/t/{slug}/photo-hint` (multipart `photo`) answers a cautious hint from
+ONE crop photo; `GET` answers `{ available }`. Behind `ai.photo-hint` (default
+OFF), `knowledge.view`, `PHOTO_HINT_LIMIT` (10/hour per caller) and the farm's AI
+budget — `assertAiBudget`, which already carries OD11, so an unverified farm gets
+`AI_BUDGET_REQUIRES_VERIFIED_FARM` before any scan or model call. Entry point: the
+journal list header. Note: `docs/implementation-notes/2026-12-20-p10-8-ai-photo-hint.md`.
+
+**Nothing is stored.** The photo is sniffed, `scanOrRefuse`d (the record-less
+shape — there is no `FileRecord` for a download gate to consult), stripped of
+metadata and downscaled in memory, sent to the model, and dropped. The hint is
+`no-store`. What survives is one `AiUsageEvent` row keyed by a RANDOM correlation
+id (a hash of the photo would re-identify a photo nobody kept) and two
+content-free counters. Do not add a "save this hint" that writes it into a
+journal entry without a ruling: the journal is a compliance register.
+
+**"Never a dose" is two layers.** `ai/photo-hint-reader.ts`'s schema has NO
+treatment field, and `usecases/photo-hint.ts` drops every sentence
+`classifyAdvisoryIntent` calls `dosage` or `chemical-mixing` — the product's one
+definition of a dose — and counts them in `withheld`. An unparseable answer is
+`cannot_tell`, never filled in; a `hint` with every cause withheld is downgraded.
+
+**`classify-photo` is RETIRED, and the hint REPLACED it** (owner ruling
+2026-12-20). That job ran automatically on every journal photo, unflagged, with
+an English disclaimer and no budget gate — #2596's ungated vision call. Nothing
+enqueues it, no executor is registered and `PestSuggestionCard` is gone. Rows
+it wrote under `LogEntry.attributesJson.pestId` stay (0 in production per #2739,
+left alone, no migration, read by nothing). The `ai/vision/` stack it called is
+REMOVED too (owner ruling 2026-12-20, a further follow-up), with
+`onnxruntime-node` — the repo's only `optionalDependencies` entry, so
+`package.json` now declares none — its `VISION_*` env vars, the Dockerfile prune
+of its darwin/win32 binaries (#2582; `verify-image-deps.mjs` now asserts the
+package is ABSENT from the image), #1392's `optional-deps-do-not-gate-typecheck`
+guard and the loader half of `image-build-install-resilience`.
+`check-optional-closure.mjs` and the lockfile halves of that guard STAY: with
+the platform-restricted entries' `optional` flags stripped, `npm ci` still dies
+before any test, on EBADPLATFORM (measured). A
+`classify-photo` job still queued in Redis at deploy finds no executor and
+fails once, harmlessly — the photo and entry were never touched by it.
+
 ### A shipped page nobody can FIND — `pages-are-reachable`
 
 `/admin/public-profile` shipped with P6: route resolving, flag on, robots
@@ -4603,14 +4774,36 @@ so every number is queryable on its own.
 reported.** `created: 0, dormant: false` means the rule ran and found nothing
 to say — the expected state for LISTING, with 1 ACTIVE listing in production
 against 28 eligible oblast channels. `created: 0, dormant: true` means the kind
-CANNOT fire, which is EVENT until `AgriEvent` gets a producer (#3078). One
+CANNOT fire, which is EVENT whenever no upcoming `AgriEvent` exists. One
 number cannot separate those, and reading the first as the second is how a
 working rule gets "fixed".
 
 **EVENT computes `dormant` differently from its three siblings, deliberately.**
 For NEWS, LISTING and SCHEME the source exists and may be quiet, so dormancy is
-about the CHANNELS. EVENT's source is empty with no writer, so dormancy is
-about the SOURCE. The docblock says so; do not "unify" them.
+about the CHANNELS. EVENT's source is a hand-entered catalogue that is often
+simply empty, so dormancy is about the SOURCE. The docblock says so; do not
+"unify" them.
+
+**EVENT's producer is the owner console, and NOTHING else writes it (#3078).**
+Owner ruling 2026-12-20: fairs, exhibitions and field days are entered BY HAND
+by the owner or the moderation deputy — never seeded, scraped or AI-extracted,
+and never written as example data into production or into a fixture that could
+render as the platform's own (tests use obviously synthetic `TEST-ONLY`
+titles). The keyed `/api/admin/agri-events` routes had existed since #15 and
+production held ZERO rows, because nothing OFFERED them to a person — #2844's
+shape. The console is `/t/{platform}/admin/agri-events`, linked from the
+sidebar and the admin hub on the platform tenant only, over a SESSION door at
+`/api/t/{slug}/admin/agri-events` gated on `admin.manage` PLUS
+`assertPlatformSupport` — the farm-claims pattern, because `AgriEvent` is
+tenantless and every farm's admin holds `admin.manage`. Attribution is
+`moderatorRefFor` on the session actor, in the usecase's log line; neither door
+reads one from the body. Times are typed and shown as Europe/Sofia wall-clock
+(`farmWallClockToInstant` / `farmWallClockOf`), never through the browser's
+zone, which would be right on the owner's laptop and wrong on the deputy's.
+So a `dormant: true` EVENT reading in production now means "nobody has entered
+an upcoming event", which is an owner action rather than a defect;
+`tests/integration/agri-events-console-cards.test.ts` holds that one event
+entered through the console's usecase is enough to wake it.
 
 **Which channels take which kind is a product decision, not a property of the
 data.** LISTING is the ONLY route to the 28 oblast channels — the news
@@ -4750,6 +4943,29 @@ national launch on noise.
 database outage pages once, not three times. They cover the moderation queue
 and Redis memory only. Delivery and the error rate are acted on by the P11.8
 rollback, which emails.
+
+### P9.10 — a post's COST does not move with the channel's size
+
+#1200's standing rule — "one publish per post; no per-member DB reads in
+loops" — is held by an EXECUTING test since 2026-12-20, not only by D1.
+`tests/integration/p9-10-channel-fanout-cost.test.ts` counts the statements
+the `pg` driver sends during one `postToChannel` and requires them EQUAL at 6
+and 2,000 members, and equal for 1 and 5 mentions. D1 is a rule about source
+text; a per-member read one hop away passes it and fails this.
+
+**There is no channel-topic broadcast, so an ordinary post publishes NOTHING.**
+Events go to `channel-activity:<userId>` for the people a post is FOR — up to
+five mentions and a reply's parent author — so fan-out is bounded by six
+whatever the size. Do not add a "new post in #channel" publish to every member:
+that is the reachable-by-anyone-who-joined shape P9.3 refused, and the test
+fails on it. Recipient languages are ONE `in:` read; a per-recipient lookup is
+the N+1 the push half's docblock names, and it fails the test too. Measured:
+8 statements for an ordinary post, 14 with five mentions, at either size.
+
+`tests/load/channel-feed.js` refuses a production `BASE_URL` in `setup()`.
+Measured p95 262.3ms over 13,935 trips against 2,000 members, on the load-test
+workflow's runner. Runbook: `tests/load/README.md`. Note:
+`docs/implementation-notes/2026-12-20-p9-10-verification.md`.
 
 ### The farm-claim review console, and a SECOND DOOR for a person
 

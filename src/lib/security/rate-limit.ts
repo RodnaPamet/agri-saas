@@ -339,6 +339,45 @@ export const PUBLIC_NOTICE_LIMIT: RateLimitConfig = {
 };
 
 /**
+ * The referral landing page's open beacon — P10.5 (#1201). 20/min per IP.
+ *
+ * Anonymous, so the key is the IP. What it bounds is a script inflating
+ * somebody's «Отворили» count, and the code-validity probe a 2^49 code space
+ * already makes pointless. Not lower, for the `PUBLIC_NOTICE_LIMIT` reason:
+ * a village behind one carrier-NAT address may all open the same link a
+ * farmer posted in the village's Viber group within a minute.
+ */
+export const REFERRAL_OPEN_LIMIT: RateLimitConfig = {
+    maxAttempts: 20,
+    windowMs: 60 * 1000,
+};
+
+/**
+ * Minting one's own referral code — P10.5 (#1201). 10 per hour per caller.
+ *
+ * The code is one per person and idempotent, so a legitimate caller makes one
+ * real write ever; this bounds a client stuck in a retry loop, and is the
+ * per-user limit OD28's brief asks for. Sharing itself is not a server act —
+ * the farmer forwards the link from their own Viber — so there is nothing
+ * else on this server for one person to do repeatedly.
+ */
+export const REFERRAL_CODE_LIMIT: RateLimitConfig = {
+    maxAttempts: 10,
+    windowMs: 60 * 60 * 1000,
+};
+
+/**
+ * A request to be contacted from the referral welcome page — P10.5 §1b.
+ * 5 per hour per IP. Anonymous, and every accepted request is a row a person
+ * on staff has to read, so the cap is about keeping that list human-sized;
+ * the staff alert is batched separately so a flood is not also a mail flood.
+ */
+export const REFERRAL_LEAD_LIMIT: RateLimitConfig = {
+    maxAttempts: 5,
+    windowMs: 60 * 60 * 1000,
+};
+
+/**
  * Opening a direct conversation — P8.2 (#2796). 5 per hour per caller.
  *
  * The abusable act in a DM system is not SENDING, it is opening a thread with
@@ -368,6 +407,24 @@ export const PUBLIC_NOTICE_LIMIT: RateLimitConfig = {
  */
 export const DM_OPEN_LIMIT: RateLimitConfig = {
     maxAttempts: 5,
+    windowMs: 60 * 60 * 1000,
+};
+
+/**
+ * «Предположение на ИИ» — 10 photo hints per HOUR per caller (P10.8).
+ *
+ * Every request is a paid vision call against the farm's AI budget, so the
+ * default tier (60/min) would let one person drain a month's budget in an
+ * afternoon. An hour, not a minute, for `DM_OPEN_LIMIT`'s reason: a per-minute
+ * cap of any size is defeated by patience, and the thing worth bounding is the
+ * spend, which accrues over hours. Ten is generous for a person walking a
+ * field — a photo per affected plot — and tight against a loop.
+ *
+ * Keyed on the CALLER (no `getBucket`): the budget is the farm's, but the
+ * monthly budget already bounds the farm; this bounds one person's burst.
+ */
+export const PHOTO_HINT_LIMIT: RateLimitConfig = {
+    maxAttempts: 10,
     windowMs: 60 * 60 * 1000,
 };
 

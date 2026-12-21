@@ -30,7 +30,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 
-import { useTenantApiUrl, useTenantHref } from '@/lib/tenant-context-provider';
+import { useTenantApiUrl, useTenantContext, useTenantHref } from '@/lib/tenant-context-provider';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
 import { Button } from '@/components/ui/button';
@@ -40,7 +40,9 @@ import { FormField } from '@/components/ui/form-field';
 import { Heading } from '@/components/ui/typography';
 import { InlineNotice } from '@/components/ui/inline-notice';
 import { Input } from '@/components/ui/input';
-import { QrCode } from '@/components/ui/qr-code';
+import { ShareKitPanel } from '@/components/share/ShareKitPanel';
+import { SHARE_EVENT_NAMES } from '@/app-layer/telemetry/usage-events';
+import { recordUsageEvent } from '@/lib/telemetry/usage-client';
 import { PublicFarmBody } from '@/components/public-profile/public-farm-body';
 import { applyVisibility } from '@/lib/public-profile/visibility';
 import {
@@ -52,47 +54,17 @@ import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { cardVariants } from '@/components/ui/card';
 import { shareKit } from '@/lib/public-profile/share-links';
+import { CONSENT_TEXT_VERSION } from '@/lib/public-profile/consent';
 import { cn } from '@/lib/cn';
 
 /** The four `FarmBrand` columns an eye toggle can set (P6.6, #1815). */
 type HideColumn = 'hideTagline' | 'hideAbout' | 'hideOblast' | 'hideCrops';
 
-/**
- * The version of the consent text this build renders.
- *
- * v1 -> v2 (2026-10-15, owner review): v2 adds a paragraph naming the PUBLIC
- * ADDRESS as itself public. v1 listed the five content fields and said the
- * link could be forwarded, but never said that the handle the owner chooses is
- * public, is the link, and ends up on printed material — which, since the A6
- * share card (#1910), the product itself prints.
- *
- * Bumping this is not bookkeeping. `setVisible` compares it with the recorded
- * `consentTextVersion` and RE-ASKS when they differ, so every farm that agreed
- * to v1 is shown v2 before its page can go public again. That is the whole
- * reason a version is stored next to the timestamp: "they agreed" is
- * unfalsifiable once the wording changes; "they agreed to v2" can be held
- * against the v2 text.
- *
- * ── v2's text was NARROWED in place on 2026-10-24, deliberately not bumped ──
- *
- * #2257 dropped `FarmProfile.egn`, and v2 listed ЕГН among the fields that are
- * NOT published. That sentence now names a field the product does not hold, so
- * it was removed from the text while this constant stayed at `v2`.
- *
- * Editing a versioned text in place is normally the thing a version exists to
- * prevent, so the reason has to be on the record. A bump BLOCKS publishing
- * until the farm re-consents (`canPublish` on the comparison above), and this
- * change takes nothing away from the farmer: every promise v2 made is still
- * true, and more — there is no ЕГН to publish or withhold. Forcing every
- * published farm through a consent dialog to be told we hold LESS of their
- * data would be a worse outcome than a label that pins a slightly shorter
- * list. The evidentiary risk runs the safe way too: a farm recorded as
- * agreeing to v2 was shown a SUPERSET of what the current text promises.
- *
- * Bump it if a future edit changes what becomes PUBLIC. That is the test —
- * not whether the characters changed.
- */
-const CONSENT_TEXT_VERSION = 'v2';
+// The consent text version lives in `@/lib/public-profile/consent` since
+// #2782: the farm wizard's publish step shows the SAME text and must record
+// the same version, or a farm published from the wizard would be re-asked by
+// the editor the first time it was opened.
+
 
 /**
  * The draft as it arrives over the wire — DERIVED from the usecase that
@@ -164,6 +136,8 @@ export function PublicProfileClient({ baseUrl }: { baseUrl: string }) {
     // Available here because `publicSurfaceMessages` trims the catalogue only
     // for /f/ requests — the admin editor is served the full set.
     const tp = useTranslations('publicFarm');
+    const tShare = useTranslations('shareKit');
+    const { tenantSlug } = useTenantContext();
     const apiUrl = useTenantApiUrl();
     const tenantHref = useTenantHref();
     // The shared formatter, not an ad-hoc Intl call:
@@ -336,6 +310,9 @@ export function PublicProfileClient({ baseUrl }: { baseUrl: string }) {
 
     const setPublished = async (next: boolean) => {
         const ok = await send('/farm-brand/publication', { published: next });
+        // #2782's funnel: a publish from the editor counts like one from the
+        // prompt, or the funnel would undercount the farms the prompt sent here.
+        if (ok && next) recordUsageEvent(tenantSlug, 'profile_published');
         if (ok) {
             setSuccess(t('saved'));
             await load();
@@ -409,6 +386,7 @@ export function PublicProfileClient({ baseUrl }: { baseUrl: string }) {
         const published = await send('/farm-brand/publication', { published: true });
         setConsentChecked(false);
         if (published) {
+            recordUsageEvent(tenantSlug, 'profile_published');
             setConsentPending(false);
             setSuccess(t('saved'));
         }
@@ -767,38 +745,38 @@ export function PublicProfileClient({ baseUrl }: { baseUrl: string }) {
                 </label>
 
                 {kit && (
-                    <div className="flex flex-col gap-tight">
-                        <p>{kit.url}</p>
-                        <QrCode value={kit.qrValue} size={128} />
-                        {/* The A6 card — P6.7 (#1908).
-                            Until this, the card shipped (#1910) with nothing in
-                            the product linking to it.
+                    /* The share kit — #2772. It REPLACED a bare url, a QR and
+                       the card link, which were the whole kit until then:
+                       the Viber forward `shareKit()` composed had no control
+                       that used it.
 
-                            NO disabled state, and that is deliberate. The route
-                            refuses an unpublished farm with
-                            `FARM_BRAND_NOT_PUBLISHED`, and this whole block is
-                            already gated on `kit`, which is non-null only when
-                            `published && handle` — the same conditions. So the
-                            affordance's PRESENCE is the condition: it cannot be
-                            offered in a state where it would 400. A disabled
-                            button would have to restate a rule the layout
-                            already enforces, and the two could drift.
-
-                            A plain anchor, not a fetch-and-blob: the route
-                            already sends `Content-Disposition: attachment` with
-                            the farm's own Bulgarian name in RFC 5987
-                            `filename*`, so the browser's own download path
-                            preserves it. Reading the bytes in JS to re-offer
-                            them would throw that away and add a failure mode. */}
-                        <a
-                            href={apiUrl('/farm-brand/share-card')}
-                            download
-                            className="underline underline-offset-2"
-                        >
-                            {t('downloadCard')}
-                        </a>
-                        <span className="text-content-muted">{t('downloadCardHint')}</span>
-                    </div>
+                       The A6 card is the panel's `printHref`. NO disabled
+                       state, and that is deliberate: the route refuses an
+                       unpublished farm with `FARM_BRAND_NOT_PUBLISHED`, and
+                       this whole block is gated on `kit`, which is non-null
+                       only when `published && handle` — the same conditions.
+                       So the affordance's PRESENCE is the condition. */
+                    <ShareKitPanel
+                        kit={kit}
+                        idPrefix="profile-share"
+                        shareTitle={draft?.displayName ?? undefined}
+                        printHref={apiUrl('/farm-brand/share-card')}
+                        labels={{
+                            heading: tShare('heading'),
+                            nativeShare: tShare('native'),
+                            viber: tShare('viber'),
+                            whatsapp: tShare('whatsapp'),
+                            copyLink: tShare('copyLink'),
+                            copyText: tShare('copyText'),
+                            copied: tShare('copied'),
+                            qrTitle: tShare('qrTitle'),
+                            printCard: t('downloadCard'),
+                            printCardHint: t('downloadCardHint'),
+                        }}
+                        onShared={(channel) =>
+                            recordUsageEvent(tenantSlug, SHARE_EVENT_NAMES.profile[channel])
+                        }
+                    />
                 )}
             </section>
         </div>

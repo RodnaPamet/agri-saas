@@ -4,7 +4,7 @@
  * Keeps `KnowledgeChunk` in sync with a `KnowledgeArticle`'s publish
  * lifecycle. Enqueued by `publishArticle` / `archiveArticle` /
  * `unarchiveArticle` (see `usecases/knowledge.ts`) — never scheduled, it
- * is purely event-triggered, same shape as `classify-photo` / `soil-fetch`.
+ * is purely event-triggered, same shape as `soil-fetch` (and the retired `classify-photo`).
  *
  * A single decision point, made from the article's CURRENT state at the
  * time the job runs (not the transition that triggered it):

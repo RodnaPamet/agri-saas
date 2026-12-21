@@ -97,6 +97,16 @@ const ADMIN_ONLY_ROUTES = [
     // adds assertPlatformSupport on top of admin.manage.
     'admin/agro-calendar/overrides/route.ts',
     'admin/agro-calendar/overrides/[windowId]/route.ts',
+    // #3078 — the global events catalogue's owner console, session door.
+    // `AgriEvent` is tenantless, so `admin.manage` alone would let an ADMIN
+    // of any farm put an event in every farm's calendar and every crop
+    // channel; `assertPlatformSupport` in the handler is the isolation.
+    'admin/agri-events/route.ts',
+    'admin/agri-events/[eventId]/route.ts',
+    // P10.5 §1b — referral leads: strangers' phone numbers, tenantless, so
+    // `admin.manage` is the floor and `assertPlatformSupport` the isolation.
+    'admin/referral-leads/route.ts',
+    'admin/referral-leads/[leadId]/route.ts',
     // #2735 — the moderation console's session door. Listed here for the same
     // reason as the farm-claims trio above: the models are TENANTLESS, so
     // `admin.manage` alone would let an ADMIN of any one farm triage every

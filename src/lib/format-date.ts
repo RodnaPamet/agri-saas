@@ -81,6 +81,7 @@
  */
 
 import { formatDistance } from 'date-fns';
+import { bg as bgDistance, enUS as enDistance } from 'date-fns/locale';
 import { FARM_TIME_ZONE } from '@/lib/calendar-day-key';
 import type { Locale } from '@/lib/i18n/locales';
 
@@ -270,7 +271,16 @@ export interface FormatRelativeTimeOptions {
     addSuffix?: boolean;
     /** Round to seconds for sub-minute deltas. Defaults to true. */
     includeSeconds?: boolean;
+    /**
+     * The reader's language. Without it date-fns says «4 months ago» on a
+     * Bulgarian screen — measured on «База знания», 2026-12-20, and true of
+     * every `<TimestampTooltip>` in the app until then. Defaults to English
+     * so a caller that names no locale keeps today's output.
+     */
+    locale?: Locale;
 }
+
+const DISTANCE_LOCALE = { bg: bgDistance, en: enDistance } as const;
 
 export function formatRelativeTime(
     value: string | Date | null | undefined,
@@ -283,6 +293,7 @@ export function formatRelativeTime(
     return formatDistance(d, now, {
         addSuffix: options.addSuffix ?? true,
         includeSeconds: options.includeSeconds ?? true,
+        locale: DISTANCE_LOCALE[options.locale ?? 'en'],
     });
 }
 

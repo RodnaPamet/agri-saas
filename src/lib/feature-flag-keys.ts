@@ -109,6 +109,13 @@ export const REFERENCED_FLAG_KEYS = [
      * base's answer within the flag cache's 30 seconds.
      */
     'ai.advisor-routing',
+    /**
+     * «Предположение на ИИ» — the on-demand photo hint (P10.8, OD28). Gates
+     * `GET`/`POST /api/t/{tenantSlug}/photo-hint` and the journal's entry
+     * point. Dark by default; the owner flips it. No cohorts are implied —
+     * OD14's beta cohort is the natural first row.
+     */
+    'ai.photo-hint',
     // «Асистент» (#2578). Dark by default and expected to STAY dark until the
     // assistant can answer from the farm's own data: the owner was asked when
     // to switch it on and chose "after it reads farm data" (2026-10-31,
@@ -189,6 +196,16 @@ export const REFERENCED_FLAG_KEYS = [
      * set is on for that cohort ONLY.
      */
     'lunar.enabled',
+    /**
+     * ADR 0003 — the bottom-bar TRIAL (owner ruling 2026-12-20). Cohort-only:
+     * the owner's farm and the test farm. ON, a cohort member's bar draws
+     * Layout A or B (their own choice, `User.navTrialLayout`) instead of
+     * `bottomTabOrder`, which is left untouched; the four `/hubs/*` pages and
+     * `PUT /api/account/nav-trial` answer 404 without it. Dark by default,
+     * and `feature-flags-capability` reports it in `missingRows` until the
+     * owner inserts the row with its cohort.
+     */
+    'nav.hub-trial',
     'notifications.sse',
     // Direct messages (P8.2, #2796). Dark by default, and expected to stay
     // dark until P8.3/P8.4 ship a UI: the nine routes answer 404 while the
@@ -221,6 +238,15 @@ export const REFERENCED_FLAG_KEYS = [
     'social.farm-registration',
     'social.person-blocks',
     'social.public-profile',
+    /**
+     * P10.5 (#1201) — referrals through Viber (OD28). Gates
+     * `GET`/`POST /api/social/referrals`, the «Покани земеделец» page, and
+     * whether a `/r/{code}` link is LIVE — resolved for the code's OWNER, so
+     * turning it off kills every outstanding link within the cache's 30s.
+     * Dark by default; the owner inserts the row. A referral grants nothing,
+     * so the flag gates a funnel, not an entry.
+     */
+    'social.referrals',
     /**
      * #493 — product-usage telemetry ingest. Default OFF, and the ONLY way to
      * turn telemetry off without shipping an image, which is why it is a

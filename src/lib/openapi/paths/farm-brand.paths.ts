@@ -19,6 +19,7 @@ import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 
 import {
     ClaimFarmBrandHandleSchema,
+    DismissPublicProfilePromptSchema,
     RecordFarmBrandConsentSchema,
     SetFarmBrandPublicationSchema,
     UpdateFarmBrandSchema,
@@ -118,6 +119,27 @@ const DraftSchema = z
     .openapi('FarmBrandDraft');
 
 export function registerFarmBrandPaths(registry: OpenAPIRegistry): void {
+    op(registry, {
+        method: 'put',
+        path: '/api/t/{tenantSlug}/farm-brand/prompt',
+        operationId: 'dismissPublicProfilePrompt',
+        summary: 'Decline the «publish your farm» prompt',
+        description:
+            'Owner ruling 2026-12-20 (#2782): every new farm is asked ONCE whether to publish its public page — a skippable last step of the farm wizard, and a dashboard card for a farm with no published page. This records that the farm said "not now", from either place, so neither asks again. Members-only remains the default; nothing is published or withdrawn by this call.\n\n'
+            + 'Per FARM and server-side, so an owner on a second device is not asked again. Idempotent: a repeat keeps the FIRST timestamp, which is when the farm actually answered. `dismissed` accepts only `true` — there is no way to re-ask a farm that already answered; a farm that later wants a page opens the editor.\n\n'
+            + 'Owner/admin only (`ADMIN_FORBIDDEN_FOR_ROLE` otherwise), and 404 while the `social.public-profile` flag is off, like every other public-profile operation.',
+        tags: ['Farm profile'],
+        params: TenantParams,
+        body: DismissPublicProfilePromptSchema,
+        success: {
+            status: 200,
+            description: 'When the farm declined.',
+            schema: z
+                .object({ dismissedAt: z.string().datetime() })
+                .openapi('PublicProfilePromptDismissal'),
+        },
+    });
+
     op(registry, {
         method: 'put',
         path: '/api/t/{tenantSlug}/farm-brand/publication',

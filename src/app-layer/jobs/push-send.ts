@@ -56,7 +56,7 @@ import { logger } from '@/lib/observability/logger';
 /**
  * A system RequestContext scoped to a tenant.
  *
- * Same shape as `classify-photo`'s. Both transports only READ
+ * Same shape as the retired `classify-photo` job's. Both transports only READ
  * `PushSubscription` under RLS and then write prune deletions, so an ADMIN
  * system context is what the tenant-scoped read needs; the recipient is named
  * explicitly in each query rather than inferred from the context.

@@ -123,8 +123,8 @@ function assertValidBbchRange(min: number | null | undefined, max: number | null
  * article's content retrievable, archive/unpublish must remove it from
  * retrieval (an archived SOP must never keep being cited as current). A
  * queue failure must never fail the publish/archive request itself, so
- * this only logs on error, mirroring the `classify-photo` enqueue in
- * `journal.ts`.
+ * this only logs on error, as the (since retired) `classify-photo` enqueue
+ * in `journal.ts` did.
  */
 async function enqueueReindex(ctx: RequestContext, articleId: string): Promise<void> {
     try {
