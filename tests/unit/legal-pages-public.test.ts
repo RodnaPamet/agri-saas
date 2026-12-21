@@ -172,6 +172,10 @@ describe('every page allowed outside /t/ is EITHER public or session-gated on pu
         account: 'identity-level settings; a signed-out visitor has no account to edit',
         tenants: 'the membership picker — meaningless without a session',
         'no-tenant': 'shown to an authenticated user with no membership',
+        share:
+            'the P11.5 share-target farm picker — a shared photo is handed to a ' +
+            "farm's photo hint, so it needs a signed-in person; signed out, the " +
+            'Edge sends them to /login?next=/share and the stash survives',
         onboarding: 'post-signup, always authenticated',
         dashboard: 'legacy redirect shim into a tenant',
         org: 'org surfaces resolve an OrgContext, which needs a session',
