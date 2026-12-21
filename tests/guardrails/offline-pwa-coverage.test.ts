@@ -6,7 +6,11 @@
  *   2. The service worker NEVER caches the API and NEVER touches non-GET
  *      requests — offline writes are the outbox's job, not the SW's. A SW
  *      that cached /api or swallowed a PATCH would serve stale tenant data
- *      or silently drop a mutation.
+ *      or silently drop a mutation. ONE exception, by name: the Web Share
+ *      Target POST to `/share-target` (P11.5), which is Android handing the
+ *      app a photo rather than a write to the server. It is answered on the
+ *      device and forwards nothing; `tests/unit/pwa/share-target-sw.test.ts`
+ *      EXECUTES the worker and asserts every other POST still passes through.
  *   3. The outbox store is a single seam: UI goes through `useOfflineSync`,
  *      not `getOutboxStore()` directly (mirrors the terra-draw / react-
  *      window single-seam discipline).

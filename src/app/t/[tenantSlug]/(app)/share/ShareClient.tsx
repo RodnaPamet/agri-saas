@@ -1,0 +1,169 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { useTranslations } from 'next-intl';
+
+import { HintCard, sendPhotoHint, type PhotoHintView } from '@/components/ag/photo-hint-dialog';
+import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
+import { Button } from '@/components/ui/button';
+import { EmptyState } from '@/components/ui/empty-state';
+import { NucleoPhoto } from '@/components/ui/icons/nucleo';
+import { Heading } from '@/components/ui/typography';
+import { discardSharedPhoto, readSharedPhoto } from '@/lib/pwa/share-stash';
+import { useTenantApiUrl, useTenantHref } from '@/lib/tenant-context-provider';
+
+/**
+ * The client half of the share landing (P11.5). Reads the photo the service
+ * worker stashed, shows it, and hands it to the photo-hint route on the
+ * person's say-so — never automatically, because a hint spends the farm's AI
+ * budget and the person may have shared to the wrong app.
+ *
+ * The stash is DISCARDED once the photo has been handed on, or the person
+ * cancels, so a photo leaves the device's Agrent storage as soon as it has
+ * done its job.
+ */
+type Phase =
+    | { kind: 'reading' }
+    | { kind: 'none' }
+    | { kind: 'ready'; file: File; previewUrl: string }
+    | { kind: 'sending'; file: File; previewUrl: string }
+    | { kind: 'shown'; hint: PhotoHintView; previewUrl: string }
+    | { kind: 'error'; file: File; previewUrl: string; message: string };
+
+export function ShareClient({
+    tenantSlug,
+    photoHint,
+    arrival,
+}: {
+    tenantSlug: string;
+    photoHint: { available: boolean } | null;
+    arrival: 'empty' | 'failed' | 'lost' | null;
+}) {
+    const t = useTranslations('pwa.share');
+    const router = useRouter();
+    const apiUrl = useTenantApiUrl();
+    const href = useTenantHref();
+    const [phase, setPhase] = useState<Phase>({ kind: 'reading' });
+
+    useEffect(() => {
+        let cancelled = false;
+        let url: string | null = null;
+        void readSharedPhoto().then((shared) => {
+            if (cancelled) return;
+            if (!shared) {
+                setPhase({ kind: 'none' });
+                return;
+            }
+            url = URL.createObjectURL(shared.file);
+            setPhase({ kind: 'ready', file: shared.file, previewUrl: url });
+        });
+        return () => {
+            cancelled = true;
+            if (url) URL.revokeObjectURL(url);
+        };
+    }, []);
+
+    const usable = photoHint !== null && photoHint.available;
+
+    async function askHint() {
+        if (phase.kind !== 'ready' && phase.kind !== 'error') return;
+        const { file, previewUrl } = phase;
+        setPhase({ kind: 'sending', file, previewUrl });
+        const outcome = await sendPhotoHint(tenantSlug, apiUrl('/photo-hint'), file);
+        if (outcome.kind === 'shown') {
+            await discardSharedPhoto();
+            setPhase({ kind: 'shown', hint: outcome.hint, previewUrl });
+        } else {
+            setPhase({ kind: 'error', file, previewUrl, message: outcome.message ?? t('error') });
+        }
+    }
+
+    async function cancel() {
+        await discardSharedPhoto();
+        router.push(href('/dashboard'));
+    }
+
+    if (phase.kind === 'reading') {
+        return (
+            <p role="status" className="text-sm text-content-muted" id="share-reading">
+                {t('reading')}
+            </p>
+        );
+    }
+
+    if (phase.kind === 'none') {
+        const description =
+            arrival === 'lost' ? t('lost') : arrival === 'failed' ? t('failed') : t('nothing');
+        return (
+            <div id="share-none">
+                <EmptyState
+                    title={t('nothingTitle')}
+                    description={description}
+                    primaryAction={{ label: t('toDashboard'), href: href('/dashboard') }}
+                />
+            </div>
+        );
+    }
+
+    return (
+        <div className="space-y-section animate-fadeIn" id="share-landing">
+            <div className="space-y-tight">
+                <PageBreadcrumbs items={[{ label: t('title') }]} />
+                <Heading level={1}>{t('title')}</Heading>
+                <p className="text-content-muted">{t('subtitle')}</p>
+            </div>
+
+            {/* eslint-disable-next-line @next/next/no-img-element -- an object URL of the person's own shared photo; next/image cannot load a blob: URL. */}
+            <img
+                src={phase.previewUrl}
+                alt={t('previewAlt')}
+                id="share-preview"
+                className="max-h-[40svh] w-auto rounded-lg border border-border-subtle object-contain"
+            />
+
+            {phase.kind === 'shown' ? (
+                <div className="space-y-default">
+                    <HintCard hint={phase.hint} />
+                    <Button variant="secondary" onClick={() => router.push(href('/dashboard'))} id="share-done">
+                        {t('done')}
+                    </Button>
+                </div>
+            ) : usable ? (
+                <div className="space-y-default">
+                    <p className="text-sm text-content-muted">{t('hintIntro')}</p>
+                    <p className="text-xs text-content-subtle">{t('notStored')}</p>
+                    {phase.kind === 'error' && (
+                        <p role="alert" className="text-sm text-content-error" id="share-error">
+                            {phase.message}
+                        </p>
+                    )}
+                    <div className="flex flex-wrap gap-tight">
+                        <Button
+                            variant="primary"
+                            icon={<NucleoPhoto className="size-4" />}
+                            onClick={() => void askHint()}
+                            loading={phase.kind === 'sending'}
+                            disabled={phase.kind === 'sending'}
+                            id="share-photo-hint"
+                        >
+                            {t('askHint')}
+                        </Button>
+                        <Button variant="ghost" onClick={() => void cancel()} id="share-cancel" disabled={phase.kind === 'sending'}>
+                            {t('cancel')}
+                        </Button>
+                    </div>
+                </div>
+            ) : (
+                <div className="space-y-default">
+                    <p className="text-sm text-content-muted" id="share-no-destination">
+                        {photoHint === null ? t('unusableHere') : t('hintUnavailable')}
+                    </p>
+                    <Button variant="secondary" onClick={() => void cancel()} id="share-cancel">
+                        {t('cancel')}
+                    </Button>
+                </div>
+            )}
+        </div>
+    );
+}

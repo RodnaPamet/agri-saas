@@ -25,6 +25,12 @@ jest.mock('@/app-layer/ai/notice-scorer', () => ({
     isNoticeScoringConfigured: () => isNoticeScoringConfigured(),
     NOTICE_SCORE_MODEL: 'claude-haiku-4-5',
 }));
+// OD32 (2026-12-21): the job is gated on `moderation.notice-score`, default
+// OFF. This suite is about the queue and the write, so it runs with the flag
+// ON; the OFF path is `tests/unit/notice-score-flag-gate.test.ts`.
+jest.mock('@/lib/feature-flags', () => ({
+    isFeatureEnabled: jest.fn(async () => true),
+}));
 
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
