@@ -47,7 +47,7 @@ Two derived routes are EXEMPT, each because it sends none of the person's data:
 | route | why |
 |---|---|
 | `admin/promotions/leaflet-scan` | platform-operator console; reads a supplier leaflet |
-| `mzh/documents/{id}/key-points` | summarises a public МЗХ document, stored once and shared |
+| `mzh/documents/{id}/key-points` | summarises a public МЗХ document, stored once and shared; stays ungated by owner ruling 2026-12-21 |
 
 ## Out of scope: platform background jobs
 
