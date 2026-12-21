@@ -71,8 +71,9 @@
  *
  * Note also that `isOrgPath` is `startsWith('/org/') || startsWith('/api/org/')`
  * — WITH the trailing slash — so `/api/org` itself (the org list/create route,
- * `src/app/api/org/route.ts`) is not gated here at all and self-gates in its
- * handler. That is intentional, not a hole this file is papering over.
+ * `src/app/api/org/route.ts`) is not gated by MEMBERSHIP here and self-gates in
+ * its handler: there is no slug to check. The three person-level holds do cover
+ * it, by `isPersonHoldPath` — see the last block of this file.
  *
  * MUTATIONS THIS FILE CATCHES (each verified against a scratchpad copy of the
  * middleware, never against the repo source):
@@ -392,5 +393,48 @@ describe('regression proof — the gate is load-bearing', () => {
         expect(allowed.headers.get('location')).toBeNull();
         expect(refused.status).toBe(307);
         expect(redirectPath(refused)).toBe('/no-tenant');
+    });
+});
+
+describe('the person-level holds reach the organization layer too', () => {
+    // An organization sits ABOVE farms and drives them, so a session held at
+    // the door of a farm is held at this one: same codes, same screens.
+    const HOLDS = [
+        ['accessPending', 'ACCESS_KEY_REQUIRED', '/access-key'],
+        ['termsPending', 'TERMS_ACCEPTANCE_REQUIRED', '/accept-terms'],
+        ['agePending', 'AGE_CONFIRMATION_REQUIRED', '/confirm-age'],
+    ] as const;
+
+    it.each(HOLDS)('E1 %s holds an org API, organization creation, and an org page', async (claim, code, page) => {
+        getToken.mockResolvedValue(validToken({ [claim]: true }));
+
+        for (const [path, method] of [
+            [`/api/org/${MEMBER_ORG}/portfolio`, 'GET'],
+            [`/api/org/${MEMBER_ORG}/tenants`, 'POST'],
+            ['/api/org', 'POST'],
+            ['/api/org', 'GET'],
+        ] as const) {
+            const res = await middleware(req(path, method), {} as any);
+            expect([path, res.status]).toEqual([path, 403]);
+            expect(JSON.stringify(await res.json())).toContain(code);
+        }
+
+        const res = await middleware(req(`/org/${MEMBER_ORG}/tenants`), {} as any);
+        expect(res.status).toBe(307);
+        expect(redirectPath(res)).toBe(page);
+    });
+
+    it('E2 control: an unheld session creates an organization', async () => {
+        getToken.mockResolvedValue(validToken());
+        const res = await middleware(req('/api/org', 'POST'), {} as any);
+        expect(res.status).toBe(200);
+    });
+
+    it('E3 an organization invitation is still answerable while held', async () => {
+        getToken.mockResolvedValue(
+            validToken({ accessPending: true, termsPending: true, agePending: true }),
+        );
+        const res = await middleware(req('/api/org/invite/some-token/start-signin', 'POST'), {} as any);
+        expect(res.status).toBe(200);
     });
 });

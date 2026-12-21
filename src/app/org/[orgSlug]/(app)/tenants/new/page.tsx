@@ -2,6 +2,7 @@ import { notFound } from 'next/navigation';
 
 import { getOrgCtx } from '@/app-layer/context';
 import { forbidden } from '@/lib/errors/types';
+import { isFeatureEnabled } from '@/lib/feature-flags';
 import { NewTenantForm } from './NewTenantForm';
 
 /**
@@ -39,6 +40,9 @@ export default async function NewTenantPage({ params }: PageProps) {
         // confirms the org exists and they're a member.
         throw forbidden('You do not have permission to create tenants in this organization');
     }
+
+    // The form's own endpoint is off with the flag, so the screen is too.
+    if (!(await isFeatureEnabled('social.farm-registration', ctx.userId))) notFound();
 
     return <NewTenantForm orgSlug={orgSlug} />;
 }

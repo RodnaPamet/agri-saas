@@ -842,6 +842,25 @@ export function isOrgPath(pathname: string): boolean {
 }
 
 /**
+ * Paths the three person-level holds apply to: the access key, the terms and
+ * the age declaration.
+ *
+ * Everything that is USING the product — a farm, one's own account, and the
+ * organization layer above the farms. `/api/org` itself is named because
+ * `isOrgPath` wants the trailing slash (it exists to find a slug) and creating
+ * an organization is a use of the product like any other. The public
+ * organization-invite routes never get here: `isPublicPath` answers first.
+ */
+export function isPersonHoldPath(pathname: string): boolean {
+    return (
+        isTenantPath(pathname) ||
+        isPersonPath(pathname) ||
+        isOrgPath(pathname) ||
+        pathname === '/api/org'
+    );
+}
+
+/**
  * Check if a path should remain accessible when MFA is pending.
  * These routes are allowed so users can complete MFA enrollment/challenge.
  */

@@ -473,6 +473,7 @@ export async function getOrgCtx(
     if (session.mfaPending === true || (session.mfaPendingTenantIds?.length ?? 0) > 0) {
         throw codedForbidden('MFA_REQUIRED', 'MFA verification required.');
     }
+    await assertNoSessionHold(session, req);
 
     // Generic external message — same string for both "no such org"
     // and "not a member". The internal log line below carries the
