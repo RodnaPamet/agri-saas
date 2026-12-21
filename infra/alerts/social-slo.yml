@@ -1,10 +1,10 @@
 # Social SLO alerts for agrent — what to DEPLOY, and why (P11.2, #1202).
 #
-# STATUS: DEFINED, NOT YET CREATED. The two checks and two policies below have
-# to be made in GCP by somebody with gcloud on project hazel-design-419410.
-# Fill in `gcp_uptime_check_id` / `policy_id` and `verified` once they exist,
-# as `external-uptime.yml` and `disk.yml` record theirs. Until then this file
-# is a spec, and nothing pages on these signals.
+# STATUS: CREATED 2026-12-21 in project hazel-design-419410, after the
+# moderation queue was emptied. Four anonymous notices from the #1745 probe
+# of the public notice form had sat RECEIVED since 2026-10-13 and were
+# rejected as test notices that day. Creating the queue check before that
+# would have paged at once. The ids below are the live resources.
 #
 # ─── WHY UPTIME CHECKS AND NOT METRICS ──────────────────────────────────
 #
@@ -64,11 +64,11 @@ metadata:
   deployment: single GCE VM (agrent, europe-west1-b), docker compose, no replicas
   provider: GCP Cloud Monitoring
   issue: '1202'
-  verified: null   # set when created and seen passing from every region
+  verified: '2026-12-21'   # created and seen passing from every region
 
 monitors:
   - name: agrent-social-moderation-queue
-    gcp_uptime_check_id: null
+    gcp_uptime_check_id: agrent-social-moderation-queue-UInZhn30yO4
     url: https://app.agrent.bg/api/readyz
     method: GET
     interval_seconds: 300
@@ -80,14 +80,14 @@ monitors:
       passing_states: [ok, empty, unknown]
     alert:
       policy: 'agrent DSA notice waiting over 24h (OD10, #1202)'
-      policy_id: null
+      policy_id: '6767129805750133164'
       # The age moves by minutes, so a 300s interval is plenty. Sustained for
       # 10 minutes from more than one region, which is the #854 condition shape.
       fires_when: check failing from more than one region for 600s
       notification: same email channel as agrent-readyz (one inbox, no rota — #981)
 
   - name: agrent-social-redis-memory
-    gcp_uptime_check_id: null
+    gcp_uptime_check_id: agrent-social-redis-memory-PvIhYuoM3ZI
     url: https://app.agrent.bg/api/readyz
     method: GET
     interval_seconds: 60
@@ -99,6 +99,6 @@ monitors:
       passing_states: [ok, unbounded, unknown]
     alert:
       policy: 'agrent Redis memory above 80% — noeviction fails writes at 100% (#1202)'
-      policy_id: null
+      policy_id: '6172445923217049524'
       fires_when: check failing from more than one region for 300s
       notification: same email channel as agrent-readyz (one inbox, no rota — #981)
