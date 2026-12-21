@@ -224,8 +224,8 @@ export interface BuildKeyOptions {
  * filename in this product routinely IS personal data — «Договор аренда
  * Иванов.pdf» names a third party — and that put a lessor's surname into
  * `FileRecord.pathKey` (plaintext, `@unique`) and, with
- * `STORAGE_PROVIDER=local`, into a real path under `/data/uploads` that rides
- * every daily boot-disk snapshot. `ParcelLease.lessorName` is encrypted
+ * `STORAGE_PROVIDER=local`, into a real path under `/data/uploads` on the
+ * production disk. `ParcelLease.lessorName` is encrypted
  * precisely because it names a third party; the filename of the contract it
  * came from was not.
  *

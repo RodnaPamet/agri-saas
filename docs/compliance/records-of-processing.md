@@ -35,7 +35,7 @@ unless it cites a measurement.**
 
 | # | Recipient | Role | Code path | Configured in production? | DPA in place? | Location / transfer |
 |---|---|---|---|---|---|---|
-| X1 | **Google Cloud** (Compute Engine VM `agrent`, persistent disk, snapshots) | processor (hosting) | `deploy/docker-compose.vm.yml`, `docs/runbooks/production-vm.md` | yes — documented in `CLAUDE.md` | **TO CONFIRM** (Google Cloud DPA acceptance) | `europe-west1-b` (Belgium); snapshots `eu` |
+| X1 | **Google Cloud** (Compute Engine VM `agrent`, persistent disk, Cloud Storage backup buckets) | processor (hosting) | `deploy/docker-compose.vm.yml`, `docs/runbooks/production-vm.md` | yes — documented in `CLAUDE.md` | **TO CONFIRM** (Google Cloud DPA acceptance) | `europe-west1-b` (Belgium); backup buckets `EU` |
 | X2 | **Anthropic** (Messages API) | processor | `src/app-layer/ai/photo-hint-reader.ts`, `notice-scorer.ts`, `invoice-reader.ts`, `memory-extractor.ts` (via `routing.ts`), `field-briefing.ts`, `promotion-leaflet-reader.ts`, `support-scheme-extractor.ts`, news/МЗХ readers | **yes** — `ANTHROPIC_API_KEY` present and `AI_BACKEND=claude`, so the assistant runs on Anthropic as well as the direct readers (measured by env-var name, 2026-12-21) | **TO CONFIRM** | USA — **TO CONFIRM** mechanism |
 | X3 | **Resend** (email API) | processor | `src/lib/mailer.ts` (`https://api.resend.com/emails`), delivery webhooks | **yes** — `RESEND_API_KEY` present (measured by env-var name, 2026-12-21) | **TO CONFIRM** | account region **TO CONFIRM** |
 | X4 | **SMTP relay** (fallback mailer, `nodemailer`) | processor | `src/lib/mailer.ts` | **yes, and it is Resend too** — `SMTP_HOST=smtp.resend.com` (measured by env-var name, 2026-12-21); no second email vendor | see X3 | see X3 |
@@ -248,9 +248,9 @@ Not running: gated on the runtime flag `trust-safety.notice-score`, default OFF,
 | | |
 |---|---|
 | Subjects | all |
-| Categories | whole-disk snapshot including the encryption key file |
+| Categories | the database only: a nightly `pg_dump`, plus the continuous WAL archive (P11.3). Neither contains the encryption key file, and uploaded files are not backed up. No disk snapshot exists (owner ruling 2026-12-21) |
 | Recipients | X1 |
-| Retention | 14 days (`agrent-daily-snapshot`) |
+| Retention | dumps 30 days (`gs://agrent-db-backups-hazel` lifecycle); WAL archive 7–14 days plus 30-day soft-delete (`gs://agrent-wal-hazel`) — `docs/backup-restore.md` |
 | Transfers | `eu` multi-region |
 
 ## Security measures (Art 30(1)(g)), by reference

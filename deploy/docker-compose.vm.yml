@@ -85,6 +85,10 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: ${POSTGRES_DB:-agrent_production}
+      # pgBackRest connects over the local socket as the cluster superuser.
+      # That is POSTGRES_USER, and a role literally named `postgres` may not
+      # exist when POSTGRES_USER is set to something else.
+      PGBACKREST_PG1_USER: ${POSTGRES_USER:-postgres}
     volumes:
       - pgdata:/var/lib/postgresql/data
       # `./deploy/init-roles.sh`, not `./init-roles.sh` — #2319.
@@ -103,6 +107,37 @@ services:
       # This path resolves in BOTH layouts: the repo has `deploy/init-roles.sh`
       # and so does `/opt/agrent`. Verified on the VM before changing it.
       - ./deploy/init-roles.sh:/docker-entrypoint-initdb.d/01-init-roles.sh:ro
+      # ── P11.3: WAL archiving (pgBackRest → gs://agrent-wal-hazel) ──
+      # The config is in the build context, so apply.sh ships it and
+      # check-drift.sh hashes it. It holds no secret.
+      - ./deploy/postgres/pgbackrest.conf:/etc/pgbackrest/pgbackrest.conf:ro
+      # The GCS key for the agrent-wal-archive service account. It is
+      # VM-provided (installed by the operator, owner 999 = postgres, mode
+      # 0400) and NEVER in this repo. Long syntax with create_host_path:false
+      # on purpose: a missing short-syntax bind source makes Docker create a
+      # DIRECTORY there (#2319), and archiving would then fail on a "key" that
+      # is an empty directory. This way a missing key refuses the `up` instead.
+      - type: bind
+        source: /etc/agrent-wal/gcs-key.json
+        target: /etc/pgbackrest/gcs-key.json
+        read_only: true
+        bind:
+          create_host_path: false
+    # archive_command hands each finished segment to pgBackRest. A failure is
+    # retried by Postgres. archive-push-queue-max in pgbackrest.conf bounds what
+    # piles up while GCS is unreachable, so a dead archive cannot fill the
+    # disk shared with playerz. archive_timeout=300 forces a segment switch at
+    # least every 5 minutes on a quiet database, which is the designed RPO.
+    # Changing archive_mode needs a Postgres restart, so this is applied with
+    # a recreate.
+    command:
+      - postgres
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_command=pgbackrest --stanza=agrent archive-push %p
+      - -c
+      - archive_timeout=300
     shm_size: '256m'
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-inflect} -d ${POSTGRES_DB:-agrent_production}"]

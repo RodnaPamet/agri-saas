@@ -1,0 +1,18 @@
+[Unit]
+Description=agrent: pgBackRest base backup of agrent-db to gs://agrent-wal-hazel
+Documentation=https://github.com/RodnaPamet/agri-saas/issues/1202
+Wants=docker.service
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/agrent-pgbackrest-backup
+# A full backup of this database is minutes of work; two hours is wedged, not
+# slow. Without a bound a stuck run would still be active at the next trigger
+# and the timer would skip it, which is how a backup stops with the unit green.
+TimeoutStartSec=7200
+Nice=10
+IOSchedulingClass=idle
+
+[Install]
+WantedBy=multi-user.target

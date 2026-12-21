@@ -286,75 +286,70 @@ and refuses to remove any `.env` backup holding a key NAME the live file lacks
 else. **`Caddyfile` is excluded by default**: it is the one file no repo
 tracks, so its snapshots are the only record of the hand edits.
 
-**Backups: one disk, one daily snapshot — per stack.** Postgres lives
-in a local Docker volume on each instance's boot disk (`agrent-pgdata`
-on agrent, `inflect_pgdata` on inflect-compliance) — no managed
-database, no replica. Each disk carries a GCE snapshot schedule
-(`agrent-daily-snapshot` and `inflect-daily-snapshot`, BOTH 02:00 UTC — the
-inflect policy's own `description` claims a 30-minute stagger but its
-`startTime` is 02:00, and its snapshots land ~02:17, AHEAD of agrent's
-~02:29; the stagger is intent, not configuration, and
-`docs/backup-restore.md` still repeats the 02:30 figure. Both 14-day
-retention, `eu` storage, `keep-auto-snapshots`). So **RPO
-is up to 24 hours**, which is now also what `docs/slos.md` SLO 6
-*targets* — the 1-hour target it carried until 2026-09-10 was retired
-(#842) rather than met, and SLO 6 keeps that history. Snapshots are
-crash-consistent (Postgres replays WAL on restore).
-Restores are drilled monthly by `infra/scripts/restore-test-dump.sh`
-via `.github/workflows/restore-test.yml`, which runs it once per
-target from a job matrix — it boots a real Postgres over the restored
-data directory rather than just checking a snapshot exists.
+**Backups: a nightly `pg_dump` plus a continuous WAL archive, and NO disk
+snapshots (owner ruling 2026-12-21).** Postgres lives in a local Docker volume
+(`agrent-pgdata`) on the boot disk: no managed database, no replica. This
+paragraph described a GCE snapshot schedule (`agrent-daily-snapshot`) until
+P11.3, and that was stale for two months: every snapshot and both schedules
+were deleted on 2026-10-12 (#2329), and measured on 2026-12-21 the project
+holds no agrent snapshot and no agrent resource policy. What exists:
+
+- **`pg_dump`, nightly ~01:15 UTC** — `agrent-db-backup.timer`, tracked in
+  `deploy/backup/`, to `gs://agrent-db-backups-hazel/agrent/` (EU, 30-day
+  lifecycle, a key that cannot delete). ~100 MB a night for a 230 MB database.
+  Since P11.3 the same run also copies the live, hand-edited `Caddyfile` to
+  `agrent/config/`.
+- **WAL archiving (P11.3, OD16/OD30)** — pgBackRest in the db image pushes
+  every segment to `gs://agrent-wal-hazel`, `archive_timeout = 300`, with a
+  weekly full and daily differential base backup (`agrent-pgbackrest-backup.timer`)
+  and a 7-14 day point-in-time window. A SEPARATE bucket, because the dump
+  bucket's age lifecycle would delete pgBackRest's once-written `archive.info`
+  and pgBackRest needs a delete permission that bucket is built never to grant.
+  `archive-push-queue-max=4GiB` drops WAL rather than let a dead archive fill a
+  disk shared with playerz.
+
+**RPO: up to 24 hours ACHIEVED, about 5 minutes DESIGNED.** `docs/slos.md`
+SLO 6 moves to 5 minutes only once archiving is live AND the PITR drill has
+passed against the live bucket. Do not write the designed figure anywhere as
+achieved before that.
+**What this posture does NOT back up**, by the same ruling: anything on the
+disk that is not the database. `.env` (and with it `DATA_ENCRYPTION_KEY`, the
+#2357 question), uploads, Redis, and the compose files are not covered, except
+that the repo is canonical for compose.
+Restores are drilled monthly by `.github/workflows/restore-test.yml`, in the
+RUNNER rather than on a VM, in two legs: `infra/scripts/restore-test-dump.sh`
+(newest dump + globals into the production image) and
+`infra/scripts/restore-test-pitr.sh` (newest base backup + every archived WAL
+segment, which fails unless recovery fetched through the archive's newest
+segment). Both assert the social tables (`DirectMessage`, `Conversation`,
+`ChannelPost`, `ChannelMembership`, `ContentReport`, `StatementOfReasons`,
+`ReferralLead`) from one list in `infra/scripts/restore-battery-social.sh`,
+held against the Prisma schema by `restore-drill-social-tables`.
 **That matrix holds `agrent` ALONE since 2026-12-04, so this repo
 verifies no restore of `inflect-compliance` and no longer probes its
 backup's existence either** (owner ruling, #2652;
-RodnaPamet/inflect-compliance#6096 owes the sibling drill). The leg was
-not dropped for want of a backup — inflect's `pg_dump` is nightly and
-tracked here — but because the drill graded another product's dump
-against THIS product's `deploy/postgres/required-extensions`: the
-restore succeeded and then missed `fuzzystrmatch postgis
-postgis_topology`, which `postgres:16-alpine` does not ship and inflect
-does not use. Two scheduled runs, identical, and a permanently-red leg
-costs the other leg its signal, because the auto-filed CI-failure issue
-can never self-close. The declaration and the reasoning are in
-`docs/backup-restore.md`, which
-`tests/guards/restore-drill-targets-what-exists.test.ts` requires:
-every stack in that runbook's table is in exactly one of three states —
-drilled, declared unbacked, or declared not drilled here — and the
-third is REFUSED to any stack this repo builds, derived from the
-runbook's `Built by` row, so `agrent` cannot leave the drill behind a
-sentence.
-**The drill's validation battery runs on the VM, from a string the
-script builds — and that heredoc's delimiter is QUOTED (`cat
-<<'REMOTE'`) on purpose.** A quoted heredoc expands nothing, so the
-body's own prose cannot execute on the machine building it; the five
-values the VM cannot know (`PGDATA_VOLUME`, `STACK_DIR`, `PG_IMAGE`,
-`DB_USER_HINT`, `DB_NAME_HINT`) are injected ahead of it by a
-`printf %q` prelude. Never un-quote it and never write a host value
-into the body — while it was unquoted, markdown backticks in the
-body's COMMENTS were command substitutions that ran on the GitHub
-runner and left the drill dead for a month with the restore never
-attempted (#1179/#1212/#1225). `docs/backup-restore.md` →
-"Editing the remote half" is the operator-facing rule;
-`tests/guards/shell-heredoc-no-live-backticks.test.ts` pins the
-delimiter and `tests/guards/restore-drill-remote-script.test.ts`
-executes the drill against a stubbed `gcloud` and asserts the payload
-body is byte-identical to the heredoc source. The
-`DATA_ENCRYPTION_KEY` sits on the same disk as the data it protects
-(`/opt/agrent/.env`; `/opt/inflect/.env.prod`), so a whole-disk restore
-recovers key and ciphertext together; a pgdata-only copy is NOT a
-complete backup. **See `docs/backup-restore.md`** for the operator
-runbook. Before 2026-08-01 NEITHER stack had any backup at all, and the
-monthly restore test drilled AWS RDS — infrastructure neither product
-runs.
+RodnaPamet/inflect-compliance#6096 owes the sibling drill). The declaration
+and the reasoning are in `docs/backup-restore.md`, which
+`tests/guards/restore-drill-targets-what-exists.test.ts` requires.
+**A heredoc in a drill script keeps a QUOTED delimiter.** The drill used to
+ship its battery to the VM in an UNQUOTED `cat <<REMOTE`, and markdown
+backticks in that body's comments became command substitutions on the GitHub
+runner, which left the drill dead for a month (#1179/#1212/#1225). The drills
+run locally now, but the rule stands for any heredoc they carry (the PITR
+drill's `<<'PY'` is quoted for that reason), and
+`tests/guards/shell-heredoc-no-live-backticks.test.ts` enforces it repo-wide.
+Before 2026-08-01 there was no backup at all, and the monthly restore test
+drilled AWS RDS — infrastructure neither product runs.
 
-**A snapshot restore is not the only rollback, and it is the wrong one
+**A database restore is not the only rollback, and it is the wrong one
 for a bad migration.** `prisma migrate deploy` runs from
 `scripts/entrypoint.sh`, so shipping an image is what applies a
 migration — and pinning Watchtower back reverts the CODE while leaving
 the SCHEMA migrated. After a rename or a drop the previous image is
 querying objects that no longer exist, so an image-only rollback fails
-outright and the only remaining lever is a snapshot: up to 24 hours of
-farm data to undo a UI regression. `deploy/rollback/` holds hand-written
+outright and the only remaining lever is a database restore: up to 24 hours of
+farm data from the dump (or a point-in-time restore once WAL archiving is
+drilled) to undo a UI regression. `deploy/rollback/` holds hand-written
 inverse scripts for exactly those migrations (one transaction, and each
 deletes its own `_prisma_migrations` row so a later roll-forward
 re-applies rather than silently skipping). **Add one whenever a
@@ -425,11 +420,11 @@ bijection for the one migration it names.
 > agrent containers behind it, so it stays correct. But it reads as "the host
 > has 25 connections", and the host does not.
 >
-> · **`playerz-db`'s volume is inside agrent's disk snapshot by co-location.**
-> `docs/backup-restore.md` describes snapshots per stack
-> (`agrent-pgdata`, `inflect_pgdata`). A second product's data riding on
-> `agrent-daily-snapshot` is either fine or a surprise depending on whose RPO
-> it is; this repo does not own that answer.
+> · **No disk snapshot covers this host (owner ruling 2026-12-21).** This
+> bullet used to say `playerz-db` rode along inside agrent's disk snapshot.
+> No such snapshot has existed since 2026-10-12. agrent's backups (`pg_dump` +
+> WAL archive) cover agrent's database only, so playerz's data is whatever
+> playerz backs up itself, and this repo does not own that answer.
 >
 > · **Its domains are in the live Caddyfile and ours is a PARTIAL copy.**
 > Six addresses across four blocks — see `deploy/caddy-foreign-sites.txt`,

@@ -315,8 +315,24 @@ All methods wrapped with `traceRepository(...)` from `src/lib/observability/repo
 ### Objective
 
 **Maximum 24 hours of data loss** in a worst-case recovery scenario — the
-interval between daily disk snapshots (`agrent-daily-snapshot`, 02:00 UTC,
-14-day retention).
+interval between nightly `pg_dump`s to `gs://agrent-db-backups-hazel` (01:15
+UTC, 30-day lifecycle). This line named a daily disk snapshot schedule until
+P11.3; that schedule was deleted on 2026-10-12 (#2329) and the dump replaced it.
+
+**P11.3 (#1202) adds continuous WAL archiving, and it does NOT yet change the
+number above.** pgBackRest pushes every WAL segment to `gs://agrent-wal-hazel`,
+with `archive_timeout = 300`, so the mechanism is DESIGNED for a recovery point
+of about five minutes. A designed figure is not an achieved one. The objective
+moves to 5 minutes only when BOTH of these are true, and this paragraph is
+updated in the same change that records them:
+
+1. archiving is live on the VM (`pg_stat_archiver.failed_count` flat and
+   `last_archived_time` under 10 minutes old), and
+2. the PITR leg of the restore drill (`infra/scripts/restore-test-pitr.sh`) has
+   passed against the live bucket.
+
+Until then the achieved RPO is the dump's: up to 24 hours. Owner decisions
+OD16 / OD30 make this a launch prerequisite, not an option.
 
 This objective was **restated from 1 hour to 24 hours on 2026-09-10 (#842)**,
 by decision of the product owner. It is the retirement of an unfunded target,
@@ -367,9 +383,9 @@ reinstate the target in the table above when the work is funded, not before.
 
 | Layer | Mechanism | Recoverable to |
 |---|---|---|
-| Postgres (GCE VM `agrent`) | Daily GCE snapshot of the boot disk — resource policy `agrent-daily-snapshot`, 02:00 UTC, 14-day retention, `keep-auto-snapshots` on disk delete | The snapshot moment — **up to 24h of loss** |
-| Encrypted column data | Same disk snapshot (ciphertext is in the same volume) | Same |
-| Uploaded files | Same disk snapshot (`agrent-uploads` Docker volume, same disk) | Same |
+| Postgres (GCE VM `agrent`) | Nightly `pg_dump` to `gs://agrent-db-backups-hazel` (~01:15 UTC, 30-day lifecycle) **+ WAL archive** to `gs://agrent-wal-hazel` via pgBackRest (P11.3). No disk snapshot exists (deleted 2026-10-12; owner ruling 2026-12-21: none) | The dump moment — **up to 24h of loss** — until the PITR drill passes on the live bucket; designed ~5 min after |
+| Encrypted column data | Same dump / WAL (ciphertext is in the database). The KEY is not in either — #2357 | Same, given the key |
+| Uploaded files | **Not backed up.** The `agrent-uploads` volume was covered only by the deleted disk snapshot | Not recoverable after a disk loss |
 | `DATA_ENCRYPTION_KEY` | **Not in the snapshot** — it lives in `/opt/agrent/.env`, which IS on the same disk. A snapshot restore recovers both together; an operator restoring elsewhere must carry the key separately or the restored ciphertext is unreadable. |
 
 The snapshot is **crash-consistent**, not application-consistent: it

@@ -154,11 +154,15 @@ jobs:
           BUCKET: ${{ vars[matrix.bucket_var] }}
           BUCKET_VAR: ${{ matrix.bucket_var }}
           TARGET: ${{ matrix.target }}
+          WAL_BUCKET: ${{ vars.WAL_BUCKET }}
         run: |
           missing=""
           [ -n "$WIF_PROVIDER" ] || missing="$missing GCP_WORKLOAD_IDENTITY_PROVIDER"
           [ -n "$WIF_SA" ]       || missing="$missing GCP_SERVICE_ACCOUNT"
           [ -n "$BUCKET" ]       || missing="$missing ${BUCKET_VAR}(repo-variable,-for-${TARGET})"
+          # P11.3 — the WAL archive. Unset is "PITR never checked", which must
+          # not read as a pass any more than an unset dump bucket does.
+          [ -n "$WAL_BUCKET" ]   || missing="$missing WAL_BUCKET(repo-variable,-P11.3)"
           [ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] \
             || missing="$missing id-token:write(permissions-block,-not-a-secret)"
           if [ -n "$missing" ]; then
@@ -204,10 +208,47 @@ jobs:
           RESTORE_CONTAINER: restore-drill-${{ matrix.target }}
         run: ./infra/scripts/restore-test-dump.sh
 
+      # P11.3 — the OTHER backup: the newest pgBackRest base backup plus every
+      # WAL segment archived after it, replayed into the same image. Runs even
+      # when the dump leg failed (`!cancelled()`), because the two backups are
+      # independent and one red leg must not hide the other's answer.
+      #
+      # The token is minted from the WIF identity above and lives about an
+      # hour. That identity holds objectViewer on the WAL bucket and nothing
+      # that writes: the drill must never be ABLE to push a restored timeline
+      # into production's archive.
+      - name: Restore the WAL archive to its newest point and validate it (PITR)
+        id: pitr
+        if: ${{ !cancelled() }}
+        env:
+          PG_IMAGE: restore-drill-pg:local
+          PITR_CONTAINER: restore-drill-pitr-${{ matrix.target }}
+          PGBACKREST_REPO1_GCS_BUCKET: ${{ vars.WAL_BUCKET }}
+          PGBACKREST_REPO1_GCS_KEY_TYPE: token
+        run: |
+          PGBACKREST_REPO1_GCS_KEY="$(gcloud auth print-access-token)"
+          echo "::add-mask::${PGBACKREST_REPO1_GCS_KEY}"
+          export PGBACKREST_REPO1_GCS_KEY
+          ./infra/scripts/restore-test-pitr.sh
+
       - name: Workflow summary
         if: always()
         run: |
           {
+            if [ "${{ steps.pitr.outcome }}" = "success" ]; then
+              echo "## ✅ PITR drill passed — ${{ matrix.target }}"
+              echo ""
+              echo "The newest pgBackRest base backup in \`${{ vars.WAL_BUCKET }}\` was restored and"
+              echo "every archived WAL segment after it was replayed; the social tables"
+              echo "(DirectMessage, Conversation, ChannelPost, ChannelMembership, ContentReport,"
+              echo "StatementOfReasons, ReferralLead) are present and countable."
+            else
+              echo "## ❌ PITR drill did not pass — ${{ matrix.target }} (${{ steps.pitr.outcome }})"
+              echo ""
+              echo "The step log names the cause: no base backup, no WAL, a gap in the WAL"
+              echo "stream, or a restored cluster that fails the battery."
+            fi
+            echo ""
             if [ "${{ steps.drill.outcome }}" = "success" ]; then
               echo "## ✅ Restore drill passed — ${{ matrix.target }}"
               echo ""
