@@ -13,7 +13,8 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as yaml from 'js-yaml';
 
-const DIR = path.resolve(__dirname, '../../.github/workflows');
+import { collectSourceFiles } from '../helpers/collect-files';
+
 const REPO = 'owner/this-repo';
 
 interface Job {
@@ -22,11 +23,10 @@ interface Job {
     triggers: string[];
 }
 
-const jobs: Job[] = fs
-    .readdirSync(DIR)
-    .filter((f) => /\.ya?ml$/.test(f))
-    .flatMap((file) => {
-        const doc = yaml.load(fs.readFileSync(path.join(DIR, file), 'utf8')) as {
+const jobs: Job[] = collectSourceFiles({ roots: ['.github/workflows'], extensions: ['.yml', '.yaml'], floor: 15 })
+    .flatMap((abs) => {
+        const file = path.basename(abs);
+        const doc = yaml.load(fs.readFileSync(abs, 'utf8')) as {
             on: Record<string, unknown> | string | string[];
             jobs: Record<string, { if?: string }>;
         };
