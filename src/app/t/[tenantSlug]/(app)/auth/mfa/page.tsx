@@ -8,7 +8,8 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useTranslations } from 'next-intl';
 import { useSearchParams } from 'next/navigation';
-import { getCsrfToken, signOut } from 'next-auth/react';
+import { getCsrfToken } from 'next-auth/react';
+import { signOutAndPurge } from '@/lib/auth/sign-out';
 import { sanitizeRedirectPath } from '@/lib/auth/safe-redirect';
 import { useTenantApiUrl, useTenantHref } from '@/lib/tenant-context-provider';
 import { Button } from '@/components/ui/button';
@@ -98,7 +99,7 @@ export default function MfaChallengePage() {
             if (res.status === 401) {
                 // This session cannot record a second factor, so no code will
                 // ever clear it. A fresh sign-in can.
-                await signOut({ callbackUrl: '/login' });
+                await signOutAndPurge({ callbackUrl: '/login' });
                 return;
             }
             const data = await res.json();
