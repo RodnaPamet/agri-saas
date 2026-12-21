@@ -104,7 +104,7 @@ Answered while writing the P11.4 compliance pack (#1202, `docs/compliance/`).
 | # | Decision |
 |---|---|
 | **OD31** | **No DPO is appointed.** Data-protection requests go to the privacy contact role named on `/privacy` (`PRIVACY_CONTACT_EMAIL`). |
-| **OD32** | **DSA notice scoring (P5.5b) is OFF** until the lawyer signs off a legitimate-interest assessment. It is gated on the runtime flag `trust-safety.notice-score`, default OFF. |
+| **OD32** | **DSA notice scoring (P5.5b) is OFF** until the lawyer signs off a legitimate-interest assessment. It is gated on the runtime flag `moderation.notice-score`, default OFF. |
 | **OD33** | **Minimum age is 18**, superseding OD20. A required «Потвърждавам, че съм навършил 18 години» declaration at sign-up, recorded with a timestamp; no date of birth is collected. Existing users confirm once, behind a runtime flag the owner turns on (#3675). |
 | **OD34** | **DSA trust & safety records are kept for 6 years**: `ContentReport`, `ReportSnapshot`, `ModerationAction`, `StatementOfReasons` (#3676). Other retention periods are still open. |
 

@@ -169,7 +169,7 @@ them) or for ever.
 
 ### P10 — Notice scoring (shadow) — OFF by OD32
 
-Not running: gated on the runtime flag `trust-safety.notice-score`, default OFF, until the lawyer signs off a legitimate-interest assessment. The record below describes the processing if it is turned on.
+Not running: gated on the runtime flag `moderation.notice-score`, default OFF, until the lawyer signs off a legitimate-interest assessment. The record below describes the processing if it is turned on.
 
 | | |
 |---|---|
