@@ -55711,7 +55711,7 @@
       "put": {
         "operationId": "setChannelDigestOptIn",
         "summary": "Set the caller's own channel-digest opt-in",
-        "description": "Acts ONLY on the authenticated user — there is no userId parameter, so one person can never change another's notification settings. Send `{ \"optIn\": true }` to receive the 07:15 (Europe/Sofia) digest of channel mentions and replies, `{ \"optIn\": false }` to stop. The key is REQUIRED and a missing or misspelled one is a 400 `INVALID_DIGEST_OPT_IN` rather than a 200 that writes nothing, because a switch reporting success while changing no column leaves the person believing they opted in and simply never hearing anything. An UNKNOWN key is ignored rather than refused, so a newer client sending an extra field keeps working against an older server. ADDITIVE — opting in does not suppress per-event pushes; batching instead is the separate per-farm `DAILY_DIGEST` preference. Turning it off does not rewrite the send ledger, so opting out and back in on the same morning does not produce a second digest for that day. Read the value back from `getCurrentUser`; there is no GET here.",
+        "description": "Acts ONLY on the authenticated user — there is no userId parameter, so one person can never change another's notification settings. Send `{ \"optIn\": true }` to receive the 07:15 (Europe/Sofia) digest of channel mentions and replies, `{ \"optIn\": false }` to stop. The key is REQUIRED and a missing or misspelled one is a 400 `INVALID_DIGEST_OPT_IN` rather than a 200 that writes nothing, because a switch reporting success while changing no column leaves the person believing they opted in and simply never hearing anything. An UNKNOWN key is ignored rather than refused, so a newer client sending an extra field keeps working against an older server. ADDITIVE — opting in does not suppress per-event pushes; batching instead is the separate per-farm `DAILY_DIGEST` preference. Turning it off does not rewrite the send ledger, so opting out and back in on the same morning does not produce a second digest for that day. Read the value back from `getCurrentUser`; there is no GET here. Gated on the `social.channels` flag, like the card that offers it: with the flag off for the caller this is a 404 and nothing is written.",
         "tags": [
           "Account"
         ],
@@ -55775,14 +55775,7 @@
             }
           },
           "404": {
-            "description": "Not found, or not visible to this tenant.\n\nTwo codes here come from the TENANT RESOLVER rather than from any handler, so they are reachable on every `/api/t/**` route and are the ones worth switching on (#1712):\n\n- `TENANT_NOT_FOUND` — no such farm, OR a farm this caller may not see, OR one removed from the organisation. The three are DELIBERATELY indistinguishable and share one code: a response that told them apart would let a caller enumerate farms by slug. So do not offer \"check the address\" as though the farm were certainly absent — the honest message is that it is not available to this account.\n- `TENANT_IDENTIFIER_REQUIRED` — the request reached the resolver with neither a slug nor an id. In practice this means a session carrying no tenant, so re-authenticating or picking a farm is the way out rather than retrying. The 404 status is historical and kept on purpose: changing it would break a client that already handles 404 here, and the #1712 migration is about the LANGUAGE a farmer reads.\n\nBoth carried an English sentence and no code until #1712. The iOS client resolves display from `error.message` and has no `NOT_FOUND` entry, so an uncoded 404 reached a Bulgarian farmer as English — which is the whole reason these are coded rather than merely translated.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
+            "description": "The `social.channels` flag is off for the caller."
           },
           "426": {
             "description": "Client too old — the declared `x-agrent-client-version` is below the supported floor. The request was not processed; it is NOT a payload rejection.",
@@ -89003,10 +88996,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The needle, case-insensitive. Shorter than 2 characters is a 400 `SEARCH_TOO_SHORT` rather than a scan of every post."
+              "description": "The needle, case-insensitive. Shorter than 2 characters is a 400 `SEARCH_TOO_SHORT` rather than a scan of every post; longer than 100 (after trimming) is a 400 `SEARCH_TOO_LONG`."
             },
             "required": true,
-            "description": "The needle, case-insensitive. Shorter than 2 characters is a 400 `SEARCH_TOO_SHORT` rather than a scan of every post.",
+            "description": "The needle, case-insensitive. Shorter than 2 characters is a 400 `SEARCH_TOO_SHORT` rather than a scan of every post; longer than 100 (after trimming) is a 400 `SEARCH_TOO_LONG`.",
             "name": "q",
             "in": "query"
           },
@@ -89111,7 +89104,7 @@
             }
           },
           "400": {
-            "description": "SEARCH_TOO_SHORT, INVALID_SCOPE, INVALID_LIMIT or INVALID_CURSOR.",
+            "description": "SEARCH_TOO_SHORT, SEARCH_TOO_LONG, INVALID_SCOPE, INVALID_LIMIT or INVALID_CURSOR.",
             "content": {
               "application/json": {
                 "schema": {

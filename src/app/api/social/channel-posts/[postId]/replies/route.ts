@@ -22,6 +22,7 @@ import { jsonResponse } from '@/lib/api-response';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { codedBadRequest } from '@/lib/errors/types';
 import { assertFeatureEnabled } from '@/lib/feature-flags';
+import { CHANNEL_POST_LIMIT } from '@/lib/security/rate-limit';
 import { CreateChannelReplySchema } from '@/lib/schemas';
 import { parseLimitParam } from '@/lib/validation/query-params';
 
@@ -91,4 +92,5 @@ export const POST = withApiErrorHandling(
         });
         return jsonResponse(reply, { status: 201 });
     },
+    { rateLimit: { config: CHANNEL_POST_LIMIT, scope: 'channel-post' } },
 );

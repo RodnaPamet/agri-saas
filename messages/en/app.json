@@ -7648,6 +7648,7 @@
         "MZH_DOCUMENT_NOT_FOUND": "The МЗХ document was not found.",
         "REPORT_YEAR_INVALID": "The year must be a four-digit harvest year.",
         "SEARCH_TOO_SHORT": "Type at least 2 characters.",
+        "SEARCH_TOO_LONG": "Type at most 100 characters.",
         "INVALID_SCOPE": "That search scope is not valid.",
 
         "INVALID_NAV_TRIAL_LAYOUT": "Choose one of the two layouts.",

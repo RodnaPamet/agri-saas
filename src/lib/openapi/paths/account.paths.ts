@@ -860,7 +860,9 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
             + 'instead is the separate per-farm `DAILY_DIGEST` preference. '
             + 'Turning it off does not rewrite the send ledger, so opting out and back '
             + 'in on the same morning does not produce a second digest for that day. '
-            + 'Read the value back from `getCurrentUser`; there is no GET here.',
+            + 'Read the value back from `getCurrentUser`; there is no GET here. '
+            + 'Gated on the `social.channels` flag, like the card that offers it: '
+            + 'with the flag off for the caller this is a 404 and nothing is written.',
         tags: ['Account'],
         body: z.object({ optIn: z.boolean() }).openapi('SetChannelDigestOptInRequest'),
         success: {
@@ -871,6 +873,7 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
         extraResponses: {
             ...rawErrorResponses({}),
             400: { description: '`INVALID_DIGEST_OPT_IN` — `optIn` is missing or not a boolean.' },
+            404: { description: 'The `social.channels` flag is off for the caller.' },
         },
     });
 

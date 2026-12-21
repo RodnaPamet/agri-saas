@@ -541,7 +541,8 @@ export function registerChannelPaths(registry: OpenAPIRegistry): void {
             q: z.string().openapi({
                 description:
                     'The needle, case-insensitive. Shorter than 2 characters is a '
-                    + '400 `SEARCH_TOO_SHORT` rather than a scan of every post.',
+                    + '400 `SEARCH_TOO_SHORT` rather than a scan of every post; longer '
+                    + 'than 100 (after trimming) is a 400 `SEARCH_TOO_LONG`.',
             }),
             scope: z.enum(['joined', 'all']).optional().openapi({
                 description:
@@ -566,7 +567,7 @@ export function registerChannelPaths(registry: OpenAPIRegistry): void {
             }),
         }),
         extraResponses: codedErrorResponses({
-            400: 'SEARCH_TOO_SHORT, INVALID_SCOPE, INVALID_LIMIT or INVALID_CURSOR.',
+            400: 'SEARCH_TOO_SHORT, SEARCH_TOO_LONG, INVALID_SCOPE, INVALID_LIMIT or INVALID_CURSOR.',
             404: 'The flag is off.',
         }),
         success: {
