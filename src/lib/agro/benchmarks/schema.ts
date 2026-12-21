@@ -55,6 +55,12 @@ export const SupportRateSchema = z.object({
     perHaOver30Stotinki: z.number().int().positive().optional(),
     /** The app's commodity slugs the scheme covers, where it maps onto them. */
     commodities: z.array(z.string().min(1)).optional(),
+    /**
+     * `area`: paid on every eligible hectare whatever is grown — ОПДУ and the
+     * redistributive payment (#3724), shown on every crop. `coupled` (the
+     * default when absent): paid for the crops it names.
+     */
+    kind: z.enum(['area', 'coupled']).optional(),
     cite: Citation,
     /** A caveat shown beside the rate (e.g. "2025 not yet published"). */
     note: Localised.optional(),

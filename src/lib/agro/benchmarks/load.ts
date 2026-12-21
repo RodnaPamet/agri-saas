@@ -110,8 +110,10 @@ export function served(rate: SupportRate): ServedSupportRate {
 
 /** The yields and rates for a query; everything when none is given. */
 export function benchmarksFor(q: BenchmarksQuery = {}): { yields: BenchmarkYield[]; supportRates: ServedSupportRate[] } {
+    // An area payment applies to every crop, so a crop's query carries it too
+    // (#3724: wheat, barley, maize and sunflower had nothing).
     const rates = q.commodity
-        ? BENCHMARKS.supportRates.filter((r) => r.commodities?.includes(q.commodity!))
+        ? BENCHMARKS.supportRates.filter((r) => r.kind === 'area' || r.commodities?.includes(q.commodity!))
         : BENCHMARKS.supportRates;
     return {
         yields: q.commodity ? BENCHMARKS.yields.filter((y) => y.commodity === q.commodity) : BENCHMARKS.yields,

@@ -24,6 +24,24 @@
       "publisher": "МЗХ",
       "url": "https://www.mzh.government.bg/media/filer_public/2026/04/24/zapoved_stavki_2025_coupled_support_frv_23_04_2026-1.pdf",
       "published": "2026-04"
+    },
+    "mzh-opdu-2025-final": {
+      "title": "Окончателният размер на плащането по интервенцията „Основно подпомагане на доходите за устойчивост“ е 102,32 евро/ха (Заповеди РД 09-358 и РД 09-359 от 07.04.2026)",
+      "publisher": "МЗХ",
+      "url": "https://www.mzh.government.bg/bg/press-center/novini/okonchatelniyat-razmer-na-plashaneto-po-interv_255/",
+      "published": "2026-04"
+    },
+    "mzh-dpopdu-2025-final": {
+      "title": "Определени са размерите на плащанията по две интервенции за директни плащания за кампания 2025",
+      "publisher": "МЗХ",
+      "url": "https://www.mzh.government.bg/bg/press-center/novini/opredeleni-sa-razmerite-na-plashaniyata-po-dve-int/",
+      "published": "2026-06"
+    },
+    "mzh-dpopdu-2025-terms": {
+      "title": "Преведени са 79,3 млн. евро на кандидатите по интервенцията за допълнително преразпределително подпомагане за Кампания 2025",
+      "publisher": "МЗХ",
+      "url": "https://www.mzh.government.bg/bg/press-center/novini/prevedeni-sa-793-mln-evro-na-kandidatite-po-interv/",
+      "published": "2026-03"
     }
   },
   "yields": [
@@ -176,6 +194,40 @@
     }
   ],
   "supportRates": [
+    {
+      "scheme": "opdu",
+      "kind": "area",
+      "label": {
+        "bg": "Основно подпомагане на доходите (ОПДУ)"
+      },
+      "campaign": 2025,
+      "currency": "EUR",
+      "perHaStotinki": 10232,
+      "cite": {
+        "source": "mzh-opdu-2025-final",
+        "page": 1
+      },
+      "note": {
+        "bg": "За всяка допустима площ, на която стопанинът извършва земеделска дейност."
+      }
+    },
+    {
+      "scheme": "dp-opdu",
+      "kind": "area",
+      "label": {
+        "bg": "Допълнително преразпределително подпомагане"
+      },
+      "campaign": 2025,
+      "currency": "EUR",
+      "perHaStotinki": 12072,
+      "cite": {
+        "source": "mzh-dpopdu-2025-final",
+        "page": 1
+      },
+      "note": {
+        "bg": "Само за първите 30 ха (300 дка) на стопанства до 600 ха."
+      }
+    },
     {
       "scheme": "fruit",
       "label": {
