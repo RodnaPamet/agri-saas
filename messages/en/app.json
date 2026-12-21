@@ -8329,6 +8329,22 @@
             "signIn": "Already have an account? Sign in"
         }
     },
+    "farmMarkers": {
+        "title": "Marker",
+        "add": "Add marker",
+        "addHint": "Point {lat}, {lon}. Everyone on the farm sees the note and the photo.",
+        "note": "Note",
+        "notePlaceholder": "For example: wet patch, stone, broken drain",
+        "withoutNote": "No note",
+        "photo": "Photo",
+        "save": "Save",
+        "cancel": "Cancel",
+        "remove": "Delete marker",
+        "removed": "Marker deleted",
+        "undo": "Undo",
+        "saveFailed": "We could not save the marker. Try again.",
+        "photoFailed": "The marker was added, but the photo was not uploaded."
+    },
     "photoHint": {
         "trigger": "Photo hint",
         "title": "Photo hint",
