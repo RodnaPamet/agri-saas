@@ -12869,6 +12869,10 @@ exports[`API contract — per-schema snapshots schema: FarmBrandDraft 1`] = `
     },
     "hideCrops": {
       "type": "boolean"
+    },
+    "removedByModeration": {
+      "type": "boolean",
+      "description": "True while a moderator has taken the public page down (DSA; owner ruling 2026-12-21). The page is out of public view and \`PUT .../publication\` with \`published: true\` refuses \`FARM_BRAND_REMOVED_BY_MODERATION\` until the decision is reversed. \`published\` keeps the owner’s own switch, so it may read \`true\` here while nothing is public."
     }
   },
   "required": [
@@ -12886,7 +12890,8 @@ exports[`API contract — per-schema snapshots schema: FarmBrandDraft 1`] = `
     "hideTagline",
     "hideAbout",
     "hideOblast",
-    "hideCrops"
+    "hideCrops",
+    "removedByModeration"
   ]
 }"
 `;
@@ -14742,7 +14747,8 @@ exports[`API contract — per-schema snapshots schema: FileReport 1`] = `
     "subjectId": {
       "type": "string",
       "minLength": 1,
-      "maxLength": 200
+      "maxLength": 200,
+      "description": "The id of the thing being reported. For \`PROFILE\` it is the farm HANDLE as it appears in \`/f/{handle}\` — the only identifier a public page carries."
     },
     "reasonCode": {
       "type": "string",

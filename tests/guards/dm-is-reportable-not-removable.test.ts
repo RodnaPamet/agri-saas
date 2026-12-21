@@ -134,6 +134,9 @@ describe('a direct message is reportable and not removable (#2833)', () => {
             LISTING: 'ExchangeListing',
             MESSAGE: 'ExchangeMessage',
             CHANNEL_POST: 'ChannelPost',
+            // A public farm page (owner ruling 2026-12-21): the hold lives on
+            // the owner's `FarmBrand`, and the projection is withdrawn.
+            PROFILE: 'FarmBrand',
         };
 
         // The WHOLE multi-file schema, through the shared helper. This read

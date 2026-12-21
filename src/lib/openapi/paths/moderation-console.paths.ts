@@ -459,10 +459,12 @@ export function registerModerationConsolePaths(registry: OpenAPIRegistry): void 
         }),
         subjectKind: z.string().openapi({
             description:
-                'Always a kind `resolveContentRecipient` has an arm for, or an '
-                + 'account-level outcome. PROFILE and THREAD are recipientless by design '
-                + '(#1690), so their statements were never possible and their absence is '
-                + 'not reported here.',
+                'Always a kind `resolveContentRecipients` has an arm for, or an '
+                + 'account-level outcome. THREAD is recipientless by design (#1690), so '
+                + 'its statements were never possible and their absence is not reported '
+                + 'here. PROFILE resolves to every ACTIVE OWNER of the farm since the '
+                + '2026-12-21 takedown ruling, so a PROFILE decision with no statement IS '
+                + 'reported.',
         }),
         subjectId: z.string(),
         reportId: z.string().nullable().openapi({
@@ -492,7 +494,7 @@ export function registerModerationConsolePaths(registry: OpenAPIRegistry): void 
             + '\n\n**The filter is DERIVED**, from `ACCOUNT_ACTION_KINDS` and '
             + '`STATEMENT_RECIPIENT_KINDS`, so a subject kind is covered the moment it '
             + 'gains a recipient arm. It is deliberately NOT derived from '
-            + '`REMOVABLE_SUBJECT_KINDS`, which holds the same three values today and '
+            + '`REMOVABLE_SUBJECT_KINDS`, which holds the same four values today and '
             + 'answers a different question.'
             + '\n\n**`rationale` is never returned.** It is encrypted at rest and this '
             + 'view reads rows raw, so selecting it would hand back a `v1:`/`v2:` '

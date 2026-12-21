@@ -4171,6 +4171,34 @@ user per device in localStorage, and NO record means a first install: the
 latest id is recorded silently and nothing is shown. So switching the flag on
 shows nobody the CURRENT entry; the next one you add is the first anybody sees.
 
+### A moderator can take a farm page down — and a takedown is an OVERRIDE, not `published: false`
+
+Owner ruling 2026-12-21, pre-launch. A `PROFILE` notice names a public farm page
+by its **HANDLE** (the only id `/f/{handle}` carries), filed anonymously from the
+page's own «Сигнализирай» link. `captureSnapshot` copies the PUBLISHED projection
+through `readPublicFarmProfile` — never `FarmBrand`, whose draft and eye-toggled
+fields a notifier never saw. `PROFILE` is in `REMOVABLE_SUBJECT_KINDS`;
+`CONTENT_REMOVED` sets `FarmBrand.removedByModerationAt` and withdraws the
+projection in the decision's transaction, and every ACTIVE OWNER gets their own
+Art 17 statement (`resolveContentRecipients`, plural — the singular is the oldest
+owner). Note: `docs/implementation-notes/2026-12-22-profile-takedown.md`.
+
+**The hold is a column BESIDE the owner's switch, never a write to it.** While it
+is set `projectFarmBrand` withdraws rather than projects — a content edit of a
+published farm reprojects, and must not bring the page back — and
+`setFarmBrandPublication(true)` refuses `FARM_BRAND_REMOVED_BY_MODERATION`. A
+restore clears it and reprojects ONLY if `published` is still true, so it never
+publishes a page the owner withdrew meanwhile. **Any read that gates on
+`FarmBrand.published: true` must also require `removedByModerationAt: null`** —
+`farm-brand-readers-respect-moderation` holds that, because those reads show a
+farm's public name to other farms.
+
+**Automatic withdrawal is `unpublish: true`** (`withdrawFarmPublicationOnTx`, on
+the caller's transaction): a farm soft-deleted (`deleteTenantUnderOrg`), and a
+farm left with NO unsuspended ACTIVE OWNER when one is suspended or terminated
+(`suspendAccountOnTx`). A co-owner in good standing keeps the page up; lifting a
+suspension does not republish.
+
 ### A shipped page nobody can FIND — `pages-are-reachable`
 
 `/admin/public-profile` shipped with P6: route resolving, flag on, robots

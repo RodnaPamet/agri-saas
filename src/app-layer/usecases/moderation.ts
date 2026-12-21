@@ -46,10 +46,15 @@ import prisma from '@/lib/prisma';
 import { suspendAccountOnTx } from './account-suspension';
 import {
     queueStatementForAction,
-    resolveContentRecipient,
+    resolveContentRecipients,
     STATEMENT_RECIPIENT_KINDS,
 } from './statement-queue';
 import { requestAccountDeletionOnTx } from './account-erasure';
+import {
+    findFarmBrandByPublicHandle,
+    reprojectFarmBrandOnTx,
+    withdrawFarmPublicationOnTx,
+} from './public-farm-profile';
 import { appendPlatformAuditEntry } from '@/lib/audit/platform-audit-writer';
 import { codedBadRequest, codedConflict } from '@/lib/errors/types';
 import { sanitizePlainText } from '@/lib/security/sanitize';
@@ -224,9 +229,8 @@ export async function listNotices(opts: {
  *
  * Derived from what the code below does, and NOT a second list of the enum:
  * `removeSubjectOnTx` has an arm per entry here and `default`s to a refusal, so
- * the two cannot disagree about a kind. `PROFILE` and `THREAD` are absent for
- * the same reason `captureSnapshot` records them `SUBJECT_KIND_NOT_CAPTURABLE`
- * — a profile's removable surface is P6's `FarmBrand` and a thread is a
+ * the two cannot disagree about a kind. `THREAD` is absent for the same reason
+ * `captureSnapshot` records it `SUBJECT_KIND_NOT_CAPTURABLE` — a thread is a
  * collection whose removal shape nobody has decided.
  */
 // `CHANNEL_POST` joins these (P9.3c, #2937) and `DIRECT_MESSAGE` deliberately
@@ -235,7 +239,13 @@ export async function listNotices(opts: {
 // while leaving it up would leave the content visible. A direct message reaches
 // one person, and the owner ruled (2026-11-08) that suspension is the remedy
 // there — `dm-is-reportable-not-removable` holds that absence.
-export const REMOVABLE_SUBJECT_KINDS = ['LISTING', 'MESSAGE', 'CHANNEL_POST'] as const;
+//
+// `PROFILE` joins them by owner ruling 2026-12-21 (pre-launch): a moderator
+// must be able to take a public farm page down in-product. Its removable
+// surface is the farm's `FarmBrand` — `removedByModerationAt` holds the page
+// down and the `PublicFarmProfile` projection is withdrawn — and its subject
+// id is the HANDLE the notifier saw (`findFarmBrandByPublicHandle`).
+export const REMOVABLE_SUBJECT_KINDS = ['LISTING', 'MESSAGE', 'CHANNEL_POST', 'PROFILE'] as const;
 
 /**
  * The outcomes aimed at an ACCOUNT rather than at a piece of content — #2996.
@@ -273,8 +283,8 @@ export const ACCOUNT_ACTION_KINDS = ['ACCOUNT_SUSPENDED', 'ACCOUNT_TERMINATED'] 
  *   - Otherwise a statement needs a RECIPIENT. For the account kinds that is
  *     supplied and always present. For a content kind it is resolved from the
  *     subject row, so the test is `STATEMENT_RECIPIENT_KINDS` — the kinds
- *     `resolveContentRecipient` actually has an arm for. PROFILE and THREAD
- *     are recipientless by design (#1690), so they are not gaps either.
+ *     `resolveContentRecipients` actually has an arm for. THREAD is
+ *     recipientless by design (#1690), so it is not a gap either.
  *
  * It derives from the ARM set and deliberately NOT from
  * `REMOVABLE_SUBJECT_KINDS`, though the two hold the same three values today:
@@ -388,6 +398,27 @@ async function removeSubjectOnTx(
                 data: { removedByModerationAt: now },
             });
             touched = count;
+            break;
+        }
+        case 'PROFILE': {
+            // A public farm page — owner ruling 2026-12-21. The HOLD is the
+            // column, and the projection is withdrawn in the same transaction,
+            // so `/f/{handle}`, its media, its OG image and the directory stop
+            // answering at COMMIT rather than at the next refresh. The owner's
+            // `published` switch is deliberately left alone: publishing again
+            // is refused while the column is set, and a restore needs to know
+            // whether the owner still wants the page up.
+            const brand = await findFarmBrandByPublicHandle(tx, subjectId);
+            if (brand) {
+                if (!brand.removedByModerationAt) {
+                    await tx.farmBrand.update({
+                        where: { id: brand.id },
+                        data: { removedByModerationAt: now },
+                    });
+                }
+                await withdrawFarmPublicationOnTx(tx, brand.tenantId, { unpublish: false });
+                touched = 1;
+            }
             break;
         }
         default:
@@ -709,20 +740,20 @@ export async function actOnNotice(input: {
     //                       by `ActOnNoticeSchema`'s refinement.
     //   a CONTENT action    the member who POSTED it (#1690, owner ruling),
     //                       resolved from the row rather than from the
-    //                       request. Two of the four reportable kinds resolve;
-    //                       `PROFILE` and `THREAD` do not, for the reasons
-    //                       `captureReportSnapshot` already gives about the
-    //                       same two.
+    //                       request. A `PROFILE` resolves to EVERY active
+    //                       owner of the farm (owner ruling 2026-12-21),
+    //                       each owed their own statement; `THREAD` resolves
+    //                       to nobody, for the reason `captureSnapshot` gives.
     //
     // `NONE` queues nothing: a rejected notice took no action against anybody,
     // so there is no decision to explain.
     if (input.actionKind !== 'NONE') {
-        const recipientUserId =
+        const recipientUserIds =
             (ACCOUNT_ACTION_KINDS as readonly string[]).includes(input.actionKind)
-                ? input.suspendUserId ?? null
-                : await resolveContentRecipient(report.subjectKind, report.subjectId);
+                ? (input.suspendUserId ? [input.suspendUserId] : [])
+                : await resolveContentRecipients(report.subjectKind, report.subjectId);
 
-        if (recipientUserId) {
+        for (const recipientUserId of recipientUserIds) {
             await queueStatementForAction({
                 actionId,
                 recipientUserId,
@@ -1206,12 +1237,12 @@ export async function restoreRemovedContent(input: {
     const restoreActionId = `ma-${randomUUID()}`;
     let restored = false;
 
-    // RESOLVED BEFORE THE TRANSACTION. `resolveContentRecipient` reads through
+    // RESOLVED BEFORE THE TRANSACTION. `resolveContentRecipients` reads through
     // the GLOBAL client, so calling it inside an open transaction would want a
     // SECOND pool connection while the first is held — #1191's P0.8 deadlock
     // at `PG_POOL_MAX` 12. It needs only the subject, which the action row
     // above already gave us.
-    const recipientUserId = await resolveContentRecipient(
+    const recipientUserIds = await resolveContentRecipients(
         action.subjectKind,
         action.subjectId,
     );
@@ -1279,7 +1310,7 @@ export async function restoreRemovedContent(input: {
     // they are owed the correction — and it goes to the same recipient the
     // removal's statement went to, resolved the same way rather than
     // remembered from the first row.
-    if (recipientUserId) {
+    for (const recipientUserId of recipientUserIds) {
         await queueStatementForAction({
             actionId: restoreActionId,
             recipientUserId,
@@ -1314,7 +1345,9 @@ async function readRemovalState(
                         where: { id: subjectId },
                         select: { removedByModerationAt: true },
                     })
-                    : null;
+                    : subjectKind === 'PROFILE'
+                        ? await findFarmBrandByPublicHandle(tx, subjectId)
+                        : null;
     // A kind with no arm reads as GONE rather than throwing, and that is the
     // honest answer: `REMOVABLE_SUBJECT_KINDS` is what decides which kinds can
     // be removed at all, so a removal of some other kind cannot exist for this
@@ -1366,6 +1399,21 @@ async function clearRemovalOnTx(
             where: { id: subjectId, removedByModerationAt: { not: null } },
             data: { removedByModerationAt: null },
         });
+        return;
+    }
+    if (subjectKind === 'PROFILE') {
+        // Lift the hold, then bring the page back ONLY if the owner's own
+        // switch still says published — `reprojectFarmBrandOnTx` decides, so a
+        // restore never publishes a page its owner withdrew in the meantime.
+        // Same transaction, so "restored" in the Art 17 follow-up is true at
+        // COMMIT.
+        const brand = await findFarmBrandByPublicHandle(tx, subjectId);
+        if (!brand) return;
+        const { count } = await tx.farmBrand.updateMany({
+            where: { id: brand.id, removedByModerationAt: { not: null } },
+            data: { removedByModerationAt: null },
+        });
+        if (count > 0) await reprojectFarmBrandOnTx(tx, brand.tenantId);
         return;
     }
     // Unreachable — `readRemovalState` answered `gone` for anything else.

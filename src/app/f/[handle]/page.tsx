@@ -7,6 +7,10 @@ import { getTranslations } from 'next-intl/server';
 import { readPublicFarmProfile } from '@/app-layer/usecases/public-farm-profile';
 import { PublicFarmBody } from '@/components/public-profile/public-farm-body';
 import { ShareKitPanel } from '@/components/share/ShareKitPanel';
+import {
+    PROFILE_REPORT_REASONS,
+    PublicProfileReport,
+} from '@/components/public-profile/PublicProfileReport';
 import { getAppBaseUrl } from '@/lib/auth/app-base-url';
 import { shareKit } from '@/lib/public-profile/share-links';
 
@@ -159,6 +163,29 @@ export default async function PublicFarmProfilePage({ params }: PageProps) {
                     copyText: tShare('copyText'),
                     copied: tShare('copied'),
                     qrTitle: tShare('qrTitle'),
+                }}
+            />
+            {/* «Сигнализирай» — DSA Art 16 (owner ruling 2026-12-21). Through
+                the ANONYMOUS notice route, because the page is public and a
+                visitor has no session. The handle is the projection's own, as
+                for the share kit. Labels resolved here for the same
+                chunk-payload reason. */}
+            <PublicProfileReport
+                handle={profile.handle}
+                className="mt-section"
+                labels={{
+                    trigger: t('report.trigger'),
+                    intro: t('report.intro'),
+                    reasonLabel: t('report.reasonLabel'),
+                    reasons: Object.fromEntries(
+                        PROFILE_REPORT_REASONS.map((code) => [code, t(`report.reason.${code}`)]),
+                    ) as Record<(typeof PROFILE_REPORT_REASONS)[number], string>,
+                    detailLabel: t('report.detailLabel'),
+                    detailHint: t('report.detailHint'),
+                    submit: t('report.submit'),
+                    sending: t('report.sending'),
+                    sent: t('report.sent'),
+                    failed: t('report.failed'),
                 }}
             />
         </main>
