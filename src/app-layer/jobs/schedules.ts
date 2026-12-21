@@ -511,6 +511,14 @@ export const ALL_SCHEDULES: ScheduleDefinition[] = [
         defaultPayload: {},
     },
     {
+        // The privacy notice states the window from REFERRAL_LEAD_RETENTION_DAYS
+        // (#3653; owner, 2026-12-21: 180 days).
+        name: 'referral-lead-retention',
+        pattern: '50 3 * * *',    // daily at 03:50 UTC
+        description: 'Delete «Покани земеделец» contact requests older than the retention window',
+        defaultPayload: {},
+    },
+    {
         name: 'sharepoint-delta-sync-dispatch',
         pattern: '0 */4 * * *',   // every 4 hours
         description: 'Fan out a SharePoint delta sync per enabled connection (auto-import changed evidence files)',

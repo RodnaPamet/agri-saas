@@ -288,7 +288,10 @@ describe('Infrastructure Regression Guards', () => {
             // sprayings 3–15 days ahead, once per task per person.
             // 45 -> 46 by P11.8: `launch-rollback-guard`, every minute — returns
             // the national launch to cohort on a launch-SLO breach (OD29).
-            expect(SCHEDULED_JOBS).toHaveLength(46);
+            // 46 -> 47 by #3653: `referral-lead-retention`, 03:50 UTC daily —
+            // deletes «Покани земеделец» contact requests 180 days after the
+            // request, the period the privacy notice states.
+            expect(SCHEDULED_JOBS).toHaveLength(47);
         });
 
         test('scheduled job names match expected set', () => {
@@ -419,6 +422,10 @@ describe('Infrastructure Regression Guards', () => {
                 // P10.5 — every 10 minutes, batches waiting referral leads
                 // into one alert per staff member (the P5.8 triage shape).
                 'referral-lead-alert',
+                // Retention for «Покани земеделец» contact requests: 180 days
+                // (#3653; owner, 2026-12-21). Scheduled because the privacy
+                // notice states that period.
+                'referral-lead-retention',
                 // RQ-10 — daily cross-tenant scheduled-report delivery.
                 'retention-sweep',
                 // #3582 — monthly Sentinel-2 NDVI per parcel.

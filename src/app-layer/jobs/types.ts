@@ -416,6 +416,11 @@ export interface InsuranceLeadRetentionPayload {
     dryRun?: boolean;
 }
 
+/** Referral-lead retention (#3653): `ReferralLead` past 180 days, decided on `createdAt`. */
+export interface ReferralLeadRetentionPayload {
+    dryRun?: boolean;
+}
+
 /** Vendor renewal/review deadline monitor */
 export interface VendorRenewalCheckPayload {
     tenantId?: string;
@@ -1131,6 +1136,7 @@ export interface JobPayloadMap {
     'retention-sweep': RetentionSweepPayload;
     'promotion-lead-retention': PromotionLeadRetentionPayload;
     'insurance-lead-retention': InsuranceLeadRetentionPayload;
+    'referral-lead-retention': ReferralLeadRetentionPayload;
     'deadline-monitor': DeadlineMonitorPayload;
     'evidence-expiry-monitor': EvidenceExpiryMonitorPayload;
     'evidence-stale-review-sweep': EvidenceStaleReviewSweepPayload;
@@ -1586,6 +1592,13 @@ export const JOB_DEFAULTS: Record<JobName, {
     },
     // Idempotent: a second pass deletes nothing the first did not.
     'insurance-lead-retention': {
+        attempts: 2,
+        backoff: { type: 'exponential', delay: 10000 },
+        removeOnComplete: 200,
+        removeOnFail: 500,
+    },
+    // Idempotent, as its sibling.
+    'referral-lead-retention': {
         attempts: 2,
         backoff: { type: 'exponential', delay: 10000 },
         removeOnComplete: 200,
