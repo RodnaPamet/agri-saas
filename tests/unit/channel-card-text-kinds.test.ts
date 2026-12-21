@@ -19,6 +19,7 @@ const copy: CardCopy = {
     listingHeading: 'LISTING_H',
     listingLine: (v) => `L:${v.commodity}/${v.quantity}`,
     listingLineWithPrice: (v) => `LP:${v.commodity}/${v.quantity}/${v.price}`,
+    listingUnavailable: 'LISTING_GONE',
     schemeHeading: 'SCHEME_H',
     schemeDeadline: (v) => `DL:${v.date}`,
     eventHeading: 'EVENT_H',
@@ -65,10 +66,29 @@ describe('#3063 — the LISTING card', () => {
         expect(out?.body).toBe('L:NAME(barley)/4.000');
     });
 
+    it('says «no longer available» for an UNAVAILABLE card, whatever the payload holds', () => {
+        // Owner ruling 2026-12-21: a card whose listing was withdrawn,
+        // expired, removed or frozen since it was written. The server nulls
+        // the facts; even a payload that still carried them must not be
+        // composed into an offer.
+        const out = composeCardText({
+            kind: 'LISTING',
+            payload: { commodity: 'wheat', quantityTonnes: '25.000' },
+            unavailable: true,
+        }, copy);
+        expect(out).toEqual({ senderLabel: 'LISTING_H', body: 'LISTING_GONE' });
+        // CONTROL — `unavailable: false` composes the offer as before.
+        expect(composeCardText({
+            kind: 'LISTING',
+            payload: { commodity: 'wheat', quantityTonnes: '25.000' },
+            unavailable: false,
+        }, copy)?.body).toBe('L:NAME(wheat)/25.000');
+    });
+
     it('returns null without a commodity or a quantity', () => {
         // The NEWS arm's rule: a line with a blank where the crop goes reads
         // as a broken post, and the caller falls back to the server `body` —
-        // the seller's own description when there is one.
+        // a sentence composed from the listing's facts.
         expect(composeCardText({ kind: 'LISTING', payload: { quantityTonnes: '1' } }, copy))
             .toBeNull();
         expect(composeCardText({ kind: 'LISTING', payload: { commodity: 'wheat' } }, copy))

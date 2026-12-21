@@ -7437,7 +7437,9 @@
 
                 "line": "{commodity}, {quantity} t",
 
-                "withPrice": "{commodity}, {quantity} t — {price}/t"
+                "withPrice": "{commodity}, {quantity} t — {price}/t",
+
+                "unavailable": "This listing is no longer available"
 
             },
 

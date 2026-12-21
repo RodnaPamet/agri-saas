@@ -381,6 +381,27 @@ describe('the feed', () => {
         expect(last.messages.map((m) => m.id)).toEqual(['oldest', 'newest']);
     });
 
+    it('a LISTING card whose listing is gone says so, and never shows the server body', () => {
+        // Owner ruling 2026-12-21: the server marks a card `unavailable` when
+        // its listing was withdrawn, expired, removed or frozen since the
+        // card was written. The `t` double returns its key, so the assertion
+        // names the catalogue entry rather than a sentence.
+        setViewport('desktop');
+        mountFeed([post({
+            id: 'gone-listing', kind: 'CARD', body: 'server fallback',
+            card: {
+                kind: 'LISTING',
+                payload: { region: 'BG-28', listingId: null, commodity: null, quantityTonnes: null },
+                unavailable: true,
+            },
+        })]);
+        const last = rendered[rendered.length - 1]! as unknown as {
+            messages: { body: string; senderLabel?: string | null }[];
+        };
+        expect(last.messages[0]!.body).toBe('card.listing.unavailable');
+        expect(last.messages[0]!.senderLabel).toBe('card.listing.heading');
+    });
+
     it('a hidden post renders DELETED from the boolean, with no timestamp', () => {
         setViewport('desktop');
         mountFeed([post({ id: 'gone', deleted: true, body: '' })]);

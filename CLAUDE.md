@@ -4956,12 +4956,28 @@ down — the freeze most seriously, because nobody would look there.
 CHECK constraint, so a card always needs a `body` — which is the plain-text
 FALLBACK for a client that does not render cards, while `composeCardText`
 builds the real sentence from `cardPayloadJson` in the reader's language. For
-NEWS, SCHEME and EVENT that fallback is the source's own title. A
-description-less LISTING has no such text, so its fallback is composed from the
-CLIENT's own `channels.card.*` keys at `RECIPIENT_FALLBACK_LOCALE` — the
-decision this product already makes for every outbound email whose reader is
-unknown. One set of keys, so the two surfaces cannot word a listing
-differently.
+NEWS, SCHEME and EVENT that fallback is the source's own title. A LISTING's
+fallback is composed from the CLIENT's own `channels.card.*` keys at
+`RECIPIENT_FALLBACK_LOCALE` (`@/lib/channels/listing-card-body`) — the decision
+this product already makes for every outbound email whose reader is unknown.
+One set of keys, so the two surfaces cannot word a listing differently.
+
+**A LISTING card resolves at READ time, and its stored body is never served**
+(owner ruling 2026-12-21). A card is written once and nothing updates it, and
+until then its `body` was the seller's DESCRIPTION — so a listing later
+withdrawn, expired, removed or frozen for deletion stayed advertised in its
+oblast channel and findable by its seller's words in channel search. Now every
+read path re-reads the live listings of a page's LISTING cards in ONE
+privileged `in:` query after the transaction closes
+(`channel-listing-card-state`, beside the farm-handle read for the same two
+reasons), against the SAME four conditions the generator writes with. A live
+listing's card carries its CURRENT facts and a composed body; any other reads
+`card.unavailable: true`, every fact NULL (same payload keys, `listingId`
+included) and «Обявата вече не е налична». The generator no longer copies the
+description, and channel search excludes LISTING cards from its body match —
+the live state cannot be joined in a user-context `where`, and pre-ruling rows
+still hold descriptions. Do not reintroduce the stored body or the description:
+the read path is what covers the rows written before the ruling.
 
 **`CardCopy` carries two RESOLVERS** — `commodityName` and `dayLabel` — because
 a LISTING payload holds `commodity: "wheat"` and a SCHEME payload a day key:

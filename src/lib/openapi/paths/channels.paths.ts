@@ -125,7 +125,18 @@ const ChannelPostSchema = z
                     + '`{ tag, title, url, source, publishedAt }`. The framing copy is '
                     + 'the reader\'s, from `channels.card.*`, because one channel is '
                     + 'read in both languages and a sentence composed at generation '
-                    + 'time would pick a language for every future reader.',
+                    + 'time would pick a language for every future reader. A LISTING '
+                    + 'card\'s facts are resolved from the LIVE listing on every read, '
+                    + 'and are NULL (same keys) when `unavailable` is true.',
+            }),
+            unavailable: z.boolean().optional().openapi({
+                description:
+                    'True on a LISTING card whose listing is no longer available — '
+                    + 'withdrawn, sold, expired, removed by moderation or frozen by a '
+                    + 'deletion request. Resolved at read time; the card then carries no '
+                    + 'listing facts and `body` is a «no longer available» sentence. '
+                    + 'Always false for other kinds. Absent from older servers, where it '
+                    + 'reads as false.',
             }),
         }).nullable().openapi({
             description:

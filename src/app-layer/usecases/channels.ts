@@ -75,6 +75,11 @@ import { translateFor } from '@/lib/i18n/server-messages';
 import { blockedAmong, blockedByMe } from '@/app-layer/usecases/person-blocks';
 import { logger } from '@/lib/observability/logger';
 import { sanitizePlainText } from '@/lib/security/sanitize';
+import {
+    composeListingCardBody,
+    unavailableListingCardBody,
+    type ListingCardFacts,
+} from '@/lib/channels/listing-card-body';
 import type { UserContext } from '@/app-layer/types';
 
 /** Matches `DM_MAX_BODY_LENGTH`. A channel post is not an essay. */
@@ -620,6 +625,15 @@ export interface ChannelPostAttachmentView {
 export interface ChannelCardView {
     readonly kind: string;
     readonly payload: Record<string, unknown> | null;
+    /**
+     * TRUE when a LISTING card's listing is no longer available — withdrawn,
+     * sold, expired, removed by a moderator or frozen by a deletion request
+     * (owner ruling 2026-12-21). Its facts are then NULL in `payload` and the
+     * body is the «no longer available» sentence. Always false for the other
+     * kinds. Resolved at READ time from the live listing, because a card is
+     * written once and never updated.
+     */
+    readonly unavailable: boolean;
 }
 
 export interface ChannelPostView {
@@ -818,6 +832,132 @@ async function resolveFarmHandles(
     });
 }
 
+/**
+ * A LISTING card's state, resolved from the LIVE listing — owner ruling
+ * 2026-12-21.
+ *
+ * ## Why at read time
+ *
+ * `channel-cards` writes a LISTING card once and nothing updates it. A listing
+ * that is later withdrawn, sold, expired, removed by a moderator or frozen by
+ * a deletion request (#1655, whose notice promises the seller "stops being
+ * visible to other farms straight away") would otherwise stay advertised in
+ * an oblast channel for as long as the channel is scrolled. So every read
+ * asks the listing, and the card's FACTS come from the live row rather than
+ * from the payload written on the day.
+ *
+ * ## The four hidden states are the generator's own `where`
+ *
+ * `status: ACTIVE`, `suppressedForDeletionAt`, `removedByModerationAt` and
+ * `expiresAt` — the same four `generateListingCards` writes against, so a card
+ * cannot read as live for a listing the generator would refuse to write.
+ *
+ * ## ONE query per page, privileged, outside the transaction
+ *
+ * `in:` over the page's listing ids — never a read per card (the D1 rule).
+ * `ExchangeListing` is tenant-scoped and the channel reads run in a USER
+ * context, so a scoped read returns zero rows SILENTLY (#1664's shape) — every
+ * card would read as unavailable. And a privileged read inside the feed's
+ * transaction would take a second pool connection while the first is held
+ * (#1191), which is why this runs after it closes, beside
+ * `resolveFarmHandles`. The answer's SHAPE is the four displayable facts and
+ * nothing else: no seller, no tenant, no description.
+ */
+interface LiveListingCard {
+    readonly facts: ListingCardFacts;
+    readonly side: string;
+    readonly body: string;
+}
+
+interface ListingBook {
+    /** listingId → the live card, present ONLY when the listing is visible. */
+    readonly live: ReadonlyMap<string, LiveListingCard>;
+    /** The «no longer available» fallback body. */
+    readonly unavailableBody: string;
+}
+
+/** The listing id a LISTING card names, or null. */
+function listingIdOfCard(r: { cardKind?: unknown; cardPayloadJson?: unknown }): string | null {
+    if (r.cardKind == null || String(r.cardKind) !== 'LISTING') return null;
+    const p = r.cardPayloadJson as Record<string, unknown> | null | undefined;
+    const id = p?.listingId;
+    return typeof id === 'string' && id.length > 0 ? id : null;
+}
+
+async function resolveListingCards(
+    rows: readonly { cardKind?: unknown; cardPayloadJson?: unknown }[],
+    now: Date = new Date(),
+): Promise<ListingBook> {
+    const ids = [
+        ...new Set(rows.map(listingIdOfCard).filter((id): id is string => id !== null)),
+    ];
+    const hasListingCard = rows.some((r) => r.cardKind != null && String(r.cardKind) === 'LISTING');
+    const unavailableBody = hasListingCard ? await unavailableListingCardBody() : '';
+    if (ids.length === 0) return { live: new Map(), unavailableBody };
+
+    const listings = await runWithoutRls({ reason: 'channel-listing-card-state' }, (db) =>
+        db.exchangeListing.findMany({
+            where: {
+                id: { in: ids },
+                status: 'ACTIVE',
+                suppressedForDeletionAt: null,
+                removedByModerationAt: null,
+                OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+            },
+            select: {
+                id: true,
+                commodity: true,
+                side: true,
+                quantityTonnes: true,
+                pricePerTonne: true,
+                priceCurrency: true,
+            },
+            // Bounded by the page: one card names one listing.
+            take: ids.length,
+        }),
+    );
+
+    const live = new Map<string, LiveListingCard>();
+    for (const l of listings) {
+        const facts: ListingCardFacts = {
+            commodity: l.commodity,
+            quantityTonnes: l.quantityTonnes.toString(),
+            pricePerTonne: l.pricePerTonne === null ? null : l.pricePerTonne.toString(),
+            priceCurrency: l.priceCurrency,
+        };
+        live.set(l.id, { facts, side: String(l.side), body: await composeListingCardBody(facts) });
+    }
+    return { live, unavailableBody };
+}
+
+/** Everything `toPostView` needs beyond the row. */
+interface ViewBook extends AuthorBook {
+    readonly listings: ListingBook;
+}
+
+/**
+ * The privileged half of a page's book, resolved AFTER the transaction closes:
+ * farm handles and live listing state, in parallel — see each resolver for why
+ * neither may run inside the user-context transaction.
+ */
+async function completeBook(
+    authors: AuthorBook,
+    rows: readonly {
+        authorTenantId: string | null;
+        cardKind?: unknown;
+        cardPayloadJson?: unknown;
+    }[],
+): Promise<ViewBook> {
+    const tenantIds = [
+        ...new Set(rows.map((r) => r.authorTenantId).filter((id): id is string => id != null)),
+    ];
+    const [handles, listings] = await Promise.all([
+        resolveFarmHandles(tenantIds),
+        resolveListingCards(rows),
+    ]);
+    return { ...authors, handles, listings };
+}
+
 async function resolveAuthors(
     tx: Pick<typeof prisma, 'personProfile' | 'tenant'>,
     rows: readonly { authorUserId: string; authorTenantId: string | null }[],
@@ -889,6 +1029,59 @@ const POST_VIEW_SELECT = {
 } as const;
 
 /**
+ * A LISTING card's view, from the LIVE listing — or null for any other row.
+ *
+ * The payload is rebuilt EXPLICITLY (never a spread of the stored JSON) with
+ * the same keys the generator writes, so iOS reads the shape it always has.
+ * An unavailable listing keeps `region` and nulls every fact, including
+ * `listingId`: a card about a listing that is gone must not name it.
+ */
+function listingCardView(
+    r: { cardKind?: unknown; cardPayloadJson?: unknown },
+    book: ListingBook,
+): { card: ChannelCardView; body: string } | null {
+    if (r.cardKind == null || String(r.cardKind) !== 'LISTING') return null;
+    const stored = (r.cardPayloadJson ?? null) as Record<string, unknown> | null;
+    const region = typeof stored?.region === 'string' ? stored.region : null;
+    const id = listingIdOfCard(r);
+    const live = id ? book.live.get(id) : undefined;
+    if (!id || !live) {
+        return {
+            card: {
+                kind: 'LISTING',
+                payload: {
+                    region,
+                    listingId: null,
+                    commodity: null,
+                    side: null,
+                    quantityTonnes: null,
+                    pricePerTonne: null,
+                    priceCurrency: null,
+                },
+                unavailable: true,
+            },
+            body: book.unavailableBody,
+        };
+    }
+    return {
+        card: {
+            kind: 'LISTING',
+            payload: {
+                region,
+                listingId: id,
+                commodity: live.facts.commodity,
+                side: live.side,
+                quantityTonnes: live.facts.quantityTonnes,
+                pricePerTonne: live.facts.pricePerTonne,
+                priceCurrency: live.facts.priceCurrency,
+            },
+            unavailable: false,
+        },
+        body: live.body,
+    };
+}
+
+/**
  * The ONE place a `ChannelPost` row becomes a `ChannelPostView`.
  *
  * Shared by the feed and by `readPostReplies` deliberately. The collapse of
@@ -928,19 +1121,22 @@ function toPostView(
         cardPayloadJson?: unknown;
         _count: { replies: number };
     },
-    authors: AuthorBook,
+    authors: ViewBook,
 ): ChannelPostView {
     const hidden =
         r.deletedAt != null
         || r.removedByModerationAt != null
         || r.autoHiddenAt != null;
+    const listingCard = hidden ? null : listingCardView(r, authors.listings);
     return {
         id: r.id,
         authorUserId: r.authorUserId,
         // `?? ''` is the P9.6 view boundary: the column is nullable because a
         // photograph or a voice note alone is a complete post, and no client
         // needed to learn a third state to read one.
-        body: hidden ? '' : (r.body ?? ''),
+        // A LISTING card NEVER serves its stored body — rows written before
+        // 2026-12-21 carry the seller's description there. See `listingCardView`.
+        body: hidden ? '' : (listingCard?.body ?? r.body ?? ''),
         kind: String(r.kind),
         createdAt: r.createdAt,
         deleted: hidden,
@@ -969,13 +1165,11 @@ function toPostView(
          * content for one state, and a reader sees one rule rather than three
          * that can drift apart.
          */
-        card:
-            hidden || r.cardKind == null
-                ? null
-                : {
-                      kind: String(r.cardKind),
-                      payload: (r.cardPayloadJson ?? null) as Record<string, unknown> | null,
-                  },
+        card: hidden || r.cardKind == null ? null : (listingCard?.card ?? {
+            kind: String(r.cardKind),
+            payload: (r.cardPayloadJson ?? null) as Record<string, unknown> | null,
+            unavailable: false,
+        }),
         replyCount: r._count.replies,
         // Suppressed on a hidden post — see the field's docblock. Written as
         // part of the SAME collapse as the empty body, so the two cannot
@@ -1211,6 +1405,18 @@ export async function searchChannelPosts(
                     // «пшеница» — Bulgarian is the product's language and a
                     // case-sensitive search would be useless in it.
                     { body: { contains: q, mode: 'insensitive' as const } },
+                    // LISTING cards are NOT searchable by their stored body
+                    // (owner ruling 2026-12-21). Rows written before that day
+                    // carry the seller's description, and the read path never
+                    // serves it — a match here would let a search find, by its
+                    // seller's own words, a listing that has since been
+                    // withdrawn, removed or frozen for deletion. The live
+                    // state cannot be joined in this `where` either:
+                    // `ExchangeListing` is tenant-scoped and invisible in a
+                    // user context. A live offer is found on the exchange.
+                    // `cardKind` is NULL on a post somebody wrote, and SQL's
+                    // `<>` is NULL there, so both arms are needed.
+                    { OR: [{ cardKind: null }, { cardKind: { not: 'LISTING' as const } }] },
                     // HIDDEN POSTS, excluded here rather than collapsed after.
                     // See the docblock: the collapse hides the text and a
                     // search leaks the existence.
@@ -1237,10 +1443,7 @@ export async function searchChannelPosts(
         return { page, authors, hasMore };
     });
 
-    const handles = await resolveFarmHandles(
-        inner.page.map((r) => r.authorTenantId).filter((t): t is string => t !== null),
-    );
-    const authors = { ...inner.authors, handles };
+    const authors = await completeBook(inner.authors, inner.page);
 
     return {
         hits: inner.page.map((r) => ({
@@ -1304,10 +1507,7 @@ export async function readMyActivity(
         return { page, authors, hasMore };
     });
 
-    const handles = await resolveFarmHandles(
-        inner.page.map((r) => r.authorTenantId).filter((t): t is string => t !== null),
-    );
-    const authors = { ...inner.authors, handles };
+    const authors = await completeBook(inner.authors, inner.page);
 
     return {
         items: inner.page.map((r) => ({
@@ -1370,14 +1570,7 @@ export async function readChannelFeed(
         return { page, authors, hasMore };
     });
 
-    const handles = await resolveFarmHandles([
-        ...new Set(
-            inner.page
-                .map((r) => r.authorTenantId)
-                .filter((id): id is string => id != null),
-        ),
-    ]);
-    const authors = { ...inner.authors, handles };
+    const authors = await completeBook(inner.authors, inner.page);
     return { posts: inner.page.map((r) => toPostView(r, authors)), hasMore: inner.hasMore };
 }
 
@@ -1566,10 +1759,7 @@ export async function readPost(
         return { row, authors };
     });
 
-    const handles = await resolveFarmHandles(
-        inner.row.authorTenantId ? [inner.row.authorTenantId] : [],
-    );
-    const authors = { ...inner.authors, handles };
+    const authors = await completeBook(inner.authors, [inner.row]);
     return {
         post: toPostView(inner.row, authors),
         channelId: inner.row.channelId,
@@ -1652,14 +1842,7 @@ export async function readPostReplies(
     // is privileged (FarmBrand is tenant-scoped and invisible in a user
     // context) and a privileged read inside an open transaction takes a second
     // pool connection — #1191.
-    const handles = await resolveFarmHandles([
-        ...new Set(
-            inner.page
-                .map((r) => r.authorTenantId)
-                .filter((id): id is string => id != null),
-        ),
-    ]);
-    const authors = { ...inner.authors, handles };
+    const authors = await completeBook(inner.authors, inner.page);
     return {
         replies: inner.page.map((r) => toPostView(r, authors)),
         hasMore: inner.hasMore,

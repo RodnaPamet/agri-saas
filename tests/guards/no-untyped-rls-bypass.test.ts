@@ -435,7 +435,17 @@ describe('the typed bypass is actually USED — not a control that only exists',
         // 32 -> 33 by agrent-ios #678: ONE site in `push-subscription.ts`,
         // the device-token hand-over delete, run BEFORE the tenant
         // transaction opens rather than inside it (#1191).
-        expect(sites.length).toBeLessThanOrEqual(33);
+        // 33 -> 34 (owner ruling 2026-12-21): ONE site in
+        // `usecases/channels.ts`, reason `channel-listing-card-state`. A
+        // LISTING card is re-resolved against its live listing on every read,
+        // so a withdrawn, expired, removed or deletion-frozen listing stops
+        // being advertised in a channel. `ExchangeListing` is tenant-scoped and
+        // the channel reads run in a USER context, so a scoped read would see
+        // nothing; it runs after the feed's transaction closes (#1191), in the
+        // file that already bypasses, so the FILE count is unchanged. Its own
+        // reason rather than `channel-author-farm-handle`, which resolves a
+        // handle, not a listing.
+        expect(sites.length).toBeLessThanOrEqual(34);
 
         // The floor, and it is an INVARIANT rather than a second hardcoded
         // number: every file that bypasses contains at least one call, so
