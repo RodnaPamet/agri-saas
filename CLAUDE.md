@@ -3214,6 +3214,15 @@ people who both enquired on one listing would collide on a shared value.
 Generated at erasure time and stored nowhere, so those rows are anonymised
 rather than pseudonymised.
 
+**A channel post's FARM and a person's MEDIA go too (P11.9).** Pseudonymising
+`ChannelPost.authorUserId` left `authorTenantId`, which renders a farm name that
+can be a sole trader's own (OD2), and left every photo and voice note.
+`clearAuthoredMedia` in `account-erasure.ts` NULLs `authorTenantId`, clears the
+attachment columns on the person's channel posts and DMs (marking an
+attachment-only row `deletedAt`, or the `*_says_something` CHECK refuses it),
+and the bytes are deleted after COMMIT like the avatar. It runs BEFORE the
+registry loop, which overwrites the columns it selects by.
+
 **It works AROUND the hash chains.** `OrgAuditLog` and `PlatformAuditLog` are
 `RETAIN_ONLY`: rewriting a row inside a chain breaks verification for every
 entry after it, and `platform_audit_log_immutable` would refuse the UPDATE
