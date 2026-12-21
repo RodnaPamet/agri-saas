@@ -93,3 +93,14 @@ drill restores with newer extension binaries than production runs is the
 existing state of the dump drill too, and it is recorded rather than fixed
 here, because aligning them is the Postgres/extension upgrade this change
 deliberately does not make.
+
+## Addendum — the first live PITR drill (run 50828488155)
+
+The dump leg passed. The PITR leg died saying the archive held "NO base backup",
+while a full backup (`20261221-135116F`) had completed an hour earlier.
+`pgbackrest info` exits 0 even when it cannot read a repository: it reports the
+error as the stanza's `status` (code 99) with an empty backup list. The script
+counted backups without reading that status, so an access or configuration
+failure was reported as a backup failure. The script now prints the stanza
+status first and dies on any code other than 0 or 2, quoting pgBackRest's own
+message. The next run names the real cause.

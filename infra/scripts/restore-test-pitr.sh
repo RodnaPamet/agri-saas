@@ -97,19 +97,41 @@ docker volume create "$VOLUME" >/dev/null
 if ! pgbr --output=json info > "$WORK/info.json" 2> "$WORK/info.err"; then
     die "pgbackrest info failed — this drill could not READ the archive, which is not a statement about the backup: $(tr '\n' ' ' < "$WORK/info.err" | cut -c1-300)"
 fi
-read -r BACKUPS BACKUP_LABEL BACKUP_STOP ARCHIVE_MAX < <(python3 - "$WORK/info.json" <<'PY'
+# `info` exits 0 even when it could NOT read the repository: since pgBackRest
+# grew multi-repo support it reports a repo error as the stanza's `status`
+# (code 99, "other") and carries on. Read that status before counting
+# backups, or an access failure is reported as "no base backup" — which is
+# exactly what the first live drill did on 2026-12-21.
+read -r STATUS_CODE BACKUPS BACKUP_LABEL BACKUP_STOP ARCHIVE_MAX < <(python3 - "$WORK/info.json" "$WORK/info.status" <<'PY'
 import json, sys
 stanzas = json.load(open(sys.argv[1]))
 s = stanzas[0] if stanzas else {}
+status = s.get("status") or {}
+messages = [status.get("message") or "no status reported"]
+for repo in s.get("repo") or []:
+    rs = repo.get("status") or {}
+    if rs.get("code"):
+        messages.append("repo%s: %s" % (repo.get("key", "?"), rs.get("message") or "code %s" % rs.get("code")))
+open(sys.argv[2], "w").write("; ".join(messages))
 backups = s.get("backup") or []
 archives = [a for a in (s.get("archive") or []) if a.get("max")]
 last = backups[-1] if backups else {}
-print(len(backups),
+print(status.get("code", -1),
+      len(backups),
       last.get("label") or "-",
       (last.get("archive") or {}).get("stop") or "-",
       max((a["max"] for a in archives), default="-"))
 PY
 )
+STATUS_MSG="$(cut -c1-300 < "$WORK/info.status")"
+say "stanza status: ${STATUS_CODE} (${STATUS_MSG})"
+# 0 = ok, 2 = no valid backups (a BACKUP failure, caught below). Anything
+# else means the archive was not read as expected — say so, with its words.
+case "$STATUS_CODE" in
+    0|2) ;;
+    1) die "pgbackrest found no stanza ${STANZA} at the configured repo path — either nothing was ever written there, or this drill reads a different bucket/path than production writes (${STATUS_MSG})" ;;
+    *) die "pgbackrest could not read the archive (status ${STATUS_CODE}: ${STATUS_MSG}) — this is a statement about access or configuration, not about the backup" ;;
+esac
 [ "$BACKUPS" -gt 0 ] || die "the archive holds NO base backup for stanza ${STANZA} — there is nothing to restore. That is a BACKUP failure: the weekly/daily agrent-pgbackrest-backup timer is not running, or is writing elsewhere."
 [ "$ARCHIVE_MAX" != "-" ] || die "the archive holds NO WAL — archive_command is not pushing. PITR is not available."
 say "base backups  : ${BACKUPS} (newest ${BACKUP_LABEL}, its WAL ends at ${BACKUP_STOP})"
