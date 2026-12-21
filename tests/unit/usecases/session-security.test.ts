@@ -1,10 +1,11 @@
 /**
  * Unit tests for src/app-layer/usecases/session-security.ts
  *
- * Wave 4 of GAP-02. JWT revocation works by incrementing
- * `User.sessionVersion`. The auth callback compares the JWT's stamped
- * version against the DB on every request. A regression here breaks
- * the only mechanism we have to force-logout a compromised user.
+ * Wave 4 of GAP-02. Revocation stamps `revokedAt` on every live
+ * `UserSession` row and increments `User.sessionVersion`. A regression here
+ * breaks the only mechanism we have to force-logout a compromised user; that
+ * it reaches a phone is executed by
+ * `tests/integration/session-revocation-reaches-native.test.ts`.
  *
  * Behaviours protected:
  *   1. revokeUserSessions: self-revoke is always allowed (no admin
@@ -32,6 +33,8 @@ jest.mock('@/lib/prisma', () => ({
             findUnique: jest.fn(),
             findMany: jest.fn(),
         },
+        userSession: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+        $transaction: (ops: Promise<unknown>[]) => Promise.all(ops),
     },
 }));
 

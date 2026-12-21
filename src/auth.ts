@@ -1048,7 +1048,18 @@ export const authOptions: NextAuthOptions = {
             // gate immediately, with no full re-login. Falls through to the
             // session-revocation + OAuth-refresh checks below.
             if (trigger === 'update' && token.email) {
+                // Re-reading claims must not renew the credential.
+                // `applyMembershipClaims` stamps the CURRENT `sessionVersion`,
+                // which is right at sign-in and would here let a revoked
+                // session adopt the version that revoked it. Keep the one it
+                // was minted with, and compare on this very request rather
+                // than within the throttle window.
+                const mintedVersion = token.sessionVersion;
                 await applyMembershipClaims(token);
+                if (typeof mintedVersion === 'number') {
+                    token.sessionVersion = mintedVersion;
+                    token.sessionVersionCheckedAt = 0;
+                }
             }
 
             // Epic C.3 — verify session row still exists + isn't revoked.

@@ -5,8 +5,8 @@
  * three different things. Documenting them is mostly a matter of saying what
  * the names do not.
  *
- * **`sessionVersion` is PLATFORM-WIDE.** Every one of these bumps a counter on
- * the `User` row, and `src/app-layer/usecases/session-security.ts` says the
+ * **Revocation is PLATFORM-WIDE.** Every one of these revokes all of a person's
+ * `UserSession` rows and bumps a counter on the `User` row, and `src/app-layer/usecases/session-security.ts` says the
  * consequence in its own comment: "this signs the person out of EVERY farm
  * they belong to". So a farm admin revoking a member's sessions ends their
  * sessions in farms this farm has nothing to do with. That is deliberate and
@@ -26,8 +26,9 @@ const TenantParams = z.object({
 
 /** The shared caveat, so three descriptions cannot drift about it. */
 const PLATFORM_WIDE =
-    '\n\n**This is PLATFORM-WIDE, not farm-scoped.** Revocation increments '
-    + '`User.sessionVersion`, which every farm\'s session check reads — so the person '
+    '\n\n**This is PLATFORM-WIDE, not farm-scoped.** Revocation ends '
+    + 'every session row the person has, phones included (a refresh is refused from '
+    + 'then on), and increments `User.sessionVersion` — so the person '
     + 'is signed out of EVERY farm they belong to, including ones this farm has no '
     + 'relationship with. Both admin routes are narrowed to ACTIVE members (#3214) so '
     + 'a former member cannot be signed out of their own farms by a farm that let them '

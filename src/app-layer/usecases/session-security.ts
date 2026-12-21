@@ -1,15 +1,19 @@
 /**
  * Session Security Usecases
  *
- * Session revocation for JWT-based sessions:
- * - revokeUserSessions: increment sessionVersion for a target user (ADMIN or self)
- * - revokeCurrentSession: increment own sessionVersion
- * - revokeAllTenantSessions: bulk increment for all tenant members (ADMIN-only)
+ * - revokeUserSessions: every session of a target user (ADMIN or self)
+ * - revokeCurrentSession: every session of the caller
+ * - revokeAllTenantSessions: every session of every tenant member (ADMIN-only)
  * - getUserSessionVersion: read current sessionVersion (for JWT callback)
  *
- * DESIGN: Since sessions are JWT (stateless), revocation works by incrementing
- * a `sessionVersion` counter on the User model. The auth.ts JWT callback checks
- * this on every request and forces reauth if the token's version is stale.
+ * DESIGN: a revocation writes BOTH halves, in one transaction.
+ *   - `UserSession.revokedAt` on every live row is the one that reaches a
+ *     phone: a bearer request and a token refresh check the row and nothing
+ *     else, so a bumped counter alone left the app signed in for as long as it
+ *     kept refreshing. It is also immediate on the web.
+ *   - `User.sessionVersion` is the web backstop, compared by the `jwt`
+ *     callback every five minutes, for a cookie whose row was never recorded.
+ * Password change and reset write the same pair.
  */
 import { prisma } from '@/lib/prisma';
 import type { RequestContext } from '../types';
@@ -65,11 +69,20 @@ export async function revokeUserSessions(
         }
     }
 
-    const updated = await prisma.user.update({
-        where: { id: effectiveUserId },
-        data: { sessionVersion: { increment: 1 } },
-        select: { id: true, sessionVersion: true },
-    });
+    const [updated] = await prisma.$transaction([
+        prisma.user.update({
+            where: { id: effectiveUserId },
+            data: { sessionVersion: { increment: 1 } },
+            select: { id: true, sessionVersion: true },
+        }),
+        prisma.userSession.updateMany({
+            where: { userId: effectiveUserId, revokedAt: null },
+            data: {
+                revokedAt: new Date(),
+                revokedReason: effectiveUserId === ctx.userId ? 'user:self' : `admin:${ctx.userId}`,
+            },
+        }),
+    ]);
 
     // Audit
     const action = effectiveUserId === ctx.userId ? 'CURRENT_SESSION_REVOKED' : 'SESSIONS_REVOKED_FOR_USER';
@@ -127,11 +140,17 @@ export async function revokeAllTenantSessions(
         return { usersAffected: 0 };
     }
 
-    // Bulk increment sessionVersion for all tenant members
-    const result = await prisma.user.updateMany({
-        where: { id: { in: userIds } },
-        data: { sessionVersion: { increment: 1 } },
-    });
+    // Both halves for every member — see the file docblock
+    const [result] = await prisma.$transaction([
+        prisma.user.updateMany({
+            where: { id: { in: userIds } },
+            data: { sessionVersion: { increment: 1 } },
+        }),
+        prisma.userSession.updateMany({
+            where: { userId: { in: userIds }, revokedAt: null },
+            data: { revokedAt: new Date(), revokedReason: `admin:${ctx.userId}` },
+        }),
+    ]);
 
     // Audit
     try {
