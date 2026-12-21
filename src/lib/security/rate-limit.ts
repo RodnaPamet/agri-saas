@@ -167,7 +167,7 @@ export const MFA_ENROLL_VERIFY_LIMIT: RateLimitConfig = {
  * Threat model: online password brute-force. The lockout doubles as
  * a back-pressure signal — an attacker spraying credentials across
  * thousands of accounts gets degraded throughput per IP even when
- * they rotate usernames, because the middleware keys by IP+userId
+ * they rotate usernames, because the middleware keys by userId
  * when available but falls back to IP alone for pre-authentication.
  */
 export const LOGIN_LIMIT: RateLimitConfig = {
@@ -177,7 +177,7 @@ export const LOGIN_LIMIT: RateLimitConfig = {
 };
 
 /**
- * General mutation API: 60 requests per minute per (IP, userId).
+ * General mutation API: 60 requests per minute per person.
  *
  * Threat model: a compromised credential or a runaway client making
  * thousands of writes per second. The limit is intentionally
@@ -217,7 +217,7 @@ export const SLOW_MODE_MUTATION_LIMIT: RateLimitConfig = {
 };
 
 /**
- * General read API: 120 requests per minute per (IP, userId, tenantSlug).
+ * General read API: 120 requests per minute per (userId, tenantSlug).
  *
  * GAP-17. Applied at the Edge middleware to GET requests on
  * `/api/t/<slug>/...`, excluding health probes (`/api/health`,
@@ -232,7 +232,7 @@ export const SLOW_MODE_MUTATION_LIMIT: RateLimitConfig = {
  * + traceability + …); 120/min comfortably covers that for a single
  * actor while still tripping a real scraper within seconds.
  *
- * Bucketing: per (IP, userId, tenantSlug) so a single user with a
+ * Bucketing: per (userId, tenantSlug) so a single user with a
  * runaway tab in tenant A doesn't burn the budget for the same user
  * in tenant B. The tenantSlug appears as a scope namespace in the
  * key, not as part of the identifier — meaning N users in one
@@ -301,8 +301,8 @@ export const PUBLIC_MEDIA_LIMIT: RateLimitConfig = {
  * PUBLIC DSA Art 16 notices: 10 per minute per IP. P5.2 (#1593).
  *
  * `withApiErrorHandling` already defaults every mutation to
- * `API_MUTATION_LIMIT` (60/min), keyed on `(IP, userId)` with the userId NULL
- * for an anonymous caller — so this endpoint was never unprotected and this
+ * `API_MUTATION_LIMIT` (60/min), keyed on the person, or on the IP for
+ * an anonymous caller — so this endpoint was never unprotected and this
  * constant is a TUNING choice, not a missing control. Worth saying because an
  * earlier revision of P5.1's schema docblock claimed both that such a tier
  * existed by name and, correcting itself, that none existed at all. Neither
@@ -385,7 +385,7 @@ export const REFERRAL_LEAD_LIMIT: RateLimitConfig = {
  * "one sender messaging 100 strangers stops at the limits".
  *
  * The DEFAULT mutation tier does not stop that. `API_MUTATION_LIMIT` is 60/min
- * keyed on (IP, userId), so 100 strangers is under two minutes of ordinary
+ * keyed on the person, so 100 strangers is under two minutes of ordinary
  * use — a bound that exists without binding. Slow mode (P5.5a) narrows a NEW
  * or unverified account to 15/min, which is better and still ~7 minutes.
  *
@@ -648,7 +648,7 @@ export const INVITE_REDEEM_LIMIT: RateLimitConfig = {
 };
 
 /**
- * Exchange listing creation: 20 per minute per (IP, userId).
+ * Exchange listing creation: 20 per minute per person.
  *
  * Threat model: a compromised credential or script flooding the GLOBAL
  * cross-tenant marketplace feed. Tighter than the 60/min default mutation
@@ -684,7 +684,7 @@ export const USAGE_EVENTS_LIMIT: RateLimitConfig = {
 };
 
 /**
- * Exchange inquiry creation: 10 per minute per (IP, userId).
+ * Exchange inquiry creation: 10 per minute per person.
  *
  * Threat model: repeat-inquiry spam AND amplification — each inquiry triggers
  * a cross-tenant EMAIL fanout to the seller's admins, so an abusive client
@@ -715,7 +715,7 @@ export const EXCHANGE_INQUIRY_LIMIT: RateLimitConfig = {
  * SSE publish each, landing on the recipient.
  *
  * The generic `API_MUTATION_LIMIT` cannot bound it: 60/min keyed on
- * `(IP, userId)` means a tenant with ten users can drive 600 rows a minute at
+ * the person lets a tenant with ten users drive 600 rows a minute at
  * one counterparty, and every one of them is a legitimate member of that
  * tenant. The budget has to be SHARED to mean anything, which is what the
  * `bucket` seam is for.
@@ -734,7 +734,7 @@ export const EXCHANGE_INQUIRY_LIMIT: RateLimitConfig = {
  *
  * Why 60. It is the same number as the generic tier and that is not an
  * accident — it is the same number made to mean something. Today 60 is per
- * (IP, userId), so ten users are 600; here it is the tenant's whole outbound
+ * person, so ten users are 600; here it is the tenant's whole outbound
  * budget, so ten users are still 60. The cut is 10x and it does not decay as
  * the sender adds users or the victim adds listings.
  *
@@ -752,7 +752,7 @@ export const EXCHANGE_MESSAGE_LIMIT: RateLimitConfig = {
 };
 
 /**
- * Insurance quote requests: 20 per HOUR per (IP, userId).
+ * Insurance quote requests: 20 per HOUR per person.
  *
  * Threat model: outbound-email amplification, same family as
  * `EXCHANGE_INQUIRY_LIMIT` but with the dedup guard removed. Every lead sends
@@ -776,7 +776,7 @@ export const INSURANCE_LEAD_LIMIT: RateLimitConfig = {
 };
 
 /**
- * Knowledge-base ask (RAG Q&A): 10 requests per minute per (IP, userId).
+ * Knowledge-base ask (RAG Q&A): 10 requests per minute per person.
  *
  * Threat model: cost + abuse. Every call is an LLM completion over a
  * user-supplied string (`askKnowledgeBase`) — an ungated endpoint turns

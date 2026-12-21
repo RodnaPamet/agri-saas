@@ -691,19 +691,23 @@ Three tiers, each scoped to a different traffic class. Operator runbook:
 [`docs/rate-limiting.md`](docs/rate-limiting.md).
 
 - **Mutation tier** — `API_MUTATION_LIMIT` (60/min) on POST/PUT/DELETE/PATCH
-  for every route wrapped in `withApiErrorHandling`, keyed `(IP, userId)` BY
+  for every route wrapped in `withApiErrorHandling`, keyed on the PERSON BY
   DEFAULT. The wrapper resolves the userId itself; `getUserId` is an OVERRIDE
   for the rare route whose budget should be bounded by a TARGET user. Stricter
   presets (`LOGIN_LIMIT`, `SIGNUP_LIMIT`, `API_KEY_CREATE_LIMIT`,
   `EMAIL_DISPATCH_LIMIT`) are applied per route.
-- **`getBucket` caps a SHARED resource** and REPLACES the `(IP, userId)` portion
+  **The signed-in key carries NO IP**, on the read tier either: a phone changes
+  address all day and each change was a fresh budget. The IP keys only a
+  signed-out caller. Do not add a per-IP ceiling for signed-in traffic —
+  carrier NAT puts thousands of subscribers behind one address.
+- **`getBucket` caps a SHARED resource** and REPLACES the per-caller portion
   of the key — appending it keeps the per-caller split and changes nothing.
   Reach for it when the cost lands on somebody ELSE. **Derive the bucket from
   the URL**: the resolver runs BEFORE the handler, so a database read there is
   work an abusive caller can compel inside the check meant to stop them. It
   fails CLOSED onto the per-caller key.
 - **Read tier** — `API_READ_LIMIT` (120/min) at the Edge for tenant-scoped
-  **GETs AND HEADs**, keyed `(IP, userId, tenantSlug)`. Health probes and
+  **GETs AND HEADs**, keyed `(userId, tenantSlug)`. Health probes and
   `/api/docs` are excluded: operators must keep monitoring access during an
   attack.
   **HEAD is charged since #3315, and the method rule lives in ONE place** —
@@ -2536,7 +2540,7 @@ nature is exempted in `public-routes-self-authenticate` instead.
 
 **`PUBLIC_NOTICE_LIMIT` is 10/min per IP** — a tuning choice, not a new
 mechanism. `withApiErrorHandling` already defaults every mutation to
-`API_MUTATION_LIMIT` (60/min) keyed on `(IP, userId)` with the userId NULL when
+`API_MUTATION_LIMIT` (60/min) keyed on the person, or on the IP when
 anonymous. 10 rather than 60 because the harm is a flood burying real notices
 in the triage queue; not lower, because carrier-grade NAT puts a village behind
 one IPv4 and a genuine burst about one bad listing is what an incident looks

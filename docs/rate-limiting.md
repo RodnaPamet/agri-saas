@@ -11,9 +11,9 @@ spray attack does not consume the read budget for legitimate users.
 |------|--------|--------|------------|-----------|
 | **SCIM** | `SCIM_LIMIT` 300/min + `SCIM_IP_LIMIT` 600/min | 300/min per bearer, 600/min per source IP | Edge middleware (public-path branch) | `(bearer-fingerprint)` and `(IP)` |
 | **Auth** | tiered (10/30/60 per min) | 10/min for sign-in callbacks, `/api/auth/token*` and every `/api/auth/native/` leg; 30/min for session probes; 60/min for `/csrf` and `/providers` | Edge middleware | `(IP, ua-hash)` |
-| **Mutation** | `API_MUTATION_LIMIT` | 60 per minute | Node route handlers via `withApiErrorHandling` | `(IP, userId)` |
-| **Read** | `API_READ_LIMIT` | 120 per minute | Edge middleware | `(IP, userId, tenantSlug)` |
-| **Insurance lead** | `INSURANCE_LEAD_LIMIT` | 20 per **hour** | `POST /t/{slug}/insurance/leads`, scope `insurance-lead` | `(IP, userId)` |
+| **Mutation** | `API_MUTATION_LIMIT` | 60 per minute | Node route handlers via `withApiErrorHandling` | `userId`; IP when signed out |
+| **Read** | `API_READ_LIMIT` | 120 per minute | Edge middleware | `(userId, tenantSlug)`; IP when signed out |
+| **Insurance lead** | `INSURANCE_LEAD_LIMIT` | 20 per **hour** | `POST /t/{slug}/insurance/leads`, scope `insurance-lead` | `userId` |
 
 ### Why the native handoff legs are Edge-only
 
@@ -129,7 +129,7 @@ this in `tests/unit/api-read-rate-limit.test.ts`.
 
 ## Bucketing
 
-The read tier keys by **`(IP, userId, tenantSlug)`**. Two consequences:
+The read tier keys by **`(userId, tenantSlug)`**. Two consequences:
 
 - **Per-tenant isolation**: the same user accessing tenant A and
   tenant B has two independent budgets. A runaway tab in tenant A
@@ -139,8 +139,16 @@ The read tier keys by **`(IP, userId, tenantSlug)`**. Two consequences:
   service to coworkers.
 
 The auth tier keys by `(IP, ua-hash)` because it runs pre-authentication
-(no `userId` available yet); the mutation tier keys by `(IP, userId)`
+(no `userId` available yet); the mutation tier keys by `userId`
 because it runs in-handler after the wrapper has resolved the user.
+
+**A signed-in key carries no address.** A phone changes address through the
+day, and while the IP was in the key every change was a fresh budget, so a
+limit written "per person" was per person per network. The IP is used only for
+a signed-out caller. There is no additional per-IP ceiling for signed-in
+traffic: a carrier's shared address carries thousands of unrelated
+subscribers, so a ceiling that noticed several accounts on one address would
+also refuse a busy village.
 
 ## 429 response shape
 

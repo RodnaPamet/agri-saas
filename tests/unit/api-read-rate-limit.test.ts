@@ -184,6 +184,17 @@ describe('checkApiReadRateLimit (memory mode)', () => {
         expect(otherUser.ok).toBe(true);
     });
 
+    it('is one budget for one person, whatever address they read from', async () => {
+        for (let i = 0; i < API_READ_LIMIT.maxAttempts; i++) {
+            const from = fakeReq({ 'x-forwarded-for': `203.0.113.${i % 50}` });
+            expect((await checkApiReadRateLimit(from, 'roamer', 'acme-corp')).ok).toBe(true);
+        }
+        const next = fakeReq({ 'x-forwarded-for': '198.51.100.7' });
+        expect((await checkApiReadRateLimit(next, 'roamer', 'acme-corp')).ok).toBe(false);
+        // Control: a signed-out caller on that address has not been charged.
+        expect((await checkApiReadRateLimit(next, null, 'acme-corp')).ok).toBe(true);
+    });
+
     it('isolates buckets per tenant — same user across tenants is independent', async () => {
         const req = fakeReq({ 'x-forwarded-for': '203.0.113.1' });
         // Burn user-1's budget in tenant A.

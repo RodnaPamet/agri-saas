@@ -6,10 +6,10 @@
  *   1. A canonical IP extractor that walks the standard fallback
  *      chain (`x-forwarded-for` → `x-real-ip` → Next's own
  *      `request.ip` → `'unknown'`).
- *   2. A keying strategy: `<scope>:ip:<ip>:<actor>` where `actor`
- *      is `u:<userId>` when authenticated, `anon` otherwise. This
- *      ensures authenticated users get their own budget per (IP,
- *      user) pair while anonymous traffic shares a per-IP bucket.
+ *   2. A keying strategy: `<scope>:u:<userId>` for a signed-in caller,
+ *      `<scope>:ip:<ip>:anon` otherwise. One person has one budget
+ *      whatever network they are on; anonymous traffic shares a
+ *      per-IP bucket, because there is no person to key on.
  *   3. `enforceRateLimit(req, ctx)` — returns a canonical 429
  *      response (RFC-compliant `Retry-After` header + safe JSON body)
  *      when the budget is exhausted, `null` otherwise.
@@ -83,8 +83,8 @@ export interface RateLimitScope {
     /**
      * Cap a SHARED RESOURCE rather than an individual caller.
      *
-     * The default key is `<scope>:ip:<ip>:u:<userId>`, which bounds one
-     * client. That is the right shape for login attempts or API-key
+     * The default key is `<scope>:u:<userId>`, which bounds one
+     * person. That is the right shape for login attempts or API-key
      * creation, where the abuser IS the caller. It is the wrong shape
      * when the thing being protected is somebody ELSE's surface: a
      * tenant with N users gets N budgets, and they all land on one
@@ -150,17 +150,24 @@ export function getClientIp(req: NextRequest | Request): string {
 /**
  * Build the canonical rate-limit key.
  *
- *   <scope>:ip:<ip>:u:<userId>   → authenticated
- *   <scope>:ip:<ip>:anon         → unauthenticated
+ *   <scope>:u:<userId>     → authenticated
+ *   <scope>:ip:<ip>:anon   → unauthenticated
  *
- * Keeping the scope first makes grep/log-filtering easy; keeping the
- * IP before userId means a run of auth failures from a single IP
- * (spraying usernames) clusters under one IP prefix.
+ * The scope comes first so grep and log filters stay easy.
+ *
+ * The signed-in key carries NO address. A phone changes address all day,
+ * and with the IP in the key each change was a fresh budget, so a limit
+ * stated per person held only per person per network. Knowing the person
+ * makes the address redundant.
+ *
+ * There is deliberately no extra per-IP ceiling for signed-in traffic. The
+ * next paragraph is why: any number low enough to notice several accounts on
+ * one address is a number a carrier's egress can reach honestly.
  *
  * CGNAT rationale — DO NOT "simplify" the authenticated key to IP-only.
  * This is a mobile-first product: most users arrive over carrier
  * networks, where carrier-grade NAT puts *thousands* of unrelated
- * subscribers behind ONE public IPv4. The `u:<userId>` component is
+ * subscribers behind ONE public IPv4. The `u:<userId>` key is
  * what gives each authenticated mobile user their OWN bucket — drop it
  * and a single busy user (or one abuser) behind a carrier NAT would
  * throttle every other subscriber sharing that egress IP. The `anon`
@@ -178,8 +185,7 @@ export function buildRateLimitKey(
     // it instead would keep the per-caller split and change nothing about
     // the exposure it exists to close.
     if (bucket) return `${scope}:${bucket}`;
-    const actor = userId ? `u:${userId}` : 'anon';
-    return `${scope}:ip:${ip}:${actor}`;
+    return userId ? `${scope}:u:${userId}` : `${scope}:ip:${ip}:anon`;
 }
 
 // ─── Response shape ──────────────────────────────────────────────────

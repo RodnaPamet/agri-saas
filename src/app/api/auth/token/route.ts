@@ -120,7 +120,7 @@ async function handleIssue(req: NextRequest): Promise<NextResponse> {
  * TWO rate limits apply and that is deliberate, not redundant: middleware's
  * `checkAuthRateLimit` caps this path at 10/min per (IP, ua-hash) BEFORE the
  * handler runs — the right key pre-authentication — and `LOGIN_LIMIT` here adds
- * a per-(IP, userId) cap for a caller that is already authenticated. The
+ * a per-person cap for a caller that is already authenticated. The
  * stricter of the two governs; neither alone covers both key shapes.
  */
 export const POST = withApiErrorHandling(handleIssue, {

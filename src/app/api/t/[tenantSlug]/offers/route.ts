@@ -31,7 +31,7 @@ import { jsonWithETag } from '@/lib/http/etag';
  * `Promotion` has no `tenantId` — it is one cross-tenant catalogue — but this
  * sits under `/api/t/{tenantSlug}/` because the CALLER is a farm member, and
  * that is the segment the Edge read tier already covers (`API_READ_LIMIT`,
- * keyed `(IP, userId, tenantSlug)`). At `/api/offers` it would be exempt from
+ * keyed `(userId, tenantSlug)`). At `/api/offers` it would be exempt from
  * that tier for no gain. `hasRequested` is viewer-relative too, so the tenant
  * is load-bearing for the payload and not only for the gate.
  *
