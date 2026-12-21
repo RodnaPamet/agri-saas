@@ -370,7 +370,6 @@ describe('ClaudeProvider counts what a call cost, however it ended', () => {
 
     it('a call that never reached the model costs nothing', async () => {
         const refused = new Error('connect ECONNREFUSED');
-        // eslint-disable-next-line require-yield
         anthropicStream.mockReturnValue((async function* () { throw refused; })());
         anthropicCreate.mockRejectedValue(refused);
         expect(spentUsage(await failure(provider().complete({ ...ask, stream: true })))).toBeUndefined();
