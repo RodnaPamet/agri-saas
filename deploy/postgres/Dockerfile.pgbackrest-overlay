@@ -1,0 +1,31 @@
+# pgBackRest ON TOP OF the image production already runs (P11.3, #1202).
+#
+# WHY THIS FILE EXISTS. `Dockerfile` beside it describes what a FRESH build
+# gets: `FROM postgres:16-trixie`, a mutable tag, plus whatever PGDG serves
+# today. On 2026-12-21 that build on the VM (which had no local copy of the
+# base) produced Postgres 16.16, pgvector 1.0.0 and PostGIS 3.7.0, while the
+# running image is 16.15, pgvector 0.8.6 and PostGIS 3.6.4. Enabling WAL
+# archiving must not also upgrade the database engine and two extensions
+# under a live cluster. An upgrade is its own change, with ALTER EXTENSION
+# steps and a rollback.
+#
+# So production gets THIS: the running image, unchanged, plus one package.
+#
+#   docker build -f deploy/postgres/Dockerfile.pgbackrest-overlay \
+#     --build-arg BASE_IMAGE=agrent-db:pre-p113 -t agrent-db:local deploy/postgres
+#
+# BASE_IMAGE has no default on purpose. A default would be a tag that resolves
+# to something different on each host, which is the failure this file exists
+# to avoid. Name the image you mean.
+#
+# `--no-upgrade` stops apt touching anything already installed among the named
+# packages. A dependency pgbackrest pulls in can still arrive NEW, which is why
+# the procedure diffs the FULL package list before and after, and stops on any
+# CHANGED version, not merely on the three extension packages.
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends --no-upgrade pgbackrest \
+    && rm -rf /var/lib/apt/lists/* \
+    && install -d -o postgres -g postgres -m 0750 /var/log/pgbackrest /var/lib/pgbackrest /var/spool/pgbackrest
