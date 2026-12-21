@@ -149,11 +149,13 @@ function getClientIp(req: NextRequest): string {
  * "distinct tokens get distinct buckets and the raw secret never lands in a
  * key", not collision resistance. A collision merely makes two callers share
  * a budget, which the per-IP ceiling already tolerates.
+ *
+ * Null when no bearer was presented. A signed webhook never carries one.
  */
-function fingerprintBearer(header: string | null): string {
-    if (!header) return 'none';
+function fingerprintBearer(header: string | null): string | null {
+    if (!header) return null;
     const token = header.startsWith('Bearer ') ? header.slice(7) : header;
-    if (!token) return 'none';
+    if (!token) return null;
     let h = 5381;
     for (let i = 0; i < token.length; i++) {
         h = ((h << 5) + h + token.charCodeAt(i)) | 0;
@@ -223,7 +225,11 @@ export async function checkScimRateLimit(req: NextRequest): Promise<ScimRateLimi
     const ip = getClientIp(req);
     const bearer = fingerprintBearer(req.headers.get('authorization'));
 
-    const tokenKey = `rl:scim:b:${bearer}`;
+    // With no bearer there is no credential to budget by, so the caller's own
+    // address stands in. One bucket for "no bearer" would be shared by every
+    // webhook sender on the internet, and any one of them could spend the
+    // payment provider's allowance.
+    const tokenKey = bearer === null ? `rl:scim:b:none:${ip}` : `rl:scim:b:${bearer}`;
     const ipKey = `rl:scim-ip:ip:${ip}`;
 
     let tokenBucket: Bucket;

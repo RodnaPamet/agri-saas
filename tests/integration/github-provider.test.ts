@@ -335,6 +335,19 @@ describe('GitHub Branch Protection Provider', () => {
             expect(isValid).toBe(true);
         });
 
+        it('verifies the bytes that were sent, not a re-serialised body', () => {
+            const rawBody = '{\n  "action": "edited"\n}';
+            const payload = {
+                provider: 'github',
+                headers: { 'x-hub-signature-256': `sha256=${computeHmacSha256(rawBody, secret, 'hex')}` },
+                body: JSON.parse(rawBody) as unknown,
+                receivedAt: new Date(),
+            };
+            expect(provider.verifyWebhookSignature({ ...payload, rawBody }, secret)).toBe(true);
+            // No raw text to check: refused rather than guessed at.
+            expect(provider.verifyWebhookSignature(payload, secret)).toBe(false);
+        });
+
         it('rejects invalid signature', () => {
             const isValid = provider.verifyWebhookSignature({
                 provider: 'github',

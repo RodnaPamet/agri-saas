@@ -23,7 +23,7 @@
  *
  *   secrets:
  *     token:         GitHub personal access token or app token
- *     webhookSecret: Webhook signing secret (optional)
+ *     webhookSecret: Webhook signing secret (optional; without it deliveries are refused)
  *
  * @module integrations/providers/github
  */
@@ -240,7 +240,7 @@ export class GitHubProvider implements ScheduledCheckProvider, WebhookEventProvi
                 type: 'string',
                 required: false,
                 placeholder: 'whsec_...',
-                description: 'Optional: webhook signing secret for incoming events',
+                description: 'Webhook signing secret. Without it incoming events are refused.',
             },
         ],
     };
@@ -369,10 +369,11 @@ export class GitHubProvider implements ScheduledCheckProvider, WebhookEventProvi
         const sigHeader = payload.headers['x-hub-signature-256'] || '';
         if (!sigHeader) return false;
 
-        // Reconstruct raw body for verification
-        const rawBody = typeof payload.body === 'string'
-            ? payload.body
-            : JSON.stringify(payload.body);
+        // The signature covers the bytes GitHub sent. Re-serialising the parsed
+        // body loses its whitespace and key order, so without the raw text
+        // there is nothing to verify.
+        const rawBody = payload.rawBody ?? (typeof payload.body === 'string' ? payload.body : null);
+        if (rawBody === null) return false;
 
         return verifyGitHubSignature(rawBody, sigHeader, secret);
     }

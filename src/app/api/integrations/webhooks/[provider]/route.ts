@@ -5,25 +5,21 @@
  * Routes incoming webhooks to the correct provider handler.
  *
  * Security:
- *   - Reads raw body for signature verification (not parsed JSON)
+ *   - Per-IP budget, taken before the body is read. The Edge tier covers this
+ *     path too, but its counters are per process and shared with SCIM
+ *   - Reads the raw body, up to a cap, for signature verification
  *   - Resolves tenant from IntegrationConnection (never from caller)
- *   - Validates signature before processing
- *   - Returns 200 for valid events (even if processing fails) to prevent retries
+ *   - Verifies the signature BEFORE anything is stored
+ *   - Returns 200 for authentic events (even if processing fails) to prevent retries
  *   - Never exposes internal errors in responses
- *
- * Flow:
- *   1. Extract provider from URL params
- *   2. Read raw body and headers
- *   3. Persist raw event as IntegrationWebhookEvent (status: received)
- *   4. Resolve IntegrationConnection → tenant
- *   5. Verify signature using connection's webhook secret
- *   6. Dispatch to provider-specific handler
- *   7. Update event status (processed/ignored/error)
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { processIncomingWebhook } from '@/app-layer/usecases/webhook-processor';
 import { logger } from '@/lib/observability/logger';
 import { jsonResponse } from '@/lib/api-response';
+import { BodyTooLargeError, readTextCapped, WEBHOOK_MAX_BODY_BYTES } from '@/lib/http/capped-body';
+import { enforceRateLimit, isRateLimitBypassed } from '@/lib/security/rate-limit-middleware';
+import { INTEGRATION_WEBHOOK_LIMIT } from '@/lib/security/rate-limit';
 
 interface RouteParams {
     params: Promise<{ provider: string }>;
@@ -37,9 +33,17 @@ export async function POST(req: NextRequest, props: RouteParams): Promise<NextRe
         return jsonResponse({ error: 'Missing provider' }, { status: 400 });
     }
 
+    if (!isRateLimitBypassed()) {
+        const limited = await enforceRateLimit(req, {
+            scope: 'integration-webhook',
+            config: INTEGRATION_WEBHOOK_LIMIT,
+        });
+        if (limited.response) return limited.response;
+    }
+
     try {
         // Read raw body BEFORE parsing — needed for signature verification
-        const rawBody = await req.text();
+        const rawBody = await readTextCapped(req, WEBHOOK_MAX_BODY_BYTES);
 
         // Collect relevant headers (lowercase keys)
         const headers: Record<string, string> = {};
@@ -76,6 +80,9 @@ export async function POST(req: NextRequest, props: RouteParams): Promise<NextRe
             status: result.status,
         });
     } catch (err) {
+        if (err instanceof BodyTooLargeError) {
+            return jsonResponse({ error: 'Payload too large' }, { status: 413 });
+        }
         // Never expose internal errors
         logger.error('Webhook route: unexpected error', {
             component: 'integrations',

@@ -377,7 +377,7 @@ describe('Webhook → Sync Orchestrator dispatch', () => {
 
         const result = await processIncomingWebhook(WEBHOOK_INPUT);
 
-        expect(result.status).toBe('ignored');
+        expect(result.status).toBe('auth_failed');
         expect(mockOrchestrator.handleWebhookEvent).not.toHaveBeenCalled();
     });
 
