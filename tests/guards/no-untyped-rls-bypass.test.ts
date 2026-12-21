@@ -305,7 +305,10 @@ describe('the typed bypass is actually USED — not a control that only exists',
         // notifications. Its own reason (`push-device-token-handover`): a
         // DELETE bounded by (iOS, this exact token, a different user), which
         // returns nothing.
-        expect(callers.length).toBeLessThanOrEqual(15);
+        // 15 -> 16: `ai/deployment-budget.ts` (`ai-deployment-usage`), one SUM
+        // of AI tokens over every farm, compared with the deployment ceiling.
+        // The question is about the sum, so no single tenant context can ask it.
+        expect(callers.length).toBeLessThanOrEqual(16);
 
         // ── and the SITES, because the file count hid five of them ──
         //
@@ -445,7 +448,8 @@ describe('the typed bypass is actually USED — not a control that only exists',
         // file that already bypasses, so the FILE count is unchanged. Its own
         // reason rather than `channel-author-farm-handle`, which resolves a
         // handle, not a listing.
-        expect(sites.length).toBeLessThanOrEqual(34);
+        // 34 -> 35: the deployment-wide AI token SUM (see the file count above).
+        expect(sites.length).toBeLessThanOrEqual(35);
 
         // The floor, and it is an INVARIANT rather than a second hardcoded
         // number: every file that bypasses contains at least one call, so

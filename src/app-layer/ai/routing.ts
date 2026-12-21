@@ -32,7 +32,9 @@ import type { RequestContext } from '@/app-layer/types';
 import { logger } from '@/lib/observability/logger';
 import { traceOperation } from '@/lib/observability';
 import { assertAiTierAllowed, type AiTier } from '@/lib/billing/entitlements';
-import { assertAiBudget } from './budget';
+import type { AiBudgetStatus } from './budget';
+import { withAiBudget } from './budget-reservation';
+import { estimateMessageTokens } from './token-estimate';
 import { recordAiUsage } from './usage';
 import { estimateCostMicros } from './cost';
 import { recordAiCompletion } from '@/lib/observability/ai-metrics';
@@ -508,8 +510,24 @@ export async function completeWithRouting<T = unknown>(
     // 2. Entitlement tier gate — cheap denial before any model call.
     await assertAiTierAllowed(ctx, route.tier);
 
-    // 3. Monthly token budget — hard-stop at limit, soft-warn near it.
-    const budget = await assertAiBudget(ctx);
+    // 3. Monthly token budget — hard-stop at limit, soft-warn near it. Held
+    //    for the length of the call, so calls started together count each other.
+    const estimatedTokens =
+        estimateMessageTokens(opts.messages) +
+        Math.min(opts.maxTokens ?? route.maxTokens, route.maxTokens);
+    return withAiBudget(ctx, estimatedTokens, (budget) =>
+        completeWithinBudget(ctx, task, route, opts, budget),
+    );
+}
+
+/** Steps 4 onwards of `completeWithRouting`, with the budget already held. */
+async function completeWithinBudget<T>(
+    ctx: RequestContext,
+    task: AiTask,
+    route: ReturnType<typeof routeTask>,
+    opts: AiCompleteOptions<T>,
+    budget: AiBudgetStatus,
+): Promise<AiCompletion<T>> {
     if (budget.softWarn) {
         logger.warn('ai budget soft-warn: tenant nearing monthly token cap', {
             component: 'ai',

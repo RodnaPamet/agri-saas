@@ -371,6 +371,11 @@ export function commonErrorResponses(): RouteConfig['responses'] {
                 'Bulgarian user the reset lands at 02:00 or 03:00 on the 1st (EET/EEST), ' +
                 'so copy naming a DAY would be wrong for a few hours each month. Raised ' +
                 'by agrent-ios, which got this right before the spec said it.\n' +
+                'Two more AI refusals arrive at OTHER statuses. `AI_BUDGET_IN_USE` (409): ' +
+                'the farm is near its limit and its own running AI requests have the rest ' +
+                'reserved, so the same request may succeed in a moment. ' +
+                '`AI_DEPLOYMENT_LIMIT_REACHED` (503): AI is paused for every farm on this ' +
+                'installation, and nothing about this farm is exhausted.\n' +
                 '- `AI_TIER_NOT_ALLOWED` — the requested model TIER is above this plan\'s ' +
                 'ceiling. Params: `plan`, `tier`, `ceiling`. Distinct from the budget code ' +
                 'on purpose: the refusal is on capability, not on spend, so retrying at ' +

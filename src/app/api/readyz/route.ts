@@ -92,6 +92,11 @@
  *                            "perTenantLimitBytes": N }
  *                       // BUCKETED, never an exact total, because this
  *                       // endpoint is anonymous. `unknown` is a failed read.
+ *       "aiDeploymentBudget": { "state": "ok" | "near_limit" | "reached"
+ *                                        | "unknown" }
+ *                       // All farms' AI tokens this month against
+ *                       // AI_DEPLOYMENT_TOKENS_MONTHLY. No figures: this
+ *                       // endpoint is anonymous.
  *       "cardHealth": { "state": "ok" | "cards_missing" | "stale"
  *                                | "never_recorded" | "unknown",
  *                       "at"?: ISO, "day"?: "YYYY-MM-DD",
@@ -173,6 +178,7 @@ import { workerHeartbeatCapability } from '@/app-layer/jobs/worker-heartbeat-cap
 import { cardHealthCapability } from '@/lib/channels/card-health-capability';
 import { marketFeedsCapability } from '@/lib/market/feed-health-capability';
 import { documentStorageCapability } from '@/lib/documents/storage-capability';
+import { aiDeploymentBudgetCapability } from '@/app-layer/ai/deployment-usage';
 import { socialSloCapability } from '@/lib/slo/social-slo-capability';
 import { jsonResponse } from '@/lib/api-response';
 import { SERVICE_ID } from '@/lib/service-identity';
@@ -483,6 +489,11 @@ export async function GET() {
     // `@prisma/client` with `PrismaClient` alone.
     const documentStorage = await documentStorageCapability(prisma);
 
+    // What every farm's AI used this month against the deployment ceiling.
+    // WATCHED, not gated: when it is reached farm AI answers 503 and nothing
+    // else is affected, so without this the first signal would be a farmer.
+    const aiDeploymentBudget = await aiDeploymentBudgetCapability(prisma);
+
     // P11.2 (#1202) — the social SLOs. WATCHED, not gated, like every sibling:
     // a slow push or an old DSA notice is a degraded social surface, not an
     // outage, and this endpoint is the readiness check's target. The social
@@ -526,6 +537,7 @@ export async function GET() {
                 mailCanary,
                 worker,
                 documentStorage,
+                aiDeploymentBudget,
                 cardHealth,
                 marketFeeds,
                 socialSlo,

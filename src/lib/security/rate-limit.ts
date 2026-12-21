@@ -429,6 +429,19 @@ export const PHOTO_HINT_LIMIT: RateLimitConfig = {
 };
 
 /**
+ * «Сканирай фактура» — 20 invoice scans per HOUR per caller.
+ *
+ * Each scan is a paid document read, the most expensive single call a farm can
+ * make, so the default tier (60/min) is not a bound on it. An hour for
+ * `PHOTO_HINT_LIMIT`'s reason. Twenty, not ten, because month-end is a pile of
+ * paper: somebody entering a folder of invoices scans one every few minutes.
+ */
+export const INVOICE_SCAN_LIMIT: RateLimitConfig = {
+    maxAttempts: 20,
+    windowMs: 60 * 60 * 1000,
+};
+
+/**
  * Channel posts AND replies — 20 per minute per person (P11.9, owner ruling
  * 2026-12-21).
  *

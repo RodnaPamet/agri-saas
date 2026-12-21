@@ -111,6 +111,11 @@ export type RlsBypassReason =
      * tenant, no description.
      */
     | 'channel-listing-card-state'
+    /**
+     * The monthly AI token total across every farm. It is one SUM compared
+     * with an operator's ceiling: no row and no farm leaves the query.
+     */
+    | 'ai-deployment-usage'
     | 'channel-card-generation'
     | 'channel-digest'
     /** NextAuth JWT callback discovering a user's tenant memberships. */
@@ -432,6 +437,7 @@ const REASON_REGISTRY: Record<RlsBypassReason, true> = {
     'exchange-farm-attribution': true,
     'channel-author-farm-handle': true,
     'channel-listing-card-state': true,
+    'ai-deployment-usage': true,
     'channel-card-generation': true,
     'channel-digest': true,
     'auth-tenant-discovery': true,
