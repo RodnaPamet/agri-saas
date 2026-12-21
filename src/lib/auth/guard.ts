@@ -1141,7 +1141,11 @@ export function isOperatorAllowedPath(pathname: string, slug: string): boolean {
         // already use are untouched.
         if (/^\/api\/t\/[^/]+\/locations\/[^/]+\/(cadastre-import|spatial-import|farm-record|farm-records)(\/|$|\?)/.test(pathname)) return false;
         if (/^\/api\/t\/[^/]+\/locations\/bulk(\/|$|\?)/.test(pathname)) return false;
-        return /^\/api\/t\/[^/]+\/(farm-tasks|field-operations|tasks|locations|agro)(\/|$|\?)/.test(pathname);
+        // map-markers — the farm's own pins on that map (agrent-ios #833,
+        //   owner 2026-12-21: READ-ONLY for this persona). The path is
+        //   allowed; every marker write is `assertCanWrite`, which a
+        //   MECHANISATOR (level 1) never passes.
+        return /^\/api\/t\/[^/]+\/(farm-tasks|field-operations|tasks|locations|agro|map-markers)(\/|$|\?)/.test(pathname);
     }
     return (
         pathname === `/t/${slug}/my-work` ||

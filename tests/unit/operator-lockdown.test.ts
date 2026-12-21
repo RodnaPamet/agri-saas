@@ -34,7 +34,15 @@ describe('isOperatorAllowedPath — allowed surfaces', () => {
         expect(isOperatorAllowedPath('/api/t/acme/locations/loc-1/parcels', slug)).toBe(true);
         expect(isOperatorAllowedPath('/api/t/acme/locations/loc-1/basemap/1/2/3', slug)).toBe(true);
         expect(isOperatorAllowedPath('/api/t/acme/agro/ndvi-tiles', slug)).toBe(true);
+        // The farm's map markers, read-only (agrent-ios #833): the path is
+        // open, and the writes are refused by `assertCanWrite` — held in
+        // tests/integration/farm-markers.test.ts.
+        expect(isOperatorAllowedPath('/api/t/acme/map-markers', slug)).toBe(true);
+        expect(isOperatorAllowedPath('/api/t/acme/map-markers/mk-1/photo', slug)).toBe(true);
+        // A prefix match must not open a sibling that merely starts the same.
+        expect(isOperatorAllowedPath('/api/t/acme/map-markersx', slug)).toBe(false);
     });
+
 });
 
 describe('isOperatorAllowedPath — blocked surfaces', () => {
