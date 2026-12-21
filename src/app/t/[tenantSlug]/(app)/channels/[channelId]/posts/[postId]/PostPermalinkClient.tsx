@@ -46,6 +46,13 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Heading } from '@/components/ui/typography';
 import { apiGet } from '@/lib/api-client';
 import { makeAuthorLabel, type ChannelAuthor } from '@/lib/channels/author-label';
+import {
+    channelAttachmentView,
+    type AttachmentLabels,
+    type ChannelAttachmentWire,
+} from '@/lib/channels/attachment-view';
+
+import { useChannelPostSafety } from '../../../channel-post-safety';
 
 interface PostWire {
     id: string;
@@ -57,6 +64,16 @@ interface PostWire {
     deleted: boolean;
     resolvedAt: string | null;
     replyCount: number;
+    /** A machine-written card, or null — only its presence is read here. */
+    card?: unknown;
+    /** P9.6 — metadata only; the bytes are behind membership. */
+    attachment?: ChannelAttachmentWire | null;
+}
+
+interface ChannelWire {
+    id: string;
+    joined: boolean;
+    banned: boolean;
 }
 
 interface PostResponse {
@@ -75,13 +92,25 @@ export function PostPermalinkClient({
     channelId,
     postId,
     myUserId,
+    personBlocksEnabled = false,
 }: {
     tenantSlug: string;
     channelId: string;
     postId: string;
     myUserId: string;
+    /** `social.person-blocks`, resolved on the server page. */
+    personBlocksEnabled?: boolean;
 }) {
     const t = useTranslations('channels');
+    const tChat = useTranslations('chat');
+    const attachmentLabels: AttachmentLabels = React.useMemo(
+        () => ({
+            photo: tChat('photoAttachment'),
+            voice: tChat('voiceAttachment'),
+            membersOnly: tChat('attachmentMembersOnly'),
+        }),
+        [tChat],
+    );
     const authorLabel = React.useMemo(
         () => makeAuthorLabel((vars) => t('authorNameAndFarm', vars)),
         [t],
@@ -99,16 +128,48 @@ export function PostPermalinkClient({
     // Conditional on the post having any, so a reply's permalink issues no
     // second request: `null` as the SWR key is how a fetch is skipped.
     const wantsReplies = Boolean(data && !data.parentPostId && data.post.replyCount > 0);
-    const { data: thread } = useSWR<RepliesResponse>(
+    const { data: thread, mutate: mutateThread } = useSWR<RepliesResponse>(
         wantsReplies ? `${postPath}/replies` : null,
         (url: string) => apiGet<RepliesResponse>(url),
     );
 
+    // Membership decides whether attachment BYTES are requested at all — the
+    // same directory read the feed makes, so SWR serves it from one cache.
+    const { data: dir } = useSWR<{ channels: ChannelWire[] }>(
+        '/api/social/channels',
+        (url: string) => apiGet<{ channels: ChannelWire[] }>(url),
+    );
+    const channel = dir?.channels.find((c) => c.id === channelId);
+    const channelKnown = Boolean(channel);
+    const joined = channel?.joined === true;
+    const banned = channel?.banned === true;
+    const membership = React.useMemo(
+        () => (channelKnown ? { joined, banned } : undefined),
+        [channelKnown, joined, banned],
+    );
+
+    const posts = React.useMemo(
+        () => (data ? [data.post, ...(thread?.replies ?? [])] : []),
+        [data, thread],
+    );
+
+    const safety = useChannelPostSafety({
+        posts,
+        myUserId,
+        personBlocksEnabled,
+        // A blocked person's replies leave the thread in the QUERY; refetch.
+        // The post itself stays (`readPost` is addressed by id), which is why
+        // the bubble's controls are the thing that changes, not the page.
+        onBlocked: () => {
+            void mutate();
+            void mutateThread();
+        },
+    });
+
     const messages: TimelineMessage[] = React.useMemo(() => {
-        if (!data) return [];
         // NO reversal — see the header. The post, then its answers in the
         // order they were given.
-        return [data.post, ...(thread?.replies ?? [])].map((p) => ({
+        return posts.map((p) => ({
             id: p.id,
             senderUserId: p.authorUserId,
             body: p.body,
@@ -119,8 +180,10 @@ export function PostPermalinkClient({
             // author's.
             deleted: p.deleted,
             senderLabel: authorLabel(p.author),
+            attachment: channelAttachmentView(p, membership, attachmentLabels),
+            blockable: safety.isBlockable(p),
         }));
-    }, [data, thread, authorLabel]);
+    }, [posts, authorLabel, membership, attachmentLabels, safety.isBlockable]);
 
     return (
         <div className="flex h-full min-h-0 flex-col">
@@ -169,10 +232,12 @@ export function PostPermalinkClient({
                         </div>
                     ) : null}
 
+                    {safety.dialogs}
                     <MessageTimeline
                         messages={messages}
                         myUserId={myUserId}
                         className="min-h-0 flex-1"
+                        {...safety.timelineProps}
                     />
 
                     {wantsReplies && thread?.hasMore ? (
