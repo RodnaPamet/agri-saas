@@ -2886,6 +2886,19 @@ latency one — nothing waits on a score, and an even spread across the month
 beats spending the whole budget in a few runs and leaving the rest of the month
 unscored.
 
+**And it is OFF: `moderation.notice-score`, default OFF** (owner ruling OD32,
+2026-12-21) — DSA notice scoring stays off until a lawyer signs off a
+legitimate-interest assessment. The job reads the flag FIRST, with no user,
+before the queue query and the budget check, so while it is off it reads no
+notice, calls no model, writes no `NoticeScore` and spends nothing, and logs
+`notice-score.skipped` with `skippedReason: 'flag_off'`. Production has no row,
+which is the decided state (`DELIBERATELY_ROWLESS_FLAG_KEYS`). The key is not
+`trust-safety.…` because `FLAG_KEY_PATTERN` allows no hyphen in the first
+segment. **The LIA must exist first**; then
+`PUT /api/admin/feature-flags` with `x-platform-admin-key` and
+`{"key":"moderation.notice-score","enabled":true}` — NO cohorts, because a job
+carries no user — and delete the rowless entry in the same change.
+
 ### P5.9 — suspension, and why the check is in `getSessionOrThrow` of all places
 
 `User.suspendedAt` is read on every authenticated request but ONE, so a suspension takes

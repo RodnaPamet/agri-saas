@@ -31,10 +31,23 @@
  * allowed to do nothing at all — no key configured, budget exhausted, provider
  * down — and the only consequence is that a column stays empty. That is why
  * every failure here is counted and logged rather than retried hard.
+ *
+ * ## OFF until a legitimate-interest assessment exists (OD32)
+ *
+ * Owner ruling 2026-12-21: DSA notice scoring is OFF until a lawyer signs off a
+ * legitimate-interest assessment. The job is gated on the runtime flag
+ * `moderation.notice-score`, resolved with NO user (a scheduled job has none,
+ * so a cohort-gated row would answer off — turning it on is `enabled = true`
+ * with no cohorts). The flag is read FIRST: before the configuration check,
+ * before the queue query and before the scorer's platform-budget check, so
+ * while it is off the job reads no notice, calls no model, writes no
+ * `NoticeScore` row and spends nothing. A missing row is off, so production —
+ * which has none — stops scoring on deploy.
  */
 import { randomUUID } from 'node:crypto';
 
 import prisma from '@/lib/prisma';
+import { isFeatureEnabled } from '@/lib/feature-flags';
 import { logger } from '@/lib/observability/logger';
 import { scoreNotice, isNoticeScoringConfigured } from '@/app-layer/ai/notice-scorer';
 import type { JobRunResult } from './types';
@@ -66,6 +79,36 @@ export async function runNoticeScore(
     let scanned = 0;
     let actioned = 0;
     let skipped = 0;
+
+    // OD32 (owner ruling 2026-12-21). Checked before EVERYTHING — the queue
+    // read, the configuration check and the scorer's budget check — so an off
+    // flag means no notice is read and nothing is spent. A string literal so
+    // an operator can find the flag by reading the job.
+    if (!(await isFeatureEnabled('moderation.notice-score', null))) {
+        const completedAt = new Date();
+        // A structured reading, not a `[tag]` console line: a scheduled job's
+        // denominator belongs in the log FIELDS, where it is queryable.
+        logger.info('notice-score.skipped', {
+            component: 'notice-score',
+            jobRunId,
+            skippedReason: 'flag_off',
+            flag: 'moderation.notice-score',
+        });
+        return {
+            result: {
+                jobName: 'notice-score',
+                jobRunId,
+                success: true,
+                startedAt: startedAt.toISOString(),
+                completedAt: completedAt.toISOString(),
+                durationMs: completedAt.getTime() - startedAt.getTime(),
+                itemsScanned: 0,
+                itemsActioned: 0,
+                itemsSkipped: 0,
+                details: { skippedReason: 'flag_off' },
+            },
+        };
+    }
 
     // Checked before the query so an unconfigured deployment does no work at
     // all. `scoreNotice` would return null for every row anyway, but reading
