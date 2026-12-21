@@ -37,6 +37,11 @@ describe('the committed dataset', () => {
         // Euro per hectare to euro per decare is a division, never the peg.
         expect(served(pepper!).perDaEurCents).toBe(15103);
         expect(served(pepper!).perDaOver30EurCents).toBe(10069);
+        // Campaign 2025 area payments in euro, from the МЗХ's final orders.
+        const opdu = BENCHMARKS.supportRates.find((r) => r.scheme === 'opdu')!;
+        expect(served(opdu).perDaEurCents).toBe(1023);
+        const dp = BENCHMARKS.supportRates.find((r) => r.scheme === 'dp-opdu')!;
+        expect(served(dp).perDaEurCents).toBe(1207);
         // Every fruit-and-vegetable scheme moved; only protein stays on 2024.
         const old = BENCHMARKS.supportRates.filter((r) => r.campaign !== 2025).map((r) => r.scheme);
         expect(old).toEqual(['protein']);
@@ -46,8 +51,14 @@ describe('the committed dataset', () => {
         const peas = benchmarksFor({ commodity: 'peas' });
         expect(peas.yields.map((y) => y.commodity)).toEqual(['peas']);
         expect(peas.supportRates.map((r) => r.scheme)).toContain('protein');
-        // Wheat has no coupled scheme; an empty list there is a real answer.
-        expect(benchmarksFor({ commodity: 'wheat' }).supportRates).toEqual([]);
+        // Wheat has no coupled scheme, but every crop gets the area payments
+        // (#3724; owner 2026-12-21): ОПДУ and the redistributive payment.
+        const wheat = benchmarksFor({ commodity: 'wheat' }).supportRates;
+        expect(wheat.map((r) => r.scheme)).toEqual(['opdu', 'dp-opdu']);
+        expect(wheat.every((r) => r.kind === 'area')).toBe(true);
+        // Peas get both kinds; a coupled scheme is never offered to wheat.
+        expect(peas.supportRates.map((r) => r.scheme)).toEqual(expect.arrayContaining(['opdu', 'dp-opdu', 'protein']));
+        expect(wheat.some((r) => r.scheme === 'protein')).toBe(false);
         expect(benchmarkCommodities()).toContain('sunflower');
     });
 });
