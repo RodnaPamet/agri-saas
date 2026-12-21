@@ -552,6 +552,19 @@ export const API_KEY_CREATE_LIMIT: RateLimitConfig = {
 };
 
 /**
+ * Audit-chain verification: 6 per minute per farm.
+ *
+ * One call reads and re-hashes the farm's whole log in the web process, and
+ * the read tier would allow 120 a minute. An administrator checks a chain a
+ * few times at most. Applied inline by the route, because
+ * `withApiErrorHandling` ignores `rateLimit` on a GET.
+ */
+export const AUDIT_VERIFY_LIMIT: RateLimitConfig = {
+    maxAttempts: 6,
+    windowMs: 60 * 1000,
+};
+
+/**
  * Passwordless / magic-link email dispatch: 5 per hour per IP.
  *
  * Threat model: email bomb abuse (attacker pointing the "send link"
