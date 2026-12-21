@@ -27707,6 +27707,189 @@ exports[`API contract — per-schema snapshots schema: ReadinessReport 1`] = `
             "feeds"
           ],
           "description": "\`locked\` is NOT \`stale\`: they look identical in the data — no new points — and mean opposite things. \`stale\` is a source with nothing new to say; \`locked\` is a subscription that lapsed while the fetch still parses. The top-level \`state\` is the WORST across feeds, with \`locked\` above \`stale\` because the lock is the actionable half. \`pointsWritten: 0\` is never a fault on its own — a weekly feed, or a quiet day, legitimately stores nothing. But a RECENT run that REFUSED its input (\`reason\` other than \`ok\`) is \`refused\` rather than \`ok\`: the job ran and the feed did not deliver. Thresholds are PER FEED because the cadences span 500x."
+        },
+        "socialSlo": {
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "enum": [
+                "ok",
+                "breached",
+                "unknown"
+              ]
+            },
+            "breached": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "delivery",
+                  "moderationQueue",
+                  "apiErrors"
+                ]
+              }
+            },
+            "delivery": {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "ok",
+                    "breached",
+                    "insufficient",
+                    "unknown"
+                  ]
+                },
+                "p95Ms": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "samples": {
+                  "type": "number"
+                },
+                "realtimeP95Ms": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "pushP95Ms": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "state",
+                "p95Ms",
+                "samples",
+                "realtimeP95Ms",
+                "pushP95Ms"
+              ]
+            },
+            "moderationQueue": {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "ok",
+                    "breached",
+                    "empty",
+                    "unknown"
+                  ]
+                },
+                "oldestAgeMinutes": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "state",
+                "oldestAgeMinutes"
+              ]
+            },
+            "apiErrors": {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "ok",
+                    "breached",
+                    "insufficient",
+                    "unknown"
+                  ]
+                },
+                "requests": {
+                  "type": "number"
+                },
+                "errors": {
+                  "type": "number"
+                },
+                "errorRate": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "state",
+                "requests",
+                "errors",
+                "errorRate"
+              ]
+            },
+            "redisMemory": {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "ok",
+                    "high",
+                    "unbounded",
+                    "unknown"
+                  ]
+                },
+                "usedRatio": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "state",
+                "usedRatio"
+              ]
+            },
+            "windowMinutes": {
+              "type": "number"
+            },
+            "thresholds": {
+              "type": "object",
+              "properties": {
+                "deliveryP95MaxMs": {
+                  "type": "number"
+                },
+                "noticeMaxAgeMinutes": {
+                  "type": "number"
+                },
+                "apiErrorRateMax": {
+                  "type": "number"
+                },
+                "redisMemoryHighRatio": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "deliveryP95MaxMs",
+                "noticeMaxAgeMinutes",
+                "apiErrorRateMax",
+                "redisMemoryHighRatio"
+              ]
+            }
+          },
+          "required": [
+            "state",
+            "breached",
+            "delivery",
+            "moderationQueue",
+            "apiErrors",
+            "redisMemory",
+            "windowMinutes",
+            "thresholds"
+          ],
+          "description": "P11.2 — the social SLOs over a rolling window: DM and channel delivery p95 (commit → sent, realtime and push judged separately), the age of the oldest unhandled DSA notice against 24h, the 5xx rate on \`/api/social/**\`, and Redis memory. \`insufficient\` is a signal with too few samples to judge and is never \`ok\`. Redis memory is reported but is not one of the three \`breached\` triggers."
         }
       },
       "required": [
@@ -27720,9 +27903,10 @@ exports[`API contract — per-schema snapshots schema: ReadinessReport 1`] = `
         "worker",
         "documentStorage",
         "cardHealth",
-        "marketFeeds"
+        "marketFeeds",
+        "socialSlo"
       ],
-      "description": "ELEVEN degradable features, reported for observability and outside \`checks\`/\`failed\` so none of them can ever 503 this probe."
+      "description": "TWELVE degradable features, reported for observability and outside \`checks\`/\`failed\` so none of them can ever 503 this probe."
     },
     "latencyMs": {
       "type": "number",

@@ -106,6 +106,8 @@
 import { metrics } from '@opentelemetry/api';
 
 import { recordRouteOutcome } from './route-outcomes';
+import { getRedis } from '@/lib/redis';
+import { recordSocialApiOutcome } from '@/lib/slo/social-slo';
 import { recordUsage, usageSurface } from './usage-counter';
 
 const METER_NAME = 'inflect-compliance';
@@ -256,6 +258,18 @@ export function recordRequestMetrics(attrs: {
         route: normalizedRoute,
         status: attrs.status,
     });
+
+    // P11.2 — the `/api/social/**` error-rate SLO, in MINUTE buckets beside
+    // the hourly counter above, because P11.8's rollback has five minutes to
+    // act and an hourly bucket averages a bad five minutes into a good hour.
+    // Here for the same reason as `recordRouteOutcome`: one call site, so the
+    // two counters cannot disagree about which requests they saw. Ignores
+    // every non-social route; fire-and-forget; never throws.
+    try {
+        recordSocialApiOutcome(getRedis(), normalizedRoute, attrs.status);
+    } catch {
+        // a partial `@/lib/redis` double in a unit suite must not fail a request
+    }
 
     // P0.5 — usage by client and device, for OD9's tab decision. Hooked HERE for
     // the same reason the outcome counter is: one place that sees every request,

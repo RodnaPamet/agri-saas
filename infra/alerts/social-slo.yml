@@ -1,0 +1,104 @@
+# Social SLO alerts for agrent — what to DEPLOY, and why (P11.2, #1202).
+#
+# STATUS: DEFINED, NOT YET CREATED. The two checks and two policies below have
+# to be made in GCP by somebody with gcloud on project hazel-design-419410.
+# Fill in `gcp_uptime_check_id` / `policy_id` and `verified` once they exist,
+# as `external-uptime.yml` and `disk.yml` record theirs. Until then this file
+# is a spec, and nothing pages on these signals.
+#
+# ─── WHY UPTIME CHECKS AND NOT METRICS ──────────────────────────────────
+#
+# No Prometheus, Alertmanager or OTel collector runs for this deployment
+# (docs/slos.md "Metric Dependencies"). The one alerting mechanism that is
+# proved end to end is a GCP uptime check plus an email channel (#854). The
+# signals live on `/api/readyz` as `capabilities.socialSlo`, so each alert is
+# a SECOND uptime check on the same URL that reads one field by JSON path.
+# That needs no new infrastructure and no exporter, and its failure modes are
+# the ones #854 already measured.
+#
+# ─── WHY 5xx IS AN ACCEPTED STATUS ──────────────────────────────────────
+#
+# `readyz` answers 503 with the SAME JSON body when a dependency is down. If
+# these checks required 2xx, a database outage would fail all three checks:
+# readiness, the queue and Redis memory, so one incident would send three
+# emails. Accepting 5xx keeps each check judging only its own field. For the
+# same reason `unknown` passes, because unknown means the dependency could not
+# be read, and the readiness alert already owns that incident.
+#
+# ─── THE TWO SIGNALS ALERTED HERE, AND THE TWO NOT ──────────────────────
+#
+# Alerted here:
+#   - moderation queue, OD10: a DSA notice must be handled within 24h. The
+#     age is regulator-visible, and the queue is the one signal a person must
+#     act on by hand.
+#   - Redis memory: `noeviction` means that at 100% every write fails (BullMQ,
+#     rate limits, these counters). 80% leaves room to act.
+#
+# NOT alerted here:
+#   - delivery p95
+#   - `/api/social/**` error rate
+# The P11.8 launch-rollback guard acts on those two within five minutes and
+# emails when it does. A separate page for the same breach would arrive after
+# the rollback had already happened.
+#
+# The thresholds are not restated here. They are `SOCIAL_SLO` in
+# `src/lib/slo/social-slo.ts`; this file names only the JSON paths and the
+# states that pass. `tests/guards/social-slo-single-source.test.ts` checks
+# each path against what the capability emits, and each state against the
+# readyz schema's enum, so a renamed field cannot leave a check matching
+# nothing. A check that matches nothing would read as permanently failing and
+# get ignored.
+#
+# ─── FIRST CHECKS when one fires ────────────────────────────────────────
+#
+#   curl -s https://app.agrent.bg/api/readyz | jq .capabilities.socialSlo
+#   queue:  the moderation console, /t/<platform>/admin/moderation
+#   redis:  sudo docker exec agrent-redis redis-cli -a "$REDIS_PASSWORD" --no-auth-warning info memory
+#           (never echo the password; read it from /opt/agrent/.env in a subshell)
+#           then: sudo docker exec agrent-redis redis-cli ... --bigkeys
+
+apiVersion: v1
+kind: SocialSloAlertContract
+metadata:
+  product: agri-saas
+  deployment: single GCE VM (agrent, europe-west1-b), docker compose, no replicas
+  provider: GCP Cloud Monitoring
+  issue: '1202'
+  verified: null   # set when created and seen passing from every region
+
+monitors:
+  - name: agrent-social-moderation-queue
+    gcp_uptime_check_id: null
+    url: https://app.agrent.bg/api/readyz
+    method: GET
+    interval_seconds: 300
+    timeout_seconds: 10
+    expect:
+      status_classes: [2xx, 5xx]
+      json_path: $.capabilities.socialSlo.moderationQueue.state
+      json_path_matcher: regex
+      passing_states: [ok, empty, unknown]
+    alert:
+      policy: 'agrent DSA notice waiting over 24h (OD10, #1202)'
+      policy_id: null
+      # The age moves by minutes, so a 300s interval is plenty. Sustained for
+      # 10 minutes from more than one region, which is the #854 condition shape.
+      fires_when: check failing from more than one region for 600s
+      notification: same email channel as agrent-readyz (one inbox, no rota — #981)
+
+  - name: agrent-social-redis-memory
+    gcp_uptime_check_id: null
+    url: https://app.agrent.bg/api/readyz
+    method: GET
+    interval_seconds: 60
+    timeout_seconds: 10
+    expect:
+      status_classes: [2xx, 5xx]
+      json_path: $.capabilities.socialSlo.redisMemory.state
+      json_path_matcher: regex
+      passing_states: [ok, unbounded, unknown]
+    alert:
+      policy: 'agrent Redis memory above 80% — noeviction fails writes at 100% (#1202)'
+      policy_id: null
+      fires_when: check failing from more than one region for 300s
+      notification: same email channel as agrent-readyz (one inbox, no rota — #981)

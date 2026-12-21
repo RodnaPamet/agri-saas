@@ -32,6 +32,8 @@ import {
     type JobName,
 } from '../src/app-layer/jobs/types';
 import { assertProductionEncryptionReady } from '../src/lib/security/startup-gate';
+import { initSentry, shutdownSentry } from '../src/lib/observability/sentry';
+import { reportFinalFailure } from '../src/lib/observability/job-failure-report';
 
 // ─── Standalone logger ───
 //
@@ -126,6 +128,13 @@ function createWorkerConnection(): Redis {
  * so nothing isolation-critical was ever in this race — checked, not assumed.)
  */
 async function bootstrapWorkerRuntime(): Promise<void> {
+    // P11.2 — Sentry was never initialised in this process. `runJob` calls
+    // `captureError` on every job failure, and `captureError` returns early
+    // while uninitialised, so every background failure since Sentry was wired
+    // went NOWHERE while the web tier's errors were reported. A no-op without
+    // `SENTRY_DSN`, exactly as on the web. First, so a failure in the rest of
+    // the bootstrap is itself reportable.
+    initSentry('worker');
     const { installRlsTripwire } = await import(
         '../src/lib/db/rls-middleware'
     );
@@ -330,6 +339,7 @@ soilWorker.on('ready', () => {
     log.info({ queueName: SOIL_QUEUE_NAME, note: 'rate-limited 5/min' }, 'soil worker ready');
 });
 soilWorker.on('failed', (job, error) => {
+    reportFinalFailure(SOIL_QUEUE_NAME, job, error);
     log.error({ jobName: job?.name, jobId: job?.id, err: error }, 'soil job failed');
 });
 soilWorker.on('error', (error) => {
@@ -340,6 +350,7 @@ pushWorker?.on('ready', () => {
     log.info({ queueName: PUSH_QUEUE_NAME, note: 'rate-limited 120/min, concurrency 10' }, 'push worker ready');
 });
 pushWorker?.on('failed', (job, error) => {
+    reportFinalFailure(PUSH_QUEUE_NAME, job, error);
     log.error({ jobName: job?.name, jobId: job?.id, err: error }, 'push job failed');
 });
 pushWorker?.on('error', (error) => {
@@ -350,6 +361,7 @@ cadastreLookupWorker?.on('ready', () => {
     log.info({ queueName: CADASTRE_LOOKUP_QUEUE_NAME, note: 'concurrency 3' }, 'cadastre lookup worker ready');
 });
 cadastreLookupWorker?.on('failed', (job, error) => {
+    reportFinalFailure(CADASTRE_LOOKUP_QUEUE_NAME, job, error);
     log.error({ jobName: job?.name, jobId: job?.id, err: error }, 'cadastre lookup job failed');
 });
 cadastreLookupWorker?.on('error', (error) => {
@@ -368,6 +380,7 @@ soilWorker.on('completed', () => {
 });
 
 worker.on('failed', (job, error) => {
+    reportFinalFailure(QUEUE_NAME, job, error);
     log.error({
         jobName: job?.name,
         jobId: job?.id,
@@ -401,6 +414,9 @@ async function shutdown(signal: string) {
         // threw here would exit 1 on an orderly stop.
         await Promise.all([worker?.close(), soilWorker?.close(), pushWorker?.close(), cadastreLookupWorker?.close()]);
         await connection?.quit();
+        // Flush queued Sentry events inside the container's grace period;
+        // bounded, and a no-op when Sentry was never configured.
+        await shutdownSentry();
         log.info('worker shut down gracefully');
         process.exit(0);
     } catch (error) {

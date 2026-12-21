@@ -4709,6 +4709,48 @@ strict also buys forward compatibility — a newer client sending an extra field
 keeps working, the posture `bottom-tabs` takes toward tab ids it has never
 heard of.
 
+### P11.2: the social SLOs, and a worker that never reported to Sentry
+
+`SOCIAL_SLO` in `src/lib/slo/social-slo.ts` is the ONLY place the social
+thresholds live. Three things read it:
+- `/api/readyz` `capabilities.socialSlo`, which is watched and never gated;
+- `docs/slos.md` SLO 8, which `social-slo-single-source` derives from the
+  constant;
+- P11.8's launch rollback, through `evaluateSocialSlo`.
+
+Change the constant first. Never restate a number at a call site.
+
+**Until P11.2 the worker and scheduler never called `initSentry`.**
+`captureError` returns early in an uninitialised process. So every `runJob`
+capture in the worker went nowhere, while the web tier reported, and the
+executors not wrapped in `runJob` had no capture at all. Now:
+- both processes initialise Sentry, tagged `component: worker|scheduler`;
+- every queue's `failed` handler reports the FINAL attempt through
+  `reportFinalFailure` (a derived population, so a new queue is covered);
+- the worker flushes Sentry on shutdown.
+
+**Delivery is timed from commit (`createdAt`) on two paths, judged
+separately:**
+- `realtime`: the bus message reaches a process holding a live stream. It is
+  timed at the RECEIVER, once per message, only when somebody is subscribed.
+- `push`: `person-push-send` delivered something. Held (quiet-hours) pushes are
+  never sampled.
+
+The bus payload gains `at` for `person:` and `channel-activity:` channels
+ONLY. A farm `notif:` payload stays exactly `{ id }`, and subscribers still
+receive `{ id }`. A new social publisher passes the row's `createdAt` as the
+third argument, or it is simply not measured.
+
+**`insufficient` is never `ok`.** A signal under its minimum sample cannot pass
+or breach. A rollback that tripped on 1 error in 10 requests would close a
+national launch on noise.
+
+**The two alerts are JSON-path uptime checks that ACCEPT 5xx**
+(`infra/alerts/social-slo.yml`). Readyz returns the same body on a 503, so a
+database outage pages once, not three times. They cover the moderation queue
+and Redis memory only. Delivery and the error rate are acted on by the P11.8
+rollback, which emails.
+
 ### The farm-claim review console, and a SECOND DOOR for a person
 
 #2963. P3.9 shipped the farm-identity review mechanism — usecase, keyed queue,
