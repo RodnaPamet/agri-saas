@@ -35,9 +35,11 @@
 #
 #  Nothing from this repository. In CI the workflow mints a short-lived OAuth
 #  token through Workload Identity Federation and passes it as
-#  PGBACKREST_REPO1_GCS_KEY with key type `token`. Every PGBACKREST_* variable
-#  in this script's environment is forwarded to the containers, which is also
-#  how a local run points the drill at a `posix` repository.
+#  PGBACKREST_REPO1_GCS_KEY with key type `token`, WITH its "Bearer " scheme:
+#  pgBackRest sends that key as the Authorization header verbatim. Every
+#  PGBACKREST_* variable in this script's environment is forwarded to the
+#  containers, which is also how a local run points the drill at a `posix`
+#  repository.
 #
 #  ═══ WHAT IT DOES NOT ASSERT ═══
 #
