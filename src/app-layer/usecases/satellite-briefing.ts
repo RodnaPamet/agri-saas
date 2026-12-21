@@ -17,8 +17,9 @@
  *
  * Cost practice: a successful briefing is cached per tenant per day (6h TTL)
  * in Redis, so the dashboard's frequent SWR polls cost at most one EE +
- * Haiku pass per tenant per day. Non-success (no key / generation failure)
- * is never cached, so it retries on the next load.
+ * Haiku pass per tenant per day. A FAILED generation is remembered for 15
+ * minutes, because the failure is paid for too, and one lock per tenant and
+ * day keeps requests that arrive together from each paying.
  */
 import { getLocale } from 'next-intl/server';
 import { RequestContext } from '../types';
@@ -36,6 +37,7 @@ import {
 } from '../ai/field-briefing';
 import { retrieve } from '../ai/rag/retrieve';
 import { readBlockIndexMeans } from './block-imagery';
+import { takeFlight } from '../ai/single-flight';
 import { getCacheRedis } from '@/lib/redis';
 import { logger } from '@/lib/observability/logger';
 
@@ -74,6 +76,13 @@ const MAX_SATELLITE_FIELDS = 6;
 /** Composite window: the 30 days ending today (matches the tile routes). */
 const WINDOW_DAYS = 30;
 const CACHE_TTL_SECONDS = 21_600; // 6h
+/** How long a failed generation is not repeated. */
+const FAILURE_TTL_SECONDS = 15 * 60;
+/** Longer than a cold pass (satellite reads + up to two model calls). */
+const LOCK_TTL_SECONDS = 90;
+/** How long a request waits for the one already generating, and how often it looks. */
+const WAIT_ATTEMPTS = 10;
+const WAIT_MS = 1_500;
 
 /**
  * Retrieval bound for the briefing's knowledge-base grounding (W1/#89).
@@ -117,15 +126,54 @@ export async function getFieldBriefing(ctx: RequestContext): Promise<FieldBriefi
 
     // Cache hit — one satellite + Haiku pass per tenant per day.
     const cacheKey = `field-briefing:v1:${ctx.tenantId}:${date}`;
-    const redis = getCacheRedis();
-    if (redis) {
-        try {
-            const cached = await redis.get(cacheKey);
-            if (cached) return JSON.parse(cached) as FieldBriefingPayload;
-        } catch {
-            /* redis hiccup — regenerate */
+    const cached = await readCached(cacheKey);
+    if (cached) return cached;
+
+    const flight = await takeFlight(cacheKey, LOCK_TTL_SECONDS);
+    if (!flight.acquired) {
+        // Somebody at this farm opened the dashboard a moment earlier. Their
+        // answer is ours too, so wait for it instead of paying for a second.
+        for (let i = 0; i < WAIT_ATTEMPTS; i += 1) {
+            await new Promise((resolve) => setTimeout(resolve, WAIT_MS));
+            const theirs = await readCached(cacheKey);
+            if (theirs) return theirs;
         }
+        return {
+            aiConfigured: true,
+            satelliteConfigured,
+            satelliteAvailable: false,
+            generatedAt: now.toISOString(),
+            date,
+            fieldCount: 0,
+            briefing: null,
+            sources: [],
+        };
     }
+    try {
+        // Again, now that we hold the lock: the previous holder may have
+        // finished between our miss and our turn.
+        return (await readCached(cacheKey)) ?? (await generateAndCache(ctx, now, cacheKey));
+    } finally {
+        await flight.release();
+    }
+}
+
+async function readCached(cacheKey: string): Promise<FieldBriefingPayload | null> {
+    try {
+        const cached = await getCacheRedis()?.get(cacheKey);
+        return cached ? (JSON.parse(cached) as FieldBriefingPayload) : null;
+    } catch {
+        return null; // redis hiccup — regenerate
+    }
+}
+
+async function generateAndCache(
+    ctx: RequestContext,
+    now: Date,
+    cacheKey: string,
+): Promise<FieldBriefingPayload> {
+    const date = ymd(now);
+    const redis = getCacheRedis();
 
     // ── Gather field context (crop + area + optional satellite means) ──
     const end = ymd(now);
@@ -260,7 +308,7 @@ export async function getFieldBriefing(ctx: RequestContext): Promise<FieldBriefi
 
     const payload: FieldBriefingPayload = {
         aiConfigured: true,
-        satelliteConfigured,
+        satelliteConfigured: true,
         satelliteAvailable,
         generatedAt: now.toISOString(),
         date,
@@ -269,11 +317,16 @@ export async function getFieldBriefing(ctx: RequestContext): Promise<FieldBriefi
         sources,
     };
 
-    // Only cache a successful briefing — a null result (generation failure)
-    // should retry on the next load, not stick for 6h.
-    if (briefing && redis) {
+    // A failure is cached too, briefly: it cost the same as a success, and an
+    // uncached one is paid for again on every load.
+    if (redis) {
         try {
-            await redis.set(cacheKey, JSON.stringify(payload), 'EX', CACHE_TTL_SECONDS);
+            await redis.set(
+                cacheKey,
+                JSON.stringify(payload),
+                'EX',
+                briefing ? CACHE_TTL_SECONDS : FAILURE_TTL_SECONDS,
+            );
         } catch {
             /* redis hiccup — the payload is still returned, just uncached */
         }
