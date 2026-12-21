@@ -72,3 +72,24 @@ segment failed it as a gap, and a missing social table failed it by name.
 - **The Caddyfile rides along with the dump, and `.env` does not.** The
   Caddyfile is untracked, hand-edited and shared with playerz. `.env` is
   production secrets, and #2357 owns where the key lives.
+
+## Addendum — the layer-cache premise failed on the VM, so production uses an overlay
+
+The decision above to put pgbackrest in "its own layer so the extension layer
+stays cached" assumed the VM still held the base and layer it was built from.
+It did not: `postgres:16-trixie` was absent locally, so BuildKit resolved the
+mutable tag fresh, the extension RUN re-ran against today's PGDG, and the
+candidate image carried Postgres 16.16, pgvector 1.0.0 and PostGIS 3.7.0
+against the running 16.15 / 0.8.6 / 3.6.4. The apply procedure's version gate
+stopped it before anything running changed.
+
+`deploy/postgres/Dockerfile.pgbackrest-overlay` replaces the rebuild for
+production: `FROM ${BASE_IMAGE}` (no default), plus one
+`apt-get install --no-upgrade pgbackrest`. The gate is now a diff of the FULL
+`dpkg-query -W` list, where an added package is fine and a changed version is a
+stop, because a dependency can move as well as the three named extensions.
+`Dockerfile` remains what a fresh host and the restore drill build. That the
+drill restores with newer extension binaries than production runs is the
+existing state of the dump drill too, and it is recorded rather than fixed
+here, because aligning them is the Postgres/extension upgrade this change
+deliberately does not make.

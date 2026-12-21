@@ -70,11 +70,12 @@ RUN apt-get update \
 # version that archived. The directories are postgres-owned because pgBackRest
 # refuses to run as root.
 #
-# A SEPARATE layer on purpose. The extension layer above is cached on the VM,
-# and leaving its instruction byte-identical lets a rebuild reuse it. Folding
-# pgbackrest into that RUN would re-resolve postgis/pgvector from apt during
-# what should be an archiving change, and could swap the extension libraries
-# under a live cluster.
+# PRODUCTION DOES NOT GET THIS FILE'S BUILD for pgbackrest. A build of this
+# Dockerfile re-resolves the mutable base and today's PGDG. On the VM,
+# 2026-12-21, that moved Postgres 16.15→16.16, pgvector 0.8.6→1.0.0 and
+# PostGIS 3.6.4→3.7.0, because there was no cached base to reuse. Production
+# adds pgbackrest with `Dockerfile.pgbackrest-overlay`, on top of the image it
+# already runs. This file is what a FRESH host and the restore drill build.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends pgbackrest \
     && rm -rf /var/lib/apt/lists/* \

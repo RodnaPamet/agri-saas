@@ -345,12 +345,18 @@ sudo journalctl -u agrent-pgbackrest-backup.service -n 50 --no-pager
 1. Bucket, service account and key first. The key bind mount uses
    `create_host_path: false`, so `up` REFUSES while the key is missing, rather
    than mounting an empty directory (#2319).
-2. Ship `deploy/postgres/` and `docker compose build db` BEFORE the apply.
-   `deploy/apply.sh` never rebuilds an image, so applying first would recreate
-   the db with `archive_command` pointing at a binary the old image lacks, and
-   every segment would fail to archive. pgbackrest is a separate layer, so the
-   extension layer is reused from cache. Compare the postgis/pgvector package
-   versions of the new image against the running container before going on.
+2. Build pgbackrest ON TOP OF the running image, BEFORE the apply, with
+   `deploy/postgres/Dockerfile.pgbackrest-overlay`
+   (`--build-arg BASE_IMAGE=<the running image>`). Two things rule out the
+   alternatives. `deploy/apply.sh` never rebuilds an image, so applying first
+   would recreate the db with `archive_command` pointing at a binary the old
+   image lacks. And `docker compose build db` is NOT safe: it builds the full
+   `Dockerfile` from the mutable `postgres:16-trixie` and today's PGDG. On
+   2026-12-21 that moved Postgres 16.15→16.16, pgvector 0.8.6→1.0.0 and
+   PostGIS 3.6.4→3.7.0. The version gate caught it, and nothing running
+   changed. Diff the FULL `dpkg-query -W` list of the running container
+   against the new image. Only added packages are acceptable; any changed
+   version is a stop.
 3. `deploy/apply.sh`. This recreates `agrent-db` (archive_mode needs a restart).
 4. `pgbackrest --stanza=agrent stanza-create`, then `check`, then a first
    `--type=full backup`. Until stanza-create runs, archive-push fails and
