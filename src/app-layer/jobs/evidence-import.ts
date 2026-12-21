@@ -90,10 +90,11 @@ import JSZip from 'jszip';
 
 import { prisma } from '@/lib/prisma';
 import { FILE_MAX_SIZE_BYTES, getStorageProvider } from '@/lib/storage';
+import { AppError } from '@/lib/errors/types';
 import { logger } from '@/lib/observability/logger';
 import { runJob } from '@/lib/observability/job-runner';
 import { uploadEvidenceFile } from '@/app-layer/usecases/evidence';
-import { getPermissionsForRole } from '@/lib/permissions';
+import { getPermissionsForRole, parsePermissionsJson } from '@/lib/permissions';
 import { computePermissions } from '@/lib/tenant-context';
 import type { RequestContext } from '@/app-layer/types';
 import type { EvidenceImportPayload } from './types';
@@ -290,15 +291,19 @@ async function buildJobContext(payload: EvidenceImportPayload): Promise<RequestC
             tenantId: payload.tenantId,
             status: 'ACTIVE',
         },
-        select: { role: true, customRoleId: true },
+        include: { customRole: true },
     });
     if (!membership) {
         throw new Error(
             `evidence-import: user ${payload.initiatedByUserId} is not an active member of tenant ${payload.tenantId}`,
         );
     }
-    const appPermissions = getPermissionsForRole(membership.role);
-    const role = membership.role;
+    // A custom role's own flags, not its built-in role's: `evidence.upload`
+    // is one an administrator can switch off.
+    const role = membership.customRole?.baseRole ?? membership.role;
+    const appPermissions = membership.customRole
+        ? parsePermissionsJson(membership.customRole.permissionsJson, membership.customRole.baseRole)
+        : getPermissionsForRole(membership.role);
     return {
         requestId: payload.requestId ?? `evidence-import-${payload.tenantId}`,
         userId: payload.initiatedByUserId,
@@ -331,7 +336,7 @@ export async function runEvidenceImport(
     const jobRunId = crypto.randomUUID();
     return runJob('evidence-import', async () => {
         const ctx = await buildJobContext(payload);
-        if (!ctx.permissions.canWrite) {
+        if (!ctx.permissions.canWrite || !ctx.appPermissions.evidence.upload) {
             throw new Error(
                 `evidence-import: user ${payload.initiatedByUserId} lacks evidence.upload permission on tenant ${payload.tenantId}`,
             );
@@ -508,6 +513,13 @@ export async function runEvidenceImport(
                     if (entry.uncompressedSize <= FILE_MAX_SIZE_BYTES) inflatedBytes += err.bytes;
                     recordSkip(entry.path, 'too-large');
                     continue;
+                }
+                if (err instanceof AppError && err.code === 'STORAGE_QUOTA_EXCEEDED') {
+                    // The farm is full. Carrying on would unpack, scan and
+                    // rewrite every remaining file to be told so each time, so
+                    // the import stops and says which files are not there.
+                    for (const rest of entries.slice(index)) recordSkip(rest.path, 'storage-full');
+                    break;
                 }
                 errored += 1;
                 const message =

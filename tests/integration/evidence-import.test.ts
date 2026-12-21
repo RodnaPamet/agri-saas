@@ -34,6 +34,20 @@ dotenv.config({
 import { Readable } from 'node:stream';
 import JSZip from 'jszip';
 
+// Only the storage ceiling is overridden. `env` is a Proxy with no own keys,
+// so it is wrapped rather than spread.
+const mockStorageLimit: { bytes: number | undefined } = { bytes: undefined };
+jest.mock('@/env', () => {
+    const actual = jest.requireActual('@/env');
+    return {
+        ...actual,
+        env: new Proxy(actual.env, {
+            get: (target, key) =>
+                key === 'TENANT_STORAGE_LIMIT_BYTES' ? mockStorageLimit.bytes : Reflect.get(target, key),
+        }),
+    };
+});
+
 jest.mock('@/lib/images/strip-metadata', () => ({
     // #1812. This suite's fixture bytes are placeholders, not real images, so
     // the real stripper refuses them with `IMAGE_UNREADABLE` — correctly: a
@@ -452,6 +466,63 @@ describeFn('evidence-import — integration', () => {
         })).rejects.toThrow();
         await expect(getStorageProvider().head(staged.pathKey)).rejects.toThrow();
         expect(await testPrisma.fileRecord.count({ where: { id: staged.fileRecordId, deletedAt: null } })).toBe(0);
+    });
+
+    test('honours a custom role that switched evidence uploads off', async () => {
+        const off = getPermissionsForRole('EDITOR');
+        const role = await testPrisma.tenantCustomRole.create({
+            data: {
+                tenantId: tenantA,
+                name: `No evidence ${Date.now()}`,
+                baseRole: 'EDITOR',
+                permissionsJson: { ...off, evidence: { ...off.evidence, upload: false } },
+            },
+        });
+        const user = await testPrisma.user.create({
+            data: { email: `eimport-custom-${Date.now()}@example.com`, name: 'Custom' },
+        });
+        emails.push(user.email);
+        await testPrisma.tenantMembership.create({
+            data: { userId: user.id, tenantId: tenantA, role: 'EDITOR', status: 'ACTIVE', customRoleId: role.id },
+        });
+        const staged = await stageZip(tenantA, user.id, [{ name: 'a.pdf', body: REAL_PDF }]);
+        const run = () =>
+            runEvidenceImport({
+                tenantId: tenantA,
+                initiatedByUserId: user.id,
+                stagingPathKey: staged.pathKey,
+                stagingFileRecordId: staged.fileRecordId,
+            });
+        await expect(run()).rejects.toThrow(/lacks evidence\.upload permission/);
+    });
+
+    test('stops when the farm is full, and names every file it did not import', async () => {
+        const staged = await stageZip(tenantB, foreignUserId, [
+            { name: '1.txt', body: lines(2_000) },
+            { name: '2.txt', body: lines(60_000) },
+            { name: '3.txt', body: lines(2_100) },
+        ]);
+        const zipBytes = staged.buffer.length;
+        const { _sum } = await testPrisma.fileRecord.aggregate({
+            where: { tenantId: tenantB }, _sum: { sizeBytes: true },
+        });
+        // Room for the first file and not for the second.
+        mockStorageLimit.bytes = (_sum.sizeBytes ?? zipBytes) + 10_000;
+        try {
+            const result = await runEvidenceImport({
+                tenantId: tenantB,
+                initiatedByUserId: foreignUserId,
+                stagingPathKey: staged.pathKey,
+                stagingFileRecordId: staged.fileRecordId,
+            });
+            expect(result).toMatchObject({ extracted: 1, skipped: 2, errored: 0 });
+            expect(result.skipReasons).toEqual([
+                { path: '2.txt', reason: 'storage-full' },
+                { path: '3.txt', reason: 'storage-full' },
+            ]);
+        } finally {
+            mockStorageLimit.bytes = undefined;
+        }
     });
 
     test('throws on permission denied (READER user)', async () => {

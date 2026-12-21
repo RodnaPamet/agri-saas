@@ -266,6 +266,12 @@ export const env = createEnv({
          * boot disk, shared with two other products.
          */
         DOCUMENT_STORAGE_LIMIT_BYTES: z.coerce.number().int().positive().optional(),
+        /**
+         * Per-tenant byte ceiling over ALL stored files, documents included.
+         * Optional with no default for the reason above; the default (5 GiB)
+         * lives in `src/lib/upload/storage-quota.ts`.
+         */
+        TENANT_STORAGE_LIMIT_BYTES: z.coerce.number().int().positive().optional(),
         FILE_ALLOWED_MIME: z.string().optional(),
 
         // Cloud Storage (S3/R2/MinIO)
@@ -959,6 +965,7 @@ export const env = createEnv({
         FILE_STORAGE_ROOT: process.env.FILE_STORAGE_ROOT,
         FILE_MAX_SIZE_BYTES: process.env.FILE_MAX_SIZE_BYTES,
         DOCUMENT_STORAGE_LIMIT_BYTES: process.env.DOCUMENT_STORAGE_LIMIT_BYTES,
+        TENANT_STORAGE_LIMIT_BYTES: process.env.TENANT_STORAGE_LIMIT_BYTES,
         FILE_ALLOWED_MIME: process.env.FILE_ALLOWED_MIME,
 
         STORAGE_PROVIDER: process.env.STORAGE_PROVIDER,

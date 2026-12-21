@@ -1,7 +1,7 @@
 # API Rate Limiting
 
 Inflect Compliance has **four distinct rate-limit tiers**, each scoped
-to a different traffic class. None of them share a budget — a runaway
+to a different traffic class, plus the per-route budgets listed under them. None of them share a budget — a runaway
 script that exhausts the read tier can still log in, and a credential
 spray attack does not consume the read budget for legitimate users.
 
@@ -14,6 +14,9 @@ spray attack does not consume the read budget for legitimate users.
 | **Mutation** | `API_MUTATION_LIMIT` | 60 per minute | Node route handlers via `withApiErrorHandling` | `(IP, userId)` |
 | **Read** | `API_READ_LIMIT` | 120 per minute | Edge middleware | `(IP, userId, tenantSlug)` |
 | **Insurance lead** | `INSURANCE_LEAD_LIMIT` | 20 per **hour** | `POST /t/{slug}/insurance/leads`, scope `insurance-lead` | `(IP, userId)` |
+| **File upload** | `UPLOAD_LIMIT` | 120 per **hour** | every route that stores an uploaded file of the farm's, one scope per route | `(IP, userId)` |
+| **Evidence archive** | `EVIDENCE_IMPORT_LIMIT` | 5 per **hour** | `POST /t/{slug}/evidence/imports`, scope `evidence-import` | `(IP, userId)` |
+| **Conversation / channel media** | `SOCIAL_MEDIA_UPLOAD_LIMIT` | 30 per **hour** | the DM photo and channel media routes | `(IP, userId)` |
 
 ### Why the native handoff legs are Edge-only
 
@@ -39,6 +42,21 @@ default 'low' tier silently;
 `tests/guards/native-auth-legs-are-classified.test.ts` fails until it is
 listed, and also refuses a re-added handler preset. Owner rulings 2026-11-26
 (#3155, the three GETs) and 2026-12-07 (#3259, the four POSTs).
+
+### File uploads: a request budget and a byte ceiling
+
+The hourly upload budget bounds how fast one person can add files; it does not
+bound how much a farm keeps. That is `src/lib/upload/storage-quota.ts`: the sum
+of a farm's `FileRecord` bytes may not pass `TENANT_STORAGE_LIMIT_BYTES`
+(default 5 GiB, in both billing modes), and a refusal is `403
+STORAGE_QUOTA_EXCEEDED`. `FileRepository.createPending` enforces it under a
+per-farm lock. A file whose record is refused or rolled back has its bytes
+deleted. `tests/guards/uploads-are-bounded.test.ts` derives the routes and the
+record creators, so a new upload surface fails until it is bounded.
+
+To see how much farms hold: `SELECT "tenantId", SUM("sizeBytes") FROM
+"FileRecord" WHERE "status" NOT IN ('DELETED','FAILED') GROUP BY 1 ORDER BY 2
+DESC`. To raise the ceiling, set the variable and recreate the containers.
 
 ### Why the insurance lead tier is per-hour
 

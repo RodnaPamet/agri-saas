@@ -1,4 +1,5 @@
 import { NextRequest } from 'next/server';
+import { UPLOAD_LIMIT } from '@/lib/security/rate-limit';
 
 import { getTenantCtx } from '@/app-layer/context';
 import { assertModuleEnabled } from '@/app-layer/usecases/modules';
@@ -81,4 +82,4 @@ export const POST = withApiErrorHandling(async (req: NextRequest, { params: para
     // the resource a 201 would point at — the cost entries — deliberately
     // does not exist yet.
     return jsonResponse(result);
-});
+}, { rateLimit: { config: UPLOAD_LIMIT, scope: 'invoice-scan-upload' } });

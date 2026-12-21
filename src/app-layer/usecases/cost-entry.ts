@@ -1,4 +1,5 @@
 import { Prisma, type CostAllocationBasis, type CostCategory } from '@prisma/client';
+import { recordingStoredObjects } from '@/lib/upload/storage-quota';
 import { withDeleted } from '@/lib/soft-delete';
 import { RequestContext } from '../types';
 import { isUniqueViolation } from '@/lib/errors/prisma';
@@ -1215,6 +1216,12 @@ export async function uploadCostInvoice(
 ) {
     assertCanWrite(ctx);
 
+    // The entry first: bytes for a cost that does not exist are never written.
+    await runInTenantContext(ctx, async (db) => {
+        const entry = await CostEntryRepository.getById(db, ctx, costEntryId);
+        if (!entry) throw codedNotFound('COST_ENTRY_NOT_FOUND', 'That cost entry was not found.');
+    });
+
     // Validate → key → buffer → sniff → write → scan, once, in
     // `@/lib/upload/ingest`. What stays here is the part that is genuinely
     // per-entity: minting the FileRecord inside the same transaction as the
@@ -1226,7 +1233,7 @@ export async function uploadCostInvoice(
         component: 'cost-entry',
     });
 
-    return runInTenantContext(ctx, async (db) => {
+    return recordingStoredObjects(ctx.tenantId, [ingested.pathKey], () => runInTenantContext(ctx, async (db) => {
         const entry = await CostEntryRepository.getById(db, ctx, costEntryId);
         if (!entry) throw codedNotFound('COST_ENTRY_NOT_FOUND', 'That cost entry was not found.');
 
@@ -1261,7 +1268,7 @@ export async function uploadCostInvoice(
         });
 
         return toDto(updated);
-    });
+    }));
 }
 
 /**

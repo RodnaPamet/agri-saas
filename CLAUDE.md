@@ -5606,6 +5606,17 @@ mechanism.
   sites — record-backed) and
   `tests/guards/upload-route-scan-reachability.test.ts` (from API routes that
   read `formData()` and handle a `File` — every class, including record-less).
+- **A stored file is counted, budgeted and cleaned up.** Every `FileRecord` is
+  minted through `FileRepository.createPending`, which refuses
+  `403 STORAGE_QUOTA_EXCEEDED` past the farm's ceiling
+  (`TENANT_STORAGE_LIMIT_BYTES`, default 5 GiB, both billing modes) under a
+  per-farm lock. Check what the request names BEFORE writing bytes, wrap the
+  recording transaction in `recordingStoredObjects(tenantId, [pathKey], …)` so a
+  refused or rolled-back write leaves no object, and give the route
+  `UPLOAD_LIMIT` (120/hour) with its own scope. PDFs and KML are parsed in a
+  bounded child process (`src/lib/isolation/run-isolated.ts`) and image decodes
+  take a slot from `withHeavyDecodeSlot`, never inside a transaction.
+  `tests/guards/uploads-are-bounded.test.ts` derives all three populations.
 - **i18n**: UI strings go through `next-intl`. Message files are in
   `messages/`. Server components use `getTranslations()`, client components
   use `useTranslations()`. **Every user-facing string is added to BOTH

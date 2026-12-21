@@ -109,6 +109,26 @@ export const ROUTE_PERMISSIONS: readonly RoutePermissionRule[] = [
             'the row — which is what `mayDelete` reports on the list.',
     },
 
+    // ── Evidence files ──────────────────────────────────────────────
+    //
+    // The two byte routes only. A custom role can switch either flag off, and
+    // the usecase's coarse read / write checks cannot see that.
+    {
+        path: new RegExp(`^${T}\\/evidence\\/files\\/[^/]+\\/download$`),
+        methods: ['GET'],
+        permission: 'evidence.download',
+        note:
+            'Downloading a stored file. A file belonging to the documents ' +
+            'library additionally needs `documents.view`, checked in the ' +
+            'usecase because the path does not say who owns the file.',
+    },
+    {
+        path: new RegExp(`^${T}\\/evidence\\/uploads$`),
+        methods: ['POST'],
+        permission: 'evidence.upload',
+        note: 'Uploading a single evidence file.',
+    },
+
     // ── Machine tracking (#2948) ────────────────────────────────────
     //
     // GET only, on purpose: stage 3 is the READ surface. The tracker and
