@@ -697,6 +697,16 @@ model User {
   /// `emailHash` from `email` on every write that sets it — so the ORIGINAL
   /// address matches nothing and the person may register again.
   pseudonymisedAt      DateTime?
+
+  /// How many times the erasure sweep has tried this account and been
+  /// refused (#2574's shape, on the erasure queue). The sweep takes the
+  /// accounts with the FEWEST attempts first, so an erasure the last-OWNER
+  /// trigger keeps blocking moves to the back instead of holding a slot in
+  /// every batch while newer requests wait behind it.
+  erasureAttempts      Int       @default(0)
+
+  /// When the sweep last failed on this account. Diagnostic only.
+  erasureLastAttemptAt DateTime?
   acceptedTermsVersion String?
 
   /// Bottom-row tab arrangement, synced across the user's devices.

@@ -30,7 +30,11 @@ import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { randomUUID } from 'crypto';
 
-import { runStatementDispatch } from '@/app-layer/jobs/statement-dispatch';
+import {
+    runStatementDispatch,
+    STATEMENT_MAX_ATTEMPTS,
+} from '@/app-layer/jobs/statement-dispatch';
+import { listUndeliveredStatements } from '@/app-layer/usecases/moderation';
 import { queueStatementForAction } from '@/app-layer/usecases/statement-queue';
 import { decryptField, encryptField, hashForLookup } from '@/lib/security/encryption';
 import { DB_URL, DB_AVAILABLE } from './db-helper';
@@ -515,5 +519,128 @@ describeFn('P5.4b — Art 17 statement dispatch (#1595)', () => {
         for (const row of secondPass) {
             if (before.has(row.id)) expect(row.d.getTime()).toBe(before.get(row.id));
         }
+    });
+
+    // ── #2574 — a row that cannot be sent must not hold the queue ─────────
+
+    /**
+     * Inserts a statement dated in 1990 — ahead of every row this suite or any
+     * other mints (#2522's backdating, one decade further back) — so a test
+     * that depends on WHICH row a small batch reaches is deterministic.
+     */
+    let early = 0;
+    async function makeEarlyStatement(
+        recipientUserId: string,
+        opts: { attempts?: number; lastAttemptHoursAgo?: number } = {},
+    ): Promise<string> {
+        const actionId = `ma-p54b-${randomUUID()}`;
+        await globalPrisma.$executeRawUnsafe(
+            `INSERT INTO "ModerationAction"("id","moderatorRef","actionKind","subjectKind","subjectId","rationale")
+             VALUES ($1,'platform-key:current','CONTENT_REMOVED'::"ModerationActionKind",'LISTING',$2,$3)`,
+            actionId, `listing-${randomUUID()}`, encryptField('the stated grade could not be substantiated'),
+        );
+        actions.push(actionId);
+        const statementId = `sor-p54b-${randomUUID()}`;
+        await globalPrisma.$executeRawUnsafe(
+            `INSERT INTO "StatementOfReasons"
+               ("id","actionId","recipientUserId","locale","bodyRendered","createdAt","deliveryAttempts","lastAttemptAt")
+             VALUES ($1,$2,$3,'bg',$4,
+                     TIMESTAMP '1990-01-01 00:00:00' + ($5::int * INTERVAL '1 second'),
+                     $6::int,
+                     CASE WHEN $7::int IS NULL THEN NULL ELSE NOW() - ($7::int * INTERVAL '1 hour') END)`,
+            statementId, actionId, recipientUserId, encryptField('DRAFT'),
+            String(early++), String(opts.attempts ?? 0),
+            opts.lastAttemptHoursAgo === undefined ? null : String(opts.lastAttemptHoursAgo),
+        );
+        statements.push(statementId);
+        return statementId;
+    }
+
+    async function failureRecord(statementId: string) {
+        const rows = await globalPrisma.$queryRawUnsafe<Array<{
+            delivered: Date | null; attempts: number; last: Date | null; failed: Date | null; reason: string | null;
+        }>>(
+            `SELECT "deliveredAt" AS delivered, "deliveryAttempts" AS attempts, "lastAttemptAt" AS last,
+                    "deliveryFailedAt" AS failed, "lastFailureReason" AS reason
+               FROM "StatementOfReasons" WHERE "id" = $1`, statementId);
+        return rows[0];
+    }
+
+    it('#2574 — rows that can never be sent do not starve a newer statement', async () => {
+        // Three statements whose recipient does not exist, OLDER than one that
+        // can be sent. Before #2574 the batch was "oldest undelivered first"
+        // with nothing recording a failure, so a batch of three took the same
+        // three dead rows on every run and the sendable one was never reached.
+        const dead = [
+            await makeEarlyStatement(`u-p54b-gone-${randomUUID()}`),
+            await makeEarlyStatement(`u-p54b-gone-${randomUUID()}`),
+            await makeEarlyStatement(`u-p54b-gone-${randomUUID()}`),
+        ];
+        const { id } = await makeUser('bg');
+        const live = await makeEarlyStatement(id);
+
+        await runStatementDispatch({ limit: 3 });
+        await runStatementDispatch({ limit: 3 });
+
+        // The live statement went out on the second run…
+        requireSendFor(live);
+        expect((await failureRecord(live)).delivered).not.toBeNull();
+        // …and every dead one is TERMINAL and still UNDELIVERED, with the
+        // reason recorded as a code.
+        for (const sid of dead) {
+            const r = await failureRecord(sid);
+            expect(r.delivered).toBeNull();
+            expect(r.failed).not.toBeNull();
+            expect(r.reason).toBe('no_recipient');
+            expect(r.attempts).toBe(1);
+        }
+    });
+
+    it('#2574 — a never-tried row goes ahead of an older one that keeps failing', async () => {
+        const failing = await makeUser('bg');
+        const fresh = await makeUser('bg');
+        // OLDER, already failed twice, backoff long expired — so eligible.
+        const retried = await makeEarlyStatement(failing.id, { attempts: 2, lastAttemptHoursAgo: 5 });
+        const untried = await makeEarlyStatement(fresh.id);
+
+        await runStatementDispatch({ limit: 1 });
+
+        requireSendFor(untried);
+        expect(sendFor(retried)).toBeUndefined();
+    });
+
+    it('#2574 — a failed send is retried only after the backoff, and is terminal after the cap', async () => {
+        const a = await makeUser('bg');
+        const b = await makeUser('bg');
+        const recent = await makeEarlyStatement(a.id, { attempts: 1, lastAttemptHoursAgo: 0 });
+        const lastTry = await makeEarlyStatement(b.id, {
+            attempts: STATEMENT_MAX_ATTEMPTS - 1, lastAttemptHoursAgo: 5,
+        });
+        sendEmail.mockImplementation((msg: { to: string }) =>
+            msg.to === b.email ? Promise.reject(new Error('smtp refused')) : Promise.resolve(undefined));
+
+        await runStatementDispatch({ limit: 200 });
+
+        // Inside its backoff: not even attempted.
+        expect(sendFor(recent)).toBeUndefined();
+        expect((await failureRecord(recent)).attempts).toBe(1);
+        // The capped one failed once more and STOPS — still undelivered.
+        const r = await failureRecord(lastTry);
+        expect(r.delivered).toBeNull();
+        expect(r.attempts).toBe(STATEMENT_MAX_ATTEMPTS);
+        expect(r.reason).toBe('send_failed');
+        expect(r.failed).not.toBeNull();
+    });
+
+    it('#2574 — a TERMINAL statement stays in the undelivered view, with why', async () => {
+        const sid = await makeEarlyStatement(`u-p54b-gone-${randomUUID()}`);
+        await runStatementDispatch({ limit: 1 });
+
+        const view = await listUndeliveredStatements(200);
+        const row = view.find((s) => s.id === sid);
+        expect(row).toBeDefined();
+        expect(row?.deliveryFailedAt).not.toBeNull();
+        expect(row?.lastFailureReason).toBe('no_recipient');
+        expect(row?.deliveryAttempts).toBe(1);
     });
 });

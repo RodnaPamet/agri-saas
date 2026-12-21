@@ -31,12 +31,15 @@ import {
     requestAccountDeletionOnTx,
     cancelAccountDeletion,
     findAccountsDueForErasure,
+    recordErasureBlocked,
     subjectMayCancelErasure,
     DELETION_GRACE_DAYS,
 } from '@/app-layer/usecases/account-erasure';
 import { appendPlatformAuditEntry, verifyPlatformChain } from '@/lib/audit/platform-audit-writer';
 import { encryptField, hashForLookup } from '@/lib/security/encryption';
 import { DB_URL, DB_AVAILABLE } from './db-helper';
+import * as accountErasure from '@/app-layer/usecases/account-erasure';
+import { runAccountErasureSweep } from '@/app-layer/jobs/account-erasure-sweep';
 import { getStorageProvider } from '@/lib/storage';
 import { avatarServeUrl, avatarStorageKey } from '@/lib/account/avatar';
 
@@ -354,6 +357,54 @@ describeFn('P5.6b — erasure by pseudonymisation (#1597)', () => {
             await eraseAccount(id);
 
             expect(await findAccountsDueForErasure(100)).not.toContain(id);
+        });
+    });
+
+    describe('#2574 — a blocked erasure does not starve the queue', () => {
+        /** A request dated 1970 — ahead of every real or fixture request. */
+        async function requestAt(userId: string, secondsAfterEpoch: number): Promise<void> {
+            await globalPrisma.$executeRawUnsafe(
+                `UPDATE "User" SET "deletionRequestedAt" = TIMESTAMP '1970-01-01 00:00:00' + ($2::int * INTERVAL '1 second')
+                 WHERE "id" = $1`, userId, String(secondsAfterEpoch),
+            );
+        }
+
+        it('puts an account the sweep could not erase behind one never tried', async () => {
+            // A is OLDER and has been refused once; B is newer and untried.
+            // Oldest-first alone keeps picking A, and once a batch's worth of
+            // such accounts exists nobody newer is ever erased.
+            const a = await makeUser();
+            const b = await makeUser();
+            await requestAt(a.id, 1);
+            await requestAt(b.id, 2);
+            await recordErasureBlocked(a.id);
+
+            expect(await findAccountsDueForErasure(1)).toEqual([b.id]);
+            // A is still SELECTED — a blocked erasure is waiting on a human,
+            // not abandoned — it just no longer goes first.
+            const all = await findAccountsDueForErasure(1000);
+            expect(all).toContain(a.id);
+            expect(all.indexOf(b.id)).toBeLessThan(all.indexOf(a.id));
+        });
+
+        it('the sweep RECORDS a refused erasure', async () => {
+            const a = await makeUser();
+            await requestAt(a.id, 0);
+            // The refusal itself is the last-OWNER trigger in production; what
+            // is under test is that the sweep writes the attempt down, so the
+            // refusal is simulated rather than built from a whole tenant.
+            const spy = jest.spyOn(accountErasure, 'eraseAccount')
+                .mockRejectedValue(new Error('P0001 last owner'));
+            try {
+                await runAccountErasureSweep({ limit: 1 });
+            } finally {
+                spy.mockRestore();
+            }
+
+            const rows = await globalPrisma.$queryRawUnsafe<Array<{ n: number; at: Date | null }>>(
+                `SELECT "erasureAttempts" AS n, "erasureLastAttemptAt" AS at FROM "User" WHERE "id" = $1`, a.id);
+            expect(rows[0].n).toBe(1);
+            expect(rows[0].at).not.toBeNull();
         });
     });
 

@@ -7628,6 +7628,8 @@
         "FARM_LOGO_NOT_FOUND": "This farm has no logo.",
         "FARM_LOGO_TOO_LARGE": "That image is too large. Pick a smaller one, up to 4 MB.",
         "FARM_LOGO_UNREADABLE": "That image could not be read. Try a different one.",
+        "STATEMENT_ACTION_NOT_FOUND": "No moderation action has that id.",
+        "STATEMENT_RECIPIENT_NOT_FOUND": "No account has that id.",
         "STREET_NOT_FOUND": "That street was not found.",
         "GEOCODER_BUSY": "The street search is busy. Try again in a few seconds.",
         "PASSKEYS_UNAVAILABLE": "Signing in with a passkey is not available right now.",
