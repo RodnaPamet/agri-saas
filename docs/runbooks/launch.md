@@ -44,6 +44,16 @@ api() {  # api METHOD PATH [JSON]
 
 ## Launch-day checklist
 
+0. **HARD PRECONDITION — the controller is named (OD39).** Do not open the
+   launch until ALL of these hold; if any does not, stop here:
+   - «Агрент ООД» is entered in the Търговски регистър, and every
+     placeholder in `docs/compliance/after-registration.md` is filled;
+   - `https://app.agrent.bg/privacy` names Агрент ООД as the controller (the
+     `PRIVACY_CONTROLLER_*` vars were switched AND the container recreated —
+     see that file; a deploy alone does not pick them up);
+   - `https://app.agrent.bg/terms` names Агрент ООД as the provider.
+   Read both pages in a browser; a value present in `.env` is not proof the
+   running container serves it.
 1. **The build carries P11.8.** `api GET /api/admin/launch` answers `200`
    with `launch.state: "closed"`. A 404 means the image is older.
 2. **The SLOs are readable.** `curl -sS https://app.agrent.bg/api/readyz`

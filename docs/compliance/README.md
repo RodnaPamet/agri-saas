@@ -18,6 +18,7 @@ Part of P11 (#1202). Owner decisions are in
 | [`dsa-size-determination.md`](dsa-size-determination.md) | Written determination of micro/small-enterprise status under the DSA, and which obligations it exempts | internal, lawyer |
 | [`dsa-transparency-report-template.md`](dsa-transparency-report-template.md) | Transparency-report template, Bulgarian and English | **public-facing** once filled |
 | [`dsa-transparency-counts.sql`](dsa-transparency-counts.sql) | Read-only SQL that fills the template's counts from `ContentReport`, `ModerationAction` and `StatementOfReasons` | operator |
+| [`after-registration.md`](after-registration.md) | The one list of fields to fill once «Агрент ООД» is registered, and the `/privacy` switch that waits for it | owner, operator |
 | [`gaps.md`](gaps.md) | Gaps between these documents, the privacy notice and the code, with the issue filed for each | owner |
 
 ## Ground rules this pack follows

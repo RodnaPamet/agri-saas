@@ -8,7 +8,8 @@
 
 | | |
 |---|---|
-| **Controller** | ____ (the operator of the `agrent` deployment — the privacy notice reads it from `PRIVACY_CONTROLLER_NAME`; **TO CONFIRM** that the legal entity named there is the controller for the social features too) |
+| **Controller** | **«Агрент ООД»**, ЕИК [ЕИК — registration in progress] (owner ruling 2026-12-21, OD35) — the controller for every feature in scope. The live `/privacy` still names the previous entity from `PRIVACY_CONTROLLER_NAME` until registration completes; see [`after-registration.md`](after-registration.md) |
+| **Moderator / DSA contact point** | the managing director / owner of Агрент ООД, alone (OD35) |
 | **DPO** | none appointed (OD31). Requests go to the privacy contact role on `/privacy` (`PRIVACY_CONTACT_EMAIL`). Lawyer to confirm Art 37 does not require one |
 | **Assessor** | ____ |
 | **Scope** | direct messages, channels, public farm and person profiles, the AI photo hint, referrals and referral leads, trust & safety (notices, moderation, statements of reasons, suspension, notice scoring) |
@@ -189,11 +190,11 @@ Scored **likelihood × severity**, each Low / Medium / High, BEFORE mitigation.
 
 | Risk | Controls in place | Residual |
 |---|---|---|
-| **R1** | `DirectMessage.body` encrypted at rest under the global KEK (`src/lib/security/encrypted-fields.ts`, `GLOBAL_KEK_MODELS`); KEK required in production by three independent startup checks; the key sits in `/opt/agrent/.env`, not in the database. Moderation access is two people (OD10). | **HIGH, accepted by OD6.** Not end-to-end encrypted. The operator — and anyone holding the VM — can decrypt every DM. The key sits on the same disk as the ciphertext. The backups (a nightly `pg_dump` and the WAL archive) hold ciphertext without the key, and no disk snapshot exists (`docs/backup-restore.md`). **This must be said plainly in the privacy notice** (gap G-02). |
+| **R1** | `DirectMessage.body` encrypted at rest under the global KEK (`src/lib/security/encrypted-fields.ts`, `GLOBAL_KEK_MODELS`); KEK required in production by three independent startup checks; the key sits in `/opt/agrent/.env`, not in the database. Moderation access is one person — the managing director / owner (OD35). | **HIGH, accepted by OD6.** Not end-to-end encrypted. The operator — and anyone holding the VM — can decrypt every DM. The key sits on the same disk as the ciphertext. The backups (a nightly `pg_dump` and the WAL archive) hold ciphertext without the key, and no disk snapshot exists (`docs/backup-restore.md`). **This must be said plainly in the privacy notice** (gap G-02). |
 | **R2** | Postgres RLS on every DM and channel table; `conversation_participant_select` admits the caller's own row only; block predicates in `person-blocks.ts`; property test over 8,000 pairs (P8.9); integration tests run in the production caller's context (#1664 lesson); `getSessionOrThrow` suspension gate. | Low. P11.9 adds a manual cross-user sweep before launch. |
-| **R3** | Request bucket (one message until accepted, OD13), `DM_OPEN_LIMIT` 5/hour, slow mode for unverified or <7-day-old accounts (`src/lib/security/slow-mode.ts`), person blocks, report control on every message and post, mention cap of five, channel bans that keep the membership row. | Medium. Moderation is two people (OD10); a flood depends on them meeting the 24h target. |
+| **R3** | Request bucket (one message until accepted, OD13), `DM_OPEN_LIMIT` 5/hour, slow mode for unverified or <7-day-old accounts (`src/lib/security/slow-mode.ts`), person blocks, report control on every message and post, mention cap of five, channel bans that keep the membership row. | Medium. Moderation is one person — the managing director / owner (OD35); a flood, or that person's absence, puts the 24h target at risk. OD10's deputy is not appointed. |
 | **R4** | OD3 allowlist enforced by the projection (`PublicFarmProfile` has no hectares/parcel/address columns); per-field hide toggles; publish needs explicit consent recorded with text version; `noindex` default (OD15); the referral page never shows the registered name. | Medium. A sole trader who types their own name as the farm's display name publishes it by choice. The consent copy should say so (**lawyer**). |
-| **R5** | Metadata stripped and image downscaled before sending; not stored; `no-store`; one photo per call; 10/hour; unverified farms refused; flag default OFF. | Medium. Transfer to the US (§6). **TO CONFIRM:** Anthropic's API terms on retention and training under the operator's account, and the transfer mechanism. The privacy notice does not mention the photo hint or Anthropic at all (gap G-03). |
+| **R5** | Metadata stripped and image downscaled before sending; not stored; `no-store`; one photo per call; 10/hour; unverified farms refused; flag default OFF. | Medium. Transfer to the US (§6). Anthropic's DPA is accepted (OD38) under **standard commercial API terms, NOT zero data retention** — inputs and outputs are retained for the period in Anthropic's published policy and DPA, and its Commercial Terms say it "may not train models on Customer Content from Services". Transfer mechanism per that DPA, **lawyer to confirm**. The privacy notice does not mention the photo hint or Anthropic at all (gap G-03). |
 | **R6** | Consent checkbox + `consentAt` + `consentTextVersion` stored; staff alert carries a count, never contact data; staff can delete a lead (`deleteReferralLead`); only platform OWNER/ADMIN can read leads (`admin.manage` + `assertPlatformSupport`). | **Medium — no automatic retention.** A lead nobody deletes is kept for ever. Tracked as #3653. |
 | **R7** | Every decision is a human act with a written rationale and an Art 17 statement in the recipient's language; auto-hide needs three VERIFIED reporters and is provisional; `CONTENT_RESTORED` exists; suspension does not decrement `sessionVersion` but can be lifted; the notice score is read by nothing. | Medium. **No internal complaint-handling system (DSA Art 20)** — micro/small exemption applies if the size determination holds (see `dsa-size-determination.md`), but an appeal route is still good practice. |
 | **R8** | **Scoring is OFF (OD32)** until an LIA is signed off. When on: reporter id is never sent; anonymous flag only; `isPlatformAiSpendAllowed('notice-score')` caps spend; output unused. | Medium. Notice text may describe a third party and goes to the US. **Lawyer:** is shadow scoring proportionate before launch, or should it stay off until there is a decision to use the score? |
@@ -201,18 +202,18 @@ Scored **likelihood × severity**, each Low / Medium / High, BEFORE mitigation.
 | **R10** | Being built (OD33): an 18+ Terms clause, a required declaration at sign-up recorded with a timestamp, and a one-time confirmation for existing users behind a runtime flag (#3675). | **HIGH until it ships**, then Medium: a self-declaration is not verification (no date of birth by design). |
 | **R11** | `GET /api/account/export` built from the same registry as erasure; derived-complete guard over the DMMF; second-person-absent tests. | Low. |
 | **R12** | `sweepClientStores()` once per launch (24h); persistence allowlist; installed-PWA storage persistence. | Low–Medium. |
-| **R13** | GCE snapshots retained 14 days (`docs/backup-restore.md`). | Low, accepted: an erased person's identifying content survives in snapshots for up to 14 days after the 30-day grace. The privacy notice does not say so (gap G-05). |
+| **R13** | Nightly `pg_dump` kept **30 days** by bucket lifecycle; WAL archive a **7–14 day** point-in-time window (30-day bucket soft-delete); no disk snapshot (owner ruling 2026-12-21; `docs/backup-restore.md`). | Low, accepted: an erased person's identifying content survives in database dumps for up to 30 days after the 30-day grace. The privacy notice does not say so (gap G-05). |
 
 ## 6. Transfers outside the EEA
 
 | Recipient | Data in the social scope | Location | Mechanism |
 |---|---|---|---|
-| Anthropic (Messages API; also the assistant, since `AI_BACKEND=claude` in production) | photo-hint images; notice `detail` text; assistant prompts | United States (**TO CONFIRM** region) | **TO CONFIRM** — SCCs in Anthropic's DPA, or DPF certification |
-| Email provider — **Resend** (API key and `smtp.resend.com` both configured, measured 2026-12-21) | Art 17 statements, notification emails, alert counts | Resend account region **TO CONFIRM** | **TO CONFIRM** |
+| Anthropic (Messages API; also the assistant, since `AI_BACKEND=claude` in production) | photo-hint images; notice `detail` text; assistant prompts | United States | DPA accepted (OD38), standard terms, not zero retention; SCCs in Anthropic's DPA or DPF certification — **lawyer to confirm which** |
+| Email provider — **Resend** (API key and `smtp.resend.com` both configured, measured 2026-12-21) | Art 17 statements, notification emails, alert counts | **EU region** (owner, OD38) | DPA accepted (OD38) |
 | Apple (APNs, Sign in with Apple) | push token, catalogue-copy notification; sign-in identity | United States | **TO CONFIRM** |
 | Browser push services (Google FCM, Mozilla, Apple) | push endpoint + catalogue-copy notification | United States / varies | **TO CONFIRM** |
-| Sentry (server only; web client not wired) | error events with an opaque user id, no bodies | **EU (Germany)** — `*.ingest.de.sentry.io` | within EU; DPA **TO CONFIRM** |
-| Google Cloud (GCE VM, snapshots) | everything at rest | VM in `europe-west1-b`; snapshots in `eu` multi-region | within EU; **TO CONFIRM** Google Cloud DPA acceptance and Art 48/US-access analysis |
+| Sentry (server only; web client not wired) | error events with an opaque user id, no bodies | **EU (Germany)** — `*.ingest.de.sentry.io` | within EU; DPA accepted (OD38) |
+| Google Cloud (GCE VM, backup buckets, monitoring) | everything at rest | VM in `europe-west1-b`; dump and WAL buckets in `eu` multi-region | within EU; DPA accepted (OD38); Art 48/US-access analysis — **lawyer** |
 
 ## 7. Residual risks stated plainly
 
@@ -225,8 +226,8 @@ Scored **likelihood × severity**, each Low / Medium / High, BEFORE mitigation.
    identifying columns are cleared or replaced with a random pseudonym that is
    stored nowhere. Notices a person FILED stay linked to them, and the platform
    audit chain is never rewritten (Art 17(3)(b), owner ruling 2026-10-11).
-4. **Backups keep erased data for up to 14 days.**
-5. **Two people moderate.** A notice flood can push handling beyond 24h.
+4. **Backups keep erased data for up to 30 days** (nightly dumps; the WAL archive for 7–14).
+5. **One person moderates** — the managing director / owner (OD35). A notice flood, or that person's absence, can push handling beyond 24h.
 6. **No age gate yet.** OD33 sets 18+; until the declaration ships (#3675), a minor can sign up. After it ships, the gate is a self-declaration.
 7. **Photos and notice text go to a US AI provider** under terms that are
    **TO CONFIRM**.

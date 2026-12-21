@@ -18,7 +18,7 @@
 
 ### Доклад за прозрачност — Agrent
 
-**Доставчик:** ____ · **ЕИК:** ____ · **Период:** от ____ до ____ (часова
+**Доставчик:** «Агрент ООД» · **ЕИК:** [ЕИК — регистрацията е в процес] · **Период:** от ____ до ____ (часова
 зона: Europe/Sofia) · **Публикуван:** ____
 
 Този доклад е изготвен съгласно чл. 15 от Регламент (ЕС) 2022/2065 („Акт за
@@ -83,7 +83,7 @@
 **Автоматизирани средства.** Единственото автоматизирано средство временно
 скрива публикация в канал, когато трима различни потребители от проверени
 стопанства я сигнализират. Скриването е временно и се преглежда от човек.
-Всяко друго решение се взема от човек. Модераторите са ____ души (OD10).
+Всяко друго решение се взема от човек. Модератор е управителят/собственикът на доставчика — едно лице (решение на собственика от 2026-12-21, OD35).
 Обучение и помощ за модераторите: ____
 
 #### 4. Изложения на мотивите (чл. 17)
@@ -103,7 +103,7 @@ ____ (Ако доставчикът е микро- или малко предп�
 
 ### Transparency report — Agrent
 
-**Provider:** ____ · **Company no. (ЕИК):** ____ · **Period:** ____ to ____
+**Provider:** «Агрент ООД» (Agrent OOD) · **Company no. (ЕИК):** [ЕИК — registration in progress] · **Period:** ____ to ____
 (Europe/Sofia) · **Published:** ____
 
 This report is made under Article 15 of Regulation (EU) 2022/2065 (the Digital
@@ -168,7 +168,7 @@ suspended {2.1:ACCOUNT_SUSPENDED}; account closed {2.1:ACCOUNT_TERMINATED}.
 **Automated means.** The only automated measure temporarily hides a channel
 post once three different users from verified farms have reported it. The hide
 is provisional and is reviewed by a person. Every other decision is taken by a
-person. There are ____ moderators (OD10). Moderator training and support: ____
+person. The moderator is the provider's managing director / owner — one person (owner ruling 2026-12-21, OD35). Moderator training and support: ____
 
 #### 4. Statements of reasons (Art 17)
 

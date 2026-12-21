@@ -107,6 +107,11 @@ Answered while writing the P11.4 compliance pack (#1202, `docs/compliance/`).
 | **OD32** | **DSA notice scoring (P5.5b) is OFF** until the lawyer signs off a legitimate-interest assessment. It is gated on the runtime flag `moderation.notice-score`, default OFF. |
 | **OD33** | **Minimum age is 18**, superseding OD20. A required «Потвърждавам, че съм навършил 18 години» declaration at sign-up, recorded with a timestamp; no date of birth is collected. Existing users confirm once, behind a runtime flag the owner turns on (#3675). |
 | **OD34** | **DSA trust & safety records are kept for 6 years**: `ContentReport`, `ReportSnapshot`, `ModerationAction`, `StatementOfReasons` (#3676). Other retention periods are still open. |
+| **OD35** | **The operator and data controller is a new company, «Агрент ООД»**, registration in progress. Its ЕИК, address and ДДС number are placeholders until then (`docs/compliance/after-registration.md`). The live `/privacy` keeps its current `PRIVACY_CONTROLLER_*` values until registration completes. **The owner alone is the moderator and the DSA contact point**, recorded as a role (the managing director / owner), which narrows OD10's "owner plus one deputy" for now. |
+| **OD36** | **Агрент ООД is a MICRO enterprise** (< 10 staff, turnover / balance sheet ≤ €2m), so the DSA Art 19 exemption applies; Arts 11, 12, 16, 17, 18 and 24(3) still do (`docs/compliance/dsa-size-determination.md`). |
+| **OD37** | **Average monthly active recipients (Art 24(2) method)**: distinct signed-in accounts with any authenticated activity in a calendar month, averaged over six months, from the usage events already recorded. Anonymous visitors are not counted. |
+| **OD38** | **Processors with DPAs accepted:** Google Cloud, Anthropic (standard commercial API terms — NOT zero data retention), Resend (EU region), Sentry (EU region). |
+| **OD39** | **The national launch waits until Агрент ООД is registered** and `/privacy` and the Terms name it — a hard precondition in `docs/runbooks/launch.md`. |
 
 ## Consequences worth stating
 
