@@ -207,6 +207,19 @@ export const REFERENCED_FLAG_KEYS = [
      */
     'nav.hub-trial',
     'notifications.sse',
+    /**
+     * P11.5 (#1202) — the installed-PWA touches: the Android share target's
+     * landing page, the app-icon badge and the «Какво ново» sheet. One key for
+     * all three because they ship and roll back together. Gates
+     * `/t/{slug}/share`, the `/share` farm picker and the client island the
+     * tenant layout mounts. Dark by default; the owner flips it.
+     *
+     * The manifest's `share_target` is STATIC, so with this key off Agrent
+     * still appears in the Android share sheet and the landing renders a polite
+     * «Тази функция още не е налична» page —
+     * the flag gates where a share LANDS, not whether the sheet lists the app.
+     */
+    'pwa.app-integration',
     // Direct messages (P8.2, #2796). Dark by default, and expected to stay
     // dark until P8.3/P8.4 ship a UI: the nine routes answer 404 while the
     // flag is off, which is the designed pre-launch state rather than a fault.

@@ -905,6 +905,10 @@ that gets lost, sold or handed to another worker. Two rules:
     `tests/unit/offline/client-data-retention-caches.test.ts`, which is also
     the first thing that ever executed this function: jsdom defines no
     `caches`, so it had always returned 0 at its own guard.
+- **The share-target stash (P11.5) is aged per ENTRY, not deleted whole.** The
+  routine sweep can run on the very launch Android handed over a photo, so it
+  removes only entries older than `SHARE_STASH_MAX_AGE_MS` (1h); a sign-out
+  purge removes the bucket.
 - **The sweep NEVER touches the outbox** — that is what makes it safe. An
   earlier design purged the queue too, and every serious failure it had came
   from that: clearing the manifest without the queue is exactly the shape the
@@ -4003,6 +4007,49 @@ the platform-restricted entries' `optional` flags stripped, `npm ci` still dies
 before any test, on EBADPLATFORM (measured). A
 `classify-photo` job still queued in Redis at deploy finds no executor and
 fails once, harmlessly — the photo and entry were never touched by it.
+
+### P11.5 — the Android share target, the icon badge and «Какво ново»
+
+Android users get the PWA; there is no native Android app. All three are behind
+`pwa.app-integration` (default OFF), resolved per person on the server — the
+tenant layout renders `<PwaIntegration>` only when it is on, and `/share` and
+`/t/{slug}/share` render `<ShareUnavailable>` («Тази функция още не е налична»,
+a way back, the stash discarded) when it is off — not a 404, because the share
+sheet lists Agrent for everybody (owner ruling 2026-12-21). Note:
+`docs/implementation-notes/2026-12-21-p11-5-pwa-share-badge-whats-new.md`.
+
+**The share POST is answered by `public/sw.js`, and it is the worker's ONE
+non-GET.** The manifest's `share_target` POSTs multipart to `/share-target`;
+the worker stashes the photo in its own `${CACHE_VERSION}-share` bucket (one
+entry, a new share replaces the last) and 303s to `/share`, which picks a farm
+and goes on to `/t/{slug}/share`. Signed out, the Edge sends the person to
+`/login?next=/share` and the photo is still in the stash afterwards. **The
+worker is not an upload path and must not become one**: the landing hands the
+`File` to the EXISTING `POST /photo-hint`, so scanning, the flag, the
+permission and the budget are that route's. `src/app/share-target/route.ts` is
+the no-worker fallback and deliberately does not read the body — reading it
+there would be an unscanned upload path. The stash's names are mirrored in
+`src/lib/pwa/share-stash.ts`; `tests/unit/pwa/share-target-sw.test.ts` runs the
+real worker against the real manifest and reads the result with that module.
+
+**The flag gates where a share LANDS, not the share sheet.** The manifest is
+static, so Agrent is listed for images whatever the flag says. Its `accept`
+list is exactly `PHOTO_HINT_MEDIA`, because the hint is the one destination
+(owner ruling 2026-12-21; a journal destination is #3684 and a chooser with a
+channel post is #3685 — follow-ups, not a widening of `accept`).
+
+**The badge is a SUM of reported sources** (`src/lib/pwa/app-badge.ts`): the
+bell reports its unread count, `<AppBadgeSync>` reports the unread rows on the
+first page of `/api/social/inbox`. Nothing touches the icon until that island
+mounts; zero CLEARS (`clearAppBadge`), and sign-out resets it. A failed inbox
+read reports nothing, never zero.
+
+**«Какво ново» is a checked-in file**, `src/lib/pwa/whats-new.json`, newest
+first, bg and en per line. An entry's id is an ISO date, NOT the package
+version — the release workflow bumps that on every merge. Seen-state is per
+user per device in localStorage, and NO record means a first install: the
+latest id is recorded silently and nothing is shown. So switching the flag on
+shows nobody the CURRENT entry; the next one you add is the first anybody sees.
 
 ### A shipped page nobody can FIND — `pages-are-reachable`
 

@@ -8,6 +8,7 @@ import { getTranslations } from 'next-intl/server';
 import { AppShell } from '@/components/layout/AppShell';
 import { ClientProviders } from '@/components/layout/ClientProviders';
 import { NavigationTracker } from '@/components/nav/NavigationTracker';
+import { PwaIntegration } from '@/components/pwa/PwaIntegration';
 
 /**
  * Tenant app layout — Server Component.
@@ -57,7 +58,7 @@ export default async function AppLayout({
      * older-shaped row to `null` — "never chosen" — rather than throwing,
      * because this sits on the render path of every tenant page.
      */
-    const [userRow, hubTrialOn] = session.user.id
+    const [userRow, hubTrialOn, pwaIntegrationOn] = session.user.id
         ? await Promise.all([
               prisma.user.findUnique({
                   where: { id: session.user.id },
@@ -67,8 +68,11 @@ export default async function AppLayout({
               // ADR 0003 — the bottom-bar trial. Per PERSON (cohorts resolve
               // per user), on the server: there is no client flags hook.
               isFeatureEnabled('nav.hub-trial', session.user.id),
+              // P11.5 — the icon badge and «Какво ново». Same reason it is
+              // resolved here: rendering the island IS the gate.
+              isFeatureEnabled('pwa.app-integration', session.user.id),
           ])
-        : [null, false];
+        : [null, false, false];
     const bottomTabOrder = parseBottomTabOrder(userRow?.bottomTabOrder);
     // Non-null ONLY inside the trial cohort. `bottomTabOrder` above is read
     // either way and never written here: while the trial is on it is simply
@@ -114,6 +118,9 @@ export default async function AppLayout({
                     route change so <BackAffordance> can resolve
                     "where you came from". Side-effect only (renders null). */}
                 <NavigationTracker />
+                {pwaIntegrationOn && session.user.id && (
+                    <PwaIntegration userId={session.user.id} />
+                )}
                 {children}
             </ClientProviders>
         </AppShell>

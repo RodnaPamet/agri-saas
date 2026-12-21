@@ -49,6 +49,7 @@
  */
 import { FIELD_SNAPSHOT_PREFIX, fieldSnapshotWrittenAt } from './field-snapshot';
 import { getOutboxStore } from './outbox';
+import { SHARE_CACHE_SUFFIX, SHARE_STASH_MAX_AGE_MS, stashAge } from '@/lib/pwa/share-stash';
 
 /** Default retention for cached farm data on the device. */
 export const CLIENT_DATA_MAX_AGE_MS = 24 * 60 * 60 * 1000; // 24h
@@ -258,6 +259,25 @@ async function emptyPagesExceptShell(bucket: string): Promise<number> {
 }
 
 /**
+ * The Web Share Target stash (P11.5). A routine sweep deletes an entry older
+ * than `SHARE_STASH_MAX_AGE_MS` or with no stamp; a purge (sign-out) deletes
+ * the bucket. Returns 1 when anything went.
+ */
+async function sweepShareStash(bucket: string, routine: boolean): Promise<number> {
+    if (!routine) return (await caches.delete(bucket)) ? 1 : 0;
+    const cache = await caches.open(bucket);
+    const now = Date.now();
+    let removed = 0;
+    for (const req of await cache.keys()) {
+        const res = await cache.match(req);
+        const age = res ? stashAge(res, now) : null;
+        if (age !== null && age <= SHARE_STASH_MAX_AGE_MS) continue;
+        if (await cache.delete(req)) removed = 1;
+    }
+    return removed;
+}
+
+/**
  * Has the retention window elapsed since the last cache sweep?
  *
  * The sweep ran on EVERY document load, which is not a 24-hour retention
@@ -336,6 +356,14 @@ async function sweepCaches(keepShell: boolean): Promise<number | null> {
     // cannot import (public/sw.js is not part of the bundle).
     try {
         for (const name of await caches.keys()) {
+            // P11.5 — a share the person never finished. Aged per ENTRY, not
+            // deleted whole, because the routine sweep can run on the very
+            // launch the share arrived on, and that photo exists nowhere else
+            // on the device's Agrent side yet. A purge takes it regardless.
+            if (name.endsWith(`-${SHARE_CACHE_SUFFIX}`)) {
+                removed += await sweepShareStash(name, keepShell);
+                continue;
+            }
             if (!SWEPT_CACHES.some((suffix) => name.endsWith(`-${suffix}`))) continue;
             // The page bucket keeps the offline shell; everything else — and
             // all of fielddata — goes whole, as before.

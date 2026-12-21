@@ -13,9 +13,13 @@
  *   - WEB PUSH: show task-assignment / spray-window notifications and focus
  *     the right route on click.
  *
+ *   - WEB SHARE TARGET (P11.5): answer the manifest's `share_target` POST
+ *     on the device — stash the photo, 303 to /share. See SHARE_CACHE.
+ *
  * Still conservative: non-GET requests are NEVER touched (writes are the
- * client outbox's job), and only the narrow field-data GETs are cached —
- * not arbitrary tenant data.
+ * client outbox's job) except that one share-target POST, which is not a
+ * write and reaches no server, and only the narrow field-data GETs are
+ * cached — not arbitrary tenant data.
  *
  * Bump CACHE_VERSION to invalidate old caches on the next activate.
  */
@@ -42,7 +46,7 @@ const CACHE_VERSION = 'agrent-v1';
  * `tests/guards/sw-revision-stamp.test.ts` recomputes it and prints the
  * expected value on failure, so updating it is a paste.
  */
-const SW_REVISION = '9393cf765f80';
+const SW_REVISION = '716833e4dd8d';
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const PAGE_CACHE = `${CACHE_VERSION}-pages`;
 const DATA_CACHE = `${CACHE_VERSION}-fielddata`;
@@ -688,8 +692,79 @@ async function cacheFirstBasemap(request) {
     return res;
 }
 
+// ── Web Share Target (P11.5, #1202) ─────────────────────────────────────
+//
+// `manifest.webmanifest` declares `share_target` → POST multipart to
+// SHARE_TARGET_PATH. Android delivers that as a top-level POST navigation, and
+// it is answered HERE rather than by the server, for two reasons:
+//
+//   - The person may be signed out. A server POST handler would have to
+//     answer before sign-in and the photo would be lost; stashed here, it
+//     survives the round trip through /login.
+//   - The bytes never reach the server by this path at all. The landing page
+//     reads the stash and hands the File to an EXISTING upload route, which is
+//     where scanning happens (`scanOrRefuse` / `ingestUploadedFile`). This
+//     worker is not an upload path and must never become one.
+//
+// The stash is ONE entry: a new share replaces the last. The landing page
+// deletes it once read, and `sweepClientStores` removes an entry older than
+// its window, so a share nobody finished does not stay on the phone. These
+// three names are mirrored in src/lib/pwa/share-stash.ts (this file cannot
+// import from src/) and held in lockstep by tests/unit/pwa/share-target-sw.test.ts.
+const SHARE_CACHE = `${CACHE_VERSION}-share`;
+const SHARE_TARGET_PATH = '/share-target';
+const SHARE_LANDING_PATH = '/share';
+const SHARE_STASH_KEY = '/__share-stash/photo';
+// The manifest's `params.files[0].name`.
+const SHARE_FILE_FIELD = 'photo';
+
+function isShareTargetPost(request) {
+    if (request.method !== 'POST') return false;
+    try {
+        const url = new URL(request.url);
+        return url.origin === self.location.origin && url.pathname === SHARE_TARGET_PATH;
+    } catch {
+        return false;
+    }
+}
+
+async function stashShare(request) {
+    try {
+        const form = await request.formData();
+        const file = form
+            .getAll(SHARE_FILE_FIELD)
+            .find((f) => f && typeof f === 'object' && typeof f.arrayBuffer === 'function' && f.size > 0);
+        const cache = await caches.open(SHARE_CACHE);
+        // One share at a time: whatever an earlier, unfinished share left
+        // goes before this one lands.
+        for (const key of await cache.keys()) await cache.delete(key);
+        if (!file) return Response.redirect(`${SHARE_LANDING_PATH}?state=empty`, 303);
+        await cache.put(
+            SHARE_STASH_KEY,
+            new Response(file, {
+                headers: {
+                    'content-type': file.type || 'application/octet-stream',
+                    'x-agrent-shared-at': String(Date.now()),
+                    'x-agrent-file-name': encodeURIComponent(file.name || 'photo'),
+                },
+            }),
+        );
+        return Response.redirect(SHARE_LANDING_PATH, 303);
+    } catch (err) {
+        console.warn('[sw] share stash failed', err);
+        return Response.redirect(`${SHARE_LANDING_PATH}?state=failed`, 303);
+    }
+}
+
 self.addEventListener('fetch', (event) => {
     const { request } = event;
+    // The ONE non-GET the worker answers: the Web Share Target POST (P11.5).
+    // It is not a write to this app — it is Android handing us a photo — and
+    // it is answered entirely on the device, so nothing reaches the server.
+    if (isShareTargetPost(request)) {
+        event.respondWith(stashShare(request));
+        return;
+    }
     if (request.method !== 'GET') return; // writes never touched by the SW
     const url = new URL(request.url);
     if (url.origin !== self.location.origin) return; // third-party → passthrough
