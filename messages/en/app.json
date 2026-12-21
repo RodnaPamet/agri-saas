@@ -8039,6 +8039,8 @@
         "MACHINES_MANAGE_REQUIRED": "Only an owner or an administrator may change which machines are on a task.",
         "MAINTENANCE_RECORD_NOT_FOUND": "That maintenance record was not found.",
         "CUSTOM_ROLE_ON_OWNER": "A custom role cannot be assigned to an owner. Change their role first.",
+        "TERMS_ACCEPTANCE_REQUIRED": "Accept the terms first.",
+        "AGE_CONFIRMATION_REQUIRED": "Confirm first that you are 18 or over.",
         "OPERATOR_SCOPE": "A machine operator cannot use this surface.",
         "MEMBERSHIP_NOT_FOUND": "Membership not found or not active.",
         "MEMORY_POINT_EMPTY": "A remembered point cannot be empty.",

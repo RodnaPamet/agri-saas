@@ -1246,9 +1246,11 @@ person, tenant access needs an explicit grant.
   `admin.owner_management`). **Any `switch` on `Role` MUST give MECHANISATOR an
   explicit arm** — the switch in `getPermissionsForRole` ends
   `case 'READER': default:`, so a missing arm silently grants the restricted
-  machine-operator persona a view of every screen. Its real confinement is the
-  middleware lockdown in `src/middleware.ts` + `isOperatorAllowedPath`, and it
-  is never an SSO-mappable target.
+  machine-operator persona a view of every screen. Its real confinement is
+  `isOperatorAllowedPath`, asked TWICE: by the middleware from the claim, and
+  by `getTenantCtx` / `getTenantServerContext` from the membership row
+  (`src/lib/auth/session-holds.ts`), which also re-ask the access-key, terms
+  and age holds. It is never an SSO-mappable target.
 - **Membership creation is EXPLICIT and allowlisted.** Only the modules listed
   in `tests/guardrails/no-auto-join.test.ts` may write a `TenantMembership`
   row, each with a written reason; any site not on that list fails CI. There is

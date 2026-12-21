@@ -8,10 +8,14 @@ import { randomUUID } from 'crypto';
 import { mergeRequestContext } from '@/lib/observability/context';
 import {
     assertApiKeyMayReachPath,
-    extractBearerToken,
-    isApiKeyToken,
     verifyApiKey,
 } from '@/lib/auth/api-key-auth';
+import { parseApiKeyHeader } from '@/lib/auth/api-key-token';
+import {
+    assertNoSessionHold,
+    assertOperatorMayReach,
+    isOperatorMembership,
+} from '@/lib/auth/session-holds';
 import { badRequest, codedForbidden, codedNotFound, forbidden, unauthorized } from '@/lib/errors/types';
 import { personSurfaceOf, type PersonSurface } from '@/lib/auth/guard';
 import prisma from '@/lib/prisma';
@@ -95,6 +99,14 @@ export async function getTenantCtx(
     // answer. A stale or truncated claim can then only cause an unnecessary
     // challenge, never a missed one.
     if (!opts.allowOwedSecondFactor) assertSecondFactorPresented(session, ctx.tenant.id);
+
+    // ── The Edge's other holds, and the operator lockdown ──────────────
+    //
+    // Same reason as the factor above: the Edge reads claims and this has the
+    // membership row, so a role changed after sign-in is confined from the
+    // next request rather than from the next token. See `session-holds.ts`.
+    await assertNoSessionHold(session, req);
+    await assertOperatorMayReach(ctx, req);
 
     // Enrich the observability context with tenant and user info
     // so that logs/traces emitted downstream automatically include them.
@@ -213,8 +225,7 @@ export async function getUserCtx(
     // FIRST, before any session work: a key presented here is a category error
     // and must not be answered as the cookie's user.
     if (req) {
-        const bearer = extractBearerToken(req.headers.get('authorization'));
-        if (bearer && isApiKeyToken(bearer)) {
+        if (parseApiKeyHeader(req.headers.get('authorization')).kind !== 'none') {
             // Coded, for the reason given at the MFA refusal.
             throw codedForbidden(
                 'API_KEY_NOT_PERSON_SCOPED',
@@ -357,13 +368,17 @@ export async function getLegacyCtx(
     // farm whose policy is REQUIRED.
     assertSecondFactorPresented(session, ctx.tenant.id);
 
+    // The access-key, terms and age holds, for the same reason: these paths
+    // are in neither family the Edge gates range over.
+    await assertNoSessionHold(session, req);
+
     // The MECHANISATOR lockdown (#3207). It lives at the Edge and only inside
     // `isTenantPath`, keyed on the slug in the URL — and these routes have no
     // slug, so the persona whose "real confinement is the middleware lockdown"
     // could `GET /api/evidence` and read the farm's whole evidence register,
     // the audit log and the SSO configuration. Refused here unless the route
     // is one of the operator's own.
-    if (ctx.role === 'MECHANISATOR' && !opts.allowOperator) {
+    if (isOperatorMembership(ctx) && !opts.allowOperator) {
         throw codedForbidden('OPERATOR_SCOPE', 'This screen is not available to a machine operator.');
     }
 
@@ -537,11 +552,13 @@ async function tryApiKeyAuth(
     // would be silently swapped for the key's.
     if (!API_KEY_AUTH_ENABLED) return null;
 
-    const authHeader = req.headers.get('authorization');
-    const token = extractBearerToken(authHeader);
-
-    // No token or not an API key format → fall through to session auth
-    if (!token || !isApiKeyToken(token)) return null;
+    // The SAME parser the Edge carve-out uses, so a request it let past as a
+    // key is a key here. Only a header that names no key at all falls through
+    // to the session; one that names a key badly is refused.
+    const header = parseApiKeyHeader(req.headers.get('authorization'));
+    if (header.kind === 'none') return null;
+    if (header.kind === 'malformed') throw unauthorized('Malformed API key header');
+    const { token } = header;
 
     // It IS an API key — must validate
     const clientIp = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim()

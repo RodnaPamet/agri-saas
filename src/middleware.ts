@@ -41,6 +41,7 @@ import {
     isTermsAllowedPath,
     isAccessKeyAllowedPath,
     isAgeConfirmationAllowedPath,
+    REQUEST_PATHNAME_HEADER,
 } from '@/lib/auth/guard';
 import { generateNonce, buildCspHeader, CSP_NONCE_HEADER, CSP_REPORT_PATH, CSP_REPORT_GROUP, getCspHeaderName, isCspReportOnly } from '@/lib/security/csp';
 import { AUTH_SURFACE_HEADER, isAuthSurface } from '@/lib/i18n/auth-surface';
@@ -696,6 +697,9 @@ export default async function middleware(
     const requestHeaders = new Headers(req.headers);
     requestHeaders.set(CSP_NONCE_HEADER, nonce);
     requestHeaders.set('x-request-id', requestId);
+    // For `lib/auth/session-holds`: a page has no request to read its path
+    // from. SET unconditionally, so a client-sent value never survives.
+    requestHeaders.set(REQUEST_PATHNAME_HEADER, pathname);
     // ── P6.4 (#1813): tell the root layout this render is for a stranger ──
     //
     // A layout cannot see the pathname — it receives only `children` — so the

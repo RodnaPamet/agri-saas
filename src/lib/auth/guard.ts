@@ -7,6 +7,12 @@ import { NextResponse } from 'next/server';
 import { CSP_REPORT_PATH } from '@/lib/security/csp';
 import { sanitizeRedirectPath } from './safe-redirect';
 
+/**
+ * The path being served, stated by the middleware for server components, which
+ * are given no request. Always overwritten there, so a client cannot supply it.
+ */
+export const REQUEST_PATHNAME_HEADER = 'x-agrent-pathname';
+
 // ─── Public path allowlist ───
 
 export const PUBLIC_PATH_PREFIXES = [

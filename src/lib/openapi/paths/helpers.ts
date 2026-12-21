@@ -461,6 +461,10 @@ export function commonErrorResponses(): RouteConfig['responses'] {
                 'normally, because a lockdown that locks somebody out of their own ' +
                 'credentials is a defect (owner ruling, 2026-10-02). Nothing the client ' +
                 'can do lifts it; do not offer a retry.\n\n' +
+                'On a TENANT route the lockdown answers the bare body ' +
+                '`{ "error": "operator_scope" }` from the Edge, and this same ' +
+                '`OPERATOR_SCOPE` in the usual envelope when the role changed after the ' +
+                'token was minted. Treat the two alike.\n\n' +
                 'Both carried their code in `error.message` with a generic `error.code` ' +
                 'until #1645. If you are reading a cached copy of this spec, check that it ' +
                 'carries this sentence before switching on either.',

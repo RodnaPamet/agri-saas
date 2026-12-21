@@ -330,8 +330,10 @@ MECHANISATOR without its own arm does not fail — it silently inherits
 the READER "view everything" default. The arm returns every domain
 `false` except `tasks.view` + `tasks.edit`, on only so the completion
 affordances render. Those permissions are defence-in-depth; the
-LOAD-BEARING confinement is the middleware lockdown in
-`src/middleware.ts`, which redirects any tenant path outside
+LOAD-BEARING confinement is the `isOperatorAllowedPath` lockdown, asked by
+`getTenantCtx` and `getTenantServerContext` from the membership ROW
+(`src/lib/auth/session-holds.ts`, 403 `OPERATOR_SCOPE`) and, earlier and from
+the JWT claim, by `src/middleware.ts`, which redirects any tenant path outside
 `isOperatorAllowedPath` (`src/lib/auth/guard.ts`) to `/t/{slug}/my-work`
 and returns 403 `operator_scope` on API routes. And it is never an
 SSO-mappable target — excluded from `ENTRA_MAPPABLE_ROLES` in

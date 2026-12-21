@@ -413,21 +413,6 @@ export async function verifyApiKey(
     return { valid: true, apiKey, ctx };
 }
 
-/**
- * Extract a bearer token from an Authorization header value.
- *
- * @param authHeader - Full "Authorization" header value
- * @returns The token portion, or null if not a Bearer token
- */
-export function extractBearerToken(authHeader: string | null | undefined): string | null {
-    if (!authHeader) return null;
-    const parts = authHeader.split(' ');
-    if (parts.length !== 2 || parts[0].toLowerCase() !== 'bearer') return null;
-    return parts[1];
-}
-
-
-
 // ─── Internal Helpers ───
 
 async function updateLastUsed(apiKeyId: string, clientIp?: string | null): Promise<void> {

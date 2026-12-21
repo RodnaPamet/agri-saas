@@ -33,10 +33,10 @@ import {
     generateApiKey,
     hashApiKey,
     verifyApiKey,
-    extractBearerToken,
     isApiKeyToken,
     API_KEY_PREFIX,
 } from '@/lib/auth/api-key-auth';
+import { parseApiKeyHeader } from '@/lib/auth/api-key-token';
 
 beforeEach(() => {
     jest.clearAllMocks();
@@ -90,28 +90,31 @@ describe('API Key — Hashing', () => {
 
 // ─── Bearer Token Extraction ───
 
-describe('API Key — extractBearerToken', () => {
-    it('extracts token from valid Bearer header', () => {
-        expect(extractBearerToken('Bearer iflk_abc123')).toBe('iflk_abc123');
+describe('API Key — parseApiKeyHeader', () => {
+    it.each([
+        ['Bearer iflk_abc123'],
+        ['bearer iflk_abc123'],
+        ['Bearer  iflk_abc123'],
+        ['  Bearer iflk_abc123  '],
+    ])('reads one key out of %p', (header) => {
+        expect(parseApiKeyHeader(header)).toEqual({ kind: 'key', token: 'iflk_abc123' });
     });
 
-    it('returns null for missing header', () => {
-        expect(extractBearerToken(null)).toBeNull();
-        expect(extractBearerToken(undefined)).toBeNull();
+    it.each([
+        ['Bearer iflk_abc extra'],
+        ['Bearer iflk_'],
+        ['Bearer iflk_abc, Bearer other'],
+        ['Bearer IFLK_abc'],
+    ])('calls %p malformed, never "no key"', (header) => {
+        expect(parseApiKeyHeader(header)).toEqual({ kind: 'malformed' });
     });
 
-    it('returns null for non-Bearer auth', () => {
-        expect(extractBearerToken('Basic dXNlcjpwYXNz')).toBeNull();
-    });
-
-    it('is case-insensitive for "Bearer"', () => {
-        expect(extractBearerToken('bearer iflk_abc')).toBe('iflk_abc');
-    });
-
-    it('returns null for malformed header', () => {
-        expect(extractBearerToken('Bearer')).toBeNull();
-        expect(extractBearerToken('Bearer a b')).toBeNull();
-    });
+    it.each([[null], [undefined], [''], ['Bearer'], ['Basic dXNlcjpwYXNz'], ['Bearer a b'], ['Bearer eyJhbGciOi']])(
+        'finds no key in %p',
+        (header) => {
+            expect(parseApiKeyHeader(header)).toEqual({ kind: 'none' });
+        },
+    );
 });
 
 // ─── isApiKeyToken ───
