@@ -81,6 +81,9 @@ async function handlePasskeySignIn(req: NextRequest): Promise<NextResponse> {
         refreshExpiresAt: refresh.expiresAt.toISOString(),
         termsPending: claims.termsPending === true,
         accessPending: claims.accessPending === true,
+        // OD33: an existing account the age-declaration flag asks; answered
+        // by `POST /api/auth/confirm-age`. Asked after the terms.
+        agePending: claims.agePending === true,
     });
 }
 

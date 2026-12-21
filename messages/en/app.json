@@ -81,7 +81,8 @@
         "actions": "Actions",
         "details": "Details",
         "language": "Language",
-        "termsConsentLabel": "I have read and accept the <terms>terms of use</terms> and the <privacy>privacy notice</privacy>."
+        "termsConsentLabel": "I have read and accept the <terms>terms of use</terms> and the <privacy>privacy notice</privacy>.",
+        "ageDeclarationLabel": "I confirm that I am 18 or older"
     },
     "dashboard": {
         "publicProfilePrompt": {
@@ -7089,6 +7090,10 @@
         "accountTitle": "Your account",
         "accountBody": "You need an account, and one person's account belongs to that person. Keep your password to yourself, and tell us if you think someone else has it.",
         "accountAccuracy": "The information you give about your farm has to be accurate, because some of it leaves the software: an ЕИК goes into register exports, and a journal entry can become part of a document an inspector reads.",
+        "ageTitle": "Minimum age",
+        "ageBody": "You must be 18 or older to create an account or to use the service. We do not ask for your date of birth: when you sign up you confirm that you are 18 or older, and we record that you confirmed it and when.",
+        "ageUnder": "If you are under 18, do not create an account. If we learn that an account belongs to someone under 18, we may close it.",
+        "ageReview": "Awaiting legal review: this clause is new, and like the rest of this draft it has not yet been reviewed by a lawyer.",
         "identityTitle": "Verifying your farm",
         "identityBody": "When you give an ЕИК we check it against the public commercial register and then a person reviews the claim. Until that review finishes your farm works normally but is not marked as verified, and submitting an ЕИК is not a claim we have accepted it.",
         "identityConflict": "If two farms claim the same ЕИК, the one already verified keeps it and the other is told the claim is disputed. We will ask for evidence rather than decide between you on our own.",
@@ -7168,6 +7173,14 @@
         "empty": "No keys yet.",
         "failed": "That did not work. Please try again.",
         "summary": "{free} unused · {used} used · {revoked} revoked"
+    },
+    "confirmAge": {
+        "title": "Confirm your age",
+        "why": "Agrent is for people aged 18 or older. Your account was created before we asked, so we are asking once now. We do not ask for your date of birth, only that you confirm.",
+        "submit": "Confirm and continue",
+        "decline": "Sign out instead",
+        "working": "Saving…",
+        "failed": "That did not save. Please try again."
     },
     "acceptTerms": {
         "title": "Before you continue",

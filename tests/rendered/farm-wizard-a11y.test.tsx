@@ -128,7 +128,8 @@ describe('every step of the wizard is clean under axe', () => {
         // no-op on a disabled button and the walk to step 2 never happens —
         // which would leave this test sweeping step 1 twice under step 2's
         // name, a green result about the wrong screen.
-        fireEvent.click(screen.getByRole('checkbox'));
+        // Both boxes: the terms and the 18+ declaration (OD33).
+        for (const box of screen.getAllByRole('checkbox')) fireEvent.click(box);
         fireEvent.click(screen.getByRole('button', { name: W.accountSubmit }));
 
         await waitFor(() =>

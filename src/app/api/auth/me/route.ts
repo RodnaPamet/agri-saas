@@ -9,6 +9,7 @@ import { hasPermission } from '@/lib/security/permission-middleware';
 import { env } from '@/env';
 import { resolveFlags } from '@/lib/feature-flags';
 import { NAV_HUB_TRIAL_FLAG, effectiveTrialLayout } from '@/lib/nav/hub-trial';
+import { AGE_CONFIRMATION_FLAG } from '@/lib/legal/age';
 import {
     DELETION_GRACE_DAYS,
     subjectMayCancelErasure,
@@ -40,6 +41,8 @@ export const GET = withApiErrorHandling(async () => {
             epordReminderEnabled: true,
             // ADR 0003 — the bottom-bar trial's layout choice, same query.
             navTrialLayout: true,
+            // OD33 — the 18+ declaration, same query.
+            ageConfirmedAt: true,
             // P5.6b / agrent-ios — the pending-deletion state, on the query
             // this handler ALREADY runs, so the field costs no extra round
             // trip. See `deletion` in the response for why it lives here
@@ -360,6 +363,17 @@ export const GET = withApiErrorHandling(async () => {
             navTrialLayout: featureFlags[NAV_HUB_TRIAL_FLAG] === true
                 ? effectiveTrialLayout(user?.navTrialLayout)
                 : null,
+            // OD33 — when this person declared they are 18 or older, or
+            // `null` for an account that predates the declaration and has not
+            // made it. A declaration, not a verified age.
+            ageConfirmedAt: user?.ageConfirmedAt ? user.ageConfirmedAt.toISOString() : null,
+            // Whether the Edge holds this account for the declaration RIGHT
+            // NOW — computed live from the column and the SAME `featureFlags`
+            // map returned below, so it cannot disagree with it. The session
+            // claim of the same name is fixed at sign-in; this is what a
+            // client reads after a flag flip or a foreground return. True ⇒
+            // present the declaration and `POST /api/auth/confirm-age`.
+            agePending: user?.ageConfirmedAt == null && featureFlags[AGE_CONFIRMATION_FLAG] === true,
             /**
              * A pending account deletion, or `null` (P5.6b, #1597).
              *

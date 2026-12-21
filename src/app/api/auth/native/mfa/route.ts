@@ -172,6 +172,9 @@ async function handleNativeMfa(req: NextRequest): Promise<NextResponse> {
         termsPending: claims.termsPending === true,
         // #3463: a new account owes a key first; asked before the terms.
         accessPending: claims.accessPending === true,
+        // OD33: an existing account the age-declaration flag asks; answered
+        // by `POST /api/auth/confirm-age`. Asked after the terms.
+        agePending: claims.agePending === true,
     });
 }
 

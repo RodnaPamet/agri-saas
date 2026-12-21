@@ -54,7 +54,7 @@ function post(body: unknown): Promise<Response> {
     return POST(req as never, {} as never);
 }
 
-const VALID = { acceptedTerms: true, termsVersion: TERMS_VERSION };
+const VALID = { acceptedTerms: true, termsVersion: TERMS_VERSION, ageConfirmed: true };
 
 beforeEach(() => {
     mockFindUnique.mockResolvedValue({ suspendedAt: null });
@@ -83,7 +83,8 @@ describe('consent is checked for identity, not truthiness', () => {
     it('accepts a literal true', async () => {
         const res = await post(VALID);
         expect(res.status).toBe(200);
-        expect(mockUpdateMany).toHaveBeenCalledTimes(1);
+        // Two conditional writes: the consent, and the 18+ declaration.
+        expect(mockUpdateMany).toHaveBeenCalledTimes(2);
     });
 
     it.each([false, 'yes', 1, {}, [], null, undefined])(
@@ -111,7 +112,7 @@ describe('the version must be the one being served', () => {
     });
 
     it('refuses a missing version even with acceptedTerms true', async () => {
-        const res = await post({ acceptedTerms: true });
+        const res = await post({ acceptedTerms: true, ageConfirmed: true });
         expect(res.status).toBe(400);
         expect((await res.json()).error).toBe('terms_version_stale');
         expect(mockUpdateMany).not.toHaveBeenCalled();
@@ -151,5 +152,30 @@ describe('it is idempotent and does not re-stamp', () => {
         await post({ ...VALID, userId: 'someone-else' });
         const args = mockUpdateMany.mock.calls[0][0];
         expect(args.where.id).toBe('user-1');
+    });
+});
+
+describe('the 18+ declaration rides along (OD33)', () => {
+    it.each([undefined, false, 'yes', 1, {}, null])(
+        'refuses ageConfirmed %p with age_not_confirmed and writes NOTHING',
+        async (value) => {
+            const res = await post({ ...VALID, ageConfirmed: value });
+            expect(res.status).toBe(400);
+            expect(await res.json()).toEqual({ error: 'age_not_confirmed' });
+            // Not even the terms: a half-recorded first sign-in would leave
+            // an account consented and undeclared, which the flag-off state
+            // never asks again.
+            expect(mockUpdateMany).not.toHaveBeenCalled();
+        },
+    );
+
+    it('records the declaration on its own no-re-stamp predicate, for the SESSION user', async () => {
+        await post({ ...VALID, userId: 'someone-else' });
+        const ageWrite = mockUpdateMany.mock.calls
+            .map((c) => c[0])
+            .find((a) => 'ageConfirmedAt' in a.where);
+        expect(ageWrite).toBeDefined();
+        expect(ageWrite.where).toEqual({ id: 'user-1', ageConfirmedAt: null });
+        expect(ageWrite.data.ageConfirmedAt).toBeInstanceOf(Date);
     });
 });

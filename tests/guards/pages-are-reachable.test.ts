@@ -204,6 +204,7 @@ const ROOT_PAGE_SENDERS: Readonly<Record<string, string>> = {
     '/reset-password': 'An EMAILED token link, built by `sendPasswordResetEmail`. Suppressed above — nothing in-app links it, and nothing should.',
     '/access-key': 'A gate HOLD (#3463): the Edge keeps a new account nobody has let in here until it spends a key; `/tenants`, `/no-tenant`, `/start` and the farm wizard send it too. Arrival is a redirect, not a click.',
     '/accept-terms': 'A gate HOLD: the Edge keeps an unconsented session here rather than stamping an agreement nobody gave. Arrival is a redirect, not a click.',
+    '/confirm-age': 'A gate HOLD (OD33): while `auth.age-confirmation` is on, the Edge keeps an account that predates the 18+ declaration here until it makes it. Arrival is a redirect, not a click.',
     '/no-tenant': 'A gate BOUNCE: `src/middleware.ts` redirects here in four places when an authenticated person has no membership, and `/tenants` sends them at zero memberships.',
     '/suspended': 'A refusal destination, from `src/lib/auth/suspension-page.ts`. Reached by being turned away somewhere else.',
     '/tenants': 'The membership picker. Linked from the user menu, `/accept-terms` and the account layout.',

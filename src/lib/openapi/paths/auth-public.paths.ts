@@ -33,7 +33,7 @@ export function registerAuthPublicPaths(registry: OpenAPIRegistry): void {
         path: '/api/auth/register/start',
         extraResponses: rawErrorResponses({
             400:
-                '`invalid_request`, `turnstile_failed`, `disposable_email`, `terms_not_accepted` or `terms_version_stale` — a BARE body, not the envelope. `terms_version_stale` also carries `currentVersion`. These are coded refusals rather than schema rejections ON PURPOSE (#1393): a missing `acceptedTerms` is retryable, and a schema-level rejection would not be.',
+                '`invalid_request`, `turnstile_failed`, `disposable_email`, `terms_not_accepted`, `terms_version_stale` or `age_not_confirmed` — a BARE body, not the envelope. `terms_version_stale` also carries `currentVersion`. These are coded refusals rather than schema rejections ON PURPOSE (#1393): a missing `acceptedTerms` is retryable, and a schema-level rejection would not be.',
         }),
         operationId: 'registerStart',
         summary: 'Begin registration: create an unverified account and email a 6-digit code',
@@ -43,7 +43,8 @@ export function registerAuthPublicPaths(registry: OpenAPIRegistry): void {
             '\n\nThe password is hashed on every path, including the ones that discard it, so the request takes the same time whether or not the address is known. A client that times this endpoint learns nothing.' +
             '\n\nAn existing password is never overwritten by this call. Calling it again for an address that is already part-way through signing up reissues the CODE only.' +
             '\n\n400 means the REQUEST was wrong — a malformed body, a password failing policy, a password found in a breach corpus, or a refused Turnstile challenge (`turnstile_failed`, carrying Cloudflare error codes so a client can reset the widget; a token is single-use, so a blind retry always fails). Those say nothing about any address, which is why they are distinguishable from the uniform 200.' +
-            '\n\nSince P3.1 two further 400s join that list, and for the same reason — both are statements about the REQUEST, not the address: `terms_not_accepted` when consent is absent or not literally `true`, and `terms_version_stale` when the client names a version other than the one being served, carrying `currentVersion` so the client can reload and show the new terms rather than a generic failure.',
+            '\n\nSince P3.1 two further 400s join that list, and for the same reason — both are statements about the REQUEST, not the address: `terms_not_accepted` when consent is absent or not literally `true`, and `terms_version_stale` when the client names a version other than the one being served, carrying `currentVersion` so the client can reload and show the new terms rather than a generic failure.' +
+            '\n\nSince OD33 (2026-12-21) a third joins it: `age_not_confirmed` when the 18+ declaration `ageConfirmed` is absent or not literally `true`. Checked after the consent checks and before any work. The declaration is recorded as `User.ageConfirmedAt`; no date of birth is collected.',
         tags: ['Auth'],
         security: NO_AUTH,
         // ONE definition, not two (#1465). This used to be an inline
@@ -307,7 +308,7 @@ export function registerAuthPublicPaths(registry: OpenAPIRegistry): void {
                     version: z.string().openapi({
                         description:
                             'Send this back verbatim as `termsVersion`. It is a DATE plus a `-draft` suffix while these terms are unreviewed, and the suffix is deliberate — a stored row reading `…-draft` can never be mistaken for acceptance of a reviewed document. Treat it as an opaque string: do not parse the date, and do not compare versions for ordering.',
-                        example: '2026-10-07-draft',
+                        example: '2026-12-21-draft',
                     }),
                     url: z.string().openapi({
                         description:

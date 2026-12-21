@@ -145,6 +145,10 @@ describe('Structural Guard: Tenant Isolation Conventions', () => {
             // account belongs to no farm yet, so there is no slug to put it
             // under, and the Edge redirects here.
             'access-key',
+            // OD33 — the 18+ declaration hold, the same twin: declaring an
+            // age is an act of the PERSON, the Edge redirects here, and it
+            // renders no tenant data.
+            'confirm-age',
             // #1657 — where a suspended account is sent instead of a page.
             // Person-level by NECESSITY, not by preference: it exists because
             // every `/t/{slug}` page now redirects here, so putting it under

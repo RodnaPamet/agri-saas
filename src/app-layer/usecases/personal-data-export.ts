@@ -228,6 +228,9 @@ export async function exportPersonalData(userId: string): Promise<PersonalDataEx
             // #3463 — when this person was let in (key, invitation, or the
             // account predating keys). Their own fact, so it is theirs to see.
             accessGrantedAt: true,
+            // OD33 — when they declared they are 18 or older. Their own
+            // statement, so it is theirs to see.
+            ageConfirmedAt: true,
             suspendedAt: true,
             createdAt: true,
             updatedAt: true,

@@ -40,6 +40,7 @@ import {
     isOperatorBlockedPersonPath,
     isTermsAllowedPath,
     isAccessKeyAllowedPath,
+    isAgeConfirmationAllowedPath,
 } from '@/lib/auth/guard';
 import { generateNonce, buildCspHeader, CSP_NONCE_HEADER, CSP_REPORT_PATH, CSP_REPORT_GROUP, getCspHeaderName, isCspReportOnly } from '@/lib/security/csp';
 import { AUTH_SURFACE_HEADER, isAuthSurface } from '@/lib/i18n/auth-surface';
@@ -488,6 +489,32 @@ async function authMiddleware(req: NextRequest): Promise<NextResponse> {
             // crafted `next` cannot become an open redirect.
             acceptUrl.searchParams.set('next', pathname);
             return NextResponse.redirect(acceptUrl);
+        }
+    }
+
+    // ── 4d. Age-declaration gate (OD33) ──
+    //
+    // An account that predates the 18+ declaration is held at `/confirm-age`
+    // while the `auth.age-confirmation` flag is on for it — the flag is
+    // resolved into the `agePending` claim at sign-in, so the Edge reads a
+    // boolean and never the flag table. A NEW account never carries the claim
+    // undischarged: it declared at `register/start`, or it is held by the
+    // terms gate above and declares at `/accept-terms`.
+    //
+    // AFTER the terms gate: a session owing both is sent to `/accept-terms`,
+    // which records both, so it never sees this page. An ABSENT claim does not
+    // hold — tokens minted before this shipped are asked at their next
+    // sign-in or refresh, which is the "once, at the next session" the ruling
+    // asked for.
+    if ((isTenantPath(pathname) || isPersonPath(pathname)) && !isAgeConfirmationAllowedPath(pathname)) {
+        if (token.agePending === true) {
+            if (isApiRoute(pathname)) {
+                return forbiddenJson('AGE_CONFIRMATION_REQUIRED', 'Age confirmation required');
+            }
+            const ageUrl = new URL('/confirm-age', req.nextUrl.origin);
+            // Sanitised where it is READ, as the terms page does.
+            ageUrl.searchParams.set('next', pathname);
+            return NextResponse.redirect(ageUrl);
         }
     }
 

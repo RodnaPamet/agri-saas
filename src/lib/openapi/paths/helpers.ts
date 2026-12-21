@@ -283,7 +283,7 @@ export function commonErrorResponses(): RouteConfig['responses'] {
         403: {
             description:
                 'Signed in, but not permitted.\n\n' +
-                'Four of these come from `src/middleware.ts` rather than from any handler, ' +
+                'Five of these come from `src/middleware.ts` rather than from any handler, ' +
                 'so they are reachable on EVERY route and are the ones worth switching on:\n\n' +
                 '- `ADMIN_REQUIRED` — the route is admin-only and this role is not.\n' +
                 '- `CSRF_BLOCKED` — a cross-site admin request. Retrying will not help; ' +
@@ -292,7 +292,11 @@ export function commonErrorResponses(): RouteConfig['responses'] {
                 'it and retry; the credential is valid.\n' +
                 '- `TERMS_ACCEPTANCE_REQUIRED` — consent has not been recorded. ' +
                 '`POST /api/auth/accept-terms` is the way out, and the session must be ' +
-                're-minted afterwards because `termsPending` is a JWT claim.\n\n' +
+                're-minted afterwards because `termsPending` is a JWT claim.\n' +
+                '- `AGE_CONFIRMATION_REQUIRED` — an account made before the 18+ declaration ' +
+                'existed has not made it yet, and the `auth.age-confirmation` flag is on for ' +
+                'it (OD33). `POST /api/auth/confirm-age` with `{ "ageConfirmed": true }` is the ' +
+                'way out; re-mint the session afterwards because `agePending` is a JWT claim.\n\n' +
                 'Each carries a `message`. Since #1677 the SERVER translates it, into the ' +
                 'language on the signed-in person\'s profile (`User.uiLanguage`, default ' +
                 'Bulgarian) — NOT negotiated from `Accept-Language`, which this API ' +

@@ -58,6 +58,7 @@ import { secureCookiesEnabled } from '@/lib/auth/secure-cookies';
 import { redeemPendingInvites } from '@/lib/auth/invite-redemption';
 import { markEmailVerifiedByIdp } from '@/lib/auth/email-verified-by-idp';
 import { isAccessPending } from '@/lib/auth/access-pending';
+import { isAgeConfirmationPending } from '@/lib/legal/age';
 import { verifyPasskeySignIn } from '@/app-layer/usecases/passkeys';
 
 /**
@@ -134,6 +135,8 @@ declare module 'next-auth' {
             termsPending?: boolean;
             /** #3463 — a new account not yet let in; the Edge holds at /access-key. */
             accessPending?: boolean;
+            /** OD33 — an existing account owes the 18+ declaration; the Edge holds at /confirm-age. */
+            agePending?: boolean;
             /**
              * The Epic C.3 `UserSession.sessionId` this session is tracked by.
              *
@@ -188,6 +191,8 @@ declare module 'next-auth/jwt' {
         termsPending?: boolean;
         /** #3463 — a new account not yet let in; the Edge holds at /access-key. */
         accessPending?: boolean;
+        /** OD33 — an existing account owes the 18+ declaration; the Edge holds at /confirm-age. */
+        agePending?: boolean;
         mfaFailClosed?: boolean;
         /** Active tenant memberships, capped at MAX_JWT_MEMBERSHIPS. */
         memberships?: MembershipEntry[];
@@ -904,16 +909,24 @@ export const authOptions: NextAuthOptions = {
                 // shape: set at sign-in, re-read only while pending, and held
                 // on a read error — asking for a key again is harmless, letting
                 // an account in that nobody let in is the thing it prevents.
+                //
+                // The age hold (OD33) rides the same read too, with one
+                // difference: its flag lookup fails OPEN inside
+                // `isAgeConfirmationPending` (see `@/lib/legal/age`). Only a
+                // failed ROW read lands in the catch below, and that holds all
+                // three — there is no row to say what anybody declared.
                 try {
                     const consent = await prisma.user.findUnique({
                         where: { id: token.userId! },
-                        select: { acceptedTermsAt: true, accessGrantedAt: true },
+                        select: { acceptedTermsAt: true, accessGrantedAt: true, ageConfirmedAt: true },
                     });
                     token.termsPending = consent?.acceptedTermsAt == null;
                     token.accessPending = await isAccessPending(prisma, token.userId!, consent?.accessGrantedAt);
+                    token.agePending = await isAgeConfirmationPending(token.userId!, consent?.ageConfirmedAt);
                 } catch (err) {
                     token.termsPending = true;
                     token.accessPending = true;
+                    token.agePending = true;
                     edgeLogger.error('terms consent lookup failed — holding', {
                         component: 'auth',
                         error: err instanceof Error ? err.message : String(err),
@@ -1112,6 +1125,25 @@ export const authOptions: NextAuthOptions = {
                 }
             }
 
+            // Age-declaration completion check (OD33): the terms check's shape.
+            // A declared session reads nothing; one still held notices the
+            // declaration it just made. Clears on the COLUMN only — never on
+            // the flag going off mid-session, because a hold that a flag flip
+            // can release is not the record of a declaration.
+            if (token.agePending === true && token.userId) {
+                try {
+                    const age = await prisma.user.findUnique({
+                        where: { id: token.userId },
+                        select: { ageConfirmedAt: true },
+                    });
+                    if (age?.ageConfirmedAt != null) {
+                        token.agePending = false;
+                    }
+                } catch {
+                    // Keep holding; asking again is the safe failure.
+                }
+            }
+
             // MFA challenge completion check.
             if (token.mfaByPasskey !== true && token.mfaPending === true && token.userId && token.tenantId) {
                 try {
@@ -1265,6 +1297,7 @@ export const authOptions: NextAuthOptions = {
                 session.user.membershipsTruncated = token.membershipsTruncated ?? false;
                 session.user.termsPending = token.termsPending ?? false;
                 session.user.accessPending = token.accessPending ?? false;
+                session.user.agePending = token.agePending ?? false;
                 // Token-only until #3271. Left UNDEFINED rather than defaulted:
                 // an empty string would match no row and read as a value.
                 if (typeof token.userSessionId === 'string' && token.userSessionId) {
@@ -1368,7 +1401,7 @@ export async function buildSessionClaims(input: {
 }): Promise<JWT | null> {
     const dbUser = await prisma.user.findUnique({
         where: { id: input.userId },
-        select: { email: true, acceptedTermsAt: true, accessGrantedAt: true },
+        select: { email: true, acceptedTermsAt: true, accessGrantedAt: true, ageConfirmedAt: true },
     });
     if (!dbUser?.email) return null;
 
@@ -1399,6 +1432,11 @@ export async function buildSessionClaims(input: {
         // #3463, the same argument: present on every hand-minted token (the
         // phone's exchange, Apple, refresh), a pure function of the row.
         accessPending: await isAccessPending(prisma, input.userId, dbUser.accessGrantedAt),
+        // OD33, the same argument: every hand-minted token (the phone's
+        // exchange, Apple, refresh) carries the claim, so a native session is
+        // asked at its next refresh once the flag is on — not only at a fresh
+        // web sign-in.
+        agePending: await isAgeConfirmationPending(input.userId, dbUser.ageConfirmedAt),
         // Present, never absent — see `MfaClaimSource`. The same argument the
         // comment above makes for `termsPending` applies here and was missed:
         // this is the single producer, every hand-minted session comes through

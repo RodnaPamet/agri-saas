@@ -272,20 +272,32 @@ describe('consent is required, and the version is the one displayed', () => {
         fireEvent.change(screen.getByLabelText('password'), { target: { value: 'a-long-enough-pw' } });
     }
 
-    it('the primary action stays disabled until the box is ticked', () => {
+    it('the primary action stays disabled until BOTH boxes are ticked', () => {
         render(<FarmWizard startAtFarmType={false} termsVersion={TERMS_VERSION} />);
         fillAccount();
-        // Everything else is filled, so the box is the only thing holding it.
+        // Everything else is filled, so the boxes are the only thing holding it.
         expect(screen.getByRole('button', { name: 'accountSubmit' })).toBeDisabled();
 
-        fireEvent.click(screen.getByRole('checkbox'));
+        // The terms alone are not enough: the 18+ declaration (OD33) is its
+        // own act and its own box.
+        fireEvent.click(screen.getByLabelText('termsConsentLabel'));
+        expect(screen.getByRole('button', { name: 'accountSubmit' })).toBeDisabled();
+
+        fireEvent.click(screen.getByLabelText('ageDeclarationLabel'));
         expect(screen.getByRole('button', { name: 'accountSubmit' })).not.toBeDisabled();
+    });
+
+    it('the declaration alone is not enough either — the control', () => {
+        render(<FarmWizard startAtFarmType={false} termsVersion={TERMS_VERSION} />);
+        fillAccount();
+        fireEvent.click(screen.getByLabelText('ageDeclarationLabel'));
+        expect(screen.getByRole('button', { name: 'accountSubmit' })).toBeDisabled();
     });
 
     it('sends acceptedTerms and the version it was given', async () => {
         render(<FarmWizard startAtFarmType={false} termsVersion={TERMS_VERSION} />);
         fillAccount();
-        fireEvent.click(screen.getByRole('checkbox'));
+        for (const box of screen.getAllByRole('checkbox')) fireEvent.click(box);
         fireEvent.click(screen.getByRole('button', { name: 'accountSubmit' }));
 
         await waitFor(() =>
@@ -294,6 +306,8 @@ describe('consent is required, and the version is the one displayed', () => {
         const start = calls.find((c) => c.url.includes('/api/auth/register/start'))!;
         const body = JSON.parse(start.init!.body as string);
         expect(body.acceptedTerms).toBe(true);
+        // OD33 — register/start refuses without it.
+        expect(body.ageConfirmed).toBe(true);
         // The version the PAGE served, not one the client invented — the
         // server refuses any other value, so a mismatch here would mean every
         // registration 400s.
@@ -307,7 +321,7 @@ describe('consent is required, and the version is the one displayed', () => {
         };
         render(<FarmWizard startAtFarmType={false} termsVersion={TERMS_VERSION} />);
         fillAccount();
-        fireEvent.click(screen.getByRole('checkbox'));
+        for (const box of screen.getAllByRole('checkbox')) fireEvent.click(box);
         fireEvent.click(screen.getByRole('button', { name: 'accountSubmit' }));
 
         // The one refusal worth naming: the only useful action is to reload and
@@ -326,7 +340,7 @@ describe('consent is required, and the version is the one displayed', () => {
         };
         render(<FarmWizard startAtFarmType={false} termsVersion={TERMS_VERSION} />);
         fillAccount();
-        fireEvent.click(screen.getByRole('checkbox'));
+        for (const box of screen.getAllByRole('checkbox')) fireEvent.click(box);
         fireEvent.click(screen.getByRole('button', { name: 'accountSubmit' }));
 
         await waitFor(() => expect(screen.getByText('failed')).toBeInTheDocument());

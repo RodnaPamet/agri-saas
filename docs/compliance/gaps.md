@@ -13,7 +13,7 @@
 | G-03 | Privacy notice never mentions AI, Anthropic, or the transfer of photos and notice text to the US | notice claim | #3674 |
 | G-04 | Privacy notice's deletion text omits channel posts, which survive erasure in plaintext, readable by every signed-in user | notice claim | #3673 |
 | G-05 | Privacy notice does not say erased data persists in 14-day backups | notice claim | #3673 |
-| G-06 | OD20 minimum age 16+ is neither stated in the Terms nor checked at sign-up | product + Terms | #3675 |
+| G-06 | ~~OD20 minimum age 16+ is neither stated in the Terms nor checked at sign-up~~ Superseded by OD33 (18+, 2026-12-21): stated in the Terms (awaiting legal review) and declared at every sign-up; existing accounts asked once behind `auth.age-confirmation` — see `docs/implementation-notes/2026-12-21-age-18-declaration.md` | product + Terms | #3675 |
 | G-07 | No retention period for `ContentReport`, `ReportSnapshot`, `ModerationAction`, `StatementOfReasons`, `NoticeScore` — the Art 17(3)(b) basis needs an end | policy + jobs | #3676 |
 | G-08 | No retention period for DMs, channels, `AiUsageEvent`, `NotificationOutbox`, audit logs | policy + jobs | #3676 |
 | G-09 | `ReferralLead` (name, phone) has no automatic retention | jobs | #3653 (already open) |

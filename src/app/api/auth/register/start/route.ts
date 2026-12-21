@@ -115,6 +115,7 @@ export const POST = withApiErrorHandling(
             turnstileToken,
             acceptedTerms,
             termsVersion,
+            ageConfirmed,
         } = parsed.data;
 
         // Consent (P3.1), before any work and before the uniform-200 region.
@@ -143,6 +144,13 @@ export const POST = withApiErrorHandling(
                 { error: 'terms_version_stale', currentVersion: TERMS_VERSION },
                 { status: 400 },
             );
+        }
+        // The 18+ declaration (OD33), on the consent checks' terms: identity
+        // with `true`, before any work, and a statement about the REQUEST that
+        // leaks nothing about the address. Required of EVERY new account —
+        // unlike the hold for existing ones, no flag governs it.
+        if (ageConfirmed !== true) {
+            return jsonResponse({ error: 'age_not_confirmed' }, { status: 400 });
         }
 
         // Bot screening (P3.5c), FIRST — before the password is hashed, before
@@ -243,6 +251,16 @@ export const POST = withApiErrorHandling(
             // Unverified account: a resumed signup, or a second attempt after
             // the code expired. Reissue the code and leave the credential
             // alone — see the docblock on why the password is not rewritten.
+            //
+            // The declaration (OD33) IS recorded, if the row lacks one: this
+            // request carried it, checked above, and an unverified row made
+            // before the declaration existed would otherwise reach the product
+            // as a "new" account that never made it. Conditional on NULL so a
+            // resend never moves the recorded time.
+            await prisma.user.updateMany({
+                where: { id: existing.id, ageConfirmedAt: null },
+                data: { ageConfirmedAt: new Date() },
+            });
             const code = await issueEmailVerificationCode(email);
             await sendVerificationCodeEmail(email, code, resolveRecipientLocale(existing.uiLanguage));
             logger.info('register-start.code_reissued', {
@@ -269,6 +287,9 @@ export const POST = withApiErrorHandling(
                 // actually saw rather than whatever the request asserted.
                 acceptedTermsAt: new Date(),
                 acceptedTermsVersion: TERMS_VERSION,
+                // OD33 — checked above, so the row records a declaration the
+                // person actually made.
+                ageConfirmedAt: new Date(),
             },
             select: { id: true, uiLanguage: true },
         });

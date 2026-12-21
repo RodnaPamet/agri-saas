@@ -615,6 +615,16 @@ model User {
   /// the terms gate's pattern. A timestamp rather than a boolean for the same
   /// reason `acceptedTermsAt` is one: "since when" is the question asked.
   accessGrantedAt DateTime?
+  /// When this person declared they are 18 or older (OD33, owner ruling
+  /// 2026-12-21; supersedes OD20's 16+). A DECLARATION, not a verified age —
+  /// no date of birth is collected, and none is inferred.
+  ///
+  /// NULLABLE for the reason `acceptedTermsAt` is: everybody who registered
+  /// before this shipped never made it, and backfilling would file a
+  /// declaration nobody gave. Every NEW sign-up writes it (`register/start`,
+  /// and `accept-terms` for a provider sign-in); an existing account is asked
+  /// once, at `/confirm-age`, while the `auth.age-confirmation` flag is on.
+  ageConfirmedAt DateTime?
   /// When platform moderation withheld this account's access (P5.9, #1600).
   ///
   /// A TIMESTAMP rather than a boolean, because "suspended since when" is a
