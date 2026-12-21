@@ -387,6 +387,39 @@ export interface RevokeResult {
 }
 
 /**
+ * End the session a web sign-out leaves behind.
+ *
+ * Clearing the cookie only makes this browser forget it: the row stayed live,
+ * so the device list went on showing it and any other copy of the cookie went
+ * on working until it expired.
+ *
+ * A row the PHONE APP still hangs from is left alone. The system-browser
+ * sign-in and the webview adopt both share one row between a cookie and a
+ * token pair, on purpose, so revoking it here would sign the app out because
+ * somebody signed out of a browser. Such a row is ended by the app's own
+ * sign-out, or from «Моите устройства». The condition is in the WHERE, so it is
+ * judged by the statement that writes.
+ */
+export async function endSignedOutSession(input: {
+    sessionId: string;
+    userId: string;
+}): Promise<boolean> {
+    const now = new Date();
+    const { count } = await prisma.userSession.updateMany({
+        where: {
+            sessionId: input.sessionId,
+            userId: input.userId,
+            revokedAt: null,
+            refreshTokens: {
+                none: { consumedAt: null, revokedAt: null, expiresAt: { gt: now } },
+            },
+        },
+        data: { revokedAt: now, revokedReason: 'user:sign-out' },
+    });
+    return count > 0;
+}
+
+/**
  * Tenant-scoped lookup of a session by its `sessionId`. Returns the
  * row only when its `tenantId` matches the calling tenant — the
  * admin sessions DELETE handler uses this to recheck the

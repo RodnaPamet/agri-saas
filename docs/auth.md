@@ -58,7 +58,7 @@ if a future PR reintroduces them in `src/auth.ts`,
 | `getServerSession(authOptions)` | New code, all server contexts | The canonical v4 helper. Returns `Session \| null`. |
 | `auth()` | Existing 15+ server-component sites | Back-compat shim for the v5 export name. Internally calls `getServerSession(authOptions)`. New code should not use it. |
 | `signOut({ redirectTo })` | The 2 pages that log a user out before showing a "no access" UI | Server-side shim for v5's `signOut`. Redirects to `/api/auth/signout?callbackUrl=…`. |
-| `next-auth/react.signIn` / `signOut` | Client components | The standard NextAuth client API. Unchanged from v5. |
+| `next-auth/react.signIn` / `signOut` | Client components | The standard NextAuth client API. Unchanged from v5. `events.signOut` also ends the `UserSession` row, unless the phone app still holds a live refresh token on it. |
 
 ## Middleware enforcement
 
@@ -178,7 +178,7 @@ exclusively through NextAuth. `AuthLoginSchema` is gone from
 
                POST /api/auth/verify-email/resend  body: { email }
                         │
-                        ├─▶ per-email rate limit (shared with login bucket)
+                        ├─▶ per-email rate limit (3 an hour, its own count)
                         ├─▶ if user exists AND !emailVerified →
                         │   issueEmailVerification (re-issue; prior links
                         │   invalidated by the deleteMany in the transaction)

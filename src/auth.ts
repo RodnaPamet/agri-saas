@@ -680,6 +680,25 @@ export const authOptions: NextAuthOptions = {
     // outlive a lifetime nobody had chosen (issue #618).
     session: { strategy: 'jwt', maxAge: SESSION_MAX_AGE_SECONDS },
     secret: env.AUTH_SECRET,
+    events: {
+        // Signing out ends the session, not only this browser's memory of it.
+        // Best-effort: NextAuth clears the cookie whatever happens here, and a
+        // person asking to leave must not be held by a database error.
+        async signOut({ token }) {
+            const userId = token?.userId ?? token?.sub;
+            if (!token?.userSessionId || !userId) return;
+            try {
+                const { endSignedOutSession } = await import('@/lib/security/session-tracker');
+                await endSignedOutSession({ sessionId: token.userSessionId, userId });
+            } catch (err) {
+                edgeLogger.warn('auth.sign_out_session_not_ended', {
+                    component: 'auth',
+                    userId,
+                    error: err instanceof Error ? err.message : String(err),
+                });
+            }
+        },
+    },
     callbacks: {
         /**
          * signIn — runs on EVERY sign-in attempt. One responsibility:
