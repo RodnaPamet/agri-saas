@@ -25,7 +25,8 @@
  * The ticket and the PKCE verifier are the credential. Rate-limited at the
  * pre-auth tier accordingly, and the ticket carries its own attempt cap —
  * five, matching the web challenge, so the number of tries does not depend on
- * which device someone is holding.
+ * which device someone is holding. The person's own allowance is the web
+ * challenge's too, counted under the same key: a new ticket is not new tries.
  *
  * ## Why the ticket failures are uniform and the CODE failure is not
  *
@@ -49,6 +50,8 @@ import { logger } from '@/lib/observability/logger';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { codedBadRequest, codedForbidden } from '@/lib/errors/types';
 import { redeemMfaTicket } from '@/lib/auth/native/auth-codes';
+import { MFA_VERIFY_LIMIT } from '@/lib/security/rate-limit';
+import { buildTooManyRequestsResponse } from '@/lib/security/rate-limit-middleware';
 import { recordNewSession } from '@/lib/security/session-tracker';
 import { SESSION_MAX_AGE_SECONDS } from '@/lib/auth/session-lifetime';
 import {
@@ -91,6 +94,15 @@ async function handleNativeMfa(req: NextRequest): Promise<NextResponse> {
                 'That code is not right.',
                 { attemptsRemaining: redeemed.attemptsRemaining },
             );
+        }
+        if (redeemed.reason === 'rate_limited') {
+            // The ticket is untouched, so the app keeps it and tries again
+            // after the wait.
+            return buildTooManyRequestsResponse('native-auth-mfa', MFA_VERIFY_LIMIT, {
+                allowed: false,
+                remaining: 0,
+                retryAfterMs: redeemed.retryAfterMs,
+            });
         }
         if (redeemed.reason === 'code_malformed') {
             // Costs no attempt, and says so with its own code: the phone sends

@@ -16,11 +16,16 @@
  */
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { env } from '@/env';
-import type { NativeAuthCodePurpose } from '@prisma/client';
+import { Prisma, type NativeAuthCodePurpose } from '@prisma/client';
 
 import { prisma } from '@/lib/prisma';
 import { runWithAuditContext } from '@/lib/audit-context';
 import { logger } from '@/lib/observability/logger';
+import {
+    checkRateLimitDistributed,
+    resetRateLimitDistributed,
+} from '@/lib/rate-limit/mutationRateLimit';
+import { MFA_VERIFY_LIMIT } from '@/lib/security/rate-limit';
 
 /**
  * SECONDS, not minutes.
@@ -307,8 +312,9 @@ export function classifyRedirect(uri: string, allowlist: string[]): RedirectVerd
  * A `SESSION` code is 32 random bytes and needs no attempt limit — guessing
  * it is not a strategy. A ticket's second factor is SIX DIGITS, so the
  * ticket does need one, and the limit belongs on the ticket rather than on
- * the IP or the user: it bounds exactly one sign-in attempt and cannot be
- * sidestepped by reconnecting.
+ * the IP: it bounds exactly one sign-in attempt and cannot be sidestepped by
+ * reconnecting. Tickets are not scarce, though, so `redeemMfaTicket` also
+ * spends the PERSON's allowance, the one the web challenge counts against.
  *
  * Five, matching the web challenge's per-user allowance, so a person does not
  * get a different number of tries depending on which device they are holding.
@@ -334,7 +340,12 @@ export type MfaTicketResult =
     /** The ticket is fine and the CODE was wrong. */
     | { ok: false; reason: 'code_invalid'; attemptsRemaining: number }
     /** Six digits were not supplied. Costs no attempt — see below. */
-    | { ok: false; reason: 'code_malformed' };
+    | { ok: false; reason: 'code_malformed' }
+    /**
+     * This PERSON has spent the allowance across all their tickets. Costs the
+     * ticket nothing, so it is still good once the wait is over.
+     */
+    | { ok: false; reason: 'rate_limited'; retryAfterMs: number };
 
 /**
  * Redeem a `PENDING_MFA` ticket with a TOTP code.
@@ -348,6 +359,11 @@ export type MfaTicketResult =
  * pad so it should never reach here, but spending one of five tries on input
  * that was never a guess would punish a stutter in the client rather than an
  * attacker — and an attacker gains nothing by sending garbage.
+ *
+ * An attempt is CLAIMED BEFORE the code is looked at. Counting afterwards, from
+ * the number read at the top, let requests arriving together all read the same
+ * number and all be verified, so the cap held only for a client that waited its
+ * turn.
  */
 export async function redeemMfaTicket(input: {
     rawCode: string;
@@ -395,30 +411,43 @@ export async function redeemMfaTicket(input: {
         return { ok: false, reason: 'ticket_invalid' };
     }
 
+    // The same key and preset as the web challenge: one allowance per person,
+    // whichever door the codes come through.
+    const limitKey = `mfa-challenge:${row.userId}`;
+    const limit = await checkRateLimitDistributed(limitKey, MFA_VERIFY_LIMIT);
+    if (!limit.allowed) {
+        logger.warn('native-auth.mfa_ticket_rate_limited', {
+            component: 'native-auth',
+            userId: row.userId,
+        });
+        return { ok: false, reason: 'rate_limited', retryAfterMs: limit.retryAfterMs };
+    }
+
+    const attempts = await claimTicketAttempt(row.id);
+    if (attempts === null) return { ok: false, reason: 'ticket_invalid' };
+
     const { verifyMfaChallenge } = await import('@/app-layer/usecases/mfa-challenge');
-    const remainingBefore = MAX_MFA_TICKET_ATTEMPTS - row.mfaAttempts;
     const verdict = await verifyMfaChallenge(
         row.userId,
         row.tenantId,
         input.totpCode,
-        remainingBefore,
+        MAX_MFA_TICKET_ATTEMPTS - attempts + 1,
     );
 
     if (!verdict.success) {
-        const attempts = row.mfaAttempts + 1;
         const attemptsRemaining = Math.max(0, MAX_MFA_TICKET_ATTEMPTS - attempts);
-        // Burn the ticket ON the final miss, in the same write, so the client
-        // learns `attemptsRemaining: 0` from this response rather than from a
-        // sixth request that would have to fail differently to tell it.
-        await asSystem(() =>
-            prisma.nativeAuthCode.updateMany({
-                where: { id: row.id, consumedAt: null },
-                data: {
-                    mfaAttempts: attempts,
-                    ...(attemptsRemaining === 0 ? { consumedAt: new Date() } : {}),
-                },
-            }),
-        );
+        // Burn the ticket ON the final miss, so the client learns
+        // `attemptsRemaining: 0` from this response rather than from a sixth
+        // request that would have to fail differently to tell it. If this
+        // write is lost the ticket is still spent: the claim above refuses it.
+        if (attemptsRemaining === 0) {
+            await asSystem(() =>
+                prisma.nativeAuthCode.updateMany({
+                    where: { id: row.id, consumedAt: null },
+                    data: { consumedAt: new Date() },
+                }),
+            );
+        }
         logger.warn('native-auth.mfa_ticket_code_rejected', {
             component: 'native-auth',
             userId: row.userId,
@@ -438,5 +467,36 @@ export async function redeemMfaTicket(input: {
     if (claimed.count !== 1) return { ok: false, reason: 'ticket_invalid' };
 
     if (!verdict.enrollmentId) return { ok: false, reason: 'ticket_invalid' };
+    // A correct code clears the person's count, as it does on the web.
+    await resetRateLimitDistributed(limitKey);
     return { ok: true, userId: row.userId, tenantId: row.tenantId, enrollmentId: verdict.enrollmentId };
+}
+
+/**
+ * Spend one of a ticket's attempts, or answer null when none is left.
+ *
+ * ONE statement: the row is incremented only while it is unconsumed and under
+ * the cap, and the count comes back from that same write, so two requests can
+ * never be handed the same attempt.
+ */
+async function claimTicketAttempt(ticketId: string): Promise<number | null> {
+    try {
+        const claimed = await asSystem(() =>
+            prisma.nativeAuthCode.update({
+                where: {
+                    id: ticketId,
+                    consumedAt: null,
+                    mfaAttempts: { lt: MAX_MFA_TICKET_ATTEMPTS },
+                },
+                data: { mfaAttempts: { increment: 1 } },
+                select: { mfaAttempts: true },
+            }),
+        );
+        return claimed.mfaAttempts;
+    } catch (err) {
+        // P2025: no row matched, i.e. spent or consumed. Anything else is a
+        // real failure and must not read as "sign in again".
+        if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2025') return null;
+        throw err;
+    }
 }
