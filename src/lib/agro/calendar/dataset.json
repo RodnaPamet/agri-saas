@@ -122,6 +122,12 @@
       "publisher": "НССЗ",
       "url": "https://www.naas.government.bg/kalendar/2011g/%D0%A1%D0%B5%D0%BF%D1%82%D0%B5%D0%BC%D0%B2%D1%80%D0%B8/p2071",
       "published": "2014-05"
+    },
+    "nimh-bgfermer-2017-03-potatoes": {
+      "title": "Картофите се засаждат в добре затоплена почва (Дукена Жолева, агрометеоролог, НИМХ-БАН)",
+      "publisher": "Български фермер",
+      "url": "https://www.bgfermer.bg/Article/6143831",
+      "published": "2017-03"
     }
   },
   "crops": [
@@ -1567,6 +1573,33 @@
           },
           "cite": {
             "source": "naas-kal-2014-06-pleven",
+            "page": 1
+          }
+        }
+      ]
+    },
+    {
+      "key": "potato-mid-early",
+      "group": "vegetable",
+      "name": {
+        "bg": "Картофи (средноранни)"
+      },
+      "windows": [
+        {
+          "id": "potato-mid-early.sow",
+          "kind": "sowing",
+          "band": "optimal",
+          "region": "both",
+          "from": "04-15",
+          "to": "05-15",
+          "title": {
+            "bg": "Засаждане на средноранни картофи"
+          },
+          "note": {
+            "bg": "Картофите за средноранно и по-късно производство се засаждат от средата на април до средата на май."
+          },
+          "cite": {
+            "source": "nimh-bgfermer-2017-03-potatoes",
             "page": 1
           }
         }
