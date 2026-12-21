@@ -10,6 +10,7 @@ import { isFeatureEnabled } from '@/lib/feature-flags';
 import { sanitizeUntrusted } from '@/app-layer/ai/safety/sanitize-untrusted';
 import { KNOWLEDGE_ASK_LIMIT } from '@/lib/security/rate-limit-middleware';
 import { AskKnowledgeBaseSchema } from '@/lib/schemas';
+import { assertAiConsent } from '@/lib/legal/ai-consent';
 
 /**
  * POST /api/t/[tenantSlug]/knowledge/ask (W3/#91 — KB wire-up PR)
@@ -69,6 +70,10 @@ function sourceDto(s: RetrievedChunk) {
 
 export const POST = withApiErrorHandling(
     requirePermission('knowledge.view', async (req: NextRequest, _routeArgs, ctx) => {
+        // Before any work: this request would send the person's data to the
+        // external AI provider (App Store 5.1.2(i)). 403 AI_CONSENT_REQUIRED until
+        // they agree — the server-side gate an older client cannot bypass.
+        await assertAiConsent(ctx.userId);
         const raw = await req.json().catch(() => ({}));
         const parsed = AskKnowledgeBaseSchema.safeParse(raw);
         if (!parsed.success) {

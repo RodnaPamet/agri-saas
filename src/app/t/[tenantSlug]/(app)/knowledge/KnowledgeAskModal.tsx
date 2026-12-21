@@ -41,6 +41,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { EmptyState } from '@/components/ui/empty-state';
 import { apiPost, ApiClientError } from '@/lib/api-client';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
+import { useAiConsentGate } from '@/components/ai/ai-consent';
 
 interface AskSource {
     id: string;
@@ -90,6 +91,9 @@ export function KnowledgeAskModal({ trigger }: KnowledgeAskModalProps) {
     const [error, setError] = useState<string | null>(null);
 
     const canSubmit = query.trim().length > 0 && !submitting;
+    // The question goes to the AI provider: the one-time consent screen is
+    // asked before the ask dialog opens (owner ruling 2026-12-21).
+    const { ensure, dialog } = useAiConsentGate();
 
     const reset = () => {
         setQuery('');
@@ -124,13 +128,18 @@ export function KnowledgeAskModal({ trigger }: KnowledgeAskModalProps) {
 
     const triggerEl = isValidElement(trigger)
         ? cloneElement(trigger as ReactElement<{ onClick?: () => void }>, {
-              onClick: () => setOpen(true),
+              onClick: () => {
+                  void ensure().then((agreed) => {
+                      if (agreed) setOpen(true);
+                  });
+              },
           })
         : trigger;
 
     return (
         <>
             {triggerEl}
+            {dialog}
             <Modal
                 showModal={open}
                 setShowModal={(next) => {

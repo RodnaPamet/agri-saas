@@ -6798,6 +6798,33 @@
         "recSeedSaving": "Collect seed for sowing.",
         "recWinterPruning": "Winter pruning."
     },
+    "aiConsent": {
+        "dialog": {
+            "title": "Use AI features?",
+            "intro": "This feature uses artificial intelligence from {provider}, an external provider in the United States.",
+            "sentTitle": "What is sent",
+            "sentBody": "Only what you send for that request: your question, the photo (without location data), the invoice, or your fields’ crops, areas and satellite readings for the briefing.",
+            "training": "{provider} may not use it to train its models.",
+            "withdraw": "You are asked only once. You can withdraw at any time in your profile.",
+            "privacyLink": "Privacy notice",
+            "agree": "Agree",
+            "notNow": "Not now",
+            "failed": "Your answer was not saved. Please try again."
+        },
+        "settings": {
+            "title": "AI features",
+            "onDescription": "You agreed on {date} that your AI requests may be sent to {provider}.",
+            "offDescription": "AI features are off for you. Nothing is sent to {provider}.",
+            "withdraw": "Withdraw consent",
+            "agree": "Turn on AI features",
+            "withdrawn": "AI features are now off for you.",
+            "failed": "That setting was not saved. Please try again."
+        },
+        "prompt": {
+            "briefing": "The field briefing uses AI. Turn on AI features to see it.",
+            "enable": "Turn on"
+        }
+    },
     "privacy": {
         "exportTitle": "Getting a copy of your data",
         "exportBody": "You can download everything we hold about you from your account settings, as a machine-readable file. It contains your account details, the notices you have filed, the statements of reasons written to you, your messages, enquiries and blocks. It does NOT contain farm records you authored — those belong to the farm, which has its own record-keeping duties — nor your sign-in credentials, nor blocks other people have made against you. The file itself lists what it leaves out.",
@@ -6825,6 +6852,11 @@
         "protectEncryption": "Sensitive free-text and contact fields are encrypted before they are written to the database, so they are not readable in a database dump.",
         "protectIsolation": "Each farm`s data is isolated at the database level. One organisation cannot read another`s records, and that isolation is enforced by the database itself rather than only by application code.",
         "protectConsent": "Your consent to share an offer request is stored with the moment you gave it, so it can be shown if you ever ask why a supplier received your details.",
+        "aiTitle": "AI features",
+        "aiIntro": "Some features use artificial intelligence: the assistant, the knowledge-base answers, the photo hint, invoice scanning and the field briefing. Before you use one for the first time we ask you once whether you agree; until you do, they stay off for you and everything else works.",
+        "aiSent": "When you use one, what you sent for that request — your question, the photo, the invoice, or your fields’ crops, areas and satellite readings for the briefing — is sent to our AI provider, Anthropic (United States), which processes it on our behalf under a data processing agreement. Photos are stripped of location data first, and nothing is sent until you agree.",
+        "aiTraining": "Under Anthropic’s commercial terms, it may not use this data to train its models. It keeps it only for the limited period set out in its data processing terms.",
+        "aiWithdraw": "You can withdraw at any time in your profile, under “AI features”. The AI features then stop for you at once; it does not undo requests already sent.",
         "rightsTitle": "Your rights",
         "rightsList": "Under the GDPR you may ask for a copy of your personal data, ask for it to be corrected or erased, object to how it is used, or withdraw a consent you previously gave. Contact the operator of this deployment using the details below.",
         "controllerTitle": "Who is responsible",
@@ -7704,6 +7736,9 @@
         "ADMIN_REQUIRED": "Admin access required",
         "AI_BUDGET_EXCEEDED": "The farm’s monthly AI budget is spent. It renews at the start of next month.",
         "AI_BUDGET_REQUIRES_VERIFIED_FARM": "This farm must be verified before it can use AI features.",
+        "AI_CONSENT_REQUIRED": "Agree to AI processing first. Your request would be sent to our AI provider, {provider}.",
+        "AI_CONSENT_NOT_GIVEN": "Consent was not given.",
+        "AI_CONSENT_VERSION_MISMATCH": "The consent text has changed. Please read it again and agree.",
         "AI_TIER_NOT_ALLOWED": "This AI feature is not included in the farm’s plan.",
         "API_KEY_FAMILY_NOT_ENABLED": "API keys cannot be used for \"{resource}\". That surface has not been enabled for key access.",
         "API_KEY_NOT_PERSON_SCOPED": "An API key cannot be used on a person-scoped route.",

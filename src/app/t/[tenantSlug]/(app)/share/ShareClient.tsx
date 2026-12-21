@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 
 import { HintCard, sendPhotoHint, type PhotoHintView } from '@/components/ag/photo-hint-dialog';
+import { useAiConsentGate } from '@/components/ai/ai-consent';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -65,10 +66,13 @@ export function ShareClient({
     }, []);
 
     const usable = photoHint !== null && photoHint.available;
+    // The photo goes to the AI provider: ask the one-time consent first.
+    const { ensure, dialog } = useAiConsentGate();
 
     async function askHint() {
         if (phase.kind !== 'ready' && phase.kind !== 'error') return;
         const { file, previewUrl } = phase;
+        if (!(await ensure())) return;
         setPhase({ kind: 'sending', file, previewUrl });
         const outcome = await sendPhotoHint(tenantSlug, apiUrl('/photo-hint'), file);
         if (outcome.kind === 'shown') {
@@ -114,6 +118,7 @@ export function ShareClient({
 
     return (
         <div className="space-y-section animate-fadeIn" id="share-landing">
+            {dialog}
             <div className="space-y-tight">
                 <PageBreadcrumbs items={[{ label: t('title') }]} />
                 <Heading level={1}>{t('title')}</Heading>

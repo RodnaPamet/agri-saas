@@ -4069,6 +4069,25 @@ before any test, on EBADPLATFORM (measured). A
 `classify-photo` job still queued in Redis at deploy finds no executor and
 fails once, harmlessly — the photo and entry were never touched by it.
 
+### AI consent — asked once, per person, before any AI feature
+
+Owner ruling 2026-12-21 (App Store 5.1.2(i)). `User.aiConsentAt` +
+`aiConsentVersion`; `GET`/`POST`/`DELETE /api/account/ai-consent`; the same
+state on `/api/auth/me` as `user.aiConsent`. Until the person has agreed under
+the CURRENT `AI_CONSENT_VERSION`, every route that sends their data to the
+provider answers **403 `AI_CONSENT_REQUIRED`** via `assertAiConsent(ctx.userId)`
+from `@/lib/legal/ai-consent`, which fails CLOSED. Bumping the version asks
+everybody again. `memory-extract` gates in its queue SQL instead.
+
+**A new AI route is covered the day it exists**:
+`tests/guards/ai-routes-require-consent.test.ts` derives the population from
+imports reaching `@anthropic-ai/sdk` / `openai` — NOT from
+`completeWithRouting`, which three of the five gated routes never call. An
+exemption needs a reason saying the route sends no person's data. On the web,
+call `ensure()` from `useAiConsentGate()` before the request, so the refusal
+arrives as a question. Platform jobs over public text are out of scope; the
+list is in `docs/implementation-notes/2026-12-21-ai-consent.md`.
+
 ### P11.5 — the Android share target, the icon badge and «Какво ново»
 
 Android users get the PWA; there is no native Android app. All three are behind

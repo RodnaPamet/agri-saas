@@ -10,6 +10,7 @@ import { env } from '@/env';
 import { resolveFlags } from '@/lib/feature-flags';
 import { NAV_HUB_TRIAL_FLAG, effectiveTrialLayout } from '@/lib/nav/hub-trial';
 import { AGE_CONFIRMATION_FLAG } from '@/lib/legal/age';
+import { aiConsentState } from '@/lib/legal/ai-consent';
 import {
     DELETION_GRACE_DAYS,
     subjectMayCancelErasure,
@@ -43,6 +44,9 @@ export const GET = withApiErrorHandling(async () => {
             navTrialLayout: true,
             // OD33 — the 18+ declaration, same query.
             ageConfirmedAt: true,
+            // AI consent (App Store 5.1.2(i)), same query.
+            aiConsentAt: true,
+            aiConsentVersion: true,
             // P5.6b / agrent-ios — the pending-deletion state, on the query
             // this handler ALREADY runs, so the field costs no extra round
             // trip. See `deletion` in the response for why it lives here
@@ -374,6 +378,12 @@ export const GET = withApiErrorHandling(async () => {
             // client reads after a flag flip or a foreground return. True ⇒
             // present the declaration and `POST /api/auth/confirm-age`.
             agePending: user?.ageConfirmedAt == null && featureFlags[AGE_CONFIRMATION_FLAG] === true,
+            // AI consent (App Store 5.1.2(i); owner ruling 2026-12-21). ADDITIVE:
+            // an older client ignores it. `required: true` ⇒ show the one-time
+            // screen naming `provider`, then `POST /api/account/ai-consent`
+            // with `currentVersion`; until then every AI route answers
+            // 403 `AI_CONSENT_REQUIRED`, which is the actual gate.
+            aiConsent: aiConsentState(user),
             /**
              * A pending account deletion, or `null` (P5.6b, #1597).
              *

@@ -157,7 +157,7 @@ them) or for ever.
 |---|---|
 | Subjects | the farmer; anyone incidentally in the photo |
 | Categories | one image (metadata stripped, downscaled), locale; `AiUsageEvent` (token counts, model, random correlation id, `userId`) |
-| Basis | Art 6(1)(b) at the user's request — **lawyer** |
+| Basis | Art 6(1)(b) at the user's request — **lawyer**. Not sent until the person has agreed on the one-time AI screen (`User.aiConsentAt`, versioned; withdrawable on `/account/profile`) |
 | Recipients | X2 |
 | Retention | photo and hint: not stored. `AiUsageEvent`: **no automated deletion** — **TO CONFIRM** intended period |
 | Transfers | USA via X2 — **TO CONFIRM** mechanism |
@@ -168,7 +168,7 @@ them) or for ever.
 |---|---|
 | Subjects | users; persons named in invoices or documents |
 | Categories | prompts, farm context, assistant memory facts (`AssistantMemoryFact`, exported and erased), invoice images |
-| Basis | Art 6(1)(b) — **lawyer** |
+| Basis | Art 6(1)(b) — **lawyer**. Every person-facing AI route, and memory extraction, waits for the one-time AI consent (`User.aiConsentAt`, versioned; withdrawable) |
 | Recipients | X2 (`AI_BACKEND=claude` in production) |
 | Retention | memory facts until erased; usage ledger **no automated deletion** |
 | Transfers | USA via X2 — mechanism **TO CONFIRM** |

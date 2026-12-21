@@ -327,6 +327,15 @@ export function commonErrorResponses(): RouteConfig['responses'] {
                 'account and their listings in full. Reads are unaffected, and ' +
                 '`GET /api/account/export` keeps working, because a right of access does ' +
                 'not lapse because a right of erasure was invoked.\n\n' +
+                '- `AI_CONSENT_REQUIRED` — the caller has not agreed to AI processing (owner ' +
+                'ruling 2026-12-21; App Store 5.1.2(i)). Reachable ONLY on the routes that send ' +
+                'the person\'s data to the external AI provider: the assistant stream, ' +
+                '`knowledge/ask`, `grain/costs/invoice-scan`, `reports/field-briefing` and ' +
+                '`POST photo-hint`. It is a QUESTION, not a failure: show the one-time consent ' +
+                'screen naming `params.provider`, and on Agree call `POST /api/account/ai-consent` ' +
+                'with `{ "agree": true, "version": params.currentVersion }`, then retry. ' +
+                '`GET /api/auth/me` carries the same state as `user.aiConsent`, so a client ' +
+                'can ask before the first request rather than after a refusal.\n\n' +
                 '- `PAST_DUE_RESTRICTED` — a payment on this tenant failed and the 14-day ' +
                 'grace period has elapsed. It is NOT a quota or a plan ceiling: the plan is ' +
                 'untouched and nothing was exceeded. The withheld capabilities are exactly ' +

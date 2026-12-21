@@ -55,6 +55,7 @@ jest.mock('@/lib/observability/logger', () => ({
 
 import { runMemoryExtract, DEFAULT_IDLE_MINUTES } from '@/app-layer/jobs/memory-extract';
 import { codedForbidden } from '@/lib/errors/types';
+import { AI_CONSENT_VERSION } from '@/lib/legal/ai-consent';
 
 const CONV = { id: 'c1', tenantId: 't1', userId: 'u1' };
 
@@ -112,13 +113,25 @@ describe('the queue', () => {
         await runMemoryExtract();
         const sql = String(mockQueryRaw.mock.calls[0][0]);
         expect(sql).toMatch(/"extractedAt" IS NULL/);
-        expect(sql).toMatch(/ORDER BY "lastTurnAt" ASC/);
+        expect(sql).toMatch(/ORDER BY (c\.)?"lastTurnAt" ASC/);
         // Prisma's tagged template hands the static parts as an array, so a
         // join puts a comma exactly where each value is BOUND. Asserting the
         // comma is therefore asserting the cutoff and the limit are
         // parameterised rather than interpolated into the SQL text.
         expect(sql).toMatch(/"lastTurnAt" <\s*,/);
         expect(sql).toMatch(/LIMIT\s*,/);
+    });
+
+    it('picks up only conversations whose person has agreed to AI processing, under the CURRENT text', async () => {
+        // Owner ruling 2026-12-21: extraction sends a person's own words to
+        // the provider, so a person who never agreed — or withdrew — is not
+        // queued at all. The version is BOUND, so an older consent is not one.
+        await runMemoryExtract();
+        const sql = String(mockQueryRaw.mock.calls[0][0]);
+        expect(sql).toMatch(/JOIN "User" u ON u\."id" = c\."userId"/);
+        expect(sql).toMatch(/u\."aiConsentAt" IS NOT NULL/);
+        expect(sql).toMatch(/u\."aiConsentVersion" =\s*,/);
+        expect(mockQueryRaw.mock.calls[0]).toContain(AI_CONSENT_VERSION);
     });
 
     it('is CROSS-tenant — no tenant filter, because the sweep must find every farm’s', async () => {

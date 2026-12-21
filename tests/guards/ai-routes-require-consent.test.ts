@@ -1,0 +1,149 @@
+/**
+ * Every API route that sends a person's data to the external AI provider
+ * asks for their consent first (owner ruling 2026-12-21; App Store 5.1.2(i)).
+ *
+ * The gate is `assertAiConsent(ctx.userId)` from `@/lib/legal/ai-consent`,
+ * which refuses `403 AI_CONSENT_REQUIRED`. A route that forgets it sends the
+ * person's words or photo to Anthropic without the answer they were promised
+ * a question about — and nothing else would notice, because the feature works.
+ *
+ * ## The population is DERIVED, not listed
+ *
+ * A route is in it when its (non-type) imports reach a module that imports a
+ * provider SDK — `@anthropic-ai/sdk` or `openai` — through `src/app-layer`
+ * or `src/lib`. The seed is the SDK and NOT `completeWithRouting`: measured
+ * 2026-12-21, three of the five person-facing AI routes (invoice scan, photo
+ * hint, field briefing) call the SDK directly and never reach the routing
+ * layer, so a routing-seeded derivation found two routes out of five.
+ *
+ * A new AI route is therefore covered the day it exists. An exemption needs a
+ * written reason, and the reason must be that the route sends NO person's
+ * data — a platform operator's upload, or public text.
+ */
+import fs from 'fs';
+import path from 'path';
+
+const ROOT = path.resolve(__dirname, '../..');
+const SRC = path.join(ROOT, 'src');
+
+const EXEMPT: Record<string, string> = {
+    'src/app/api/t/[tenantSlug]/admin/promotions/leaflet-scan/route.ts':
+        'Platform-operator console (assertPlatformSupport): a supplier leaflet is read, not a person\'s data.',
+    'src/app/api/t/[tenantSlug]/mzh/documents/[id]/key-points/route.ts':
+        'Summarises a public МЗХ document, written once onto the row and shared by every reader; nothing of the person is sent.',
+};
+
+function walk(dir: string, out: string[] = []): string[] {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const p = path.join(dir, e.name);
+        if (e.isDirectory()) walk(p, out);
+        else if (/\.tsx?$/.test(e.name) && !/\.test\./.test(e.name)) out.push(p);
+    }
+    return out;
+}
+
+const rel = (p: string) => path.relative(ROOT, p).split(path.sep).join('/');
+
+function resolveSpec(from: string, spec: string): string | null {
+    let base: string;
+    if (spec.startsWith('@/')) base = path.join(SRC, spec.slice(2));
+    else if (spec.startsWith('.')) base = path.join(path.dirname(from), spec);
+    else return null;
+    for (const c of [base + '.ts', base + '.tsx', path.join(base, 'index.ts'), base]) {
+        if (fs.existsSync(c) && fs.statSync(c).isFile()) return c;
+    }
+    return null;
+}
+
+const files = walk(SRC);
+const source = new Map(files.map((f) => [f, fs.readFileSync(f, 'utf8')]));
+
+const IMPORT_RE = /^(?:import|export)\s+(?!type\b)[^;]*?from\s+'([^']+)'/gms;
+const importsOf = new Map<string, string[]>();
+for (const f of files) {
+    const out: string[] = [];
+    for (const m of source.get(f)!.matchAll(IMPORT_RE)) {
+        const r = resolveSpec(f, m[1]);
+        if (r) out.push(r);
+    }
+    importsOf.set(f, out);
+}
+
+export function isSdkSeed(text: string): boolean {
+    return /from\s+'(@anthropic-ai\/sdk|openai)'/.test(text);
+}
+
+const SEEDS = new Set(files.filter((f) => isSdkSeed(source.get(f)!)));
+
+function pathToSeed(start: string): string[] | null {
+    const prev = new Map<string, string | null>([[start, null]]);
+    const queue = [start];
+    while (queue.length) {
+        const f = queue.shift()!;
+        if (SEEDS.has(f)) {
+            const chain: string[] = [];
+            for (let c: string | null = f; c; c = prev.get(c) ?? null) chain.unshift(rel(c));
+            return chain;
+        }
+        for (const i of importsOf.get(f) ?? []) {
+            const r = rel(i);
+            if (!r.startsWith('src/app-layer/') && !r.startsWith('src/lib/')) continue;
+            if (!prev.has(i)) {
+                prev.set(i, f);
+                queue.push(i);
+            }
+        }
+    }
+    return null;
+}
+
+const routes = files.filter((f) => rel(f).startsWith('src/app/api/') && /\/route\.ts$/.test(f));
+const aiRoutes = new Map<string, string[]>();
+for (const r of routes) {
+    const chain = pathToSeed(r);
+    if (chain) aiRoutes.set(rel(r), chain);
+}
+
+const CONSENT_CALL = /\bassertAiConsent\(\s*ctx\.userId\s*\)/;
+
+describe('AI routes require the person\'s consent', () => {
+    it('reports its denominator', () => {
+        console.log(`[ai-consent-routes] seeds=${SEEDS.size} routes=${aiRoutes.size} exempt=${Object.keys(EXEMPT).length}`);
+        // Positive control: the five person-facing AI routes of 2026-12-21
+        // must be found, or the derivation has stopped selecting.
+        for (const r of [
+            'src/app/api/t/[tenantSlug]/assistant/stream/route.ts',
+            'src/app/api/t/[tenantSlug]/knowledge/ask/route.ts',
+            'src/app/api/t/[tenantSlug]/grain/costs/invoice-scan/route.ts',
+            'src/app/api/t/[tenantSlug]/reports/field-briefing/route.ts',
+            'src/app/api/t/[tenantSlug]/photo-hint/route.ts',
+        ]) {
+            expect(aiRoutes.has(r)).toBe(true);
+        }
+    });
+
+    it('the seed detector selects an SDK import and nothing else', () => {
+        expect(isSdkSeed("import Anthropic from '@anthropic-ai/sdk';")).toBe(true);
+        expect(isSdkSeed("import OpenAI from 'openai';")).toBe(true);
+        expect(isSdkSeed("import { z } from 'zod';")).toBe(false);
+    });
+
+    it.each([...aiRoutes.keys()].filter((r) => !(r in EXEMPT)))(
+        '%s calls assertAiConsent(ctx.userId)',
+        (route) => {
+            const text = fs.readFileSync(path.join(ROOT, route), 'utf8');
+            expect({ route, chain: aiRoutes.get(route), gated: CONSENT_CALL.test(text) }).toEqual({
+                route,
+                chain: aiRoutes.get(route),
+                gated: true,
+            });
+        },
+    );
+
+    it('every exemption still names an AI route, with a reason', () => {
+        for (const [route, reason] of Object.entries(EXEMPT)) {
+            expect(aiRoutes.has(route)).toBe(true);
+            expect(reason.length).toBeGreaterThan(20);
+        }
+    });
+});

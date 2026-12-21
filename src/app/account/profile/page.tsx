@@ -12,6 +12,8 @@ import { FeedbackPrefsCard } from './FeedbackPrefsCard';
 import { AssistantMemoryCard } from './AssistantMemoryCard';
 import { AssistantConversationsCard } from './AssistantConversationsCard';
 import { ChannelDigestCard } from './ChannelDigestCard';
+import { AiConsentCard } from './AiConsentCard';
+import { AI_PROVIDER_NAME, hasCurrentAiConsent } from '@/lib/legal/ai-consent';
 import { NavTrialCard } from '@/components/nav/NavTrialCard';
 import { effectiveTrialLayout } from '@/lib/nav/hub-trial';
 
@@ -63,6 +65,21 @@ export default async function AccountProfilePage() {
           )
         : null;
 
+    /*
+     * The AI consent control (owner ruling 2026-12-21). Always rendered: the
+     * consent gates every AI feature for this person, so the way to withdraw
+     * it must exist whichever flags are on. A consent given under an older
+     * text version reads as "not given", matching the server gate.
+     */
+    const aiConsentRow = await prisma.user.findUnique({
+        where: { id: session.user.id },
+        select: { aiConsentAt: true, aiConsentVersion: true },
+    });
+    const aiConsentedAt =
+        aiConsentRow && hasCurrentAiConsent(aiConsentRow) && aiConsentRow.aiConsentAt
+            ? aiConsentRow.aiConsentAt.toISOString()
+            : null;
+
     return (
         <div className="w-full max-w-md">
             {/* P2.7: the full-screen centred wrapper and its background
@@ -94,6 +111,8 @@ export default async function AccountProfilePage() {
                     disabled switch — P5.3's rule: a disabled control
                     advertises a feature that does not exist. */}
                 {channelsEnabled && <ChannelDigestCard initialOptIn={digestOptIn} />}
+
+                <AiConsentCard initialConsentedAt={aiConsentedAt} provider={AI_PROVIDER_NAME} />
 
                 {trialLayout && <NavTrialCard initialLayout={trialLayout} />}
         </div>

@@ -231,6 +231,10 @@ export async function exportPersonalData(userId: string): Promise<PersonalDataEx
             // OD33 — when they declared they are 18 or older. Their own
             // statement, so it is theirs to see.
             ageConfirmedAt: true,
+            // App Store 5.1.2(i) — whether and when they agreed to AI
+            // processing, and to which wording. Their own decision.
+            aiConsentAt: true,
+            aiConsentVersion: true,
             suspendedAt: true,
             createdAt: true,
             updatedAt: true,

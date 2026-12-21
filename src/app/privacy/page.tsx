@@ -89,6 +89,13 @@ export default async function PrivacyPage() {
         // a reader would reasonably infer the other does not happen.
         { key: 'use', body: ['useOperate', 'useSuppliers', 'useInsurance', 'useExchange'] },
         { key: 'protect', body: ['protectEncryption', 'protectIsolation', 'protectConsent'] },
+        // AI processing (App Store 5.1.2(i); owner ruling 2026-12-21). Names
+        // the provider, what is sent, the no-training term and the way out —
+        // the same four facts the one-time consent screen states, so the
+        // screen and the notice cannot tell a person different things.
+        // Disclosure precedes use: every AI route refuses until the person
+        // agrees (`@/lib/legal/ai-consent`).
+        { key: 'ai', body: ['aiIntro', 'aiSent', 'aiTraining', 'aiWithdraw'] },
         // Google user data — required by Google's OAuth consent-screen review
         // for the `drive.file` and `calendar.app.created` scopes (#3070).
         //
