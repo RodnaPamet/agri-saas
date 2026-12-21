@@ -237,6 +237,13 @@ through R-8). Five are closed by code (R-1 via JWT memberships array
 R-5 E2E spec; R-6 production Redis-required startup check). Three
 are accepted with the following written rationale:
 
+**Invite tokens are stored as a SHA-256 digest**, in the existing `token`
+column of both invite kinds (`src/lib/invites/invite-token.ts`), and are
+masked as `:token` in request logs, traces and Sentry. Links mailed before
+that change are stored in the clear and keep working until they expire.
+Rolling the app back to an image from before it makes links issued since
+stop working; re-send the invite.
+
 **R-2 — Invite cookie carries the token unencrypted.** The cookie is
 `HttpOnly`, `SameSite=Lax`, `Secure` in production, with a 10-minute
 TTL and single-use semantics. TLS protects in transit. Encrypting

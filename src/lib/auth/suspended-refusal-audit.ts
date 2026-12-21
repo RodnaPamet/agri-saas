@@ -55,6 +55,7 @@
  * a hash buried in a `detailsJson` blob would be outside it, in a log the
  * immutability trigger refuses to update. It would silently stop matching.
  */
+import { inviteTokenKeys } from '@/lib/invites/invite-token';
 import prisma from '@/lib/prisma';
 import { logger } from '@/lib/observability/logger';
 import { appendPlatformAuditEntry } from '@/lib/audit/platform-audit-writer';
@@ -88,14 +89,14 @@ async function resolveInviteId(
 ): Promise<{ inviteId: string | null; invitedToId: string | null }> {
     try {
         if (surface === 'TENANT') {
-            const row = await prisma.tenantInvite.findUnique({
-                where: { token },
+            const row = await prisma.tenantInvite.findFirst({
+                where: { token: { in: inviteTokenKeys(token) } },
                 select: { id: true, tenantId: true },
             });
             return { inviteId: row?.id ?? null, invitedToId: row?.tenantId ?? null };
         }
-        const row = await prisma.orgInvite.findUnique({
-            where: { token },
+        const row = await prisma.orgInvite.findFirst({
+            where: { token: { in: inviteTokenKeys(token) } },
             select: { id: true, organizationId: true },
         });
         return { inviteId: row?.id ?? null, invitedToId: row?.organizationId ?? null };

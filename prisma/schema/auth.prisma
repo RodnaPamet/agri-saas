@@ -315,6 +315,8 @@ model OrgInvite {
   organizationId      String
   email               String
   role                OrgRole   @default(ORG_READER)
+  /// `sha256:<hex>` of the emailed token, never the token itself — see
+  /// `src/lib/invites/invite-token.ts`.
   token               String    @unique
   invitedById         String
   expiresAt           DateTime
@@ -1420,6 +1422,8 @@ model TenantInvite {
   tenantId            String
   email               String
   role                Role      @default(READER)
+  /// `sha256:<hex>` of the emailed token, never the token itself — see
+  /// `src/lib/invites/invite-token.ts`.
   token               String    @unique
   invitedById         String
   expiresAt           DateTime

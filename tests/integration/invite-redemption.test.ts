@@ -9,6 +9,7 @@
  * automatically when the DB is not available.
  */
 
+import { tokenOf } from '../helpers/invite-token';
 import { DB_AVAILABLE } from './db-helper';
 import { prismaTestClient } from '../helpers/db';
 import { makeRequestContext } from '../helpers/make-context';
@@ -114,7 +115,7 @@ describeFn('invite-redemption usecases', () => {
         const inviteeEmail = emailFor('invitee-happy');
         const inviteeUser = await createUser(inviteeEmail);
 
-        const { invite } = await createInviteToken(ownerCtx, {
+        const { invite, url } = await createInviteToken(ownerCtx, {
             email: inviteeEmail,
             role: 'EDITOR',
         });
@@ -124,7 +125,7 @@ describeFn('invite-redemption usecases', () => {
         expect(invite.acceptedAt).toBeNull();
 
         const result = await redeemInvite({
-            token: invite.token,
+            token: tokenOf(url),
             userId: inviteeUser.id,
             userEmail: inviteeEmail,
         });
@@ -145,14 +146,14 @@ describeFn('invite-redemption usecases', () => {
         const inviteeEmail = emailFor('invitee-mismatch');
         const wrongUser = await createUser(emailFor('wrong-user-mismatch'));
 
-        const { invite } = await createInviteToken(ownerCtx, {
+        const { invite, url } = await createInviteToken(ownerCtx, {
             email: inviteeEmail,
             role: 'READER',
         });
 
         await expect(
             redeemInvite({
-                token: invite.token,
+                token: tokenOf(url),
                 userId: wrongUser.id,
                 userEmail: wrongUser.email!,
             }),
@@ -204,7 +205,7 @@ describeFn('invite-redemption usecases', () => {
         const inviteeEmail = emailFor('invitee-expired');
         const user = await createUser(inviteeEmail);
 
-        const { invite } = await createInviteToken(ownerCtx, {
+        const { invite, url } = await createInviteToken(ownerCtx, {
             email: inviteeEmail,
             role: 'AUDITOR',
         });
@@ -217,7 +218,7 @@ describeFn('invite-redemption usecases', () => {
 
         await expect(
             redeemInvite({
-                token: invite.token,
+                token: tokenOf(url),
                 userId: user.id,
                 userEmail: inviteeEmail,
             }),
@@ -229,7 +230,7 @@ describeFn('invite-redemption usecases', () => {
         const inviteeEmail = emailFor('invitee-revoked');
         const user = await createUser(inviteeEmail);
 
-        const { invite } = await createInviteToken(ownerCtx, {
+        const { invite, url } = await createInviteToken(ownerCtx, {
             email: inviteeEmail,
             role: 'AUDITOR',
         });
@@ -238,7 +239,7 @@ describeFn('invite-redemption usecases', () => {
 
         await expect(
             redeemInvite({
-                token: invite.token,
+                token: tokenOf(url),
                 userId: user.id,
                 userEmail: inviteeEmail,
             }),
@@ -250,15 +251,15 @@ describeFn('invite-redemption usecases', () => {
         const inviteeEmail = emailFor('invitee-double');
         const user = await createUser(inviteeEmail);
 
-        const { invite } = await createInviteToken(ownerCtx, {
+        const { url } = await createInviteToken(ownerCtx, {
             email: inviteeEmail,
             role: 'READER',
         });
 
-        await redeemInvite({ token: invite.token, userId: user.id, userEmail: inviteeEmail });
+        await redeemInvite({ token: tokenOf(url), userId: user.id, userEmail: inviteeEmail });
 
         await expect(
-            redeemInvite({ token: invite.token, userId: user.id, userEmail: inviteeEmail }),
+            redeemInvite({ token: tokenOf(url), userId: user.id, userEmail: inviteeEmail }),
         ).rejects.toMatchObject({ status: 410 });
     });
 
@@ -267,7 +268,7 @@ describeFn('invite-redemption usecases', () => {
         const inviteeEmail = emailFor('invitee-concurrent');
         const user = await createUser(inviteeEmail);
 
-        const { invite } = await createInviteToken(ownerCtx, {
+        const { url } = await createInviteToken(ownerCtx, {
             email: inviteeEmail,
             role: 'READER',
         });
@@ -275,7 +276,7 @@ describeFn('invite-redemption usecases', () => {
         const concurrency = 10;
         const results = await Promise.allSettled(
             Array.from({ length: concurrency }, () =>
-                redeemInvite({ token: invite.token, userId: user.id, userEmail: inviteeEmail }),
+                redeemInvite({ token: tokenOf(url), userId: user.id, userEmail: inviteeEmail }),
             ),
         );
 
@@ -297,13 +298,13 @@ describeFn('invite-redemption usecases', () => {
         const inviteeEmail = emailFor('invitee-role');
         const user = await createUser(inviteeEmail);
 
-        const { invite } = await createInviteToken(ownerCtx, {
+        const { invite, url } = await createInviteToken(ownerCtx, {
             email: inviteeEmail,
             role: 'AUDITOR',
         });
 
         const result = await redeemInvite({
-            token: invite.token,
+            token: tokenOf(url),
             userId: user.id,
             userEmail: inviteeEmail,
         });
@@ -325,7 +326,7 @@ describeFn('invite-redemption usecases', () => {
         const adminUser = await createUser(adminEmail);
         const adminInvite = await createInviteToken(ownerCtx, { email: adminEmail, role: 'ADMIN' });
         await redeemInvite({
-            token: adminInvite.invite.token,
+            token: tokenOf(adminInvite.url),
             userId: adminUser.id,
             userEmail: adminEmail,
         });
@@ -351,7 +352,7 @@ describeFn('invite-redemption usecases', () => {
         // First invite + redeem: creates ACTIVE membership.
         const firstInvite = await createInviteToken(ownerCtx, { email: inviteeEmail, role: 'READER' });
         await redeemInvite({
-            token: firstInvite.invite.token,
+            token: tokenOf(firstInvite.url),
             userId: user.id,
             userEmail: inviteeEmail,
         });
@@ -365,7 +366,7 @@ describeFn('invite-redemption usecases', () => {
         // New invite and redeem — should reactivate with the new role.
         const secondInvite = await createInviteToken(ownerCtx, { email: inviteeEmail, role: 'EDITOR' });
         const result = await redeemInvite({
-            token: secondInvite.invite.token,
+            token: tokenOf(secondInvite.url),
             userId: user.id,
             userEmail: inviteeEmail,
         });
@@ -399,7 +400,7 @@ describeFn('invite-redemption usecases', () => {
         // Create another and redeem it.
         const goodInvite = await createInviteToken(ownerCtx, { email: inviteeEmail, role: 'EDITOR' });
         await redeemInvite({
-            token: goodInvite.invite.token,
+            token: tokenOf(goodInvite.url),
             userId: user.id,
             userEmail: inviteeEmail,
         });
