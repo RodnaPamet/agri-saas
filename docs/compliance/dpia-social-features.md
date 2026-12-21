@@ -207,11 +207,11 @@ Scored **likelihood × severity**, each Low / Medium / High, BEFORE mitigation.
 
 | Recipient | Data in the social scope | Location | Mechanism |
 |---|---|---|---|
-| Anthropic (Messages API) | photo-hint images; notice `detail` text | United States (**TO CONFIRM** region) | **TO CONFIRM** — SCCs in Anthropic's DPA, or DPF certification |
-| Email provider (Resend, or SMTP relay) | Art 17 statements, notification emails, alert counts | **TO CONFIRM** which provider is configured and its region | **TO CONFIRM** |
+| Anthropic (Messages API; also the assistant, since `AI_BACKEND=claude` in production) | photo-hint images; notice `detail` text; assistant prompts | United States (**TO CONFIRM** region) | **TO CONFIRM** — SCCs in Anthropic's DPA, or DPF certification |
+| Email provider — **Resend** (API key and `smtp.resend.com` both configured, measured 2026-12-21) | Art 17 statements, notification emails, alert counts | Resend account region **TO CONFIRM** | **TO CONFIRM** |
 | Apple (APNs, Sign in with Apple) | push token, catalogue-copy notification; sign-in identity | United States | **TO CONFIRM** |
 | Browser push services (Google FCM, Mozilla, Apple) | push endpoint + catalogue-copy notification | United States / varies | **TO CONFIRM** |
-| Sentry | error events with an opaque user id (server), no bodies | **TO CONFIRM** — depends on the DSN host | **TO CONFIRM** |
+| Sentry (server only; web client not wired) | error events with an opaque user id, no bodies | **EU (Germany)** — `*.ingest.de.sentry.io` | within EU; DPA **TO CONFIRM** |
 | Google Cloud (GCE VM, snapshots) | everything at rest | VM in `europe-west1-b`; snapshots in `eu` multi-region | within EU; **TO CONFIRM** Google Cloud DPA acceptance and Art 48/US-access analysis |
 
 ## 7. Residual risks stated plainly

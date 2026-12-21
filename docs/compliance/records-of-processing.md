@@ -36,19 +36,19 @@ unless it cites a measurement.**
 | # | Recipient | Role | Code path | Configured in production? | DPA in place? | Location / transfer |
 |---|---|---|---|---|---|---|
 | X1 | **Google Cloud** (Compute Engine VM `agrent`, persistent disk, snapshots) | processor (hosting) | `deploy/docker-compose.vm.yml`, `docs/runbooks/production-vm.md` | yes — documented in `CLAUDE.md` | **TO CONFIRM** (Google Cloud DPA acceptance) | `europe-west1-b` (Belgium); snapshots `eu` |
-| X2 | **Anthropic** (Messages API) | processor | `src/app-layer/ai/photo-hint-reader.ts`, `notice-scorer.ts`, `invoice-reader.ts`, `memory-extractor.ts` (via `routing.ts`), `field-briefing.ts`, `promotion-leaflet-reader.ts`, `support-scheme-extractor.ts`, news/МЗХ readers | `ANTHROPIC_API_KEY` is listed uncommented in `deploy/env.prod.example`; **TO CONFIRM** it is set, and whether the assistant runs on `AI_BACKEND=claude` | **TO CONFIRM** | USA — **TO CONFIRM** mechanism |
-| X3 | **Resend** (email API) | processor | `src/lib/mailer.ts` (`https://api.resend.com/emails`), delivery webhooks | **TO CONFIRM** (preferred over SMTP when `RESEND_API_KEY` is set) | **TO CONFIRM** | **TO CONFIRM** |
-| X4 | **SMTP relay** (fallback mailer, `nodemailer`) | processor | `src/lib/mailer.ts` | **TO CONFIRM** which host, if any | **TO CONFIRM** | **TO CONFIRM** |
-| X5 | **Sentry** (`@sentry/nextjs`) | processor | `src/lib/observability/sentry.ts` (server — sets an opaque user id), `sentry-client.ts` (browser — no replay), iOS app | **TO CONFIRM** `NEXT_PUBLIC_SENTRY_DSN`; the privacy notice already discloses iOS diagnostics | **TO CONFIRM** | **TO CONFIRM** (depends on DSN host) |
+| X2 | **Anthropic** (Messages API) | processor | `src/app-layer/ai/photo-hint-reader.ts`, `notice-scorer.ts`, `invoice-reader.ts`, `memory-extractor.ts` (via `routing.ts`), `field-briefing.ts`, `promotion-leaflet-reader.ts`, `support-scheme-extractor.ts`, news/МЗХ readers | **yes** — `ANTHROPIC_API_KEY` present and `AI_BACKEND=claude`, so the assistant runs on Anthropic as well as the direct readers (measured by env-var name, 2026-12-21) | **TO CONFIRM** | USA — **TO CONFIRM** mechanism |
+| X3 | **Resend** (email API) | processor | `src/lib/mailer.ts` (`https://api.resend.com/emails`), delivery webhooks | **yes** — `RESEND_API_KEY` present (measured by env-var name, 2026-12-21) | **TO CONFIRM** | account region **TO CONFIRM** |
+| X4 | **SMTP relay** (fallback mailer, `nodemailer`) | processor | `src/lib/mailer.ts` | **yes, and it is Resend too** — `SMTP_HOST=smtp.resend.com` (measured by env-var name, 2026-12-21); no second email vendor | see X3 | see X3 |
+| X5 | **Sentry** (`@sentry/nextjs`) | processor | `src/lib/observability/sentry.ts` (server — sets an opaque user id), `sentry-client.ts` (browser — no replay), iOS app | **server: yes** — `SENTRY_DSN` present; **web client: no** — no `NEXT_PUBLIC_SENTRY_*` var (measured by env-var name, 2026-12-21). iOS is configured in the app, not here | **TO CONFIRM** | **EU (Germany)** — ingest host `*.ingest.de.sentry.io` |
 | X6 | **Google** (OAuth sign-in; Drive integration) | independent controller for sign-in; processor-like for Drive copies — **lawyer to classify** | `src/auth.ts`; `farm-record-drive-export.ts` | **TO CONFIRM** | Google API terms — **TO CONFIRM** | USA |
-| X7 | **Apple** (Sign in with Apple; APNs push; Apple Weather from the iOS app) | independent controller for sign-in; processor for push — **lawyer to classify** | `src/auth.ts`, `src/lib/notifications/apns.ts` | sign-in on web enabled (OD25); APNs **TO CONFIRM** | **TO CONFIRM** | USA |
-| X8 | **Microsoft Entra ID** (OAuth sign-in) | independent controller | `src/auth.ts` (`azure-ad`) | **TO CONFIRM** | n/a / **TO CONFIRM** | **TO CONFIRM** |
+| X7 | **Apple** (Sign in with Apple; APNs push; Apple Weather from the iOS app) | independent controller for sign-in; processor for push — **lawyer to classify** | `src/auth.ts`, `src/lib/notifications/apns.ts` | sign-in on web enabled (OD25); APNs **yes** — `APNS_*` present (measured by env-var name, 2026-12-21) | **TO CONFIRM** | USA |
+| X8 | **Microsoft Entra ID** (OAuth sign-in) | independent controller | `src/auth.ts` (`azure-ad`) | **yes** — `MICROSOFT_CLIENT_ID`/`_SECRET`/`_TENANT_ID` present (measured by env-var name, 2026-12-21) | n/a / **TO CONFIRM** | **TO CONFIRM** |
 | X9 | **Browser push services** (Web Push via VAPID — Google FCM, Mozilla, Apple) | processor-like transport | `src/lib/notifications/web-push.ts` | **TO CONFIRM** `VAPID_*` | none possible per vendor — **lawyer** | varies |
-| X10 | **Stripe** | processor (billing) | `src/lib/stripe.ts` | **TO CONFIRM** — unset ⇒ self-hosted mode, no data sent | **TO CONFIRM** | USA / IE |
-| X11 | **OpenRouter** or another OpenAI-compatible LLM endpoint | processor | `src/app-layer/ai/llm-client.ts`, `provider/openai-compatible-provider.ts` | **TO CONFIRM** (`OPENROUTER_API_KEY`, `AI_BASE_URL`) | **TO CONFIRM** | **TO CONFIRM** |
-| X12 | **MapTiler** (basemap tiles) | recipient of IP address via the browser | `src/lib/geo/basemap-style.ts` | **TO CONFIRM** `NEXT_PUBLIC_MAPTILER_KEY` | **TO CONFIRM** | **TO CONFIRM** |
+| X10 | **Stripe** | processor (billing) | `src/lib/stripe.ts` | **no** — no `STRIPE_*` var (measured by env-var name, 2026-12-21); self-hosted billing mode, no data sent. Not an active processor | n/a | n/a |
+| X11 | **OpenRouter** or another OpenAI-compatible LLM endpoint | processor | `src/app-layer/ai/llm-client.ts`, `provider/openai-compatible-provider.ts` | **no** — `OPENROUTER_API_KEY` absent and `AI_BACKEND=claude` (measured by env-var name, 2026-12-21). Not an active processor | n/a | n/a |
+| X12 | **MapTiler** (basemap tiles) | recipient of IP address via the browser | `src/lib/geo/basemap-style.ts` | **yes** — `NEXT_PUBLIC_MAPTILER_KEY` present (measured by env-var name, 2026-12-21) | **TO CONFIRM** | Switzerland — **TO CONFIRM** |
 | X13 | **Have I Been Pwned** (password range API) | recipient of a 5-character SHA-1 prefix only (k-anonymity) | `checkPasswordAgainstHIBP` | yes by code; **TO CONFIRM** whether a prefix is personal data at all (**lawyer**) | n/a | **TO CONFIRM** |
-| X14 | **Google Earth Engine** | processor (parcel geometry, not person data) | `GEE_*` | **TO CONFIRM** | **TO CONFIRM** | USA |
+| X14 | **Google Earth Engine** | processor (parcel geometry, not person data) | `GEE_*` | **yes** — `GEE_PROJECT_ID`, `GEE_SERVICE_ACCOUNT_KEY` present (measured by env-var name, 2026-12-21) | **TO CONFIRM** | USA |
 | X15 | **agrozastrahovane.bg** (insurance partner) | independent recipient | insurance lead hand-over | disclosed in the privacy notice (`useInsurance`) | **TO CONFIRM** data-sharing agreement | Bulgaria |
 | X16 | **Suppliers** receiving a consented offer request | independent recipient | `PromotionLead` | disclosed (`useSuppliers`) | per-consent | EU |
 | X17 | **ClamAV, Redis, PgBouncer, Ollama** | run on the same VM, no third party | `deploy/docker-compose.vm.yml` | yes (ClamAV, Redis, PgBouncer) | n/a | VM |
@@ -151,9 +151,9 @@ them) or for ever.
 | Subjects | users; persons named in invoices or documents |
 | Categories | prompts, farm context, assistant memory facts (`AssistantMemoryFact`, exported and erased), invoice images |
 | Basis | Art 6(1)(b) — **lawyer** |
-| Recipients | X2 or X11 depending on `AI_BACKEND` — **TO CONFIRM** |
+| Recipients | X2 (`AI_BACKEND=claude` in production) |
 | Retention | memory facts until erased; usage ledger **no automated deletion** |
-| Transfers | **TO CONFIRM** |
+| Transfers | USA via X2 — mechanism **TO CONFIRM** |
 
 ### P9 — Trust & safety: notices, moderation, statements, suspension
 
@@ -205,7 +205,7 @@ them) or for ever.
 | | |
 |---|---|
 | Subjects | users |
-| Categories | Sentry events (stack, device, opaque user id on the server; no bodies, headers, cookies, query strings); container logs (`json-file`, 10 MB × 3 per container) |
+| Categories | Sentry events from the SERVER only — the web client is not wired (stack, device, opaque user id; no bodies, headers, cookies, query strings); container logs (`json-file`, 10 MB × 3 per container) |
 | Basis | Art 6(1)(f) |
 | Recipients | X5 |
 | Retention | Sentry: **TO CONFIRM** (project setting); container logs rotate by size |

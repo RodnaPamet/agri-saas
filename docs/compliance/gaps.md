@@ -18,7 +18,7 @@
 | G-08 | No retention period for DMs, channels, `AiUsageEvent`, `NotificationOutbox`, audit logs | policy + jobs | #3676 |
 | G-09 | `ReferralLead` (name, phone) has no automatic retention | jobs | #3653 (already open) |
 | G-10 | Privacy notice silent on public farm/person profiles, referral leads and moderation (snapshots, statements, suspension) | notice claim | #3673 |
-| G-11 | `collectDiagnostics` says reports are "not linked to your account" (true of iOS); the server-side Sentry init sets an opaque user id | notice claim | #3673 |
+| G-11 | `collectDiagnostics` says reports are "not linked to your account" (true of iOS); the server-side Sentry init sets an opaque user id, and `SENTRY_DSN` is set in production (2026-12-21) | notice claim | #3673 |
 | G-12 | Notice scoring (shadow) sends notice text to Anthropic on Art 6(1)(f) with no written LIA | policy | #3674 |
 | G-13 | No procedure for DSA Art 18 (criminal-offence notification); no method for the Art 24(3) recipient count | runbook | #3678 |
 
