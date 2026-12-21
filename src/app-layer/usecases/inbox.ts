@@ -193,9 +193,11 @@ export async function listInbox(
                         // row: an opened-but-unwritten REQUEST would show the
                         // recipient an empty thread before the sender spoke.
                         lastMessageAt: { not: null },
-                        // DECLINED stays out. The decision was final and the
-                        // routes answer not-found on every content path, so a
-                        // row the caller cannot open is a dead end in a list.
+                        // DECLINED stays out. The decision was final: every
+                        // write path answers not-found, and so does the
+                        // timeline for the person who opened the request
+                        // (P11.9), so a row they cannot open is a dead end in
+                        // a list.
                         state: { in: ['REQUEST', 'ACCEPTED'] },
                     },
                 ],

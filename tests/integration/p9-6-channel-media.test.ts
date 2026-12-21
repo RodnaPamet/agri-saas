@@ -63,6 +63,23 @@ async function jpegWithExif(): Promise<Buffer> {
 }
 
 /**
+ * A TWO-FRAME animated WebP carrying EXIF — P11.9.
+ *
+ * `join: { animated: true }` is what makes `metadata().pages` report 2 on
+ * sharp 0.35; the EXIF is written onto the animation, so a pass-through would
+ * store it. `Software` is asserted absent from what is stored by the caller.
+ */
+async function animatedWebpWithExif(): Promise<Buffer> {
+    const frame = (r: number) => sharp({
+        create: { width: 16, height: 16, channels: 3, background: { r, g: 90, b: 40 } },
+    }).png().toBuffer();
+    return sharp([await frame(10), await frame(200)], { join: { animated: true } })
+        .withMetadata({ exif: { IFD0: { Software: 'p119-animated-fixture' } } })
+        .webp()
+        .toBuffer();
+}
+
+/**
  * A minimal m4a — `ftyp` with the `M4A ` brand, which is what the sniffer
  * keys on.
  *
@@ -193,6 +210,19 @@ describeFn('P9.6 — channel media (#2940)', () => {
             expect(out.mime).toBe('image/jpeg');
             expect((await sharp(served).metadata()).exif).toBeUndefined();
         }, 60_000);
+
+        it('P11.9 — an ANIMATED photograph is refused rather than stored with its metadata', async () => {
+            const animated = await animatedWebpWithExif();
+            // The positive control on the fixture: it IS multi-page and it DOES
+            // carry the tag, so the refusal is about the frames, not a bad file.
+            expect((await sharp(animated).metadata()).pages).toBe(2);
+            expect(animated.includes(Buffer.from('p119-animated-fixture'))).toBe(true);
+
+            const before = await prisma.channelPost.count({ where: { channelId } });
+            await expect(postChannelPhoto(ctxFor(MEMBER), channelId, { bytes: animated }))
+                .rejects.toMatchObject({ code: 'IMAGE_ANIMATED_NOT_ALLOWED' });
+            expect(await prisma.channelPost.count({ where: { channelId } })).toBe(before);
+        });
 
         it('a member posts a voice note with a caption, and the duration is stored', async () => {
             const posted = await postChannelVoiceNote(ctxFor(MEMBER), channelId, {

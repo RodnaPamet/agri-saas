@@ -114,6 +114,18 @@ export interface StripOptions {
      * So the caller that wants a smaller image asks for one.
      */
     maxDimension?: number;
+    /**
+     * Refuse a MULTI-PAGE image (an animated WebP, a multi-page TIFF) with
+     * `IMAGE_ANIMATED_NOT_ALLOWED` instead of passing its bytes through.
+     *
+     * The pass-through below stores such a file UNSTRIPPED — EXIF and GPS
+     * included. That is the documented trade for RECORD surfaces, where
+     * silently dropping every frame but the first would be data loss. A
+     * conversation or channel photograph is not a record: refusing there loses
+     * nothing a farmer meant to send, and storing it would hand the metadata to
+     * the other party. So those surfaces opt in.
+     */
+    refuseMultiPage?: boolean;
 }
 
 export interface StripResult {
@@ -170,6 +182,9 @@ export async function stripImageMetadata(
     // decode attempt — a PDF, a zip or a shapefile must never reach libvips.
     if (!format) return { bytes, stripped: false };
 
+    // Set when the refusal below is deliberate, so the catch can tell it from
+    // a decoder failure and answer with its own code.
+    let multiPageRefused = false;
     try {
         // One `metadata()` read before the re-encode, for `pages`.
         const meta = await sharp(bytes, { limitInputPixels: IMAGE_MAX_INPUT_PIXELS }).metadata();
@@ -190,10 +205,21 @@ export async function stripImageMetadata(
         // a deliberately crafted animation carrying its AUTHOR's metadata,
         // which is not the farmer's parcel location.
         //
+        // That fixture limitation no longer holds: on sharp 0.35,
+        // `sharp([a, b], { join: { animated: true } })` produces a two-page
+        // WebP that `metadata()` reports as `pages: 2` and that keeps an EXIF
+        // block written onto it — see `tests/unit/strip-image-metadata-multipage.test.ts`.
+        // Surfaces that are not records opt into `refuseMultiPage` instead of
+        // this pass-through; the record surfaces keep it.
+        //
         // `stripped: false` rather than `true`, so a caller or a log line can
         // tell this case from a non-image. If sharp's multi-page handling
         // becomes testable, this is the branch to revisit.
         if ((meta.pages ?? 1) > 1) {
+            if (opts.refuseMultiPage) {
+                multiPageRefused = true;
+                throw new Error('multi-page image refused');
+            }
             logger.info('image.strip_skipped_multipage', {
                 component: opts.component,
                 mimeType,
@@ -227,6 +253,13 @@ export async function stripImageMetadata(
         const out = await pipeline[format]().toBuffer();
         return { bytes: out, stripped: true };
     } catch (err) {
+        if (multiPageRefused) {
+            logger.info('image.strip_refused_multipage', { component: opts.component, mimeType });
+            throw codedBadRequest(
+                'IMAGE_ANIMATED_NOT_ALLOWED',
+                'Animated or multi-page images are not accepted here. Send a still photo.',
+            );
+        }
         logger.warn('image.strip_failed', {
             component: opts.component,
             mimeType,
