@@ -168,6 +168,7 @@ model Tenant {
   parcelWeedObservations     ParcelWeedObservation[]
   parcelLeases               ParcelLease[]
   landOwners                 LandOwner[]
+  taskTemplates              TaskTemplate[]
   landOwnerShares            LandOwnerShare[]
   landOwnerHeirs             LandOwnerHeir[]
   leasePayments              LeasePayment[]

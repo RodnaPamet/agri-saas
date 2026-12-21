@@ -15,6 +15,7 @@ import {
     type EntityPickerKind,
 } from '@/components/ui/entity-picker';
 import { useToastWithUndo } from '@/components/ui/hooks';
+import { useToast } from '@/components/ui/hooks/use-toast';
 import { SkeletonLine } from '@/components/ui/skeleton';
 import { InlineEmptyState } from '@/components/ui/inline-empty-state';
 import { UserCombobox } from '@/components/ui/user-combobox';
@@ -104,6 +105,8 @@ export function FarmTaskDetailClient({
     const triggerUndoToast = useToastWithUndo();
     const t = useTranslations('tasks.detail');
     const tf = useTranslations('farmTasks');
+    const toast = useToast();
+    const [savingTemplate, setSavingTemplate] = useState(false);
     const te = useTranslations('taskEnums');
     const statusLabel = (s: string) => (te.has(`status.${s}`) ? te(`status.${s}`) : s);
     const typeLabel = (ty: string) => (te.has(`type.${ty}`) ? te(`type.${ty}`) : ty);
@@ -548,6 +551,27 @@ export function FarmTaskDetailClient({
     const metadata = task.metadataJson || {};
     const isFarmTask = task.type === 'FARM_TASK' || task.type === 'FIELD_OPERATION';
     const farmTypeDef = metadata.farmTaskType ? getFarmTaskType(metadata.farmTaskType) : undefined;
+
+    // «Запази като шаблон» (#3656): what this task IS — name, type and
+    // description — becomes one of the farm's templates in the task library.
+    // Its day, assignee and blocks stay with the task.
+    const saveAsTemplate = async () => {
+        if (!farmTypeDef) return;
+        setSavingTemplate(true);
+        try {
+            await apiPost(apiUrl('/task-templates'), {
+                title: task.title,
+                farmTaskType: farmTypeDef.key,
+                operationType: task.operationType ?? null,
+                description: task.description ?? null,
+            });
+            toast.success(tf('detail.templateSaved'));
+        } catch {
+            toast.error(tf('detail.templateFailed'));
+        } finally {
+            setSavingTemplate(false);
+        }
+    };
     const farmTypeName = farmTypeDef?.name ?? (metadata.farmTaskType as string | undefined);
     const canMarkDone = canComplete && DONE_FROM_STATUSES.includes(task.status);
 
@@ -610,6 +634,16 @@ export function FarmTaskDetailClient({
                             id="mark-done-btn"
                         >
                             {tf('detail.markDone')}
+                        </Button>
+                    )}
+                    {permissions.canWrite && farmTypeDef && (
+                        <Button
+                            variant="secondary"
+                            onClick={() => void saveAsTemplate()}
+                            loading={savingTemplate}
+                            id="save-task-template-btn"
+                        >
+                            {tf('detail.saveTemplate')}
                         </Button>
                     )}
                     {permissions.canWrite && (

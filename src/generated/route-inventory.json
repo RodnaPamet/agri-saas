@@ -2810,6 +2810,11 @@
       "documented": true
     },
     {
+      "path": "/api/t/{tenantSlug}/task-templates/{templateId}",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/tasks",
       "status": "live",
       "documented": true

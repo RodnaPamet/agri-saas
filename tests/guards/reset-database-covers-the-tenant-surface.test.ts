@@ -105,7 +105,7 @@ const SURVIVES_A_RESET: readonly string[] = [
     'Item', 'KnowledgeAcknowledgement', 'KnowledgeArticle', 'KnowledgeArticleVersion',
     'KnowledgeChunk', 'LandOwner', 'LandOwnerHeir', 'NativeAuthCode', 'NativeRefreshToken', 'Notification',
     'NotificationOutbox', 'PushSubscription', 'ScimGroup', 'Season',
-    'TaskKeySequence', 'TenantApiKey', 'TenantCustomRole', 'TenantDocumentSettings',
+    'TaskKeySequence', 'TaskTemplate', 'TenantApiKey', 'TenantCustomRole', 'TenantDocumentSettings',
     'TenantEntraGroupMapping', 'TenantIdentityProvider', 'TenantInvite', 'TenantMembership',
     'TenantModuleSettings', 'TenantNotificationSettings', 'TenantOnboarding', 'TenantScimToken',
     'TenantSecuritySettings', 'TreatmentCorrection', 'TreatmentGroup', 'UsageEvent',

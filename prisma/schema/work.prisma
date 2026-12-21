@@ -183,3 +183,24 @@ model TaskWatcher {
   @@unique([taskId, userId])
   @@index([tenantId, taskId])
 }
+
+/// A farm's own task template — «Запази като шаблон» (agri-saas #3656; owner,
+/// 2026-12-21). The task library offers these between «Празна задача» and the
+/// 50 standard tasks; choosing one fills «Нова задача», and the farmer sets the
+/// day, the assignee and the blocks, which a template deliberately does not
+/// hold. `description` is encrypted like `Task.description`, which is where it
+/// comes from; `title` is plaintext like `Task.title`.
+model TaskTemplate {
+  id            String              @id @default(cuid())
+  tenantId      String
+  title         String
+  farmTaskType  String
+  operationType FieldOperationType?
+  description   String?
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, createdAt])
+}

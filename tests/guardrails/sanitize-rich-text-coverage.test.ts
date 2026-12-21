@@ -182,6 +182,7 @@ const RICH_TEXT_COVERAGE: Readonly<
     // «Аренда» owners and heirs (#3636): name, address, phone and notes,
     // each through `sanitizePlainText` in the usecase's `clean`.
     LandOwner: { usecases: ['src/app-layer/usecases/land-owners.ts'], sanitizer: 'sanitizePlainText' },
+    TaskTemplate: { usecases: ['src/app-layer/usecases/task-templates.ts'], sanitizer: 'sanitizePlainText' },
     // Supplier contact PII + support notes (#12) — sanitised at the single
     // `sanitizeCompanyInput` seam that both create and update route through,
     // mirroring ParcelLease's `mapLeaseData`.
