@@ -23,6 +23,9 @@
  * and the cookie is set for any WELL-FORMED code whether or not it exists, so
  * neither the status nor the headers tell a caller which codes are real.
  * Validity is decided at attribution, where nobody is watching.
+ *
+ * A request that is not a same-site `application/json` POST (P11.9,
+ * `isSameSiteJsonPost`) gets that same 204 and does nothing.
  */
 import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
@@ -30,6 +33,7 @@ import { NextResponse } from 'next/server';
 import { env } from '@/env';
 import { recordReferralOpen } from '@/app-layer/usecases/referrals';
 import { withApiErrorHandling } from '@/lib/errors/api';
+import { isSameSiteJsonPost } from '@/lib/http/same-site-json';
 import {
     normaliseReferralCode,
     REFERRAL_COOKIE,
@@ -40,10 +44,14 @@ import { REFERRAL_OPEN_LIMIT } from '@/lib/security/rate-limit';
 
 export const POST = withApiErrorHandling(
     async (req: NextRequest) => {
+        const response = new NextResponse(null, { status: 204 });
+        // P11.9 — only our own page's JSON beacon counts. A cross-site
+        // `text/plain` form is a preflight-free "simple" request; it gets the
+        // same bare 204 as an unknown code, so the refusal discloses nothing.
+        if (!isSameSiteJsonPost(req)) return response;
+
         const parsed = ReferralOpenSchema.safeParse(await req.json().catch(() => null));
         const code = parsed.success ? normaliseReferralCode(parsed.data.code) : null;
-
-        const response = new NextResponse(null, { status: 204 });
         if (!code) return response;
 
         await recordReferralOpen(code);
