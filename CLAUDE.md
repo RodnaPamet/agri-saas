@@ -4304,14 +4304,21 @@ thing.
 
 ### «Моите устройства» — the ONE route that can revoke a single session
 
-`GET`/`DELETE /api/account/sessions` (#3271). Every other revocation path in
-this API works by incrementing `User.sessionVersion`, which every session check
-compares against — a single counter per person, so the smallest thing those
-routes can revoke is *all of this person's sessions, in every farm*.
+`GET`/`DELETE /api/account/sessions` (#3271). A person's other way to sign out
+works by incrementing `User.sessionVersion`, which every session check
+compares against — a single counter per person, so the smallest thing it can
+revoke is *all of this person's sessions, in every farm*.
 `security/sessions/revoke-current` does exactly that **despite its name**, and
 it is the route a client developer reaches for to build "sign out this device".
 So the remedy for a lost phone also signed somebody out of the phone in their
 hand.
+
+**A FARM never moves that counter.** `revoke-user` / `revoke-all` stamp the
+`UserSession` rows signed in against the farm that asks, plus every row of a
+member who belongs to no other live farm. Anybody can create a farm and invite
+a person into it, so a platform-wide revoke would let one farm sign a person
+out of another. The cost: a session started in another farm of theirs stays,
+and removing the member is what cuts access here.
 
 **This pair is row-level: it stamps `UserSession.revokedAt` and does NOT touch
 `sessionVersion`.** That is the whole mechanism — `verifyAndTouchSession` runs

@@ -45,7 +45,7 @@ Session revocation uses sessionVersion increment strategy
 
 ## Session Revocation
 
-**Strategy**: JWT `sessionVersion` field. Each revocation increments `User.sessionVersion` in the database. The JWT callback compares the token's version against the DB on every request; stale tokens force re-authentication.
+**Strategy**: JWT `sessionVersion` field. Each revocation increments `User.sessionVersion` in the database. The JWT callback compares the token's version against the DB on every request; stale tokens force re-authentication. That counter is platform-wide, so only the person themselves moves it here. An admin's revoke stamps `UserSession.revokedAt` instead, on the rows signed in against this farm (and on every row of a member who belongs to no other live farm); web and native sessions are both checked against that row. A session a member started in another of their farms stays — removing the member is what cuts their access.
 
 ### Endpoints
 
