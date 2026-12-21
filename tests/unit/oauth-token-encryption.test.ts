@@ -1,6 +1,10 @@
 /**
  * Unit tests for OAuth token encryption at rest.
  *
+ * New `Account` writes store no token at all
+ * (`tests/integration/account-stores-no-provider-token.test.ts`); these cases
+ * cover reading and rotating the rows written before that.
+ *
  * Verifies:
  *  1. Token encryption roundtrip via PII middleware field map
  *  2. Encrypted DB values are not plaintext

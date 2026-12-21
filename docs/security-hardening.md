@@ -39,19 +39,21 @@ All responses have production-grade security headers via `src/lib/security/heade
 ## 3. OAuth Token Encryption
 
 ### Architecture
-- **Encryption**: AES-256-GCM with HKDF key derivation (`src/lib/security/encryption.ts`)
-- **Middleware**: PII middleware (`src/lib/security/pii-middleware.ts`) transparently encrypts/decrypts
-- **Fields**: `access_token` → `accessTokenEncrypted`, `refresh_token` → `refreshTokenEncrypted`
+**The tokens are not stored.** `NEVER_STORED` in
+`src/lib/security/pii-middleware.ts` nulls `access_token`, `refresh_token`,
+`id_token` and the two encrypted copies on every `Account` write, whichever code
+issues it (the NextAuth adapter included), because nothing reads them. Google
+and SharePoint integrations use their own consent and their own encrypted store.
 
-### Write Paths (all auto-encrypted by middleware)
-| Path | Prisma Action |
-|---|---|
-| OAuth sign-in (PrismaAdapter) | `create` |
-| Manual sign-in callback | `create` |
-| Token refresh (JWT callback) | `updateMany` |
+Rows written before this still hold tokens until they are nulled (an operator
+step, below). For those, the middleware still decrypts on read and key rotation
+still re-encrypts.
 
-### Read Paths (auto-decrypted by middleware)
-The PII middleware decrypts encrypted columns on `findUnique`, `findFirst`, `findMany`. If an encrypted column is `null` (pre-backfill row), the plaintext column is used as fallback.
+```sql
+UPDATE "Account"
+SET "access_token" = NULL, "refresh_token" = NULL, "id_token" = NULL,
+    "accessTokenEncrypted" = NULL, "refreshTokenEncrypted" = NULL;
+```
 
 ### Backfill Migration
 ```bash

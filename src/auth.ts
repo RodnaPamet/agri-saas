@@ -236,13 +236,10 @@ declare module 'next-auth/jwt' {
          * Drive or Calendar — those come from their own consent flow and their
          * own store (`IntegrationConnection.secretEncrypted`, #2005).
          *
-         * The tokens themselves are NOT gone: `Account.access_token` /
-         * `refresh_token` and the `access_type=offline` grant stay exactly as
-         * they were. What left is the cookie copy and the schedule. Whatever
-         * needs a provider token later reads the `Account` row — which is
-         * authoritative, unlike a JWT snapshot — through the Prisma client,
-         * never `$queryRaw`: the PII dual-write path decrypts on read, so raw
-         * SQL hands back ciphertext that would be adopted as a bearer token.
+         * The `Account` row does not keep them either: `NEVER_STORED` in
+         * `lib/security/pii-middleware.ts` nulls the provider tokens on every
+         * write, because nothing read those. Whatever needs a provider token
+         * asks for its own consent and keeps its own encrypted store.
          */
         /** Operational session row id (Epic C.3). */
         userSessionId?: string;
@@ -757,12 +754,9 @@ export const authOptions: NextAuthOptions = {
                                     type: account.type,
                                     provider: account.provider,
                                     providerAccountId: account.providerAccountId,
-                                    refresh_token: (account.refresh_token as string) ?? null,
-                                    access_token: (account.access_token as string) ?? null,
                                     expires_at: (account.expires_at as number) ?? null,
                                     token_type: (account.token_type as string) ?? null,
                                     scope: (account.scope as string) ?? null,
-                                    id_token: (account.id_token as string) ?? null,
                                     session_state: (account.session_state as string) ?? null,
                                 },
                             });
@@ -1071,13 +1065,11 @@ export const authOptions: NextAuthOptions = {
              *
              * So this spent a network round trip to Google, per session per
              * token lifetime, to keep a value no reader consumed. Owner
-             * decision 2026-10-16: keep the storage, drop the schedule. A
-             * caller that needs a provider token refreshes at the point of
-             * use, from the `Account` row, which is where the SharePoint and
-             * Google integration token modules already go.
+             * decision 2026-10-16: drop the schedule. The 2026-12-21 security
+             * review then stopped storing the sign-in tokens on `Account` at
+             * all; the SharePoint and Google integrations use their own store.
              *
-             * Deliberately NOT removed: `Account.access_token` /
-             * `refresh_token`, the `access_type=offline` grant, and
+             * Deliberately NOT removed: the `access_type=offline` grant and
              * `isTokenExpired` — the last is correct and is reused by both
              * integration token modules.
              *
