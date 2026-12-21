@@ -1593,6 +1593,11 @@
       "documented": true
     },
     {
+      "path": "/api/t/{tenantSlug}/cadastre/parcels/by-locality",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/cadastre/parcels/config",
       "status": "live",
       "documented": true

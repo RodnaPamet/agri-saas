@@ -175,6 +175,25 @@ export function landUseCodeOf(properties: Readonly<Record<string, unknown>>): st
     return null;
 }
 
+/**
+ * The archive's местност column (#3666). Measured on a real «поземлени имоти»
+ * archive (2026-12-21, 12 618 parcels): `place` holds the местност name
+ * («ДИНИЩЕТО», «МУРТИНО БЪРДО») for 11 083 of them — its OWN column, not part
+ * of the address (`immaddr`, which for farmland says only «с. <селище>» and is
+ * never kept). Matched case-insensitively, as `usecode` is.
+ */
+const LOCALITY_COLUMN = 'place';
+
+export function localityOf(properties: Readonly<Record<string, unknown>>): string | null {
+    for (const [key, value] of Object.entries(properties)) {
+        if (key.trim().toLowerCase() !== LOCALITY_COLUMN) continue;
+        if (typeof value !== 'string') return null;
+        const name = value.trim().replace(/\s+/g, ' ');
+        return name === '' ? null : name;
+    }
+    return null;
+}
+
 /** One parcel of a settlement archive, as the index needs it before reprojection. */
 export interface SettlementParcel {
     /** Normalised and validated — the exact string a lookup matches. */
@@ -182,6 +201,8 @@ export interface SettlementParcel {
     /** In the archive's CRS (КС2005 metres for КАИС); the job reprojects it. */
     geometry: MultiPolygon;
     nusetype: string | null;
+    /** The местност (`place`), or null. */
+    locality: string | null;
 }
 
 /**
@@ -191,8 +212,9 @@ export interface SettlementParcel {
  * building id, another settlement's prefix — could never be matched by a
  * lookup of this settlement and is counted in `skipped` instead.
  *
- * Only the identifier, the outline and the land-use code are kept: the
- * archive's address and ownership-type columns never leave this function.
+ * Only the identifier, the outline, the land-use code and the местност are
+ * kept: the archive's address and ownership-type columns never leave this
+ * function.
  */
 export function selectSettlementParcels(
     ekatte: string,
@@ -206,7 +228,12 @@ export function selectSettlementParcels(
             skipped++;
             continue;
         }
-        selected.push({ cadastralId: id, geometry: parcel.geometry, nusetype: landUseCodeOf(parcel.properties) });
+        selected.push({
+            cadastralId: id,
+            geometry: parcel.geometry,
+            nusetype: landUseCodeOf(parcel.properties),
+            locality: localityOf(parcel.properties),
+        });
     }
     return { selected, skipped };
 }
@@ -227,6 +254,8 @@ export interface LookupIndexRow {
     cadastralId: string;
     geometry: unknown;
     nusetype: string | null;
+    /** Present when the read selected it (#3666); sent as `properties.locality`. */
+    locality?: string | null;
 }
 
 export type LookupIdAnswer =
@@ -257,7 +286,12 @@ export function answerFromIndex(
         features.push({
             type: 'Feature',
             geometry,
-            properties: { upi: id, ekatte, nusetype: row.nusetype },
+            properties: {
+                upi: id,
+                ekatte,
+                nusetype: row.nusetype,
+                ...(row.locality !== undefined ? { locality: row.locality } : {}),
+            },
         });
     }
     return { kind: 'found', features };

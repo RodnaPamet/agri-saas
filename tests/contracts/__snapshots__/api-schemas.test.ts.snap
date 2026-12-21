@@ -4652,6 +4652,71 @@ exports[`API contract — per-schema snapshots schema: CadastreImportSettings 1`
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: CadastreLocalitySearchResponse 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "configured": {
+      "type": "boolean",
+      "description": "False when this deployment has no КАИС OpenData source. Everything else is then empty — hide the search rather than report nothing found."
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "ok",
+        "pending",
+        "unavailable",
+        "noSettlement"
+      ],
+      "description": "The settlement’s state, one per answer: \`ok\` — its КАИС index was read, and \`features\` is the whole answer (empty means nothing matches); \`pending\` — its archive is being fetched or indexed, ask again after \`retryAfterSeconds\`; \`unavailable\` — it could not be read just now, so say the cadastre did not answer, never that nothing matches; \`noSettlement\` — КАИС publishes no such settlement, or (for a field) the parcel names none and has no outline to intersect."
+    },
+    "features": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/CadastreLookupFeature"
+      },
+      "description": "In the numbers’ NUMERIC order, part by part (\`…13.2\` before \`…13.10\`). A parcel stored as several rows arrives as several features with one \`upi\`: join them."
+    },
+    "truncated": {
+      "type": "boolean",
+      "description": "More matched than were sent. **Read it**: a cut list must say so."
+    },
+    "retryAfterSeconds": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "exclusiveMinimum": 0,
+      "description": "Whole seconds before asking again, exactly when \`state\` is \`pending\`; else null.",
+      "example": 5
+    },
+    "localities": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "The distinct местности that matched, as КАИС publishes them, in alphabetical order (at most 20). \`features\` are the parcels of these, the first 50 in numeric order.",
+      "example": [
+        "ДИНИЩЕТО"
+      ]
+    },
+    "invalid": {
+      "type": "boolean",
+      "description": "True when \`q\` has fewer than two letters or \`ekatte\` names no valid settlement. Nothing was searched."
+    }
+  },
+  "required": [
+    "configured",
+    "state",
+    "features",
+    "truncated",
+    "retryAfterSeconds",
+    "localities",
+    "invalid"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: CadastreLookupFeature 1`] = `
 "{
   "type": "object",
@@ -4778,6 +4843,14 @@ exports[`API contract — per-schema snapshots schema: CadastreLookupFeature 1`]
           ],
           "description": "The land-use code (НТП) — the КАИС archive’s \`usecode\` column, verbatim — or null when the archive has none. A code, not a label: map it yourself or do not show it.",
           "example": "2500"
+        },
+        "locality": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The местност the КАИС archive names for the parcel (its \`place\` column, as published — usually capitals), or null when it names none. Sent by \`/cadastre/parcels/by-locality\`; absent from the reads that do not select it (#3666).",
+          "example": "ДИНИЩЕТО"
         }
       },
       "required": [

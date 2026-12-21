@@ -54,6 +54,24 @@ export const CadastreSearchResponseSchema = z
 
 export type CadastreSearchResponse = z.infer<typeof CadastreSearchResponseSchema>;
 
+/** `GET /cadastre/parcels/by-locality` (#3666): имоти by местност. */
+export const CadastreLocalitySearchResponseSchema = z
+    .object({
+        ...common,
+        localities: z.array(z.string()).openapi({
+            description:
+                'The distinct местности that matched, as КАИС publishes them, in alphabetical order (at most 20). ' +
+                '`features` are the parcels of these, the first 50 in numeric order.',
+            example: ['ДИНИЩЕТО'],
+        }),
+        invalid: z.boolean().openapi({
+            description: 'True when `q` has fewer than two letters or `ekatte` names no valid settlement. Nothing was searched.',
+        }),
+    })
+    .openapi('CadastreLocalitySearchResponse');
+
+export type CadastreLocalitySearchResponse = z.infer<typeof CadastreLocalitySearchResponseSchema>;
+
 export const FieldCadastreResponseSchema = z
     .object({
         ...common,
