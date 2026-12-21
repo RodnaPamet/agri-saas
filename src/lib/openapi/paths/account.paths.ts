@@ -815,7 +815,11 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
             + 'will show a signed-in shell whose next request 401s. Sign in again.'
             + '\n\nRefusals are 400s the user can act on: the current password was wrong, the '
             + 'new one failed the policy, or it was found in a breach corpus. Show them rather '
-            + 'than retrying.',
+            + 'than retrying.'
+            + '\n\nA session that still owes ANY of its farms a second factor gets 403 '
+            + '`MFA_REQUIRED`: present it first. Tries at the current password are counted per '
+            + 'person, ten in fifteen minutes, and past that this answers 429 with '
+            + '`Retry-After`; a success clears the count.',
         tags: ['Auth'],
         body: ChangePasswordSchema,
         extraResponses: rawErrorResponses({
