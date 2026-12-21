@@ -283,7 +283,10 @@ describe('Infrastructure Regression Guards', () => {
             // 43 -> 44 by P10.5: `referral-lead-alert`, every 10 minutes —
             // one mail and one bell per platform staff member per RUN about
             // farm-owner contact requests from /r/{code}, never one per lead.
-            expect(SCHEDULED_JOBS).toHaveLength(44);
+            // 44 -> 45 by #3654: `epord-reminder`, 07:30 Europe/Sofia daily —
+            // asks whether a ЕПОРД beekeepers' notice is needed for planned
+            // sprayings 3–15 days ahead, once per task per person.
+            expect(SCHEDULED_JOBS).toHaveLength(45);
         });
 
         test('scheduled job names match expected set', () => {
@@ -329,6 +332,9 @@ describe('Infrastructure Regression Guards', () => {
                 // tombstone honest.
                 'document-drive-copy-sweep',
                 'document-retention-sweep',
+                // #3654 — daily 07:30 Sofia: the ЕПОРД notice question for
+                // planned sprayings 3–15 days ahead.
+                'epord-reminder',
                 // Flips APPROVED evidence past its nextReviewDate to
                 // NEEDS_REVIEW. The usecase existed since 2026-05 with zero
                 // callers; registering it closes the review-cadence loop

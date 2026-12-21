@@ -750,6 +750,13 @@ model User {
   /// same choice twice would be two sources of truth for one decision.
   channelDigestOptIn Boolean @default(false)
 
+  /// «Напомняне за ЕПОРД» (agri-saas #3654; owner, 2026-12-21): whether this
+  /// person is told when a planned spraying enters ЕПОРД's 3–15 day window.
+  /// ON by default — the reverse of `channelDigestOptIn` — because the
+  /// reminder is the owner's own ruling, not an extra; «Не питай повече» on
+  /// the phone and the switch in «Профил» write it off.
+  epordReminderEnabled Boolean @default(true)
+
   /// ADR 0003 — which bottom-bar layout this person is trialling, for the
   /// `nav.hub-trial` cohort only. NULL means "never chose" and renders
   /// Layout A (USAGE).

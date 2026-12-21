@@ -1141,6 +1141,25 @@ executorRegistry.register('notice-triage-alert', async (payload) => {
     return result;
 });
 
+// ── epord-reminder (#3654) ────────────────────────────────────────────
+
+executorRegistry.register('epord-reminder', async (payload) => {
+    const startedAt = new Date().toISOString();
+    const startMs = performance.now();
+    const { processEpordReminders } = await import('./epord-reminder');
+    const { prisma } = await import('@/lib/prisma');
+    const r = await processEpordReminders(prisma, { tenantId: payload.tenantId });
+    return makeResult(
+        'epord-reminder',
+        startedAt,
+        startMs,
+        r.scanned,
+        r.created,
+        r.skippedDuplicate + r.skippedNoticed,
+        { inWindow: r.inWindow, skippedNoticed: r.skippedNoticed },
+    );
+});
+
 // ── referral-lead-alert (P10.5 §1b) ──────────────────────────────────
 
 executorRegistry.register('referral-lead-alert', async (payload) => {

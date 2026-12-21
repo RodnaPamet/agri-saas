@@ -36,6 +36,8 @@ export const GET = withApiErrorHandling(async () => {
             // the `bottom-tabs` reason: a settings switch should not need a
             // second round-trip before it can be drawn.
             channelDigestOptIn: true,
+            // «Напомняне за ЕПОРД» (#3654), for the switch in «Профил».
+            epordReminderEnabled: true,
             // ADR 0003 — the bottom-bar trial's layout choice, same query.
             navTrialLayout: true,
             // P5.6b / agrent-ios — the pending-deletion state, on the query
@@ -346,6 +348,8 @@ export const GET = withApiErrorHandling(async () => {
             // "never chosen" state to represent, and a nullable field here
             // would invite a client to draw a third, unreachable one.
             channelDigestOptIn: user?.channelDigestOptIn ?? false,
+            // ON unless the person turned it off (#3654); the column's own default.
+            epordReminder: user?.epordReminderEnabled ?? true,
             // ADR 0003 — the bottom-bar layout under trial, or `null` when
             // `nav.hub-trial` is off for this caller. ONE field decides
             // whether a client draws a trial bar and which: non-null means

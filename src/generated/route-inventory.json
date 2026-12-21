@@ -75,6 +75,11 @@
       "documented": true
     },
     {
+      "path": "/api/account/epord-reminder",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/account/export",
       "status": "live",
       "documented": true

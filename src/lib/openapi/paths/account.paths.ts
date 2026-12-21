@@ -530,6 +530,12 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
                                 + 'a `false` default, so there is no "never chosen" '
                                 + 'state. Write it with `setChannelDigestOptIn`.',
                         }),
+                        epordReminder: z.boolean().openapi({
+                            description:
+                                '«Напомняне за ЕПОРД» (#3654): whether a planned spraying '
+                                + 'entering ЕПОРД\'s 3–15 day window notifies the caller. '
+                                + 'ON by default; write it with `setEpordReminder`.',
+                        }),
                         navTrialLayout: z.enum(['USAGE', 'HUBS']).nullable().openapi({
                             description:
                                 'The bottom-bar layout under trial (ADR 0003), or `null` '
@@ -848,6 +854,29 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
         extraResponses: {
             ...rawErrorResponses({}),
             400: { description: '`INVALID_DIGEST_OPT_IN` — `optIn` is missing or not a boolean.' },
+        },
+    });
+
+    op(registry, {
+        method: 'put',
+        path: '/api/account/epord-reminder',
+        operationId: 'setEpordReminder',
+        summary: "Set the caller's own ЕПОРД reminder",
+        description:
+            'Acts ONLY on the authenticated user. `{ "enabled": false }` stops the '
+            + 'notification sent when a planned spraying enters ЕПОРД\'s 3–15 day window '
+            + '(#3654); `{ "enabled": true }` brings it back. The key is REQUIRED. Read the '
+            + 'value back from `getCurrentUser` as `user.epordReminder`; there is no GET here.',
+        tags: ['Account'],
+        body: z.object({ enabled: z.boolean() }).openapi('SetEpordReminderRequest'),
+        success: {
+            status: 200,
+            description: 'The stored setting.',
+            schema: z.object({ enabled: z.boolean() }),
+        },
+        extraResponses: {
+            ...rawErrorResponses({}),
+            400: { description: '`INVALID_EPORD_REMINDER` — `enabled` is missing or not a boolean.' },
         },
     });
 
