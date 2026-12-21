@@ -9,18 +9,18 @@
  *
  * Tiering philosophy:
  *   - Cheap, high-volume, low-stakes tasks (bulk classification, quick
- *     explanations) run on Groq (fast/cheap) or Claude Haiku.
+ *     explanations) run on Claude Haiku.
  *   - Load-bearing reasoning (dosage calc, regulatory, long-horizon
  *     planning) runs on Claude Sonnet/Opus — correctness over cost.
  *   - Every tier has an ordered `failover` chain: if the primary
- *     backend hard-fails, `completeWithRouting` retries on the next
- *     entry. The chains cross provider boundaries (Claude → OpenRouter,
- *     Groq → OpenRouter) so a single-provider outage degrades rather
- *     than fails.
+ *     target hard-fails, `completeWithRouting` retries on the next
+ *     entry. A chain moves to another CLAUDE model, never to another
+ *     company: a person agrees to one named provider
+ *     (`AI_PROVIDER_NAME`), so an outage there is an outage here.
  *
- * Provider-agnostic: a route entry names a `backend` + `model`, and
- * `completeWithRouting` constructs the matching provider. It works
- * whether the entry is `claude` or any OpenAI-compatible backend.
+ * The one other backend a route may name is `ollama`, the operator's own
+ * machine, which keeps an install with no Anthropic key working. It is used
+ * only while `AI_BASE_URL` really is the operator's own host (`isOwnHostUrl`).
  *
  * Entitlement gating: each tier carries an `AiTier`; before any model
  * call, `completeWithRouting` runs `assertAiTierAllowed(ctx, tier)`
@@ -55,7 +55,7 @@ import { AiProviderError } from './provider/openai-compatible-provider';
 import { httpStatusOf, isProviderRejection } from './provider/error-status';
 import { ClaudeProvider } from './provider/claude-provider';
 import { OpenAiCompatibleProvider } from './provider/openai-compatible-provider';
-import { inferBackend } from './provider/index';
+import { isOwnHostUrl } from './provider/own-host';
 import type {
     AiBackend,
     AiCompleteOptions,
@@ -91,9 +91,17 @@ export type AiTask =
     | 'rag-answer'
     | 'memory-extract';
 
+/**
+ * The backends a route may name: the provider the consent names, and the
+ * operator's own machine. Narrower than `AiBackend` on purpose, so adding a
+ * hosted third party to a chain is a compile error rather than a review
+ * comment.
+ */
+export type AiRouteBackend = Extract<AiBackend, 'claude' | 'ollama'>;
+
 /** One backend+model target in a route's primary/failover chain. */
 export interface AiRouteTarget {
-    backend: AiBackend;
+    backend: AiRouteBackend;
     model: string;
 }
 
@@ -102,7 +110,7 @@ export interface AiRoute {
     /** Capability/entitlement tier — gated against the tenant's plan. */
     tier: AiTier;
     /** Primary backend to try first. */
-    backend: AiBackend;
+    backend: AiRouteBackend;
     /** Primary model id. */
     model: string;
     /** Token budget for the completion. */
@@ -113,32 +121,23 @@ export interface AiRoute {
     retries: number;
     /**
      * Ordered failover chain tried after the primary (and its retries)
-     * hard-fail. Each entry is a distinct backend/model.
+     * hard-fail. Each entry is a distinct model.
      */
     failover: AiRouteTarget[];
 }
 
 // ─── Tier model targets ──────────────────────────────────────────
 //
-// Models per tier. Claude tiers use the canonical Anthropic ids.
-// OpenAI-compatible failover uses OpenRouter (broad model catalogue)
-// and Groq (cheap/fast) — the model strings are illustrative slugs
-// resolved by those backends at request time.
+// Models per tier, by canonical Anthropic id.
 
 const CLAUDE_HAIKU = 'claude-haiku-4-5';
 const CLAUDE_SONNET = 'claude-sonnet-4-6';
 const CLAUDE_OPUS = 'claude-opus-4-8';
 
-// OpenRouter / Groq failover model slugs.
-const OPENROUTER_SONNET = 'anthropic/claude-sonnet-4-6';
-const OPENROUTER_HAIKU = 'anthropic/claude-haiku-4-5';
-const GROQ_FAST = 'llama-3.3-70b-versatile';
-
 /**
- * The route table. The primary target on the premium/standard tiers is
- * native Claude (prompt caching + tool-use); the cheap tier defaults to
- * Groq for high-volume throughput. Every tier fails over across
- * provider boundaries.
+ * The route table. The primary target on every tier is native Claude
+ * (prompt caching + tool-use), and every tier fails over to a different
+ * Claude model.
  */
 const ROUTES: Record<AiTask, AiRoute> = {
     /*
@@ -163,7 +162,7 @@ const ROUTES: Record<AiTask, AiRoute> = {
      * `ANTHROPIC_API_KEY`, and `memory-extractor`'s docblock chose
      * `getAiProvider()` precisely so that a deployment with no Anthropic key
      * still gets memory — "self-hosted is the deployment that ships".
-     * `baseUrlForBackend` falls back to `env.AI_BASE_URL` for that backend, so
+     * That target uses `env.AI_BASE_URL`, so
      * a keyless install hard-fails the primary and lands on its own host with
      * its own `AI_MODEL`. The property the docblock protects is preserved by
      * the chain rather than by the second path.
@@ -204,8 +203,7 @@ const ROUTES: Record<AiTask, AiRoute> = {
             { backend: 'ollama', model: env.AI_MODEL },
         ],
     },
-    // Interactive chat — standard reasoning on Sonnet, fail over to
-    // OpenRouter's Sonnet, then Haiku.
+    // Interactive chat — standard reasoning on Sonnet, fail over to Haiku.
     'copilot-chat': {
         tier: 'standard',
         backend: 'claude',
@@ -214,7 +212,6 @@ const ROUTES: Record<AiTask, AiRoute> = {
         timeoutMs: 60_000,
         retries: 1,
         failover: [
-            { backend: 'openrouter', model: OPENROUTER_SONNET },
             { backend: 'claude', model: CLAUDE_HAIKU },
         ],
     },
@@ -240,7 +237,7 @@ const ROUTES: Record<AiTask, AiRoute> = {
      *
      * ## The failover is INVERTED relative to copilot-chat, deliberately
      *
-     * `copilot-chat` degrades Sonnet -> OpenRouter Sonnet -> Haiku. This one
+     * `copilot-chat` degrades Sonnet -> Haiku. This one
      * escalates Haiku -> Sonnet, because a tool-picking round that Haiku
      * cannot complete is better answered by the stronger model than refused:
      * the whole turn depends on getting a tool call out of it, and the
@@ -267,11 +264,10 @@ const ROUTES: Record<AiTask, AiRoute> = {
         retries: 1,
         failover: [
             { backend: 'claude', model: CLAUDE_SONNET },
-            { backend: 'openrouter', model: OPENROUTER_SONNET },
         ],
     },
     // Spray explanation — cheap/standard; Haiku is plenty, fail over to
-    // OpenRouter Haiku.
+    // Sonnet.
     'spray-explanation': {
         tier: 'standard',
         backend: 'claude',
@@ -279,10 +275,10 @@ const ROUTES: Record<AiTask, AiRoute> = {
         maxTokens: 2048,
         timeoutMs: 45_000,
         retries: 1,
-        failover: [{ backend: 'openrouter', model: OPENROUTER_HAIKU }],
+        failover: [{ backend: 'claude', model: CLAUDE_SONNET }],
     },
     // Dosage — premium; correctness critical → Opus, fail over to
-    // Sonnet (still strong) then OpenRouter Sonnet.
+    // Sonnet (still strong).
     'dosage-calc': {
         tier: 'premium',
         backend: 'claude',
@@ -292,7 +288,6 @@ const ROUTES: Record<AiTask, AiRoute> = {
         retries: 2,
         failover: [
             { backend: 'claude', model: CLAUDE_SONNET },
-            { backend: 'openrouter', model: OPENROUTER_SONNET },
         ],
     },
     // Regulatory — premium; same shape as dosage.
@@ -305,7 +300,6 @@ const ROUTES: Record<AiTask, AiRoute> = {
         retries: 2,
         failover: [
             { backend: 'claude', model: CLAUDE_SONNET },
-            { backend: 'openrouter', model: OPENROUTER_SONNET },
         ],
     },
     // Long-horizon planning — premium; large token budget + long
@@ -319,16 +313,15 @@ const ROUTES: Record<AiTask, AiRoute> = {
         retries: 1,
         failover: [{ backend: 'claude', model: CLAUDE_SONNET }],
     },
-    // Cheap bulk — Groq for cheap/fast high volume, fail over to
-    // OpenRouter Haiku.
+    // Cheap bulk — Haiku for high volume, fail over to Sonnet.
     'cheap-bulk': {
         tier: 'cheap',
-        backend: 'groq',
-        model: GROQ_FAST,
+        backend: 'claude',
+        model: CLAUDE_HAIKU,
         maxTokens: 1024,
         timeoutMs: 30_000,
         retries: 1,
-        failover: [{ backend: 'openrouter', model: OPENROUTER_HAIKU }],
+        failover: [{ backend: 'claude', model: CLAUDE_SONNET }],
     },
 };
 
@@ -344,14 +337,13 @@ export function routeTask(task: AiTask): AiRoute {
 // ─── Provider construction per target ────────────────────────────
 
 /**
- * Build the provider for a route target. Native Claude targets use
- * ClaudeProvider (ANTHROPIC_API_KEY); every OpenAI-compatible target
- * uses OpenAiCompatibleProvider configured for that backend.
+ * Build the provider for a route target: ClaudeProvider for `claude`, the
+ * operator's own OpenAI-compatible host for `ollama`.
  *
- * Backend → base URL / key mapping is read from env. OpenRouter and
- * Groq are the documented prod failover hosts; their keys live in
- * AI_API_KEY (single configured OpenAI-compatible key) unless the
- * target's host already matches the configured AI_BASE_URL.
+ * This is the ONE place a routed prompt gets a destination, so the rule about
+ * where it may go is held here rather than in the table: the own-host target
+ * refuses while `AI_BASE_URL` names somebody else's service. A refusal here is
+ * a skipped target, not a failed request: the loop below moves on.
  */
 export function providerForTarget(target: AiRouteTarget): AiProvider {
     if (target.backend === 'claude') {
@@ -366,31 +358,19 @@ export function providerForTarget(target: AiRouteTarget): AiProvider {
         });
     }
 
-    const baseURL = baseUrlForBackend(target.backend);
+    if (!isOwnHostUrl(env.AI_BASE_URL)) {
+        throw new AiProviderError(
+            'ollama',
+            'The local route target requires AI_BASE_URL to be a host on this machine or network.',
+        );
+    }
     return new OpenAiCompatibleProvider({
-        backend: target.backend,
-        baseURL,
+        backend: 'ollama',
+        baseURL: env.AI_BASE_URL,
         apiKey: env.AI_API_KEY,
         model: target.model,
         embedModel: env.AI_EMBED_MODEL,
     });
-}
-
-/** Canonical base URL per OpenAI-compatible backend. */
-function baseUrlForBackend(backend: AiBackend): string {
-    switch (backend) {
-        case 'openrouter':
-            return 'https://openrouter.ai/api/v1';
-        case 'groq':
-            return 'https://api.groq.com/openai/v1';
-        case 'together':
-            return 'https://api.together.xyz/v1';
-        case 'ollama':
-        case 'openai-compatible':
-        default:
-            // Fall back to the configured base URL (local dev / generic).
-            return env.AI_BASE_URL;
-    }
 }
 
 // ─── Orchestrated completion ─────────────────────────────────────
@@ -464,10 +444,10 @@ function computePromptHash(opts: AiCompleteOptions<unknown>): string {
 
 /** Whether a LOCAL (ollama) backend is configured + reachable per env. */
 function localBackendConfigured(): boolean {
-    // The single configured provider is local when AI_BACKEND is ollama or
-    // the base URL infers to ollama (localhost). Best-effort — we don't
-    // probe the socket here; an unreachable local backend fails over.
-    return env.AI_BACKEND === 'ollama' || inferBackend(env.AI_BASE_URL) === 'ollama';
+    // The ADDRESS decides, not `AI_BACKEND`: that defaults to 'ollama', so it
+    // says "local" for a hosted base URL too. Best-effort — we don't probe the
+    // socket here; an unreachable local backend fails over.
+    return isOwnHostUrl(env.AI_BASE_URL);
 }
 
 /**
@@ -498,8 +478,8 @@ function orderTargets(route: AiRoute, preferLocal: boolean): AiRouteTarget[] {
 /**
  * Route a task to its tier and run the completion with the full guardrail
  * pipeline: rate-limit + budget gate, PII redaction for external calls,
- * response caching, per-attempt timeout, transient-retry + cross-provider
- * failover, then usage-ledger + cost + OTel span/metrics + immutable audit.
+ * response caching, per-attempt timeout, transient-retry + failover to
+ * another Claude model, then usage-ledger + cost + OTel span/metrics + immutable audit.
  *
  * Order of operations:
  *   1. Rate-limit the (tenant, user) — throws 429 if exceeded.
