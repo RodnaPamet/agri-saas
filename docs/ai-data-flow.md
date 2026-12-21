@@ -23,7 +23,7 @@ data leaves the box and whether PII redaction runs.
 "EXTERNAL" means the prompt content is transmitted off-box to a hosted
 third party. "LOCAL" means it never leaves the operator's infrastructure.
 
-## Embeddings — a separate role, and nothing enabled in production
+## Embeddings — a separate role, self-hosted in production
 
 Embeddings (RAG ingestion and the search query) are resolved by
 `getEmbeddingProvider()` from the `AI_EMBED_*` variables, independently of
@@ -41,12 +41,17 @@ verbatim (with an optional instruction prefix, `AI_EMBED_QUERY_PREFIX` /
 | `openai` | OpenAI's API (`text-embedding-3-small`, asked for 768 dimensions) | **Yes** — chunk text (a tenant's own chunks included, via the `embed-chunks` job) and every search query go to OpenAI |
 | `openrouter` | OpenRouter (proxies upstream embedding models) | **Yes** |
 
-**Production today (2026-12-18): no embedding backend is set**, so retrieval
-is keyword-only and no text leaves the box for embedding. The `tei` and
-`openai` examples in `deploy/env.prod.example` exist so the two can be
-measured against each other; which one (if either) serves production is the
-owner's choice, and choosing `openai` makes OpenAI an external recipient of
-knowledge-base text, tenants' own chunks and farmers' questions.
+**Production (owner ruling 2026-12-21): `tei`, on the production VM.**
+`intfloat/multilingual-e5-base` runs in the `tei` service of
+`deploy/docker-compose.vm.yml`, on the internal Docker network, and the app
+and worker reach it at `http://tei:80`. Chunk text and every search question
+go to that container and nowhere else, so no text leaves the box for
+embedding. The VM fetches the model weights from Hugging Face once, at the
+service's first start, pinned by revision; no text is sent with that request.
+The hosted `openai` option is wired but not used: choosing it would make
+OpenAI an external recipient of knowledge-base text, tenants' own chunks and
+farmers' questions, and would need the privacy notice and the sub-processor
+list to change first.
 
 ## What is redacted before an EXTERNAL call
 

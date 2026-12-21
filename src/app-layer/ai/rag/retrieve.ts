@@ -141,6 +141,16 @@ const DEFAULT_LANGUAGE = 'bg';
 const LANGUAGE_MATCH_BONUS = 0.15;
 
 /**
+ * How long a question waits for its query embedding before it is answered
+ * from the keyword branch alone. The embedding server is a container on the
+ * same host (self-hosted e5 in TEI, owner ruling 2026-12-21), where one short
+ * query embeds in well under a second; a hung or restarting server must not
+ * hold every advisor question for the SDK default of 10 minutes and 2 retries.
+ * A timeout lands in the catch below, like any other embedding failure.
+ */
+export const QUERY_EMBED_TIMEOUT_MS = 3_000;
+
+/**
  * Whether this process has already said that retrieval runs keyword-only for
  * want of an embedding backend. Once per process is enough: the reason does
  * not change while the process runs, and a line per question is the noise the
@@ -213,7 +223,10 @@ export async function retrieve(
                 await assertAiSpendAllowed(ctx);
                 // The QUERY side of the prefix rule (AI_EMBED_QUERY_PREFIX; e5
                 // expects `query: `) — applied here and nowhere else.
-                const [embedding] = await getEmbeddingProvider().embed({ texts: asEmbeddingQueries([query]) });
+                const [embedding] = await getEmbeddingProvider().embed({
+                    texts: asEmbeddingQueries([query]),
+                    timeoutMs: QUERY_EMBED_TIMEOUT_MS,
+                });
                 queryVector = embedding.vector;
                 await setCachedEmbedding(cacheIdentity, query, queryVector);
             }

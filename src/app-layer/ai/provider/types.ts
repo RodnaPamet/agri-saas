@@ -271,6 +271,15 @@ export interface AiEmbedOptions {
     texts: string[];
     /** Per-call embedding-model override (defaults to the configured embed model). */
     model?: string;
+    /**
+     * Per-request deadline in milliseconds. When set, each request gets this
+     * timeout and NO retries. Retrieval sets it, because an advisor question
+     * waits on the query embedding and falls back to keyword search when it
+     * fails; without a deadline the SDK default (10 minutes, 2 retries) would
+     * hold the question behind a hung embedding server. Ingestion leaves it
+     * unset: a batch job may wait.
+     */
+    timeoutMs?: number;
 }
 
 /** One embedding result — the source text paired with its vector. */

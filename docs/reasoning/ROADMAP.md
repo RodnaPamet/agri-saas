@@ -140,9 +140,11 @@ the breaking-change contract test green; prevalence noted as unknown (no recorde
   questions it was not tuned on, the vector branch puts the right passage first in 64 of 80 against 54, and within
   the top three in all 80 against 70. TEI peaked at 1.8 GB of its 2 GB limit. That run first failed on a real
   defect: TEI refuses a request of more than 32 inputs, and the provider sent the whole seed batch at once; since
-  #3612 every embedding request carries at most 32. The hosted one (OpenAI) is NOT measured: the owner decides
-  whether to measure it, or another hosted provider, having seen the TEI figures. Still open: that decision, and
-  which backend serves production. See
+  #3612 every embedding request carries at most 32. The owner chose the self-hosted backend on 2026-12-21 and
+  dropped the hosted one, which stays wired but unused and was never measured: production runs e5 in a `tei`
+  service on the VM (image pinned by digest, model by revision, 2 GiB, the memory budget raised from 11 to
+  12.5 GiB to fit it), and the question path waits at most 3 s for its query embedding before answering
+  keyword-only. Still open: the production recall figures, measured once the corpus is embedded there. See
   `docs/implementation-notes/2026-12-13-advisor-routing.md`,
   `docs/implementation-notes/2026-12-17-retrieval-recall.md`,
   `docs/implementation-notes/2026-12-18-rag-keyword-tokens.md`,
@@ -162,7 +164,7 @@ the breaking-change contract test green; prevalence noted as unknown (no recorde
   three criteria, prefix 4: 38 of 44 (0.864) and 71 of 80 on the holdout (0.888); prefix 5 (shipped): 42 of 44
   (0.955) and 73 of 80 (0.913). Over all 124, five letters passes 115 against 109; four loses most on support (a
   claim its sources do not carry: 40 and 71 supported, against 42 and 73) and agreement. So on answers five is
-  ahead where recall@3 had four ahead by three questions; both are single runs over 44 passages. The prefix
-  decision is the owner's. See
+  ahead where recall@3 had four ahead by three questions; both are single runs over 44 passages. The owner
+  kept five letters on 2026-12-19. See
   `docs/implementation-notes/2026-12-18-answer-grading.md`.
 - **A5 · release each feature independently.**

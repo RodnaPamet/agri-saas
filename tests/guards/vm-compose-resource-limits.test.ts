@@ -30,8 +30,15 @@ const COMPOSE = path.join(__dirname, '../../deploy/docker-compose.vm.yml');
 /** The smaller of the two machine shapes this repo's docs have claimed. */
 const HOST_CPUS = 2;
 const GiB = 1024 ** 3;
-/** Of the host's 16 GiB: playerz, the OS and the page cache keep the rest. */
-const AGRENT_MEMORY_BUDGET = 11 * GiB;
+/**
+ * Of the host's 16 GiB: playerz, the OS and the page cache keep the rest.
+ *
+ * 11 GiB until 2026-12-21, when the owner raised it to 12.5 GiB to fit the
+ * self-hosted embedding server (`tei`, 2 GiB). Measured that day before the
+ * change: the whole host used 4.3 GiB (agrent ~1.2 GiB, playerz and the rest
+ * ~0.6 GiB) with 11.6 GiB available, and these are ceilings, not reservations.
+ */
+const AGRENT_MEMORY_BUDGET = 12.5 * GiB;
 
 interface Svc {
     deploy?: { resources?: { limits?: { memory?: string | number; cpus?: string | number } } };

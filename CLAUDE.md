@@ -77,8 +77,10 @@ gcloud compute ssh agrent --zone europe-west1-b --command "…"
 ```
 
 The VM hosts a Docker Compose stack at `/opt/agrent/`
-(`docker-compose.vm.yml` — 7 services: app, worker, watchtower,
-caddy, pgbouncer, redis, db). Docker commands on the VM need `sudo`.
+(`docker-compose.vm.yml` — 11 services since the `tei` embedding server
+landed on 2026-12-21: app, worker, watchtower, caddy, pgbouncer, redis,
+redis-cache, db, clamav, zarnoborsa, tei; this line said 7 for months, so read
+the services off the file). Docker commands on the VM need `sudo`.
 `/opt/agrent/.env` and the Redis `--requirepass` value are real
 secrets — **never echo them**.
 
@@ -448,8 +450,10 @@ bijection for the one migration it names.
 > first: `e2-highmem-2`, 2 vCPU / 16 GiB, agrent ~1.5 GB and playerz ~0.5 GB
 > at idle, and every agrent container ran with `Memory=0` (unlimited). Each
 > service in `deploy/docker-compose.vm.yml` now carries
-> `deploy.resources.limits`, the memory ceilings sum to ~10 GiB under an 11 GiB
-> budget (`vm-compose-resource-limits`), and `compare-running-state.py`
+> `deploy.resources.limits`, the memory ceilings sum to ~12.1 GiB under a
+> 12.5 GiB budget (`vm-compose-resource-limits`; 11 GiB until the owner raised
+> it on 2026-12-21 for the 2 GiB `tei` embedding server, with the whole host
+> measured at 4.3 GiB used), and `compare-running-state.py`
 > reports a container still running unlimited as drift, because limits, like
 > logging, are read at CREATE time. A ceiling below a real peak is an OOM kill
 > plus a `restart: always` loop, so measure before lowering one.
@@ -1409,12 +1413,19 @@ embeddings backend): chunks are written without vectors and found by the
 keyword branch only, and the next plain `corpus` run with a backend embeds
 every GLOBAL chunk of the corpus still missing its vector. Never make the
 plain mode fall back to this: the refusal is what stops a keyword-only seed
-nobody chose. **Two embedding backends are wired, and neither is set in
-production** (owner decision 2026-12-18; production stays keyword-only until
-the owner picks one): `AI_EMBED_BACKEND=tei` (multilingual-e5-base behind
-Text Embeddings Inference) and `AI_EMBED_BACKEND=openai`
+nobody chose. **Two embedding backends are wired, and production runs the
+self-hosted one** (owner ruling 2026-12-21): `AI_EMBED_BACKEND=tei`
+(multilingual-e5-base behind Text Embeddings Inference) is the `tei` service
+in `deploy/docker-compose.vm.yml`, image pinned by digest and model by
+revision, with the six `AI_EMBED_*` keys in the app and worker
+`environment:` blocks rather than `.env`. `AI_EMBED_BACKEND=openai`
 (text-embedding-3-small, the ONLY backend sent `dimensions: 768` — a hosted
-OpenAI URL without that value does not embed at all). e5's `query: ` /
+OpenAI URL without that value does not embed at all) stays wired and unused:
+choosing it would make OpenAI an external recipient of chunk text and
+questions. The question path waits at most `QUERY_EMBED_TIMEOUT_MS` (3 s, one
+attempt) for its query embedding and then answers keyword-only: the SDK's
+default of 10 minutes and 2 retries would otherwise hold every advisor
+question behind a hung TEI. Ingestion keeps the SDK defaults. e5's `query: ` /
 `passage: ` prefixes are `AI_EMBED_QUERY_PREFIX` / `AI_EMBED_PASSAGE_PREFIX`,
 applied by `asEmbeddingQueries` in retrieval alone and `asEmbeddingPassages`
 in both ingest paths; `tests/guards/embedding-prefix-sides.test.ts` makes a
