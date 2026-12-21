@@ -6406,6 +6406,32 @@
         "breadcrumbParent": "Knowledge base"
     },
     "pwa": {
+        "share": {
+            "pickFarmTitle": "Which farm?",
+            "pickFarmSubtitle": "Choose the farm this photo is for.",
+            "reading": "Loading the photo…",
+            "nothingTitle": "No photo",
+            "nothing": "We found no shared photo. It may already have been used, or it has expired.",
+            "lost": "The photo did not reach Agrent. Open it in your gallery and share it again.",
+            "failed": "The photo could not be received. Try sharing it again.",
+            "toDashboard": "To the dashboard",
+            "title": "Shared photo",
+            "subtitle": "What should we do with this photo?",
+            "previewAlt": "The shared photo",
+            "hintIntro": "Get an AI suggestion of what it might be — not a diagnosis.",
+            "notStored": "The photo is not kept in Agrent.",
+            "askHint": "AI suggestion",
+            "cancel": "Cancel",
+            "done": "Done",
+            "error": "The hint could not be fetched. Please try again.",
+            "unusableHere": "This photo cannot be used here — AI suggestions are not switched on for you in this farm.",
+            "hintUnavailable": "Photo suggestions are not set up on this server."
+        },
+        "whatsNew": {
+            "title": "What's new",
+            "intro": "Changes since Agrent was last updated.",
+            "dismiss": "Got it"
+        },
         "update": {
             "ready": "Update ready — refresh to get the latest",
             "refresh": "Refresh"

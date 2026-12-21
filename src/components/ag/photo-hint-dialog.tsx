@@ -36,6 +36,42 @@ export interface PhotoHintView {
     withheld: number;
 }
 
+export type PhotoHintOutcome =
+    | { kind: 'shown'; hint: PhotoHintView }
+    /** `message` is the server's localised refusal, or null for "try again". */
+    | { kind: 'error'; message: string | null };
+
+/**
+ * One photo → one hint, through `POST …/photo-hint`. Shared by this dialog and
+ * the share-target landing (P11.5), so a photo arriving from Android's share
+ * sheet takes exactly the path a photo taken in the app takes — the same
+ * route, the same scan, the same budget and the same two usage events.
+ */
+export async function sendPhotoHint(
+    tenantSlug: string,
+    url: string,
+    file: File,
+): Promise<PhotoHintOutcome> {
+    recordUsageEvent(tenantSlug, 'photo_hint_requested');
+    const fd = new FormData();
+    fd.append('photo', file);
+    try {
+        const res = await fetch(url, { method: 'POST', body: fd });
+        const body = (await res.json().catch(() => null)) as
+            | (PhotoHintView & { error?: { message?: string } })
+            | null;
+        if (!res.ok || !body || !('verdict' in body)) {
+            // The server localises a coded refusal (budget, unverified
+            // farm, not configured) into the reader's language.
+            return { kind: 'error', message: body?.error?.message ?? null };
+        }
+        recordUsageEvent(tenantSlug, 'photo_hint_shown');
+        return { kind: 'shown', hint: body };
+    } catch {
+        return { kind: 'error', message: null };
+    }
+}
+
 type State =
     | { kind: 'idle' }
     | { kind: 'loading' }
@@ -60,25 +96,12 @@ export function PhotoHintDialog({
 
     async function send(file: File) {
         setState({ kind: 'loading' });
-        recordUsageEvent(tenantSlug, 'photo_hint_requested');
-        const fd = new FormData();
-        fd.append('photo', file);
-        try {
-            const res = await fetch(apiUrl('/photo-hint'), { method: 'POST', body: fd });
-            const body = (await res.json().catch(() => null)) as
-                | (PhotoHintView & { error?: { message?: string } })
-                | null;
-            if (!res.ok || !body || !('verdict' in body)) {
-                // The server localises a coded refusal (budget, unverified
-                // farm, not configured) into the reader's language.
-                setState({ kind: 'error', message: body?.error?.message ?? t('error') });
-                return;
-            }
-            setState({ kind: 'shown', hint: body });
-            recordUsageEvent(tenantSlug, 'photo_hint_shown');
-        } catch {
-            setState({ kind: 'error', message: t('error') });
-        }
+        const outcome = await sendPhotoHint(tenantSlug, apiUrl('/photo-hint'), file);
+        setState(
+            outcome.kind === 'shown'
+                ? outcome
+                : { kind: 'error', message: outcome.message ?? t('error') },
+        );
     }
 
     function onChosen(e: React.ChangeEvent<HTMLInputElement>) {

@@ -580,6 +580,12 @@ describe('New page token discipline', () => {
         // Textarea, PageBreadcrumbs and the shared ShareKitPanel. Not promoted
         // to MIGRATED_PAGES: a share form is not an EntityListPage. MEASURED
         // from the failing assertion (108).
+        // 108 -> 110 (P11.5, #1202): the share-target landing,
+        // `share/{page,ShareClient}.tsx`. Semantic vocabulary only
+        // (`space-y-section`, `space-y-default`, `text-content-muted`,
+        // `border-border-subtle`) over EmptyState, Button and the photo hint's
+        // HintCard. Not promoted: a single-photo landing has no list shape.
+        // MEASURED from the failing assertion (110).
         // THE DENOMINATOR, BEFORE THE CAP — #2377.
         //
         // `unmigrated` derives from `allPages`, so a walk that found nothing
@@ -596,11 +602,11 @@ describe('New page token discipline', () => {
         // does not move it, and far above zero so an emptied walk fails.
         console.log(
             `[design-system-drift] ${allPages.length} page-ish file(s) under the tenant tree, `
-                + `${unmigrated.length} unmigrated (cap 108)`,
+                + `${unmigrated.length} unmigrated (cap 110)`,
         );
         expect(allPages.length).toBeGreaterThanOrEqual(80);
 
-        expect(unmigrated.length).toBeLessThanOrEqual(108);
+        expect(unmigrated.length).toBeLessThanOrEqual(110);
     });
 
     it('migrated page count is at least 4', () => {

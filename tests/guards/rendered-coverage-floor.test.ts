@@ -444,7 +444,10 @@ const ROOT = path.resolve(__dirname, '../..');
 // on-demand photo hint above is what replaced it.
 // 297 → 298 (#3656): `task-library-modal.test.tsx` — the task library,
 // banked for «Празна задача» above the ranked list and the choice handed on.
-const RENDERED_TEST_FLOOR = 298;
+// 298 → 301 (P11.5, #1202): `pwa-app-badge-sync`, `pwa-share-landing` and
+// `pwa-whats-new-sheet` — the icon badge, the share-target landing and the
+// «Какво ново» sheet, each at both viewports.
+const RENDERED_TEST_FLOOR = 301;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,

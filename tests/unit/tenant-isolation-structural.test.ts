@@ -103,6 +103,12 @@ describe('Structural Guard: Tenant Isolation Conventions', () => {
             // Epic 1, R-1 — tenant picker: user selects which of their memberships to enter.
             // Must be root-level (not under /t/) because the user hasn't chosen a tenant yet.
             'tenants',
+            // P11.5 — where Android's share sheet lands. A share arrives with
+            // no farm, so this page only CHOOSES one (from the database, like
+            // /tenants) and redirects into /t/{slug}/share, where the photo is
+            // used under that farm's context. Renders farm names and nothing
+            // else. `share-target` is a route, not a page.
+            'share',
             // Epic O-4 — hub-and-spoke org layer. Pages under /org/[orgSlug]
             // resolve OrgContext (NOT RequestContext) and operate above the
             // tenant scope. Drill-down navigations from the portfolio still

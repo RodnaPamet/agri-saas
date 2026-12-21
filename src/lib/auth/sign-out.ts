@@ -58,6 +58,7 @@
  */
 import { signOut } from 'next-auth/react';
 import { sweepClientStores } from '@/lib/offline/client-data-retention';
+import { resetAppBadge } from '@/lib/pwa/app-badge';
 
 /** Longest the purge may delay the sign-out it precedes. */
 export const PURGE_BUDGET_MS = 2_000;
@@ -68,6 +69,10 @@ export interface SignOutOptions {
 
 export async function signOutAndPurge(options: SignOutOptions = {}): Promise<void> {
     const { callbackUrl = '/login' } = options;
+    // P11.5 — the icon badge counts THIS person's unread items, so it goes
+    // with them. Synchronous and non-throwing; a phone left signed out must
+    // not keep advertising a number from the session that just ended.
+    resetAppBadge();
     try {
         await Promise.race([
             sweepClientStores({ maxAgeMs: 0 }),

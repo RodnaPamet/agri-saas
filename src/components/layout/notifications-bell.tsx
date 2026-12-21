@@ -59,6 +59,7 @@
 import { useCallback, useEffect, useState } from 'react';
 
 import { useRealtime } from '@/lib/realtime/use-realtime';
+import { reportBadgeSource } from '@/lib/pwa/app-badge';
 import { useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { Bell, CheckCheck } from 'lucide-react';
@@ -281,6 +282,20 @@ export function NotificationsBell({ tenantSlug }: NotificationsBellProps) {
 
     const unreadCount = items?.filter((n) => !n.read).length ?? 0;
     const hasItems = (items?.length ?? 0) > 0;
+
+    /**
+     * P11.5 — the same number on the app icon. Reported only once a list has
+     * loaded, so a first paint's `0` is never mistaken for "caught up", and
+     * withdrawn on unmount. Whether the icon is touched at all is
+     * `<AppBadgeSync>`'s decision (it mounts behind `pwa.app-integration`);
+     * the bell just says what it knows. The optimistic mark-read paths below
+     * change `items`, so reading a notification lowers the icon at once.
+     */
+    useEffect(() => {
+        if (items === null) return;
+        reportBadgeSource('notifications', unreadCount);
+    }, [items, unreadCount]);
+    useEffect(() => () => reportBadgeSource('notifications', null), []);
 
     const handleRowClick = useCallback(
         async (n: NotificationRow) => {
