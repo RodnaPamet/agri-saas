@@ -208,7 +208,9 @@ export function registerFarmBrandPaths(registry: OpenAPIRegistry): void {
             + '**Media.** `logoMediaHash` and `photoMediaHashes` carry CONTENT HASHES returned by `POST /farm-brand/media`, never file ids or URLs. Array order is display order, and removing a hash is how a photograph is withdrawn — there is no visibility flag for images, because the bytes live in storage under an address that does not depend on this field, so clearing it withholds nothing it cannot restore.\n\n'
             + '**Refusal codes.**\n'
             + '- `FARM_MEDIA_NOT_PUBLISHABLE` — a hash this farm may not publish. ONE code for every reason: not this tenant\u2019s file, not uploaded through `POST /farm-brand/media` (the `farm-media` storage domain), deleted, or never finished storing. They are deliberately indistinguishable, because telling them apart would say whether a hash exists elsewhere in the system. Re-upload the image.\n'
-            + '- `FARM_MEDIA_TOO_MANY` — more photographs than a profile may show. The limit is on the wire as `maxPhotos` rather than only in the sentence, so a translated message can name the figure.\n\n'
+            + '- `FARM_MEDIA_TOO_MANY` — more photographs than a profile may show. The limit is on the wire as `maxPhotos` rather than only in the sentence, so a translated message can name the figure.\n'
+            + '- `FARM_BRAND_DISPLAY_NAME_REQUIRED` — a `displayName` that is blank once sanitised (markup, invisible and direction-override characters are removed). Send `null` to clear the name instead.\n\n'
+            + '**Text is stored sanitised.** Markup is stripped from every text field; the name also loses invisible and bidi-control characters. A `tagline`, `about` or `oblast` that sanitises to nothing is stored as cleared, and a crop that does is dropped.\n\n'
             + 'Otherwise none of its own \u2014 the bounds are schema validation, and the admin check is the usual tenant-role refusal.',
         tags: ['Farm profile'],
         params: TenantParams,
