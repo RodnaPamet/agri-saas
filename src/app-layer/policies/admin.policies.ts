@@ -6,6 +6,7 @@
  *
  * @module policies/admin
  */
+import type { Role } from '@prisma/client';
 import { RequestContext } from '../types';
 import { assertCanAdmin } from './common';
 import { codedForbidden, forbidden } from '@/lib/errors/types';
@@ -88,6 +89,25 @@ export function assertMayGrant(
             'GRANT_EXCEEDS_OWN_PERMISSIONS',
             `You cannot grant permissions you do not hold: ${permissions}`,
             { permissions },
+        );
+    }
+}
+
+/**
+ * An OWNER's membership is another OWNER's to touch: demote, deactivate,
+ * remove or restore. ADMIN is strictly inferior, so `admin.members` alone is
+ * not enough. The database trigger only keeps the LAST owner in place; this is
+ * what holds while there are two.
+ */
+export function mayTouchMembership(ctx: RequestContext, role: Role): boolean {
+    return role !== 'OWNER' || ctx.appPermissions.admin.owner_management;
+}
+
+export function assertMayTouchMembership(ctx: RequestContext, role: Role): void {
+    if (!mayTouchMembership(ctx, role)) {
+        throw codedForbidden(
+            'OWNER_MANAGEMENT_REQUIRED',
+            'Only OWNERs can modify an OWNER membership.',
         );
     }
 }

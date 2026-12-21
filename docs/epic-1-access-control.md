@@ -73,7 +73,7 @@ READER  — read-only business entities. Least privileged. Default for
 
 **Permission keys added by Epic 1:**
 - `admin.tenant_lifecycle` — delete tenant, rotate DEK, transfer ownership. OWNER-only.
-- `admin.owner_management` — invite/remove OWNERs, assign OWNER role. OWNER-only.
+- `admin.owner_management` — invite/remove/deactivate/reactivate OWNERs, assign OWNER role. OWNER-only (bulk forms skip an OWNER row for anybody else).
 
 Both explicitly `false` for ADMIN and below.
 

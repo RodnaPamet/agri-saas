@@ -325,6 +325,7 @@ export function registerAdminMembersPaths(registry: OpenAPIRegistry): void {
             'softened (#1447).' +
             '\n\nRefusals that live in the usecase rather than the route: promoting or demoting yourself, and removing ' +
             'the role from the last active OWNER/ADMIN. A farm must never become unadministrable.' +
+            '\n\n**`OWNER_MANAGEMENT_REQUIRED`** (403) — the membership is an OWNER\'s and the caller is not an OWNER.' +
             '\n\n**Refusal code.** `MEMBERSHIP_NOT_FOUND` — one code for every membership lookup on this surface, with `params.requiredStatus` naming the state the operation needed. Four codes would advertise a distinction the SERVER CANNOT MAKE: each of these is a single query with a status predicate, so an absent membership and one in the wrong state both come back empty. The English message says which wording applies; the param says which state was required. Here `requiredStatus` is `ACTIVE`: a deactivated member’s role is not editable, and a client should refresh rather than retry.' +
             '\n\n**`CUSTOM_ROLE_ON_OWNER`** (403) — `customRoleId` was set on an OWNER membership. A custom role replaces the membership\'s permissions and can never carry OWNER-only ones, so it would demote the owner; change `role` first.' +
             '\n\n**`CUSTOM_ROLE_SELF_ASSIGN`** (403) — `customRoleId` was sent for the caller\'s own membership, to set or to clear it.' +
@@ -349,6 +350,7 @@ export function registerAdminMembersPaths(registry: OpenAPIRegistry): void {
             'left unadministrable.' +
             '\n\nNote the asymmetry with the bulk paths: `bulk/remove` is the bulk form of THIS operation, while ' +
             '`bulk/delete` is the bulk form of `deactivate`.' +
+            '\n\n**`OWNER_MANAGEMENT_REQUIRED`** (403) — the membership is an OWNER\'s and the caller is not an OWNER.' +
             '\n\n**Refusal code.** `MEMBERSHIP_NOT_FOUND` — one code for every membership lookup on this surface, with `params.requiredStatus` naming the state the operation needed. Four codes would advertise a distinction the SERVER CANNOT MAKE: each is a single query with a status predicate, so an absent membership and one in the wrong state both come back empty. Here `requiredStatus` is `ACTIVE,DEACTIVATED,INVITED` — anything but already-removed. So this refusal usually means somebody else removed them first, and a client should refresh rather than retry: the outcome it wanted has already happened.',
         tags: ['Admin'],
         params: MembershipParams,
@@ -364,6 +366,7 @@ export function registerAdminMembersPaths(registry: OpenAPIRegistry): void {
             'Sets `DEACTIVATED`. The row STAYS in `GET /admin/members` with that status, which is the point — the ' +
             'reversible counterpart to `DELETE`, and what an admin wants for seasonal staff.' +
             '\n\n**No request body.** Reverse it with `POST …/reactivate`.' +
+            '\n\n**`OWNER_MANAGEMENT_REQUIRED`** (403) — the membership is an OWNER\'s and the caller is not an OWNER.' +
             '\n\n**Refusal code.** `MEMBERSHIP_NOT_FOUND` — one code for every membership lookup on this surface, with `params.requiredStatus` naming the state the operation needed. Four codes would advertise a distinction the SERVER CANNOT MAKE: each is a single query with a status predicate, so an absent membership and one in the wrong state both come back empty. Here `requiredStatus` is `ACTIVE` — an already-deactivated member cannot be deactivated again, and that is the common cause rather than a missing row.',
         tags: ['Admin'],
         params: MembershipParams,
@@ -378,6 +381,7 @@ export function registerAdminMembersPaths(registry: OpenAPIRegistry): void {
         description:
             'Sets `ACTIVE`. **No request body.** The counterpart to `deactivate`; there is no equivalent for a ' +
             '`REMOVED` membership, which is why the two actions are not interchangeable.' +
+            '\n\n**`OWNER_MANAGEMENT_REQUIRED`** (403) — the membership is an OWNER\'s and the caller is not an OWNER.' +
             '\n\n**Refusal code.** `MEMBERSHIP_NOT_FOUND` — one code for every membership lookup on this surface, with `params.requiredStatus` naming the state the operation needed. Four codes would advertise a distinction the SERVER CANNOT MAKE: each is a single query with a status predicate, so an absent membership and one in the wrong state both come back empty. Here `requiredStatus` is `DEACTIVATED,REMOVED` — an ACTIVE member has nothing to reactivate, so this refusal most often means the work was already done.',
         tags: ['Admin'],
         params: MembershipParams,
@@ -397,6 +401,7 @@ export function registerAdminMembersPaths(registry: OpenAPIRegistry): void {
             'the field LEAVES IT UNCHANGED. A client sending the whole form every time will clear what it does not know ' +
             'about, so send only the fields the admin edited — or send every field explicitly, including the nulls.' +
             '\n\nA `PUT` rather than a `PATCH` despite the merge semantics; the method is what it is.' +
+            '\n\n**`OWNER_MANAGEMENT_REQUIRED`** (403) — the membership is an OWNER\'s and the caller is not an OWNER.' +
             '\n\n**Refusal code.** `MEMBERSHIP_NOT_FOUND` — one code for every membership lookup on this surface, with `params.requiredStatus` naming the state the operation needed. Four codes would advertise a distinction the SERVER CANNOT MAKE: each is a single query with a status predicate, so an absent membership and one in the wrong state both come back empty. This is the ONE membership lookup on the surface with no status predicate, so it carries NO `requiredStatus` — and that absence is itself information — the lookup would have accepted a membership in ANY state, so the membership really is gone.',
         tags: ['Admin'],
         params: MembershipParams,
@@ -414,7 +419,7 @@ export function registerAdminMembersPaths(registry: OpenAPIRegistry): void {
             '\n\n**Read the sibling path before choosing between them**: `bulk/delete` does NOT remove, it deactivates. ' +
             'The two are named inversely to their severity.' +
             '\n\n1–100 ids per request. **Partial success is a 200**: `skipped` counts ids already in the target state or ' +
-            'refused by an invariant (yourself, the last active OWNER/ADMIN). A non-zero `skipped` is not an error, and ' +
+            'refused by an invariant (yourself, the last active OWNER/ADMIN, any OWNER when the caller is not one). A non-zero `skipped` is not an error, and ' +
             'the response does not say WHICH ids were skipped — compare against the list if you need to know.',
         tags: ['Admin'],
         params: TenantParams,

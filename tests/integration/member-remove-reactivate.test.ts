@@ -136,13 +136,15 @@ describeFn('member remove / reactivate lifecycle', () => {
 
     it('remove protects the last active OWNER', async () => {
         const { tenantId, ownerUserId } = await setupTenant();
-        // A second admin acting, so the guard (not self-removal) is what bites.
+        // Somebody else acting, with owner-management, so the last-OWNER guard
+        // is what bites: not self-removal, and not the rule that an OWNER's row
+        // is an OWNER's to touch.
         const admin2 = await addMember(tenantId, { role: 'ADMIN', status: 'ACTIVE' });
         const actingCtx = makeRequestContext('ADMIN', {
             userId: admin2.user.id,
             tenantId,
             tenantSlug: (await prisma.tenant.findUnique({ where: { id: tenantId }, select: { slug: true } }))!.slug,
-            appPermissions: getPermissionsForRole('ADMIN'),
+            appPermissions: getPermissionsForRole('OWNER'),
         });
         const ownerMembership = await prisma.tenantMembership.findFirst({
             where: { tenantId, userId: ownerUserId },
