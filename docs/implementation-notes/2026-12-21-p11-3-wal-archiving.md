@@ -104,3 +104,9 @@ counted backups without reading that status, so an access or configuration
 failure was reported as a backup failure. The script now prints the stanza
 status first and dies on any code other than 0 or 2, quoting pgBackRest's own
 message. The next run names the real cause.
+
+With #3697 the second run (50838261498) named the cause: `[ProtocolError] HTTP
+request failed with 401`. pgBackRest's `token` key type copies the key into the
+`Authorization` header verbatim (`src/storage/gcs/storage.c`), so the key must
+carry its scheme. The workflow now passes `Bearer <access token>` and masks the
+token itself.

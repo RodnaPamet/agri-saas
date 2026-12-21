@@ -217,6 +217,11 @@ jobs:
       # hour. That identity holds objectViewer on the WAL bucket and nothing
       # that writes: the drill must never be ABLE to push a restored timeline
       # into production's archive.
+      #
+      # pgBackRest's `token` key type puts the key into the Authorization
+      # header VERBATIM (src/storage/gcs/storage.c: `this->token = strDup(key)`),
+      # so the key must carry its own scheme. A bare access token is sent with
+      # no "Bearer " and GCS answers 401 — the second live drill, 2026-12-21.
       - name: Restore the WAL archive to its newest point and validate it (PITR)
         id: pitr
         if: ${{ !cancelled() }}
@@ -226,8 +231,9 @@ jobs:
           PGBACKREST_REPO1_GCS_BUCKET: ${{ vars.WAL_BUCKET }}
           PGBACKREST_REPO1_GCS_KEY_TYPE: token
         run: |
-          PGBACKREST_REPO1_GCS_KEY="$(gcloud auth print-access-token)"
-          echo "::add-mask::${PGBACKREST_REPO1_GCS_KEY}"
+          access_token="$(gcloud auth print-access-token)"
+          echo "::add-mask::${access_token}"
+          PGBACKREST_REPO1_GCS_KEY="Bearer ${access_token}"
           export PGBACKREST_REPO1_GCS_KEY
           ./infra/scripts/restore-test-pitr.sh
 
