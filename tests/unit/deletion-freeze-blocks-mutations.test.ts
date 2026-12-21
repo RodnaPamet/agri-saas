@@ -15,8 +15,10 @@
  * catastrophic version of this feature: one that also refuses
  * `DELETE /api/account/deletion`, trapping the person inside the freeze with
  * no way out. That is `slow-mode-escape-is-not-throttled`'s failure, and the
- * reason the exemption is a PREFIX rule rather than nine per-route flags —
- * nine remembered flags is nine chances to trap somebody.
+ * reason `/api/auth/` is exempt by PREFIX. `/api/account/` is an explicit
+ * list since P11.9 — the profile name and avatar upload are content other
+ * farms see — and its completeness is held by
+ * `privacy-notice-freeze-is-enforced`, which classifies every account route.
  */
 beforeEach(() => {
     jest.resetModules();
@@ -129,18 +131,50 @@ describe('the way OUT is never frozen', () => {
         }
     });
 
-    it('allows the account surface: profile, language, avatar', async () => {
-        for (const p of [
-            '/api/account/profile',
-            '/api/account/language',
-            '/api/account/bottom-tabs',
-            '/api/account/avatar',
-        ]) {
-            const res = await call(p, 'PUT');
-            expect({ path: p, status: res.status }).toEqual({ path: p, status: 200 });
+    it('allows the private account surface: language, tabs, sessions, passkeys, forgetting', async () => {
+        for (const [p, m] of [
+            ['/api/account/language', 'PUT'],
+            ['/api/account/bottom-tabs', 'PUT'],
+            ['/api/account/nav-trial', 'PUT'],
+            ['/api/account/channel-digest', 'PUT'],
+            ['/api/account/epord-reminder', 'PUT'],
+            ['/api/account/sessions', 'DELETE'],
+            ['/api/account/passkeys', 'POST'],
+            ['/api/account/passkeys/options', 'POST'],
+            ['/api/account/passkeys/pk-1', 'DELETE'],
+            ['/api/account/assistant-conversations/c-1', 'DELETE'],
+            ['/api/account/assistant-memory/m-1', 'PATCH'],
+            ['/api/account/avatar', 'DELETE'],
+        ] as const) {
+            const res = await call(p, m);
+            expect({ path: p, method: m, status: res.status }).toEqual({ path: p, method: m, status: 200 });
         }
     });
+});
 
+describe('what OTHER people see is frozen too (P11.9)', () => {
+    // The account surface used to be exempt by PREFIX, which covered the
+    // display name and the avatar upload — both shown to other farms — while
+    // the notice promised the account had stopped being visible.
+    it.each([
+        ['/api/account/profile', 'PATCH'],
+        ['/api/account/avatar', 'POST'],
+    ])('refuses %s %s with ACCOUNT_DELETION_PENDING', async (p, m) => {
+        const res = await call(p, m);
+
+        expect(res.status).toBe(403);
+        const body = (await res.json()) as { error?: { code?: string } };
+        expect(body.error?.code).toBe('ACCOUNT_DELETION_PENDING');
+    });
+
+    it('a sibling that merely starts like an exempt route is not exempt', async () => {
+        const res = await call('/api/account/deletionsomething', 'DELETE');
+
+        expect(res.status).toBe(403);
+    });
+});
+
+describe('prefix hygiene', () => {
     it('does not exempt a path that merely STARTS LIKE an exempt prefix', async () => {
         // The trailing slash in the prefix list. `/api/accountsomething` is a
         // different surface and must not inherit the exemption — the
