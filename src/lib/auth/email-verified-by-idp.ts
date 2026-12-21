@@ -39,6 +39,7 @@
  * refuse the sign-in instead; the guard on NULL makes the next attempt retry.
  */
 import prisma from '@/lib/prisma';
+import { retireAccessBeforeAddressProof } from '@/lib/auth/first-address-proof';
 import { edgeLogger } from '@/lib/observability/edge-logger';
 
 export async function markEmailVerifiedByIdp(userId: string): Promise<void> {
@@ -49,7 +50,6 @@ export async function markEmailVerifiedByIdp(userId: string): Promise<void> {
             data: {
                 emailVerified: now,
                 passwordHash: null,
-                sessionVersion: { increment: 1 },
                 acceptedTermsAt: null,
                 acceptedTermsVersion: null,
                 ageConfirmedAt: null,
@@ -62,11 +62,7 @@ export async function markEmailVerifiedByIdp(userId: string): Promise<void> {
             });
             return false;
         }
-        await tx.passkeyCredential.deleteMany({ where: { userId } });
-        await tx.userSession.updateMany({
-            where: { userId, revokedAt: null },
-            data: { revokedAt: now, revokedReason: 'security:address-first-verified' },
-        });
+        await retireAccessBeforeAddressProof(tx, userId, now);
         return true;
     });
 

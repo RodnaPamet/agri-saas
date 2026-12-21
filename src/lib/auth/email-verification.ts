@@ -24,8 +24,14 @@
  *                     │  SHA-256(raw) → hash
  *                     │  find token row; reject if missing / expired
  *                     │  delete row (single-use)
- *                     │  user.emailVerified = now()
- *                     └─▶ returns { ok, userId?, email? }
+ *                     │  account with NO password: emailVerified = now()
+ *                     │  account WITH one: mint a password-reset token;
+ *                     │    the address is confirmed when it is used
+ *                     └─▶ returns { ok, userId, email, choosePasswordToken }
+ *
+ * The second branch exists because the password on an unverified account was
+ * typed before anybody proved the address, so confirming the address must not
+ * be what makes it work. The person chooses their password after the proof.
  *
  * No raw token touches the logger — only the hash. Audit events fire
  * via `security-events.ts` so verification activity lands in the same
@@ -36,6 +42,7 @@ import crypto from 'node:crypto';
 
 import prisma from '@/lib/prisma';
 import { getAppBaseUrl } from './app-base-url';
+import { mintPasswordResetToken } from './password-management';
 import { sendEmail } from '@/lib/mailer';
 import { logger } from '@/lib/observability/logger';
 import { recordVerificationEmailDelivery } from '@/lib/observability/metrics';
@@ -223,16 +230,28 @@ export async function issueEmailVerification(
 // ── Consume ────────────────────────────────────────────────────────────
 
 export type ConsumeResult =
-    | { ok: true; userId: string; email: string }
+    | {
+          ok: true;
+          userId: string;
+          email: string;
+          /**
+           * Set when the account has a password chosen before this proof: the
+           * raw reset token to send the person on with. Null when the address
+           * is confirmed already and nothing is left to do.
+           */
+          choosePasswordToken: string | null;
+      }
     | { ok: false; reason: 'invalid' | 'expired' };
 
 /**
  * Consume a raw verification token. Returns a typed result; callers
  * decide how to shape the response.
  *
- *   - ok=true  → User.emailVerified has been set to NOW(); the token row
- *                is deleted; the caller can proceed to log the user in
- *                automatically or redirect to /login.
+ *   - ok=true  → the mailbox is proved and the token row is deleted. With
+ *                `choosePasswordToken` null, `emailVerified` is set and the
+ *                caller redirects to /login; otherwise the caller sends the
+ *                person to `/reset-password` with it, and using it is what
+ *                sets `emailVerified`.
  *   - invalid  → token hash wasn't found in the DB (never issued, or
  *                already consumed). Indistinguishable at the DB layer
  *                from "the token was valid but has been purged".
@@ -268,7 +287,7 @@ export async function consumeEmailVerification(
     const identifier = record.identifier;
     const user = await prisma.user.findFirst({
         where: { emailHash: { in: hashForLookupCandidates(identifier) } },
-        select: { id: true, email: true, emailVerified: true },
+        select: { id: true, email: true, emailVerified: true, passwordHash: true },
     });
     if (!user) {
         // Token points at a user that no longer exists — e.g. account
@@ -277,6 +296,18 @@ export async function consumeEmailVerification(
             .delete({ where: { token: tokenHash } })
             .catch(() => undefined);
         return { ok: false, reason: 'invalid' };
+    }
+
+    if (!user.emailVerified && user.passwordHash) {
+        // Claimed by the delete, so two concurrent clicks mint one token.
+        const claimed = await prisma.verificationToken.deleteMany({ where: { token: tokenHash } });
+        if (claimed.count !== 1) return { ok: false, reason: 'invalid' };
+        return {
+            ok: true,
+            userId: user.id,
+            email: user.email,
+            choosePasswordToken: await mintPasswordResetToken(user.id),
+        };
     }
 
     // Single transaction so we never end up with "token deleted but
@@ -297,7 +328,7 @@ export async function consumeEmailVerification(
 
     await recordEmailVerified({ userId: user.id, email: user.email });
 
-    return { ok: true, userId: user.id, email: user.email };
+    return { ok: true, userId: user.id, email: user.email, choosePasswordToken: null };
 }
 
 // ── Maintenance ────────────────────────────────────────────────────────

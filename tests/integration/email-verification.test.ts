@@ -6,8 +6,9 @@
  *
  *   - issue stores ONLY the SHA-256 hash of the raw token (raw never
  *     hits the DB)
- *   - consume accepts the raw token once, flips User.emailVerified,
- *     and deletes the row
+ *   - consume accepts the raw token once and deletes the row. With no
+ *     password on the account it flips User.emailVerified; with one, that is
+ *     `address-proof-chooses-the-password.test.ts`
  *   - re-consuming the same raw token fails with reason=invalid
  *   - an expired token fails with reason=expired AND is cleaned up
  *   - re-issuing for the same email invalidates the prior token
@@ -98,7 +99,7 @@ describeFn('Email verification — issue / consume flow', () => {
         const raw = stub.sentMessages[0].text.match(/token=([a-f0-9]{64})/)![1];
 
         const result = await consumeEmailVerification(raw);
-        expect(result).toEqual({ ok: true, userId, email });
+        expect(result).toEqual({ ok: true, userId, email, choosePasswordToken: null });
 
         const userAfter = await prisma.user.findUnique({ where: { id: userId } });
         expect(userAfter?.emailVerified).toBeInstanceOf(Date);
