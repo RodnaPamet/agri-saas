@@ -130,7 +130,7 @@ specifically.
   recipient's language at send time and emailed by `statement-dispatch`.
 - **Suspension and termination:** `User.suspendedAt`, enforced on every
   authenticated request through `getSessionOrThrow` and the session gates.
-- **Notice scoring (shadow) — OFF by OD32**, behind the flag `trust-safety.notice-score` (default OFF), until a legitimate-interest assessment is signed off. When on, `notice-score` sends each notice's `detail`
+- **Notice scoring (shadow) — OFF by OD32**, behind the flag `moderation.notice-score` (default OFF), until a legitimate-interest assessment is signed off. When on, `notice-score` sends each notice's `detail`
   text, its reason code and an `anonymous` flag — never the reporter's id — to
   Anthropic, and stores a `NoticeScore` that **nothing reads**
   (`tests/guards/notice-score-is-shadow-only.test.ts`; RLS denies every
