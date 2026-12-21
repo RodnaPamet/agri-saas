@@ -22,7 +22,7 @@ interface HasBody {
     readonly body: ReadableStream<Uint8Array> | null;
 }
 
-export async function readBytesCapped(source: HasBody, maxBytes: number): Promise<Buffer> {
+export async function readBytesCapped(source: HasBody, maxBytes: number): Promise<Buffer<ArrayBuffer>> {
     const declared = Number(source.headers.get('content-length') ?? 0);
     if (declared > maxBytes) {
         await source.body?.cancel().catch(() => undefined);

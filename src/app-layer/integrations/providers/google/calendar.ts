@@ -57,6 +57,9 @@ import { FARM_TIME_ZONE, dayKeyInTz } from '@/lib/calendar-day-key';
 
 const CALENDAR_API = 'https://www.googleapis.com/calendar/v3';
 
+/** Per request, body included, so a slow upstream cannot hold a sync open. */
+const CALENDAR_TIMEOUT_MS = 15_000;
+
 /** Our id, as stored on each event. */
 export const AGRENT_ID_PROPERTY = 'agrentId';
 
@@ -155,7 +158,7 @@ export async function ensureFarmCalendar(
     if (storedCalendarId) {
         const res = await fetchImpl(
             `${CALENDAR_API}/calendars/${encodeURIComponent(storedCalendarId)}`,
-            { headers: authHeaders(accessToken) },
+            { headers: authHeaders(accessToken), signal: AbortSignal.timeout(CALENDAR_TIMEOUT_MS) },
         );
         if (res.ok) {
             const json = (await res.json().catch(() => null)) as { id?: string } | null;
@@ -175,6 +178,7 @@ export async function ensureFarmCalendar(
         // all-day event carries no zone of its own, so the calendar's is what
         // decides which day a viewer in another zone sees.
         body: JSON.stringify({ summary: opts.name, timeZone: FARM_TIME_ZONE }),
+        signal: AbortSignal.timeout(CALENDAR_TIMEOUT_MS),
     });
     if (!res.ok) await refuseCalendar(res, 'calendar create');
 
@@ -252,7 +256,7 @@ export async function listFarmEvents(
 
         const res = await fetchImpl(
             `${CALENDAR_API}/calendars/${encodeURIComponent(calendarId)}/events?${q.toString()}`,
-            { headers: authHeaders(accessToken) },
+            { headers: authHeaders(accessToken), signal: AbortSignal.timeout(CALENDAR_TIMEOUT_MS) },
         );
         if (!res.ok) await refuseCalendar(res, 'event list');
 
@@ -266,8 +270,11 @@ export async function listFarmEvents(
             }>;
             nextPageToken?: string;
         } | null;
+        // A page we could not read is not an empty page: the sync would create
+        // every event it holds a second time.
+        if (!json) throw externalServiceError('Google Calendar returned an unreadable event list.');
 
-        for (const item of json?.items ?? []) {
+        for (const item of json.items ?? []) {
             const priv = item.extendedProperties?.private ?? {};
             const agrentId = priv[AGRENT_ID_PROPERTY];
             // Not ours — a farmer may keep their own events in this calendar,
@@ -378,6 +385,7 @@ export async function createFarmEvent(
             method: 'POST',
             headers: { ...authHeaders(accessToken), 'Content-Type': 'application/json' },
             body: JSON.stringify(eventBody(agrentId, content)),
+            signal: AbortSignal.timeout(CALENDAR_TIMEOUT_MS),
         },
     );
     if (!res.ok) await refuseCalendar(res, 'event create');
@@ -409,6 +417,7 @@ export async function updateFarmEvent(
             method: 'PUT',
             headers: { ...authHeaders(accessToken), 'Content-Type': 'application/json' },
             body: JSON.stringify(eventBody(agrentId, content)),
+            signal: AbortSignal.timeout(CALENDAR_TIMEOUT_MS),
         },
     );
     if (!res.ok) await refuseCalendar(res, 'event update');
@@ -430,7 +439,7 @@ export async function deleteFarmEvent(
     const fetchImpl = deps.fetchImpl ?? fetch;
     const res = await fetchImpl(
         `${CALENDAR_API}/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`,
-        { method: 'DELETE', headers: authHeaders(accessToken) },
+        { method: 'DELETE', headers: authHeaders(accessToken), signal: AbortSignal.timeout(CALENDAR_TIMEOUT_MS) },
     );
     if (res.ok || res.status === 404 || res.status === 410) return;
     await refuseCalendar(res, 'event delete');

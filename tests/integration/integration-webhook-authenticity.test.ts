@@ -90,8 +90,8 @@ describeFn('inbound integration webhooks', () => {
         // A replay is acknowledged and not stored again.
         expect((await deliver(body, sign(body))).status).toBe(200);
         const stored = await rows();
-        expect(stored.filter((r) => r.tenantId === signer)).toHaveLength(1);
-        expect(stored.filter((r) => r.tenantId === withoutSecret)).toHaveLength(0);
+        expect(stored.filter((r: { id: string; tenantId: string | null }) => r.tenantId === signer)).toHaveLength(1);
+        expect(stored.filter((r: { id: string; tenantId: string | null }) => r.tenantId === withoutSecret)).toHaveLength(0);
     });
 
     it('stores nothing for a delivery that does not verify', async () => {
@@ -134,6 +134,6 @@ describeFn('inbound integration webhooks', () => {
         expect(done.purged).toBe(1);
 
         const left = await prisma.integrationWebhookEvent.findMany({ where: { id: { in: [old.id, young.id] } } });
-        expect(left.map((r) => r.id)).toEqual([young.id]);
+        expect(left.map((r: { id: string; tenantId: string | null }) => r.id)).toEqual([young.id]);
     });
 });

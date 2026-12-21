@@ -269,12 +269,13 @@ export async function assertPublicAddress(host: string): Promise<WebhookUrlVerdi
     if (cached && cached.expiresAt > Date.now()) return cached.verdict;
 
     let verdict: WebhookUrlVerdict;
+    let timer: NodeJS.Timeout | undefined;
     try {
         const results = await Promise.race([
             lookup(h, { all: true }),
-            new Promise<never>((_, reject) =>
-                setTimeout(() => reject(new Error('dns timeout')), DNS_TIMEOUT_MS),
-            ),
+            new Promise<never>((_, reject) => {
+                timer = setTimeout(() => reject(new Error('dns timeout')), DNS_TIMEOUT_MS);
+            }),
         ]);
         const bad = results.find((r) => isPrivateAddress(r.address));
         verdict = bad
@@ -282,6 +283,8 @@ export async function assertPublicAddress(host: string): Promise<WebhookUrlVerdi
             : { ok: true, host: h };
     } catch {
         verdict = { ok: false, reason: `cannot resolve ${h}`, host: h };
+    } finally {
+        clearTimeout(timer);
     }
 
     if (dnsVerdictCache.size >= DNS_CACHE_MAX) {

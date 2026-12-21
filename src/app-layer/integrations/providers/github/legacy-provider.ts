@@ -42,6 +42,8 @@ import type { RequestContext } from '../../../types';
 import { verifyGitHubSignature } from '../../webhook-crypto';
 import { logger } from '@/lib/observability/logger';
 
+const GITHUB_TIMEOUT_MS = 15_000;
+
 // ─── GitHub API Types ────────────────────────────────────────────────
 
 export interface GitHubBranchProtection {
@@ -89,6 +91,7 @@ export async function fetchBranchProtection(
                 'Accept': 'application/vnd.github.v3+json',
                 'X-GitHub-Api-Version': '2022-11-28',
             },
+            signal: AbortSignal.timeout(GITHUB_TIMEOUT_MS),
         });
 
         if (response.status === 200) {
@@ -277,6 +280,7 @@ export class GitHubProvider implements ScheduledCheckProvider, WebhookEventProvi
                         'Authorization': `Bearer ${token}`,
                         'Accept': 'application/vnd.github.v3+json',
                     },
+                    signal: AbortSignal.timeout(GITHUB_TIMEOUT_MS),
                 }
             );
             if (response.status === 200) return { valid: true };
