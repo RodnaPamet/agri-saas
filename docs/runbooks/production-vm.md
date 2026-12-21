@@ -325,7 +325,7 @@ So the shape of the incident decides the lever:
 |---|---|
 | shipped no migration, or an **additive** one (new nullable column, new table) | [2a — pin the image back](#2a-pin-the-image-back). The old code ignores the new column. |
 | **renamed** a table / column / enum value, **dropped** or narrowed a column, or rewrote persisted data | [2b — apply the down-migration, then pin back](#2b-down-migration-then-pin-back). A pin alone puts the old image in front of a schema it cannot query — it does not degrade, it fails outright. |
-| corrupted or destroyed data, and no down-migration exists | [2c — snapshot restore](#2c-snapshot-restore-last-resort). Costs up to 24 h of farm data. Last resort. |
+| corrupted or destroyed data, and no down-migration exists | [2c — database restore](#2c-snapshot-restore-last-resort). A point-in-time restore from the WAL archive loses everything after the chosen moment; from the dump alone, up to 24 h of farm data. Last resort. |
 
 ```bash
 # Which migrations did the current image apply, and when?
@@ -521,12 +521,15 @@ engineer needs to hold in their head:
   `Backup exists` probe now exists to make impossible (#2329). Do not
   go looking for `agrent-daily-snapshot`; it is gone, and so is the
   disk-from-snapshot recovery path this runbook used to describe.
-- **RPO is up to 24 hours — target and achieved.** `docs/slos.md`
-  SLO 6 states 24 hours as the objective; the 1-hour target it used to
-  carry was retired on 2026-09-10 (#842) because nothing was funded to
-  meet it. Tightening it needs continuous WAL archiving or a managed
-  Postgres, neither of which is deployed. Know the real number before
-  an incident, not during one.
+- **RPO is about 5 minutes with the WAL archive, and up to 24 hours from the
+  dump alone.** P11.3 put a pgBackRest WAL archive in `gs://agrent-wal-hazel`.
+  On 2026-12-21 its point-in-time restore was drilled against the live bucket
+  and recovered to 85 seconds before the run. `docs/slos.md` SLO 6 states 5
+  minutes as the objective. The 1-hour target it carried before 2026-09-10
+  (#842) was retired, not met. If the archive is broken, the dump's 24 hours
+  is what is left. Know which of the two you have before an incident, not
+  during one: `pgbackrest --stanza=agrent info` in `agrent-db` and
+  `pg_stat_archiver` answer it. The procedure is in `docs/backup-restore.md`.
 - The dump is **application-consistent**, which the snapshots it
   replaced were not. There is no WAL replay on recovery and no
   crash-consistent window to reason about — that was the main reason
@@ -579,7 +582,7 @@ discover what does not exist at the worst moment.
 |---|---|
 | Kubernetes / EKS, Helm releases, `helm rollback`, `kubectl` | [§2 Rollback](#2-rollback) — pin the image, then `deploy/apply.sh` |
 | AWS anything — RDS, PITR, ElastiCache, S3, Secrets Manager | one Postgres container on the VM disk; [§4](#4-backup--restore) |
-| Point-in-time recovery / transaction-log archive | daily disk snapshot only — RPO up to 24 h |
+| Point-in-time recovery on a managed service (RDS PITR) | pgBackRest WAL archive in `gs://agrent-wal-hazel` since P11.3, giving about 5 minutes; the nightly dump alone gives up to 24 h. `docs/backup-restore.md` |
 | Prometheus, Grafana, Alertmanager, PagerDuty **running anywhere** | `infra/alerts/receivers.yml` and `infra/dashboards/` are files in this repo describing a Kubernetes stack this product does not have (#856). The VM runs seven containers and none is an observability component; `/opt/agrent/.env` carries no OTLP, Sentry or PagerDuty key. **What DOES exist since 2026-09-17 (#854): a GCP Cloud Monitoring uptime check** — `agrent-readyz-oKY0R5q09QU`, probing `https://app.agrent.bg/api/readyz` every 60s from six regions, requiring a 2xx body containing `"status":"ready"` — and alert policy `agrent production is not ready (#854)`, which fires on sustained failure from more than one region. So detection latency is bounded at about two minutes. An email notification channel is attached (`agrent on-call`) and was proved to deliver on 2026-09-17. **There is still no rota and no pager** — one address, one person, email — so an outage at 03:00 waits for someone to read their inbox. Detection is bounded; response is not. `infra/alerts/external-uptime.yml` carries the detail, including why the probe is `readyz` and not `livez`. |
 | A staging environment | there is none; `main` goes to production |
 | Horizontal scaling of any kind | [§3 Scaling](#3-scaling) |

@@ -110,3 +110,16 @@ request failed with 401`. pgBackRest's `token` key type copies the key into the
 `Authorization` header verbatim (`src/storage/gcs/storage.c`), so the key must
 carry its scheme. The workflow now passes `Bearer <access token>` and masks the
 token itself.
+
+## Addendum — the drill passed, and SLO 6 moved
+
+Run 50862604352 (main `cb71611d`, with #3697 and #3699) passed both legs. The
+PITR leg restored `20261221-135116F_20261221-135856D` and replayed WAL through
+`00000001000000000000009D`. Its newest recovered transaction was committed at
+17:50:37 UTC, 85 seconds before the run started at 17:52:02.
+
+SLO 6 moved from 24 hours to 5 minutes in a separate PR, as this note promised.
+The dump-only 24 hours is kept as the stated fallback for a broken archive.
+`oi-3-runbook-and-slos` now asserts the new objective, the drill script beside
+it, and that fallback. Pages that described restoring from a snapshot were
+re-priced against the archive where they named an RPO.

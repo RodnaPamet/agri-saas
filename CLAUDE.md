@@ -308,10 +308,18 @@ holds no agrent snapshot and no agrent resource policy. What exists:
   `archive-push-queue-max=4GiB` drops WAL rather than let a dead archive fill a
   disk shared with playerz.
 
-**RPO: up to 24 hours ACHIEVED, about 5 minutes DESIGNED.** `docs/slos.md`
-SLO 6 moves to 5 minutes only once archiving is live AND the PITR drill has
-passed against the live bucket. Do not write the designed figure anywhere as
-achieved before that.
+**RPO: about 5 minutes, ACHIEVED and drilled on 2026-12-21; 24 hours from
+the dump alone.** `docs/slos.md` SLO 6 moved to 5 minutes once BOTH halves
+held. Archiving was live on the VM, with `pg_stat_archiver` showing no
+failures after the CA fix (#3695). And the PITR leg passed against the live
+bucket in run 50862604352, whose newest recovered transaction was 85 seconds
+older than the run. Two fixes were needed to get the drill green: #3697 (the
+script now reads `pgbackrest info`'s status) and #3699 (the token key is sent
+with its `Bearer ` scheme).
+
+The 24 hours is not history. It is what remains if the archive breaks, for
+example when `archive-push-queue-max` drops WAL or the key is lost. The monthly
+drill is what notices that.
 **What this posture does NOT back up**, by the same ruling: anything on the
 disk that is not the database. `.env` (and with it `DATA_ENCRYPTION_KEY`, the
 #2357 question), uploads, Redis, and the compose files are not covered, except
@@ -347,9 +355,10 @@ for a bad migration.** `prisma migrate deploy` runs from
 migration — and pinning Watchtower back reverts the CODE while leaving
 the SCHEMA migrated. After a rename or a drop the previous image is
 querying objects that no longer exist, so an image-only rollback fails
-outright and the only remaining lever is a database restore: up to 24 hours of
-farm data from the dump (or a point-in-time restore once WAL archiving is
-drilled) to undo a UI regression. `deploy/rollback/` holds hand-written
+outright and the only remaining lever is a database restore: a point-in-time restore
+to just before the migration from the WAL archive, which still throws away
+every farm record written since then, to undo a UI regression (or up to 24
+hours from the dump if the archive is broken). `deploy/rollback/` holds hand-written
 inverse scripts for exactly those migrations (one transaction, and each
 deletes its own `_prisma_migrations` row so a later roll-forward
 re-applies rather than silently skipping). **Add one whenever a

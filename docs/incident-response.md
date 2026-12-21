@@ -520,7 +520,7 @@ degrade gracefully, it **fails outright**.
 |---|---|
 | no migration, or a purely additive one | image pin (below). Old code ignores a new column. |
 | renamed / dropped / narrowed, or rewrote persisted data | down-migration FIRST, then the image pin |
-| data destroyed with no `.down.sql` | snapshot restore — up to **24 h** of loss. `docs/backup-restore.md`. |
+| data destroyed with no `.down.sql` | database restore — point-in-time from the WAL archive to just before the damage, or up to **24 h** of loss from the dump alone. `docs/backup-restore.md`. |
 
 ```bash
 # Which migrations did the running image apply, and when?
@@ -632,7 +632,7 @@ exists.
 
 If you rolled back past a Contract-style migration and there is no usable inverse:
 1. Stop app + worker (step 1 above).
-2. Restore the disk from the latest snapshot taken before the migration applied (`docs/backup-restore.md` § "Recovering for real") — accepting up to 24 h of loss.
+2. Restore the database to a point just before the migration applied: a point-in-time restore from the WAL archive, or the newest dump taken before it (`docs/backup-restore.md`). With the dump, accept up to 24 h of loss. (Disk snapshots no longer exist, since 2026-10-12.)
 3. Bring the previous image up against the restored disk.
 4. Communicate the data-loss window to customers.
 
