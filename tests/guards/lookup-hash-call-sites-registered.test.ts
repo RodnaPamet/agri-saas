@@ -23,8 +23,8 @@
  * ── why a registry and not a classifier ──
  *
  * The honest reason: a regex cannot reliably tell a read from a write here.
- * `tenant-lifecycle.ts:63` and `org-members.ts:279` assign to a local
- * (`const emailHash = hashForLookup(email)`) and use it later, possibly in
+ * `tenant-lifecycle.ts` assigns to a local
+ * (`const emailHash = hashForLookup(email)`) and uses it later, possibly in
  * either position, so any window-based classification would be guessing — and
  * guessing in the direction of "write, therefore fine" is the failure that
  * reads as green. So the detector demands only that a site be REGISTERED, and
@@ -138,10 +138,6 @@ const REGISTERED: Readonly<Record<string, Registration>> = {
             'the guarantee is one VERIFIED claim per ЕИК PER KEY GENERATION. Closing that is ' +
             'the verification path (P3.9), which must read with the full candidate set before ' +
             'promoting and re-hash the row it promotes.',
-    },
-    'src/app-layer/usecases/org-members.ts': {
-        kind: 'write',
-        note: 'Org-member placeholder: same find-on-candidates-then-upsert shape as tenant-lifecycle.',
     },
     'src/app/api/staging/seed/route.ts': {
         kind: 'write',

@@ -14,7 +14,7 @@
  *   3. Invitee loads the page → `previewOrgInviteByToken` (no side effects).
  *   4. Invitee signs in → `redeemOrgInvite` is called from the auth
  *      callback → OrgMembership created. If role=ORG_ADMIN, the
- *      provisioning fan-out fires (mirroring addOrgMember semantics).
+ *      provisioning fan-out fires.
  *   5. Admin may call `revokeOrgInvite` at any time before step 4.
  *
  * Org-layer note: this module operates on `OrgContext` (not
@@ -35,6 +35,7 @@ import { invitedDomainOf } from '@/lib/invites/invited-domain';
 import { inviteDeliveryToken } from '@/lib/invites/delivery-token';
 import { hashForLookup, hashForLookupCandidates } from '@/lib/security/encryption';
 import { appendOrgAuditEntry } from '@/lib/audit/org-audit-writer';
+import { emitOrgMembershipAudit } from './org-members';
 import { provisionOrgAdminToTenants, type ProvisionResult } from './org-provisioning';
 import { badRequest, codedForbidden, codedGone, codedNotFound, forbidden, gone, internal, notFound } from '@/lib/errors/types';
 
@@ -151,6 +152,10 @@ export async function createOrgInviteToken(
             expiresAt,
             acceptedAt: null,
             revokedAt: null,
+            // A refusal belongs to the token it burnt. Left behind, a fresh
+            // invite to the same address would be listed as already refused.
+            refusedAt: null,
+            refusedReason: null,
         },
     });
 
@@ -163,7 +168,11 @@ export async function createOrgInviteToken(
             actorUserId: ctx.userId,
             actorType: 'USER',
             action: OrgAuditAction.ORG_INVITE_CREATED,
-            targetUserId: existingUser?.id ?? null,
+            // NULL even when the address belongs to an account: the ledger is
+            // read by the organization, which must not learn from an invite
+            // whether an address is registered here. The redemption row names
+            // the person, once they have chosen to join.
+            targetUserId: null,
             detailsJson: {
                 inviteId: invite.id,
                 email: normalizedEmail,
@@ -393,8 +402,7 @@ export async function previewOrgInviteByToken(
  *     audit rows. `appendOrgAuditEntry` opens its own
  *     advisory-locked transaction and MUST run outside the parent.
  *   - Step 6 (post-commit) fires the provisioning fan-out for
- *     ORG_ADMIN, mirroring the post-commit semantics in
- *     `addOrgMember`. The membership is durable; provisioning is a
+ *     ORG_ADMIN. The membership is durable; provisioning is a
  *     downstream effect.
  *
  * @param input.token      Raw token from the URL.
@@ -576,13 +584,30 @@ export async function redeemOrgInvite(input: {
         };
     });
 
-    // Step 5 — provisioning fan-out for ORG_ADMIN. Same post-commit
-    // semantics as addOrgMember: provision first, then audit.
+    // Step 5 — provisioning fan-out for ORG_ADMIN. Post-commit:
+    // provision first, then audit.
     let provision: ProvisionResult | undefined;
     if (txResult.role === 'ORG_ADMIN') {
         provision = await provisionOrgAdminToTenants(
             txResult.organizationId,
             txResult.userId,
+        );
+        // Each farm's own trail records who gained access to it — the
+        // organization's ledger below is not visible from inside a farm.
+        await emitOrgMembershipAudit(
+            {
+                organizationId: txResult.organizationId,
+                orgSlug: txResult.slug,
+                userId: input.userId,
+                requestId: input.requestId,
+            },
+            {
+                action: 'ORG_AUDITOR_PROVISIONED',
+                sourceAction: 'org_invite_redeemed',
+                targetUserId: input.userId,
+                tenantIds: provision.tenantIds,
+                newOrgRole: 'ORG_ADMIN',
+            },
         );
     }
 

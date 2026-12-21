@@ -1252,7 +1252,12 @@ person, tenant access needs an explicit grant.
 - **Membership creation is EXPLICIT and allowlisted.** Only the modules listed
   in `tests/guardrails/no-auto-join.test.ts` may write a `TenantMembership`
   row, each with a written reason; any site not on that list fails CI. There is
-  no auto-join path: no invite ⇒ no membership.
+  no auto-join path: no invite ⇒ no membership. **An ORGANIZATION is no
+  exception**: `POST /api/org/{slug}/members` issues the same `OrgInvite` as
+  `/invites` and writes no `User`, `OrgMembership` or `TenantMembership` until
+  the person accepts, because an ORG_ADMIN is also placed in every farm under
+  the org. The answer and the org ledger are the same whether or not the
+  address has an account.
 - **The tenant-access gate reads `memberships[]`, never the single
   `tenantSlug` claim** — that claim is the oldest membership, kept for
   backward compatibility, and gating on it denies a legitimate member of a

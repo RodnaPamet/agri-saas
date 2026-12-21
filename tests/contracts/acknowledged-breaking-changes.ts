@@ -106,6 +106,9 @@ const ACCESS_REVIEW_RETIREMENT_SCHEMAS: readonly string[] = [
     'AccessReviewPerson',
 ];
 
+/** The PR that made joining an organization wait for the person. */
+const ORG_INVITE_ONLY_PR = 3733;
+
 /** The PR that moved the land register's shares onto имоти (#3636). */
 const LAND_PROPERTY_PR = 3700;
 
@@ -750,6 +753,15 @@ export const ACKNOWLEDGED_BREAKING_CHANGES: readonly AcknowledgedBreakingChange[
         pr: LAND_PROPERTY_PR,
         date: '2026-12-21',
         why: 'Owner ruling 2026-12-21: shares are of a cadastral имот, not a field; the register held no rows in production and no client read the field shape.',
+    })),
+    ...(['membership', 'user', 'provisioned'] as const).map((property) => ({
+        kind: 'property-removed',
+        schema: 'POST /api/org/{orgSlug}/members -> 201',
+        property,
+        contractVersion: 3,
+        pr: ORG_INVITE_ONLY_PR,
+        date: '2026-12-21',
+        why: 'The operation issues an invite and adds nobody, so there is no membership, user or fan-out to report; the web screen is its only caller and moved with it.',
     })),
     ...ACCESS_REVIEW_RETIREMENT_SCHEMAS.map((schema) => ({
         kind: 'schema-removed',

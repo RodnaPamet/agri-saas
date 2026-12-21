@@ -19,12 +19,12 @@
  * `AUDITOR` `TenantMembership` into every existing farm, and losing the role
  * deletes those rows again. So:
  *
- *   · `POST /members` with `ORG_ADMIN` → fans AUDITOR rows OUT
+ *   · ACCEPTING an `ORG_ADMIN` invite → fans AUDITOR rows OUT
  *   · `PUT /members` reader→admin     → fans OUT;  admin→reader fans IN
  *   · `DELETE /members` of an admin   → fans IN
  *   · `POST /tenants`                 → fans the OTHER admins into the new farm
  *
- * Every one of those operations therefore reports a `provisioned` and/or
+ * Each of the operations here that moves farm access therefore reports a `provisioned` and/or
  * `deprovisioned` object, and they are not telemetry: they are the only
  * statement of which farms the person can now read. `created + skipped ===
  * totalConsidered`; `skipped` is a membership that already existed, which is
@@ -61,7 +61,7 @@
  *
  *   | operation | where the member is named |
  *   |---|---|
- *   | `POST /members` | `userEmail` in the body — an EMAIL, and a placeholder user row is created if none matches |
+ *   | `POST /members` | `userEmail` in the body — an EMAIL; it issues an INVITE and adds nobody |
  *   | `PUT /members` | `userId` in the body |
  *   | `DELETE /members` | `userId` in the QUERY STRING |
  *
@@ -621,28 +621,33 @@ export function registerOrgPaths(registry: OpenAPIRegistry): void {
         method: 'post',
         path: '/api/org/{orgSlug}/members',
         operationId: 'addOrgMember',
-        summary: 'Add a member',
+        summary: 'Invite a member (same act as POST /invites)',
         description:
-            'Identifies the person by EMAIL, not id — and **creates a placeholder user '
-            + 'row if no account matches**, so adding somebody who has never signed in '
-            + 'succeeds and their membership is waiting when they do.\n\n'
-            + 'Adding an ORG_ADMIN fans AUDITOR memberships into every existing farm and '
-            + 'reports the result in `provisioned`. Adding an ORG_READER grants no farm '
-            + 'access at all, and `provisioned` is null.',
+            'Issues the same email-bound invite as `POST /api/org/{orgSlug}/invites`, and '
+            + 'answers with the same body. **It adds nobody**: no membership and no user '
+            + 'row exists until the person accepts, and an ORG_ADMIN\'s AUDITOR access to '
+            + 'the farms is written at that moment too.\n\n'
+            + 'The response is the same whether or not the address has an account. To '
+            + 'change the role of somebody who already joined, use PUT.',
         tags: TAGS,
         params: OrgParams,
         body: AddOrgMemberInput,
         success: {
             status: 201,
-            description: 'Member added.',
+            description: 'Invite created. Check `emailSent`.',
             schema: z.object({
-                membership: OrgMembershipRow,
-                user: z.object({ id: z.string(), email: z.string() }),
-                provisioned: ProvisionResult.nullable(),
+                invite: OrgInviteRow,
+                url: z.string().openapi({
+                    description: 'Relative acceptance path, for when `emailSent` is false.',
+                }),
+                emailSent: z.boolean(),
             }),
         },
         extraResponses: {
-            ...ORG_CTX_REFUSALS, 403: { description: MANAGE_MEMBERS_403 } },
+            ...ORG_CTX_REFUSALS,
+            400: { description: 'Invalid body, or the person is already a member.' },
+            403: { description: MANAGE_MEMBERS_403 },
+        },
     });
 
     op(registry, {
