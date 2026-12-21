@@ -4511,6 +4511,18 @@ is the shape that recurses. **The ban keeps its membership row** — deleting it
 would let the person rejoin and post again, and `@@unique([channelId, userId])`
 stops a second row being minted to escape through.
 
+**The policies restrict ROWS; two BEFORE triggers hold the moderation COLUMNS
+(P11.9).** `channel_membership_update`/`_delete` let a member touch their own
+row and `channel_post_update` lets an author touch their own post, and a policy
+cannot compare OLD with NEW — so `channel_membership_moderation_guard` refuses
+an `app_user` write to `bannedAt` and an `app_user` DELETE of a banned row, and
+`channel_post_moderation_guard` refuses `app_user` writes to
+`removedByModerationAt`, `autoHiddenAt`, the card columns and `kind = 'CARD'`.
+They key on `current_setting('role')`, the `superuser_bypass` predicate, and are
+plain (not `SECURITY DEFINER`) functions. `leaveChannel` refuses a banned
+member with `CHANNEL_BANNED_CANNOT_LEAVE` for the same reason: leaving used to
+delete the row that carries the ban.
+
 **Mentions are a TABLE and are READ-ONLY to a session.** A cap of five is only
 enforceable if mentions are constrained rather than derived from body text, and
 there is no `app_user` INSERT arm because a mention is a NOTIFICATION TRIGGER:

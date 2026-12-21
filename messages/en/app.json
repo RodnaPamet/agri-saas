@@ -7693,6 +7693,7 @@
         "CADASTRE_TOO_MANY_IDS": "Look up at most {limit} cadastral identifiers at a time.",
         "CHANNEL_ARCHIVED": "That channel is closed.",
         "CHANNEL_BANNED": "You can no longer post in that channel.",
+        "CHANNEL_BANNED_CANNOT_LEAVE": "You were banned from this channel, so you cannot leave it.",
         "CHANNEL_NOT_JOINED": "You are not a member of this channel.",
         "CHANNEL_NOT_A_MEMBER": "Join the channel before posting in it.",
         "CHANNEL_NOT_A_QUESTION": "Only a question can be marked answered.",

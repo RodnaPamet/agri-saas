@@ -561,22 +561,31 @@ export async function joinChannel(
 /**
  * Leave a channel. Privileged for `memberCount`'s sake, like joining.
  *
- * A banned member leaving DELETES their row, which does lift the ban — and
- * that is acceptable in a way clearing `bannedAt` would not be: they must then
- * rejoin, and `channel_post_insert` refuses a post from somebody with no
- * membership row at all. P9.3c's ban will need to decide whether a re-ban is
- * automatic; it is recorded here rather than assumed.
+ * A BANNED member cannot leave (owner ruling 2026-12-21). The ban lives on the
+ * membership row, so deleting that row used to lift it: leave, rejoin, and
+ * `joinChannel` minted a fresh unbanned row. The row therefore survives, and
+ * the refusal is a code of its own rather than a silent no-op — a Leave that
+ * reported success while the channel stayed in the list would read as a bug.
+ * The database holds the same line: `channel_membership_moderation_guard`
+ * refuses an `app_user` DELETE of a banned row, so a user-context path that
+ * forgot this check cannot escape the ban either.
  */
 export async function leaveChannel(ctx: UserContext, channelId: string): Promise<void> {
     await prisma.$transaction(async (tx) => {
         const membership = await tx.channelMembership.findUnique({
             where: { channelId_userId: { channelId, userId: ctx.userId } },
-            select: { id: true },
+            select: { id: true, bannedAt: true },
         });
         // Idempotent: leaving something you are not in is not an error, and
         // reporting one would tell a caller whether somebody else's membership
         // exists if the id were ever guessable.
         if (!membership) return;
+        if (membership.bannedAt != null) {
+            throw codedForbidden(
+                'CHANNEL_BANNED_CANNOT_LEAVE',
+                'You were banned from this channel, so it stays in your list.',
+            );
+        }
 
         await tx.channelMembership.delete({ where: { id: membership.id } });
         await tx.channel.update({
@@ -1395,6 +1404,9 @@ export async function readChannelFeed(
  * access control: two concurrent posts can both pass it. That race is fine for
  * a rate limit and would not be for an access rule, which is why the access
  * rules are in `channel_post_insert`'s WITH CHECK and this is not.
+ *
+ * It USED to race (two concurrent posts could both pass); an advisory lock
+ * now serialises the check-then-insert per (channel, author) — see below.
  */
 async function assertNotSlowed(
     tx: Parameters<Parameters<typeof runInUserContext>[1]>[0],
@@ -1403,6 +1415,15 @@ async function assertNotSlowed(
     slowModeSeconds: number,
 ): Promise<void> {
     if (slowModeSeconds <= 0) return;
+    // SERIALISE per (channel, author) before the read. Without it two
+    // concurrent posts both read "no recent post" and both insert — measured
+    // in `p11-9-channel-bans-rls`. The lock is transaction-scoped, so it is
+    // released at COMMIT, after the insert this check guards; the second
+    // transaction then reads the first one's committed row (READ COMMITTED
+    // takes a fresh snapshot per statement) and is refused. Only a slowed
+    // channel pays for it, and the key is one person in one channel, so
+    // nobody else ever waits on it.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`channel-slow:${channelId}:${userId}`}))`;
     const since = new Date(Date.now() - slowModeSeconds * 1000);
     const recent = await tx.channelPost.findFirst({
         where: { channelId, authorUserId: userId, createdAt: { gt: since } },
@@ -1490,14 +1511,24 @@ export async function assertMayPost(
  * visibility column and a second SELECT arm, and this function would then
  * inherit it rather than needing its own rule.
  *
- * ## A reply to a missing or hidden PARENT still reads
+ * ## The parent must exist; a MODERATED parent serves no thread
  *
  * The parent must EXIST — otherwise the id is unverifiable and the answer
  * would be an empty page, which reads as "no replies" rather than "no such
- * post". But a hidden parent still serves its replies: the feed already shows
- * a hidden post as `deleted: true` rather than omitting it, precisely so a
- * reply does not dangle, and withholding the thread would make the moderation
- * of one post silently remove other people's words.
+ * post".
+ *
+ * A parent the AUTHOR retracted still serves its replies: they are other
+ * people's words, and the author's own retraction should not take them down.
+ *
+ * A parent REMOVED by a moderator or AUTO-HIDDEN by the report threshold does
+ * not (owner ruling 2026-12-21, reversing #2961's choice). A thread under a
+ * removed post is where the removed content gets quoted and answered, so it is
+ * part of what the decision took down. The answer is an EMPTY page with
+ * `parentHidden: true` — never a 404, because the feed still shows the parent
+ * as `deleted: true` and a 404 would contradict it, and never a silent empty
+ * page, because that reads as "nobody answered". `parentHidden` is additive
+ * and optional, so a client that does not know it sees an empty thread.
+ * `replyToPost` refuses a new reply under such a parent for the same reason.
  *
  * ## No composite index, and the condition that would change that
  *
@@ -1586,7 +1617,7 @@ export async function readPostReplies(
      * old behaviour of dropping rows tied at the boundary.
      */
     opts?: { limit?: number; after?: Date; afterId?: string },
-): Promise<{ replies: ChannelPostView[]; hasMore: boolean }> {
+): Promise<{ replies: ChannelPostView[]; hasMore: boolean; parentHidden?: true }> {
     const limit = Math.min(
         Math.max(opts?.limit ?? CHANNEL_FEED_PAGE_SIZE, 1),
         CHANNEL_FEED_MAX_PAGE_SIZE,
@@ -1594,7 +1625,10 @@ export async function readPostReplies(
     const inner = await runInUserContext(ctx, async (tx) => {
         const parent = await tx.channelPost.findUnique({
             where: { id: postId },
-            select: { id: true, parentPostId: true },
+            select: {
+                id: true, parentPostId: true,
+                removedByModerationAt: true, autoHiddenAt: true,
+            },
         });
         if (!parent) {
             throw codedNotFound('CHANNEL_POST_NOT_FOUND', 'That post does not exist.');
@@ -1608,6 +1642,9 @@ export async function readPostReplies(
                 'CHANNEL_POST_IS_A_REPLY',
                 'That post is itself a reply, and a thread is only one level deep.',
             );
+        }
+        if (parent.removedByModerationAt != null || parent.autoHiddenAt != null) {
+            return { page: [], authors: null, hasMore: false, parentHidden: true as const };
         }
         const hidden = await blockedByMe(tx, ctx.userId);
         const rows = await tx.channelPost.findMany({
@@ -1645,8 +1682,11 @@ export async function readPostReplies(
         const hasMore = rows.length > limit;
         const page = rows.slice(0, limit);
         const authors = await resolveAuthors(tx, page);
-        return { page, authors, hasMore };
+        return { page, authors, hasMore, parentHidden: false as const };
     });
+    if (inner.parentHidden || inner.authors === null) {
+        return { replies: [], hasMore: false, parentHidden: true };
+    }
 
     // Outside the transaction, for `resolveFarmHandles`' two reasons: the read
     // is privileged (FarmBrand is tenant-scoped and invisible in a user
@@ -1854,6 +1894,7 @@ export async function replyToPost(
             where: { id: parentPostId },
             select: {
                 id: true, channelId: true, parentPostId: true, deletedAt: true,
+                removedByModerationAt: true, autoHiddenAt: true,
                 // #2987 — the reply's notify target. Selected here rather than
                 // read again afterwards: the row is already being fetched, and
                 // a second read would be a second chance to disagree about
@@ -1870,9 +1911,17 @@ export async function replyToPost(
                 'Reply to the original post rather than to a reply.',
             );
         }
-        if (parent.deletedAt != null) {
+        if (
+            parent.deletedAt != null
+            || parent.removedByModerationAt != null
+            || parent.autoHiddenAt != null
+        ) {
             // A retracted post has nothing to reply to, and a reply under it
-            // would render beneath «изтрито» with no context.
+            // would render beneath «изтрито» with no context. A post removed by
+            // a moderator or hidden by the threshold is the same to a reader —
+            // the feed collapses all three into `deleted` — so it answers the
+            // same code: a distinct one would tell the replier WHY the post is
+            // gone, which the feed deliberately does not.
             throw codedBadRequest(
                 'CHANNEL_POST_DELETED',
                 'That post was removed, so it cannot be replied to.',
