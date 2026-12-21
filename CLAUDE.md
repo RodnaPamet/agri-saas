@@ -2505,6 +2505,14 @@ told a real id from a made-up one would be an enumeration oracle on an
 unauthenticated route. `tests/unit/trust-safety-routes.test.ts` pins the
 response to exactly `{id, status}`.
 
+**A HIDDEN listing is not copied (P11.9).** The LISTING capture reads through
+the same visibility as the marketplace — ACTIVE, unexpired, not
+`suppressedForDeletionAt`, not `removedByModerationAt` — and a listing that
+exists but fails it records `SUBJECT_NOT_VISIBLE` with an empty body. Copying
+it would hand a moderator content the notifier could never have seen, and the
+deletion freeze promises that a leaving seller stops being visible at once.
+The response is unchanged, so this is not an oracle either.
+
 **Neither reporting route is flag-gated**, and both exemptions are the same
 legal duty rather than two judgement calls: a flag defaulting OFF means an Art
 16 obligation is unmet until someone flips it. `FLAG_EXEMPT` keys are
@@ -2723,6 +2731,14 @@ an action beside a notice still RECEIVED, are states a queue cannot tell from a
 crash. `actionKind: NONE` is a decision (→ REJECTED), not a no-op: "looked and
 did nothing" must be distinguishable from "never looked".
 
+**A notice is decided ONCE (P11.9).** Acting on one already ACTIONED or
+REJECTED answers 409 `NOTICE_ALREADY_DECIDED` and writes nothing. The check is
+made twice — before the transaction for a clean answer, and as a conditional
+`updateMany` inside it, because two moderators submitting together both pass
+the first read. Without the second, a double submit recorded two actions and
+queued two statements of reasons about one decision. Reversal is the restore
+route, never a second decision.
+
 **`/api/admin/moderation/` needed a `PUBLIC_PATH_PREFIXES` entry**, and
 `public-routes-self-authenticate` caught its absence within minutes. The Edge
 401s an `x-platform-admin-key` request before any handler runs, so both routes
@@ -2833,12 +2849,16 @@ population is already-authenticated users and the window is one token lifetime.
 Only an explicit `null` means "never confirmed"; collapsing `null` and
 `undefined` would make every old session look unverified.
 
-**Slow mode narrows the DEFAULT tier ONLY**, and the exclusions are the
-existing semantics of those options rather than new exceptions:
+**Slow mode narrows a per-caller tier LOOSER than itself, and never a tighter
+one.** It read "the DEFAULT tier ONLY" until P11.9, which held because every
+explicit preset was tighter than 15/min; `CHANNEL_POST_LIMIT` (20/min) is the
+first that is not, so `resolveRateLimitScope` now compares RATES. The
+exclusions are the existing semantics of those options rather than new
+exceptions:
 
 | | why it is excluded |
 |---|---|
-| a route with an explicit `config` | every such preset today is already tighter, so overriding would LOOSEN the route |
+| a route with an explicit `config` at or below 15/min | overriding it would LOOSEN the route |
 | a `getBucket` route | the bucket REPLACES the per-caller key and caps a SHARED resource; narrowing it throttles everyone sharing it |
 | a `getUserId` override route | the id bounding that budget is the TARGET user, not the caller |
 | an anonymous or unreadable caller | slow mode is a statement about an ACCOUNT; applying it to a per-IP key punishes a whole CGNAT egress |
@@ -3227,6 +3247,15 @@ tenant column, which is what makes "somebody else's record" checkable.
 people who both enquired on one listing would collide on a shared value.
 Generated at erasure time and stored nowhere, so those rows are anonymised
 rather than pseudonymised.
+
+**A channel post's FARM and a person's MEDIA go too (P11.9).** Pseudonymising
+`ChannelPost.authorUserId` left `authorTenantId`, which renders a farm name that
+can be a sole trader's own (OD2), and left every photo and voice note.
+`clearAuthoredMedia` in `account-erasure.ts` NULLs `authorTenantId`, clears the
+attachment columns on the person's channel posts and DMs (marking an
+attachment-only row `deletedAt`, or the `*_says_something` CHECK refuses it),
+and the bytes are deleted after COMMIT like the avatar. It runs BEFORE the
+registry loop, which overwrites the columns it selects by.
 
 **It works AROUND the hash chains.** `OrgAuditLog` and `PlatformAuditLog` are
 `RETAIN_ONLY`: rewriting a row inside a chain breaks verification for every
@@ -4231,6 +4260,14 @@ pair-only rule was right while thirteen of them were harmless duplication, and
 is kept beside it because the two fail on different mistakes: a route can use
 the gate and still take its attribution from somewhere else.
 
+**"Hand-rolled" had a FOURTH shape the count could not see (P11.9):** a route
+calling `verifyPlatformApiKey` inline inside a `try`/`catch` matched none of the
+three local-helper patterns, so nine routes still did — including
+`moderation/unexplained-decisions`, written after the count reached zero. The
+guard now also refuses any direct `verifyPlatformApiKey(` call under
+`src/app/api`, so `platformKeyGate` is the one door by construction rather than
+by enumeration of the ways around it.
+
 **It lives in `lib/auth/platform-key-gate.ts`, NOT in `platform-admin.ts`**, and
 `worker-bundle-imports-resolve` is why: that module is reachable from
 `scripts/worker.ts` and imported `NextRequest` as a TYPE only, erased at
@@ -4492,8 +4529,8 @@ hour, caller-keyed — and NOT slow mode.** The route declares an explicit
 REPLACE the per-caller key to cap a shared resource, which is wrong when the
 harm is spread across 100 unrelated people, and it would also put the route
 outside slow mode's population. Slow mode does not apply either way — it
-narrows the DEFAULT tier only, and a route with an explicit config is excluded
-because every such preset is already tighter. Asserted on the SOURCE, because
+narrows only a tier looser than its own 15/min, and `DM_OPEN_LIMIT`'s 5 per
+hour is far tighter. Asserted on the SOURCE, because
 a response cannot show which key bounded it.
 
 **The property test compares SETS, not counts of leaks.** 40 people × 200
@@ -4553,6 +4590,18 @@ deliberately NOT there: both compare against other rows of the same table, which
 is the shape that recurses. **The ban keeps its membership row** — deleting it
 would let the person rejoin and post again, and `@@unique([channelId, userId])`
 stops a second row being minted to escape through.
+
+**The policies restrict ROWS; two BEFORE triggers hold the moderation COLUMNS
+(P11.9).** `channel_membership_update`/`_delete` let a member touch their own
+row and `channel_post_update` lets an author touch their own post, and a policy
+cannot compare OLD with NEW — so `channel_membership_moderation_guard` refuses
+an `app_user` write to `bannedAt` and an `app_user` DELETE of a banned row, and
+`channel_post_moderation_guard` refuses `app_user` writes to
+`removedByModerationAt`, `autoHiddenAt`, the card columns and `kind = 'CARD'`.
+They key on `current_setting('role')`, the `superuser_bypass` predicate, and are
+plain (not `SECURITY DEFINER`) functions. `leaveChannel` refuses a banned
+member with `CHANNEL_BANNED_CANNOT_LEAVE` for the same reason: leaving used to
+delete the row that carries the ban.
 
 **Mentions are a TABLE and are READ-ONLY to a session.** A cap of five is only
 enforceable if mentions are constrained rather than derived from body text, and
@@ -4975,12 +5024,28 @@ down — the freeze most seriously, because nobody would look there.
 CHECK constraint, so a card always needs a `body` — which is the plain-text
 FALLBACK for a client that does not render cards, while `composeCardText`
 builds the real sentence from `cardPayloadJson` in the reader's language. For
-NEWS, SCHEME and EVENT that fallback is the source's own title. A
-description-less LISTING has no such text, so its fallback is composed from the
-CLIENT's own `channels.card.*` keys at `RECIPIENT_FALLBACK_LOCALE` — the
-decision this product already makes for every outbound email whose reader is
-unknown. One set of keys, so the two surfaces cannot word a listing
-differently.
+NEWS, SCHEME and EVENT that fallback is the source's own title. A LISTING's
+fallback is composed from the CLIENT's own `channels.card.*` keys at
+`RECIPIENT_FALLBACK_LOCALE` (`@/lib/channels/listing-card-body`) — the decision
+this product already makes for every outbound email whose reader is unknown.
+One set of keys, so the two surfaces cannot word a listing differently.
+
+**A LISTING card resolves at READ time, and its stored body is never served**
+(owner ruling 2026-12-21). A card is written once and nothing updates it, and
+until then its `body` was the seller's DESCRIPTION — so a listing later
+withdrawn, expired, removed or frozen for deletion stayed advertised in its
+oblast channel and findable by its seller's words in channel search. Now every
+read path re-reads the live listings of a page's LISTING cards in ONE
+privileged `in:` query after the transaction closes
+(`channel-listing-card-state`, beside the farm-handle read for the same two
+reasons), against the SAME four conditions the generator writes with. A live
+listing's card carries its CURRENT facts and a composed body; any other reads
+`card.unavailable: true`, every fact NULL (same payload keys, `listingId`
+included) and «Обявата вече не е налична». The generator no longer copies the
+description, and channel search excludes LISTING cards from its body match —
+the live state cannot be joined in a user-context `where`, and pre-ruling rows
+still hold descriptions. Do not reintroduce the stored body or the description:
+the read path is what covers the rows written before the ruling.
 
 **`CardCopy` carries two RESOLVERS** — `commodityName` and `dayLabel` — because
 a LISTING payload holds `commodity: "wheat"` and a SCHEME payload a day key:
@@ -5041,7 +5106,9 @@ exists" cannot be read as "there is somebody to notify".
 over an empty population for ever — green, silent and indistinguishable from
 working. That is #2844 and P9.3's entry-point rule. The card gates on
 `social.channels` rather than a flag of its own, so the control cannot be dark
-while the feature needing it is live.
+while the feature needing it is live — and since P11.9 the `PUT` route gates on
+the same flag (404 when off), where it used to write the column with the card
+hidden.
 
 **Its schema is NOT strict, and that was a correction.** The docblock credited
 `.strict()` with refusing a misspelled `optin`; a mutation removing it left
@@ -5126,6 +5193,26 @@ It trips on the second consecutive breached reading of `evaluateSocialSlo`
 re-opens. Dry run is the `launch.rollback-dry-run` FLAG, not an env var,
 because an env var needs a container recreate; its absence means enforce.
 Re-opening is a human call to the same `POST`.
+
+**The notice queue ALONE mails rather than rolling back (OD41, owner ruling
+2026-12-21, amending OD29).** Its input is
+`POST /api/public/notices`, which needs no credential, so a national rollback
+on that signal was reachable by one anonymous notice and a quiet day; and a
+stale queue is fixed by a moderator, not by closing registration. A queue-only
+breach is mailed once per streak as `moderation_backlog`, and the signal stays
+on readyz and its uptime alert. With delivery or the error rate breached too,
+the guard rolls back as before. The two count on SEPARATE streaks
+(`BACKLOG_STREAK_KEY`): on a shared one a standing backlog pre-armed the guard,
+so one bad delivery reading closed the launch without the second.
+
+**Transitions are serialised (P11.9).** `openLaunch` and `rollbackLaunch` take
+a transaction-scoped advisory lock (`LAUNCH_LOCK_KEY`, deliberately NOT the
+appender's `platform:launch`) and re-read the chain under it. Unlocked, two
+concurrent opens could each append `LAUNCH_OPENED`, and the second could
+snapshot flags the first had already widened, so a rollback restored the
+widened state. A `LAUNCH_OPENED` whose snapshot cannot be parsed now closes
+every launch key on rollback (`snapshotUnreadable: true` in the chain) instead
+of restoring nothing while reporting `rolledBack`.
 
 ### P9.10 — a post's COST does not move with the channel's size
 

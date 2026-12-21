@@ -32,7 +32,8 @@
  * ## No `getBucket`
  *
  * The cost lands on the caller's own post, not on a shared resource, so the
- * per-caller key is right and `API_MUTATION_LIMIT` bounds it. The channel's
+ * per-caller key is right, and `SOCIAL_MEDIA_UPLOAD_LIMIT` (30 per hour,
+ * P11.9) bounds it. The channel's
  * own `slowModeSeconds` is the per-channel throttle and is checked in the
  * gate, which is where an operator can turn it up on a flooded channel.
  */
@@ -50,6 +51,7 @@ import { withApiErrorHandling } from '@/lib/errors/api';
 import { codedBadRequest } from '@/lib/errors/types';
 import { assertFeatureEnabled } from '@/lib/feature-flags';
 import { assertRequestBodyWithinProxyLimit } from '@/lib/http/upload-body-limit';
+import { SOCIAL_MEDIA_UPLOAD_LIMIT } from '@/lib/security/rate-limit';
 
 export const POST = withApiErrorHandling(
     async (
@@ -151,6 +153,7 @@ export const POST = withApiErrorHandling(
             'Expected exactly one of a `photo` or a `voice` file.',
         );
     },
+    { rateLimit: { config: SOCIAL_MEDIA_UPLOAD_LIMIT, scope: 'channel-media-upload' } },
 );
 
 /** The `Idempotency-Key` header, or undefined when absent or not a sane key. */

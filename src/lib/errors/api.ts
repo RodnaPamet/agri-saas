@@ -124,12 +124,20 @@ async function resolveRateLimitScope(
     // never broken — it was OPT-IN, and an invariant that holds only when 346
     // authors each remember it is not an invariant.
     let userId: string | null | undefined;
-    // P5.5a — slow mode narrows the DEFAULT tier only, and `usesDefaultTier`
-    // is how that is decided. A route passing an explicit `config` has had its
-    // budget chosen deliberately for that route, and in every case today that
-    // choice is already tighter than `SLOW_MODE_MUTATION_LIMIT` — overriding
-    // it would LOOSEN the route for a slow-mode account, which is backwards.
-    const usesDefaultTier = options?.config === undefined;
+    // P5.5a — slow mode narrows a per-caller tier that is LOOSER than itself,
+    // and never one that is tighter. Until P11.9 the rule was "the DEFAULT
+    // tier only", on the reasoning that every explicit preset was already
+    // tighter than `SLOW_MODE_MUTATION_LIMIT` — overriding one would LOOSEN
+    // the route. `CHANNEL_POST_LIMIT` (20/min) is the first explicit preset
+    // that is looser than the slow tier (15/min), and under the old rule a
+    // new account would have gained budget on the channel routes by their
+    // getting a preset at all. Comparing RATES keeps the original property —
+    // slow mode never loosens anything — without depending on every future
+    // preset happening to be tight. A function, evaluated only for a slow-mode
+    // caller, so an established account's request never reads the slow tier.
+    const slowTierIsTighter = (): boolean =>
+        SLOW_MODE_MUTATION_LIMIT.maxAttempts / SLOW_MODE_MUTATION_LIMIT.windowMs
+        < config.maxAttempts / config.windowMs;
     let effectiveConfig = config;
 
     // The CALLER, resolved once and reported separately from the id that bounds
@@ -160,7 +168,7 @@ async function resolveRateLimitScope(
             const identity = await resolveRequestIdentity(req);
             userId = identity.userId;
             callerUserId = identity.userId ?? null;
-            if (usesDefaultTier && identity.slowMode) {
+            if (identity.slowMode && slowTierIsTighter()) {
                 effectiveConfig = SLOW_MODE_MUTATION_LIMIT;
             }
         }

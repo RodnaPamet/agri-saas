@@ -18,6 +18,7 @@ import { getUserCtx } from '@/app-layer/context';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { jsonResponse } from '@/lib/api-response';
 import { codedBadRequest } from '@/lib/errors/types';
+import { assertFeatureEnabled } from '@/lib/feature-flags';
 import {
     ChannelDigestOptInSchema,
     updateOwnChannelDigestOptIn,
@@ -29,6 +30,11 @@ export const PUT = withApiErrorHandling(async (req: NextRequest) => {
     // `account` surface, so a MECHANISATOR is correctly not refused: the
     // digest is about channels they can read like anybody else.
     const ctx = await getUserCtx(req);
+    // Gated on `social.channels`, as `ChannelDigestCard` is (P9.7). The card
+    // hid the switch while the flag was off and the route still wrote the
+    // column — a control with an off switch in the UI and none at the API.
+    // A string LITERAL, so an operator can find the flag by reading the route.
+    await assertFeatureEnabled('social.channels', ctx.userId);
 
     const body = await req.json().catch(() => null);
     const parsed = ChannelDigestOptInSchema.safeParse(body);

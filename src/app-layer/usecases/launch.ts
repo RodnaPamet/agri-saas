@@ -35,12 +35,38 @@
  * unreachable from the API (CLAUDE.md, runtime feature flags). A rollback is
  * narrowing two rows, not a kill switch.
  *
- * ## Concurrency
+ * ## Concurrency: one transition at a time
  *
- * A manual rollback can race the guard job. Both read the same `LAUNCH_OPENED`
- * and restore the same snapshot, so the flags end in the same state; the chain
- * may record two `LAUNCH_ROLLED_BACK` entries. That is honest (two actors
- * asked) and harmless, so there is no lock.
+ * Opening and rolling back each read the chain and then act on what they read,
+ * so two of them interleaving acted on a stale read. The bad case was two
+ * opens: both read "closed", and the second could snapshot flags the first had
+ * ALREADY widened. Its `LAUNCH_OPENED` was then the latest entry, so a rollback
+ * restored the widened state, and the launch could not be closed. A manual
+ * rollback racing the guard also recorded two `LAUNCH_ROLLED_BACK` entries for
+ * one closure.
+ *
+ * So every transition runs under {@link withLaunchLock}: a transaction-scoped
+ * advisory lock on {@link LAUNCH_LOCK_KEY}, with the chain RE-READ after the
+ * lock is held. The lock key is deliberately not `platform:launch`. That is the
+ * chain appender's per-scope lock, and holding it here would deadlock the
+ * append that runs on another connection.
+ *
+ * The writes inside run on the shared client, so a transition holds TWO pool
+ * connections while it runs: the lock's and the write's. That is the #1191
+ * shape, and it is acceptable only because the callers are the console and a
+ * once-a-minute job. A burst of concurrent transitions near `PG_POOL_MAX` would
+ * stall them, which is why the lock wait is bounded by the transaction timeout.
+ *
+ * ## An unreadable snapshot closes the launch keys
+ *
+ * A `LAUNCH_OPENED` whose details cannot be parsed has nothing to restore.
+ * Restoring "nothing" and reporting `rolledBack: true` left the widened flags
+ * ON while the chain said the launch was closed. A rollback in that state now
+ * sets every launch key to `enabled: false` with no cohorts. This is the
+ * fail-safe direction: it may take `social.referrals` from the owner's cohort,
+ * which a person restores by hand, while leaving it open would keep
+ * registration open nationally with no record saying so. The chain entry
+ * carries `snapshotUnreadable: true` so the difference is visible.
  */
 import { prisma } from '@/lib/prisma';
 import { appendPlatformAuditEntry } from '@/lib/audit/platform-audit-writer';
@@ -89,8 +115,21 @@ function isOpenedDetails(v: unknown): v is LaunchOpenedDetails {
     return (d.mode === 'launch' || d.mode === 'rehearsal') && Array.isArray(d.snapshot);
 }
 
-/** The launch's current state, read from the newest entry in the `launch` chain. */
-export async function readLaunchState(): Promise<LaunchState> {
+/** Advisory-lock key serialising launch transitions. See the module docblock. */
+export const LAUNCH_LOCK_KEY = 'launch-console:transition';
+
+/** Generous: a waiter queues behind one transition, not behind a sweep. */
+const LAUNCH_LOCK_TX = { maxWait: 10_000, timeout: 60_000 } as const;
+
+async function withLaunchLock<T>(fn: () => Promise<T>): Promise<T> {
+    return prisma.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe(`SELECT pg_advisory_xact_lock(hashtext($1))`, LAUNCH_LOCK_KEY);
+        return fn();
+    }, LAUNCH_LOCK_TX);
+}
+
+/** The latest chain entry, read as state, plus whether its snapshot was readable. */
+async function readLatest(): Promise<{ state: LaunchState; snapshotUnreadable: boolean }> {
     const latest = await prisma.platformAuditLog.findFirst({
         where: { scope: 'launch' },
         orderBy: { occurredAt: 'desc' },
@@ -98,27 +137,48 @@ export async function readLaunchState(): Promise<LaunchState> {
     });
     if (!latest || latest.action !== 'LAUNCH_OPENED') {
         return {
-            state: 'closed',
-            lastRolledBackAt: latest ? latest.occurredAt.toISOString() : null,
+            state: {
+                state: 'closed',
+                lastRolledBackAt: latest ? latest.occurredAt.toISOString() : null,
+            },
+            snapshotUnreadable: false,
         };
     }
     if (!isOpenedDetails(latest.detailsJson)) {
         // A LAUNCH_OPENED with no readable snapshot cannot be restored. Reported
         // as open so the guard keeps trying and the operator sees it, rather
-        // than as closed, which would hide a widened state.
+        // than as closed, which would hide a widened state. A rollback from
+        // here closes the launch keys instead of restoring nothing.
         logger.error('launch.snapshot_unreadable', { component: 'launch' });
-        return { state: 'open', mode: 'launch', openedAt: latest.occurredAt.toISOString(), snapshot: [] };
+        return {
+            state: { state: 'open', mode: 'launch', openedAt: latest.occurredAt.toISOString(), snapshot: [] },
+            snapshotUnreadable: true,
+        };
     }
     return {
-        state: 'open',
-        mode: latest.detailsJson.mode,
-        openedAt: latest.occurredAt.toISOString(),
-        snapshot: latest.detailsJson.snapshot,
+        state: {
+            state: 'open',
+            mode: latest.detailsJson.mode,
+            openedAt: latest.occurredAt.toISOString(),
+            snapshot: latest.detailsJson.snapshot,
+        },
+        snapshotUnreadable: false,
     };
+}
+
+/** The launch's current state, read from the newest entry in the `launch` chain. */
+export async function readLaunchState(): Promise<LaunchState> {
+    return (await readLatest()).state;
 }
 
 /** Open the launch (or a rehearsal of it). Refuses when one is already open. */
 export async function openLaunch(input: { mode: LaunchMode; actor: string }): Promise<LaunchState> {
+    return withLaunchLock(() => openLaunchLocked(input));
+}
+
+async function openLaunchLocked(input: { mode: LaunchMode; actor: string }): Promise<LaunchState> {
+    // Re-read under the lock: a read taken before it is the stale read the
+    // lock exists to prevent.
     const current = await readLaunchState();
     if (current.state === 'open') {
         throw codedConflict(
@@ -175,10 +235,20 @@ export type RollbackResult =
  * time it sees a breach, and a second call must be harmless.
  */
 export async function rollbackLaunch(input: RollbackInput): Promise<RollbackResult> {
-    const current = await readLaunchState();
+    return withLaunchLock(() => rollbackLaunchLocked(input));
+}
+
+/** Every launch key, off and uncohorted: what an unreadable snapshot restores. */
+function closedLaunchKeys(): FlagSnapshot[] {
+    return LAUNCH_KEYS.map((key) => ({ key, exists: true, enabled: false, cohorts: [] }));
+}
+
+async function rollbackLaunchLocked(input: RollbackInput): Promise<RollbackResult> {
+    const { state: current, snapshotUnreadable } = await readLatest();
     if (current.state !== 'open') return { rolledBack: false, reason: 'not_open' };
 
-    for (const s of current.snapshot) {
+    const restored = snapshotUnreadable ? closedLaunchKeys() : current.snapshot;
+    for (const s of restored) {
         await upsertFeatureFlag({
             key: s.key,
             enabled: s.exists ? s.enabled : false,
@@ -193,7 +263,8 @@ export async function rollbackLaunch(input: RollbackInput): Promise<RollbackResu
             mode: current.mode,
             reason: input.reason,
             actor: input.actor,
-            restored: current.snapshot,
+            restored,
+            ...(snapshotUnreadable ? { snapshotUnreadable: true } : {}),
             ...(input.evidence ? { evidence: input.evidence } : {}),
         },
     });
@@ -202,7 +273,8 @@ export async function rollbackLaunch(input: RollbackInput): Promise<RollbackResu
         component: 'launch',
         mode: current.mode,
         reason: input.reason,
-        keys: current.snapshot.map((s) => s.key),
+        keys: restored.map((s) => s.key),
+        snapshotUnreadable,
     });
-    return { rolledBack: true, mode: current.mode, restored: current.snapshot };
+    return { rolledBack: true, mode: current.mode, restored };
 }

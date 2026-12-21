@@ -220,6 +220,57 @@ describeFn('P5.4a — the moderation console (#1595)', () => {
     });
 
     describe('acting on a notice', () => {
+        async function actionsFor(reportId: string): Promise<number> {
+            const rows = await globalPrisma.$queryRawUnsafe<Array<{ n: number }>>(
+                `SELECT count(*)::int AS n FROM "ModerationAction" WHERE "reportId" = $1`, reportId);
+            return rows[0].n;
+        }
+        async function trackActions(reportId: string): Promise<void> {
+            const rows = await globalPrisma.$queryRawUnsafe<Array<{ id: string }>>(
+                `SELECT "id" FROM "ModerationAction" WHERE "reportId" = $1`, reportId);
+            actions.push(...rows.map((r) => r.id));
+        }
+
+        it('refuses to decide a notice twice — 409 NOTICE_ALREADY_DECIDED, nothing written', async () => {
+            // A double submit used to record a SECOND action, flip the status
+            // and queue a second Art 17 statement about one decision.
+            const id = await fileOne();
+            await actOnNotice({
+                reportId: id, actionKind: 'NONE', rationale: 'looked, nothing wrong',
+                actor: { kind: 'platform-key', generation: 'current' },
+            });
+            await expect(actOnNotice({
+                reportId: id, actionKind: 'CONTENT_REMOVED', rationale: 'changed my mind',
+                actor: { kind: 'platform-key', generation: 'current' },
+            })).rejects.toMatchObject({ code: 'NOTICE_ALREADY_DECIDED', status: 409 });
+            await trackActions(id);
+
+            expect(await actionsFor(id)).toBe(1);
+            const st = await globalPrisma.$queryRawUnsafe<Array<{ s: string }>>(
+                `SELECT "status"::text AS s FROM "ContentReport" WHERE "id" = $1`, id);
+            expect(st[0].s).toBe('REJECTED');
+        });
+
+        it('two CONCURRENT decisions on one notice record exactly one', async () => {
+            // Warm the pool first: on a cold pool the first transaction commits
+            // before the second gets a connection, and the race never happens.
+            const { prisma: appPrisma } = await import('@/lib/prisma');
+            await Promise.all(Array.from({ length: 4 }, () => appPrisma.$queryRawUnsafe('SELECT 1')));
+
+            const id = await fileOne();
+            const results = await Promise.allSettled([0, 1].map(() => actOnNotice({
+                reportId: id, actionKind: 'NONE', rationale: 'looked',
+                actor: { kind: 'platform-key', generation: 'current' },
+            })));
+            await trackActions(id);
+
+            expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+            const refused = results.filter((r) => r.status === 'rejected') as PromiseRejectedResult[];
+            expect(refused).toHaveLength(1);
+            expect(refused[0].reason).toMatchObject({ code: 'NOTICE_ALREADY_DECIDED' });
+            expect(await actionsFor(id)).toBe(1);
+        });
+
         it('records the KEY GENERATION as the moderator, not anything supplied', async () => {
             const id = await fileOne();
             const { actionId } = await actOnNotice({

@@ -15,6 +15,7 @@ import { jsonResponse } from '@/lib/api-response';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { codedBadRequest } from '@/lib/errors/types';
 import { assertFeatureEnabled } from '@/lib/feature-flags';
+import { CHANNEL_POST_LIMIT } from '@/lib/security/rate-limit';
 import { CreateChannelPostSchema } from '@/lib/schemas';
 
 export const POST = withApiErrorHandling(
@@ -49,6 +50,7 @@ export const POST = withApiErrorHandling(
         });
         return jsonResponse(post, { status: 201 });
     },
+    { rateLimit: { config: CHANNEL_POST_LIMIT, scope: 'channel-post' } },
 );
 
 /** The `Idempotency-Key` header, or undefined when absent or not a sane key. */

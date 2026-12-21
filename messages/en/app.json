@@ -12,6 +12,11 @@
             "subject": "Agrent — the launch was closed by hand ({mode})",
             "intro": "The launch was closed through the console. Reason: {reason}. New farmers need an access key again; everyone who joined while it was open keeps access."
         },
+        "moderation_backlog": {
+            "subject": "Agrent — DSA notices are waiting for triage ({mode} still open)",
+            "intro": "The oldest unhandled DSA notice is older than the launch threshold. The launch was NOT closed: the notice queue alone never rolls it back. Signal: {reason}.",
+            "hint": "Open the moderation console and triage the waiting notices. Nothing else needs to change; the launch stays open."
+        },
         "reopenHint": "Re-opening is manual: POST /api/admin/launch with the platform key, once the figures above are healthy again. The runbook is docs/runbooks/launch-rollback.md."
     },
     "sidebarNav": {
@@ -7469,7 +7474,9 @@
 
                 "line": "{commodity}, {quantity} t",
 
-                "withPrice": "{commodity}, {quantity} t — {price}/t"
+                "withPrice": "{commodity}, {quantity} t — {price}/t",
+
+                "unavailable": "This listing is no longer available"
 
             },
 
@@ -7661,6 +7668,7 @@
         "FARM_LOGO_NOT_FOUND": "This farm has no logo.",
         "FARM_LOGO_TOO_LARGE": "That image is too large. Pick a smaller one, up to 4 MB.",
         "FARM_LOGO_UNREADABLE": "That image could not be read. Try a different one.",
+        "NOTICE_ALREADY_DECIDED": "This notice has already been decided.",
         "STATEMENT_ACTION_NOT_FOUND": "No moderation action has that id.",
         "STATEMENT_RECIPIENT_NOT_FOUND": "No account has that id.",
         "STREET_NOT_FOUND": "That street was not found.",
@@ -7683,6 +7691,7 @@
         "MZH_DOCUMENT_NOT_FOUND": "The МЗХ document was not found.",
         "REPORT_YEAR_INVALID": "The year must be a four-digit harvest year.",
         "SEARCH_TOO_SHORT": "Type at least 2 characters.",
+        "SEARCH_TOO_LONG": "Type at most 100 characters.",
         "INVALID_SCOPE": "That search scope is not valid.",
 
         "INVALID_NAV_TRIAL_LAYOUT": "Choose one of the two layouts.",
@@ -7780,6 +7789,7 @@
         "CADASTRE_TOO_MANY_IDS": "Look up at most {limit} cadastral identifiers at a time.",
         "CHANNEL_ARCHIVED": "That channel is closed.",
         "CHANNEL_BANNED": "You can no longer post in that channel.",
+        "CHANNEL_BANNED_CANNOT_LEAVE": "You were banned from this channel, so you cannot leave it.",
         "CHANNEL_NOT_JOINED": "You are not a member of this channel.",
         "CHANNEL_NOT_A_MEMBER": "Join the channel before posting in it.",
         "CHANNEL_NOT_A_QUESTION": "Only a question can be marked answered.",
@@ -8312,6 +8322,7 @@
             "ACTED": "The decision is recorded and the statement of reasons is queued.",
             "NOT_PERFORMABLE": "That measure is not possible for this kind of subject. Choose another.",
             "SUSPEND_TARGET_REQUIRED": "Name the account the measure applies to.",
+            "ALREADY_DECIDED": "This notice was already decided, so nothing was recorded. The queue has been refreshed.",
             "NOT_FOUND": "That notice no longer exists.",
             "FAILED": "The decision was not recorded. Try again."
         }

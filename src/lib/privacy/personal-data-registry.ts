@@ -285,7 +285,9 @@ export const PERSONAL_DATA_REGISTRY: readonly PersonalDataEntry[] = [
             'Messages this person sent. The body is encrypted and belongs to a '
             + 'conversation whose counterparty also has rights over it, so the body '
             + 'is retained while the authorship column is overwritten — the '
-            + 'ExchangeMessage shape verbatim. Exported because the words are theirs.',
+            + 'ExchangeMessage shape verbatim. Exported because the words are theirs. '
+            + 'A PHOTO this person sent is not kept: `eraseAccount` clears the '
+            + 'attachment columns and deletes the bytes (P11.9).',
     },
     {
         model: 'MessageReaction',
@@ -339,7 +341,11 @@ export const PERSONAL_DATA_REGISTRY: readonly PersonalDataEntry[] = [
             + 'remain plainly readable after erasure, attributed to nobody. That is '
             + 'accepted because a channel post is a statement made deliberately to '
             + 'a group, which is the same basis on which an ExchangeListing\'s text '
-            + 'survives. Exported because the words are theirs.',
+            + 'survives. Exported because the words are theirs. Two things the '
+            + 'column action cannot express are done beside it in `eraseAccount` '
+            + '(P11.9): `authorTenantId` is NULLed, because the farm name it '
+            + 'renders can be a sole trader\'s own name, and photo / voice '
+            + 'attachments are cleared and their bytes deleted.',
     },
     {
         model: 'ChannelPostReaction',

@@ -19,8 +19,9 @@
  * ## No `getBucket`
  *
  * The cost of a photograph lands on the sender's own conversation, not on a
- * shared resource, so the per-caller key is the right one and
- * `API_MUTATION_LIMIT` is what bounds it. `DM_OPEN_LIMIT`'s 5-per-hour is
+ * shared resource, so the per-caller key is the right one, and
+ * `SOCIAL_MEDIA_UPLOAD_LIMIT` (30 per hour, P11.9) is what bounds it — the
+ * default 60/min tier let one account write gigabytes an hour. `DM_OPEN_LIMIT`'s 5-per-hour is
  * about OPENING threads with strangers — the abusable act there is reaching
  * people who never asked, which sending into an already-accepted conversation
  * is not.
@@ -34,6 +35,7 @@ import { withApiErrorHandling } from '@/lib/errors/api';
 import { codedBadRequest } from '@/lib/errors/types';
 import { assertFeatureEnabled } from '@/lib/feature-flags';
 import { assertRequestBodyWithinProxyLimit } from '@/lib/http/upload-body-limit';
+import { SOCIAL_MEDIA_UPLOAD_LIMIT } from '@/lib/security/rate-limit';
 
 export const POST = withApiErrorHandling(
     async (
@@ -76,4 +78,5 @@ export const POST = withApiErrorHandling(
 
         return jsonResponse(sent, { status: 201, headers: { 'Cache-Control': 'no-store' } });
     },
+    { rateLimit: { config: SOCIAL_MEDIA_UPLOAD_LIMIT, scope: 'dm-photo-upload' } },
 );

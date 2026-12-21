@@ -1484,6 +1484,14 @@ exports[`API contract — per-schema snapshots schema: AgroBenchmarks 1`] = `
             },
             "description": "The commodity slugs the scheme covers, where it maps onto them."
           },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "area",
+              "coupled"
+            ],
+            "description": "\`area\`: paid on every eligible hectare whatever is grown (ОПДУ, the redistributive payment), so it applies to every crop and a \`commodity\` query returns it too. Absent or \`coupled\`: coupled support for the crops it names."
+          },
           "cite": {
             "type": "object",
             "properties": {
@@ -6611,7 +6619,11 @@ exports[`API contract — per-schema snapshots schema: ChannelPost 1`] = `
             "null"
           ],
           "additionalProperties": {},
-          "description": "The card's FACTS, locale-independent — a NEWS card carries \`{ tag, title, url, source, publishedAt }\`. The framing copy is the reader's, from \`channels.card.*\`, because one channel is read in both languages and a sentence composed at generation time would pick a language for every future reader."
+          "description": "The card's FACTS, locale-independent — a NEWS card carries \`{ tag, title, url, source, publishedAt }\`. The framing copy is the reader's, from \`channels.card.*\`, because one channel is read in both languages and a sentence composed at generation time would pick a language for every future reader. A LISTING card's facts are resolved from the LIVE listing on every read, and are NULL (same keys) when \`unavailable\` is true."
+        },
+        "unavailable": {
+          "type": "boolean",
+          "description": "True on a LISTING card whose listing is no longer available — withdrawn, sold, expired, removed by moderation or frozen by a deletion request. Resolved at read time; the card then carries no listing facts and \`body\` is a «no longer available» sentence. Always false for other kinds. Absent from older servers, where it reads as false."
         }
       },
       "required": [
@@ -28988,7 +29000,7 @@ exports[`API contract — per-schema snapshots schema: QueuedNotice 1`] = `
         "capturedAt",
         "captureError"
       ],
-      "description": "Whether evidence was captured and, if not, why. \`SUBJECT_NOT_FOUND\` means the content was gone before the capture ran — the normal case for a notice about something real — and \`SUBJECT_KIND_NOT_CAPTURABLE\` means that surface has no capture path yet. The two are distinct so a deleted listing is not confused with a gap in our own code."
+      "description": "Whether evidence was captured and, if not, why. \`SUBJECT_NOT_FOUND\` means the content was gone before the capture ran — the normal case for a notice about something real — and \`SUBJECT_KIND_NOT_CAPTURABLE\` means that surface has no capture path yet. The two are distinct so a deleted listing is not confused with a gap in our own code. \`SUBJECT_NOT_VISIBLE\` means a LISTING exists but was hidden when the notice arrived — withdrawn, expired, suppressed for its seller’s account deletion, or removed by a moderator — so its content was deliberately NOT copied: the notifier could not have seen it."
     }
   },
   "required": [

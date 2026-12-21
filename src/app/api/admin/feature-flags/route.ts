@@ -40,7 +40,8 @@ import { platformKeyGate } from '@/lib/auth/platform-key-gate';
 import { flagsForcedOff } from '@/lib/feature-flags';
 import { UpsertFlagBody } from '@/app-layer/schemas/feature-flag-admin.schemas';
 import { listFeatureFlags, upsertFeatureFlag } from '@/app-layer/usecases/feature-flag-admin';
-import { LOGIN_LIMIT } from '@/lib/security/rate-limit';
+import { API_READ_LIMIT, LOGIN_LIMIT } from '@/lib/security/rate-limit';
+import { enforceRateLimit } from '@/lib/security/rate-limit-middleware';
 
 export const runtime = 'nodejs';
 
@@ -51,21 +52,32 @@ export const runtime = 'nodejs';
 // create in one place and never edit in the other.
 
 /** Convert the verifier's typed failure into its HTTP answer. */
-export const GET = withApiErrorHandling(async (req: NextRequest) => {
-    const gate = platformKeyGate(req);
-    if (!gate.ok) return gate.response;
+export const GET = withApiErrorHandling(
+    async (req: NextRequest) => {
+        const gate = platformKeyGate(req);
+        if (!gate.ok) return gate.response;
 
-    return jsonResponse({
-        flags: await listFeatureFlags(),
-        /**
-         * Surfaced because it overrides every row above. Without it the console
-         * would show `enabled: true` while every client sees the flag off, and
-         * the operator would have no way to tell from this screen. The rows are
-         * NOT rewritten to false — that would misreport what a flip-back does.
-         */
-        forcedOff: flagsForcedOff(),
-    });
-});
+        // Enforced HERE, after the gate (#3155 shape): the wrapper's limiter
+        // cannot act on a GET. API_READ_LIMIT (120/min, no lockout) rather
+        // than LOGIN_LIMIT, because this is an incident console an operator
+        // polls while something is wrong, and a lockout would cost them the
+        // screen. It still bounds how fast a leaked key can read it.
+        const limited = await enforceRateLimit(req, { scope: 'platform-flag-console-read', config: API_READ_LIMIT });
+        if (limited.response) return limited.response;
+
+        return jsonResponse({
+            flags: await listFeatureFlags(),
+            /**
+             * Surfaced because it overrides every row above. Without it the console
+             * would show `enabled: true` while every client sees the flag off, and
+             * the operator would have no way to tell from this screen. The rows are
+             * NOT rewritten to false — that would misreport what a flip-back does.
+             */
+            forcedOff: flagsForcedOff(),
+        });
+    },
+    { rateLimit: false },
+);
 
 export const PUT = withApiErrorHandling(
     async (req: NextRequest) => {

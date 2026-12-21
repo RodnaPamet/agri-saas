@@ -1,6 +1,6 @@
 {
     "name": "inflect-compliance",
-    "version": "16.71.1",
+    "version": "16.73.1",
     "private": true,
     "engines": {
         "node": ">=22.0.0 <23.0.0",
@@ -291,6 +291,9 @@
         "@grpc/grpc-js": "^1.14.4",
         "@prisma/config": {
             "effect": "^3.22.1"
+        },
+        "prisma": {
+            "mysql2": "^3.25.0"
         },
         "openai": {
             "undici": "^7.30.1"

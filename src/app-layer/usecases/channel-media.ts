@@ -487,10 +487,16 @@ export async function readChannelAttachment(
             where: { channelId_userId: { channelId: row.channelId, userId: ctx.userId } },
             select: { bannedAt: true },
         });
-        if (!membership) {
+        if (!membership || membership.bannedAt != null) {
             // The SAME not-found a missing post gives. A distinct refusal would
             // tell a non-member that a post with that id exists and carries
             // media, which is more than the feature needs to say.
+            //
+            // A BANNED member is refused too. The row survives a ban so that a
+            // rejoin cannot escape it, which means "a membership row exists"
+            // is not "a member": `bannedAt` was selected here and then never
+            // read, so a banned person kept fetching every recording and photo
+            // in the channel they were removed from.
             return null;
         }
         return row;

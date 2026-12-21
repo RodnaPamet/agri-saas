@@ -92,6 +92,9 @@ export function registerAgroReferencePaths(registry: OpenAPIRegistry): void {
                             commodities: z.array(z.string()).optional().openapi({
                                 description: 'The commodity slugs the scheme covers, where it maps onto them.',
                             }),
+                            kind: z.enum(['area', 'coupled']).optional().openapi({
+                                description: '`area`: paid on every eligible hectare whatever is grown (ОПДУ, the redistributive payment), so it applies to every crop and a `commodity` query returns it too. Absent or `coupled`: coupled support for the crops it names.',
+                            }),
                             cite: z.object({
                                 source: z.string(),
                                 page: z.union([z.number(), z.string()]).optional(),

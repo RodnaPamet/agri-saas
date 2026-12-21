@@ -169,6 +169,9 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
     // from person to pseudonym exists, and it ceases to exist when this
     // function returns.
     const pseudonym = `erased-${randomUUID()}`;
+    // The storage keys of this person's channel and DM attachments, collected
+    // inside the transaction and deleted after COMMIT — see `clearAuthoredMedia`.
+    let attachmentKeys: string[] = [];
 
     const applied = await prisma.$transaction(async (tx) => {
         const existing = await tx.user.findUnique({
@@ -176,6 +179,10 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
             select: { id: true, pseudonymisedAt: true },
         });
         if (!existing || existing.pseudonymisedAt) return false;
+
+        // BEFORE the registry loop, which overwrites the very authorship
+        // columns these reads select by.
+        attachmentKeys = await clearAuthoredMedia(tx, userId);
 
         for (const entry of PERSONAL_DATA_REGISTRY) {
             if (!entry.action) continue;  // RETAIN — see the docblock.
@@ -273,6 +280,23 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
                 component: 'account-erasure', userId, error: err instanceof Error ? err.message : String(err),
             });
         }
+        // The attachment BYTES, on the same terms as the avatar: after the
+        // commit, best effort, and with nothing left pointing at them — the
+        // columns were cleared inside the transaction.
+        let attachmentDeleteFailures = 0;
+        for (const key of attachmentKeys) {
+            try {
+                await getStorageProvider().delete(key);
+            } catch {
+                attachmentDeleteFailures += 1;
+            }
+        }
+        if (attachmentDeleteFailures > 0) {
+            logger.warn('account-erasure.attachment_delete_failed', {
+                component: 'account-erasure', userId,
+                failed: attachmentDeleteFailures, total: attachmentKeys.length,
+            });
+        }
     }
 
     logger.info('account-erasure.completed', {
@@ -286,6 +310,84 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
     });
 
     return { userId, applied, deleted, pseudonymised, blocked };
+}
+
+/**
+ * What the registry's column actions cannot express on the person's channel
+ * posts and direct messages (P11.9, owner ruling 2026-12-21).
+ *
+ * The registry pseudonymises `ChannelPost.authorUserId` and
+ * `DirectMessage.senderUserId`, which leaves two things that still identify
+ * the person:
+ *
+ *   - `ChannelPost.authorTenantId` renders the author's FARM name under every
+ *     post, and a farm's registered name can be a sole trader's own name
+ *     (OD2) — so "attributed to nobody" was not true while it stayed. It is
+ *     NULLed; the post then renders with no author line at all.
+ *   - Photos and voice notes. The words are kept (a channel post is a
+ *     statement made to a group; a DM body is the counterparty's record too),
+ *     but a photograph or a voice is a different class of personal data — a
+ *     voice in particular identifies its speaker without any name attached.
+ *     The four attachment columns are cleared (`*_attachment_complete` is
+ *     all-or-nothing) and the keys returned so the bytes can be deleted after
+ *     COMMIT.
+ *
+ * A post or message that was ONLY an attachment would then say nothing,
+ * which `channel_post_says_something` / `direct_message_says_something`
+ * refuse — so such a row is marked `deletedAt` first, which every reader
+ * already renders as a removed item. Raw SQL is not needed: the encrypted
+ * DM `body` is not touched, so the extension has nothing to do.
+ */
+async function clearAuthoredMedia(tx: TxClient, userId: string): Promise<string[]> {
+    const now = new Date();
+    const posts = await tx.channelPost.findMany({
+        where: { authorUserId: userId, attachmentKey: { not: null } },
+        select: { attachmentKey: true },
+        // guardrail-allow: unbounded — one person's own posts, read once at erasure.
+    });
+    const messages = await tx.directMessage.findMany({
+        where: { senderUserId: userId, attachmentKey: { not: null } },
+        select: { attachmentKey: true },
+        // guardrail-allow: unbounded — one person's own messages, read once at erasure.
+    });
+
+    await tx.channelPost.updateMany({
+        where: {
+            authorUserId: userId, attachmentKey: { not: null }, body: null,
+            deletedAt: null, removedByModerationAt: null, autoHiddenAt: null,
+        },
+        data: { deletedAt: now },
+    });
+    await tx.channelPost.updateMany({
+        where: { authorUserId: userId, attachmentKey: { not: null } },
+        data: {
+            attachmentKey: null, attachmentMime: null, attachmentBytes: null,
+            attachmentSha256: null, attachmentDurationMs: null,
+        },
+    });
+    await tx.channelPost.updateMany({
+        where: { authorUserId: userId, authorTenantId: { not: null } },
+        data: { authorTenantId: null },
+    });
+
+    await tx.directMessage.updateMany({
+        where: {
+            senderUserId: userId, attachmentKey: { not: null },
+            body: null, linkUrl: null, deletedAt: null,
+        },
+        data: { deletedAt: now },
+    });
+    await tx.directMessage.updateMany({
+        where: { senderUserId: userId, attachmentKey: { not: null } },
+        data: {
+            attachmentKey: null, attachmentMime: null, attachmentBytes: null,
+            attachmentSha256: null,
+        },
+    });
+
+    return [...posts, ...messages]
+        .map((r) => r.attachmentKey)
+        .filter((k): k is string => k != null);
 }
 
 /**

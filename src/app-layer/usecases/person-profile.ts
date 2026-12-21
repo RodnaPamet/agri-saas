@@ -35,7 +35,7 @@
  * any other writer set one.
  */
 import { runInUserContext } from '@/lib/db-context';
-import { sanitizePlainText } from '@/lib/security/sanitize';
+import { sanitizePlainText, stripInvisibleControls } from '@/lib/security/sanitize';
 import { codedBadRequest } from '@/lib/errors/types';
 import type { UserContext } from '@/app-layer/types';
 
@@ -93,7 +93,10 @@ export async function setOwnDisplayName(
     ctx: UserContext,
     input: { displayName: string | null },
 ): Promise<PersonProfileView> {
-    const raw = input.displayName ?? '';
+    // Invisible controls are stripped FIRST, so a name made only of them is
+    // blank and the blank check below clears it, and so the cap counts what a
+    // reader sees.
+    const raw = stripInvisibleControls(input.displayName ?? '');
     // Sanitised at the USECASE, which is where `sanitize-rich-text-coverage`
     // looks, and before the length check so markup cannot smuggle a name past
     // the cap by being stripped afterwards.

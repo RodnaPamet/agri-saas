@@ -31,7 +31,8 @@ import {
     addCohortMember,
     removeCohortMember,
 } from '@/app-layer/usecases/feature-flag-admin';
-import { LOGIN_LIMIT } from '@/lib/security/rate-limit';
+import { API_READ_LIMIT, LOGIN_LIMIT } from '@/lib/security/rate-limit';
+import { enforceRateLimit } from '@/lib/security/rate-limit-middleware';
 
 export const runtime = 'nodejs';
 
@@ -49,24 +50,35 @@ const MemberBody = z.object({
 
 /** Convert the verifier's typed failure into its HTTP answer. */
 /** Members of one cohort, or every cohort's size when `cohort` is omitted. */
-export const GET = withApiErrorHandling(async (req: NextRequest) => {
-    const gate = platformKeyGate(req);
-    if (!gate.ok) return gate.response;
+export const GET = withApiErrorHandling(
+    async (req: NextRequest) => {
+        const gate = platformKeyGate(req);
+        if (!gate.ok) return gate.response;
 
-    const cohort = req.nextUrl.searchParams.get('cohort');
+        // Enforced HERE, after the gate (#3155 shape): the wrapper's limiter
+        // cannot act on a GET. API_READ_LIMIT (120/min, no lockout) rather
+        // than LOGIN_LIMIT, because this is an incident console an operator
+        // polls while something is wrong, and a lockout would cost them the
+        // screen. It still bounds how fast a leaked key can read it.
+        const limited = await enforceRateLimit(req, { scope: 'platform-flag-cohorts-read', config: API_READ_LIMIT });
+        if (limited.response) return limited.response;
 
-    if (cohort === null) {
-        return jsonResponse({ cohorts: await listCohortSizes() });
-    }
+        const cohort = req.nextUrl.searchParams.get('cohort');
 
-    const parsed = CohortKey.safeParse(cohort);
-    if (!parsed.success) {
-        return NextResponse.json({ error: 'invalid_request' }, { status: 400 });
-    }
+        if (cohort === null) {
+            return jsonResponse({ cohorts: await listCohortSizes() });
+        }
 
-    const { members, truncated } = await listCohortMembers(parsed.data);
-    return jsonResponse({ cohort: parsed.data, members, truncated });
-});
+        const parsed = CohortKey.safeParse(cohort);
+        if (!parsed.success) {
+            return NextResponse.json({ error: 'invalid_request' }, { status: 400 });
+        }
+
+        const { members, truncated } = await listCohortMembers(parsed.data);
+        return jsonResponse({ cohort: parsed.data, members, truncated });
+    },
+    { rateLimit: false },
+);
 
 /** Add a user to a cohort. Idempotent — see the usecase. */
 export const POST = withApiErrorHandling(

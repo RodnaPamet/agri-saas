@@ -239,12 +239,18 @@ describeFn('#3063 — the LISTING card and the three ways to be hidden', () => {
         expect((mine[0].cardPayloadJson as Record<string, unknown>).listingId).toBe(live);
     });
 
-    it('carries the seller description as the body, or NULL when there is none', async () => {
+    it('NEVER copies the seller description into the body — a composed sentence instead', async () => {
+        // Owner ruling 2026-12-21: a card is written once and never updated,
+        // so a description copied into `body` outlived the listing it came
+        // from. The body is composed from facts whether or not the seller
+        // wrote a description.
         await mkListing({ description: 'Чиста пшеница, реколта 2026.' });
         const { runChannelCards } = await import('@/app-layer/jobs/channel-cards');
         await runChannelCards();
         let mine = (await cardsOf('LISTING')).filter((c) => c.channelId === OBLAST_CHANNEL);
-        expect(mine[0].body).toBe('Чиста пшеница, реколта 2026.');
+        expect(mine).toHaveLength(1);
+        expect(mine[0].body).not.toContain('реколта');
+        expect(mine[0].body).toContain('Пшеница');
 
         await clearCards();
         await prisma.exchangeListing.deleteMany({ where: { sellerTenantId: TENANT } });
@@ -252,10 +258,9 @@ describeFn('#3063 — the LISTING card and the three ways to be hidden', () => {
         await runChannelCards();
         mine = (await cardsOf('LISTING')).filter((c) => c.channelId === OBLAST_CHANNEL);
         /*
-         * A SENTENCE at the fallback locale, not null — and the first draft of
-         * this suite expected null until the database refused it.
+         * A SENTENCE at the fallback locale, not null —
          * `channel_post_says_something` is a CHECK constraint, so a post must
-         * say something; the schema had already decided the question.
+         * say something.
          *
          * It is composed from the CLIENT's own catalogue keys at
          * `RECIPIENT_FALLBACK_LOCALE`, which is what every outbound email does

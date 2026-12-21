@@ -51,7 +51,7 @@ import {
 } from './statement-queue';
 import { requestAccountDeletionOnTx } from './account-erasure';
 import { appendPlatformAuditEntry } from '@/lib/audit/platform-audit-writer';
-import { codedBadRequest } from '@/lib/errors/types';
+import { codedBadRequest, codedConflict } from '@/lib/errors/types';
 import { sanitizePlainText } from '@/lib/security/sanitize';
 import { logger } from '@/lib/observability/logger';
 import { moderatorRefFor, actorUserIdFor, type ModerationActor } from '@/lib/auth/platform-admin';
@@ -415,6 +415,21 @@ async function removeSubjectOnTx(
  * absent row cannot express the first. A `NONE` action moves the notice to
  * REJECTED — the judgement — rather than leaving it RECEIVED.
  */
+/** A notice in one of these has been decided, and is not decided again. */
+const DECIDED_STATUSES: ReportStatus[] = ['ACTIONED', 'REJECTED'];
+
+function isDecided(status: string): boolean {
+    return (DECIDED_STATUSES as string[]).includes(status);
+}
+
+function noticeAlreadyDecided(status: string | null) {
+    return codedConflict(
+        'NOTICE_ALREADY_DECIDED',
+        'This notice has already been decided.',
+        status ? { status } : undefined,
+    );
+}
+
 export async function actOnNotice(input: {
     reportId: string;
     actionKind: ModerationActionKind;
@@ -432,6 +447,17 @@ export async function actOnNotice(input: {
         select: { id: true, subjectKind: true, subjectId: true, status: true },
     });
     if (!report) return { actionId: '', status: 'RECEIVED' };
+
+    // A notice is decided ONCE. Acting on one already ACTIONED or REJECTED
+    // wrote a second `ModerationAction`, flipped the status, and auto-queued a
+    // second Art 17 statement — a double submit from the console, or two
+    // moderators on one notice, told the recipient about two decisions where
+    // one was taken. Reversing a removal is `restoreRemovedContent`, which is
+    // its own decision with its own row. Re-checked inside the transaction
+    // below, which is what makes it hold under a race.
+    if (isDecided(report.status)) {
+        throw noticeAlreadyDecided(report.status);
+    }
 
     // REFUSED BEFORE ANYTHING IS WRITTEN (#2865). A moderator picking an
     // outcome this platform cannot carry out is the defect; a 400 is worse to
@@ -468,10 +494,17 @@ export async function actOnNotice(input: {
                 rationale: sanitizePlainText(input.rationale),
             },
         });
-        await tx.contentReport.update({
-            where: { id: report.id },
+        // CONDITIONAL on the notice still being undecided: the check above
+        // ran outside this transaction, so two concurrent decisions can both
+        // pass it. The loser's UPDATE matches no row and the whole
+        // transaction — its action row included — rolls back.
+        const moved = await tx.contentReport.updateMany({
+            where: { id: report.id, status: { notIn: DECIDED_STATUSES } },
             data: { status },
         });
+        if (moved.count === 0) {
+            throw noticeAlreadyDecided(null);
+        }
 
         // CONTENT_REMOVED REMOVES SOMETHING, which it did not until #2865.
         //

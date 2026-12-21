@@ -56,3 +56,25 @@ it('never throws: no platform tenant configured, or the staff read failing', asy
     await expect(notifyLaunchRollback({ kind: 'manual', reason: 'r', mode: 'launch' })).resolves.toEqual({ sent: 0 });
     expect(send).not.toHaveBeenCalled();
 });
+
+it('moderation_backlog: resolved copy in both languages, asking for a moderator and NOT to re-open', async () => {
+    staff.mockResolvedValue({ slug: 'p', staff: [person('bg@x.test', 'bg'), person('en@x.test', 'en')] });
+    const res = await notifyLaunchRollback({
+        kind: 'moderation_backlog',
+        reason: 'moderationQueue',
+        mode: 'launch',
+        evidence: { oldestNoticeAgeMinutes: 1500 },
+    });
+    expect(res.sent).toBe(2);
+    const [bg, en] = send.mock.calls.map((c) => c[0]);
+    for (const m of [bg, en]) {
+        expect(m.subject).not.toMatch(/launchRollbackAlert\./);
+        expect(m.text).not.toMatch(/launchRollbackAlert\./);
+        expect(m.text).toContain('moderationQueue');
+        expect(m.text).toContain('oldestNoticeAgeMinutes: 1500');
+        // The launch is still open, so the re-open instruction would be wrong.
+        expect(m.text).not.toContain('POST /api/admin/launch');
+    }
+    expect(bg.subject).toMatch(/[А-Яа-я]/);
+    expect(en.subject).not.toMatch(/[А-Яа-я]/);
+});
