@@ -8,7 +8,8 @@
  */
 import { RequestContext } from '../types';
 import { assertCanAdmin } from './common';
-import { forbidden } from '@/lib/errors/types';
+import { codedForbidden, forbidden } from '@/lib/errors/types';
+import { permissionsExceeding, type PermissionSet } from '@/lib/permissions';
 
 /**
  * Asserts the user can manage tenant members (invite, deactivate, remove).
@@ -43,6 +44,52 @@ export function assertCanConfigureSSO(ctx: RequestContext): void {
  */
 export function assertCanManageSCIM(ctx: RequestContext): void {
     assertCanAdmin(ctx);
+}
+
+// ─── Grants ───
+
+/**
+ * What the caller would be handing out that they do not hold themselves.
+ *
+ * `current` is what the recipient already has: keeping it is not a grant, so
+ * a change that only NARROWS somebody is never refused for a key the caller
+ * happens to lack.
+ */
+export function permissionsBeyondGrantor(
+    ctx: RequestContext,
+    granted: PermissionSet,
+    current?: PermissionSet,
+): string[] {
+    const over = permissionsExceeding(granted, ctx.appPermissions);
+    if (!current || over.length === 0) return over;
+    const widened = new Set(permissionsExceeding(granted, current));
+    return over.filter((key) => widened.has(key));
+}
+
+/**
+ * Nobody gives away what they do not have.
+ *
+ * ONE rule for every way this product hands permissions to somebody: writing
+ * or assigning a custom role, clearing one (the member falls back to their
+ * built-in role), setting a built-in role, inviting with one, and minting an
+ * API key. `admin.members` and `admin.manage` gate those verbs, and a custom
+ * role may carry them with everything else withheld — so without the bound,
+ * holding either would amount to holding all of it.
+ */
+export function assertMayGrant(
+    ctx: RequestContext,
+    granted: PermissionSet,
+    current?: PermissionSet,
+): void {
+    const over = permissionsBeyondGrantor(ctx, granted, current);
+    if (over.length > 0) {
+        const permissions = over.join(', ');
+        throw codedForbidden(
+            'GRANT_EXCEEDS_OWN_PERMISSIONS',
+            `You cannot grant permissions you do not hold: ${permissions}`,
+            { permissions },
+        );
+    }
 }
 
 // ─── Safety Invariants ───

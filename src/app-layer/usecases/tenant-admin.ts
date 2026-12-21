@@ -18,12 +18,14 @@ import {
     assertCanViewAdminSettings,
     assertNotSelfDemotion,
     assertNotSelfDeactivation,
+    assertMayGrant,
 } from '../policies/admin.policies';
 import { assertCanRead } from '../policies/common';
 import { logEvent } from '../events/audit';
 import { runInTenantContext } from '@/lib/db-context';
 import { notFound, badRequest, forbidden, codedNotFound } from '@/lib/errors/types';
 import { assertWithinLimit } from '@/lib/billing/entitlements';
+import { getPermissionsForRole } from '@/lib/permissions';
 import { sanitizePlainText } from '@/lib/security/sanitize';
 import { Prisma, type Role } from '@prisma/client';
 
@@ -205,6 +207,10 @@ export async function updateTenantMemberRole(
         if (membership.role === 'OWNER' && !ctx.appPermissions.admin.owner_management) {
             throw forbidden('Only OWNERs can modify an OWNER membership.');
         }
+
+        // The new role may not carry what the caller lacks. Against the
+        // member's own built-in role, so narrowing somebody is never refused.
+        assertMayGrant(ctx, getPermissionsForRole(input.role), getPermissionsForRole(membership.role));
 
         // Safety: last-OWNER protection — do not demote the only OWNER.
         if (membership.role === 'OWNER' && input.role !== 'OWNER') {
