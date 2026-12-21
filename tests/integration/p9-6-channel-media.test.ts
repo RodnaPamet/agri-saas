@@ -211,6 +211,24 @@ describeFn('P9.6 — channel media (#2940)', () => {
             expect((await sharp(served).metadata()).exif).toBeUndefined();
         }, 60_000);
 
+        it('fits a large photograph inside 2048 px, and never enlarges a small one', async () => {
+            const large = await sharp({
+                create: { width: 3000, height: 4000, channels: 3, background: { r: 10, g: 120, b: 40 } },
+            }).jpeg().toBuffer();
+            const dims = async (bytes: Buffer) => {
+                const posted = await postChannelPhoto(ctxFor(MEMBER), channelId, { bytes });
+                const out = await readChannelAttachment(ctxFor(MEMBER), posted.postId);
+                const chunks: Buffer[] = [];
+                for await (const c of out.stream) chunks.push(Buffer.from(c));
+                const { width, height } = await sharp(Buffer.concat(chunks)).metadata();
+                return { width, height };
+            };
+            expect(await dims(large)).toEqual({ width: 1536, height: 2048 });
+            const small = await jpegWithExif();
+            const { width, height } = await sharp(small).metadata();
+            expect(await dims(small)).toEqual({ width, height });
+        }, 60_000);
+
         it('P11.9 — an ANIMATED photograph is refused rather than stored with its metadata', async () => {
             const animated = await animatedWebpWithExif();
             // The positive control on the fixture: it IS multi-page and it DOES

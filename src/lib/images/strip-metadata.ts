@@ -62,6 +62,19 @@ import { logger } from '@/lib/observability/logger';
 export const IMAGE_MAX_INPUT_PIXELS = 50 * 1000 * 1000;
 
 /**
+ * Longest edge of a photograph sent to other PEOPLE: a direct message or a
+ * channel post.
+ *
+ * The recipient's phone decodes whatever is stored, and decode memory follows
+ * the pixel count rather than the file size: a 4 MB JPEG at the ceiling above
+ * is 200 MB of bitmap on the phone of somebody who only opened a conversation.
+ * 2048 is past any phone screen's own resolution, so nothing visible is lost,
+ * and it bounds that decode at ~16 MB. Evidence and journal photographs are
+ * records and keep their full size (see `maxDimension` below).
+ */
+export const SOCIAL_PHOTO_MAX_DIMENSION = 2048;
+
+/**
  * The types this strips, keyed by the sharp output format to re-encode with.
  *
  * A map rather than a set because the format must be named explicitly: sharp
