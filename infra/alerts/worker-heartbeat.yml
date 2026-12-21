@@ -1,0 +1,77 @@
+# Worker heartbeat alert for agrent: what is DEPLOYED, and why (#2825, #1202).
+#
+# STATUS: CREATED 2026-12-21 in project hazel-design-419410 (owner ruling
+# 2026-12-21: pre-launch hardening). The id below is the live resource.
+#
+# ─── WHAT CHANGED, AND WHY ──────────────────────────────────────────────
+#
+# #2825 put the worker's heartbeat on `/api/readyz` as
+# `capabilities.worker`, WATCHED and never gated, and the owner then chose
+# NOT to page on it: one inbox, no rota, so a transient worker blip waking
+# somebody was a real cost. That made a wedged worker a READING somebody had
+# to look at. The tier had already been dead for 13–18 hours once with
+# nobody looking (#2827).
+#
+# Before the national launch the owner reversed that (2026-12-21): a national
+# audience depends on the worker for every outbound mail, push, statement of
+# reasons and the launch-rollback guard itself, so a silent worker outage
+# would be a silent launch outage. The blip concern is answered by the
+# trigger below, not by having no alert.
+#
+# ─── WHY THIS SHAPE ─────────────────────────────────────────────────────
+#
+# Same JSON-path uptime-check pattern as `social-slo.yml`, on the same URL,
+# for the same reasons. No metrics pipeline runs for this deployment, and
+# accepting 5xx keeps this check judging only its own field during a
+# dependency outage (readyz returns the same body on a 503), so one incident
+# sends one email.
+#
+# `unknown` passes: it means Redis could not be read, and the readiness alert
+# owns that incident. Only `stale` fails. `stale` means the heartbeat key
+# EXPIRED: `WORKER_HEARTBEAT_TTL_SECONDS` (8 min) went by without a completed
+# job, against a `health-check` job every 2 minutes. So a slow job never
+# trips it.
+#
+# How long a worker is down before mail is sent:
+#   about 8 min (the key expires)
+#   + up to 5 min (the check period)
+#   + 15 min (failing from more than one region)
+#   = about 23–28 minutes.
+# A deploy's worker recreate takes under a minute, so it cannot trip this,
+# and neither can a single slow beat.
+#
+# ─── FIRST CHECKS when it fires ─────────────────────────────────────────
+#
+#   curl -s https://app.agrent.bg/api/readyz | jq .capabilities.worker
+#   sudo docker inspect -f 'health={{.State.Health.Status}} failing={{.State.Health.FailingStreak}}' agrent-worker
+#   sudo docker logs --since 30m agrent-worker | tail -50
+#   recover a wedged worker:  sudo docker restart -t 30 agrent-worker
+#   (Docker does NOT restart an unhealthy container; there is no autoheal.)
+#   docs/runbooks/game-day.md Scenario 1 walks the same failure.
+
+apiVersion: v1
+kind: WorkerHeartbeatAlertContract
+metadata:
+  product: agri-saas
+  deployment: single GCE VM (agrent, europe-west1-b), docker compose, no replicas
+  provider: GCP Cloud Monitoring
+  issue: '2825'
+  verified: '2026-12-21'   # created, and seen passing from every region before the policy was attached
+
+monitors:
+  - name: agrent-worker-heartbeat
+    gcp_uptime_check_id: agrent-worker-heartbeat-R-SMFAgZbhY
+    url: https://app.agrent.bg/api/readyz
+    method: GET
+    interval_seconds: 300
+    timeout_seconds: 10
+    expect:
+      status_classes: [2xx, 5xx]
+      json_path: $.capabilities.worker.state
+      json_path_matcher: regex
+      passing_states: [beating, unknown]
+    alert:
+      policy: 'agrent background worker stopped completing jobs (#2825)'
+      policy_id: '16297135894910933712'
+      fires_when: check failing from more than one region for 900s
+      notification: same email channel as agrent-readyz (one inbox, no rota — #981)
