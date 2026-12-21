@@ -11,7 +11,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { withApiErrorHandling } from '@/lib/errors/api';
-import { verifyPlatformApiKey, PlatformAdminError } from '@/lib/auth/platform-admin';
+import { platformKeyGate } from '@/lib/auth/platform-key-gate';
 import { transferTenantOwnership } from '@/app-layer/usecases/tenant-lifecycle';
 // IMPORTED, not declared here — #3359. See the sibling route and the schema
 // module for what two declarations of one body had already cost.
@@ -19,17 +19,8 @@ import { TransferTenantOwnershipSchema } from '@/app-layer/schemas/platform-tena
 
 export const POST = withApiErrorHandling(
     async (req: NextRequest, ctx: { params: Promise<{ slug: string }> }) => {
-        try {
-            verifyPlatformApiKey(req);
-        } catch (err) {
-            if (err instanceof PlatformAdminError) {
-                return NextResponse.json(
-                    { error: err.message },
-                    { status: err.status },
-                );
-            }
-            throw err;
-        }
+        const gate = platformKeyGate(req);
+        if (!gate.ok) return gate.response;
 
         const { slug } = await ctx.params;
         const body = TransferTenantOwnershipSchema.parse(await req.json());

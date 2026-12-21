@@ -16,7 +16,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { withApiErrorHandling } from '@/lib/errors/api';
-import { verifyPlatformApiKey, PlatformAdminError } from '@/lib/auth/platform-admin';
+import { platformKeyGate } from '@/lib/auth/platform-key-gate';
 import { createTenantWithOwner } from '@/app-layer/usecases/tenant-lifecycle';
 import { TENANT_CREATE_LIMIT } from '@/lib/security/rate-limit';
 // IMPORTED, not declared here — #3359. `platform-ops.paths.ts` documents
@@ -26,17 +26,8 @@ import { PlatformCreateTenantSchema } from '@/app-layer/schemas/platform-tenant-
 
 export const POST = withApiErrorHandling(
     async (req: NextRequest) => {
-        try {
-            verifyPlatformApiKey(req);
-        } catch (err) {
-            if (err instanceof PlatformAdminError) {
-                return NextResponse.json(
-                    { error: err.message },
-                    { status: err.status },
-                );
-            }
-            throw err;
-        }
+        const gate = platformKeyGate(req);
+        if (!gate.ok) return gate.response;
 
         const body = PlatformCreateTenantSchema.parse(await req.json());
         const result = await createTenantWithOwner({

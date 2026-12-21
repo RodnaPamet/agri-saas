@@ -66,15 +66,26 @@ function redactUrl(url: string): string {
 /**
  * Request headers never sent to Sentry.
  *
- * The first three are credentials. The rest carry the CALLER'S IP ADDRESS,
+ * The credential headers come first. The rest carry the CALLER'S IP ADDRESS,
  * which `beforeSend` did not touch before #1158 — so an operator's address
  * reached a third party whenever a proxy set one, independently of
  * the data-collection posture. Lower-cased because Sentry normalises header names.
  */
 const REDACTED_HEADERS = [
     'authorization',
+    'proxy-authorization',
     'cookie',
     'x-api-key',
+    // The platform-admin key — one shared credential for every platform
+    // console route, so an error event from any of them carried it to a third
+    // party in plain text. SCIM's bearer token rides `authorization` above.
+    'x-platform-admin-key',
+    // Further inbound secrets this API reads: the staging seed token, and the
+    // body signatures of the AV, Stripe and Svix webhooks.
+    'x-seed-token',
+    'x-av-signature',
+    'stripe-signature',
+    'svix-signature',
     'x-forwarded-for',
     'x-real-ip',
     'forwarded',
@@ -139,9 +150,16 @@ export function initSentry(
             // Redact sensitive request data
             if (event.request) {
                 if (event.request.headers) {
-                    const headers = { ...event.request.headers };
-                    for (const name of REDACTED_HEADERS) delete headers[name];
-                    event.request.headers = headers;
+                    // Compared case-INSENSITIVELY. Header names are
+                    // case-insensitive on the wire, and an event built from a
+                    // raw request can carry `X-Platform-Admin-Key` — which an
+                    // exact-key delete would leave in place.
+                    const redacted = new Set<string>(REDACTED_HEADERS);
+                    event.request.headers = Object.fromEntries(
+                        Object.entries(event.request.headers).filter(
+                            ([name]) => !redacted.has(name.toLowerCase()),
+                        ),
+                    );
                 }
                 // Never send full request body
                 if (event.request.data) {

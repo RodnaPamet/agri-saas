@@ -60,6 +60,30 @@ async function file(
     return filed;
 }
 
+const listings: string[] = [];
+
+/**
+ * A real listing in a given hidden state. `sellerTenantId` / `sellerUserId`
+ * are plain columns with no FK, so no tenant or user row is needed.
+ */
+async function makeListing(state: Record<string, string> = {}): Promise<string> {
+    const id = `el-p52-${randomUUID()}`;
+    await globalPrisma.$executeRawUnsafe(
+        `INSERT INTO "ExchangeListing"
+           ("id","sellerTenantId","sellerUserId","side","kind","commodity",
+            "quantityTonnes","regionCode","regionName","lat","lon","description","updatedAt")
+         VALUES ($1,$2,$3,'SELL'::"ExchangeSide",'CULTURE'::"ExchangeKind",
+                 'wheat',10,'BG-16','Пловдив',42.1,24.7,$4,NOW())`,
+        id, `t-p52-${randomUUID()}`, `u-p52-${randomUUID()}`, 'hidden-words-p52',
+    );
+    for (const [col, sql] of Object.entries(state)) {
+        await globalPrisma.$executeRawUnsafe(
+            `UPDATE "ExchangeListing" SET "${col}" = ${sql} WHERE "id" = $1`, id);
+    }
+    listings.push(id);
+    return id;
+}
+
 describeFn('P5.2 — report intake and the reporter read arm (#1593)', () => {
     beforeAll(async () => { await globalPrisma.$connect(); });
 
@@ -70,6 +94,11 @@ describeFn('P5.2 — report intake and the reporter read arm (#1593)', () => {
             );
             await globalPrisma.$executeRawUnsafe(
                 `DELETE FROM "ContentReport" WHERE "id" = ANY($1::text[])`, created,
+            );
+        }
+        if (listings.length) {
+            await globalPrisma.$executeRawUnsafe(
+                `DELETE FROM "ExchangeListing" WHERE "id" = ANY($1::text[])`, listings,
             );
         }
         await globalPrisma.$disconnect();
@@ -158,6 +187,43 @@ describeFn('P5.2 — report intake and the reporter read arm (#1593)', () => {
             // still gets a row, with the reason, because Art 16 requires an
             // answer either way.
             expect(rows[0].captureerror).toBe('SUBJECT_NOT_FOUND');
+        });
+
+        /**
+         * Through the APP's extended client: `ReportSnapshot.body` is
+         * encrypted, so a raw read returns an envelope that "contains" nothing
+         * whatever was captured (P9.3c's fixture trap).
+         */
+        async function snapshotOf(reportId: string) {
+            const { prisma: appPrisma } = await import('@/lib/prisma');
+            const row = await appPrisma.reportSnapshot.findFirst({
+                where: { reportId },
+                select: { body: true, captureError: true },
+            });
+            return { e: row?.captureError ?? null, body: row?.body ?? null };
+        }
+
+        it('captures a VISIBLE listing — the control for the hidden cases below', async () => {
+            const filed = await file(null, { subjectId: await makeListing() });
+            const snap = await snapshotOf(filed.id);
+            expect(snap.e).toBeNull();
+            expect(snap.body).toContain('hidden-words-p52');
+        });
+
+        it.each([
+            ['WITHDRAWN', { status: `'WITHDRAWN'::"ExchangeListingStatus"` }],
+            ['EXPIRED by date', { expiresAt: `NOW() - INTERVAL '1 day'` }],
+            ['suppressed for the seller\u2019s deletion', { suppressedForDeletionAt: 'NOW()' }],
+            ['removed by a moderator', { removedByModerationAt: 'NOW()' }],
+        ])('does NOT copy a %s listing into the snapshot', async (_label, state) => {
+            // The anonymous route reaches this capture, which runs privileged:
+            // reading by id alone copied content the notifier could not see.
+            const filed = await file(null, { subjectId: await makeListing(state) });
+            const snap = await snapshotOf(filed.id);
+            expect(snap.e).toBe('SUBJECT_NOT_VISIBLE');
+            expect(snap.body).toBe('');
+            // And the notifier is told nothing either way.
+            expect(Object.keys(filed).sort()).toEqual(['id', 'status']);
         });
 
         it('records an UNCAPTURABLE subject kind distinctly from a missing one', async () => {

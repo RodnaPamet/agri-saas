@@ -28518,7 +28518,7 @@ exports[`API contract — per-schema snapshots schema: QueuedNotice 1`] = `
         "capturedAt",
         "captureError"
       ],
-      "description": "Whether evidence was captured and, if not, why. \`SUBJECT_NOT_FOUND\` means the content was gone before the capture ran — the normal case for a notice about something real — and \`SUBJECT_KIND_NOT_CAPTURABLE\` means that surface has no capture path yet. The two are distinct so a deleted listing is not confused with a gap in our own code."
+      "description": "Whether evidence was captured and, if not, why. \`SUBJECT_NOT_FOUND\` means the content was gone before the capture ran — the normal case for a notice about something real — and \`SUBJECT_KIND_NOT_CAPTURABLE\` means that surface has no capture path yet. The two are distinct so a deleted listing is not confused with a gap in our own code. \`SUBJECT_NOT_VISIBLE\` means a LISTING exists but was hidden when the notice arrived — withdrawn, expired, suppressed for its seller’s account deletion, or removed by a moderator — so its content was deliberately NOT copied: the notifier could not have seen it."
     }
   },
   "required": [

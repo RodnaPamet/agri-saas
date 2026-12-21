@@ -150,6 +150,9 @@ describe('§2 a correlation id is never stored as an attribution', () => {
     });
 });
 
+/** A call — not a mention — of the raw key check. */
+const DIRECT_KEY_CALL = /\bverifyPlatformApiKey\s*\(/;
+
 describe('§3 every keyed route gates through the shared helper', () => {
     const apiFiles = collectSourceFiles({ roots: ['src/app/api'], extensions: ['.ts'] })
         .map((f) => path.relative(ROOT, f));
@@ -174,6 +177,35 @@ describe('§3 every keyed route gates through the shared helper', () => {
         // reviewer's name out of the request body (#3358).
         const offenders = keyed.filter((rel) => /function\s+platformGate\s*\(/.test(read(rel)));
         expect(offenders).toEqual([]);
+    });
+
+    it('NO route calls verifyPlatformApiKey INLINE — the gate is the only door', () => {
+        // The named-helper rule above missed the commonest shape: a
+        // `try { verifyPlatformApiKey(req) } catch (err) { … }` written
+        // straight into the handler, with no `platformGate` function to
+        // match. Nine routes carried it while this file reported the count as
+        // zero. A direct call is the hand-rolled gate whatever it is wrapped
+        // in, so the rule is now about the CALL, not about a function name.
+        const offenders = apiFiles.filter((rel) => DIRECT_KEY_CALL.test(read(rel)));
+        expect(offenders).toEqual([]);
+    });
+
+    it('MUTATION: an inline try/catch around the key check is caught', () => {
+        const inline = blankNonCode(
+            `export const GET = withApiErrorHandling(async (req: NextRequest) => {
+                 try { verifyPlatformApiKey(req); } catch (err) { throw err; }
+             });`,
+            { strings: false },
+        );
+        expect(DIRECT_KEY_CALL.test(inline)).toBe(true);
+        // The shared gate is not reported, and neither is a COMMENT naming the
+        // function — which several route docblocks do.
+        const shared = blankNonCode(
+            `// \`verifyPlatformApiKey(req)\` is wrapped by the gate.
+             const gate = platformKeyGate(req); if (!gate.ok) return gate.response;`,
+            { strings: false },
+        );
+        expect(DIRECT_KEY_CALL.test(shared)).toBe(false);
     });
 
     it('MUTATION: a 14th hand-rolled gate is caught', () => {

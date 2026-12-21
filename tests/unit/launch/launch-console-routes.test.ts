@@ -145,3 +145,18 @@ describe('manual rollback', () => {
         expect(notify).not.toHaveBeenCalled();
     });
 });
+
+describe('the console GET limits itself (P11.9)', () => {
+    it('answers 429 once API_READ_LIMIT is spent', async () => {
+        const { console: c } = load(REAL_KEY);
+        const { API_READ_LIMIT } = require('@/lib/security/rate-limit');
+        let last = 0;
+        for (let i = 0; i < API_READ_LIMIT.maxAttempts; i++) {
+            last = (await c.GET(makeReq({ key: REAL_KEY }))).status;
+        }
+        expect(last).toBe(200);
+        const over = await c.GET(makeReq({ key: REAL_KEY }));
+        expect(over.status).toBe(429);
+        expect(readLaunchState).toHaveBeenCalledTimes(API_READ_LIMIT.maxAttempts);
+    });
+});

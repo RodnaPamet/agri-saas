@@ -89,6 +89,7 @@ type Outcome =
     | 'NOT_FOUND'
     | 'NOT_PERFORMABLE'
     | 'SUSPEND_TARGET_REQUIRED'
+    | 'ALREADY_DECIDED'
     | 'FAILED';
 
 export function ModerationQueueClient({ tenantSlug }: { tenantSlug: string }) {
@@ -154,6 +155,14 @@ export function ModerationQueueClient({ tenantSlug }: { tenantSlug: string }) {
             if (code === 'MODERATION_ACTION_NOT_PERFORMABLE') setOutcome('NOT_PERFORMABLE');
             else if (code === 'SUSPEND_TARGET_REQUIRED') setOutcome('SUSPEND_TARGET_REQUIRED');
             else if (code === 'MODERATION_NOTICE_NOT_FOUND') setOutcome('NOT_FOUND');
+            else if (code === 'NOTICE_ALREADY_DECIDED') {
+                // A double submit, or another moderator got there first.
+                // Nothing was written; refresh so the decided notice leaves
+                // this view rather than inviting a third attempt.
+                setOutcome('ALREADY_DECIDED');
+                setOpenId(null);
+                await mutate();
+            }
             else setOutcome('FAILED');
         } finally {
             setBusy(false);
@@ -196,6 +205,11 @@ export function ModerationQueueClient({ tenantSlug }: { tenantSlug: string }) {
 
                 {outcome === 'ACTED' ? (
                     <InlineNotice variant="success">{t('outcome.ACTED')}</InlineNotice>
+                ) : null}
+                {/* At the TOP, like ACTED: the refresh removes the decided
+                    notice, and its panel with it. */}
+                {outcome === 'ALREADY_DECIDED' ? (
+                    <InlineNotice variant="warning">{t('outcome.ALREADY_DECIDED')}</InlineNotice>
                 ) : null}
 
                 {isLoading ? <Skeleton className="h-24" /> : null}
