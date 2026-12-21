@@ -162,6 +162,7 @@ interface IndexRowInput {
     cadastralId: string;
     geometry: CadastreLookupFeature['geometry'] | null;
     nusetype: string | null;
+    locality: string | null;
 }
 
 /**
@@ -210,7 +211,7 @@ async function reprojectToWgs84(
                     geometry = null;
                 }
             }
-            out.push({ cadastralId: parcel.cadastralId, geometry, nusetype: parcel.nusetype });
+            out.push({ cadastralId: parcel.cadastralId, geometry, nusetype: parcel.nusetype, locality: parcel.locality });
         });
     }
     return out;
@@ -232,6 +233,7 @@ async function replaceSettlementIndex(
                     ekatte,
                     geometry: row.geometry === null ? Prisma.DbNull : (row.geometry as Prisma.InputJsonValue),
                     nusetype: row.nusetype,
+                    locality: row.locality,
                     // The viewport overlay's read key (#3325), DERIVED from the
                     // outline that is being written in this same row — so the
                     // box can never describe a different shape than the one

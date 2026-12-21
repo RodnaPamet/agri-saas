@@ -1149,6 +1149,10 @@ model CadastreLookupParcel {
   geometry    Json?
   /// The archive's land-use code (НТП, the `usecode` column), verbatim.
   nusetype    String?
+  /// The местност the archive's `place` column names («ДИНИЩЕТО») — #3666,
+  /// owner 2026-12-21. Its OWN column in КАИС, so the address column stays
+  /// dropped as before. Null for a parcel the archive names none for.
+  locality    String?
   /// Bounding box of `geometry` in WGS84 degrees, DERIVED from it when the
   /// settlement is indexed (`lib/cadastre/parcel-bbox.ts`) — four numbers, not
   /// a second copy of the outline. The viewport overlay (#3325) filters on
@@ -1167,6 +1171,7 @@ model CadastreLookupParcel {
   /// extent. `ekatte` leads because the overlay only ever asks about the
   /// settlements the farm has a field in, so it is the selective column.
   @@index([ekatte, minLon, maxLon])
+  @@index([ekatte, locality])
 }
 
 /// One row per settlement whose lookup index is in `CadastreLookupParcel` —

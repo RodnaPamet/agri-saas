@@ -49,6 +49,7 @@ import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { CadastreLookupResponseSchema } from '@/lib/dto/cadastre-lookup.dto';
 import { CadastreOverlayResponseSchema } from '@/lib/dto/cadastre-overlay.dto';
 import {
+    CadastreLocalitySearchResponseSchema,
     CadastreSearchResponseSchema,
     CadastreWithinRequestSchema,
     FieldCadastreResponseSchema,
@@ -277,6 +278,40 @@ export function registerCadastreAndReportPaths(registry: OpenAPIRegistry): void 
             status: 200,
             description: 'The search — see the operation description.',
             schema: CadastreSearchResponseSchema,
+            headers: {
+                'Retry-After': {
+                    description: 'Present exactly when `state` is `pending`: whole seconds before asking again.',
+                    schema: { type: 'integer', minimum: 1 },
+                },
+            },
+        },
+    });
+
+    op(registry, {
+        method: 'get',
+        path: '/api/t/{tenantSlug}/cadastre/parcels/by-locality',
+        operationId: 'searchCadastreByLocality',
+        summary: 'Cadastre parcels by местност',
+        description:
+            'Имоти whose местност CONTAINS `q`, case-insensitively, within the settlements `ekatte` names (#3666; ' +
+            'owner 2026-12-21): «динищ» finds «ДИНИЩЕТО». The местност is the КАИС archive\'s own `place` column; the ' +
+            'address column is never stored. The settlements are read from the same index as `/cadastre/parcels/search`, ' +
+            'each indexed on demand, so `state` reads the same way — `ok` once any of them is indexed.\n\n' +
+            '`ekatte`: comma-separated five-digit codes, at most 10 (a phone sends its fields\' settlements). A `q` with ' +
+            'fewer than two letters, or no valid code, is a 200 with `invalid: true` and nothing searched.\n\n' +
+            '`localities` names the matching местности (at most 20); `features` are their parcels, the first 50 in numeric ' +
+            'order, each carrying `properties.locality`; `truncated` says when more matched.\n\n' +
+            'A MECHANISATOR is refused at the Edge with 403 `operator_scope`, as on every `/cadastre` route.',
+        tags: ['Cadastre'],
+        params: TenantParams,
+        query: z.object({
+            q: z.string().openapi({ description: 'Part of a местност name, two letters or more.', example: 'динищ' }),
+            ekatte: z.string().openapi({ description: 'Comma-separated settlement codes, at most 10.', example: '20688,15655' }),
+        }),
+        success: {
+            status: 200,
+            description: 'The search — see the operation description.',
+            schema: CadastreLocalitySearchResponseSchema,
             headers: {
                 'Retry-After': {
                     description: 'Present exactly when `state` is `pending`: whole seconds before asking again.',
