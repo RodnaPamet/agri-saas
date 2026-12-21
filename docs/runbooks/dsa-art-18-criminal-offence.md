@@ -1,0 +1,76 @@
+# Runbook — notifying a suspected criminal offence (DSA Art 18)
+
+> **DRAFT for the owner and their lawyer (OD10). Not legal advice.** Every
+> line marked **TO CONFIRM** is a question for the lawyer, not a fact.
+> Refs #3678 (gap G-13 in `docs/compliance/gaps.md`).
+
+## The duty, in one paragraph
+
+A hosting provider that becomes **aware of information giving rise to a
+suspicion that a criminal offence involving a threat to the life or safety of a
+person or persons has taken place, is taking place or is likely to take
+place** must **promptly** inform the law-enforcement or judicial authorities of
+the Member State(s) concerned, and provide **all relevant information
+available**. If the Member State concerned cannot be identified with reasonable
+certainty, inform the authorities of the Member State where the provider is
+established (Bulgaria), or Europol, or both. The duty applies whatever the
+provider's size (`docs/compliance/dsa-size-determination.md`).
+
+It is narrower than "anything illegal": an illegal listing or a defamatory post
+is handled through the normal notice flow. This runbook is for a **threat to
+life or safety** — a credible threat to kill or harm, a plan to attack, child
+sexual abuse material, someone saying they are about to harm themselves.
+
+## There is no code path, on purpose
+
+Moderation (`src/app-layer/usecases/moderation.ts`) has no "notified the
+police" outcome, and none is proposed: how often this happens is expected to be
+rarely or never, and a button that sends data to an authority is a surface
+someone can press by mistake. The procedure is manual. What the code DOES give
+you is the evidence: a notice carries a `ReportSnapshot` captured when it was
+filed, so the content survives its author deleting it.
+
+## What to do
+
+1. **Danger now? Call 112 first.** If a person may be harmed in the next hours,
+   the emergency number comes before everything below, including reading the
+   rest of this page.
+2. **Decide whether it is in scope.** Threat to life or safety, and a suspicion
+   a reasonable person would hold — not proof. When in doubt, notify: the duty
+   is triggered by suspicion, and the cost of an unnecessary notification is far
+   smaller than the cost of a missed one.
+3. **Preserve before acting.** Do not remove the content or suspend the account
+   until what will be sent has been gathered: the snapshot from the moderation
+   console (`GET /api/admin/moderation/notices`), the subject's id and kind, the
+   timestamps, and the account and farm it belongs to. If the account has
+   asked to be deleted, the erasure sweep runs after the 30-day grace period —
+   **there is no legal hold yet** (see "Open items"), so act inside it.
+4. **Notify the authority.** **TO CONFIRM (lawyer):** which authority receives
+   it in Bulgaria and through which channel — candidates are the МВР (the
+   cybercrime unit of ГДБОП) and the прокуратура. Send:
+   - what was said or shown, as captured (the snapshot text or file);
+   - when, and where on the platform (listing, channel post, direct message);
+   - the account(s) involved: the identifiers we hold for them, and only what
+     is relevant to the suspicion (data minimisation still applies; the legal
+     basis for sending it is GDPR Art 6(1)(c));
+   - why we suspect an offence, in a sentence.
+   If the people involved are clearly outside Bulgaria, **TO CONFIRM
+   (lawyer):** whether to notify that country's authority directly, Europol, or
+   both.
+5. **Then moderate.** Act on the content through the console as for any notice
+   (`CONTENT_REMOVED`, `ACCOUNT_SUSPENDED`, …), so the decision and its
+   statement of reasons are recorded. **TO CONFIRM (lawyer):** whether the
+   statement of reasons may be delayed or limited so as not to warn a suspect
+   while an investigation is open.
+6. **Record that you notified.** Until there is a place in the product for it,
+   keep a dated note — which authority, when, by whom, what was sent, the
+   reference they gave — in the operator's private records, **never** in this
+   public repository or its issue tracker.
+
+## Open items
+
+- **No legal hold.** Nothing stops `account-erasure-sweep` erasing an account
+  an authority has asked us to preserve. If that request ever arrives, cancel
+  the erasure by hand and open an issue for a hold mechanism.
+- **The authority and channel** (step 4) and the **statement-of-reasons
+  question** (step 5) wait on the lawyer (#3678).
