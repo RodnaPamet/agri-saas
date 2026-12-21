@@ -219,20 +219,23 @@ describeFn('#2961 — a thread is readable, and resolved state is visible', () =
         expect(row.body).toBe('нарушение');
     }, 60_000);
 
-    it('serves the thread of a HIDDEN PARENT', async () => {
-        // Withholding it would let the moderation of ONE post silently remove
-        // other people's words, and the feed already shows a hidden parent
-        // rather than omitting it precisely so its replies do not dangle.
+    it('serves NO thread under a parent a MODERATOR removed — and says so', async () => {
+        // Owner ruling 2026-12-21 reversed this case: a thread under a removed
+        // post is where the removed content is quoted and answered, so it goes
+        // with the decision. An EMPTY page with `parentHidden`, never a 404 —
+        // the feed still shows the parent as `deleted` — and never a silent
+        // empty page, which would read as "nobody answered". The author's OWN
+        // retraction still serves its thread; `p11-9-channel-bans-rls` holds
+        // that control.
         const parent = await postToChannel(ctxFor(ASKER), channelId, { body: 'скрит родител' });
-        const reply = await replyToPost(ctxFor(MEMBER), parent.postId, { body: 'оцелява' });
+        await replyToPost(ctxFor(MEMBER), parent.postId, { body: 'под решението' });
         await prisma.channelPost.update({
             where: { id: parent.postId },
             data: { removedByModerationAt: new Date() },
         });
 
         const thread = await readPostReplies(ctxFor(MEMBER), parent.postId, {});
-        expect(thread.replies.map((r) => r.id)).toEqual([reply.postId]);
-        expect(thread.replies[0]!.body).toBe('оцелява');
+        expect(thread).toEqual({ replies: [], hasMore: false, parentHidden: true });
     }, 60_000);
 
     it('refuses a reply\'s own thread, rather than answering an empty page', async () => {
