@@ -39,6 +39,9 @@ const SCAN_DIR = 'src/app/t/[tenantSlug]/(app)';
  * absence of a gear; PRs that mount a gear should REMOVE the entry.
  */
 const EXEMPTIONS: Record<string, string> = {
+    // «Рента за година» (#3636).
+    "rent/year/RentYearClient.tsx":
+        "(a) a calculation, not a record list: six FIXED columns — owner, parcels, area, rent, paid, due — each one a part of the answer the page gives, and the CSV carries the same set. Hiding «Остава» or «Платено» would make the row a wrong statement about what is owed, so a gear would offer a choice that only misleads.",
     // #493 — the superuser usage console.
     "admin/usage/UsageConsoleClient.tsx":
         "(a) cross-tenant aggregation, not a record list. A column gear hides and shows columns; these three tables have three or four FIXED columns each — name, events, people, last seen — and every one of them is the answer to the question the page asks. There is nothing a reader would plausibly want hidden, so the gear would be chrome offering a choice nobody has.",

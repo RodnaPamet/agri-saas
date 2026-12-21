@@ -452,7 +452,10 @@ const ROOT = path.resolve(__dirname, '../..');
 // 302 → 303 (#3664): `farm-markers` — a reader cannot add, a writer's hold
 // posts the held point, and removal goes through the undo window; at both
 // viewports.
-const RENDERED_TEST_FLOOR = 303;
+// 303 → 304 (#3636, rent by owner): `rent-year-page` — «Рента за година»,
+// EUR and kg side by side, the kg in EUR only at the farm's price, the
+// payments note and what could not be counted; a reader gets no price field.
+const RENDERED_TEST_FLOOR = 304;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,

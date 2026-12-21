@@ -14,6 +14,7 @@ import {
     LandPropertyUpdateSchema,
     LeasePropertiesSchema,
 } from '@/app-layer/schemas/land-property.schemas';
+import { RentPriceSchema } from '@/app-layer/schemas/land-rent.schemas';
 
 const TenantParams = z.object({
     tenantSlug: z.string().openapi({ param: { name: 'tenantSlug', in: 'path' }, example: 'acme' }),
@@ -65,7 +66,9 @@ const PropertyOwners = z
     })
     .openapi('LandPropertyOwners');
 
-const Property = z
+// One shape, two registered names: extending a REGISTERED schema emits an
+// `allOf` over a $ref, which the breaking-change gate cannot read through.
+const PropertyShape = z
     .object({
         id: z.string(),
         cadastralId: z.string().openapi({ description: 'Dotted: ЕКАТТЕ.масив.имот.', example: '20688.13.2' }),
@@ -76,10 +79,89 @@ const Property = z
         shares: z.array(z.object({ ownerId: z.string(), numerator: z.number().int(), denominator: z.number().int() }))
             .openapi({ description: 'The deed shares on record — not read down the heirs; that is `…/owners`.' }),
         leaseIds: z.array(z.string()).openapi({ description: 'The lease contracts that list it.' }),
-    })
-    .openapi('LandProperty');
+    });
+const Property = PropertyShape.openapi('LandProperty');
 
 const Ack = z.object({ id: z.string() });
+
+const RentLine = z.object({
+    leaseId: z.string(),
+    propertyId: z.string(),
+    cadastralId: z.string(),
+    locality: z.string().nullable(),
+    landCategory: z.string().nullable(),
+    numerator: z.number().int(),
+    denominator: z.number().int(),
+    areaDca: z.number().openapi({ description: 'The person\'s part of the имот: its area × their share.' }),
+    rate: z.number(),
+    unit: z.enum(['€/дка', 'кг/дка']),
+    rent: z.number(),
+});
+
+const OwnerRent = z
+    .object({
+        ownerId: z.string(),
+        fullName: z.string(),
+        deceased: z.boolean().openapi({ description: 'A deceased owner with no heirs recorded keeps their share.' }),
+        lines: z.array(RentLine),
+        areaDca: z.number(),
+        rentEur: z.number(),
+        rentKg: z.number(),
+        rentKgInEur: z.number().nullable().openapi({ description: 'The rent in kind at the season\'s typed price; null when none is typed.' }),
+        paidEur: z.number(),
+        paidKg: z.number(),
+        dueEur: z.number(),
+        dueKg: z.number(),
+    })
+    .openapi('OwnerRent');
+
+const RentTotals = z.object({
+    areaDca: z.number(),
+    rentEur: z.number(),
+    rentKg: z.number(),
+    rentKgInEur: z.number().nullable(),
+    paidEur: z.number(),
+    paidKg: z.number(),
+    dueEur: z.number(),
+    dueKg: z.number(),
+});
+
+const OwnerRentRoll = z
+    .object({
+        seasonYear: z.number().int(),
+        producePricePerTonneEur: z.number().nullable(),
+        owners: z.array(OwnerRent),
+        totals: RentTotals,
+        unresolved: z
+            .array(
+                z.object({
+                    reason: z.enum(['NO_RATE', 'UNIT_NOT_PER_DCA', 'NO_AREA', 'SHARES_INCOMPLETE', 'NO_HEIRS']),
+                    leaseId: z.string().nullable(),
+                    lessorName: z.string().nullable(),
+                    propertyId: z.string().nullable(),
+                    cadastralId: z.string().nullable(),
+                    ownerId: z.string().nullable(),
+                    fullName: z.string().nullable(),
+                }),
+            )
+            .openapi({ description: 'What could not be counted, never silently dropped.' }),
+        options: z.object({
+            leases: z.array(z.object({ id: z.string(), lessorName: z.string() })),
+            localities: z.array(z.string()),
+            landCategories: z.array(z.string()),
+        }),
+        truncated: z.boolean(),
+        leaseCap: z.number().int(),
+    })
+    .openapi('OwnerRentRoll');
+
+const RentQuery = z.object({
+    year: z.string().optional().openapi({ param: { name: 'year', in: 'query' }, example: '2026' }),
+    leaseId: z.string().optional().openapi({ param: { name: 'leaseId', in: 'query' } }),
+    locality: z.string().optional().openapi({ param: { name: 'locality', in: 'query' } }),
+    landCategory: z.string().optional().openapi({ param: { name: 'landCategory', in: 'query' } }),
+    format: z.enum(['csv']).optional().openapi({ param: { name: 'format', in: 'query' } }),
+});
 
 export function registerLandOwnerPaths(registry: OpenAPIRegistry): void {
     op(registry, {
@@ -230,7 +312,19 @@ export function registerLandOwnerPaths(registry: OpenAPIRegistry): void {
         tags: ['Leases'],
         params: LeaseParams,
         extraResponses: codedErrorResponses({ 404: 'LEASE_NOT_FOUND.' }),
-        success: { status: 200, description: 'The имоти.', schema: z.object({ properties: z.array(Property) }) },
+        success: {
+            status: 200,
+            description: 'The имоти.',
+            schema: z.object({
+                properties: z.array(
+                    PropertyShape.extend({
+                        leaseRentAmount: z.number().nullable().openapi({
+                            description: 'This contract\'s own rent per дка for the имот, in the contract\'s unit; null reads the contract\'s rate.',
+                        }),
+                    }).openapi('LeaseLandProperty'),
+                ),
+            }),
+        },
     });
     op(registry, {
         method: 'put',
@@ -245,5 +339,35 @@ export function registerLandOwnerPaths(registry: OpenAPIRegistry): void {
             404: 'LEASE_NOT_FOUND, LAND_PROPERTY_NOT_FOUND.',
         }),
         success: { status: 200, description: 'Recorded.', schema: z.object({ leaseId: z.string(), properties: z.number().int() }) },
+    });
+    op(registry, {
+        method: 'get',
+        path: '/api/t/{tenantSlug}/arenda/rent',
+        operationId: 'getOwnerRentRoll',
+        summary: '«Рента за година»: each person\'s rent from the register',
+        description:
+            'Each имот on a contract × its area × each holder\'s share, read down the heirs, × the contract\'s (or the имот\'s own) rent per дка. '
+            + 'Payments are per contract and are shared out in proportion to each holder\'s rent on it. `format=csv` returns the rows as CSV.',
+        tags: ['Leases'],
+        params: TenantParams,
+        query: RentQuery,
+        extraResponses: codedErrorResponses({ 400: 'REPORT_YEAR_INVALID.' }),
+        success: { status: 200, description: 'The roll.', schema: OwnerRentRoll },
+    });
+    op(registry, {
+        method: 'put',
+        path: '/api/t/{tenantSlug}/arenda/rent/price',
+        operationId: 'setRentProducePrice',
+        summary: 'The season\'s price per tonne for rent in kind',
+        description: 'Typed by the farm, never a market price; null clears it.',
+        tags: ['Leases'],
+        params: TenantParams,
+        body: RentPriceSchema,
+        extraResponses: codedErrorResponses({ 400: 'INVALID_JSON, INVALID_BODY.' }),
+        success: {
+            status: 200,
+            description: 'Recorded.',
+            schema: z.object({ seasonYear: z.number().int(), pricePerTonneEur: z.number().nullable() }),
+        },
     });
 }
