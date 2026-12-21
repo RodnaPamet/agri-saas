@@ -112,6 +112,7 @@ Answered while writing the P11.4 compliance pack (#1202, `docs/compliance/`).
 | **OD37** | **Average monthly active recipients (Art 24(2) method)**: distinct signed-in accounts with any authenticated activity in a calendar month, averaged over six months, from the usage events already recorded. Anonymous visitors are not counted. |
 | **OD38** | **Processors with DPAs accepted:** Google Cloud, Anthropic (standard commercial API terms — NOT zero data retention), Resend (EU region), Sentry (EU region). |
 | **OD39** | **The national launch waits until Агрент ООД is registered** and `/privacy` and the Terms name it — a hard precondition in `docs/runbooks/launch.md`. |
+| **OD40** | **Linked enterprise and launch gates.** The owner controls «Инфлект» ЕООД (>50%), a linked enterprise; combined, the two are still MICRO. Neither a deputy moderator nor the lawyer's review of the compliance pack blocks the launch — both are known gaps closed after it. The only P11.4 launch precondition stays OD39. |
 
 ## Consequences worth stating
 

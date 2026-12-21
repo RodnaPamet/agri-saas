@@ -67,14 +67,26 @@ Rules that matter here:
 turnover / balance-sheet total ≤ €2 million. The yearly figures above stay
 blank until the first financial year closes.
 
-**Lawyer to confirm the linked-enterprise point before relying on it.** If the
-owner controls another company (>50%) — the entity currently named on
-`/privacy`, or the operators of the products sharing this GCP project and host
-— that company's staff and money are ADDED to Агрент ООД's (Annex Art 3 and
-Art 6). A new company does not escape aggregation by being new.
+**Linked-enterprise test (owner's stated fact, OD40, 2026-12-21).** The owner
+controls one other company by more than 50%: «Инфлект» ЕООД. Under the Annex
+(Art 3(3) and Art 6(2)) that makes it a LINKED enterprise, so 100% of its staff,
+turnover and balance-sheet total are added to Агрент ООД's. The owner states
+that the two COMBINED are still micro:
 
-**Result:** ☒ micro ☐ small ☐ neither — declared by the owner, 2026-12-21;
-countersigned by the lawyer ____ on ____
+| Test (combined Агрент ООД + Инфлект ЕООД) | Ceiling (micro) | Owner's statement |
+|---|---|---|
+| Staff headcount (AWU) | < 10 | below |
+| Annual turnover | ≤ €2 million | at or below — **or** |
+| Annual balance-sheet total | ≤ €2 million | at or below |
+
+The figures behind the statement are the owner's and are not in this public
+repository. A lawyer can check the result from Инфлект ЕООД's filed annual
+accounts (Търговски регистър) plus Агрент ООД's first-year estimate. That check
+is a known gap to close AFTER launch (G-17); it does not block the launch
+(OD40).
+
+**Result:** ☒ micro ☐ small ☐ neither — declared by the owner for the linked
+group, 2026-12-21; lawyer's check ____ on ____ (post-launch, G-17)
 
 ## 4. What the exemption removes — if micro or small
 
