@@ -24,18 +24,39 @@
  * So the policy has to be applied per HOP, which means taking the redirect
  * loop back from `fetch` — `redirect: 'manual'`, inspect, re-check, repeat.
  *
- * ## What it does NOT close
+ * ## DNS rebinding — closed at CONNECT time (P11.9)
  *
- * DNS rebinding. Each hop resolves, is checked, and is then re-resolved by the
- * HTTP client; the answer can change in between. The per-hop timeout bounds the
- * window. Closing it properly needs an agent that pins the resolved address,
- * which is a different piece of work.
+ * This used to say it did NOT close rebinding: each hop was resolved and
+ * checked by `assertPublicAddress`, then re-resolved by `fetch`, and the answer
+ * could change in between (a name answering public, then `10.x`). The pre-check
+ * is also CACHED for five minutes, which made the window wider than it looked.
+ *
+ * Global `fetch` (undici) offers no lookup hook without importing `undici` as a
+ * production dependency, so each hop is now sent with `node:https` (`node:http`
+ * only for the `http:` URLs a test reaches by stubbing the structural layer),
+ * whose `lookup` option is ours: {@link guardedLookup} resolves the name and
+ * refuses with {@link BlockedRequestError} if ANY answer is private — on the
+ * very resolution the socket then connects to. There is no second resolution
+ * left to rebind. `assertPublicAddress` stays as the cheap pre-check whose
+ * refusal reads better in logs.
+ *
+ * Everything else is unchanged: the per-hop policy, `redirect` handled here,
+ * `maxRedirects: 0` refusing any redirect, the per-hop `AbortSignal.timeout`
+ * (which still covers reading the body), and the return type — a WHATWG
+ * `Response` — so every caller's size caps and error shapes hold.
  *
  * @module lib/security/safe-fetch
  */
+import * as http from 'node:http';
+import * as https from 'node:https';
+import { lookup as dnsLookup, type LookupAddress, type LookupOptions } from 'node:dns';
+import { Readable } from 'node:stream';
+import * as zlib from 'node:zlib';
+
 import {
     checkWebhookUrl,
     assertPublicAddress,
+    isPrivateAddress,
 } from './webhook-safety';
 
 /** Refusal by the SSRF policy — distinct from a transport or HTTP error. */
@@ -83,13 +104,7 @@ export async function fetchPublicUrl(
         const resolved = await assertPublicAddress(structural.host!);
         if (!resolved.ok) throw new BlockedRequestError(resolved.reason ?? 'refused');
 
-        const res = await fetch(url, {
-            method,
-            headers,
-            body,
-            redirect: 'manual',
-            signal: AbortSignal.timeout(timeoutMs),
-        });
+        const res = await requestOnce(url, { method, headers, body, timeoutMs });
 
         if (!REDIRECT_STATUSES.has(res.status)) return res;
 
@@ -107,4 +122,87 @@ export async function fetchPublicUrl(
         // are on, not against the original URL.
         url = new URL(location, url).toString();
     }
+}
+
+type LookupCallback = (
+    err: NodeJS.ErrnoException | null,
+    address: string | LookupAddress[],
+    family?: number,
+) => void;
+
+/**
+ * The connect-time resolver. Resolves ALL addresses and refuses the hop if any
+ * is private, so the address the socket uses is one this function vetted.
+ * Answers in whichever shape the caller asked for (`all` or a single address),
+ * because Node's happy-eyeballs path asks for `all`.
+ */
+export function guardedLookup(
+    hostname: string,
+    options: LookupOptions | number,
+    callback: LookupCallback,
+): void {
+    const wantAll = typeof options === 'object' && options !== null && options.all === true;
+    const family = typeof options === 'number' ? options : (options?.family ?? 0);
+    dnsLookup(hostname, { all: true, family: family as 0 | 4 | 6 }, (err, addresses) => {
+        if (err) return callback(err, wantAll ? [] : '', undefined);
+        const list = addresses as LookupAddress[];
+        const bad = list.find((a) => isPrivateAddress(a.address));
+        if (bad || list.length === 0) {
+            const reason = bad ? `${hostname} resolves to private ${bad.address}` : `cannot resolve ${hostname}`;
+            return callback(new BlockedRequestError(reason) as NodeJS.ErrnoException, wantAll ? [] : '', undefined);
+        }
+        if (wantAll) return callback(null, list);
+        return callback(null, list[0].address, list[0].family);
+    });
+}
+
+/** Statuses a `Response` must not carry a body for. */
+const NULL_BODY_STATUSES = new Set([101, 103, 204, 205, 304]);
+
+/**
+ * One hop, as a WHATWG `Response`. `fetch` decompresses transparently and
+ * callers read text, so a compressed body is decoded here too.
+ */
+function requestOnce(
+    rawUrl: string,
+    opts: { method: string; headers?: Record<string, string>; body?: string; timeoutMs: number },
+): Promise<Response> {
+    const url = new URL(rawUrl);
+    const transport = url.protocol === 'http:' ? http : https;
+    const signal = AbortSignal.timeout(opts.timeoutMs);
+    return new Promise<Response>((resolve, reject) => {
+        const req = transport.request(
+            url,
+            { method: opts.method, headers: opts.headers, lookup: guardedLookup, signal },
+            (res) => {
+                const headers = new Headers();
+                const raw = res.rawHeaders;
+                for (let i = 0; i + 1 < raw.length; i += 2) headers.append(raw[i], raw[i + 1]);
+                const status = res.statusCode ?? 0;
+
+                let stream: NodeJS.ReadableStream = res;
+                const encoding = (res.headers['content-encoding'] ?? '').toLowerCase().trim();
+                if (encoding === 'gzip' || encoding === 'x-gzip') stream = res.pipe(zlib.createGunzip());
+                else if (encoding === 'deflate') stream = res.pipe(zlib.createInflate());
+                else if (encoding === 'br') stream = res.pipe(zlib.createBrotliDecompress());
+                if (stream !== res) {
+                    headers.delete('content-encoding');
+                    headers.delete('content-length');
+                    res.on('error', (e) => (stream as unknown as Readable).destroy(e));
+                }
+
+                const nullBody = NULL_BODY_STATUSES.has(status) || opts.method === 'HEAD';
+                if (nullBody) res.resume();
+                resolve(
+                    new Response(
+                        nullBody ? null : (Readable.toWeb(stream as Readable) as ReadableStream<Uint8Array>),
+                        { status, statusText: res.statusMessage, headers },
+                    ),
+                );
+            },
+        );
+        req.on('error', (err) => reject(err));
+        if (opts.body !== undefined) req.write(opts.body);
+        req.end();
+    });
 }

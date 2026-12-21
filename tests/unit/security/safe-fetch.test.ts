@@ -47,6 +47,12 @@ jest.mock('@/lib/security/webhook-safety', () => {
                 return { ok: false, reason: 'malformed URL' };
             }
         },
+        // P11.9: the connect-time guard (`guardedLookup`) consults this, and
+        // `localhost` really does resolve to loopback. Stubbed for the same
+        // reason as the two layers around it — this file is about the
+        // redirect loop; the rebinding guard has its own suite,
+        // `safe-fetch-rebinding.test.ts`, which stubs nothing of the policy.
+        isPrivateAddress: () => false,
         assertPublicAddress: (host: string) =>
             Promise.resolve(
                 blockedHosts.has(host)
