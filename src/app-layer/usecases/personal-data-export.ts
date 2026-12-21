@@ -257,6 +257,7 @@ export async function exportPersonalData(userId: string): Promise<PersonalDataEx
             // owner to withhold it for, which is the test every
             // `OMITTED_BY_DECISION` entry in the export guard turns on.
             channelDigestOptIn: true,
+            epordReminderEnabled: true,
             channelDigestSentOn: true,
             // ADR 0003 — the bottom-bar layout this person chose to trial.
             // A preference they set, about nobody else, beside
