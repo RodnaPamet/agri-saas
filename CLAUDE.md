@@ -439,6 +439,28 @@ bijection for the one migration it names.
 >
 > The container split is NOT a thing to re-derive from a doc: read
 > `sudo docker ps` on the host. This paragraph is a timestamp.
+>
+> **P11.1 (2026-12-21) put a CEILING on every agrent container.** Measured
+> first: `e2-highmem-2`, 2 vCPU / 16 GiB, agrent ~1.5 GB and playerz ~0.5 GB
+> at idle, and every agrent container ran with `Memory=0` (unlimited). Each
+> service in `deploy/docker-compose.vm.yml` now carries
+> `deploy.resources.limits`, the memory ceilings sum to ~10 GiB under an 11 GiB
+> budget (`vm-compose-resource-limits`), and `compare-running-state.py`
+> reports a container still running unlimited as drift, because limits, like
+> logging, are read at CREATE time. A ceiling below a real peak is an OOM kill
+> plus a `restart: always` loop, so measure before lowering one.
+>
+> **There are TWO Redis containers since P11.1.** `redis` stays `noeviction`
+> (BullMQ, rate limits, counters, pub/sub, the suspension / deletion /
+> feature-flag caches, and `list-cache`, whose version counters make it unsafe
+> under eviction). `redis-cache` is `allkeys-lru` with no persistence, reached
+> through `getCacheRedis()` / `REDIS_CACHE_URL`, and holds only TTL
+> read-through caches: ortho / soil / cadastre tiles, the AI cache, geocoder
+> results, trends, parcel risk, index tiles and the field briefing. Unset, it
+> falls back to the durable client. `cache-redis-boundary` derives the caller
+> population both ways, so a new `getCacheRedis()` caller costs a line with a
+> reason. Caddy is pinned by digest (`caddy:2.11.4-alpine@sha256:5f5c…`), and
+> log rotation (#1507) was confirmed live on all nine containers.
 
 ## Architecture
 
@@ -4921,6 +4943,48 @@ from the REQUIRED key. The claim was true and its mechanism was not. Not being
 strict also buys forward compatibility — a newer client sending an extra field
 keeps working, the posture `bottom-tabs` takes toward tab ids it has never
 heard of.
+
+### P11.2: the social SLOs, and a worker that never reported to Sentry
+
+`SOCIAL_SLO` in `src/lib/slo/social-slo.ts` is the ONLY place the social
+thresholds live. Three things read it:
+- `/api/readyz` `capabilities.socialSlo`, which is watched and never gated;
+- `docs/slos.md` SLO 8, which `social-slo-single-source` derives from the
+  constant;
+- P11.8's launch rollback, through `evaluateSocialSlo`.
+
+Change the constant first. Never restate a number at a call site.
+
+**Until P11.2 the worker and scheduler never called `initSentry`.**
+`captureError` returns early in an uninitialised process. So every `runJob`
+capture in the worker went nowhere, while the web tier reported, and the
+executors not wrapped in `runJob` had no capture at all. Now:
+- both processes initialise Sentry, tagged `component: worker|scheduler`;
+- every queue's `failed` handler reports the FINAL attempt through
+  `reportFinalFailure` (a derived population, so a new queue is covered);
+- the worker flushes Sentry on shutdown.
+
+**Delivery is timed from commit (`createdAt`) on two paths, judged
+separately:**
+- `realtime`: the bus message reaches a process holding a live stream. It is
+  timed at the RECEIVER, once per message, only when somebody is subscribed.
+- `push`: `person-push-send` delivered something. Held (quiet-hours) pushes are
+  never sampled.
+
+The bus payload gains `at` for `person:` and `channel-activity:` channels
+ONLY. A farm `notif:` payload stays exactly `{ id }`, and subscribers still
+receive `{ id }`. A new social publisher passes the row's `createdAt` as the
+third argument, or it is simply not measured.
+
+**`insufficient` is never `ok`.** A signal under its minimum sample cannot pass
+or breach. A rollback that tripped on 1 error in 10 requests would close a
+national launch on noise.
+
+**The two alerts are JSON-path uptime checks that ACCEPT 5xx**
+(`infra/alerts/social-slo.yml`). Readyz returns the same body on a 503, so a
+database outage pages once, not three times. They cover the moderation queue
+and Redis memory only. Delivery and the error rate are acted on by the P11.8
+rollback, which emails.
 
 ### P9.10 — a post's COST does not move with the channel's size
 

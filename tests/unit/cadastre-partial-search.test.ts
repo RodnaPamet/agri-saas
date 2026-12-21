@@ -29,7 +29,7 @@ const redisDouble = {
         return 'OK';
     }),
 };
-jest.mock('@/lib/redis', () => ({ __esModule: true, getRedis: () => redisDouble }));
+jest.mock('@/lib/redis', () => ({ __esModule: true, getRedis: () => redisDouble, getCacheRedis: () => redisDouble }));
 
 import { compareNumberParts, parseBlockPrefix, parseCadastrePrefix, PARTIAL_SEARCH_MAX } from '@/lib/cadastre/search-prefix';
 import { buildOrthoBlockSearchUrl } from '@/lib/geo/ortho-source';

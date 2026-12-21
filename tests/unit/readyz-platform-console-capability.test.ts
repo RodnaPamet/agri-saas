@@ -179,6 +179,8 @@ describe('GET /api/readyz — capabilities.platformConsole is REPORTED, never GA
                 'marketFeeds',
                 'platformConsole',
                 'satellite',
+                // P11.2 — the social SLOs; watched, never gating.
+                'socialSlo',
                 'worker',
             ]);
     });

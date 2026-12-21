@@ -34,7 +34,7 @@ import {
     isTileInBulgaria,
     tileTo3857Bbox,
 } from '@/lib/geo/cadastre-tiles';
-import { getRedis } from '@/lib/redis';
+import { getCacheRedis } from '@/lib/redis';
 
 const TILE_CACHE_TTL_SECONDS = 604_800; // 7 days — parcel boundaries are stable
 const IMMUTABLE_CACHE = 'public, max-age=604800, immutable';
@@ -80,7 +80,7 @@ export const GET = withApiErrorHandling(
         }
 
         const cacheKey = cadastreTileCacheKey(src.source, z, x, y);
-        const redis = getRedis();
+        const redis = getCacheRedis();
 
         // Cache hit — the tile bytes are stored base64 (Redis strings are safe
         // for text; binary round-trips can corrupt under the default encoding).

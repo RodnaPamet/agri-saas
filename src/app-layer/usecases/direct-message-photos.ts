@@ -226,7 +226,7 @@ export async function sendDirectPhoto(
     // After the transaction and directly, not through `afterCommit` — a bare
     // `$transaction` opens no db-context scope (#1619).
     for (const userId of await otherParticipantIds(input.conversationId, ctx.userId)) {
-        publishPersonEvent(userId, { id: input.conversationId });
+        publishPersonEvent(userId, { id: input.conversationId }, message.createdAt);
     }
 
     logger.info('dm.photo_sent', {

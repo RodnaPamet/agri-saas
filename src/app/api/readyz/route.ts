@@ -123,6 +123,19 @@
  *                        // nothing. But a RECENT run that REFUSED its input
  *                        // (`reason` other than `ok`) is `refused`, not `ok`:
  *                        // the job ran and the feed did not deliver.
+ *       "socialSlo": { "state": "ok" | "breached" | "unknown",
+ *                      "breached": ("delivery"|"moderationQueue"|"apiErrors")[],
+ *                      "delivery": { "state", "p95Ms", "samples", ... },
+ *                      "moderationQueue": { "state": "ok" | "breached"
+ *                                                  | "empty" | "unknown",
+ *                                           "oldestAgeMinutes": N|null },
+ *                      "apiErrors": { "state", "requests", "errors", "errorRate" },
+ *                      "redisMemory": { "state": "ok" | "high" | "unbounded"
+ *                                              | "unknown", "usedRatio" },
+ *                      "windowMinutes": N, "thresholds": {...} }
+ *                        // P11.2 — `insufficient` is a signal with too few
+ *                        // samples to judge, never `ok`. Thresholds live in
+ *                        // `src/lib/slo/social-slo.ts` and nowhere else.
  *     },
  *
  * THIS BLOCK LISTED EIGHT CAPABILITIES WHILE THE ROUTE EMITTED TEN, until
@@ -160,6 +173,7 @@ import { workerHeartbeatCapability } from '@/app-layer/jobs/worker-heartbeat-cap
 import { cardHealthCapability } from '@/lib/channels/card-health-capability';
 import { marketFeedsCapability } from '@/lib/market/feed-health-capability';
 import { documentStorageCapability } from '@/lib/documents/storage-capability';
+import { socialSloCapability } from '@/lib/slo/social-slo-capability';
 import { jsonResponse } from '@/lib/api-response';
 import { SERVICE_ID } from '@/lib/service-identity';
 import { logger } from '@/lib/observability/logger';
@@ -469,6 +483,15 @@ export async function GET() {
     // `@prisma/client` with `PrismaClient` alone.
     const documentStorage = await documentStorageCapability(prisma);
 
+    // P11.2 (#1202) — the social SLOs. WATCHED, not gated, like every sibling:
+    // a slow push or an old DSA notice is a degraded social surface, not an
+    // outage, and this endpoint is the readiness check's target. The social
+    // alerts are separate uptime checks reading `capabilities.socialSlo` by
+    // JSON path (`infra/alerts/social-slo.yml`). Same raw client as
+    // `documentStorage` for the dmmf reason; `ContentReport.createdAt` and
+    // `status` are not encrypted.
+    const socialSlo = await socialSloCapability(getRedis ? getRedis() : null, prisma);
+
     if (!allOk) {
         // Log the failure for observability — operators want to see
         // readyz failures in the logs even though the probe response
@@ -505,6 +528,7 @@ export async function GET() {
                 documentStorage,
                 cardHealth,
                 marketFeeds,
+                socialSlo,
             },
             latencyMs: Date.now() - start,
         },

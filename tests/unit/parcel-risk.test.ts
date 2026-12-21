@@ -91,7 +91,8 @@ const redisSet = jest.fn<Promise<unknown>, unknown[]>();
 let redisInstance: { get: typeof redisGet; set: typeof redisSet } | null = null;
 jest.mock('@/lib/redis', () => ({
     getRedis: () => redisInstance,
-}));
+
+    getCacheRedis: () => redisInstance,}));
 
 import {
     analyzeBlockRisk,

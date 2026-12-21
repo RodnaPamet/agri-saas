@@ -708,7 +708,7 @@ export async function sendDirectMessage(
     // transaction.
     const recipients = await otherParticipantIds(input.conversationId, ctx.userId);
     for (const userId of recipients) {
-        publishPersonEvent(userId, { id: input.conversationId });
+        publishPersonEvent(userId, { id: input.conversationId }, sent.createdAt);
     }
 
     // ── the BACKGROUND PUSH — #2987 PR B, owner ruling 2026-11-13 ──
@@ -786,6 +786,8 @@ export async function sendDirectMessage(
                     kind: 'DIRECT_MESSAGE',
                     conversationId: input.conversationId,
                 },
+                // P11.2 — the delivery SLO times commit → sent.
+                occurredAt: sent.createdAt.toISOString(),
             });
         }
     } catch (err) {

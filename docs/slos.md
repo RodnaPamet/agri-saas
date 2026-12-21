@@ -467,6 +467,89 @@ The RTO assumes operator availability at the time of the incident. **Detection i
 
 ---
 
+## SLO 8: Social surfaces (P11.2, #1202)
+
+Four signals for the social network: direct messages, channels and the DSA
+notice queue. **These are measured, unlike SLO 1–3.** Those three read OTel
+metrics that no deployment exports (see "Metric Dependencies" below), so in
+production they are definitions without a measurement. The social SLOs come
+from Redis and Postgres, which the deployment already runs. They are exposed on
+`/api/readyz` as `capabilities.socialSlo`, and the P11.8 launch-rollback guard
+acts on them.
+
+**One source of truth.** Every number below is `SOCIAL_SLO` in
+`src/lib/slo/social-slo.ts`. `tests/guards/social-slo-single-source.test.ts`
+fails if this section, the alert file, or the readyz schema states a different
+value. Change the constant first, then this text.
+
+| Signal | Objective | Window | Minimum sample | Source |
+|---|---|---|---|---|
+| DM + channel delivery p95 | ≤ **2000 ms**, per path | rolling **5 min** | **20** deliveries per path | Redis sorted set `slo:social:delivery:v1` |
+| Oldest unhandled DSA notice | ≤ **1440 min** (24h, OD10) | point in time | none (one notice is enough) | `ContentReport` with status `RECEIVED`/`TRIAGED`, oldest `createdAt` |
+| `/api/social/**` error rate | ≤ **1%** 5xx | rolling **5 min** | **50** responses | Redis minute hashes `slo:social:api:v1:<YYYY-MM-DDTHH:MM>` |
+| Redis memory | < **80%** of `maxmemory` | point in time | n/a | `INFO memory` |
+
+### Measurement
+
+- **Delivery** is timed from the write's COMMIT (`createdAt`) until the
+  message leaves for the recipient. It is measured on two paths, and each is
+  judged separately:
+  - `realtime`: the bus message reaches a process that holds a live stream for
+    that person. The sample is taken in `notification-bus.ts`, once per
+    message, and only when a subscriber exists. With no subscriber, nothing was
+    delivered.
+  - `push`: `person-push-send` finishes with at least one transport delivered.
+    A push held by quiet hours is never sampled, because a deliberate delay is
+    not latency.
+
+  The slower path decides. A slow push is a slow delivery to everyone with the
+  app closed, however many fast realtime deliveries outnumber it. That makes the
+  formula p95 per path, breaching when either path has enough samples AND is
+  above 2000 ms.
+- **Error rate** is `errors / total` across the last five minute-buckets.
+  `total` counts every response a social route handler produced; `errors`
+  counts those with status ≥ 500. **4xx are not errors**: a 403 for a
+  suspended account and a 404 for a block are the product working. Edge 401s
+  never reach a handler, so they are not counted.
+- **Notice age** is minutes since the oldest notice that is still `RECEIVED`
+  or `TRIAGED` arrived. An empty queue is `empty`, not zero minutes.
+- **Redis memory** is `used_memory / maxmemory`. Redis runs `noeviction`, so
+  at 100% every write fails: BullMQ, rate limits, these counters. A
+  `maxmemory` of 0 reports `unbounded`.
+
+### Exclusions and the denominator
+
+A signal below its minimum sample reports `insufficient`, which is **never
+`ok`**. Ten requests with one 500 is a 10% rate and means nothing, and a
+rollback that tripped on it would close a national launch on noise. A signal
+that could not be read reports `unknown`, which is never `empty` and never
+zero.
+
+### Alerting
+
+Two GCP uptime checks read `capabilities.socialSlo` by JSON path. They are
+recorded in `infra/alerts/social-slo.yml`:
+
+- moderation-queue state must be `ok` / `empty` / `unknown`, so it fails on
+  `breached`;
+- Redis memory state must be `ok` / `unbounded` / `unknown`, so it fails on
+  `high`.
+
+Both accept 2xx **and 5xx**. Readyz returns the same body with a 503, so a
+database outage pages through the readiness alert and not three times. Delivery
+and error rate are not alerted separately: the P11.8 rollback guard acts on
+them and emails when it does. The posture is the same as SLO 7: one inbox, no
+rota.
+
+### What this does not measure
+
+- Delivery to a phone. APNs accepting a push is not the phone showing it.
+- Delivery to a browser tab beyond the receiving process. The SSE write
+  itself is not timed.
+- Anything for a person with neither a live stream nor a push subscription.
+
+---
+
 ## SLO Summary Table
 
 | SLO | Target | Window | Primary Metric / Mechanism |
@@ -478,6 +561,10 @@ The RTO assumes operator availability at the time of the incident. **Detection i
 | Health Check Availability | ≥ 99.95% | 7 days | Synthetic probe of `/api/livez` |
 | Repository Latency (P95) | < 100ms | 7 days | `repo_method_duration` (OI-3 part 2) |
 | RPO (Recovery Point) | ≤ **24 hours** *(a 1-hour target was retired 2026-09-10, #842 — see SLO 6)* | continuous | Nightly `pg_dump` to `gs://agrent-db-backups-hazel` (01:15 UTC, 30-day lifecycle) + daily `Backup exists` probe + monthly `restore-test-dump.sh`. The GCE snapshot schedule this row used to name was deleted 2026-10-12 |
+| Social delivery p95 (SLO 8) | ≤ 2000 ms per path | 5 min rolling | `capabilities.socialSlo.delivery` — Redis sorted set |
+| Oldest DSA notice (SLO 8) | ≤ 24 h | point in time | `capabilities.socialSlo.moderationQueue` — `ContentReport` |
+| `/api/social/**` 5xx rate (SLO 8) | ≤ 1% | 5 min rolling | `capabilities.socialSlo.apiErrors` — Redis minute buckets |
+| Redis memory (SLO 8) | < 80% of maxmemory | point in time | `capabilities.socialSlo.redisMemory` — `INFO memory` |
 | RTO (Recovery Time) | ≤ 4 hours *(time-to-restore, clocked from when a human starts; acknowledgement carries no budget — see SLO 7)* | per incident | Image pin + `deploy/apply.sh` / `deploy/rollback/*.down.sql` / restore-the-dump — `docs/runbooks/production-vm.md`. Not disk-from-snapshot: there are no snapshots |
 
 ---
@@ -805,4 +892,5 @@ App (metrics.ts)
 | 2026-04-18 | Initial SLO definitions (Epic 19 Phase 2) |
 | 2026-04-27 | Epic OI-3: split SLO 2 into reads (<500ms) and writes (<1000ms); add SLO 5 (repository P95 from `repo_method_*` metrics); add SLO 6 (RPO 1h, claimed met by RDS point-in-time recovery + a monthly `restore-test.sh`); add SLO 7 (RTO 4h, claimed met by Helm-release-rollback / AWS RDS snapshot-restore paths documented in `docs/incident-response.md`). **None of that infrastructure was ever provisioned** — see the 2026-08-01 and 2026-09-10 rows. |
 | 2026-09-10 | **#842** — rewrote SLO 7's recovery scenarios for the single GCE VM (image pin, `deploy/rollback/*.down.sql`, disk-from-snapshot) and removed the Helm/AWS commands that `tests/guards/oi-3-runbook-and-slos.test.ts` had been REQUIRING by exact match; recorded that SLO 7's detection budget is uninstrumented and tracked as #854 (closed). **SLO 6's objective was restated from 1 hour to 24 hours** — the unfunded 1-hour target is retired, its history kept in SLO 6's table, and the deployment is unchanged. New companion: `docs/runbooks/production-vm.md`. |
+| 2026-12-21 | **P11.2 (#1202)** — added SLO 8: social delivery p95, oldest DSA notice, `/api/social/**` error rate and Redis memory. These are measured from Redis and Postgres, and exposed as readyz `capabilities.socialSlo`. They are alerted through two JSON-path uptime checks (`infra/alerts/social-slo.yml`). |
 | 2026-04-28 | Added Load-Test Validation section: k6 scenario → SLO mapping, CI smoke vs full-baseline thresholds, operating procedure (GAP-11 closure). |

@@ -58,10 +58,11 @@ Two things follow, and they interact:
 | | |
 |---|---|
 | version | **v2.11.4** |
-| image tag | `caddy:2-alpine` — **floating** |
+| image | `caddy:2.11.4-alpine@sha256:5f5c8640…` — **pinned by digest (P11.1, 2026-12-21)** |
 
-**Not pinned.** P11.1 calls for pinning it in coordination with playerz, and this is
-why: `caddy:2-alpine` resolves to whatever the latest 2.x alpine build is at pull
+**Pinned since P11.1**, to the digest the VM was already running (measured
+2026-12-21, so applying the pin changes no bytes). The reason it had to be pinned
+is still the one this section recorded while it floated: `caddy:2-alpine` resolves to whatever the latest 2.x alpine build is at pull
 time, so a container recreate can change the proxy version with no change in this
 repo. The same Caddy fronts **both products** on this host, so an unexpected minor
 affects playerz too.
@@ -119,9 +120,9 @@ latent one.
 | container | image | pinned? |
 |---|---|---|
 | `agrent-app`, `agrent-worker` | `ghcr.io/rodnapamet/agri-saas:latest` | floating — **intentional**, this is how Watchtower deploys |
-| `agrent-caddy` | `caddy:2-alpine` | **floating** — P11.1 |
+| `agrent-caddy` | `caddy:2.11.4-alpine@sha256:5f5c8640…` | pinned by digest (P11.1, 2026-12-21) |
 | `agrent-pgbouncer` | `edoburu/pgbouncer@sha256:4c1ca296…` | pinned by digest (#3189, 2026-11-18) |
-| `agrent-redis` | `redis:7-alpine` | floating within 7.x |
+| `agrent-redis`, `agrent-redis-cache` | `redis:7-alpine` | floating within 7.x |
 | `agrent-db` | `agrent-db:local` | locally built |
 | `agrent-watchtower` | `containrrr/watchtower@sha256:6dd50763…` | pinned by digest (#3189, 2026-11-18) |
 
@@ -132,6 +133,30 @@ and Watchtower (which holds the Docker socket) are pinned to the digests the VM
 was running on 2026-11-18, and `tests/guards/vm-compose-third-party-images-pinned.test.ts`
 keeps a third-party `:latest` from coming back. `playerz-pgbouncer` runs the same
 image and is not this repo's to pin.
+
+## P11.1 re-measure — 2026-12-21
+
+Read-only, by the session holding `gcloud`, before the P11.1 limits were set.
+**Machine: `e2-highmem-2`, 2 vCPU, 16,002 MB**, 11.3 GB available, 1.1 GB of 4 GB
+swap in use, disk 64% (48 of 79 GB). Docker Compose v5.2.0.
+
+| container | memory (idle) | P11.1 ceiling |
+|---|---|---|
+| `agrent-app` | 431 MB | 2 GiB |
+| `agrent-clamav-1` | 482 MB | 2 GiB (clamd roughly doubles while reloading signatures) |
+| `agrent-db` | 242 MB | 2 GiB |
+| `agrent-worker` | 236 MB | 1.5 GiB |
+| `agrent-zarnoborsa` | 52 MB | 1 GiB (Chromium during a fetch) |
+| `agrent-caddy` | 35 MB | 256 MiB |
+| `agrent-redis` | 30 MB, peak 116 MB | 768 MiB (`maxmemory` 512 MB + fork headroom) |
+| `agrent-redis-cache` | — (new) | 384 MiB (`maxmemory` 256 MB) |
+| `agrent-watchtower` | 21 MB | 128 MiB |
+| `agrent-pgbouncer` | 2.4 MB | 128 MiB |
+| all `playerz-*` together | ~0.5 GB | theirs, not this repo's |
+
+Before P11.1 every agrent container ran with `Memory=0, NanoCpus=0` (no limit),
+`OOMKilled=false`, zero restarts, and json-file rotation `10m × 3` live on all
+nine. Redis held 7,853 `bull:inflect-jobs` keys and 727 `ortho:*` keys, used 24 MB.
 
 ## This VM is shared
 

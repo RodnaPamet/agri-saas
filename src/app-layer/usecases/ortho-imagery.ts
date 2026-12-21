@@ -10,7 +10,7 @@
 
 import type { RequestContext } from '../types';
 import { assertFeatureEnabled } from '@/lib/feature-flags';
-import { getRedis } from '@/lib/redis';
+import { getCacheRedis } from '@/lib/redis';
 import { logger } from '@/lib/observability';
 import { notFound } from '@/lib/errors/types';
 import { tileTo3857Bbox, tileToLonLatBbox, isTileInBulgaria } from '@/lib/geo/cadastre-tiles';
@@ -242,7 +242,7 @@ export async function resolveOrthoCoverage(
     deps: Deps = {},
 ): Promise<OrthoCoverage> {
     const src = await assertOrthoAvailable(ctx);
-    const redis = getRedis();
+    const redis = getCacheRedis();
     const key = orthoCoverageCacheKey(bbox);
 
     if (redis) {
@@ -296,7 +296,7 @@ export async function resolveOrthoCoverage(
 }
 
 async function cacheCoverage(key: string, value: OrthoCoverage): Promise<void> {
-    const redis = getRedis();
+    const redis = getCacheRedis();
     if (!redis) return;
     try {
         await redis.set(key, JSON.stringify(value), 'EX', COVERAGE_TTL_SECONDS);
@@ -346,7 +346,7 @@ export async function fetchOrthoTile(
     }
     if (!isTileInBulgaria(z, x, y)) return { kind: 'absent' };
 
-    const redis = getRedis();
+    const redis = getCacheRedis();
     const absentKey = orthoTileAbsentKey(z, x, y);
 
     if (redis) {
@@ -516,7 +516,7 @@ export async function fetchOrthoTile(
 
 
 async function rememberAbsent(key: string): Promise<void> {
-    const redis = getRedis();
+    const redis = getCacheRedis();
     if (!redis) return;
     try {
         await redis.set(key, '1', 'EX', ABSENT_TTL_SECONDS);
@@ -663,7 +663,7 @@ export async function fetchOrthoBlocks(
 ): Promise<OrthoBlocks> {
     const src = await assertOrthoAvailable(ctx);
 
-    const redis = getRedis();
+    const redis = getCacheRedis();
     const yearKey = orthoBlocksYearCacheKey(bbox);
     let cachedYear: number | null = null;
     if (redis) {
@@ -776,7 +776,7 @@ export async function searchOrthoBlocks(
     deps: Deps = {},
 ): Promise<OrthoBlockSearch> {
     const src = await assertOrthoAvailable(ctx);
-    const redis = getRedis();
+    const redis = getCacheRedis();
     const key = blockSearchCacheKey(prefix);
     if (redis) {
         try {

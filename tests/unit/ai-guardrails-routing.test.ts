@@ -53,8 +53,8 @@ jest.mock('@/lib/db-context', () => ({
 
 // ── a Map-backed fake Redis so the response cache is live ──
 let fakeStore: Map<string, string> | null = new Map();
-jest.mock('@/lib/redis', () => ({
-    getRedis: () =>
+jest.mock('@/lib/redis', () => {
+    const client = () =>
         fakeStore === null
             ? null
             : {
@@ -63,8 +63,9 @@ jest.mock('@/lib/redis', () => ({
                       fakeStore!.set(k, v);
                       return 'OK';
                   },
-              },
-}));
+              };
+    return { getRedis: client, getCacheRedis: client };
+});
 
 // ── providers: capture constructed targets + script complete() ──
 type Complete = jest.Mock;

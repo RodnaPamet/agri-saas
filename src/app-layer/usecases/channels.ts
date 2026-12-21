@@ -1763,6 +1763,7 @@ export async function postToChannel(
             authorUserId: ctx.userId,
             mentionedUserIds: recordable,
             parentAuthorUserId: null,
+            occurredAt: post.createdAt,
         });
         return { postId: post.id, createdAt: post.createdAt, mentionsRecorded };
     }), (r) => ({ postId: r.id, createdAt: r.createdAt, mentionsRecorded: 0 }));
@@ -1935,6 +1936,7 @@ export async function replyToPost(
             authorUserId: ctx.userId,
             mentionedUserIds: recordable,
             parentAuthorUserId: parent.authorUserId,
+            occurredAt: reply.createdAt,
         });
 
         let channelCopyPostId: string | null = null;
@@ -2201,6 +2203,8 @@ interface ChannelActivityTargets {
     mentionedUserIds: readonly string[];
     /** The author of the post being replied to, or null for a top-level post. */
     parentAuthorUserId: string | null;
+    /** P11.2 — the post's commit time, for the delivery SLO. */
+    occurredAt: Date;
 }
 
 /**
@@ -2424,7 +2428,7 @@ function queueChannelActivityNotify(args: ChannelActivityTargets): void {
             // publisher returns void by design: the post is committed by the
             // time this runs, a lost event degrades to the client's REST
             // refetch, and this cannot become a new unhandled-rejection path.
-            publishChannelActivityEvent(t.userId, { id: args.channelId });
+            publishChannelActivityEvent(t.userId, { id: args.channelId }, args.occurredAt);
         }
 
         // ── the BACKGROUND PUSH half — #2987 PR B ──
@@ -2510,6 +2514,8 @@ function queueChannelActivityNotify(args: ChannelActivityTargets): void {
                     channelId: args.channelId,
                     postId: args.postId,
                 },
+                // P11.2 — the delivery SLO times commit → sent.
+                occurredAt: args.occurredAt.toISOString(),
             });
         }
     });

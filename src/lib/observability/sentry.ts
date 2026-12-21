@@ -86,7 +86,15 @@ const REDACTED_HEADERS = [
  * Initialize Sentry SDK. Safe to call multiple times — only initializes once.
  * Noop when SENTRY_DSN is not set.
  */
-export function initSentry(): void {
+export function initSentry(
+    /**
+     * P11.2 — which process is reporting. The web tier and the worker share one
+     * DSN and one image, so without a tag a worker failure and a request
+     * failure are indistinguishable in the issue list. Defaults to `web`, the
+     * only caller before the worker was wired.
+     */
+    component: 'web' | 'worker' | 'scheduler' = 'web',
+): void {
     if (_initialized) return;
 
     const dsn = process.env.SENTRY_DSN;
@@ -99,6 +107,7 @@ export function initSentry(): void {
         dsn,
         environment: process.env.SENTRY_ENVIRONMENT || process.env.NODE_ENV || 'development',
         tracesSampleRate: parseFloat(process.env.SENTRY_TRACES_SAMPLE_RATE || '0'),
+        initialScope: { tags: { component } },
 
         // #1158 — EXPLICIT, not inherited. This was unset, so whatever the SDK
         // defaulted to governed, and `@sentry/nextjs` 11 enables data

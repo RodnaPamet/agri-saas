@@ -43,7 +43,7 @@ changed circumstance should reopen it.
 | **OD17** | **Channels in v1 are official only:** 15 crops, 28 oblasti, plus #субсидии #техника #вредители-и-болести #пазар #времето #помощ. |
 | **OD18** | **Push for DMs.** Channels notify on mentions and replies only. Quiet hours 22:00–06:00 — see OD18a. |
 | **OD19** | **Read receipts on by default and SYMMETRIC** — turning «Видяно» off also hides others' receipts from you. |
-| **OD20** | **Minimum age 16+.** |
+| **OD20** | ~~**Minimum age 16+.**~~ **Superseded by OD33 (2026-12-21): minimum age is 18.** |
 | **OD21** | **Import the Търговски регистър CC0 dump** to show the registered name as the user types their ЕИК. |
 | **OD22** | **No permanent staging.** Runtime flags with cohorts, and a throwaway VM for load tests. |
 
@@ -96,6 +96,17 @@ on from OD22, so earlier numbers still mean what they meant.
 | **OD28** | **P10 covers referrals through Viber and AI photo hints.** «Near you» and regional disease cards are deferred. A referral never joins anyone automatically. |
 | **OD29** | **Launch opens all of Bulgaria at once**, not oblast by oblast. Rollback to the cohort is automatic when a launch threshold is crossed. |
 | **OD30** | **WAL archiving is approved**, which settles OD16's condition for the national launch. |
+
+## Rulings of 2026-12-21
+
+Answered while writing the P11.4 compliance pack (#1202, `docs/compliance/`).
+
+| # | Decision |
+|---|---|
+| **OD31** | **No DPO is appointed.** Data-protection requests go to the privacy contact role named on `/privacy` (`PRIVACY_CONTACT_EMAIL`). |
+| **OD32** | **DSA notice scoring (P5.5b) is OFF** until the lawyer signs off a legitimate-interest assessment. It is gated on the runtime flag `trust-safety.notice-score`, default OFF. |
+| **OD33** | **Minimum age is 18**, superseding OD20. A required «Потвърждавам, че съм навършил 18 години» declaration at sign-up, recorded with a timestamp; no date of birth is collected. Existing users confirm once, behind a runtime flag the owner turns on (#3675). |
+| **OD34** | **DSA trust & safety records are kept for 6 years**: `ContentReport`, `ReportSnapshot`, `ModerationAction`, `StatementOfReasons` (#3676). Other retention periods are still open. |
 
 ## Consequences worth stating
 
