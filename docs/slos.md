@@ -314,43 +314,53 @@ All methods wrapped with `traceRepository(...)` from `src/lib/observability/repo
 
 ### Objective
 
-**Maximum 24 hours of data loss** in a worst-case recovery scenario — the
-interval between nightly `pg_dump`s to `gs://agrent-db-backups-hazel` (01:15
-UTC, 30-day lifecycle). This line named a daily disk snapshot schedule until
-P11.3; that schedule was deleted on 2026-10-12 (#2329) and the dump replaced it.
+**Maximum 5 minutes of data loss** in a worst-case recovery scenario, while the
+WAL archive is healthy. pgBackRest pushes every WAL segment to
+`gs://agrent-wal-hazel` with `archive_timeout = 300`, so a committed
+transaction is in the archive within about five minutes. A point-in-time
+restore replays the newest base backup plus every archived segment.
 
-**P11.3 (#1202) adds continuous WAL archiving, and it does NOT yet change the
-number above.** pgBackRest pushes every WAL segment to `gs://agrent-wal-hazel`,
-with `archive_timeout = 300`, so the mechanism is DESIGNED for a recovery point
-of about five minutes. A designed figure is not an achieved one. The objective
-moves to 5 minutes only when BOTH of these are true, and this paragraph is
-updated in the same change that records them:
+**Achieved, not only designed, since 2026-12-21 (P11.3, #1202).** Both
+conditions this page set for the change were met that day:
 
-1. archiving is live on the VM (`pg_stat_archiver.failed_count` flat and
-   `last_archived_time` under 10 minutes old), and
-2. the PITR leg of the restore drill (`infra/scripts/restore-test-pitr.sh`) has
-   passed against the live bucket.
+1. Archiving is live on the VM. `pg_stat_archiver.failed_count` has stayed
+   flat since the CA fix (#3695), and `last_archived_time` is under 10 minutes
+   old.
+2. The PITR leg of the restore drill (`infra/scripts/restore-test-pitr.sh`)
+   passed against the live bucket. Run 50862604352 started at 17:52:02 UTC. It
+   restored base backup `20261221-135116F_20261221-135856D` and replayed WAL
+   through segment `00000001000000000000009D`. The newest transaction it
+   recovered was committed at 17:50:37 UTC, 85 seconds before the run began.
 
-Until then the achieved RPO is the dump's: up to 24 hours. Owner decisions
-OD16 / OD30 make this a launch prerequisite, not an option.
+**The fallback is still 24 hours.** If the archive is broken, only the nightly
+`pg_dump` to `gs://agrent-db-backups-hazel` (01:15 UTC, 30-day lifecycle)
+remains, and its recovery point is up to 24 hours. Two things make the archive
+broken:
+- `archive-push-queue-max=4GiB` drops WAL rather than fill a disk it shares
+  with playerz;
+- the key is gone.
+
+A dropped segment ends point-in-time recovery at the gap, so a run of archive
+failures moves the effective RPO back toward the dump's. That is why the
+monthly drill fails unless recovery reaches the archive's newest segment.
 
 This objective was **restated from 1 hour to 24 hours on 2026-09-10 (#842)**,
-by decision of the product owner. It is the retirement of an unfunded target,
-not the discovery of a new fact: 24 hours was already documented as what the
-deployment delivers, here and in `docs/backup-restore.md`. What changed is
-that the *stated objective* is now the one the system meets, so an operator
-reading this page under pressure is not handed a number no backup can produce.
+by decision of the product owner, and **tightened to 5 minutes on 2026-12-21**
+once the mechanism existed and had been drilled. Each change recorded what the
+deployment delivered on its date. Neither set a number for something to catch
+up to.
 
-### Why 24 hours
+### Why 5 minutes, and what the 24 hours before it cost
 
-24 hours is what a daily snapshot of a single disk delivers, and a daily
-snapshot of a single disk is what is deployed. Nothing else in this document
-does any work to make a tighter number true.
+5 minutes is `archive_timeout`. Postgres closes a WAL segment at least that
+often even when it is not full, and pgBackRest pushes a closed segment straight
+away. A tighter number would need synchronous replication to a second
+database, which this single-VM deployment does not have.
 
-The cost is stated rather than softened: a failure at 01:59 UTC loses nearly a
-full day of farm records and audit logs. For a product whose work product IS
-records and evidence, that is the largest operational risk on this page — see
-**Risk** below. It is accepted, not solved.
+From 2026-08-01 to 2026-12-21 the deployment delivered 24 hours: first a daily
+disk snapshot, then a nightly `pg_dump` alone. In that period a failure at 01:59
+UTC lost nearly a full day of farm records and audit logs. OD16 accepted that
+for the beta; OD30 made archiving a launch prerequisite.
 
 ### The 1-hour target, and why it is retired rather than met
 
@@ -362,20 +372,19 @@ indistinguishable from a target that was quietly missed.
 | 2026-04-27 | 1 hour | *never measured* | Written against an intended AWS RDS deployment with continuous transaction-log shipping, and justified as *"the AWS RDS automated-snapshot frequency floor + transaction-log shipping cadence; achievable within the existing OI-1 module without architectural changes."* **There was no RDS and no OI-1 module** — the Terraform layer was deleted in #808 and never ran. |
 | 2026-08-01 | 1 hour | **unbounded — no backup existed** | Production was found to have no automated backup of any kind: no cron, no timer, no snapshot schedule, zero snapshots. The daily GCE snapshot schedule below was created that day, which took the achieved RPO from unbounded to 24 hours. The 1-hour target was left standing and marked NOT MET. |
 | 2026-09-10 (#842) | **24 hours** | 24 hours | Target restated to what a daily snapshot delivers. **Nothing about the deployment changed on this date** — only the number on this page. The exposure below is exactly what it was on 2026-08-02. |
+| 2026-12-21 (P11.3) | **5 minutes** | 5 minutes, drilled | WAL archiving to `gs://agrent-wal-hazel` went live, and the PITR drill passed against the live bucket. Its newest recovered transaction was 85 s older than the run's start (run 50862604352). This time the deployment changed **first** and the number followed. |
 
-**Closing the gap from 24 h back to 1 h is an architectural change, not a
-settings change.** It needs continuous WAL archiving to object storage
-(`archive_command` plus a base-backup schedule, restored with
-`recovery_target_time`) or a move to a managed Postgres with point-in-time
-recovery. Neither is deployed and neither is scheduled. If a customer contract
-or a regulatory obligation later requires a tighter RPO, that is the work —
-reinstate the target in the table above when the work is funded, not before.
+**Closing the gap from 24 h was an architectural change, not a settings
+change,** and the 2026-09-10 text said so. The way to close it was continuous
+WAL archiving to object storage: `archive_command`, a base-backup schedule, and
+`recovery_target_time` on restore. P11.3 built exactly that, and the target
+moved only after the drill had passed.
 
 > **This page used to carry two RPO numbers on purpose — a 1-hour target and a
 > 24-hour achieved figure — and it no longer does.** `docs/backup-restore.md`,
-> `docs/runbooks/production-vm.md` and `CLAUDE.md` all state 24 hours. A
-> 1-hour RPO *target* surviving elsewhere in the live docs is stale and belongs
-> to the 2026-04-27 row above; the dated files under
+> `docs/runbooks/production-vm.md` and `CLAUDE.md` all state 5 minutes with the
+> archive and 24 hours from the dump alone. A 1-hour RPO *target* surviving
+> elsewhere in the live docs is stale and belongs to the 2026-04-27 row above; the dated files under
 > `docs/implementation-notes/` are records of what was believed on their date
 > and are deliberately not rewritten.
 
@@ -383,7 +392,7 @@ reinstate the target in the table above when the work is funded, not before.
 
 | Layer | Mechanism | Recoverable to |
 |---|---|---|
-| Postgres (GCE VM `agrent`) | Nightly `pg_dump` to `gs://agrent-db-backups-hazel` (~01:15 UTC, 30-day lifecycle) **+ WAL archive** to `gs://agrent-wal-hazel` via pgBackRest (P11.3). No disk snapshot exists (deleted 2026-10-12; owner ruling 2026-12-21: none) | The dump moment — **up to 24h of loss** — until the PITR drill passes on the live bucket; designed ~5 min after |
+| Postgres (GCE VM `agrent`) | Nightly `pg_dump` to `gs://agrent-db-backups-hazel` (~01:15 UTC, 30-day lifecycle) **+ WAL archive** to `gs://agrent-wal-hazel` via pgBackRest (P11.3). No disk snapshot exists (deleted 2026-10-12; owner ruling 2026-12-21: none) | Any moment in the 7-14 day point-in-time window: **about 5 minutes of loss** (drilled 2026-12-21). From the dump alone, **up to 24h** |
 | Encrypted column data | Same dump / WAL (ciphertext is in the database). The KEY is not in either — #2357 | Same, given the key |
 | Uploaded files | **Not backed up.** The `agrent-uploads` volume was covered only by the deleted disk snapshot | Not recoverable after a disk loss |
 | `DATA_ENCRYPTION_KEY` | **Not in the snapshot** — it lives in `/opt/agrent/.env`, which IS on the same disk. A snapshot restore recovers both together; an operator restoring elsewhere must carry the key separately or the restored ciphertext is unreadable. |
@@ -404,25 +413,30 @@ rather than merely checking the snapshot exists.
   asserts: migrations
   applied, `Tenant`/`User` readable, `tenant_isolation` RLS policies
   present, `app_user` role present, recent `AuditLog` rows.
-- It also asserts the snapshot **schedule is still attached to the
-  disk** and that the newest snapshot is **< 26h old** — a detached
-  resource policy stops backups silently, with no error anywhere.
+- **`infra/scripts/restore-test-pitr.sh`**, in the same run, restores the
+  newest pgBackRest base backup from `gs://agrent-wal-hazel`, replays every
+  archived WAL segment, and fails unless recovery reached the archive's
+  newest segment. It prints the newest replayed transaction time. That
+  number against the run's start time is the measured RPO, and it was 85
+  seconds on 2026-12-21.
+- The snapshot-schedule assertion this list used to carry went with the
+  snapshots (2026-10-12). Backup EXISTENCE is the daily `Backup exists`
+  probe's job.
 - A failed drill fails the workflow. **An unconfigured drill also
   fails it**, loudly, rather than skipping: a restore test that did
   not run is indistinguishable from one that passed.
 
 ### Risk
 
-Single disk, single zone. The snapshot is stored regionally (`eu`), so a zone
-loss is survivable, but there is no cross-region copy and no continuous
-archiving — a failure between two daily snapshots loses up to a day of work.
-For a product whose work product is farm records, audit logs and evidence
-reviews, that is a real gap. Restating the objective at 24 hours (#842) records
-that gap as **accepted**, not as closed: the exposure is unchanged; what is
-gone is the appearance that a 1-hour target was managing it.
+Single disk, single zone. Both buckets are `eu` multi-region, so a zone loss is
+survivable, but there is no replica. Since 2026-12-21 the archive bounds loss
+at about five minutes, and two things can silently widen that. First,
+`archive-push-queue-max` drops WAL rather than fill the disk. Second, a lost or
+revoked key stops every push. Either leaves the dump's 24 hours as the real
+floor until it is noticed.
 
-**Compounding risk: detection is instrumented, notification is not.** A 24-hour
-RPO still assumes somebody starts a restore. Since 2026-09-17 a GCP uptime check
+**Compounding risk: detection is instrumented, notification is not.** A
+5-minute RPO still assumes somebody starts a restore. Since 2026-09-17 a GCP uptime check
 probes `/api/readyz` every 60s from six regions and an alert policy fires on
 sustained multi-region failure (#854) — so the DATABASE dying at 02:01 UTC is
 now detected within about two minutes, because `readyz` reports its
@@ -466,7 +480,7 @@ Procedures for every row: `docs/runbooks/production-vm.md`.
 | Bad deploy, no migration or an additive one | Pin `app` + `worker` to the previous `sha-<short>` image and re-apply with `deploy/apply.sh`. Watchtower runs `--cleanup`, so the pull is from GHCR, not from a local copy | 10-20 minutes |
 | Bad deploy carrying a **destructive** migration | Apply `deploy/rollback/<migration>.down.sql` against the direct connection, THEN pin the image back. An image-only rollback fails outright here | 20-45 minutes **if the inverse script exists** |
 | Bad structural compose change | Restore the `<file>.bak.<timestamp>` that `deploy/apply.sh` wrote and printed, `up -d` | < 5 minutes |
-| Database corrupt / VM will not boot | **No snapshot exists since 2026-10-12.** Restore the newest `*.dump` + its `*.globals.sql` from `gs://agrent-db-backups-hazel` into a fresh stack — globals FIRST, or every GRANT fails. **`DATA_ENCRYPTION_KEY` is not in that backup (#2357)**, so encrypted columns stay unreadable until it is recovered separately | 60-120 minutes **and up to 24 h of data loss** (SLO 6) |
+| Database corrupt / VM will not boot | **No snapshot exists since 2026-10-12.** Restore the newest `*.dump` + its `*.globals.sql` from `gs://agrent-db-backups-hazel` into a fresh stack — globals FIRST, or every GRANT fails. **`DATA_ENCRYPTION_KEY` is not in that backup (#2357)**, so encrypted columns stay unreadable until it is recovered separately | 60-120 minutes. **About 5 minutes of data loss** by point-in-time restore from `gs://agrent-wal-hazel` (SLO 6), or **up to 24 h** from the dump alone |
 | Zone outage (`europe-west1-b`) | The BUCKET is `eu` multi-region (snapshots no longer exist): stand up a stack in another zone, restore the newest dump, re-point DNS. There is no warm standby and no replica | 2-4 hours |
 | `DATA_ENCRYPTION_KEY` loss | **No longer recoverable from the backup — see #2357.** That sentence was true under disk snapshots, which carried the key on the same disk; the nightly `pg_dump` is database-only, so the dump holds ciphertext and nothing holds the key. A pgdata-only copy without the key is unrecoverable | with the disk: as above. Without it: **unrecoverable** |
 
@@ -576,7 +590,7 @@ rota.
 | API Error Rate | < 1% | 30 days | `api_request_count` |
 | Health Check Availability | ≥ 99.95% | 7 days | Synthetic probe of `/api/livez` |
 | Repository Latency (P95) | < 100ms | 7 days | `repo_method_duration` (OI-3 part 2) |
-| RPO (Recovery Point) | ≤ **24 hours** *(a 1-hour target was retired 2026-09-10, #842 — see SLO 6)* | continuous | Nightly `pg_dump` to `gs://agrent-db-backups-hazel` (01:15 UTC, 30-day lifecycle) + daily `Backup exists` probe + monthly `restore-test-dump.sh`. The GCE snapshot schedule this row used to name was deleted 2026-10-12 |
+| RPO (Recovery Point) | ≤ **5 minutes** with the WAL archive, drilled 2026-12-21. **24 hours** from the dump alone *(a 1-hour target was retired 2026-09-10, #842 — see SLO 6)* | continuous | WAL archive to `gs://agrent-wal-hazel` (pgBackRest, `archive_timeout = 300`) + nightly `pg_dump` to `gs://agrent-db-backups-hazel` + daily `Backup exists` probe + monthly `restore-test-pitr.sh` / `restore-test-dump.sh`. The GCE snapshot schedule this row used to name was deleted 2026-10-12 |
 | Social delivery p95 (SLO 8) | ≤ 2000 ms per path | 5 min rolling | `capabilities.socialSlo.delivery` — Redis sorted set |
 | Oldest DSA notice (SLO 8) | ≤ 24 h | point in time | `capabilities.socialSlo.moderationQueue` — `ContentReport` |
 | `/api/social/**` 5xx rate (SLO 8) | ≤ 1% | 5 min rolling | `capabilities.socialSlo.apiErrors` — Redis minute buckets |
@@ -910,3 +924,4 @@ App (metrics.ts)
 | 2026-09-10 | **#842** — rewrote SLO 7's recovery scenarios for the single GCE VM (image pin, `deploy/rollback/*.down.sql`, disk-from-snapshot) and removed the Helm/AWS commands that `tests/guards/oi-3-runbook-and-slos.test.ts` had been REQUIRING by exact match; recorded that SLO 7's detection budget is uninstrumented and tracked as #854 (closed). **SLO 6's objective was restated from 1 hour to 24 hours** — the unfunded 1-hour target is retired, its history kept in SLO 6's table, and the deployment is unchanged. New companion: `docs/runbooks/production-vm.md`. |
 | 2026-12-21 | **P11.2 (#1202)** — added SLO 8: social delivery p95, oldest DSA notice, `/api/social/**` error rate and Redis memory. These are measured from Redis and Postgres, and exposed as readyz `capabilities.socialSlo`. They are alerted through two JSON-path uptime checks (`infra/alerts/social-slo.yml`). |
 | 2026-04-28 | Added Load-Test Validation section: k6 scenario → SLO mapping, CI smoke vs full-baseline thresholds, operating procedure (GAP-11 closure). |
+| 2026-12-21 | **P11.3 (#1202)** — SLO 6 tightened from 24 hours to 5 minutes, after WAL archiving to `gs://agrent-wal-hazel` went live and the PITR leg of the restore drill passed against the live bucket (run 50862604352: newest recovered transaction 85 s before the run started). 24 hours stays documented as the dump-only fallback. |

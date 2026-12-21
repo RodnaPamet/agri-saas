@@ -232,7 +232,7 @@ describe('OI-3 — SLOs (docs/slos.md)', () => {
         expect(slo2b).toMatch(/http_method=~"POST\|PUT\|PATCH\|DELETE"/);
     });
 
-    it('declares RPO 24 hours — the objective a daily snapshot delivers', () => {
+    it('declares RPO 5 minutes — the objective the drilled WAL archive delivers', () => {
         // #842. The objective was RESTATED from 1 hour to 24 hours by
         // the product owner. That retires an unfunded target; it does
         // not correct a lie — `docs/slos.md` already disclosed the 24h
@@ -248,8 +248,14 @@ describe('OI-3 — SLOs (docs/slos.md)', () => {
         const objective = section(slo6, '### Objective');
         expect(objective).not.toBe('');
         expect(objective.length).toBeGreaterThan(200);
-        expect(objective).toMatch(/Maximum\s+24\s+hours\s+of\s+data\s+loss/i);
-        expect(objective).not.toMatch(/Maximum\s+1\s+hour\s+of\s+data\s+loss/i);
+        // P11.3 (2026-12-21): tightened to 5 minutes only AFTER the PITR leg
+        // passed against the live bucket. The objective must carry that
+        // evidence beside the number, and must keep the dump's 24 hours as
+        // the stated fallback rather than dropping it.
+        expect(objective).toMatch(/Maximum\s+5\s+minutes\s+of\s+data\s+loss/i);
+        expect(objective).toMatch(/restore-test-pitr\.sh/);
+        expect(objective).toMatch(/fallback[\s\S]{0,200}24\s+hours/i);
+        expect(objective).not.toMatch(/Maximum\s+(1\s+hour|24\s+hours)\s+of\s+data\s+loss/i);
     });
 
     it('declares RTO 4 hours (OI-3 spec)', () => {
@@ -426,7 +432,8 @@ describe('OI-3 — SLOs (docs/slos.md)', () => {
             .split('\n')
             .find((l) => l.includes('RPO (Recovery Point)'));
         expect(rpoRow).toBeDefined();
-        expect(rpoRow).toMatch(/24\s*hours/i);
+        expect(rpoRow).toMatch(/≤\s*\*\*5\s*minutes\*\*/i);
+        expect(rpoRow).toMatch(/24\s*hours/i); // the dump-only fallback stays visible
         expect(rpoRow).not.toMatch(/≤\s*1\s*hour/);
     });
 
