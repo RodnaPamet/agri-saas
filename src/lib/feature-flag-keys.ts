@@ -215,7 +215,8 @@ export const REFERENCED_FLAG_KEYS = [
      * tenant layout mounts. Dark by default; the owner flips it.
      *
      * The manifest's `share_target` is STATIC, so with this key off Agrent
-     * still appears in the Android share sheet and the landing answers 404 —
+     * still appears in the Android share sheet and the landing renders a polite
+     * «Тази функция още не е налична» page —
      * the flag gates where a share LANDS, not whether the sheet lists the app.
      */
     'pwa.app-integration',

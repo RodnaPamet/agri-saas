@@ -44,8 +44,8 @@ Android share sheet ──POST multipart──▶ /share-target
 
 ## Decisions
 
-- **Destination: photo → AI hint only.** I asked the parent session. The hint stores nothing, is already gated and budgeted, and its route already scans. A journal entry is a compliance register and needs its create form to accept a prefilled file. A channel post is a public write. Both remain follow-ups. `accept` lists only the hint's three image types, so Agrent appears in the share sheet for images only. A test ties the list to `PHOTO_HINT_MEDIA`.
-- **The manifest is static, so the flag gates the landing, not the share-sheet entry.** With the flag off, Agrent still appears in Android's share sheet, and `/share` answers 404. A per-user dynamic manifest was rejected: the manifest is fetched without credentials, and WebAPK updates it on Google's schedule.
+- **Destination: photo → AI hint only** (owner ruling 2026-12-21, option A of three). The hint stores nothing, is already gated and budgeted, and its route already scans. A journal entry is a compliance register and needs its create form to accept a prefilled file. A channel post is a public write. Both remain follow-ups. `accept` lists only the hint's three image types, so Agrent appears in the share sheet for images only. A test ties the list to `PHOTO_HINT_MEDIA`.
+- **The manifest is static, so the flag gates the landing, not the share-sheet entry.** With the flag off, Agrent still appears in Android's share sheet, so `/share` renders `<ShareUnavailable>` («Тази функция още не е налична», a way back, the stash discarded) rather than a 404, by owner ruling 2026-12-21. A per-user dynamic manifest was rejected: the manifest is fetched without credentials, and WebAPK updates it on Google's schedule.
 - **The hint is sent on request, never automatically.** It spends the farm's AI budget, and the person may have shared to the wrong app.
 - **The stash is kept on a failed request.** That way "try again" still has a photo. It is discarded on success or cancel.
 - **The badge counts are bounded.** It uses the bell's list plus one inbox page. It is a signal, not a ledger. No new count route was added.

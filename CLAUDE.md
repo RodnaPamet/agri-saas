@@ -3991,7 +3991,9 @@ fails once, harmlessly — the photo and entry were never touched by it.
 Android users get the PWA; there is no native Android app. All three are behind
 `pwa.app-integration` (default OFF), resolved per person on the server — the
 tenant layout renders `<PwaIntegration>` only when it is on, and `/share` and
-`/t/{slug}/share` answer 404 when it is off. Note:
+`/t/{slug}/share` render `<ShareUnavailable>` («Тази функция още не е налична»,
+a way back, the stash discarded) when it is off — not a 404, because the share
+sheet lists Agrent for everybody (owner ruling 2026-12-21). Note:
 `docs/implementation-notes/2026-12-21-p11-5-pwa-share-badge-whats-new.md`.
 
 **The share POST is answered by `public/sw.js`, and it is the worker's ONE
@@ -4011,8 +4013,8 @@ real worker against the real manifest and reads the result with that module.
 **The flag gates where a share LANDS, not the share sheet.** The manifest is
 static, so Agrent is listed for images whatever the flag says. Its `accept`
 list is exactly `PHOTO_HINT_MEDIA`, because the hint is the one destination
-(parent ruling pending a journal or channel destination — a follow-up, not a
-widening of `accept`).
+(owner ruling 2026-12-21; a journal destination is #3684 and a chooser with a
+channel post is #3685 — follow-ups, not a widening of `accept`).
 
 **The badge is a SUM of reported sources** (`src/lib/pwa/app-badge.ts`): the
 bell reports its unread count, `<AppBadgeSync>` reports the unread rows on the

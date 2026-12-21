@@ -124,3 +124,15 @@ describe.each(['mobile', 'desktop'] as const)('on %s', (viewport) => {
         expect(screen.queryByText(/did not reach Agrent/i)).not.toBeInTheDocument();
     });
 });
+
+describe.each(['mobile', 'desktop'] as const)('flag off, on %s', (viewport) => {
+    beforeEach(() => setViewport(viewport));
+
+    it('answers politely with a way back, and forgets the stashed photo', async () => {
+        const { ShareUnavailable } = await import('@/components/pwa/ShareUnavailable');
+        render(<ShareUnavailable backHref="/t/acme/dashboard" />);
+        expect(screen.getByText('This feature is not available yet')).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: 'Back to Agrent' })).toHaveAttribute('href', '/t/acme/dashboard');
+        await waitFor(() => expect(discard).toHaveBeenCalled());
+    });
+});

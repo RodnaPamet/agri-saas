@@ -1,7 +1,6 @@
-import { notFound } from 'next/navigation';
-
 import { getTenantCtx } from '@/app-layer/context';
 import { photoHintReaderAvailable } from '@/app-layer/ai/photo-hint-availability';
+import { ShareUnavailable } from '@/components/pwa/ShareUnavailable';
 import { isFeatureEnabled } from '@/lib/feature-flags';
 import { hasPermission } from '@/lib/security/permission-middleware';
 import { ShareClient } from './ShareClient';
@@ -22,7 +21,8 @@ export const dynamic = 'force-dynamic';
  * person cannot use is not offered; the page says the photo cannot be used
  * here rather than showing a button whose POST would 403.
  *
- * The page itself is behind `pwa.app-integration`. Linked from nowhere inside
+ * The page itself is behind `pwa.app-integration`; off, it renders the polite
+ * `<ShareUnavailable>` rather than a 404 (owner ruling 2026-12-21). Linked from nowhere inside
  * the app on purpose — the way in is the OS share sheet — and recorded as such
  * in `pages-are-reachable`'s `DELIBERATELY_UNLINKED`.
  */
@@ -35,7 +35,9 @@ export default async function TenantSharePage({
 }) {
     const { tenantSlug } = await params;
     const ctx = await getTenantCtx({ tenantSlug });
-    if (!(await isFeatureEnabled('pwa.app-integration', ctx.userId))) notFound();
+    if (!(await isFeatureEnabled('pwa.app-integration', ctx.userId))) {
+        return <ShareUnavailable backHref={`/t/${tenantSlug}/dashboard`} />;
+    }
 
     const photoHint =
         hasPermission(ctx.appPermissions, 'knowledge.view') &&

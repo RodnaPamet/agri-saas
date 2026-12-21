@@ -6407,6 +6407,9 @@
     },
     "pwa": {
         "share": {
+            "unavailableTitle": "This feature is not available yet",
+            "unavailableBody": "Sharing photos to Agrent is not switched on for you yet. The photo has not been kept.",
+            "back": "Back to Agrent",
             "pickFarmTitle": "Which farm?",
             "pickFarmSubtitle": "Choose the farm this photo is for.",
             "reading": "Loading the photo…",

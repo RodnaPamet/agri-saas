@@ -12,17 +12,20 @@
  *   - several    → pick one. The photo is not read here: it stays in the stash
  *     until the farm's page takes it.
  *
- * Behind `pwa.app-integration`, resolved for this person. Off, it answers 404
- * like every dark-launched surface; the manifest is static, so the share sheet
- * still lists Agrent — the flag gates where a share LANDS.
+ * Behind `pwa.app-integration`, resolved for this person. Off, it renders
+ * `<ShareUnavailable>` — «Тази функция още не е налична» and a way back —
+ * rather than a 404, because the manifest is static and the share sheet lists
+ * Agrent for everybody (owner ruling 2026-12-21). The flag gates where a share
+ * LANDS.
  *
  * The farm list comes from the database, not the JWT, for the `/tenants`
  * reason: the JWT list is capped, and a farm missing here could not be chosen.
  */
-import { notFound, redirect } from 'next/navigation';
+import { redirect } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 
 import { auth } from '@/auth';
+import { ShareUnavailable } from '@/components/pwa/ShareUnavailable';
 import { Heading } from '@/components/ui/typography';
 import { redirectIfSuspended } from '@/lib/auth/suspension-page';
 import { isFeatureEnabled } from '@/lib/feature-flags';
@@ -43,7 +46,11 @@ export default async function SharePage({
     if (session.user.accessPending === true) redirect('/access-key?next=%2Fshare');
     await redirectIfSuspended(session.user.id);
 
-    if (!(await isFeatureEnabled('pwa.app-integration', session.user.id))) notFound();
+    // Off for this person: a polite page with a way back, not a 404 — Android
+    // lists Agrent in its share sheet whatever the flag says (owner, 2026-12-21).
+    if (!(await isFeatureEnabled('pwa.app-integration', session.user.id))) {
+        return <ShareUnavailable backHref="/tenants" />;
+    }
 
     const sp = await searchParams;
     const state = typeof sp.state === 'string' && STATES.has(sp.state) ? sp.state : null;
