@@ -76,6 +76,8 @@ import { listMyFarms } from '@/app-layer/usecases/my-farms';
 import { sendApnsToPerson } from '@/lib/notifications/apns';
 import { sendWebPushToPerson } from '@/lib/notifications/web-push';
 import { logger } from '@/lib/observability/logger';
+import { getRedis } from '@/lib/redis';
+import { recordDeliveryLatency } from '@/lib/slo/social-slo';
 import type { PersonPushSubject } from '@/app-layer/jobs/types';
 
 export interface PersonPushSendInput {
@@ -102,6 +104,8 @@ export interface PersonPushSendInput {
      * window — see `PersonPushSubject`.
      */
     subject?: PersonPushSubject;
+    /** P11.2 — the write's commit instant, ISO. See `PersonPushSendPayload`. */
+    occurredAt?: string;
 }
 
 export interface PersonPushSendResult {
@@ -322,6 +326,18 @@ export async function runPersonPushSend(
                 retryable: outcome.retryable,
             });
         }
+    }
+
+    // P11.2 — commit → sent, for the delivery SLO. Only a push that actually
+    // left: a HELD push returned above (quiet hours is a deliberate delay, not
+    // latency) and a push nobody received is a failure, which the transport
+    // log line reports, not a slow success.
+    if (delivered > 0 && input.occurredAt) {
+        recordDeliveryLatency(getRedis(), {
+            path: 'push',
+            kind: input.subject?.kind === 'DIRECT_MESSAGE' ? 'dm' : 'channel',
+            occurredAtMs: Date.parse(input.occurredAt),
+        });
     }
 
     return { attempted, delivered };

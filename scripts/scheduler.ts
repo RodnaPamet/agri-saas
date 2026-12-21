@@ -227,7 +227,17 @@ async function removeAll(queue: Queue): Promise<void> {
     log.info('all repeatables removed ✓');
 }
 
-main().catch(err => {
+main().catch(async (err) => {
     log.fatal({ err }, 'scheduler failed');
+    // P11.2 — a scheduler that fails registers no repeatables, and the worker
+    // then idles with a green container (the `health-check` schedule is gone
+    // too). Reported, then flushed before exit, because a process that exits
+    // immediately drops whatever the SDK had not yet sent.
+    const { initSentry, captureError, shutdownSentry } = await import(
+        '../src/lib/observability/sentry'
+    );
+    initSentry('scheduler');
+    captureError(err, { route: 'scheduler' });
+    await shutdownSentry();
     process.exit(1);
 });

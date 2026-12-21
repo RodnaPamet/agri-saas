@@ -86,11 +86,6 @@ const EXECUTABLE_SURFACES = [
  * deleting its entry in the same PR.
  */
 const NOT_RUN_FROM_THIS_REPO: Record<string, string> = {
-    alerts:
-        'NOT DEPLOYED. Alertmanager rules + receivers for a stack that does not exist — ' +
-        'no Alertmanager, no PagerDuty integration, no key, no rota (CLAUDE.md, verified ' +
-        '2026-09-10). `oi-3-alerting.test.ts` asserts its shape, which is the #856 ratchet, ' +
-        'not evidence of use.',
     dashboards:
         'NOT DEPLOYED. Grafana dashboard JSON with no Grafana. `oi-3-observability.test.ts` ' +
         'asserts they "parse as Grafana JSON v8+" and carry UIDs so they are "importable + ' +

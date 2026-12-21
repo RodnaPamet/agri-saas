@@ -297,6 +297,12 @@ export interface PersonPushSendPayload {
      * their call sites.
      */
     subject?: PersonPushSubject;
+    /**
+     * P11.2 — ISO instant the message or post was COMMITTED, so the delivery
+     * SLO can time commit → sent. Optional, like `subject`, for the deploy
+     * window: a payload from the previous image is simply not sampled.
+     */
+    occurredAt?: string;
 }
 
 /**

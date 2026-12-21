@@ -81,6 +81,7 @@
  */
 import { getRedis, createRedisClient } from '@/lib/redis';
 import { logger } from '@/lib/observability/logger';
+import { recordDeliveryLatency, type DeliveryKind } from '@/lib/slo/social-slo';
 import type Redis from 'ioredis';
 
 /**
@@ -266,6 +267,7 @@ function ensureSubscriberClient(): Redis | null {
         if (!subs || subs.size === 0) return;
 
         let event: NotificationEvent;
+        let occurredAtMs: number | undefined;
         try {
             const parsed = JSON.parse(payload) as unknown;
             if (
@@ -276,6 +278,11 @@ function ensureSubscriberClient(): Redis | null {
                 throw new Error('payload is not { id: string }');
             }
             event = { id: (parsed as { id: string }).id };
+            // P11.2 — the write's commit time, carried ONLY for the delivery
+            // SLO and never forwarded: `send` still gets `{ id }`, so the
+            // frame contract is untouched. A timestamp is not content.
+            const at = (parsed as { at?: unknown }).at;
+            if (typeof at === 'number') occurredAtMs = at;
         } catch {
             // A malformed payload is dropped rather than forwarded. The
             // client's recovery path is a refetch, and an event it cannot
@@ -293,6 +300,14 @@ function ensureSubscriberClient(): Redis | null {
             } catch {
                 subs.delete(sub);
             }
+        }
+
+        // Once per message per process, and only past the `subs.size === 0`
+        // return above: with nobody listening nothing was delivered, so there
+        // is nothing to time. `farm` channels carry no `at` and are skipped.
+        const kind = deliveryKindOf(channel);
+        if (kind && occurredAtMs !== undefined) {
+            recordDeliveryLatency(getRedis(), { path: 'realtime', kind, occurredAtMs });
         }
     });
     client.on('error', (err: Error) => {
@@ -443,8 +458,12 @@ export function publishNotificationEvent(
  * #1619 verbatim. A directly-awaited call after the transaction resolves is
  * what actually orders it.
  */
-export function publishPersonEvent(userId: string, event: NotificationEvent): void {
-    publishToChannel(channelForPerson(userId), event);
+export function publishPersonEvent(
+    userId: string,
+    event: NotificationEvent,
+    occurredAt?: Date,
+): void {
+    publishToChannel(channelForPerson(userId), event, occurredAt);
 }
 
 /**
@@ -468,11 +487,30 @@ export function publishPersonEvent(userId: string, event: NotificationEvent): vo
  * here rather than a consequence: a channel carrying prose would put it
  * through Redis and, via push, through APNs.
  */
-export function publishChannelActivityEvent(userId: string, event: NotificationEvent): void {
-    publishToChannel(channelForChannelActivity(userId), event);
+export function publishChannelActivityEvent(
+    userId: string,
+    event: NotificationEvent,
+    occurredAt?: Date,
+): void {
+    publishToChannel(channelForChannelActivity(userId), event, occurredAt);
 }
 
-function publishToChannel(channel: string, event: NotificationEvent): void {
+/**
+ * Which delivery SLO a channel's messages count toward (P11.2), or null for a
+ * farm notification, which is not a social delivery.
+ */
+function deliveryKindOf(channel: string): DeliveryKind | null {
+    if (channel.startsWith(PERSON_CHANNEL_PREFIX)) return 'dm';
+    if (channel.startsWith(CHANNEL_ACTIVITY_PREFIX)) return 'channel';
+    return null;
+}
+
+/**
+ * `occurredAt` is the write's commit time, sent as `at` beside the id so the
+ * RECEIVING process can time the delivery (P11.2). It is optional and absent
+ * from every farm notification, whose payload stays exactly `{ id }`.
+ */
+function publishToChannel(channel: string, event: NotificationEvent, occurredAt?: Date): void {
     const mode = getNotificationBusMode();
     logModeOnce(mode);
 
@@ -484,7 +522,10 @@ function publishToChannel(channel: string, event: NotificationEvent): void {
     // The ordinary client publishes; only the subscriber connection is in
     // subscriber mode and therefore unable to.
     const redis = getRedis();
-    void redis?.publish(channel, JSON.stringify({ id: event.id })).catch((err: Error) => {
+    const wire = occurredAt
+        ? { id: event.id, at: occurredAt.getTime() }
+        : { id: event.id };
+    void redis?.publish(channel, JSON.stringify(wire)).catch((err: Error) => {
         logger.error('notification-bus.publish_failed', {
             component: 'notification-bus',
             error: err.message,
