@@ -4470,7 +4470,11 @@
                             "minimum": -90,
                             "maximum": 90
                           }
-                        ]
+                        ],
+                        "items": {
+                          "type": "number"
+                        },
+                        "minItems": 2
                       },
                       "minItems": 4
                     },
@@ -4510,7 +4514,11 @@
                               "minimum": -90,
                               "maximum": 90
                             }
-                          ]
+                          ],
+                          "items": {
+                            "type": "number"
+                          },
+                          "minItems": 2
                         },
                         "minItems": 4
                       },
@@ -4864,7 +4872,11 @@
                             "minimum": -90,
                             "maximum": 90
                           }
-                        ]
+                        ],
+                        "items": {
+                          "type": "number"
+                        },
+                        "minItems": 2
                       },
                       "minItems": 4
                     },
@@ -4904,7 +4916,11 @@
                               "minimum": -90,
                               "maximum": 90
                             }
-                          ]
+                          ],
+                          "items": {
+                            "type": "number"
+                          },
+                          "minItems": 2
                         },
                         "minItems": 4
                       },
@@ -7924,7 +7940,11 @@
                             "minimum": -90,
                             "maximum": 90
                           }
-                        ]
+                        ],
+                        "items": {
+                          "type": "number"
+                        },
+                        "minItems": 2
                       },
                       "minItems": 4
                     },
@@ -7964,7 +7984,11 @@
                               "minimum": -90,
                               "maximum": 90
                             }
-                          ]
+                          ],
+                          "items": {
+                            "type": "number"
+                          },
+                          "minItems": 2
                         },
                         "minItems": 4
                       },
@@ -21380,7 +21404,11 @@
                             "minimum": -90,
                             "maximum": 90
                           }
-                        ]
+                        ],
+                        "items": {
+                          "type": "number"
+                        },
+                        "minItems": 2
                       },
                       "minItems": 4
                     },
@@ -21420,7 +21448,11 @@
                               "minimum": -90,
                               "maximum": 90
                             }
-                          ]
+                          ],
+                          "items": {
+                            "type": "number"
+                          },
+                          "minItems": 2
                         },
                         "minItems": 4
                       },
@@ -23091,7 +23123,11 @@
                       "minimum": -90,
                       "maximum": 90
                     }
-                  ]
+                  ],
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 2
                 },
                 "minItems": 2
               }
@@ -23218,7 +23254,11 @@
                             "minimum": -90,
                             "maximum": 90
                           }
-                        ]
+                        ],
+                        "items": {
+                          "type": "number"
+                        },
+                        "minItems": 2
                       },
                       "minItems": 4
                     },
@@ -23258,7 +23298,11 @@
                               "minimum": -90,
                               "maximum": 90
                             }
-                          ]
+                          ],
+                          "items": {
+                            "type": "number"
+                          },
+                          "minItems": 2
                         },
                         "minItems": 4
                       },
@@ -27213,7 +27257,11 @@
                             "minimum": -90,
                             "maximum": 90
                           }
-                        ]
+                        ],
+                        "items": {
+                          "type": "number"
+                        },
+                        "minItems": 2
                       },
                       "minItems": 4
                     },
@@ -27253,7 +27301,11 @@
                               "minimum": -90,
                               "maximum": 90
                             }
-                          ]
+                          ],
+                          "items": {
+                            "type": "number"
+                          },
+                          "minItems": 2
                         },
                         "minItems": 4
                       },
@@ -29011,6 +29063,8 @@
                       "type": "number"
                     }
                   ],
+                  "minItems": 2,
+                  "maxItems": 2,
                   "description": "`[lon, lat]`, WGS84."
                 }
               },
@@ -29058,6 +29112,8 @@
                     "type": "number"
                   }
                 ],
+                "minItems": 2,
+                "maxItems": 2,
                 "description": "`[lon, lat]`, WGS84."
               }
             },
@@ -29168,6 +29224,8 @@
                       "type": "number"
                     }
                   ],
+                  "minItems": 2,
+                  "maxItems": 2,
                   "description": "`[lon, lat]`, WGS84."
                 },
                 "description": "The stretch itself, to draw over the street."
@@ -30299,7 +30357,11 @@
                           "minimum": -90,
                           "maximum": 90
                         }
-                      ]
+                      ],
+                      "items": {
+                        "type": "number"
+                      },
+                      "minItems": 2
                     },
                     "minItems": 4
                   },

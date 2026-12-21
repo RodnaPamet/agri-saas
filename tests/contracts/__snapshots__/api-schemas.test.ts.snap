@@ -4690,7 +4690,11 @@ exports[`API contract — per-schema snapshots schema: CadastreLookupFeature 1`]
                       "minimum": -90,
                       "maximum": 90
                     }
-                  ]
+                  ],
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 2
                 },
                 "minItems": 4
               },
@@ -4730,7 +4734,11 @@ exports[`API contract — per-schema snapshots schema: CadastreLookupFeature 1`]
                         "minimum": -90,
                         "maximum": 90
                       }
-                    ]
+                    ],
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 2
                   },
                   "minItems": 4
                 },
@@ -5099,7 +5107,11 @@ exports[`API contract — per-schema snapshots schema: CadastreWithinRequest 1`]
                       "minimum": -90,
                       "maximum": 90
                     }
-                  ]
+                  ],
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 2
                 },
                 "minItems": 4
               },
@@ -5139,7 +5151,11 @@ exports[`API contract — per-schema snapshots schema: CadastreWithinRequest 1`]
                         "minimum": -90,
                         "maximum": 90
                       }
-                    ]
+                    ],
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 2
                   },
                   "minItems": 4
                 },
@@ -8294,7 +8310,11 @@ exports[`API contract — per-schema snapshots schema: CreateLandscapeFeature 1`
                       "minimum": -90,
                       "maximum": 90
                     }
-                  ]
+                  ],
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 2
                 },
                 "minItems": 4
               },
@@ -8334,7 +8354,11 @@ exports[`API contract — per-schema snapshots schema: CreateLandscapeFeature 1`
                         "minimum": -90,
                         "maximum": 90
                       }
-                    ]
+                    ],
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 2
                   },
                   "minItems": 4
                 },
@@ -22650,7 +22674,11 @@ exports[`API contract — per-schema snapshots schema: ParcelCreateRequest 1`] =
                       "minimum": -90,
                       "maximum": 90
                     }
-                  ]
+                  ],
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 2
                 },
                 "minItems": 4
               },
@@ -22690,7 +22718,11 @@ exports[`API contract — per-schema snapshots schema: ParcelCreateRequest 1`] =
                         "minimum": -90,
                         "maximum": 90
                       }
-                    ]
+                    ],
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 2
                   },
                   "minItems": 4
                 },
@@ -24421,7 +24453,11 @@ exports[`API contract — per-schema snapshots schema: ParcelSplitRequest 1`] = 
                 "minimum": -90,
                 "maximum": 90
               }
-            ]
+            ],
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2
           },
           "minItems": 2
         }
@@ -24557,7 +24593,11 @@ exports[`API contract — per-schema snapshots schema: ParcelUpdateRequest 1`] =
                       "minimum": -90,
                       "maximum": 90
                     }
-                  ]
+                  ],
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 2
                 },
                 "minItems": 4
               },
@@ -24597,7 +24637,11 @@ exports[`API contract — per-schema snapshots schema: ParcelUpdateRequest 1`] =
                         "minimum": -90,
                         "maximum": 90
                       }
-                    ]
+                    ],
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 2
                   },
                   "minItems": 4
                 },
@@ -28771,7 +28815,11 @@ exports[`API contract — per-schema snapshots schema: ReshapeLandscapeFeature 1
                       "minimum": -90,
                       "maximum": 90
                     }
-                  ]
+                  ],
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 2
                 },
                 "minItems": 4
               },
@@ -28811,7 +28859,11 @@ exports[`API contract — per-schema snapshots schema: ReshapeLandscapeFeature 1
                         "minimum": -90,
                         "maximum": 90
                       }
-                    ]
+                    ],
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 2
                   },
                   "minItems": 4
                 },
@@ -30728,6 +30780,8 @@ exports[`API contract — per-schema snapshots schema: StreetSearchResult 1`] = 
                 "type": "number"
               }
             ],
+            "minItems": 2,
+            "maxItems": 2,
             "description": "\`[lon, lat]\`, WGS84."
           }
         },
@@ -30778,6 +30832,8 @@ exports[`API contract — per-schema snapshots schema: StreetSlopeResult 1`] = `
               "type": "number"
             }
           ],
+          "minItems": 2,
+          "maxItems": 2,
           "description": "\`[lon, lat]\`, WGS84."
         }
       },
@@ -30888,6 +30944,8 @@ exports[`API contract — per-schema snapshots schema: StreetSlopeResult 1`] = `
                 "type": "number"
               }
             ],
+            "minItems": 2,
+            "maxItems": 2,
             "description": "\`[lon, lat]\`, WGS84."
           },
           "description": "The stretch itself, to draw over the street."
@@ -32073,7 +32131,11 @@ exports[`API contract — per-schema snapshots schema: TaskParcel 1`] = `
                     "minimum": -90,
                     "maximum": 90
                   }
-                ]
+                ],
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 2
               },
               "minItems": 4
             },
