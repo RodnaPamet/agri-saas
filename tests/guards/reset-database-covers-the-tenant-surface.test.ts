@@ -99,7 +99,7 @@ const HELPER = path.join(ROOT, 'tests/helpers/db.ts');
 const SURVIVES_A_RESET: readonly string[] = [
     'AiUsageEvent', 'AssetKeySequence', 'AssistantConversation', 'AssistantStageTiming',
     'AssistantTurn', 'BillingAccount', 'BillingEvent', 'ComplianceSnapshot',
-    'Contract', 'CropType', 'CropVariety', 'EpordNotice', 'FarmBrand',
+    'Contract', 'CropType', 'CropVariety', 'EpordNotice', 'FarmBrand', 'FarmMarker',
     'FarmIdentityClaim', 'FarmProfile', 'GoogleOAuthState', 'GrainDelivery',
     'IntegrationConnection', 'IntegrationExecution', 'IntegrationSyncMapping', 'IntegrationWebhookEvent',
     'Item', 'KnowledgeAcknowledgement', 'KnowledgeArticle', 'KnowledgeArticleVersion',

@@ -2482,6 +2482,21 @@
       "documented": true
     },
     {
+      "path": "/api/t/{tenantSlug}/map-markers",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/t/{tenantSlug}/map-markers/{markerId}",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/t/{tenantSlug}/map-markers/{markerId}/photo",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/me/interests",
       "status": "live",
       "documented": true

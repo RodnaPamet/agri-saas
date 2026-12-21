@@ -1671,6 +1671,28 @@ model ParcelNdviMonth {
 ///
 /// The cards are a SNAPSHOT, not a join: a notice says what was announced,
 /// and a parcel redrawn or a block renumbered afterwards must not change it.
+/// A farm's own map pin (agri-saas #3661; owner, 2026-12-20/21): a point, a
+/// note and an optional photo, seen by every member on the farm's maps. The
+/// note is farm free text, encrypted like a journal note; the photo is a
+/// `FileRecord` from the scanned upload pipeline, served only through
+/// `downloadFarmMarkerPhoto`'s gate. No foreign key to `FileRecord`: the read
+/// resolves it through `FileRepository.getByIdForTenant`, which is the check.
+model FarmMarker {
+  id                String   @id @default(cuid())
+  tenantId          String
+  lat               Float
+  lon               Float
+  note              String
+  photoFileRecordId String?
+  createdByUserId   String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, createdAt])
+}
+
 model EpordNotice {
   id          String   @id @default(cuid())
   tenantId    String

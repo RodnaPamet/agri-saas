@@ -488,6 +488,9 @@ const LIST_MODELS_TENANT_INDEX_SUFFICIENT: Record<string, string> = {
         'findMany by (tenantId, ownerId) or (tenantId, parcelId), bounded — covered by @@index([tenantId, ownerId]) and @@index([tenantId, parcelId]).',
     LandOwnerHeir:
         'findMany by (tenantId, deceasedId) or the whole farm links (tenantId), bounded take:10000 — covered by @@index([tenantId, deceasedId]) / [tenantId, heirId]; a register has at most a few hundred inheritance links.',
+    // A farm's map markers (#3661).
+    FarmMarker:
+        'listFarmMarkers findMany by tenantId, ordered by createdAt desc, take:1000 — covered by @@index([tenantId, createdAt]); a farm keeps tens of pins.',
     // A farm's own task templates (#3656).
     TaskTemplate:
         'listOwnTemplates findMany by tenantId, ordered by createdAt desc, take:200 — covered by @@index([tenantId, createdAt]); a farm keeps a handful of templates.',
