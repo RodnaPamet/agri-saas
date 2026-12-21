@@ -135,7 +135,7 @@ export function registerOrthoPaths(registry: OpenAPIRegistry): void {
         summary: 'A МЗХ orthophoto tile',
         description:
             'A 256² Web Mercator JPEG from the newest flight year whose coverage polygon '
-            + 'includes the tile. Signed-in only, so this is not an open proxy onto a government '
+            + 'includes the tile; where that year has no photo, older years fill it. Signed-in only, so this is not an open proxy onto a government '
             + 'service, and the upstream URL never reaches the client.\n\n'
             + '**Three answers, and the difference between two of them is a contract:**\n\n'
             + '| status | meaning | what a client should do |\n'
@@ -147,7 +147,7 @@ export function registerOrthoPaths(registry: OpenAPIRegistry): void {
             + 'the source’s blank tile. It is safe to cache for a session. A 503 means an '
             + 'upstream failure and must NOT be remembered: caching it would show bare ground over '
             + 'land that is photographed until the client restarts.\n\n'
-            + '`X-Ortho-Year` names the flight year the pixels came from, so a client need not '
+            + '`X-Ortho-Year` names the flight year most of the pixels came from, so a client need not '
             + 'ask `/ortho/coverage` again to label them.\n\n'
             + '**No `ETag`, deliberately.** `Cache-Control: immutable` gets the caching benefit '
             + 'without a conditional round-trip, and an `ETag` invites `If-None-Match` — a 304 '
@@ -172,7 +172,7 @@ export function registerOrthoPaths(registry: OpenAPIRegistry): void {
         params: TileParams,
         success: {
             status: 200,
-            description: 'The tile. `X-Ortho-Year` carries the flight year.',
+            description: 'The tile. `X-Ortho-Year` carries the flight year most of it is from.',
             content: { 'image/jpeg': TileBody },
         },
         extraResponses: {

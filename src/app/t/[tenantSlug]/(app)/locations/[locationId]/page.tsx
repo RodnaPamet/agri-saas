@@ -1255,7 +1255,10 @@ function LocationDetailBody() {
                             ortho={
                                 orthoOn && online
                                     ? {
-                                          tileUrl: buildUrl('/ortho/tiles/{z}/{x}/{y}'),
+                                          // `v`: browsers keep a tile a week as `immutable`; raised
+                                          // when the server's tiles change (v2: joined from several
+                                          // years, agrent-ios #845).
+                                          tileUrl: buildUrl('/ortho/tiles/{z}/{x}/{y}?v=2'),
                                           blocksUrl: buildUrl('/ortho/blocks'),
                                           attribution: tFb('orthoAttribution'),
                                           selectedIds: fbSelection?.map((b) => b.id) ?? [],

@@ -328,7 +328,9 @@ export function buildOrthoBlocksUrl(
  * tenant data. These are not.
  */
 export function orthoTileCacheKey(year: number, z: number, x: number, y: number): string {
-    return `ortho:tile:v1:${year}:${z}:${x}:${y}`;
+    // v2 by agrent-ios #845: `year` is the area's COVERAGE year and the tile
+    // may hold older years too. The bump drops the part-white tiles v1 kept.
+    return `ortho:tile:v2:${year}:${z}:${x}:${y}`;
 }
 
 /**
@@ -352,8 +354,11 @@ export function orthoTileAbsentKey(z: number, x: number, y: number): string {
      * wrong rule in one move, without an invalidation script that would have
      * to know which areas were affected. Same lever as `SWR_CACHE_VERSION`:
      * the only thing that removes what is already written.
+     *
+     * v2 -> v3 by agrent-ios #845: an absence now means EVERY older year was
+     * blank, where v2 stopped after three.
      */
-    return `ortho:absent:v2:${z}:${x}:${y}`;
+    return `ortho:absent:v3:${z}:${x}:${y}`;
 }
 
 /** Coverage answers are per AREA, so the key is the rounded bbox. */

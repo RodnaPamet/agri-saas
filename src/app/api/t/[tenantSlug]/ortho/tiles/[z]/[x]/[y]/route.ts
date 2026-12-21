@@ -9,7 +9,8 @@ export const runtime = 'nodejs';
  * GET /api/t/[tenantSlug]/ortho/tiles/{z}/{x}/{y} — МЗХ orthophoto (#2421).
  *
  * A 256² Web Mercator JPEG, from the newest year whose flight polygon covers
- * the tile. Signed-in only, so this is not an open proxy onto a government
+ * the tile, and from older years where that one has no photo (agrent-ios
+ * #845). Signed-in only, so this is not an open proxy onto a government
  * service, and the upstream URL never reaches the client.
  *
  * ## Three answers, and the difference between two of them is the whole point
@@ -76,8 +77,9 @@ export const GET = withApiErrorHandling(
                 'Content-Length': String(tile.bytes.byteLength),
                 // Imagery for a past year does not change.
                 'Cache-Control': 'public, max-age=604800, immutable',
-                // Which flight year the pixels came from, so a client or an
-                // operator can tell without re-asking /coverage.
+                // Which flight year the pixels came from (most of them, where
+                // a tile joins several), so a client or an operator can tell
+                // without re-asking /coverage.
                 'X-Ortho-Year': String(tile.year),
             },
         });
