@@ -133,6 +133,7 @@ export function registerModerationPaths(registry: OpenAPIRegistry): void {
             'Art 17 statements written and not yet sent, oldest first.'
             + '\n\n**This is the drain queue, and surfacing it is part of the duty.** A statement that never went out is a compliance failure, and what makes it dangerous is that nothing else would show it: the action is recorded, the notice reads ACTIONED, and the recipient simply never heard. The lag from `createdAt` to `deliveredAt` is also how P5’s median-handling criterion is measured rather than asserted.'
             + '\n\n`bodyRendered` is NOT returned. It is the delivered text, encrypted at rest, and this view needs to know THAT something is stuck rather than to re-read what it says.'
+            + '\n\n**Dispatch\u2019s failure record (#2574).** `deliveryAttempts`, `lastAttemptAt`, `lastFailureReason` and `deliveryFailedAt` say whether a row is waiting its turn or has stopped being tried. A row with `deliveryFailedAt` set is TERMINAL — its recipient or action is gone, the account has no mailbox, or the send failed five times — and stays here on purpose, because it was never delivered. `lastFailureReason` is a code (`no_recipient`, `no_recipient_mailbox`, `action_missing`, `send_failed`), never a provider message.'
             + KEY_GATE,
         tags: ['Moderation'],
         success: {
@@ -146,6 +147,10 @@ export function registerModerationPaths(registry: OpenAPIRegistry): void {
                         recipientUserId: z.string(),
                         locale: z.string(),
                         createdAt: z.string().datetime({ offset: true }),
+                        deliveryAttempts: z.number().int().optional(),
+                        lastAttemptAt: z.string().datetime({ offset: true }).nullable().optional(),
+                        deliveryFailedAt: z.string().datetime({ offset: true }).nullable().optional(),
+                        lastFailureReason: z.string().nullable().optional(),
                     }),
                 ),
             }),
@@ -212,6 +217,9 @@ export function registerModerationPaths(registry: OpenAPIRegistry): void {
             + KEY_GATE,
         tags: ['Moderation'],
         body: QueueStatementSchema,
+        extraResponses: codedErrorResponses({
+            400: '`STATEMENT_ACTION_NOT_FOUND` — no moderation action has `actionId`; `STATEMENT_RECIPIENT_NOT_FOUND` — no account has `recipientUserId`. Refused before anything is written: a statement naming either could never be sent, and would sit in the undelivered view as if it were merely waiting.',
+        }),
         success: {
             status: 201,
             description: 'The statement is queued for delivery.',

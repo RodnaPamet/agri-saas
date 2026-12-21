@@ -226,6 +226,12 @@ const PersonalDataExportSchema = z
                 bodyRendered: z.string(),
                 deliveredAt: z.string().datetime({ offset: true }).nullable(),
                 createdAt: z.string().datetime({ offset: true }),
+                deliveryAttempts: z.number().int().optional(),
+                lastAttemptAt: z.string().datetime({ offset: true }).nullable().optional(),
+                deliveryFailedAt: z.string().datetime({ offset: true }).nullable().optional().openapi({
+                    description: 'Set when we stopped trying to deliver this statement (#2574).',
+                }),
+                lastFailureReason: z.string().nullable().optional(),
             }),
             'Art 17 statements addressed to this person. `actionId` is omitted, so nothing '
             + 'here reaches another party\u2019s moderation record.',

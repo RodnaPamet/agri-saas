@@ -24848,6 +24848,30 @@
                     "createdAt": {
                       "type": "string",
                       "format": "date-time"
+                    },
+                    "deliveryAttempts": {
+                      "type": "integer"
+                    },
+                    "lastAttemptAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    },
+                    "deliveryFailedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time",
+                      "description": "Set when we stopped trying to deliver this statement (#2574)."
+                    },
+                    "lastFailureReason": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -94575,7 +94599,7 @@
       "get": {
         "operationId": "listUndeliveredStatements",
         "summary": "Moderation — statements not yet delivered",
-        "description": "Art 17 statements written and not yet sent, oldest first.\n\n**This is the drain queue, and surfacing it is part of the duty.** A statement that never went out is a compliance failure, and what makes it dangerous is that nothing else would show it: the action is recorded, the notice reads ACTIONED, and the recipient simply never heard. The lag from `createdAt` to `deliveredAt` is also how P5’s median-handling criterion is measured rather than asserted.\n\n`bodyRendered` is NOT returned. It is the delivered text, encrypted at rest, and this view needs to know THAT something is stuck rather than to re-read what it says.\n\n**Platform-admin key**, not a tenant permission. Every role in the enum is tenant-scoped, so `admin.manage` would let an ADMIN of any one farm read every other farm’s notices — which is also why the underlying tables deny `app_user` outright rather than relying on this route to filter.",
+        "description": "Art 17 statements written and not yet sent, oldest first.\n\n**This is the drain queue, and surfacing it is part of the duty.** A statement that never went out is a compliance failure, and what makes it dangerous is that nothing else would show it: the action is recorded, the notice reads ACTIONED, and the recipient simply never heard. The lag from `createdAt` to `deliveredAt` is also how P5’s median-handling criterion is measured rather than asserted.\n\n`bodyRendered` is NOT returned. It is the delivered text, encrypted at rest, and this view needs to know THAT something is stuck rather than to re-read what it says.\n\n**Dispatch’s failure record (#2574).** `deliveryAttempts`, `lastAttemptAt`, `lastFailureReason` and `deliveryFailedAt` say whether a row is waiting its turn or has stopped being tried. A row with `deliveryFailedAt` set is TERMINAL — its recipient or action is gone, the account has no mailbox, or the send failed five times — and stays here on purpose, because it was never delivered. `lastFailureReason` is a code (`no_recipient`, `no_recipient_mailbox`, `action_missing`, `send_failed`), never a provider message.\n\n**Platform-admin key**, not a tenant permission. Every role in the enum is tenant-scoped, so `admin.manage` would let an ADMIN of any one farm read every other farm’s notices — which is also why the underlying tables deny `app_user` outright rather than relying on this route to filter.",
         "tags": [
           "Moderation"
         ],
@@ -94615,6 +94639,29 @@
                           "createdAt": {
                             "type": "string",
                             "format": "date-time"
+                          },
+                          "deliveryAttempts": {
+                            "type": "integer"
+                          },
+                          "lastAttemptAt": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "date-time"
+                          },
+                          "deliveryFailedAt": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "date-time"
+                          },
+                          "lastFailureReason": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
                           }
                         },
                         "required": [
@@ -94777,7 +94824,7 @@
             }
           },
           "400": {
-            "description": "Invalid request body or query parameters.",
+            "description": "`STATEMENT_ACTION_NOT_FOUND` — no moderation action has `actionId`; `STATEMENT_RECIPIENT_NOT_FOUND` — no account has `recipientUserId`. Refused before anything is written: a statement naming either could never be sent, and would sit in the undelivered view as if it were merely waiting.",
             "content": {
               "application/json": {
                 "schema": {
@@ -99445,7 +99492,7 @@
       "get": {
         "operationId": "listUndeliveredStatementsFromConsole",
         "summary": "Statements of reasons that have not been delivered",
-        "description": "Oldest first — the lag is the thing being measured.\n\n**Surfacing this is part of the Art 17 duty, not an operational nicety.** A statement that never went out is a compliance failure whose danger is that nothing else would show it: the action is recorded, the notice reads ACTIONED, and the recipient simply never heard.\n\n`StatementOfReasons` IS the outbox. `NotificationOutbox` is tenant-scoped with a non-nullable `tenantId`, and a statement goes to a PERSON who may have no farm or several — resolving one would invent a tenant for a person-scoped obligation. `deliveredAt IS NULL` is the queue, and `statement-dispatch` drains it every 10 minutes.\n\n**What this does NOT answer:** which DECISIONS produced no statement. This view ranges over statements, so it structurally cannot see a decision that produced none — \"written and not sent\" and \"never written\" are different failures with different remedies. That question is answered by `GET /api/t/{tenantSlug}/admin/moderation/unexplained-decisions` (#2996). This sentence read \"Nothing answers that; it is a separate gap\" until that view landed.\n\n**Two doors, and the door decides the ATTRIBUTION.** `/api/admin/moderation/notices` is gated by the one shared `PLATFORM_ADMIN_API_KEY` and sits in `PUBLIC_PATH_PREFIXES`, because the Edge calls `getToken()` and understands only a session cookie. A decision made through it can be attributed no further than `platform-key:<generation>` — so a regulator asking \"who decided this\" gets \"somebody holding the key\", and `PlatformAuditLog.actorUserId` is NULL. THIS route is session-gated — `admin.manage` AND the platform-support tenant, so it 404s everywhere else — and records `user:<userId>` from the verified session in both `moderatorRef` and `actorUserId`. The keyed route stays for scripts, and for an incident in which the session path is the broken thing.",
+        "description": "Oldest first — the lag is the thing being measured.\n\n**Surfacing this is part of the Art 17 duty, not an operational nicety.** A statement that never went out is a compliance failure whose danger is that nothing else would show it: the action is recorded, the notice reads ACTIONED, and the recipient simply never heard.\n\n`StatementOfReasons` IS the outbox. `NotificationOutbox` is tenant-scoped with a non-nullable `tenantId`, and a statement goes to a PERSON who may have no farm or several — resolving one would invent a tenant for a person-scoped obligation. `deliveredAt IS NULL` is the queue, and `statement-dispatch` drains it every 10 minutes.\n\n**What this does NOT answer:** which DECISIONS produced no statement. This view ranges over statements, so it structurally cannot see a decision that produced none — \"written and not sent\" and \"never written\" are different failures with different remedies. That question is answered by `GET /api/t/{tenantSlug}/admin/moderation/unexplained-decisions` (#2996). This sentence read \"Nothing answers that; it is a separate gap\" until that view landed.\n\n**Dispatch’s failure record (#2574).** `deliveryAttempts`, `lastAttemptAt`, `lastFailureReason` and `deliveryFailedAt` say whether a row is waiting its turn or has stopped being tried. A row with `deliveryFailedAt` set is TERMINAL — its recipient or action is gone, the account has no mailbox, or the send failed five times — and stays here on purpose, because it was never delivered. `lastFailureReason` is a code (`no_recipient`, `no_recipient_mailbox`, `action_missing`, `send_failed`), never a provider message.\n\n**Two doors, and the door decides the ATTRIBUTION.** `/api/admin/moderation/notices` is gated by the one shared `PLATFORM_ADMIN_API_KEY` and sits in `PUBLIC_PATH_PREFIXES`, because the Edge calls `getToken()` and understands only a session cookie. A decision made through it can be attributed no further than `platform-key:<generation>` — so a regulator asking \"who decided this\" gets \"somebody holding the key\", and `PlatformAuditLog.actorUserId` is NULL. THIS route is session-gated — `admin.manage` AND the platform-support tenant, so it 404s everywhere else — and records `user:<userId>` from the verified session in both `moderatorRef` and `actorUserId`. The keyed route stays for scripts, and for an incident in which the session path is the broken thing.",
         "tags": [
           "Admin"
         ],
@@ -99505,6 +99552,29 @@
                           "createdAt": {
                             "type": "string",
                             "format": "date-time"
+                          },
+                          "deliveryAttempts": {
+                            "type": "integer"
+                          },
+                          "lastAttemptAt": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "date-time"
+                          },
+                          "deliveryFailedAt": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "date-time"
+                          },
+                          "lastFailureReason": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
                           }
                         },
                         "required": [
@@ -99703,7 +99773,7 @@
             }
           },
           "400": {
-            "description": "INVALID_JSON or INVALID_BODY.",
+            "description": "INVALID_JSON, INVALID_BODY, `STATEMENT_ACTION_NOT_FOUND` (no moderation action has `actionId`) or `STATEMENT_RECIPIENT_NOT_FOUND` (no account has `recipientUserId`). The last two are refused before anything is written, because such a statement could never be sent.",
             "content": {
               "application/json": {
                 "schema": {

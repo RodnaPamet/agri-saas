@@ -26277,6 +26277,30 @@ exports[`API contract — per-schema snapshots schema: PersonalDataExport 1`] = 
               "createdAt": {
                 "type": "string",
                 "format": "date-time"
+              },
+              "deliveryAttempts": {
+                "type": "integer"
+              },
+              "lastAttemptAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "deliveryFailedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "Set when we stopped trying to deliver this statement (#2574)."
+              },
+              "lastFailureReason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [

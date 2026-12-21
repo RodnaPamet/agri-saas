@@ -38,7 +38,6 @@ const globalPrisma = new PrismaClient({ adapter: new PrismaPg({ connectionString
 const describeFn = DB_AVAILABLE ? describe : describe.skip;
 
 const REPORTER = `u-p54-reporter-${randomUUID()}`;
-const RECIPIENT = `u-p54-recipient-${randomUUID()}`;
 const reports: string[] = [];
 const actions: string[] = [];
 const statements: string[] = [];
@@ -388,7 +387,10 @@ describeFn('P5.4a — the moderation console (#1595)', () => {
 
             const { statementId } = await queueStatement({
                 actionId,
-                recipientUserId: RECIPIENT,
+                // A REAL account since #2574: `queueStatement` now refuses a
+                // recipient that does not exist, because such a statement could
+                // never be delivered.
+                recipientUserId: await makeSuspendableUser(),
                 locale: 'bg',
                 bodyRendered: 'Вашата обява беше премахната.',
                 actor: { kind: 'platform-key', generation: 'current' },
@@ -399,6 +401,43 @@ describeFn('P5.4a — the moderation console (#1595)', () => {
                 `SELECT "deliveredAt" AS d FROM "StatementOfReasons" WHERE "id" = $1`, statementId,
             );
             expect(rows[0].d).toBeNull();
+        });
+
+        it('#2574 — refuses an action id that names no decision, writing nothing', async () => {
+            const recipient = await makeSuspendableUser();
+            const bogus = `ma-p54-none-${randomUUID()}`;
+            await expect(queueStatement({
+                actionId: bogus,
+                recipientUserId: recipient,
+                locale: 'bg',
+                bodyRendered: 'x',
+                actor: { kind: 'platform-key', generation: 'current' },
+            })).rejects.toMatchObject({ code: 'STATEMENT_ACTION_NOT_FOUND', status: 400 });
+            const rows = await globalPrisma.$queryRawUnsafe<Array<{ n: number }>>(
+                `SELECT count(*)::int AS n FROM "StatementOfReasons" WHERE "actionId" = $1`, bogus);
+            expect(rows[0].n).toBe(0);
+        });
+
+        it('#2574 — refuses a recipient that names no account, writing nothing', async () => {
+            const id = await fileOne();
+            const { actionId } = await actOnNotice({
+                reportId: id, actionKind: 'CONTENT_REMOVED',
+                rationale: 'removed', actor: { kind: 'platform-key', generation: 'current' },
+            });
+            actions.push(actionId);
+            // `actOnNotice` auto-queues for the LISTING's seller, who has no
+            // account here — so count only rows for the bogus recipient.
+            const bogus = `u-p54-none-${randomUUID()}`;
+            await expect(queueStatement({
+                actionId,
+                recipientUserId: bogus,
+                locale: 'bg',
+                bodyRendered: 'x',
+                actor: { kind: 'platform-key', generation: 'current' },
+            })).rejects.toMatchObject({ code: 'STATEMENT_RECIPIENT_NOT_FOUND', status: 400 });
+            const rows = await globalPrisma.$queryRawUnsafe<Array<{ n: number }>>(
+                `SELECT count(*)::int AS n FROM "StatementOfReasons" WHERE "recipientUserId" = $1`, bogus);
+            expect(rows[0].n).toBe(0);
         });
 
         it('appears in the undelivered view, which is the compliance surface', async () => {

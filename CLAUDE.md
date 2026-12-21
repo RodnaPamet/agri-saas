@@ -2758,9 +2758,23 @@ and the retry lives per-ROW instead.** The job stamps `deliveredAt` only after a
 send resolves, so retrying the RUN would re-send every statement that already
 went out in the failed batch. A per-row failure is caught, counted as
 `itemsSkipped`, and left undelivered — which is a retry at the right
-granularity, because the queue IS `deliveredAt IS NULL` and the next scheduled
-run picks it up. The run therefore reports `success: true` with a non-zero skip
+granularity, because the queue IS `deliveredAt IS NULL` and a later run picks
+it up. The run therefore reports `success: true` with a non-zero skip
 count: the RUN worked, and the undelivered rows are the finding.
+
+**A failure is RECORDED, so it cannot hold the head of the queue (#2574).**
+"Oldest undelivered first" with no memory of failure meant a row that could
+never be sent — recipient or action gone, no mailbox — was re-read at the front
+of every batch, and once 50 existed no newer statement was ever reached. Each
+failure now bumps `deliveryAttempts` and stamps `lastAttemptAt`; the batch is
+ordered by attempts FIRST, a failed row waits an hour before a retry, and a row
+that cannot succeed (or has failed five sends) gets `deliveryFailedAt` —
+TERMINAL, but still `deliveredAt IS NULL`, so it stays in the undelivered view
+with its `lastFailureReason`. `queueStatement` also refuses an `actionId` or
+`recipientUserId` that names nothing (`STATEMENT_ACTION_NOT_FOUND` /
+`STATEMENT_RECIPIENT_NOT_FOUND`), so such a row is not written in the first
+place. The erasure sweep has the same shape on `User.erasureAttempts`: a
+blocked erasure goes behind every request not yet refused, and is never dropped.
 
 **A failed send must leave the row undelivered**, and that is the assertion
 worth protecting. A row marked delivered on a failed send is the worst available
@@ -3225,7 +3239,8 @@ because verifying an empty chain proves nothing. The verdict is
 **A blocked erasure is a RETRY, not a partial success.** `eraseAccount` is one
 transaction and Postgres aborts on the first error, so tripping the last-OWNER
 trigger rolls the whole thing back: `pseudonymisedAt` stays NULL and tomorrow's
-sweep tries again. Catching per statement would need a savepoint per model and
+sweep tries again — behind every request not yet refused, because the sweep
+counts the refusal on `User.erasureAttempts` and orders by it (#2574). Catching per statement would need a savepoint per model and
 would leave half-erased accounts — data still present, and nothing left saying
 it should go.
 

@@ -717,7 +717,23 @@ export { queueStatement, queueStatementForAction } from './statement-queue';
  * not to re-read what it says.
  */
 export async function listUndeliveredStatements(limit?: number): Promise<
-    Array<{ id: string; actionId: string; recipientUserId: string; locale: string; createdAt: Date }>
+    Array<{
+        id: string;
+        actionId: string;
+        recipientUserId: string;
+        locale: string;
+        createdAt: Date;
+        /**
+         * Dispatch's failure record (#2574), so a statement dispatch has GIVEN
+         * UP on reads differently from one still waiting its turn. A terminal
+         * row (`deliveryFailedAt` set) stays in this view on purpose — it was
+         * never delivered, and this is where that has to remain visible.
+         */
+        deliveryAttempts: number;
+        lastAttemptAt: Date | null;
+        deliveryFailedAt: Date | null;
+        lastFailureReason: string | null;
+    }>
 > {
     return prisma.statementOfReasons.findMany({
         where: { deliveredAt: null },
@@ -730,6 +746,10 @@ export async function listUndeliveredStatements(limit?: number): Promise<
             recipientUserId: true,
             locale: true,
             createdAt: true,
+            deliveryAttempts: true,
+            lastAttemptAt: true,
+            deliveryFailedAt: true,
+            lastFailureReason: true,
         },
     });
 }

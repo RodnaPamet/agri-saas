@@ -302,13 +302,43 @@ export async function findAccountsDueForErasure(limit: number): Promise<string[]
             deletionRequestedAt: { lt: cutoff, not: null },
             pseudonymisedAt: null,
         },
-        // Oldest request first: somebody who asked a month ago has waited
-        // longest for an answer.
-        orderBy: { deletionRequestedAt: 'asc' },
+        // FEWEST failed attempts first (#2574's shape), then oldest request
+        // first: somebody who asked a month ago has waited longest for an
+        // answer. Without the first key, an erasure the last-OWNER trigger
+        // refuses every day kept its slot at the front of every batch, and
+        // once a batch's worth of them existed nobody newer was ever erased.
+        orderBy: [{ erasureAttempts: 'asc' }, { deletionRequestedAt: 'asc' }],
         take: limit,
         select: { id: true },
     });
     return rows.map((r) => r.id);
+}
+
+/**
+ * Record that the sweep tried this account and was refused (#2574's shape).
+ *
+ * Written OUTSIDE the erasure's transaction, which has already rolled back —
+ * otherwise the record would roll back with it. Never throws: failing to note
+ * a failure must not stop the rest of the batch, and the account is then
+ * simply tried again in its old place.
+ *
+ * There is no terminal state, deliberately. A blocked erasure is waiting on a
+ * human (an organisation cannot be left ownerless), and once that is resolved
+ * the next run must still pick it up; it just no longer goes first.
+ */
+export async function recordErasureBlocked(userId: string, now: Date = new Date()): Promise<void> {
+    try {
+        await prisma.user.updateMany({
+            where: { id: userId, pseudonymisedAt: null },
+            data: { erasureAttempts: { increment: 1 }, erasureLastAttemptAt: now },
+        });
+    } catch (err) {
+        logger.warn('account-erasure.record_blocked_failed', {
+            component: 'account-erasure',
+            userId,
+            error: err instanceof Error ? err.message : String(err),
+        });
+    }
 }
 
 export interface DeletionRequestResult {
