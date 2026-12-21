@@ -46,9 +46,11 @@ import { codedBadRequest } from '@/lib/errors/types';
 import { logEvent } from '../events/audit';
 import { assertCanAdmin } from '../policies/common';
 import { logger } from '@/lib/observability/logger';
+import { FARM_MEDIA_DOMAIN, FARM_MEDIA_TYPES } from '@/lib/public-profile/farm-media';
 
-/** The domain that marks a file as uploaded FOR publication. */
-export const FARM_MEDIA_DOMAIN = 'farm-media' as const;
+// Re-exported: defined beside the public egress's allowlist so the two cannot
+// disagree about which uploads are publishable.
+export { FARM_MEDIA_DOMAIN };
 
 /**
  * How many gallery photographs a farm may publish.
@@ -125,7 +127,7 @@ export async function uploadFarmBrandMedia(
         // can be published, so a PDF cannot enter this domain at all — the
         // domain check downstream then has nothing to let through by mistake.
         extraCheck: ({ mimeType }) =>
-            ['image/jpeg', 'image/png', 'image/webp'].includes(mimeType)
+            FARM_MEDIA_TYPES.includes(mimeType)
                 ? null
                 : {
                       // Its own line in the variant table, so the Bulgarian is
