@@ -7,10 +7,12 @@
 
 | | |
 |---|---|
-| Provider | ____ (legal entity operating `app.agrent.bg`) |
-| ЕИК | ____ |
-| Determination date | ____ |
-| Reference period | last two closed financial years: ____ and ____ |
+| Provider | «Агрент ООД» (Agrent OOD) — owner ruling 2026-12-21 (OD35); registration in progress |
+| ЕИК | [ЕИК — registration in progress] |
+| Registered address | [Registered address — registration in progress] |
+| ДДС number | [VAT no. — registration in progress] |
+| Determination date | 2026-12-21 (owner's declaration, OD36) |
+| Reference period | none closed yet — a newly established enterprise; see §2 |
 | Prepared by / reviewed by | ____ / ____ |
 
 ## 1. What kind of service Agrent is under the DSA
@@ -46,6 +48,11 @@ Rules that matter here:
 - **Losing the status keeps the exemption for 12 months** after it is lost
   (DSA Art 19(1) second subparagraph), unless designated very large.
 
+- **A new enterprise has no closed accounts.** The Recommendation's Annex
+  (Art 4(3)) has a newly established enterprise use bona fide estimates made
+  during the financial year. The owner's declaration below is that estimate,
+  starting from [date of registration].
+
 ## 3. The owner's figures
 
 | Figure | Year ____ | Year ____ | Source |
@@ -56,9 +63,27 @@ Rules that matter here:
 | Linked or partner enterprises included | ____ | ____ | Търговски регистър |
 | Average monthly active recipients in the EU (DSA Art 24(2) method, last 6 months) | ____ | — | see §6 |
 
-**Result:** ☐ micro ☐ small ☐ neither — signed ____ on ____
+**Owner's declaration (OD36, 2026-12-21): MICRO** — fewer than 10 staff, and
+turnover / balance-sheet total ≤ €2 million. The yearly figures above stay
+blank until the first financial year closes.
+
+**Lawyer to confirm the linked-enterprise point before relying on it.** If the
+owner controls another company (>50%) — the entity currently named on
+`/privacy`, or the operators of the products sharing this GCP project and host
+— that company's staff and money are ADDED to Агрент ООД's (Annex Art 3 and
+Art 6). A new company does not escape aggregation by being new.
+
+**Result:** ☒ micro ☐ small ☐ neither — declared by the owner, 2026-12-21;
+countersigned by the lawyer ____ on ____
 
 ## 4. What the exemption removes — if micro or small
+
+**Not re-verified against EUR-Lex on 2026-12-21:** the session that recorded
+OD36 could not reach `eur-lex.europa.eu` or the Commission's DSA pages (blocked
+by its network), so the article readings below are this pack's summary, not a
+fresh quote. The lawyer should read Arts 15(2), 19 and 29 against the Official
+Journal text. The owner's own list of what still applies — Arts 11/12, 16, 17
+and 24(3) — matches this table.
 
 Per Art 19(1), Section 3 does not apply **except Art 24(3)**; per Art 29(1),
 Section 4 does not apply. Art 15(2) removes the Art 15 transparency report.
@@ -66,10 +91,10 @@ Section 4 does not apply. Art 15(2) removes the Art 15 transparency report.
 
 | Obligation | Applies anyway? | Agrent today |
 |---|---|---|
-| Art 11–12 points of contact (authorities, recipients) | **Yes** | `/dsa-contact`, `DSA_CONTACT_EMAIL` PRESENT since 2026-10-13 (`docs/runbooks/dsa-moderation-contact.md`); not yet a role mailbox (#1760) |
+| Art 11–12 points of contact (authorities, recipients) | **Yes** | the managing director / owner of Агрент ООД is the single point of contact (OD35). `/dsa-contact`, `DSA_CONTACT_EMAIL` PRESENT since 2026-10-13 (`docs/runbooks/dsa-moderation-contact.md`); not yet a role mailbox (#1760) |
 | Art 14 terms and conditions, incl. moderation policy | **Yes** | `/terms` — an unreviewed draft (banner says so); OD10 lawyer review pending |
 | Art 15 transparency report | **No** (Art 15(2)) | template in this folder, for voluntary publication |
-| Art 16 notice and action | **Yes** | `/api/public/notices` (anonymous) and `/api/social/reports` |
+| Art 16 notice and action | **Yes** | `/api/public/notices` (anonymous) and `/api/social/reports`; decided by the owner as sole moderator (OD35) |
 | Art 17 statement of reasons | **Yes** | `StatementOfReasons`, `statement-dispatch` every 10 minutes, in the recipient's language |
 | Art 18 notifying suspicion of criminal offences | **Yes** | no code path — a manual procedure is needed (gap G-13) |
 | Art 20 internal complaint handling | No | not built |
@@ -107,4 +132,22 @@ for the owner to choose:
 - Anonymous visitors to `/f/{handle}` are recipients too and are not counted by
   either; the Commission's guidance on counting them should be read.
 
-Whichever is chosen, record the method here: ____
+**Method chosen (owner, OD37, 2026-12-21):** distinct signed-in accounts with
+any authenticated activity in a calendar month, averaged over the six months
+before the request. Source: the usage events already recorded (`UsageEvent`,
+names in `USAGE_EVENT_NAMES`, `src/app-layer/telemetry/usage-events.ts`),
+grouped by the SERVER clock `receivedAt`. Anonymous visitors are not counted.
+
+Two facts about that source, measured from the code:
+
+- **It is a proxy for "any authenticated request", not a log of them.** A
+  `UsageEvent` is written when a signed-in client reports a screen or an action
+  (`userId` taken from the session); a request that reports nothing — an API
+  call from a script, a background refresh — leaves no row. The lawyer should
+  confirm the proxy is an acceptable "authenticated activity" reading.
+- **No reader produces the number, and the table cannot hold six months.**
+  Rows are deleted after 90 days (`USAGE_EVENT_RETENTION_DAYS`), and
+  `getUsageInsights` (`/admin/usage`) reports rolling-window totals, not
+  calendar-month distinct accounts. A six-month average therefore needs each
+  month's figure recorded as the month closes. Filed as #3703 (see `gaps.md`
+  G-14).
