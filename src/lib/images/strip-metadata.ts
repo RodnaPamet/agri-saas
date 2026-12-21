@@ -53,6 +53,7 @@
 import sharp from 'sharp';
 
 import { codedBadRequest } from '@/lib/errors/types';
+import { withHeavyDecodeSlot } from '@/lib/isolation/decode-slots';
 import { logger } from '@/lib/observability/logger';
 
 /**
@@ -195,6 +196,17 @@ export async function stripImageMetadata(
     // decode attempt — a PDF, a zip or a shapefile must never reach libvips.
     if (!format) return { bytes, stripped: false };
 
+    // Queued: the pixel ceiling above still admits an 87 KB file that costs
+    // about 3 CPU-seconds and half a gigabyte, and uploads arrive together.
+    return withHeavyDecodeSlot(() => reencode(bytes, mimeType, format, opts));
+}
+
+async function reencode(
+    bytes: Buffer,
+    mimeType: string,
+    format: (typeof STRIPPABLE)[string],
+    opts: StripOptions,
+): Promise<StripResult> {
     // Set when the refusal below is deliberate, so the catch can tell it from
     // a decoder failure and answer with its own code.
     let multiPageRefused = false;

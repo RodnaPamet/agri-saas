@@ -41,6 +41,7 @@ import { scanOrRefuse } from '@/lib/upload/ingest';
 import sharp from 'sharp';
 
 import { codedBadRequest } from '@/lib/errors/types';
+import { withHeavyDecodeSlot } from '@/lib/isolation/decode-slots';
 import { logger } from '@/lib/observability/logger';
 
 /**
@@ -168,12 +169,14 @@ export function acceptedAvatarUpload(buf: Buffer): string | null {
  */
 async function reencodeToWebp(buf: Buffer): Promise<Buffer> {
     try {
-        return await sharp(buf, { limitInputPixels: AVATAR_MAX_INPUT_PIXELS })
-            .rotate()
-            .resize(AVATAR_PX, AVATAR_PX, { fit: 'cover', position: 'centre' })
-            .toColourspace('srgb')
-            .webp({ quality: AVATAR_WEBP_QUALITY })
-            .toBuffer();
+        return await withHeavyDecodeSlot(() =>
+            sharp(buf, { limitInputPixels: AVATAR_MAX_INPUT_PIXELS })
+                .rotate()
+                .resize(AVATAR_PX, AVATAR_PX, { fit: 'cover', position: 'centre' })
+                .toColourspace('srgb')
+                .webp({ quality: AVATAR_WEBP_QUALITY })
+                .toBuffer(),
+        );
     } catch (err) {
         // The magic number said JPEG or WebP and the decoder disagreed, so
         // the container is truncated or malformed. A coded refusal, because
