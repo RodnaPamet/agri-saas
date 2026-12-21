@@ -361,7 +361,7 @@ So the shape of the incident decides the lever:
 |---|---|
 | shipped no migration, or an **additive** one (new nullable column, new table) | [2a — pin the image back](#2a-pin-the-image-back). The old code ignores the new column. |
 | **renamed** a table / column / enum value, **dropped** or narrowed a column, or rewrote persisted data | [2b — apply the down-migration, then pin back](#2b-down-migration-then-pin-back). A pin alone puts the old image in front of a schema it cannot query — it does not degrade, it fails outright. |
-| corrupted or destroyed data, and no down-migration exists | [2c — database restore](#2c-snapshot-restore-last-resort). A point-in-time restore from the WAL archive loses everything after the chosen moment; from the dump alone, up to 24 h of farm data. Last resort. |
+| corrupted or destroyed data, and no down-migration exists | [2c — database restore](#2c-database-restore-last-resort). A point-in-time restore from the WAL archive loses everything after the chosen moment; from the dump alone, up to 24 h of farm data. Last resort. |
 
 ```bash
 # Which migrations did the current image apply, and when?
@@ -479,19 +479,27 @@ If the migration you need to undo has **no** `.down.sql`, you are in
 2c. Writing one under incident pressure, against a production database,
 untested, is a worse option than a 24-hour restore.
 
-### 2c. Snapshot restore (last resort)
+### 2c. Database restore (last resort)
 
-Full procedure: `docs/backup-restore.md` § "Recovering for real". The
-short version and its cost:
+Full procedures: `docs/backup-restore.md` § "Recovering to a point in time"
+(WAL archive) and § "Restoring — and the rehearsal that proves it works"
+(nightly dump). The short version and its cost:
 
-- The backup is a **daily GCE disk snapshot** (`agrent-daily-snapshot`,
-  02:00 UTC, 14-day retention). There is no transaction-log archive.
-- **Restoring loses everything written since the last snapshot — up to
-  24 hours.** Before restoring, salvage whatever is still readable from
-  the live volume; the snapshot is the floor, not the ceiling.
-- The whole disk comes back, `DATA_ENCRYPTION_KEY` included (it is in
-  `/opt/agrent/.env`, on the same disk). A pgdata-only copy is **not** a
-  complete backup — restored ciphertext without that key is unreadable.
+- There is **no disk snapshot** (owner ruling 2026-12-21; every snapshot and
+  both schedules were deleted on 2026-10-12, #2329). This section described a
+  daily GCE snapshot until then.
+- **Point-in-time restore** from the pgBackRest WAL archive
+  (`gs://agrent-wal-hazel`): any moment inside the 7–14 day window, losing
+  everything written after the moment you choose. Measured RPO about
+  5 minutes (drilled 2026-12-21).
+- **Nightly `pg_dump`** (~01:15 UTC, `gs://agrent-db-backups-hazel/agrent/`,
+  30-day lifecycle) if the archive is broken: loses up to 24 hours.
+- Before restoring, salvage whatever is still readable from the live volume;
+  the backup is the floor, not the ceiling.
+- **Neither backup holds `DATA_ENCRYPTION_KEY`.** It lives only in
+  `/opt/agrent/.env`, which no backup covers (owner ruling 2026-12-21).
+  Restored ciphertext without that key is unreadable, so a restore onto a
+  rebuilt VM needs the key from wherever the owner keeps it.
 
 ### 2d. Rolling back a structural compose change
 
@@ -532,7 +540,7 @@ gcloud compute ssh agrent --zone europe-west1-b --command \
 | pressure | lever |
 |---|---|
 | **Disk** (80 GB, shared by Postgres, uploads, Redis AOF and images) | `sudo docker image prune -a` first — a stale build cache is the usual culprit. Then grow the disk: `gcloud compute disks resize agrent --zone europe-west1-b --size <GB>` followed by an in-VM filesystem grow. Disks grow only; they never shrink. |
-| **CPU / RAM** | Resize the machine type. It requires a **stop → change → start**, i.e. real downtime, and Postgres is on the boot disk so the database goes with it: `gcloud compute instances stop agrent --zone europe-west1-b`, `gcloud compute instances set-machine-type agrent --zone europe-west1-b --machine-type <type>`, `gcloud compute instances start agrent --zone europe-west1-b`. Take a snapshot first. |
+| **CPU / RAM** | Resize the machine type. It requires a **stop → change → start**, i.e. real downtime, and Postgres is on the boot disk so the database goes with it: `gcloud compute instances stop agrent --zone europe-west1-b`, `gcloud compute instances set-machine-type agrent --zone europe-west1-b --machine-type <type>`, `gcloud compute instances start agrent --zone europe-west1-b`. Take a manual disk snapshot first — none is scheduled. |
 | **DB connections** | PgBouncer is already in transaction-pooling mode: `DEFAULT_POOL_SIZE: 25`, `MAX_CLIENT_CONN: 200`, `MAX_DB_CONNECTIONS: 50` in `deploy/docker-compose.vm.yml`. Raising them is a structural change → §1b. |
 | **Redis memory** | TWO instances since P11.1. `redis` (`--maxmemory 512mb --maxmemory-policy noeviction`) holds BullMQ, rate limits, counters and pub/sub; `noeviction` is a **BullMQ requirement**, so at 100% it *rejects writes* and enqueues fail — raise `--maxmemory` (and the container ceiling with it) in the compose file (§1b) rather than changing the policy. `redis-cache` (`256mb`, `allkeys-lru`, no persistence) holds the bulk read-through caches (map tiles, AI and geocoder results, trends) and simply forgets under pressure. Which keys live where: `tests/guards/cache-redis-boundary.test.ts`. |
 | **Queue throughput** | One worker container runs both the scheduler and the worker (`node dist/scheduler.mjs && node dist/worker.mjs`). A second worker replica is not currently a supported shape — the scheduler would run twice. Treat "add workers" as a change that needs design, not a runbook step. |
@@ -636,3 +644,4 @@ banner says otherwise.
 | Date | Change |
 |---|---|
 | 2026-09-10 | Initial VM runbook (#842). Four axes with the actual commands, rollback split into image-only vs schema-affecting vs snapshot, and an explicit inventory of what is not deployed. Values verified against the running VM and the repo, not copied from the EKS runbook this replaces. |
+| 2026-12-21 | §2c rewritten: it still described the daily disk snapshot deleted on 2026-10-12. It now points at the WAL archive (PITR) and the nightly dump, and says the encryption key is in neither. |

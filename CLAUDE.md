@@ -3981,10 +3981,18 @@ because a prompt toward a dark surface advertises it. Funnel counters:
 `profile_prompt_shown`, `profile_published` — no ids.
 ### #2772 — the share kit, and why a listing shares its FARM's page
 
-Owner ruling 2026-12-20: **share kit only**. There is no `/go` resolver, and
-`/f/*` stays withdrawn from the AASA file — the iOS app has no farm screen, so a
-claimed path would hijack a link that works in every browser. Do not add either
-back on the strength of this section.
+Owner ruling 2026-12-20: **share kit only**. There is no `/go` resolver; do not
+add one on the strength of this section.
+
+**`/f/*` IS claimed in the AASA file**, and this paragraph said the opposite
+until 2026-12-21. The claim returned on 2026-11-12 (owner ruling, once
+agrent-ios#538 shipped `PublicFarmView` and its `onOpenURL` route), with
+`/f/*/opengraph-image` excluded first so crawlers still get the image. The live
+document at `https://app.agrent.bg/.well-known/apple-app-site-association`
+lists `/f/*/opengraph-image` (exclude), `/m/*` and `/f/*`, matching
+`APPLINK_COMPONENTS` in `src/lib/ios/app-site-association.ts`, whose docblock
+carries the history. Read that constant, not this sentence, for the current
+claim.
 
 **ONE panel, `src/components/share/ShareKitPanel.tsx`, on three surfaces**: the
 public page `/f/[handle]`, the profile editor once published, and an exchange
@@ -4793,12 +4801,13 @@ Two things about that which are easy to get wrong. The farm is **supplied by
 the client** as `tenantSlug` and checked against an ACTIVE membership — #2989
 assumed a slug in the path, and there is none, because channel routes are
 person-scoped; an absent slug records NULL rather than guessing. And
-`PersonProfile` has RLS **disabled** (measured, `relrowsecurity` false), so the
-`published: true` clause in `resolveAuthors` is the ONLY thing withholding an
-unpublished name — the inverted posture P5.6a names, which is why the test
-asserts an unpublished profile is not rendered rather than only that a
-published one is. #3007 proposes the policy that would make the database the
-backstop again.
+`PersonProfile` has had RLS **since #3007** (`20261113030000_person_profile_rls`):
+a published row is readable by any signed-in person, your own row by you, and
+only your own row is insertable or updatable; there is no DELETE arm because
+erasure runs privileged. Until then RLS was disabled and the
+`published: true` clause in `resolveAuthors` was the only thing withholding an
+unpublished name. That clause stays — the test still asserts an unpublished
+profile is not rendered — but the database is the backstop again.
 
 **The entry point is part of the feature, not a nicety.** Production held
 **zero** `PersonProfile` rows because nothing ever wrote one, so without a way
