@@ -469,6 +469,11 @@ export interface ReferralLeadAlertPayload {
     limit?: number;
 }
 
+/** «Нужно ли е уведомление в ЕПОРД?» (#3654). Omit `tenantId` for every farm. */
+export interface EpordReminderPayload {
+    tenantId?: string;
+}
+
 export interface AccountErasureSweepPayload {
     /** Cap for this run. Defaults to 25. */
     limit?: number;
@@ -1134,6 +1139,7 @@ export interface JobPayloadMap {
     'document-drive-copy-sweep': DocumentDriveCopySweepPayload;
     'notice-triage-alert': NoticeTriageAlertPayload;
     'referral-lead-alert': ReferralLeadAlertPayload;
+    'epord-reminder': EpordReminderPayload;
     'sync-pull': SyncPullPayload;
     'compliance-snapshot': ComplianceSnapshotPayload;
     'key-rotation': KeyRotationPayload;
@@ -1616,6 +1622,14 @@ export const JOB_DEFAULTS: Record<JobName, {
     // P10.5 §1b — ONE attempt, `notice-triage-alert`'s reason: a retry would
     // re-mail staff, and the stamp only follows a send that resolved, so the
     // next scheduled run is the retry.
+    // #3654 — idempotent by `Notification.dedupeKey`, so a retry re-sends
+    // nothing already written; three attempts ride out a transient DB error.
+    'epord-reminder': {
+        attempts: 3,
+        backoff: { type: 'exponential', delay: 10000 },
+        removeOnComplete: 200,
+        removeOnFail: 500,
+    },
     'referral-lead-alert': {
         attempts: 1,
         backoff: { type: 'exponential', delay: 10000 },

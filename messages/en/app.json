@@ -647,6 +647,11 @@
                 "pushBody": "Asset {key} is now yours."
             }
         },
+        "epordReminder": {
+            "title": "Is a ЕПОРД notice needed?",
+            "body": "{label} is planned for {date}. ЕПОРД takes beekeepers' notices 3 to 15 days before a spraying.",
+            "pushBody": "{key}: a planned spraying. Prepare a notice in ЕПОРД."
+        },
         "taskDue": {
             "week": {
                 "title": "Task due in one week",
@@ -7525,6 +7530,7 @@
         "INVALID_SCOPE": "That search scope is not valid.",
 
         "INVALID_NAV_TRIAL_LAYOUT": "Choose one of the two layouts.",
+        "INVALID_EPORD_REMINDER": "The ЕПОРД reminder setting must be on or off.",
         "INVALID_DIGEST_OPT_IN": "The daily-digest setting must be on or off.",
         "VOICE_NOTE_TOO_LONG": "That recording is longer than two minutes.",
         "VOICE_NOTE_DURATION_REQUIRED": "That recording has no length.",
