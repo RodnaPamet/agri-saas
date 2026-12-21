@@ -424,7 +424,8 @@ export function registerModerationConsolePaths(registry: OpenAPIRegistry): void 
             }),
         }),
         extraResponses: codedErrorResponses({
-            400: 'SUSPEND_TARGET_REQUIRED, MODERATION_ACTION_NOT_PERFORMABLE, INVALID_JSON '
+            400: 'SUSPEND_TARGET_REQUIRED, SUSPEND_TARGET_NOT_FOUND (the named account does '
+                + 'not exist; nothing is recorded), MODERATION_ACTION_NOT_PERFORMABLE, INVALID_JSON '
                 + '(unparseable body) or INVALID_BODY (a required field missing). The last two '
                 + 'are separate codes because a malformed body and a well-formed one missing '
                 + 'its rationale are different faults with different fixes.',

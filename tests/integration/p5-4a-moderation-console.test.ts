@@ -323,6 +323,32 @@ describeFn('P5.4a — the moderation console (#1595)', () => {
             expect(Number(rows[0].n)).toBe(0);
         });
 
+        it('P11.9 — REFUSES to record a suspension of an account that does not exist', async () => {
+            // `suspendAccountOnTx` answers `applied: false` for a missing user
+            // rather than throwing, and the decision used to commit anyway:
+            // ACTIONED, an action row, a statement queued to nobody, and
+            // nobody suspended. The refusal must roll ALL of it back.
+            const id = await fileOne();
+            const ghost = `u-ghost-${randomUUID()}`;
+            await expect(actOnNotice({
+                reportId: id, actionKind: 'ACCOUNT_SUSPENDED', suspendUserId: ghost,
+                rationale: 'target does not exist', actor: { kind: 'platform-key', generation: 'current' },
+            })).rejects.toMatchObject({ code: 'SUSPEND_TARGET_NOT_FOUND' });
+
+            const rows = await globalPrisma.$queryRawUnsafe<Array<{ s: string; n: bigint }>>(
+                `SELECT r."status" AS s, COUNT(a."id")::bigint AS n
+                 FROM "ContentReport" r
+                 LEFT JOIN "ModerationAction" a ON a."reportId" = r."id"
+                 WHERE r."id" = $1 GROUP BY r."status"`, id,
+            );
+            expect(rows[0].s).toBe('RECEIVED');
+            expect(Number(rows[0].n)).toBe(0);
+            const statements = await globalPrisma.$queryRawUnsafe<Array<{ n: bigint }>>(
+                `SELECT COUNT(*)::bigint AS n FROM "StatementOfReasons" WHERE "recipientUserId" = $1`, ghost,
+            );
+            expect(Number(statements[0].n)).toBe(0);
+        });
+
         it('treats NONE as a DECISION — rejected, not left received', async () => {
             const id = await fileOne();
             const { actionId, status } = await actOnNotice({
