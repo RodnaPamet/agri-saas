@@ -20,7 +20,12 @@ import { logger } from '@/lib/observability/logger';
 import { platformStaff } from '@/lib/platform/platform-staff';
 import type { LaunchMode } from './launch';
 
-export type RollbackNoticeKind = 'rolled_back' | 'dry_run' | 'manual';
+/**
+ * `moderation_backlog` is the one kind that reports NO rollback: the notice
+ * queue was the only breached trigger, so the guard asks for a moderator
+ * instead of closing registration (see `launch-rollback-guard`).
+ */
+export type RollbackNoticeKind = 'rolled_back' | 'dry_run' | 'manual' | 'moderation_backlog';
 
 export async function notifyLaunchRollback(input: {
     kind: RollbackNoticeKind;
@@ -52,7 +57,14 @@ export async function notifyLaunchRollback(input: {
             const intro = await translateFor(locale, `launchRollbackAlert.${input.kind}.intro`, {
                 reason: input.reason,
             });
-            const reopen = await translateFor(locale, 'launchRollbackAlert.reopenHint');
+            // A backlog mail reports a launch still OPEN, so the re-open hint
+            // would be wrong; it asks for a moderator instead.
+            const reopen = await translateFor(
+                locale,
+                input.kind === 'moderation_backlog'
+                    ? 'launchRollbackAlert.moderation_backlog.hint'
+                    : 'launchRollbackAlert.reopenHint',
+            );
             try {
                 await sendEmailOrFail({
                     to: m.user.email,

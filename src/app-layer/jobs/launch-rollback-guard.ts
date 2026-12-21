@@ -6,7 +6,7 @@
  *   - delivery p95 above 2 s, on either path;
  *   - the oldest unhandled DSA notice older than 24 h;
  *   - more than 1% of `/api/social/**` responses being 5xx.
- * On a breach it returns the launch to cohort through `rollbackLaunch`, which
+ * On a breach of delivery or the API error rate it returns the launch to cohort through `rollbackLaunch`, which
  * restores the pre-launch snapshot and records `LAUNCH_ROLLED_BACK` in the
  * `launch` chain. It then mails platform staff.
  *
@@ -31,6 +31,26 @@
  * ENFORCE. `FEATURE_FLAGS_FORCE_OFF` therefore ALSO means enforce, and that is
  * the safe direction for a kill switch: the launch flags are forced off by the
  * same switch anyway.
+ *
+ * ## The notice queue alone mails; it does not roll back (P11.9)
+ *
+ * The oldest-unhandled-notice signal stays on the verdict, on `/api/readyz`
+ * and on its uptime alert. On its own it no longer closes the launch. Two
+ * reasons, and either would be enough:
+ *   - Its input is public. `POST /api/public/notices` needs no credential, so
+ *     anyone who files a notice and waits out a quiet day can move it. A
+ *     national rollback should not be reachable by one anonymous request.
+ *   - Closing registration does not answer it. A stale queue means a person
+ *     has not triaged it yet. That is a staffing problem, and the fix is a
+ *     moderator opening the console, which the mail asks for.
+ * So when the moderation queue is the ONLY breached trigger, the guard mails
+ * staff once per streak (kind `moderation_backlog`) and changes nothing. When
+ * it is breached together with delivery or the API error rate, those signals
+ * are platform health, and the rollback proceeds as before.
+ *
+ * This was chosen over "count only notices with a snapshot" because a snapshot
+ * says the capture ran, not that the notice is genuine, so filtering on it
+ * leaves the signal exactly as reachable from outside.
  *
  * ## What it never does
  *
@@ -65,7 +85,16 @@ export type GuardOutcome =
     | 'healthy'
     | 'breach_pending'
     | 'would_roll_back'
+    | 'backlog_alerted'
     | 'rolled_back';
+
+/**
+ * True when the moderation queue is the only breached trigger: the case that
+ * mails instead of rolling back. See the module docblock.
+ */
+export function isQueueOnlyBreach(v: SocialSloVerdict): boolean {
+    return v.breached.length > 0 && v.breached.every((b) => b === 'moderationQueue');
+}
 
 /** Bump the streak; `null` when Redis cannot count, which trips at once. */
 async function bumpStreak(): Promise<number | null> {
@@ -160,12 +189,33 @@ export async function evaluateLaunchGuard(): Promise<{
     }
 
     const reason = verdict.breached.join(',');
+    // Same once-per-streak rule as the dry run below: the first reading at the
+    // trip point mails, and a sustained backlog is not mailed every minute.
+    const firstAtTrip = streak === null || streak === TRIP_AFTER_READINGS;
+
+    if (isQueueOnlyBreach(verdict)) {
+        if (firstAtTrip) {
+            logger.warn('launch-guard.moderation_backlog', {
+                component: 'launch-guard',
+                reason,
+                ...evidenceOf(verdict),
+            });
+            await notifyLaunchRollback({
+                kind: 'moderation_backlog',
+                reason,
+                mode: launch.mode,
+                evidence: evidenceOf(verdict),
+            });
+        }
+        return { outcome: 'backlog_alerted', verdict, streak };
+    }
+
     if (await isFeatureEnabled(DRY_RUN_FLAG, null)) {
         // Once per streak: the first reading that reaches the trip point. The
         // streak keeps counting, so a sustained breach is not mailed every minute.
         // A streak that cannot be counted is mailed only once per run, which is all
         // a dry run can promise without Redis.
-        if (streak === null || streak === TRIP_AFTER_READINGS) {
+        if (firstAtTrip) {
             logger.warn('launch-guard.would_roll_back', {
                 component: 'launch-guard',
                 reason,

@@ -15,11 +15,12 @@ jest.mock('@/lib/feature-flags', () => ({
 }));
 
 let verdictState: 'ok' | 'breached' | 'unknown' = 'ok';
+let breachedSignals: string[] = ['delivery'];
 jest.mock('@/lib/slo/social-slo', () => ({
     readSocialSlo: jest.fn(async () => ({})),
     evaluateSocialSlo: jest.fn(() => ({
         state: verdictState,
-        breached: verdictState === 'breached' ? ['delivery'] : [],
+        breached: verdictState === 'breached' ? breachedSignals : [],
         delivery: { state: verdictState, p95Ms: 3100, samples: 40, realtimeP95Ms: 3100, pushP95Ms: null },
         moderationQueue: { state: 'empty', oldestAgeMinutes: null },
         apiErrors: { state: 'ok', requests: 400, errors: 0, errorRate: 0 },
@@ -58,6 +59,7 @@ beforeEach(async () => {
     await redis.flushall();
     flagOn.clear();
     verdictState = 'ok';
+    breachedSignals = ['delivery'];
     launchOpen = true;
 });
 
@@ -130,4 +132,47 @@ it('the console status is read-only and reports the mode', async () => {
     redis = null;
     expect((await readLaunchGuardStatus()).streak).toBeNull();
     expect(rollbackLaunch).not.toHaveBeenCalled();
+});
+
+describe('the notice queue alone mails and never rolls back (P11.9)', () => {
+    it('a queue-only breach mails staff ONCE per streak and leaves the launch open', async () => {
+        verdictState = 'breached';
+        breachedSignals = ['moderationQueue'];
+        expect((await evaluateLaunchGuard()).outcome).toBe('breach_pending');
+        expect((await evaluateLaunchGuard()).outcome).toBe('backlog_alerted');
+        expect((await evaluateLaunchGuard()).outcome).toBe('backlog_alerted');
+        expect(rollbackLaunch).not.toHaveBeenCalled();
+        expect(launchOpen).toBe(true);
+        expect(notify).toHaveBeenCalledTimes(1);
+        expect(notify).toHaveBeenCalledWith(
+            expect.objectContaining({ kind: 'moderation_backlog', reason: 'moderationQueue' }),
+        );
+    });
+
+    it('without Redis a queue-only breach still does not roll back', async () => {
+        redis = null;
+        verdictState = 'breached';
+        breachedSignals = ['moderationQueue'];
+        expect((await evaluateLaunchGuard()).outcome).toBe('backlog_alerted');
+        expect(rollbackLaunch).not.toHaveBeenCalled();
+    });
+
+    it('the queue together with a platform signal still rolls back', async () => {
+        verdictState = 'breached';
+        breachedSignals = ['delivery', 'moderationQueue'];
+        await evaluateLaunchGuard();
+        expect((await evaluateLaunchGuard()).outcome).toBe('rolled_back');
+        expect(rollbackLaunch).toHaveBeenCalledWith(
+            expect.objectContaining({ reason: 'delivery,moderationQueue' }),
+        );
+    });
+
+    it('the dry run does not swallow the backlog mail', async () => {
+        flagOn.add(DRY_RUN_FLAG);
+        verdictState = 'breached';
+        breachedSignals = ['moderationQueue'];
+        await evaluateLaunchGuard();
+        expect((await evaluateLaunchGuard()).outcome).toBe('backlog_alerted');
+        expect(notify).toHaveBeenCalledWith(expect.objectContaining({ kind: 'moderation_backlog' }));
+    });
 });

@@ -16,6 +16,14 @@ reads the same verdict `/api/readyz` reports as `capabilities.socialSlo`
 | oldest unhandled DSA notice | older than 24 h |
 | `/api/social/**` 5xx rate, 5-minute window | above 1% |
 
+**The notice queue alone does not roll back (P11.9).** When the oldest-notice
+signal is the ONLY breached trigger, the guard logs
+`launch-guard.moderation_backlog` and mails the same recipients once per streak
+(kind `moderation_backlog`), and the launch stays open. Its input is a public,
+anonymous endpoint, and a stale queue is fixed by a moderator, not by closing
+registration. It still rolls back when the queue is breached together with
+delivery or the error rate, and it is still alerted on through readyz.
+
 A signal below its minimum sample is `insufficient` and never trips. The guard
 trips on the SECOND consecutive breached reading, about two minutes after the
 crossing and inside OD29's five. If Redis cannot be read it trips on the first.

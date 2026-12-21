@@ -5160,6 +5160,23 @@ re-opens. Dry run is the `launch.rollback-dry-run` FLAG, not an env var,
 because an env var needs a container recreate; its absence means enforce.
 Re-opening is a human call to the same `POST`.
 
+**The notice queue ALONE mails rather than rolling back (P11.9).** Its input is
+`POST /api/public/notices`, which needs no credential, so a national rollback
+on that signal was reachable by one anonymous notice and a quiet day; and a
+stale queue is fixed by a moderator, not by closing registration. A queue-only
+breach is mailed once per streak as `moderation_backlog`, and the signal stays
+on readyz and its uptime alert. With delivery or the error rate breached too,
+the guard rolls back as before.
+
+**Transitions are serialised (P11.9).** `openLaunch` and `rollbackLaunch` take
+a transaction-scoped advisory lock (`LAUNCH_LOCK_KEY`, deliberately NOT the
+appender's `platform:launch`) and re-read the chain under it. Unlocked, two
+concurrent opens could each append `LAUNCH_OPENED`, and the second could
+snapshot flags the first had already widened, so a rollback restored the
+widened state. A `LAUNCH_OPENED` whose snapshot cannot be parsed now closes
+every launch key on rollback (`snapshotUnreadable: true` in the chain) instead
+of restoring nothing while reporting `rolledBack`.
+
 ### P9.10 — a post's COST does not move with the channel's size
 
 #1200's standing rule — "one publish per post; no per-member DB reads in
