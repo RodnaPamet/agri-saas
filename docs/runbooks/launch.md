@@ -54,6 +54,10 @@ api() {  # api METHOD PATH [JSON]
    - `https://app.agrent.bg/terms` names Агрент ООД as the provider.
    Read both pages in a browser; a value present in `.env` is not proof the
    running container serves it.
+
+   This is the ONLY compliance precondition. A deputy moderator and the
+   lawyer's review of the compliance pack are known gaps closed after launch
+   (OD40; `docs/compliance/gaps.md` G-16, G-17) and do NOT block this step.
 1. **The build carries P11.8.** `api GET /api/admin/launch` answers `200`
    with `launch.state: "closed"`. A 404 means the image is older.
 2. **The SLOs are readable.** `curl -sS https://app.agrent.bg/api/readyz`

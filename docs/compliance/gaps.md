@@ -23,7 +23,14 @@
 | G-13 | No procedure for DSA Art 18 (criminal-offence notification). ~~No method for the Art 24(3) recipient count~~ — method chosen (OD37) | runbook | #3678 |
 | G-14 | The OD37 recipient count has no reader, and `UsageEvent` is deleted after 90 days, so a six-month average needs each month recorded as it closes | job + admin read | #3703 |
 | G-15 | The controller is «Агрент ООД» (OD35), but `/privacy` and the Terms still name the previous entity until registration completes. Placeholders listed in `after-registration.md`. **Blocks the national launch** (OD39, `docs/runbooks/launch.md` step 0) | owner action after registration | — (held by the launch runbook) |
-| G-16 | One person moderates (OD35) against OD10's "owner plus one deputy": no cover for the 24h notice target when the owner is unavailable | owner decision | — |
+| G-16 | One person moderates (OD35) against OD10's "owner plus one deputy": no cover for the 24h notice target when the owner is unavailable. **Known gap, closed AFTER launch — does not block it** (OD40) | owner action, post-launch | — |
+| G-17 | Lawyer review of every item this pack flags "lawyer to confirm" / TO CONFIRM — including the linked-enterprise micro result, the DSA article readings, Anthropic's transfer mechanism, the MAU proxy, and the processors whose DPA status is unconfirmed. **Known gap, closed AFTER launch — does not block it** (OD40) | lawyer, post-launch | — |
+
+**Launch gates.** Of everything in this table, only G-15 (Агрент ООД
+registered, and `/privacy` and the Terms naming it) is a hard launch
+precondition — step 0 of `docs/runbooks/launch.md`. The owner ruled (OD40) that
+neither a deputy moderator (G-16) nor the lawyer's review (G-17) blocks the
+launch.
 
 ## Claims in the privacy notice that were checked and DO match the code
 
