@@ -2567,7 +2567,8 @@ silence). `amIBlockedByAnyOf` is one-directional and governs visibility (the
 blocked party loses sight, the blocker does not). Both live beside `isBlocked`
 in `exchange-messaging.ts`, and the visibility check sits in `requireParty` —
 the choke point every thread read and write reaches — so one check covers five
-paths instead of five that drift.
+paths instead of five that drift. `createInquiry` is contact WITHOUT a thread,
+so it asks both block tables itself, with `openExchangeThread`'s two answers.
 
 **The thread list filters IN THE QUERY, not after.** That query takes
 `limit + 1` rows to learn whether another page exists, so a post-filter would

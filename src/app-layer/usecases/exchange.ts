@@ -5,6 +5,8 @@ import {
     type ListingPageParams,
 } from '../repositories/exchange';
 import { assertCanRead, assertCanWrite } from '../policies/common';
+import { isBlocked as isExchangeBlocked } from './exchange-messaging';
+import { personBlockExists } from './person-blocks';
 import { logEvent } from '../events/audit';
 import { runInTenantContext, withTenantDb, PrismaTx } from '@/lib/db-context';
 import { runWithoutRls } from '@/lib/db/rls-middleware';
@@ -735,6 +737,9 @@ export async function createInquiry(ctx: RequestContext, input: CreateInquiryInp
     const sanitizedMessage = sanitizePlainText(input.message);
 
     const { inquiry, listing } = await runInTenantContext(ctx, async (db) => {
+        // Like every other exchange write (#1325): an inquiry is market
+        // participation, which is what a lapsed payment withholds.
+        await assertNotPastDueRestricted(ctx, 'exchange', db);
         const listing = await ExchangeRepository.getListing(db, input.listingId);
         // #1655 rides the EXISTING not-found rather than adding a second one,
         // which is also exactly the behaviour wanted: a suppressed listing is
@@ -777,6 +782,25 @@ export async function createInquiry(ctx: RequestContext, input: CreateInquiryInp
                 'LISTING_IS_YOUR_OWN',
                 'You cannot inquire on your own listing',
             );
+        }
+
+        // An inquiry is CONTACT: it writes to the seller and emails their
+        // admins. So both blocks apply here exactly as they do in
+        // `openExchangeThread`, with the same two answers. The exchange block
+        // tells the buyer; the person block reads as a listing that is not
+        // there (P5.2b). Checked before the insert, so a refused buyer is told
+        // nothing about an inquiry they sent before the block either.
+        if (await isExchangeBlocked(db, {
+            sellerTenantId: listing.sellerTenantId,
+            blockedUserId: ctx.userId,
+        })) {
+            throw codedForbidden('THREAD_BLOCKED', 'That seller is not accepting messages from you.');
+        }
+        if (await personBlockExists(db, {
+            aUserId: ctx.userId,
+            bUserId: listing.sellerUserId,
+        })) {
+            throw codedNotFound('LISTING_NOT_FOUND', 'Listing not found');
         }
 
         let inquiry;
