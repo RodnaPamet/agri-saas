@@ -83,6 +83,30 @@ export async function readOwnProfile(ctx: UserContext): Promise<PersonProfileVie
 }
 
 /**
+ * Bidi overrides / isolates and zero-width characters (P11.9).
+ *
+ * A display name is shown beside other people's words, so it must render as
+ * what it is: U+202A–U+202E and U+2066–U+2069 reorder the text AFTER them —
+ * the name «Иван» followed by an override can make the farm name beside it
+ * read backwards — and U+200B–U+200D, U+2060 and U+FEFF are invisible, so a
+ * name of only those was non-blank to `sanitizePlainText` (CLAUDE.md C.5
+ * records that U+200B survives its trim) while displaying as nothing.
+ *
+ * Stripping U+200D (zero-width joiner) also splits a joined emoji such as a
+ * farmer emoji into its parts; that is the accepted cost of a name that
+ * renders as what it says.
+ *
+ * DUPLICATES the shared `stripInvisibleControls` helper being added to
+ * `@/lib/security/sanitize` on a separate branch; kept private here to avoid
+ * a merge conflict, pending dedupe once both have landed.
+ */
+const INVISIBLE_CONTROLS = /[\u202A-\u202E\u2066-\u2069\u200B-\u200D\u2060\uFEFF]/g;
+
+function stripInvisibleControls(value: string): string {
+    return value.replace(INVISIBLE_CONTROLS, '');
+}
+
+/**
  * Set or clear the caller's display name.
  *
  * `null` or blank clears and unpublishes. Anything else is sanitised, capped,
@@ -93,7 +117,10 @@ export async function setOwnDisplayName(
     ctx: UserContext,
     input: { displayName: string | null },
 ): Promise<PersonProfileView> {
-    const raw = input.displayName ?? '';
+    // Invisible controls are stripped FIRST, so a name made only of them is
+    // blank and the blank check below clears it, and so the cap counts what a
+    // reader sees.
+    const raw = stripInvisibleControls(input.displayName ?? '');
     // Sanitised at the USECASE, which is where `sanitize-rich-text-coverage`
     // looks, and before the length check so markup cannot smuggle a name past
     // the cap by being stripped afterwards.
