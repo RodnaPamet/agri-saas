@@ -34,7 +34,7 @@ import prisma from '@/lib/prisma';
 export const dynamic = 'force-dynamic';
 
 /** The landing states the worker and the fallback route can report. */
-const STATES = new Set(['empty', 'failed', 'lost']);
+const STATES = new Set(['empty', 'failed', 'lost', 'unsupported']);
 
 export default async function SharePage({
     searchParams,

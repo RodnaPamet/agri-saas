@@ -38,7 +38,7 @@ export function ShareClient({
 }: {
     tenantSlug: string;
     photoHint: { available: boolean } | null;
-    arrival: 'empty' | 'failed' | 'lost' | null;
+    arrival: 'empty' | 'failed' | 'lost' | 'unsupported' | null;
 }) {
     const t = useTranslations('pwa.share');
     const router = useRouter();
@@ -94,7 +94,13 @@ export function ShareClient({
 
     if (phase.kind === 'none') {
         const description =
-            arrival === 'lost' ? t('lost') : arrival === 'failed' ? t('failed') : t('nothing');
+            arrival === 'lost'
+                ? t('lost')
+                : arrival === 'failed'
+                  ? t('failed')
+                  : arrival === 'unsupported'
+                    ? t('unsupported')
+                    : t('nothing');
         return (
             <div id="share-none">
                 <EmptyState

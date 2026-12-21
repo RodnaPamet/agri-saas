@@ -46,7 +46,7 @@ const CACHE_VERSION = 'agrent-v1';
  * `tests/guards/sw-revision-stamp.test.ts` recomputes it and prints the
  * expected value on failure, so updating it is a paste.
  */
-const SW_REVISION = '716833e4dd8d';
+const SW_REVISION = 'fb0590a87c7e';
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const PAGE_CACHE = `${CACHE_VERSION}-pages`;
 const DATA_CACHE = `${CACHE_VERSION}-fielddata`;
@@ -717,6 +717,19 @@ const SHARE_LANDING_PATH = '/share';
 const SHARE_STASH_KEY = '/__share-stash/photo';
 // The manifest's `params.files[0].name`.
 const SHARE_FILE_FIELD = 'photo';
+// P11.9 — what the stash will hold. Mirrored by hand (this file cannot import
+// from src/): the manifest's `accept` list, which is `PHOTO_HINT_MEDIA`, and
+// `PHOTO_HINT_MAX_BYTES` from src/app-layer/usecases/photo-hint.ts — the only
+// destination, so a larger or other file could never be used anyway. Held
+// equal by tests/unit/pwa/share-target-sw.test.ts. The declared type is the
+// sender's claim; the server still sniffs the bytes.
+//
+// No `Sec-Fetch-Site` check here: whether a fetch-metadata header is visible
+// to a worker on a share-sheet launch is not something this file can rely on,
+// and refusing the real launch would lose the photo. The caps bound what any
+// POST can leave on the phone instead.
+const SHARE_MAX_BYTES = 8 * 1024 * 1024;
+const SHARE_ACCEPT = ['image/jpeg', 'image/png', 'image/webp'];
 
 function isShareTargetPost(request) {
     if (request.method !== 'POST') return false;
@@ -739,6 +752,9 @@ async function stashShare(request) {
         // goes before this one lands.
         for (const key of await cache.keys()) await cache.delete(key);
         if (!file) return Response.redirect(`${SHARE_LANDING_PATH}?state=empty`, 303);
+        if (file.size > SHARE_MAX_BYTES || !SHARE_ACCEPT.includes(file.type)) {
+            return Response.redirect(`${SHARE_LANDING_PATH}?state=unsupported`, 303);
+        }
         await cache.put(
             SHARE_STASH_KEY,
             new Response(file, {

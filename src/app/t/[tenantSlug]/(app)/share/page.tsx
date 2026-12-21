@@ -47,7 +47,12 @@ export default async function TenantSharePage({
 
     const sp = await searchParams;
     const arrival =
-        sp.state === 'empty' || sp.state === 'failed' || sp.state === 'lost' ? sp.state : null;
+        sp.state === 'empty' ||
+        sp.state === 'failed' ||
+        sp.state === 'lost' ||
+        sp.state === 'unsupported'
+            ? sp.state
+            : null;
 
     return <ShareClient tenantSlug={tenantSlug} photoHint={photoHint} arrival={arrival} />;
 }
