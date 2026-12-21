@@ -257,6 +257,10 @@ describe('Executor Registry — structural tenant-scope guards', () => {
         // referral-lead-alert (P10.5 §1b) mails PLATFORM staff about tenantless
         // referral leads — people who have no farm yet.
         'referral-lead-alert',
+        // launch-rollback-guard (P11.8) reads the PLATFORM launch chain and
+        // deployment-wide SLOs, and narrows two deployment-wide flags. There is
+        // no farm in any of it.
+        'launch-rollback-guard',
         // PromotionLead is CROSS-tenant (inquirerTenantId, not tenantId) and is
         // swept globally in one pass — see job-scope-audit for the full reason.
         'promotion-lead-retention',

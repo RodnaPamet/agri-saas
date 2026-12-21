@@ -446,13 +446,20 @@ describe('Scheduler', () => {
 
         const { scheduler } = await import('../../src/app-layer/jobs/scheduler');
 
-        // 02:33 UTC — no scheduled job runs at this time
+        // 02:33 UTC — no scheduled job runs at this time, EXCEPT a job whose
+        // cadence is every minute by design. Since P11.8 that is
+        // `launch-rollback-guard` (OD29's five minutes from breach to cohort
+        // needs a per-minute reading), so no minute matches nothing any more.
+        // The property is unchanged: nothing ELSE fires off its pattern.
+        const everyMinute = SCHEDULED_JOBS.filter((s) => s.pattern === '* * * * *').map((s) => s.name);
+        expect(everyMinute).toEqual(['launch-rollback-guard']);
+
         const at0233 = new Date('2026-04-17T02:33:00Z');
         const summary = await scheduler.tick(at0233);
 
         expect(summary.jobsEvaluated).toBe(SCHEDULED_JOBS.length);
-        expect(summary.jobsExecuted).toBe(0);
-        expect(summary.results).toEqual([]);
+        expect(summary.jobsExecuted).toBe(everyMinute.length);
+        expect(summary.results.map((r: { jobName: string }) => r.jobName)).toEqual(everyMinute);
     });
 
     /** The single executor registered by the test below. */

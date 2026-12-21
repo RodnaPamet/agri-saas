@@ -1,0 +1,73 @@
+# Runbook — opening registration nationally (P11.8, #1202, OD29)
+
+The launch opens registration to all of Bulgaria at once. It is one console
+call, and so is going back. The automatic return is in
+[`launch-rollback.md`](launch-rollback.md).
+
+## What the launch switches
+
+Exactly two flags (owner ruling 2026-12-21). The list is `LAUNCH_KEYS` in
+`src/app-layer/usecases/launch.ts`:
+
+| flag | before | at launch |
+|---|---|---|
+| `auth.open-registration` | absent (off) | on, for everybody |
+| `social.referrals` | on, cohort `referrals-owner` | on, for everybody |
+
+While `auth.open-registration` is on, a new account is let in without an access
+key, and its `User.accessGrantedAt` is stamped as if it had spent one. A
+rollback therefore stops NEW arrivals only: everybody who joined while it was
+open keeps access.
+
+Every other social flag was already on for everyone and is deliberately NOT a
+launch key. A rollback must never take away a feature people already had.
+`tests/guards/launch-rollback-shape.test.ts` holds both lists.
+
+`FEATURE_FLAGS_FORCE_OFF` is not involved and nothing here can touch it.
+
+## Calling the console
+
+All calls run on the VM. The key is read from the env file into a shell
+variable and passed to curl on stdin, so it appears in no command line, no
+process list and no terminal output. Never `echo` it.
+
+```bash
+gcloud compute ssh agrent --zone europe-west1-b
+# on the VM:
+KEY=$(sudo sed -n 's/^PLATFORM_ADMIN_API_KEY=//p' /opt/agrent/.env)
+api() {  # api METHOD PATH [JSON]
+  printf 'x-platform-admin-key: %s\n' "$KEY" \
+    | curl -sS -X "$1" -H @- -H 'content-type: application/json' \
+        ${3:+--data "$3"} "https://app.agrent.bg$2"; echo
+}
+```
+
+## Launch-day checklist
+
+1. **The build carries P11.8.** `api GET /api/admin/launch` answers `200`
+   with `launch.state: "closed"`. A 404 means the image is older.
+2. **The SLOs are readable.** `curl -sS https://app.agrent.bg/api/readyz`
+   shows `capabilities.socialSlo` with `delivery`, `moderationQueue` and
+   `apiErrors`. `insufficient`/`empty` is normal before traffic; `breached`
+   is a reason to wait.
+3. **Choose dry run or enforce, and record it.** Enforce is what an absent row
+   means, but create the row anyway so `/api/readyz`'s flag capability stops
+   listing it as missing and the choice is on record:
+   `api PUT /api/admin/feature-flags '{"key":"launch.rollback-dry-run","enabled":false,"cohorts":[],"description":"P11.8: ON = guard logs and mails only"}'`.
+   To watch the guard for a while without it acting, send the same call with
+   `"enabled":true`, and set it back to `false` before relying on it.
+   `api GET /api/admin/launch` shows `guard.mode`.
+4. **The rehearsal has been done** (see `launch-rollback.md`). The chain then
+   holds a rehearsal `LAUNCH_OPENED` / `LAUNCH_ROLLED_BACK` pair, and staff
+   received the "closed by hand" mail.
+5. **Open it:** `api POST /api/admin/launch '{"mode":"launch"}'` → `201`,
+   `launch.state: "open"`, `launch.snapshot` holding the two rows above.
+6. **Verify the flags:** `api GET /api/admin/feature-flags` shows both launch
+   keys `enabled: true, cohorts: []`. The flag cache is invalidated by the
+   write, so a flip is visible within 30s at worst.
+7. **Verify a real sign-up:** a fresh account lands in the app, not on
+   `/access-key`.
+8. **Watch:** `api GET /api/admin/launch` every few minutes in the first hour;
+   `guard.streak` above 0 means a breach is being counted.
+
+Opening twice is refused (`409 LAUNCH_ALREADY_OPEN`).

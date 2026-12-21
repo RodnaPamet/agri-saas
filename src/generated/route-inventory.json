@@ -180,6 +180,16 @@
       "documented": true
     },
     {
+      "path": "/api/admin/launch",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/admin/launch/rollback",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/admin/lookup-rehash",
       "status": "live",
       "documented": true

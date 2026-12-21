@@ -107,7 +107,11 @@ describe('referrals grant nothing (OD28)', () => {
     });
 
     it('the lead alert job only READS memberships, to find whom to tell', () => {
-        const code = blankNonCode(readFileSync(join(ROOT, LEAD_ALERT_JOB), 'utf8'), { strings: false });
+        // The staff read moved into `platformStaff()` (P11.8, shared with the
+        // launch rollback mail), so the job and the helper are judged together.
+        const code = [LEAD_ALERT_JOB, 'src/lib/platform/platform-staff.ts']
+            .map((f) => blankNonCode(readFileSync(join(ROOT, f), 'utf8'), { strings: false }))
+            .join('\n');
         expect(code).toMatch(/tenantMembership\.findMany\(/); // control: it is read
         expect(code).not.toMatch(/tenantMembership\.(create|update|upsert|delete)/);
         expect(code).not.toMatch(/\b(accessKey|accessGrantedAt)\b/i);

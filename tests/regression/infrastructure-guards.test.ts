@@ -286,7 +286,9 @@ describe('Infrastructure Regression Guards', () => {
             // 44 -> 45 by #3654: `epord-reminder`, 07:30 Europe/Sofia daily —
             // asks whether a ЕПОРД beekeepers' notice is needed for planned
             // sprayings 3–15 days ahead, once per task per person.
-            expect(SCHEDULED_JOBS).toHaveLength(45);
+            // 45 -> 46 by P11.8: `launch-rollback-guard`, every minute — returns
+            // the national launch to cohort on a launch-SLO breach (OD29).
+            expect(SCHEDULED_JOBS).toHaveLength(46);
         });
 
         test('scheduled job names match expected set', () => {
@@ -357,6 +359,8 @@ describe('Infrastructure Regression Guards', () => {
                 'insurance-lead-retention',
                 // #3575 — nightly landscape-feature detection.
                 'landscape-feature-scan',
+                // P11.8 — the launch rollback guard, every minute (OD29).
+                'launch-rollback-guard',
                 // Land administration (roadmap 3/3) — daily cross-tenant
                 // sweep firing LEASE_EXPIRING alerts for parcel leases
                 // (аренда/наем) ending within 30 days.

@@ -5021,6 +5021,40 @@ database outage pages once, not three times. They cover the moderation queue
 and Redis memory only. Delivery and the error rate are acted on by the P11.8
 rollback, which emails.
 
+### P11.8 — the national launch, and the guard that returns it to cohort
+
+`POST /api/admin/launch {mode}` opens registration nationally (OD29);
+`launch-rollback-guard` returns it to cohort every minute it sees a breach.
+Runbooks: `docs/runbooks/launch.md`, `docs/runbooks/launch-rollback.md`.
+
+**The launch widens exactly TWO flags**, `LAUNCH_KEYS` in
+`src/app-layer/usecases/launch.ts`: `auth.open-registration` and
+`social.referrals` (owner ruling 2026-12-21). The social flags that were
+already on for everyone are deliberately NOT launch keys, because a rollback
+must never take a feature from people who had it.
+`tests/guards/launch-rollback-shape.test.ts` holds that list.
+
+**Open registration STAMPS `accessGrantedAt`** (`isAccessPending`, owner
+ruling). A rollback therefore closes the door to NEW arrivals and re-locks
+nobody who joined while it was open. The flag is read with a NULL user, so a
+cohort on that row answers OFF for everybody.
+
+**The pre-launch snapshot is in the `launch` chain of `PlatformAuditLog`**:
+`LAUNCH_OPENED` carries it and is appended BEFORE any flag moves;
+`LAUNCH_ROLLED_BACK` records the restore. The newest entry in that chain IS
+the launch state.
+
+**Every flag write goes through `upsertFeatureFlag`.** That path audits and
+invalidates the 30s flag cache; a direct row write would leave a rolled-back
+flag ON for up to 30s with no record.
+
+**Nothing here touches `FEATURE_FLAGS_FORCE_OFF`.** The guard narrows two rows.
+It trips on the second consecutive breached reading of `evaluateSocialSlo`
+(once if Redis is unreadable), never on `unknown`/`insufficient`, and never
+re-opens. Dry run is the `launch.rollback-dry-run` FLAG, not an env var,
+because an env var needs a container recreate; its absence means enforce.
+Re-opening is a human call to the same `POST`.
+
 ### P9.10 — a post's COST does not move with the channel's size
 
 #1200's standing rule — "one publish per post; no per-member DB reads in

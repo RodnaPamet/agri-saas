@@ -38,6 +38,8 @@ export type OutboundPurpose =
     | 'notice-triage-alert'
     /** A would-be farm owner asked to be contacted (P10.5 §1b), to platform staff. */
     | 'referral-lead-alert'
+    /** The national launch went back to cohort, or would have (P11.8), to platform staff. */
+    | 'launch-rollback'
     | 'statement-dispatch'
     | 'invite'
     | 'inquiry'
