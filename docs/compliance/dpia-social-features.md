@@ -9,7 +9,7 @@
 | | |
 |---|---|
 | **Controller** | ____ (the operator of the `agrent` deployment — the privacy notice reads it from `PRIVACY_CONTROLLER_NAME`; **TO CONFIRM** that the legal entity named there is the controller for the social features too) |
-| **DPO** | ____ (**TO CONFIRM** whether one is appointed; Art 37 is likely not mandatory at this scale, but the lawyer should say so) |
+| **DPO** | none appointed (OD31). Requests go to the privacy contact role on `/privacy` (`PRIVACY_CONTACT_EMAIL`). Lawyer to confirm Art 37 does not require one |
 | **Assessor** | ____ |
 | **Scope** | direct messages, channels, public farm and person profiles, the AI photo hint, referrals and referral leads, trust & safety (notices, moderation, statements of reasons, suspension, notice scoring) |
 | **Out of scope** | farm records (journal, parcels, tasks, leases) — assessed separately if needed; they are tenant data and not part of the social roadmap |
@@ -23,9 +23,9 @@ once, which is the usual threshold for doing one:
 
 | EDPB criterion | Present? | Where |
 |---|---|---|
-| Evaluation or scoring | **Yes** | `notice-score` asks a model to score each DSA notice for abuse likelihood (shadow mode, §3.6) |
+| Evaluation or scoring | **Yes** | `notice-score` would ask a model to score each DSA notice for abuse likelihood — **OFF by OD32** until an LIA is signed off (shadow mode, §3.6) |
 | Innovative use of technology | **Yes** | AI photo hint and notice scoring send content to a third-party large language model |
-| Data concerning vulnerable data subjects | **Possibly** | minimum age is 16+ (OD20), so 16- and 17-year-olds may use DMs and channels; see gap G-06 — no age gate exists in code |
+| Data concerning vulnerable data subjects | **Not intended** | minimum age is 18 (OD33, superseding OD20); a declaration at sign-up is being built (#3675). Until it ships, nothing stops a minor signing up |
 | Large scale | **Not yet** | national launch (OD29) opens all of Bulgaria; recipient numbers are ____ |
 | Matching or combining datasets | **Partly** | referral attribution links a person's code to farms that later register |
 | Communications content | **Yes** | DMs and channel posts are content of communications between natural persons |
@@ -130,7 +130,7 @@ specifically.
   recipient's language at send time and emailed by `statement-dispatch`.
 - **Suspension and termination:** `User.suspendedAt`, enforced on every
   authenticated request through `getSessionOrThrow` and the session gates.
-- **Notice scoring (shadow):** `notice-score` sends each notice's `detail`
+- **Notice scoring (shadow) — OFF by OD32**, behind the flag `trust-safety.notice-score` (default OFF), until a legitimate-interest assessment is signed off. When on, `notice-score` sends each notice's `detail`
   text, its reason code and an `anonymous` flag — never the reporter's id — to
   Anthropic, and stores a `NoticeScore` that **nothing reads**
   (`tests/guards/notice-score-is-shadow-only.test.ts`; RLS denies every
@@ -180,7 +180,7 @@ Scored **likelihood × severity**, each Low / Medium / High, BEFORE mitigation.
 | R7 | A false or malicious notice gets lawful content removed or an account suspended | M | H |
 | R8 | A notice's free text (which may describe a third party) leaves the EU to an AI provider | M | M |
 | R9 | A person believes they are erased when they are only pseudonymised | H | M |
-| R10 | Minors (16–17, or under 16 against OD20) use DMs without age-appropriate safeguards | M | H |
+| R10 | Minors (under 18, against OD33) use DMs and channels | M | H |
 | R11 | A data subject cannot get a copy of their data, or the copy omits something | L | M |
 | R12 | Data persists on a shared or lost phone | M | M |
 | R13 | Backups retain erased data | H | L |
@@ -196,9 +196,9 @@ Scored **likelihood × severity**, each Low / Medium / High, BEFORE mitigation.
 | **R5** | Metadata stripped and image downscaled before sending; not stored; `no-store`; one photo per call; 10/hour; unverified farms refused; flag default OFF. | Medium. Transfer to the US (§6). **TO CONFIRM:** Anthropic's API terms on retention and training under the operator's account, and the transfer mechanism. The privacy notice does not mention the photo hint or Anthropic at all (gap G-03). |
 | **R6** | Consent checkbox + `consentAt` + `consentTextVersion` stored; staff alert carries a count, never contact data; staff can delete a lead (`deleteReferralLead`); only platform OWNER/ADMIN can read leads (`admin.manage` + `assertPlatformSupport`). | **Medium — no automatic retention.** A lead nobody deletes is kept for ever. Tracked as #3653. |
 | **R7** | Every decision is a human act with a written rationale and an Art 17 statement in the recipient's language; auto-hide needs three VERIFIED reporters and is provisional; `CONTENT_RESTORED` exists; suspension does not decrement `sessionVersion` but can be lifted; the notice score is read by nothing. | Medium. **No internal complaint-handling system (DSA Art 20)** — micro/small exemption applies if the size determination holds (see `dsa-size-determination.md`), but an appeal route is still good practice. |
-| **R8** | Reporter id is never sent; anonymous flag only; `isPlatformAiSpendAllowed('notice-score')` caps spend; output unused. | Medium. Notice text may describe a third party and goes to the US. **Lawyer:** is shadow scoring proportionate before launch, or should it stay off until there is a decision to use the score? |
+| **R8** | **Scoring is OFF (OD32)** until an LIA is signed off. When on: reporter id is never sent; anonymous flag only; `isPlatformAiSpendAllowed('notice-score')` caps spend; output unused. | Medium. Notice text may describe a third party and goes to the US. **Lawyer:** is shadow scoring proportionate before launch, or should it stay off until there is a decision to use the score? |
 | **R9** | The privacy notice already says erasure is incomplete and why (`privacy.deleteIncomplete`); the registry guards that the notice discloses every `RETAINED_MODELS` survival (`privacy-notice-matches-erasure`). | Medium. The notice does not say that **channel posts remain readable in plaintext**, attributed to nobody (gap G-04). |
-| **R10** | None in code. | **HIGH.** OD20 sets 16+, but there is no age declaration at sign-up and the Terms do not state a minimum age (gap G-06). |
+| **R10** | Being built (OD33): an 18+ Terms clause, a required declaration at sign-up recorded with a timestamp, and a one-time confirmation for existing users behind a runtime flag (#3675). | **HIGH until it ships**, then Medium: a self-declaration is not verification (no date of birth by design). |
 | **R11** | `GET /api/account/export` built from the same registry as erasure; derived-complete guard over the DMMF; second-person-absent tests. | Low. |
 | **R12** | `sweepClientStores()` once per launch (24h); persistence allowlist; installed-PWA storage persistence. | Low–Medium. |
 | **R13** | GCE snapshots retained 14 days (`docs/backup-restore.md`). | Low, accepted: an erased person's identifying content survives in snapshots for up to 14 days after the 30-day grace. The privacy notice does not say so (gap G-05). |
@@ -227,7 +227,7 @@ Scored **likelihood × severity**, each Low / Medium / High, BEFORE mitigation.
    audit chain is never rewritten (Art 17(3)(b), owner ruling 2026-10-11).
 4. **Backups keep erased data for up to 14 days.**
 5. **Two people moderate.** A notice flood can push handling beyond 24h.
-6. **No age gate.** A person under 16 can sign up today.
+6. **No age gate yet.** OD33 sets 18+; until the declaration ships (#3675), a minor can sign up. After it ships, the gate is a self-declaration.
 7. **Photos and notice text go to a US AI provider** under terms that are
    **TO CONFIRM**.
 8. **Several retention periods are undefined** — DMs, channel posts, notices,
@@ -241,7 +241,7 @@ Scored **likelihood × severity**, each Low / Medium / High, BEFORE mitigation.
 - [ ] Measures required before national launch: ____ (suggested: G-02, G-03,
       G-06 from `gaps.md`, and a decision on R8)
 - [ ] Signed off by ____ on ____
-- [ ] DPO / lawyer opinion recorded: ____
+- [ ] Lawyer opinion recorded (no DPO — OD31): ____
 
 ## 9. When to review this DPIA
 

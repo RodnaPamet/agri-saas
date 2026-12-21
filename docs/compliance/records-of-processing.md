@@ -14,7 +14,7 @@
 | Address | ____ (`PRIVACY_CONTROLLER_ADDRESS`) |
 | Contact for data protection | ____ (`PRIVACY_CONTACT_EMAIL`) |
 | DSA single point of contact | ____ (`DSA_CONTACT_EMAIL`; `/dsa-contact`) |
-| DPO | ____ / none appointed — **TO CONFIRM** |
+| DPO | none appointed (OD31); data-protection requests go to the privacy contact above |
 | Representative (Art 27) | not applicable if the controller is established in the EU — **TO CONFIRM** |
 
 ## Where the categories come from
@@ -164,10 +164,12 @@ them) or for ever.
 | Registry models | `ContentReport` (RETAIN_AND_EXPORT), `StatementOfReasons` (RETAIN_AND_EXPORT), `PlatformAuditLog` (RETAIN_ONLY) |
 | Basis | Art 6(1)(c) — DSA Arts 16, 17, 23 |
 | Recipients | the two moderators (OD10); X3/X4 for statements and the count-only triage alert; competent authorities on order |
-| Retention | **no automated deletion** of `ContentReport`, `ReportSnapshot`, `ModerationAction`, `StatementOfReasons`. Retained past erasure under Art 17(3)(b) — **an end date is needed** (gap G-07) |
+| Retention | **6 years** (OD34) for `ContentReport`, `ReportSnapshot`, `ModerationAction`, `StatementOfReasons`, including past erasure under Art 17(3)(b). **Not yet enforced** — no deletion job exists (#3676) |
 | Transfers | none beyond email |
 
-### P10 — Notice scoring (shadow)
+### P10 — Notice scoring (shadow) — OFF by OD32
+
+Not running: gated on the runtime flag `trust-safety.notice-score`, default OFF, until the lawyer signs off a legitimate-interest assessment. The record below describes the processing if it is turned on.
 
 | | |
 |---|---|

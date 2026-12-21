@@ -13,13 +13,13 @@
 | G-03 | Privacy notice never mentions AI, Anthropic, or the transfer of photos and notice text to the US | notice claim | #3674 |
 | G-04 | Privacy notice's deletion text omits channel posts, which survive erasure in plaintext, readable by every signed-in user | notice claim | #3673 |
 | G-05 | Privacy notice does not say erased data persists in 14-day backups | notice claim | #3673 |
-| G-06 | OD20 minimum age 16+ is neither stated in the Terms nor checked at sign-up | product + Terms | #3675 |
-| G-07 | No retention period for `ContentReport`, `ReportSnapshot`, `ModerationAction`, `StatementOfReasons`, `NoticeScore` — the Art 17(3)(b) basis needs an end | policy + jobs | #3676 |
+| G-06 | Minimum age (now 18, OD33) is neither stated in the Terms nor checked at sign-up — being built | product + Terms | #3675 |
+| G-07 | Trust & safety records: period DECIDED, 6 years (OD34), but no job enforces it; `NoticeScore` period still open | jobs | #3676 |
 | G-08 | No retention period for DMs, channels, `AiUsageEvent`, `NotificationOutbox`, audit logs | policy + jobs | #3676 |
 | G-09 | `ReferralLead` (name, phone) has no automatic retention | jobs | #3653 (already open) |
 | G-10 | Privacy notice silent on public farm/person profiles, referral leads and moderation (snapshots, statements, suspension) | notice claim | #3673 |
 | G-11 | `collectDiagnostics` says reports are "not linked to your account" (true of iOS); the server-side Sentry init sets an opaque user id, and `SENTRY_DSN` is set in production (2026-12-21) | notice claim | #3673 |
-| G-12 | Notice scoring (shadow) sends notice text to Anthropic on Art 6(1)(f) with no written LIA | policy | #3674 |
+| G-12 | Notice scoring has no written LIA — scoring turned OFF until one is signed off (OD32) | policy | #3674 |
 | G-13 | No procedure for DSA Art 18 (criminal-offence notification); no method for the Art 24(3) recipient count | runbook | #3678 |
 
 ## Claims in the privacy notice that were checked and DO match the code
