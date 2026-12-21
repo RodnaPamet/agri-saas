@@ -3679,6 +3679,7 @@
         "modalDescription": "Plan field work and assign it to an operator.",
         "fieldTitle": "Title",
         "titlePlaceholder": "e.g. Scout the north block for aphids",
+        "fieldDescription": "Description",
         "fieldTaskType": "Task type",
         "taskTypePlaceholder": "Select task type",
         "taskTypeSearch": "Search task types…",
@@ -8277,5 +8278,216 @@
         "error": "The hint could not be fetched. Please try again.",
         "another": "Another photo",
         "close": "Close"
+    },
+    "taskLibrary": {
+        "title": "Task library",
+        "empty": "Blank task",
+        "emptyHint": "Start from nothing.",
+        "own": "The farm's templates",
+        "standard": "Standard tasks",
+        "search": "Search tasks…",
+        "failed": "The library did not load. Please try again.",
+        "standardTasks": {
+            "SPRAY": {
+                "title": "Spraying",
+                "description": "Product, dose per decare, parcels. 3–15 days before spraying — the beekeepers' notice in ЕПОРД."
+            },
+            "SPRAYER_WASH": {
+                "title": "Washing the sprayer",
+                "description": "Triple-rinse the tank, lines and nozzles after spraying. Rinse water onto the field, never into a ditch."
+            },
+            "CROP_SCOUTING": {
+                "title": "Crop scouting",
+                "description": "Weeds, diseases, pests, growth stage, moisture. A photo of anything unusual."
+            },
+            "REFUELLING": {
+                "title": "Refuelling",
+                "description": "Machine, litres, engine hours."
+            },
+            "HAUL_PRODUCE": {
+                "title": "Hauling the harvest",
+                "description": "From the field to the store or the yard. Vehicle, trips, tonnes."
+            },
+            "TILLAGE": {
+                "title": "Tillage",
+                "description": "Ploughing, disking, cultivating or seedbed preparation. Machine and depth."
+            },
+            "FERTILIZE": {
+                "title": "Fertilising",
+                "description": "Fertiliser, dose per decare, parcels."
+            },
+            "SOWING": {
+                "title": "Sowing",
+                "description": "Seed, variety, rate per decare, row spacing, parcels."
+            },
+            "HARVEST": {
+                "title": "Harvest",
+                "description": "Crop, combine, parcels, where the grain goes."
+            },
+            "WEIGHBRIDGE": {
+                "title": "Weighbridge",
+                "description": "Gross, tare and net for each load; the weighbridge ticket."
+            },
+            "GRAIN_MOISTURE": {
+                "title": "Grain moisture check",
+                "description": "Moisture by batch; above the limit — to the dryer."
+            },
+            "LOAD_FOR_SALE": {
+                "title": "Loading for sale",
+                "description": "Buyer, quantity, carrier, documents."
+            },
+            "RECEIVE_DELIVERY": {
+                "title": "Receiving a delivery",
+                "description": "Seed, fertiliser or sprays: quantity, batch, store, document."
+            },
+            "MACHINE_SERVICE": {
+                "title": "Machine service",
+                "description": "Oil, filters, greasing, inspection. Engine hours at the service."
+            },
+            "STORED_GRAIN_CHECK": {
+                "title": "Stored grain check",
+                "description": "Temperature, moisture, aeration, signs of pests."
+            },
+            "TYRES_CHECK": {
+                "title": "Tyres and pressure",
+                "description": "Road and field pressures, wear, damage."
+            },
+            "NOZZLES_CHECK": {
+                "title": "Nozzle check",
+                "description": "Flow from each nozzle; replace blocked and worn ones."
+            },
+            "MACHINE_REPAIR": {
+                "title": "Machine repair",
+                "description": "Machine, fault, parts, workshop."
+            },
+            "MACHINE_CLEANING": {
+                "title": "Cleaning a machine after work",
+                "description": "Combine, drill or spreader — residue, dust, seed."
+            },
+            "GRAIN_CLEAN_DRY": {
+                "title": "Cleaning and drying grain",
+                "description": "Batch, moisture before and after, impurities."
+            },
+            "PEST_TRAPS": {
+                "title": "Pest trap monitoring",
+                "description": "Pheromone or yellow traps: catches counted, lures replaced."
+            },
+            "PPP_PACKAGING": {
+                "title": "Returning empty spray containers",
+                "description": "Rinsed containers to a collection point; the hand-over document."
+            },
+            "STOCKTAKE": {
+                "title": "Stocktake",
+                "description": "Sprays, fertiliser, seed, fuel — stock against the records."
+            },
+            "STORE_DISINFECT": {
+                "title": "Cleaning and disinfecting the store",
+                "description": "Before harvest: cleaning, insecticide treatment, roof and ventilation check."
+            },
+            "CALIBRATION": {
+                "title": "Calibrating the sprayer or spreader",
+                "description": "Rate per decare at working speed; record the result."
+            },
+            "GRAIN_SAMPLING": {
+                "title": "Grain quality sampling",
+                "description": "Protein, test weight, moisture, impurities; the laboratory."
+            },
+            "ROLLING": {
+                "title": "Rolling",
+                "description": "After sowing or to break a crust. Machine, parcels."
+            },
+            "MULCHING": {
+                "title": "Mulching crop residue",
+                "description": "After harvest: chopping the stubble."
+            },
+            "WEAR_PARTS": {
+                "title": "Replacing wear parts",
+                "description": "Knives, discs, tines, belts. Machine and parts."
+            },
+            "MOW_MARGINS": {
+                "title": "Mowing margins and tracks",
+                "description": "Field margins, farm tracks, around the stores."
+            },
+            "RODENT_CONTROL": {
+                "title": "Rodent control",
+                "description": "Bait stations around the stores; checked and refilled."
+            },
+            "SEASON_PREP": {
+                "title": "Preparing machines for the season",
+                "description": "Inspection, greasing, lights and brakes."
+            },
+            "WINTERISE": {
+                "title": "Winterising machines",
+                "description": "Drain water, antifreeze, clean, under cover."
+            },
+            "GPS_SETUP": {
+                "title": "GPS and autosteer setup",
+                "description": "Calibration, field lines, working width."
+            },
+            "DITCHES": {
+                "title": "Ditches and drainage",
+                "description": "Drainage ditches, pipes, overflows."
+            },
+            "YARD_UPKEEP": {
+                "title": "Yard and buildings upkeep",
+                "description": "Fences, roofs, doors, lighting."
+            },
+            "GRAIN_FUMIGATION": {
+                "title": "Grain fumigation",
+                "description": "Licensed operator only; the ventilation period."
+            },
+            "SUBSOILING": {
+                "title": "Subsoiling",
+                "description": "Against compaction: depth and parcels."
+            },
+            "RESEEDING": {
+                "title": "Reseeding",
+                "description": "Reseeding damaged or failed patches; seed and rate."
+            },
+            "COVER_CROP": {
+                "title": "Sowing a cover crop",
+                "description": "Mixture, rate, parcels."
+            },
+            "MANURE": {
+                "title": "Spreading manure",
+                "description": "Amount per decare, parcels, incorporation."
+            },
+            "STONE_PICKING": {
+                "title": "Picking stones",
+                "description": "Parcels and where the stones go."
+            },
+            "SOIL_SAMPLES": {
+                "title": "Soil sampling",
+                "description": "Sample points, depth, laboratory."
+            },
+            "LIMING": {
+                "title": "Liming",
+                "description": "Lime, dose per decare, parcels — from the soil analysis."
+            },
+            "IRRIGATION": {
+                "title": "Irrigation",
+                "description": "Amount, parcels, water source."
+            },
+            "SAFETY_BRIEFING": {
+                "title": "Safety briefing",
+                "description": "Machines and sprays; signatures of those present."
+            },
+            "RENT_PAYMENT": {
+                "title": "Paying rent",
+                "description": "Owners, amounts or produce, deadline."
+            },
+            "CROP_INSURANCE": {
+                "title": "Insuring the crops",
+                "description": "Crops, areas, insurer, deadline."
+            },
+            "SUBSIDY_APPLICATION": {
+                "title": "Subsidy application (ДФЗ)",
+                "description": "Campaign, schemes, parcels, filing deadline."
+            },
+            "MOT_INSPECTION": {
+                "title": "Machine roadworthiness test",
+                "description": "Annual test; documents and due date."
+            }
+        }
     }
 }

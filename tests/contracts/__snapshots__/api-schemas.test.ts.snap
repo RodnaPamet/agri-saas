@@ -30678,6 +30678,78 @@ exports[`API contract — per-schema snapshots schema: StaleDataError 1`] = `
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: StandardTask 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "key": {
+      "type": "string",
+      "example": "SPRAY"
+    },
+    "rank": {
+      "type": "integer",
+      "description": "1 is the most used."
+    },
+    "farmTaskType": {
+      "type": "string",
+      "description": "A key of the farm-task-type catalogue, for the task made from it."
+    },
+    "operationType": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "SPRAY",
+        "FERTILIZE",
+        "SEED",
+        null
+      ],
+      "description": "Set where the task is a field operation with products."
+    },
+    "title": {
+      "type": "object",
+      "properties": {
+        "bg": {
+          "type": "string"
+        },
+        "en": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "bg",
+        "en"
+      ]
+    },
+    "description": {
+      "type": "object",
+      "properties": {
+        "bg": {
+          "type": "string"
+        },
+        "en": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "bg",
+        "en"
+      ],
+      "description": "What to fill in or check — a starting point the farmer edits."
+    }
+  },
+  "required": [
+    "key",
+    "rank",
+    "farmTaskType",
+    "operationType",
+    "title",
+    "description"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: StreetSearchResult 1`] = `
 "{
   "type": "object",

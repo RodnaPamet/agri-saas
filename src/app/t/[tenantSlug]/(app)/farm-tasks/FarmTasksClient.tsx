@@ -24,7 +24,7 @@
 
 import { useMemo, useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useThresholdLoadMore, PullToRefresh } from '@/components/ui/hooks';
 import { ScrollToTop } from '@/components/ui/scroll-to-top';
@@ -43,6 +43,8 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Modal } from '@/components/ui/modal';
 import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+import { TaskLibraryModal, type LibraryTask } from '@/components/tasks/TaskLibraryModal';
 import { Combobox, type ComboboxOption } from '@/components/ui/combobox';
 import { UserCombobox } from '@/components/ui/user-combobox';
 import { DatePicker } from '@/components/ui/date-picker';
@@ -205,6 +207,10 @@ function FarmTasksInner({ tenantSlug, currentUserId }: { tenantSlug: string; cur
     const [isCreateOpen, setIsCreateOpen] = useState(false);
     const [title, setTitle] = useState('');
     const [farmTaskType, setFarmTaskType] = useState('');
+    const [description, setDescription] = useState('');
+    const locale = useLocale();
+    // The library opens first on «Задача» (#3656).
+    const [libraryOpen, setLibraryOpen] = useState(false);
     const [dueAt, setDueAt] = useState<Date | null>(null);
     const [assigneeUserId, setAssigneeUserId] = useState<string | null>(null);
     const [locationIds, setLocationIds] = useState<string[]>([]);
@@ -235,10 +241,21 @@ function FarmTasksInner({ tenantSlug, currentUserId }: { tenantSlug: string; cur
     );
 
     const resetForm = () => {
-        setTitle(''); setFarmTaskType(''); setDueAt(null);
+        setTitle(''); setFarmTaskType(''); setDescription(''); setDueAt(null);
         setAssigneeUserId(null); setLocationIds([]); setEquipmentIds([]); setError(null);
     };
-    const openCreate = () => { resetForm(); setIsCreateOpen(true); };
+    const openCreate = () => { setLibraryOpen(true); };
+    // A standard task fills the form; «Празна задача» (null) leaves it empty.
+    const chooseFromLibrary = (task: LibraryTask | null) => {
+        resetForm();
+        if (task) {
+            const lang = locale === 'bg' ? 'bg' : 'en';
+            setTitle(task.title[lang]);
+            setFarmTaskType(task.farmTaskType);
+            setDescription(task.description[lang]);
+        }
+        setIsCreateOpen(true);
+    };
     const canSubmit = title.trim().length > 0 && farmTaskType.length > 0 && !submitting;
 
     const submit = async () => {
@@ -259,6 +276,7 @@ function FarmTasksInner({ tenantSlug, currentUserId }: { tenantSlug: string; cur
                 body: {
                     title: title.trim(),
                     farmTaskType,
+                    description: description.trim() || null,
                     dueAt: dueAt ? dueAt.toISOString() : null,
                     assigneeUserId: assigneeUserId || null,
                     locationIds,
@@ -605,6 +623,7 @@ function FarmTasksInner({ tenantSlug, currentUserId }: { tenantSlug: string; cur
                 label={t('openFieldMap')}
                 icon={<Plus aria-hidden className="h-6 w-6" />}
             />
+            <TaskLibraryModal open={libraryOpen} setOpen={setLibraryOpen} onChoose={chooseFromLibrary} />
             <Modal
                 showModal={isCreateOpen}
                 setShowModal={setIsCreateOpen}
@@ -613,7 +632,7 @@ function FarmTasksInner({ tenantSlug, currentUserId }: { tenantSlug: string; cur
                 description={t('modalDescription')}
                 preventDefaultClose={submitting}
                 isDirty={
-                    title.trim().length > 0 || farmTaskType.length > 0 || dueAt !== null ||
+                    title.trim().length > 0 || farmTaskType.length > 0 || description.trim().length > 0 || dueAt !== null ||
                     assigneeUserId !== null || locationIds.length > 0 || equipmentIds.length > 0
                 }
             >
@@ -644,6 +663,9 @@ function FarmTasksInner({ tenantSlug, currentUserId }: { tenantSlug: string; cur
                                     aria-label={t('taskTypeAria')}
                                     matchTriggerWidth
                                 />
+                            </FormField>
+                            <FormField label={t('fieldDescription')}>
+                                <Textarea id="farm-task-description" value={description} onChange={(e) => setDescription(e.target.value)} rows={3} />
                             </FormField>
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-default">
                                 <FormField label={t('fieldDueDate')}>

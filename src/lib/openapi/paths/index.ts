@@ -73,6 +73,7 @@ import { registerPppRegisterPaths } from './ppp-register.paths';
 import { registerFarmBrandPaths } from './farm-brand.paths';
 import { registerEpordNoticePaths } from './epord-notice.paths';
 import { registerLandOwnerPaths } from './land-owners.paths';
+import { registerTaskTemplatePaths } from './task-templates.paths';
 import { registerFarmLogoPaths } from './farm-logo.paths';
 import { registerPublicFarmsPaths } from './public-farms.paths';
 import { registerPublicMediaPaths } from './public-media.paths';
@@ -171,6 +172,7 @@ export function registerAllPaths(registry: OpenAPIRegistry): void {
     registerFarmBrandPaths(registry);
     registerEpordNoticePaths(registry);
     registerLandOwnerPaths(registry);
+    registerTaskTemplatePaths(registry);
     registerFarmLogoPaths(registry);
     registerPublicFarmsPaths(registry);
     registerPublicMediaPaths(registry);
