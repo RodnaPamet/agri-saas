@@ -22,7 +22,9 @@ signal is the ONLY breached trigger, the guard logs
 (kind `moderation_backlog`), and the launch stays open. Its input is a public,
 anonymous endpoint, and a stale queue is fixed by a moderator, not by closing
 registration. It still rolls back when the queue is breached together with
-delivery or the error rate, and it is still alerted on through readyz.
+delivery or the error rate, and it is still alerted on through readyz. The
+backlog has its own streak, so delivery or the error rate still needs two
+consecutive breached readings however long the queue has been stale.
 
 A signal below its minimum sample is `insufficient` and never trips. The guard
 trips on the SECOND consecutive breached reading, about two minutes after the

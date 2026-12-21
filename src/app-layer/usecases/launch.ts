@@ -115,7 +115,6 @@ function isOpenedDetails(v: unknown): v is LaunchOpenedDetails {
     return (d.mode === 'launch' || d.mode === 'rehearsal') && Array.isArray(d.snapshot);
 }
 
-/** The launch's current state, read from the newest entry in the `launch` chain. */
 /** Advisory-lock key serialising launch transitions. See the module docblock. */
 export const LAUNCH_LOCK_KEY = 'launch-console:transition';
 
@@ -167,10 +166,12 @@ async function readLatest(): Promise<{ state: LaunchState; snapshotUnreadable: b
     };
 }
 
+/** The launch's current state, read from the newest entry in the `launch` chain. */
 export async function readLaunchState(): Promise<LaunchState> {
     return (await readLatest()).state;
 }
 
+/** Open the launch (or a rehearsal of it). Refuses when one is already open. */
 export async function openLaunch(input: { mode: LaunchMode; actor: string }): Promise<LaunchState> {
     return withLaunchLock(() => openLaunchLocked(input));
 }
