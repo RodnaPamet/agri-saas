@@ -19,6 +19,16 @@ export const LandPropertyUpdateSchema = LandPropertySchema.partial();
 /** A lease contract's имоти: the whole list, replacing what was there. */
 export const LeasePropertiesSchema = z.object({
     propertyIds: z.array(z.string().min(1).max(64)).max(500),
+    /**
+     * An имот's own rent per дка, in the contract's unit, where it differs
+     * from the contract's (#3636). Absent: every listed имот keeps the rate it
+     * had. Present: the list is the whole set of overrides, and an имот not in
+     * it reads the contract's rate.
+     */
+    rates: z
+        .array(z.object({ propertyId: z.string().min(1).max(64), rentAmount: z.number().nonnegative().max(1_000_000) }))
+        .max(500)
+        .optional(),
 });
 
 export type LandPropertyInput = z.infer<typeof LandPropertySchema>;

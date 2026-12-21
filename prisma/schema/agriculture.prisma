@@ -1826,6 +1826,9 @@ model LeaseProperty {
   tenantId   String
   leaseId    String
   propertyId String
+  /// This имот's own rent per дка, in the contract's unit, when it differs
+  /// from the contract's (#3636: «an имот may override the rate»).
+  rentAmount Decimal? @db.Decimal(14, 2)
   createdAt  DateTime @default(now())
 
   tenant   Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
@@ -1834,4 +1837,20 @@ model LeaseProperty {
 
   @@unique([leaseId, propertyId])
   @@index([tenantId, propertyId])
+}
+
+/// The price per tonne a farm puts on rent in kind for one season, so «Рента
+/// за година» can say it in EUR as well (#3636; owner, 2026-12-21: a price the
+/// farmer types, never a market price).
+model RentProducePrice {
+  id               String   @id @default(cuid())
+  tenantId         String
+  seasonYear       Int
+  pricePerTonneEur Decimal  @db.Decimal(12, 2)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, seasonYear])
 }

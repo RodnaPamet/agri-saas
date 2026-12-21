@@ -196,18 +196,24 @@ export async function deleteLandProperty(ctx: RequestContext, propertyId: string
     });
 }
 
-/** A lease contract's имоти, with their deed shares. */
-export async function getLeaseProperties(ctx: RequestContext, leaseId: string): Promise<LandPropertyView[]> {
+/** A lease contract's имоти, with their deed shares and this contract's own rate for each. */
+export async function getLeaseProperties(
+    ctx: RequestContext,
+    leaseId: string,
+): Promise<Array<LandPropertyView & { leaseRentAmount: number | null }>> {
     assertCanRead(ctx);
     return runInTenantContext(ctx, async (db) => {
         await requireLease(db, ctx, leaseId);
         const rows = await db.landProperty.findMany({
             where: { tenantId: ctx.tenantId, deletedAt: null, leases: { some: { leaseId } } },
-            select: PROPERTY_SELECT,
+            select: { ...PROPERTY_SELECT, leases: { where: { lease: { deletedAt: null } }, select: { leaseId: true, rentAmount: true } } },
             orderBy: [{ cadastralId: 'asc' }, { id: 'asc' }],
             take: MAX_PROPERTIES,
         });
-        return rows.map(toView);
+        return rows.map((row) => {
+            const own = row.leases.find((l) => l.leaseId === leaseId)?.rentAmount;
+            return { ...toView(row), leaseRentAmount: own == null ? null : Number(own) };
+        });
     });
 }
 
@@ -229,10 +235,29 @@ export async function setLeaseProperties(
         if (found.length !== propertyIds.length) {
             throw codedNotFound('LAND_PROPERTY_NOT_FOUND', 'An имот in the list is not on this farm\'s register.');
         }
+        // An имот's own rate survives a list edit unless the caller restates
+        // the overrides (#3636): the form that only adds an имот must not
+        // wipe the rate set on another.
+        const kept = input.rates
+            ? new Map(input.rates.map((r) => [r.propertyId, r.rentAmount] as const))
+            : new Map(
+                  (
+                      await db.leaseProperty.findMany({
+                          where: { tenantId: ctx.tenantId, leaseId, rentAmount: { not: null } },
+                          select: { propertyId: true, rentAmount: true },
+                          take: MAX_PROPERTIES,
+                      })
+                  ).map((r) => [r.propertyId, Number(r.rentAmount)] as const),
+              );
         await db.leaseProperty.deleteMany({ where: { tenantId: ctx.tenantId, leaseId } });
         if (propertyIds.length > 0) {
             await db.leaseProperty.createMany({
-                data: propertyIds.map((propertyId) => ({ tenantId: ctx.tenantId, leaseId, propertyId })),
+                data: propertyIds.map((propertyId) => ({
+                    tenantId: ctx.tenantId,
+                    leaseId,
+                    propertyId,
+                    rentAmount: kept.get(propertyId) ?? null,
+                })),
             });
         }
         await logEvent(db, ctx, {

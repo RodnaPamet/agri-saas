@@ -50,6 +50,9 @@ const EXEMPT_FILE_PATTERNS: RegExp[] = [
  * length to stop hand-waved exemptions.
  */
 const EXEMPTIONS: Record<string, string> = {
+    // «Рента за година» (#3636).
+    "src/app/t/[tenantSlug]/(app)/rent/year/RentYearClient.tsx":
+        "the rent of one season, one row per PERSON computed from the register, not a list of stored records. Its four narrowing controls (year, contract, местност, land category) are SERVER parameters of the calculation — the totals, the payments share and the «Не е сметнато» list all change with them — so they are Comboboxes feeding the query, which a client-side FilterToolbar over the rendered rows could not reproduce.",
     // #493 — the superuser usage console.
     "src/app/t/[tenantSlug]/(app)/admin/usage/UsageConsoleClient.tsx":
         "cross-tenant read-only aggregation. The rows are counts over every farm, already ordered by volume, and the only control the page has is a ?days window in the URL. A FilterToolbar filters a list of RECORDS; there are no records here, so the toolbar would be an empty strip above three summary tables.",
