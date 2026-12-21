@@ -1,8 +1,9 @@
 # Security policy
 
-Inflect Compliance handles audit-grade evidence, control records, and
-identity material on behalf of its tenants. We treat security
-researchers as partners. This document explains how to report a
+Agrent is farm-operations software. It holds farms' field and spray
+records, parcels and leases, grain and money, private messages, and the
+identity of the people who use it. We treat security researchers as
+partners. This document explains how to report a
 vulnerability, what to expect from us in return, and the safe-harbour
 commitments that apply to good-faith research.
 
@@ -51,9 +52,9 @@ than going silent.
 
 In scope:
 
-- The Inflect Compliance Next.js application (`src/`), API routes
+- The Agrent Next.js application (`src/`), API routes
   (`src/app/api/`), background jobs (`src/app-layer/jobs/`), and the
-  Prisma schema (`prisma/schema.prisma`).
+  Prisma schema (`prisma/schema/`).
 - The Docker images we publish for self-hosted deployments.
 - Authentication, authorization, multi-tenancy, audit-trail, and
   session-management surfaces.
