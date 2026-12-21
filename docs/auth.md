@@ -187,6 +187,8 @@ exclusively through NextAuth. `AuthLoginSchema` is gone from
 - Storage: **SHA-256 hash only**; raw lives in the email body, never in the DB
 - Single-use: consume deletes the row inside the same transaction as
   `User.emailVerified = now()`
+- The lookup and the mail run after the response (`runAfterResponse`), so the
+  answer takes the same time for every address; `forgot-password` does the same.
 - Maintenance: `issueEmailVerification` opportunistically prunes all
   expired rows on every write. `pruneExpiredVerificationTokens()` is
   also exported for cron/job wiring if issuance ever becomes infrequent
