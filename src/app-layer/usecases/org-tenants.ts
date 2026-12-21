@@ -27,6 +27,7 @@ import { Prisma } from '@prisma/client';
 import prisma from '@/lib/prisma';
 import { createFarmTenant } from '@/lib/security/tenant-key-manager';
 import { provisionAllOrgAdminsToTenant } from './org-provisioning';
+import { assertFarmCapacityOnTx } from './farm-limit';
 import { ConflictError, notFound } from '@/lib/errors/types';
 import type { OrgContext } from '@/app-layer/types';
 import { logger } from '@/lib/observability/logger';
@@ -127,6 +128,11 @@ export async function createTenantUnderOrg(
         primeDekCache = await asOrgBootstrap(() =>
             runWithoutRls({ reason: 'org-tenant-bootstrap' }, (db) =>
                 db.$transaction(async (tx) => {
+                    // The creator becomes OWNER here as well, so this door
+                    // counts against the same per-person ceiling as
+                    // `POST /api/me/farms`.
+                    await assertFarmCapacityOnTx(tx, ctx.userId);
+
                     // P3.3 — one helper, not a fourth replication of its body. The
                     // cache prime is deliberately NOT called here: it would survive a
                     // rollback and evict a live tenant's DEK. It runs after commit.

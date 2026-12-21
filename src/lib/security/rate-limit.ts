@@ -621,6 +621,18 @@ export const TENANT_INVITE_CREATE_LIMIT: RateLimitConfig = {
 };
 
 /**
+ * Creating a farm or an organization: 10 per hour per person.
+ *
+ * Each farm mints a tenant with its own encryption key, and an organization is
+ * a free container for more of them. Nobody sets up more than a handful in an
+ * hour, and the default 60/min allowed thousands.
+ */
+export const FARM_CREATE_LIMIT: RateLimitConfig = {
+    maxAttempts: 10,
+    windowMs: 60 * 60 * 1000,
+};
+
+/**
  * Invite preview / redemption: 10 per minute per IP.
  *
  * Threat model: token brute-force on the preview/redeem endpoints.

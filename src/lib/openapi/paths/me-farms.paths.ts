@@ -106,7 +106,7 @@ export function registerMeFarmsPaths(registry: OpenAPIRegistry): void {
             'The final step of the registration wizard, and the "add another farm" action afterwards. The caller becomes the farm\'s OWNER.' +
             '\n\n**This is not a way to join an existing farm.** Memberships are invite-only: the only route into a farm somebody else owns is an invite its owner or an admin issues. There is no join request, and no endpoint that turns a farm identifier into membership — a typed ЕИК never grants access to anything.' +
             '\n\n**`identityVerification` deliberately tells you nothing about whether the ЕИК was free.** When an ЕИК is supplied the value is `pending_review` — unconditionally, including when another farm already holds that number as a verified claim. An ЕИК is public (it is in the Търговски регистър), so the secret is not the number but whether that farm is already in Agrent, and a response that varied would be exactly the oracle this avoids. Do NOT render a success state implying the claim was accepted, and do not poll this endpoint for a verdict: the real state is readable only from inside the farm, where row-level security scopes it to the people who belong there.' +
-            '\n\n**A second farm is not a conflict.** One person may hold several; expect no 409 on the second call.' +
+            '\n\n**A second farm is not a conflict.** One person may hold several; expect no 409 on the second call. There is a ceiling on farms owned at once (`FARM_LIMIT_REACHED`, below).' +
             '\n\nDark-launched behind the `social.farm-registration` feature flag, which 404s while off — so a 404 here means "not enabled", not "wrong URL".',
         tags: ['Account'],
         body: CreateFarmSchema,
@@ -133,6 +133,12 @@ export function registerMeFarmsPaths(registry: OpenAPIRegistry): void {
                         }),
                 })
                 .openapi('CreateFarmResponse'),
+        },
+        extraResponses: {
+            403: {
+                description:
+                    'Code `FARM_LIMIT_REACHED`: the caller already actively owns the maximum number of farms, given in `params.max`. Retrying does not help; a farm they stop owning frees a place. `ACCESS_KEY_REQUIRED` is the other 403, for an account not yet admitted.',
+            },
         },
     });
 }

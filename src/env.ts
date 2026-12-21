@@ -266,6 +266,12 @@ export const env = createEnv({
          * boot disk, shared with two other products.
          */
         DOCUMENT_STORAGE_LIMIT_BYTES: z.coerce.number().int().positive().optional(),
+        /**
+         * How many farms one person may actively own (`farm-limit.ts`). The
+         * default, 10, lives in code for the same reason as the ceiling above.
+         * Unset is a bound, never unlimited.
+         */
+        MAX_FARMS_PER_PERSON: z.coerce.number().int().positive().optional(),
         FILE_ALLOWED_MIME: z.string().optional(),
 
         // Cloud Storage (S3/R2/MinIO)
@@ -959,6 +965,7 @@ export const env = createEnv({
         FILE_STORAGE_ROOT: process.env.FILE_STORAGE_ROOT,
         FILE_MAX_SIZE_BYTES: process.env.FILE_MAX_SIZE_BYTES,
         DOCUMENT_STORAGE_LIMIT_BYTES: process.env.DOCUMENT_STORAGE_LIMIT_BYTES,
+        MAX_FARMS_PER_PERSON: process.env.MAX_FARMS_PER_PERSON,
         FILE_ALLOWED_MIME: process.env.FILE_ALLOWED_MIME,
 
         STORAGE_PROVIDER: process.env.STORAGE_PROVIDER,

@@ -7889,6 +7889,7 @@
         "FARM_HANDLE_UNUSABLE": "That address must contain letters or digits.",
         "FARM_MEDIA_NOT_PUBLISHABLE": "One of those images is no longer available. Upload it again.",
         "FARM_MEDIA_TOO_MANY": "A profile may show up to {maxPhotos} photographs.",
+        "FARM_LIMIT_REACHED": "You already own the maximum number of farms ({max}). If you need another, contact us.",
         "FARM_NAME_NOT_SLUGGABLE": "That farm name cannot be turned into a web address. Try one with Latin or Cyrillic letters in it.",
         "FARM_NAME_REQUIRED": "A farm name is required.",
         "FARM_NAME_TOO_LONG": "That farm name is too long — at most {max} characters.",

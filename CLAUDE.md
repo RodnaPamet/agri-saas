@@ -1359,6 +1359,14 @@ await fetch('/api/auth/session', {
 POST whenever a body is present (`client/_utils.ts`). A form-encoded body is
 silently rejected and the re-mint does nothing.
 
+**A person may OWN at most 10 farms at once** (`MAX_FARMS_PER_PERSON`,
+`farm-limit.ts`), counted under a per-person advisory lock in the transaction
+that writes the OWNER row, on `POST /api/me/farms` and
+`POST /api/org/{slug}/tenants` alike: `403 FARM_LIMIT_REACHED`. Both spend one
+`FARM_CREATE_LIMIT` (10/hour per person). The platform console is not bound by
+the ceiling. A third door that makes a caller OWNER of a new farm calls
+`assertFarmCapacityOnTx` too.
+
 **Any write that grants a membership owes this call**, awaited, before the UI
 offers the new tenant. The sign-up walk is immune only by accident — it ends in
 `signIn`, which mints a token after the membership exists.

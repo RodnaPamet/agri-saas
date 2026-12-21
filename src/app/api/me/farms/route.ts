@@ -25,12 +25,10 @@
  *
  * ## Rate limiting
  *
- * The default `API_MUTATION_LIMIT` from `withApiErrorHandling`, which since
- * #1161 keys by `u:<sub>` with no opt-in from the route — so one farmer on a
- * carrier-NAT address cannot spend another subscriber's budget. A dedicated
- * tighter bucket for farm creation is arguable (a farm is expensive to make),
- * but it would be a new policy rather than a preset, and the per-user key is
- * what actually bounds abuse here.
+ * `FARM_CREATE_LIMIT` (10/hour) per person, in a scope shared with
+ * `POST /api/org/{slug}/tenants`, which creates the same thing. How many farms
+ * a person may own AT ONCE is a separate bound, in the usecase
+ * (`FARM_LIMIT_REACHED`).
  */
 import type { NextRequest } from 'next/server';
 
@@ -46,6 +44,7 @@ import { CreateFarmSchema } from '@/lib/schemas';
 import { attributeReferral } from '@/app-layer/usecases/referrals';
 import { REFERRAL_COOKIE } from '@/lib/referrals/code';
 import { logger } from '@/lib/observability/logger';
+import { FARM_CREATE_LIMIT } from '@/lib/security/rate-limit';
 
 
 
@@ -126,7 +125,7 @@ export const POST = withApiErrorHandling(async (req: NextRequest) => {
         response.cookies.delete(REFERRAL_COOKIE);
     }
     return response;
-});
+}, { rateLimit: { config: FARM_CREATE_LIMIT, scope: 'farm-create' } });
 
 /**
  * GET /api/me/farms — the farms the caller belongs to, for a farm switcher.

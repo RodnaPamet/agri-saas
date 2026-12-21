@@ -1081,7 +1081,12 @@ export function registerOrgPaths(registry: OpenAPIRegistry): void {
         },
         extraResponses: {
             ...ORG_CTX_REFUSALS,
-            403: { description: MANAGE_TENANTS_403 },
+            403: {
+                description:
+                    MANAGE_TENANTS_403
+                    + ' Or code `FARM_LIMIT_REACHED`: the caller becomes OWNER of the new farm, '
+                    + 'and already owns the maximum number of farms, given in `params.max`.',
+            },
             409: {
                 description:
                     'Code `CONFLICT`, raised on the unique-constraint violation. The farm '
