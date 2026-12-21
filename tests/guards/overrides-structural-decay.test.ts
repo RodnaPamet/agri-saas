@@ -250,6 +250,20 @@ const WAIVERS: Waiver[] = [
             '— deleting it reddens the Security gate, which is how it got here.',
         review: '2027-02-17',
     },
+    {
+        check: 'D',
+        target: 'prisma > mysql2',
+        reason:
+            'prisma@7.10.1 (the newest 7.x) pins mysql2@3.24.4 EXACTLY, and GHSA-f763-mv98-7rv9 ' +
+            '(high, SQL injection under the server\'s NO_BACKSLASH_ESCAPES mode) covers ' +
+            '<= 3.24.6, so breaking that pin IS the purpose: no range bump here can reach the ' +
+            'fix, and `npm audit --omit=dev` failed the Security gate without it. This product ' +
+            'has no MySQL: every datasource is postgresql, so the Prisma CLI never opens a ' +
+            'mysql2 connection. The override stays inside the major Prisma declared. Recorded in ' +
+            'docs/dependency-policy.md. On review: delete the override once the Prisma version ' +
+            'in use declares mysql2 >= 3.25.0.',
+        review: '2027-02-17',
+    },
 ];
 
 // ─────────────────────────────────────────────────────────────────────────
