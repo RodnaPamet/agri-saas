@@ -442,6 +442,18 @@ export const INVOICE_SCAN_LIMIT: RateLimitConfig = {
 };
 
 /**
+ * «Обобщи» on an МЗХ document — 30 per HOUR per caller.
+ *
+ * The first tap on a document is a paid read the PLATFORM pays for; later taps
+ * cost nothing but are counted the same, so this is above what somebody
+ * reading through the feed would tap.
+ */
+export const MZH_KEY_POINTS_LIMIT: RateLimitConfig = {
+    maxAttempts: 30,
+    windowMs: 60 * 60 * 1000,
+};
+
+/**
  * Channel posts AND replies — 20 per minute per person (P11.9, owner ruling
  * 2026-12-21).
  *

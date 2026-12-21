@@ -37,7 +37,7 @@ import {
 } from '../ai/field-briefing';
 import { retrieve } from '../ai/rag/retrieve';
 import { readBlockIndexMeans } from './block-imagery';
-import { takeFlight } from '../ai/single-flight';
+import { awaitFlight, takeFlight } from '../ai/single-flight';
 import { getCacheRedis } from '@/lib/redis';
 import { logger } from '@/lib/observability/logger';
 
@@ -80,9 +80,6 @@ const CACHE_TTL_SECONDS = 21_600; // 6h
 const FAILURE_TTL_SECONDS = 15 * 60;
 /** Longer than a cold pass (satellite reads + up to two model calls). */
 const LOCK_TTL_SECONDS = 90;
-/** How long a request waits for the one already generating, and how often it looks. */
-const WAIT_ATTEMPTS = 10;
-const WAIT_MS = 1_500;
 
 /**
  * Retrieval bound for the briefing's knowledge-base grounding (W1/#89).
@@ -133,12 +130,7 @@ export async function getFieldBriefing(ctx: RequestContext): Promise<FieldBriefi
     if (!flight.acquired) {
         // Somebody at this farm opened the dashboard a moment earlier. Their
         // answer is ours too, so wait for it instead of paying for a second.
-        for (let i = 0; i < WAIT_ATTEMPTS; i += 1) {
-            await new Promise((resolve) => setTimeout(resolve, WAIT_MS));
-            const theirs = await readCached(cacheKey);
-            if (theirs) return theirs;
-        }
-        return {
+        return (await awaitFlight(() => readCached(cacheKey))) ?? {
             aiConfigured: true,
             satelliteConfigured,
             satelliteAvailable: false,

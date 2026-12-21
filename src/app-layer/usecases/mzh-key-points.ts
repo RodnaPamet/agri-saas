@@ -24,10 +24,20 @@
 import { assertCanRead } from '@/app-layer/policies/common';
 import type { RequestContext } from '@/app-layer/types';
 import { isMzhKeyPointsConfigured, MIN_POINTS, writeMzhKeyPoints, type MzhKeyPointsInput } from '@/app-layer/ai/mzh-key-points';
+import { awaitFlight, failedRecently, rememberFailure, takeFlight } from '@/app-layer/ai/single-flight';
 import { asHttpsUrl } from '@/app-layer/usecases/mzh-documents';
 import { prisma } from '@/lib/prisma';
 import { sanitizePlainText } from '@/lib/security/sanitize';
 import { readMzhDocumentText } from '@/lib/sources/mzh-document-text';
+
+/** Longer than reading the document plus one model call. */
+const LOCK_TTL_SECONDS = 120;
+/**
+ * How long a call that gave nothing usable is not repeated. The answer is
+ * national, so one farmer's retry is every farmer's bill; an hour rather than
+ * a day, because the same null also covers a provider that was briefly down.
+ */
+const FAILURE_TTL_SECONDS = 60 * 60;
 
 export type MzhKeyPointsOutcome =
     | { state: 'ok'; points: string[] }
@@ -59,22 +69,48 @@ export async function keyPointsForMzhDocument(
     // before it hands a link to a farmer.
     const url = asHttpsUrl(row.url);
     if (!url) return { state: 'unreadable' };
-    const text = await (deps.readText ?? ((u: string) => readMzhDocumentText(u)))(url);
-    if (!text) return { state: 'unreadable' };
 
-    const written = await (deps.write ?? writeMzhKeyPoints)({ series: row.series, title: row.title, url, text });
-    const points = (written ?? []).map((p) => sanitizePlainText(p)).filter((p) => p.length > 0);
-    if (points.length < MIN_POINTS) return { state: 'unavailable' };
+    const flightKey = `mzh-key-points:${id}`;
+    if (await failedRecently(flightKey)) return { state: 'unavailable' };
 
-    // The first writer wins: two farmers tapping at once both pay for a
-    // model call, but the row keeps one answer and both are shown it.
-    const stored = await prisma.sourceDocumentDiscovery.updateMany({
-        where: { id, keyPointsAt: null },
-        data: { keyPoints: points, keyPointsAt: (deps.now ?? (() => new Date()))() },
-    });
-    if (stored.count === 0) {
-        const kept = await prisma.sourceDocumentDiscovery.findUnique({ where: { id }, select: { keyPoints: true } });
-        if (kept && kept.keyPoints.length > 0) return { state: 'ok', points: kept.keyPoints };
+    const kept = async (): Promise<MzhKeyPointsOutcome | null> => {
+        const now = await prisma.sourceDocumentDiscovery.findUnique({ where: { id }, select: { keyPoints: true } });
+        return now && now.keyPoints.length > 0 ? { state: 'ok', points: now.keyPoints } : null;
+    };
+
+    // One reader at a time per document: two farmers tapping at once share one
+    // model call, the second waiting for what the first is writing.
+    const flight = await takeFlight(flightKey, LOCK_TTL_SECONDS);
+    if (!flight.acquired) {
+        return (
+            (await awaitFlight<MzhKeyPointsOutcome>(
+                async () => (await kept()) ?? ((await failedRecently(flightKey)) ? { state: 'unavailable' } : null),
+            )) ?? { state: 'unavailable' }
+        );
     }
-    return { state: 'ok', points };
+    try {
+        // The previous holder may have finished between our read and our turn.
+        const already = await kept();
+        if (already) return already;
+
+        const text = await (deps.readText ?? ((u: string) => readMzhDocumentText(u)))(url);
+        if (!text) return { state: 'unreadable' };
+
+        const written = await (deps.write ?? writeMzhKeyPoints)({ series: row.series, title: row.title, url, text });
+        const points = (written ?? []).map((p) => sanitizePlainText(p)).filter((p) => p.length > 0);
+        if (points.length < MIN_POINTS) {
+            await rememberFailure(flightKey, FAILURE_TTL_SECONDS);
+            return { state: 'unavailable' };
+        }
+
+        // The first writer still wins, for the case the lock cannot cover
+        // (no Redis): the row keeps one answer and everybody is shown it.
+        const stored = await prisma.sourceDocumentDiscovery.updateMany({
+            where: { id, keyPointsAt: null },
+            data: { keyPoints: points, keyPointsAt: (deps.now ?? (() => new Date()))() },
+        });
+        return (stored.count === 0 ? await kept() : null) ?? { state: 'ok', points };
+    } finally {
+        await flight.release();
+    }
 }

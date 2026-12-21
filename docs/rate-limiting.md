@@ -15,6 +15,7 @@ spray attack does not consume the read budget for legitimate users.
 | **Read** | `API_READ_LIMIT` | 120 per minute | Edge middleware | `(IP, userId, tenantSlug)` |
 | **Insurance lead** | `INSURANCE_LEAD_LIMIT` | 20 per **hour** | `POST /t/{slug}/insurance/leads`, scope `insurance-lead` | `(IP, userId)` |
 | **Invoice scan** | `INVOICE_SCAN_LIMIT` | 20 per **hour** | `POST /t/{slug}/grain/costs/invoice-scan`, scope `invoice-scan` | `(IP, userId)` |
+| **МЗХ key points** | `MZH_KEY_POINTS_LIMIT` | 30 per **hour** | `POST /t/{slug}/mzh/documents/{id}/key-points`, scope `mzh-key-points` | `(IP, userId)` |
 
 ### Why the native handoff legs are Edge-only
 

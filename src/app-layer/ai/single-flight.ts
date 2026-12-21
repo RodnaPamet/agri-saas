@@ -49,3 +49,37 @@ export async function takeFlight(key: string, ttlSeconds: number): Promise<Fligh
         },
     };
 }
+
+/** How often, and how many times, a request looks for the answer being written. */
+const LOOK_MS = 1_500;
+const LOOKS = 10;
+
+/**
+ * Wait up to 15 seconds for the holder's answer. Null when none came, which
+ * the caller says in its own words rather than paying for a second one.
+ */
+export async function awaitFlight<T>(look: () => Promise<T | null>): Promise<T | null> {
+    for (let i = 0; i < LOOKS; i += 1) {
+        await new Promise((resolve) => setTimeout(resolve, LOOK_MS));
+        const answer = await look();
+        if (answer !== null) return answer;
+    }
+    return null;
+}
+
+/** Remember that `key` was paid for and gave nothing usable. */
+export async function rememberFailure(key: string, ttlSeconds: number): Promise<void> {
+    try {
+        await getRedis()?.set(`failed:${key}`, '1', 'EX', ttlSeconds);
+    } catch {
+        // Unremembered, so the next request tries again, as before.
+    }
+}
+
+export async function failedRecently(key: string): Promise<boolean> {
+    try {
+        return Boolean(await getRedis()?.get(`failed:${key}`));
+    } catch {
+        return false;
+    }
+}
