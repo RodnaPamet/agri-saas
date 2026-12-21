@@ -205,6 +205,14 @@ export const REFERENCED_FLAG_KEYS = [
      * and `feature-flags-capability` reports it in `missingRows` until the
      * owner inserts the row with its cohort.
      */
+    /**
+     * P5.5b's shadow scorer of DSA notices — the `notice-score` job. OFF until
+     * a lawyer signs off a legitimate-interest assessment (owner ruling OD32,
+     * 2026-12-21), so no row is the decided state and it is listed in
+     * `DELIBERATELY_ROWLESS_FLAG_KEYS` below. Resolved with no user: turning
+     * it on is `enabled = true` with NO cohorts.
+     */
+    'moderation.notice-score',
     'nav.hub-trial',
     'notifications.sse',
     // Direct messages (P8.2, #2796). Dark by default, and expected to stay
@@ -285,7 +293,7 @@ export const REFERENCED_FLAG_KEYS = [
  *
  * It also keeps the check's teeth for every other key — a genuinely
  * forgotten launch still turns `state` to `incomplete` and still fails the
- * workflow. The list is two entries and should stay tiny; an entry here is a
+ * workflow. The list is three entries and should stay tiny; an entry here is a
  * claim that somebody ruled, with the date.
  *
  * ## When a flag here goes live
@@ -299,6 +307,10 @@ export const REFERENCED_FLAG_KEYS = [
 export const DELIBERATELY_ROWLESS_FLAG_KEYS = [
     'auth.scim',
     'auth.tenant-sso',
+    // OD32 (owner ruling 2026-12-21): notice scoring stays off until the
+    // legitimate-interest assessment exists. Delete this entry in the change
+    // that inserts the row.
+    'moderation.notice-score',
 ] as const;
 
 /**
