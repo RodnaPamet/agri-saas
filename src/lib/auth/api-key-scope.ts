@@ -50,6 +50,11 @@ export const API_KEY_SCOPE_FAMILIES: readonly string[] = [
     'admin',
     'agro',
     'assets',
+    // Owner ruling 2026-12-21, reversing #2578's exclusion, so the red team
+    // prober can reach the assistant. It SPENDS: every question is charged to
+    // the farm's monthly AI budget. What it may READ for a key is each tool's
+    // `keyScopes` in `ai/assistant/tools.ts`, not this entry.
+    'assistant',
     'audit-log',
     'billing',
     'cadastre',
