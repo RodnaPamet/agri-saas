@@ -88,6 +88,16 @@ describeFn('farm markers — real database', () => {
         expect((await listFarmMarkers(reader)).length).toBeGreaterThan(0);
     });
 
+    it('lets a mechanisator read the markers and change none (#833)', async () => {
+        const mech = makeRequestContext('MECHANISATOR', { tenantId: TENANT_A });
+        expect((await listFarmMarkers(mech)).length).toBeGreaterThan(0);
+        const [mine] = await listFarmMarkers(A);
+        await expect(createFarmMarker(mech, POINT)).rejects.toThrow();
+        await expect(updateFarmMarker(mech, mine.id, { note: 'x' })).rejects.toThrow();
+        await expect(deleteFarmMarker(mech, mine.id)).rejects.toThrow();
+        expect((await listFarmMarkers(A)).find((m) => m.id === mine.id)?.note).toBe(mine.note);
+    });
+
     it('shows another farm none of them and lets it change none', async () => {
         expect(await listFarmMarkers(B)).toEqual([]);
         const [mine] = await listFarmMarkers(A);
