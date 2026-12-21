@@ -180,6 +180,47 @@ describe('AI_EMBED_BACKEND=tei — multilingual-e5-base behind Text Embeddings I
     });
 });
 
+describe('a caller-set deadline is one bounded request (the question path)', () => {
+    function provider() {
+        return new OpenAiCompatibleProvider({
+            backend: 'tei',
+            baseURL: 'http://tei:80/v1',
+            apiKey: 'tei',
+            model: 'unused',
+            embedModel: 'intfloat/multilingual-e5-base',
+        });
+    }
+
+    it('sends timeoutMs as the request timeout with no retries', async () => {
+        mockEmbeddingsCreate.mockResolvedValueOnce(answer(1, EMBED_DIM));
+
+        await provider().embed({ texts: ['query: x'], timeoutMs: 3_000 });
+
+        expect(mockEmbeddingsCreate).toHaveBeenCalledTimes(1);
+        expect(mockEmbeddingsCreate.mock.calls[0][1]).toEqual({ timeout: 3_000, maxRetries: 0 });
+    });
+
+    it('applies the deadline to every slice of a batched call', async () => {
+        mockEmbeddingsCreate.mockResolvedValueOnce(answer(EMBED_BATCH_MAX, EMBED_DIM));
+        mockEmbeddingsCreate.mockResolvedValueOnce(answer(1, EMBED_DIM));
+
+        await provider().embed({ texts: Array.from({ length: EMBED_BATCH_MAX + 1 }, (_, i) => `t${i}`), timeoutMs: 500 });
+
+        expect(mockEmbeddingsCreate.mock.calls.map((c) => c[1])).toEqual([
+            { timeout: 500, maxRetries: 0 },
+            { timeout: 500, maxRetries: 0 },
+        ]);
+    });
+
+    it('control: with no deadline the request carries no options at all (ingestion keeps the SDK defaults)', async () => {
+        mockEmbeddingsCreate.mockResolvedValueOnce(answer(1, EMBED_DIM));
+
+        await provider().embed({ texts: ['passage: x'] });
+
+        expect(mockEmbeddingsCreate.mock.calls[0]).toHaveLength(1);
+    });
+});
+
 describe('requests carry at most EMBED_BATCH_MAX inputs (TEI refuses more than 32)', () => {
     /** Answers each request in REVERSE server order; each vector's first value is its text's number. */
     function answerByText(): void {

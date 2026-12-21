@@ -104,7 +104,11 @@ jest.mock('@/lib/db/embeddings', () => ({
     EMBED_DIM: 768,
 }));
 
-import { retrieve, resetEmbeddingsNotConfiguredNoteForTests } from '@/app-layer/ai/rag/retrieve';
+import {
+    QUERY_EMBED_TIMEOUT_MS,
+    retrieve,
+    resetEmbeddingsNotConfiguredNoteForTests,
+} from '@/app-layer/ai/rag/retrieve';
 import { keywordTerms, TERM_PREFIX_LENGTH } from '@/app-layer/ai/rag/keyword-terms';
 import { codedForbidden } from '@/lib/errors/types';
 import { makeRequestContext } from '../helpers/make-context';
@@ -296,6 +300,34 @@ describe('retrieve — degrades to keyword-only when embeddings are unavailable'
         expect(mockLoggerWarn.mock.calls[0][0]).toMatch(/keyword-only/i);
     });
 
+    /*
+     * The question path waits on the query embedding. With the self-hosted
+     * embedding server in production (2026-12-21), a hung server must cost a
+     * question at most QUERY_EMBED_TIMEOUT_MS, never the SDK's default of 10
+     * minutes and 2 retries. The deadline is asked for here; the provider turns
+     * it into one bounded request (embedding-backends.test.ts).
+     */
+    it('gives the query embedding a short deadline', async () => {
+        await retrieve(ctx, { query: 'blight' });
+
+        expect(QUERY_EMBED_TIMEOUT_MS).toBe(3_000);
+        expect(mockEmbed.mock.calls[0][0]).toMatchObject({ timeoutMs: QUERY_EMBED_TIMEOUT_MS });
+    });
+
+    it('answers from the keyword branch when the query embedding times out', async () => {
+        const { APIConnectionTimeoutError } = jest.requireActual<typeof import('openai')>('openai');
+        mockEmbed.mockRejectedValueOnce(new APIConnectionTimeoutError());
+        fakeDb.keyword.mockResolvedValueOnce([
+            { id: 'k1', source: 'Field journal', sourceType: 'JOURNAL', text: 'blight seen', hits: 1 },
+        ]);
+
+        const out = await retrieve(ctx, { query: 'blight' });
+
+        expect(out.map((c) => c.id)).toEqual(['k1']);
+        expect(fakeDb.vector).not.toHaveBeenCalled();
+        expect(mockLoggerWarn).toHaveBeenCalledTimes(1);
+    });
+
     it('returns [] (not a throw) when embeddings fail AND there is no keyword hit either', async () => {
         mockEmbed.mockRejectedValueOnce(new Error('timeout'));
         const out = await retrieve(ctx, { query: 'no matches anywhere' });
@@ -382,7 +414,10 @@ describe('retrieve — embedding prefixes', () => {
 
         await retrieve(ctx, { query: 'листни въшки по пшеницата' });
 
-        expect(mockEmbed).toHaveBeenCalledWith({ texts: ['query: листни въшки по пшеницата'] });
+        expect(mockEmbed).toHaveBeenCalledWith({
+            texts: ['query: листни въшки по пшеницата'],
+            timeoutMs: QUERY_EMBED_TIMEOUT_MS,
+        });
     });
 
     it('sends the question unchanged when no prefix is configured', async () => {
@@ -391,7 +426,7 @@ describe('retrieve — embedding prefixes', () => {
 
         await retrieve(ctx, { query: 'blight' });
 
-        expect(mockEmbed).toHaveBeenCalledWith({ texts: ['blight'] });
+        expect(mockEmbed).toHaveBeenCalledWith({ texts: ['blight'], timeoutMs: QUERY_EMBED_TIMEOUT_MS });
     });
 
     it('reads the cache under the identity carrying the prefix, with the bare question as the text', async () => {

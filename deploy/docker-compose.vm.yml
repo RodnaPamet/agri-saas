@@ -312,6 +312,11 @@ services:
       # cache down, because every cache read already degrades to a miss.
       redis-cache:
         condition: service_started
+      # `service_started` for the same reason: while the model loads, or if
+      # TEI is down, retrieval answers from the keyword branch after at most
+      # QUERY_EMBED_TIMEOUT_MS (src/app-layer/ai/rag/retrieve.ts).
+      tei:
+        condition: service_started
     env_file:
       - .env
     environment:
@@ -345,6 +350,20 @@ services:
       # Explicit, so the app -> clamav wiring is visible beside the service
       # that provides it. clamd's port, on the internal network, never published.
       CLAMAV_HOST: ${CLAMAV_HOST:-clamav:3310}
+      # ── Embeddings: self-hosted e5 in the `tei` service (owner, 2026-12-21) ──
+      # Set HERE rather than in .env so the wiring sits beside the service that
+      # provides it and a stale .env value cannot override it (an `environment:`
+      # entry beats `env_file`). Chunk text and questions go only to that
+      # container; nothing leaves the VM. The API key is a placeholder: TEI
+      # checks none, and the SDK refuses to start without one. Switching model
+      # or prefix needs the stored vectors cleared first
+      # (docs/runbooks/production-vm.md, "Embeddings (TEI)").
+      AI_EMBED_BACKEND: tei
+      AI_EMBED_BASE_URL: http://tei:80/v1
+      AI_EMBED_API_KEY: tei
+      AI_EMBED_MODEL: intfloat/multilingual-e5-base
+      AI_EMBED_QUERY_PREFIX: "query: "
+      AI_EMBED_PASSAGE_PREFIX: "passage: "
       # P1.8 — the VM's own Redis, so budgets survive a deploy.
       # "memory" kept every counter in-process, and Watchtower
       # recreates this container on each image push.
@@ -422,6 +441,11 @@ services:
       # cache down, because every cache read already degrades to a miss.
       redis-cache:
         condition: service_started
+      # `service_started` for the same reason: while the model loads, or if
+      # TEI is down, retrieval answers from the keyword branch after at most
+      # QUERY_EMBED_TIMEOUT_MS (src/app-layer/ai/rag/retrieve.ts).
+      tei:
+        condition: service_started
     env_file:
       - .env
     environment:
@@ -455,6 +479,20 @@ services:
       # Explicit, so the app -> clamav wiring is visible beside the service
       # that provides it. clamd's port, on the internal network, never published.
       CLAMAV_HOST: ${CLAMAV_HOST:-clamav:3310}
+      # ── Embeddings: self-hosted e5 in the `tei` service (owner, 2026-12-21) ──
+      # Set HERE rather than in .env so the wiring sits beside the service that
+      # provides it and a stale .env value cannot override it (an `environment:`
+      # entry beats `env_file`). Chunk text and questions go only to that
+      # container; nothing leaves the VM. The API key is a placeholder: TEI
+      # checks none, and the SDK refuses to start without one. Switching model
+      # or prefix needs the stored vectors cleared first
+      # (docs/runbooks/production-vm.md, "Embeddings (TEI)").
+      AI_EMBED_BACKEND: tei
+      AI_EMBED_BASE_URL: http://tei:80/v1
+      AI_EMBED_API_KEY: tei
+      AI_EMBED_MODEL: intfloat/multilingual-e5-base
+      AI_EMBED_QUERY_PREFIX: "query: "
+      AI_EMBED_PASSAGE_PREFIX: "passage: "
       # P1.8 — the VM's own Redis, so budgets survive a deploy.
       # "memory" kept every counter in-process, and Watchtower
       # recreates this container on each image push.
@@ -738,6 +776,52 @@ services:
     networks:
       - internal
 
+  # ── Embeddings: self-hosted multilingual-e5-base behind HuggingFace TEI ──
+  #
+  # Owner ruling 2026-12-21: retrieval is hybrid (vector + keyword) on a model
+  # that runs on this VM, with no hosted embedding provider. Measured before
+  # the ruling on the same 44 passages (round 8, scratch run on this host):
+  # holdout recall@1 0.675 -> 0.800 and recall@3 0.875 -> 1.000 against
+  # keyword-only; TEI peaked at 1.8 GiB under a 2 GiB limit while embedding
+  # the corpus.
+  #
+  # Pinned twice: the image by digest (#3189's rule for third-party images),
+  # and the model by its Hugging Face commit, because `--model-id` alone
+  # follows the repository's main branch, so a re-push upstream would change
+  # every vector on the next recreate with no diff here. The weights are
+  # fetched from huggingface.co once and kept in `tei-data`, so a recreate
+  # does not download them again. That download is the only request to
+  # Hugging Face; chunk text and questions reach this container only.
+  #
+  # No ports published; the app and worker reach it as http://tei:80 on the
+  # internal network. `start_period` covers the first start, when the weights
+  # are downloaded (about a minute measured, plus the model load).
+  tei:
+    logging: *logging
+    image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.10.1@sha256:65757d88b73e0a897d63716e4069116e90789b3dd7524dab420133f175e3718f
+    container_name: agrent-tei
+    restart: always
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 2g
+    command:
+      - --model-id
+      - intfloat/multilingual-e5-base
+      - --revision
+      - d128750597153bb5987e10b1c3493a34e5a4502a
+    volumes:
+      - tei-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:80/health >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 180s
+    networks:
+      - internal
+
 networks:
   internal:
     driver: bridge
@@ -768,3 +852,7 @@ volumes:
     driver: local
   caddy-config:
     name: agrent-caddy-config
+  # Self-hosted embedding model weights (the `tei` service). Regenerable: a
+  # lost volume costs one download on the next start.
+  tei-data:
+    name: agrent-tei-data

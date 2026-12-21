@@ -301,6 +301,42 @@ fix is to change the VM, never to copy the live value into the repo.**
 Every other directive matches. `deploy/Caddyfile`'s header carries the
 full note.
 
+### 1d. Embeddings (TEI)
+
+Retrieval is hybrid since 2026-12-21: the `tei` service runs
+`intfloat/multilingual-e5-base` on the internal network, pinned by image
+digest and model revision in `deploy/docker-compose.vm.yml`, with the weights
+in the `agrent-tei-data` volume. The app and worker carry the six `AI_EMBED_*`
+keys in their `environment:` blocks, not in `.env`.
+
+```bash
+# Is it up, and how much memory is it using against its 2 GiB ceiling?
+sudo docker inspect --format '{{.State.Health.Status}}' agrent-tei
+sudo docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' agrent-tei
+
+# How many chunks, and how many still have no vector? (expect 0 once embedded)
+sudo docker exec agrent-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "SELECT count(*), count(*) FILTER (WHERE embedding IS NULL) FROM \"KnowledgeChunk\""'
+
+# Embed the GLOBAL corpus chunks that have no vector. Idempotent: it fills
+# NULL vectors only. Tenant chunks are filled by the embed-chunks job.
+cd /opt/agrent && sudo docker compose -f docker-compose.vm.yml exec app node dist/seed.mjs corpus
+```
+
+If TEI is down or slow, a question is answered from the keyword branch after
+at most `QUERY_EMBED_TIMEOUT_MS` (3 s, `src/app-layer/ai/rag/retrieve.ts`),
+with one WARN in the app log. Nothing else depends on it.
+
+**Changing the model, its revision or a prefix puts every stored vector in
+the wrong space.** The seed and `embed-chunks` fill NULL vectors only, so
+clear them first, in the same window as the compose change
+(`UPDATE "KnowledgeChunk" SET "embedding" = NULL;`), then run
+`deploy/apply.sh`, then the seed command above. The query cache is keyed on
+backend, model, width and query prefix, so it needs no clearing.
+
+**Rollback** to keyword-only: remove the six `AI_EMBED_*` keys from both
+services (or the `tei` service) and run `deploy/apply.sh`. Stored vectors can
+stay; nothing reads them without a query embedding.
+
 ---
 
 ## 2. Rollback

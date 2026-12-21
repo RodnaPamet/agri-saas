@@ -404,13 +404,23 @@ export class OpenAiCompatibleProvider implements AiProvider {
         // caller sees one call; the per-response checks below run per slice.
         const out: AiEmbedding[] = [];
         for (let start = 0; start < opts.texts.length; start += EMBED_BATCH_MAX) {
-            out.push(...(await this.embedBatch(opts.texts.slice(start, start + EMBED_BATCH_MAX), model, start)));
+            out.push(
+                ...(await this.embedBatch(opts.texts.slice(start, start + EMBED_BATCH_MAX), model, start, opts.timeoutMs)),
+            );
         }
         return out;
     }
 
-    private async embedBatch(texts: string[], model: string, offset: number): Promise<AiEmbedding[]> {
-        const response = await this.client.embeddings.create({
+    private async embedBatch(
+        texts: string[],
+        model: string,
+        offset: number,
+        timeoutMs: number | undefined,
+    ): Promise<AiEmbedding[]> {
+        // A caller-set deadline means one bounded attempt: the SDK's default is a
+        // 10-minute timeout with 2 retries, which on the question path would hold
+        // an advisor answer behind a hung embedding server (see AiEmbedOptions).
+        const body: OpenAI.Embeddings.EmbeddingCreateParams = {
             model,
             input: texts,
             // NAME THE WIRE FORMAT. Omit this and the SDK silently sends
@@ -427,7 +437,13 @@ export class OpenAiCompatibleProvider implements AiProvider {
             ...(this.embedDimensions !== undefined && sendsEmbedDimensions(this.backend)
                 ? { dimensions: this.embedDimensions }
                 : {}),
-        });
+        };
+        // Without a deadline the request goes exactly as before, with no
+        // options argument at all.
+        const response =
+            timeoutMs !== undefined
+                ? await this.client.embeddings.create(body, { timeout: timeoutMs, maxRetries: 0 })
+                : await this.client.embeddings.create(body);
         // The OpenAI embeddings API returns one datum per input, carrying
         // an `index` — sort by it so the vectors line up with the inputs
         // regardless of server ordering.
