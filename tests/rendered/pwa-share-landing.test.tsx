@@ -22,6 +22,12 @@ jest.mock('@/lib/tenant-context-provider', () => ({
     useTenantHref: () => (p: string) => `/t/acme${p}`,
 }));
 jest.mock('@/lib/telemetry/usage-client', () => ({ recordUsageEvent: jest.fn() }));
+// The one-time AI consent (owner ruling 2026-12-21) is asked before the photo
+// leaves; it is covered by tests/rendered/ai-consent-gate.test.tsx. Here the
+// person has agreed, so `fetch` sees only the photo-hint POST.
+jest.mock('@/components/ai/ai-consent', () => ({
+    useAiConsentGate: () => ({ ensure: async () => true, dialog: null }),
+}));
 jest.mock('@/lib/pwa/share-stash', () => ({
     readSharedPhoto: jest.fn(),
     discardSharedPhoto: jest.fn().mockResolvedValue(undefined),
