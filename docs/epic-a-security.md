@@ -331,7 +331,8 @@ the ordering + exclusion list.
 **Auth tier** (covered separately by `src/lib/rate-limit/authRateLimit.ts`).
 Tiered per-endpoint policy at the Edge: 10/min for sign-in callbacks,
 30/min for session probes, 60/min for csrf/providers. Keyed `(IP,
-ua-hash)` because it runs pre-authentication.
+ua-hash)` because it runs pre-authentication, with a ceiling of ten times the
+tier per IP because the caller writes the User-Agent.
 
 429 responses carry `Retry-After` + `X-RateLimit-*` + `x-request-id`.
 Body never contains IP/userId/tenantSlug. Bypass via

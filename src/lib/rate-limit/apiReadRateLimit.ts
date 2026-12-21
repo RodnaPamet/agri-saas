@@ -31,6 +31,7 @@ import { API_READ_LIMIT } from '@/lib/security/rate-limit';
 import { isPersonPath } from '@/lib/auth/guard';
 import { edgeLogger } from '@/lib/observability/edge-logger';
 import { isThrottledReadMethod } from './read-methods';
+import { putCounter } from './bounded-store';
 
 // ─── Exclusions ─────────────────────────────────────────────────────
 //
@@ -224,7 +225,7 @@ function checkMemory(key: string): ReadCheck {
         record = { count: 0, resetAt: now + API_READ_LIMIT.windowMs };
     }
     record.count++;
-    _memoryCache.set(key, record);
+    putCounter(_memoryCache, key, record, (r) => r.resetAt);
     const remaining = Math.max(0, API_READ_LIMIT.maxAttempts - record.count);
     const ok = record.count <= API_READ_LIMIT.maxAttempts;
     return {

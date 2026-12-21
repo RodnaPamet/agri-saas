@@ -35,6 +35,7 @@ import { Redis } from '@upstash/redis';
 import { env } from '@/env';
 import { SCIM_LIMIT, SCIM_IP_LIMIT } from '@/lib/security/rate-limit';
 import { edgeLogger } from '@/lib/observability/edge-logger';
+import { putCounter } from './bounded-store';
 
 /** The public prefixes this limiter defends. Kept in ONE place. */
 export const SCIM_PATH_PREFIX = '/api/scim/';
@@ -176,7 +177,7 @@ function checkMemory(key: string, cfg: { maxAttempts: number; windowMs: number }
         record = { count: 0, resetAt: now + cfg.windowMs };
     }
     record.count++;
-    _memoryCache.set(key, record);
+    putCounter(_memoryCache, key, record, (r) => r.resetAt);
     const ok = record.count <= cfg.maxAttempts;
     return {
         ok,

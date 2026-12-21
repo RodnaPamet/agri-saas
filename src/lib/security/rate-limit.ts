@@ -19,10 +19,15 @@ import { getUpstashRedis } from '@/lib/rate-limit/upstashClient';
 // edgeLogger (not the Node logger): this module is on the Edge import chain via
 // apiReadRateLimit.ts → security/rate-limit.ts. edgeLogger runs on both.
 import { edgeLogger } from '@/lib/observability/edge-logger';
+import { putCounter, sweepExpiredCounters } from '@/lib/rate-limit/bounded-store';
 
 interface RateLimitEntry {
     timestamps: number[];
+    /** When nothing in this entry can matter any more, under ITS OWN policy. */
+    expiresAt: number;
 }
+
+const entryExpiresAt = (entry: RateLimitEntry): number => entry.expiresAt;
 
 const store = new Map<string, RateLimitEntry>();
 
@@ -30,16 +35,15 @@ const store = new Map<string, RateLimitEntry>();
 const CLEANUP_INTERVAL = 5 * 60 * 1000;
 let cleanupTimer: ReturnType<typeof setInterval> | null = null;
 
-function startCleanup(windowMs: number) {
+/**
+ * One timer for every policy, so it asks each entry when IT ends. It used to
+ * apply the window of whichever policy happened to start it, and a one-minute
+ * policy starting first trimmed the hour of login failures the lockout counts.
+ */
+function startCleanup() {
     if (cleanupTimer) return;
     cleanupTimer = setInterval(() => {
-        const now = Date.now();
-        for (const [key, entry] of store) {
-            entry.timestamps = entry.timestamps.filter(t => now - t < windowMs);
-            if (entry.timestamps.length === 0) {
-                store.delete(key);
-            }
-        }
+        sweepExpiredCounters(store, entryExpiresAt);
     }, CLEANUP_INTERVAL);
     // Allow Node.js to exit even if timer is running
     if (cleanupTimer && typeof cleanupTimer === 'object' && 'unref' in cleanupTimer) {
@@ -70,10 +74,11 @@ export interface RateLimitResult {
  * @returns Whether the request is allowed and how many attempts remain
  */
 export function checkRateLimit(key: string, config: RateLimitConfig): RateLimitResult {
-    startCleanup(config.windowMs);
+    startCleanup();
 
     const now = Date.now();
-    const entry = store.get(key) || { timestamps: [] };
+    const entry = store.get(key) || { timestamps: [], expiresAt: 0 };
+    entry.expiresAt = now + Math.max(config.windowMs, config.lockoutMs ?? 0);
 
     // Remove timestamps outside the window
     const windowStart = now - config.windowMs;
@@ -95,7 +100,7 @@ export function checkRateLimit(key: string, config: RateLimitConfig): RateLimitR
     }
 
     if (entry.timestamps.length >= config.maxAttempts) {
-        store.set(key, entry);
+        putCounter(store, key, entry, entryExpiresAt);
         const oldestInWindow = entry.timestamps[0];
         return {
             allowed: false,
@@ -106,7 +111,7 @@ export function checkRateLimit(key: string, config: RateLimitConfig): RateLimitR
 
     // Record this attempt
     entry.timestamps.push(now);
-    store.set(key, entry);
+    putCounter(store, key, entry, entryExpiresAt);
 
     return {
         allowed: true,
@@ -998,13 +1003,14 @@ export async function evaluateProgressiveRateLimit(
         }
     }
 
-    startCleanup(policy.windowMs);
-    const entry = store.get(key) || { timestamps: [] };
+    startCleanup();
+    const entry = store.get(key) || { timestamps: [], expiresAt: 0 };
+    entry.expiresAt = now + Math.max(policy.windowMs, policy.lockoutMs);
     const windowStart = now - policy.windowMs;
     entry.timestamps = entry.timestamps.filter((t) => t > windowStart);
     const { decision, clear } = computeProgressive(entry.timestamps, policy, now);
     if (clear) entry.timestamps = [];
-    store.set(key, entry);
+    putCounter(store, key, entry, entryExpiresAt);
     return decision;
 }
 
@@ -1040,11 +1046,12 @@ export async function recordProgressiveFailure(
         }
     }
 
-    startCleanup(policy.windowMs);
-    const entry = store.get(key) || { timestamps: [] };
+    startCleanup();
+    const entry = store.get(key) || { timestamps: [], expiresAt: 0 };
+    entry.expiresAt = now + Math.max(policy.windowMs, policy.lockoutMs);
     entry.timestamps = entry.timestamps.filter((t) => t > windowStart);
     entry.timestamps.push(now);
-    store.set(key, entry);
+    putCounter(store, key, entry, entryExpiresAt);
     return computeProgressive(entry.timestamps, policy, now).decision;
 }
 
