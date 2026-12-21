@@ -312,3 +312,79 @@ describe('compare-running-state (#2189)', () => {
         });
     });
 });
+
+/**
+ * P11.1 — resource limits are a CREATE-TIME setting too, so a VM holding the
+ * manifest while running unlimited containers is drift. Derived from the
+ * compose for every service declaring `deploy.resources.limits`, exactly as
+ * `logging` is.
+ */
+describe('compare-running-state — resource limits (P11.1)', () => {
+    const LIMITED = `${COMPOSE}  db:
+    image: d
+    container_name: agrent-db
+    deploy:
+      resources:
+        limits:
+          cpus: "1.5"
+          memory: 3g
+  redis-cache:
+    image: r
+    container_name: agrent-redis-cache
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 384m
+`;
+    const GiB = 1024 ** 3;
+    const MiB = 1024 ** 2;
+    const limited = (name: string, memory: unknown, nano: unknown): Entry => ({
+        Name: `/${name}`,
+        Config: {},
+        HostConfig: { Memory: memory, NanoCpus: nano },
+    });
+
+    it('agrees when the running limits equal the declaration, and counts both services', () => {
+        const { code, out } = run(
+            [...AGREEING, limited('agrent-db', 3 * GiB, 1.5e9), limited('agrent-redis-cache', 384 * MiB, 0.25e9)],
+            LIMITED,
+        );
+        expect(code).toBe(0);
+        // The five #2189 services plus the two limited ones: eight existing
+        // comparisons plus one resources comparison each.
+        expect(out).toMatch(/10 create-time setting\(s\) compared across 7 of 7 service\(s\)/);
+    });
+
+    it('catches a container still running UNLIMITED — the state before the recreate', () => {
+        const { code, out } = run(
+            [...AGREEING, limited('agrent-db', 0, 0), limited('agrent-redis-cache', 384 * MiB, 0.25e9)],
+            LIMITED,
+        );
+        expect(code).toBe(1);
+        expect(out).toContain('db: memory limit differs — declared 3221225472 bytes, running unlimited');
+        expect(out).toContain('db: cpu limit differs — declared 1.5, running unlimited');
+    });
+
+    it('an ABSENT Memory key refuses rather than reading as zero/unlimited', () => {
+        const { code, out } = run(
+            [
+                ...AGREEING,
+                { Name: '/agrent-db', Config: {}, HostConfig: { NanoCpus: 1.5e9 } },
+                limited('agrent-redis-cache', 384 * MiB, 0.25e9),
+            ],
+            LIMITED,
+        );
+        expect(code).toBe(1);
+        expect(out).toContain('db: HostConfig.Memory absent');
+    });
+
+    it('a service with no limits is not in the population', () => {
+        const { code, out } = run(
+            [...AGREEING, limited('agrent-db', 3 * GiB, 1.5e9), limited('agrent-redis-cache', 384 * MiB, 0.25e9)],
+            `${LIMITED}  caddy:\n    image: c\n    container_name: agrent-caddy\n`,
+        );
+        expect(code).toBe(0);
+        expect(out).toMatch(/compared across 7 of 8 service\(s\)/);
+    });
+});

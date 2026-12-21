@@ -13,7 +13,7 @@ import type { RequestContext } from '../types';
 import { assertCanRead } from '../policies/common';
 import { runInTenantContext } from '@/lib/db-context';
 import { locationFootprintsSql } from '@/lib/db/geo';
-import { getRedis } from '@/lib/redis';
+import { getCacheRedis } from '@/lib/redis';
 import { getPermissionsForRole } from '@/lib/permissions';
 import { footprintsFromRows, type FootprintRow } from '@/lib/imagery/parcel-indices';
 import { buildIndexComposite, parseComposite, serialiseComposite, type CompositeDeps, type IndexComposite } from '@/lib/imagery/index-composite';
@@ -55,7 +55,7 @@ async function compositeFor(
     deps: CompositeDeps,
 ): Promise<IndexComposite | null> {
     const key = cacheKey(ctx.tenantId, locationId, index, end);
-    const redis = getRedis();
+    const redis = getCacheRedis();
     if (redis) {
         try {
             const hit = await redis.get(key);

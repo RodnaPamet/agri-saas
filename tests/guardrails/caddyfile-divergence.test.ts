@@ -103,7 +103,7 @@ describe('the section/service extractors this file depends on', () => {
     it('serviceBlock finds the caddy service and stops at the next service', () => {
         const block = serviceBlock(read(COMPOSE), 'caddy');
         expect(block).not.toBe('');
-        expect(block).toContain('image: caddy:2-alpine');
+        expect(block).toMatch(/image: caddy:[\w.-]+@sha256:[0-9a-f]{64}/);
         expect(block).not.toContain('image: postgres');
         expect(block).not.toContain('watchtower');
     });

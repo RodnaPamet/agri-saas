@@ -28,7 +28,7 @@ import type { RequestContext } from '../types';
 import { assertCanRead } from '../policies/common';
 import { runInTenantContext } from '@/lib/db-context';
 import { codedNotFound } from '@/lib/errors/types';
-import { getRedis } from '@/lib/redis';
+import { getCacheRedis } from '@/lib/redis';
 import { LocationRepository } from '../repositories/LocationRepository';
 import { ParcelRepository } from '../repositories/ParcelRepository';
 import { parcelFootprintsSql } from '@/lib/db/geo';
@@ -372,7 +372,7 @@ export async function analyzeParcelRisk(
     // day's v4 entry is Earth Engine's and must not be served beside it.
     const cacheKey = `parcel-risk:v5:${ctx.tenantId}:${parcelId}:${date}`;
 
-    const redis = getRedis();
+    const redis = getCacheRedis();
     if (redis) {
         try {
             const cached = await redis.get(cacheKey);
@@ -604,7 +604,7 @@ export async function getParcelRiskHistory(
     // v2 (#3585): passes now come from our own Sentinel-2 pipeline.
     const cacheKey = `parcel-risk-history:v2:${ctx.tenantId}:${parcelId}:${requested}:${date}`;
 
-    const redis = getRedis();
+    const redis = getCacheRedis();
     if (redis && !opts.skipCache) {
         try {
             const cached = await redis.get(cacheKey);

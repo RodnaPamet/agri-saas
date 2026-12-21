@@ -109,6 +109,16 @@ COMPOSE_PROJECT = 'agrent'
 # and the process agree on nothing while `check-drift.sh` reports byte-identity.
 LOGGING_FIELD = 'logging'
 
+# P11.1 — resource limits, derived the same way as `logging` and for the same
+# reason: a limit is read at CREATE time, carries no credential, and a VM that
+# holds the manifest while running unlimited containers is exactly the gap
+# this script exists to show. Docker stores them as `HostConfig.Memory`
+# (bytes, 0 = unlimited) and `HostConfig.NanoCpus` (1e9 per CPU, 0 = unlimited).
+RESOURCES_FIELD = 'deploy'
+
+_MEMORY_UNITS = {'': 1, 'b': 1, 'k': 1024, 'kb': 1024, 'm': 1024 ** 2, 'mb': 1024 ** 2,
+                 'g': 1024 ** 3, 'gb': 1024 ** 3}
+
 
 def container_for(service: str, decl: dict) -> str:
     """The container name Docker gives a service.
@@ -134,6 +144,66 @@ def logging_pairs(services: dict) -> list[tuple[str, str, str]]:
         for name, decl in sorted(services.items())
         if isinstance(decl, dict) and decl.get(LOGGING_FIELD) is not None
     ]
+
+
+def resource_limits(decl: dict) -> dict | None:
+    """The `deploy.resources.limits` mapping, or None when the service has none."""
+    deploy = decl.get(RESOURCES_FIELD)
+    if not isinstance(deploy, dict):
+        return None
+    limits = (deploy.get('resources') or {}).get('limits')
+    return limits if isinstance(limits, dict) and limits else None
+
+
+def resource_pairs(services: dict) -> list[tuple[str, str, str]]:
+    """Every service declaring resource limits, as (service, container, field)."""
+    return [
+        (name, container_for(name, decl), RESOURCES_FIELD)
+        for name, decl in sorted(services.items())
+        if isinstance(decl, dict) and resource_limits(decl) is not None
+    ]
+
+
+def parse_memory_bytes(value) -> int:
+    """`3g` -> 3221225472. Compose's units are binary, as Docker's are."""
+    text = str(value).strip().lower()
+    m = re.fullmatch(r'(\d+(?:\.\d+)?)\s*([kmg]?b?)', text)
+    if not m:
+        raise SystemExit(f'cannot read a memory size from {text!r}')
+    return int(float(m.group(1)) * _MEMORY_UNITS[m.group(2)])
+
+
+def compare_resources(service: str, decl: dict, entry: dict) -> list[str]:
+    """`HostConfig.Memory` / `NanoCpus` against `deploy.resources.limits`.
+
+    An ABSENT key is refused rather than read as zero: zero means "unlimited"
+    to Docker, so defaulting a missing projection to 0 would turn a broken
+    inspect into a confident report that the limit was never applied.
+    """
+    limits = resource_limits(decl) or {}
+    host = entry.get('HostConfig', {})
+    problems: list[str] = []
+    if 'memory' in limits:
+        running = host.get('Memory')
+        if running is None:
+            problems.append(f'{service}: HostConfig.Memory absent from docker inspect — '
+                            f'refusing to call that agreement')
+        else:
+            want = parse_memory_bytes(limits['memory'])
+            if int(running) != want:
+                problems.append(f'{service}: memory limit differs — declared {want} bytes, '
+                                f'running {int(running) or "unlimited"}')
+    if 'cpus' in limits:
+        running = host.get('NanoCpus')
+        if running is None:
+            problems.append(f'{service}: HostConfig.NanoCpus absent from docker inspect — '
+                            f'refusing to call that agreement')
+        else:
+            want = round(float(limits['cpus']) * 1e9)
+            if int(running) != want:
+                problems.append(f'{service}: cpu limit differs — declared {want / 1e9:g}, '
+                                f'running {int(running) / 1e9 if running else "unlimited"}')
+    return problems
 
 
 def compare_logging(service: str, declared, entry: dict) -> list[str]:
@@ -243,7 +313,7 @@ def main() -> int:
     # Explicit pairs plus the derived logging population. Derived SECOND so a
     # hand-listed pair always wins if the two ever name the same (service,
     # field), rather than the answer depending on dict ordering.
-    pairs = [*PAIRS, *logging_pairs(services)]
+    pairs = [*PAIRS, *logging_pairs(services), *resource_pairs(services)]
 
     for service, container, field in pairs:
         decl = services.get(service)
@@ -303,6 +373,9 @@ def main() -> int:
         elif field == LOGGING_FIELD:
             compared += 1
             problems.extend(compare_logging(service, declared, entry))
+        elif field == RESOURCES_FIELD:
+            compared += 1
+            problems.extend(compare_resources(service, decl, entry))
         else:
             problems.append(f'{service}: PAIRS names an unsupported field {field!r}')
 

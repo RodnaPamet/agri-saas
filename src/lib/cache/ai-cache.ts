@@ -37,7 +37,7 @@
  *     lives.
  */
 import { createHash } from 'node:crypto';
-import { getRedis } from '@/lib/redis';
+import { getCacheRedis } from '@/lib/redis';
 import { env } from '@/env';
 import { logger } from '@/lib/observability/logger';
 import type {
@@ -119,7 +119,7 @@ export async function getCachedCompletion<T = unknown>(
     task: AiTaskLike,
     opts: AiCompleteOptions<T>,
 ): Promise<AiCompletion<T> | null> {
-    const redis = getRedis();
+    const redis = getCacheRedis();
     if (!redis || !isCacheableCompletion(opts)) return null;
     const key = completionKey(tenantId, model, task, opts);
     try {
@@ -143,7 +143,7 @@ export async function setCachedCompletion<T = unknown>(
     opts: AiCompleteOptions<T>,
     completion: AiCompletion<T>,
 ): Promise<void> {
-    const redis = getRedis();
+    const redis = getCacheRedis();
     if (!redis || !isCacheableCompletion(opts)) return;
     const key = completionKey(tenantId, model, task, opts);
     try {
@@ -176,7 +176,7 @@ export async function getCachedEmbedding(
     identity: EmbeddingCacheIdentity,
     text: string,
 ): Promise<number[] | null> {
-    const redis = getRedis();
+    const redis = getCacheRedis();
     if (!redis) return null;
     try {
         const raw = await redis.get(embeddingKey(identity, text));
@@ -197,7 +197,7 @@ export async function setCachedEmbedding(
     text: string,
     vector: number[],
 ): Promise<void> {
-    const redis = getRedis();
+    const redis = getCacheRedis();
     if (!redis) return;
     try {
         await redis.set(embeddingKey(identity, text), JSON.stringify(vector), 'EX', embedTtl());

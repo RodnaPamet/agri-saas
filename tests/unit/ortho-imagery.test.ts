@@ -55,7 +55,8 @@ let redisPresent = true;
 jest.mock('@/lib/redis', () => ({
     __esModule: true,
     getRedis: () => (redisPresent ? redisDouble : null),
-}));
+
+    getCacheRedis: () => (redisPresent ? redisDouble : null),}));
 
 import { logger } from '@/lib/observability';
 import {

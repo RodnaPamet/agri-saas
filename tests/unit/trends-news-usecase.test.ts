@@ -27,7 +27,7 @@ jest.mock('@/lib/prisma', () => ({
     __esModule: true,
     default: { marketNewsItem: { findMany: (...args: unknown[]) => mockFindMany(...args) } },
 }));
-jest.mock('@/lib/redis', () => ({ getRedis: () => mockRedis }));
+jest.mock('@/lib/redis', () => ({ getRedis: () => mockRedis, getCacheRedis: () => mockRedis }));
 jest.mock('@/lib/observability/logger', () => ({
     logger: { warn: jest.fn(), info: jest.fn(), error: jest.fn() },
 }));

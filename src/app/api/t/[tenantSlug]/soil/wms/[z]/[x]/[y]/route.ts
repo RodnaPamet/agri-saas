@@ -33,7 +33,7 @@ import { withApiErrorHandling } from '@/lib/errors/api';
 import { env } from '@/env';
 import { buildSoilWmsUrl, isSoilZoomAllowed, soilTileCacheKey } from '@/lib/geo/soil-tiles';
 import { soilFixtureTile } from '@/lib/geo/soil-fixture-tile';
-import { getRedis } from '@/lib/redis';
+import { getCacheRedis } from '@/lib/redis';
 
 const TILE_CACHE_TTL_SECONDS = 604_800; // 7 days — soil classes do not move
 const IMMUTABLE_CACHE = 'public, max-age=604800, immutable';
@@ -107,7 +107,7 @@ export const GET = withApiErrorHandling(
         }
 
         const cacheKey = soilTileCacheKey(z, x, y);
-        const redis = getRedis();
+        const redis = getCacheRedis();
         if (redis) {
             try {
                 const cached = await redis.get(cacheKey);

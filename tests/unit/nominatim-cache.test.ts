@@ -4,15 +4,16 @@
  * after a miss is findable the same day (owner's «Софийска, Ловеч», 2026-12-19).
  */
 const store = new Map<string, { value: string; ex: number }>();
-jest.mock('@/lib/redis', () => ({
-    getRedis: () => ({
+jest.mock('@/lib/redis', () => {
+    const client = () => ({
         get: async (k: string) => store.get(k)?.value ?? null,
         set: async (k: string, v: string, ...args: unknown[]) => {
             if (args[0] === 'EX') store.set(k, { value: v, ex: Number(args[1]) });
             return 'OK';
         },
-    }),
-}));
+    });
+    return { getRedis: client, getCacheRedis: client };
+});
 
 import { EMPTY_CACHE_SECONDS, searchStreets, type FetchJson } from '@/lib/geocoding/nominatim';
 

@@ -68,6 +68,13 @@ describe('production compose: third-party images do not float (#3189)', () => {
         expect(all.some((r) => /^edoburu\/pgbouncer@sha256:[0-9a-f]{64}$/.test(r))).toBe(true);
     });
 
+    // P11.1 (#1202). Caddy terminates TLS for every site on the shared host,
+    // playerz's included, so a moved `2-alpine` tag would change all of them
+    // on the next recreate with no diff in this repo.
+    it('pins caddy by digest', () => {
+        expect(all.some((r) => /^caddy(:[\w.-]+)?@sha256:[0-9a-f]{64}$/.test(r))).toBe(true);
+    });
+
     it('has no third-party image on :latest or untagged', () => {
         expect(offenders(src)).toEqual([]);
     });

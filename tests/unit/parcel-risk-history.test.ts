@@ -92,7 +92,7 @@ const FOOTPRINT_ROW = {
 const redisGet = jest.fn<Promise<string | null>, [string]>();
 const redisSet = jest.fn<Promise<unknown>, unknown[]>();
 let redisInstance: { get: typeof redisGet; set: typeof redisSet } | null = null;
-jest.mock('@/lib/redis', () => ({ getRedis: () => redisInstance }));
+jest.mock('@/lib/redis', () => ({ getRedis: () => redisInstance, getCacheRedis: () => redisInstance }));
 
 import {
     analyzeParcelRisk,

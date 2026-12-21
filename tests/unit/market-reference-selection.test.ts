@@ -26,7 +26,7 @@ jest.mock('@/lib/prisma', () => ({
         marketPricePoint: { groupBy: jest.fn() },
     },
 }));
-jest.mock('@/lib/redis', () => ({ getRedis: () => null }));
+jest.mock('@/lib/redis', () => ({ getRedis: () => null, getCacheRedis: () => null }));
 jest.mock('@/lib/observability/logger', () => ({
     logger: { warn: jest.fn(), info: jest.fn(), error: jest.fn() },
 }));
