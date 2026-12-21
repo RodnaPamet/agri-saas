@@ -482,6 +482,13 @@ describe('CI Guard: No direct prisma in tenant-scoped code', () => {
         // P1.7/P1.5 debt on #1192 — that is about classifying non-tenant models
         // generally, not about a missing tenant filter here.)
         'feature-flag-admin.ts',
+        // P11.8 — the national launch. It reads the `launch` chain of
+        // `PlatformAuditLog` and the two launch `FeatureFlag` rows, both
+        // PLATFORM-scoped with no tenantId, and every flag WRITE goes through
+        // `feature-flag-admin.ts` above. Callers are the platform-key launch
+        // console and the `launch-rollback-guard` job, neither of which has a
+        // RequestContext or a tenant to bind.
+        'launch.ts',
         // The GLOBAL master-KEK rotation sweep. It re-encrypts every master-KEK
         // column in the deployment, and two of those models have no `tenantId`
         // at all (`User`, `Account`) — which is precisely the gap it exists to

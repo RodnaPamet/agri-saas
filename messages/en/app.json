@@ -1,4 +1,19 @@
 {
+    "launchRollbackAlert": {
+        "rolled_back": {
+            "subject": "Agrent — the launch went back to cohort ({mode})",
+            "intro": "The rollback guard closed the launch automatically. Reason: {reason}. New farmers need an access key again; everyone who joined while it was open keeps access."
+        },
+        "dry_run": {
+            "subject": "Agrent — the launch would have gone back to cohort ({mode}, dry run)",
+            "intro": "The rollback guard is in dry-run mode and changed nothing. It would have closed the launch. Reason: {reason}."
+        },
+        "manual": {
+            "subject": "Agrent — the launch was closed by hand ({mode})",
+            "intro": "The launch was closed through the console. Reason: {reason}. New farmers need an access key again; everyone who joined while it was open keeps access."
+        },
+        "reopenHint": "Re-opening is manual: POST /api/admin/launch with the platform key, once the figures above are healthy again. The runbook is docs/runbooks/launch-rollback.md."
+    },
     "sidebarNav": {
         "forYou": "For you",
         "library": "Inspiration",
@@ -7541,6 +7556,7 @@
         "STREET_NOT_FOUND": "That street was not found.",
         "GEOCODER_BUSY": "The street search is busy. Try again in a few seconds.",
         "PASSKEYS_UNAVAILABLE": "Signing in with a passkey is not available right now.",
+        "LAUNCH_ALREADY_OPEN": "A launch is already open. Close it before opening another.",
         "PASSKEY_ALREADY_ADDED": "This passkey is already on an account.",
         "PASSKEY_CHALLENGE_INVALID": "That passkey request expired. Try again.",
         "PASSKEY_LIMIT": "This account already has the maximum of 20 passkeys.",

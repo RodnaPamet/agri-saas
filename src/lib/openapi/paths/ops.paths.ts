@@ -182,6 +182,7 @@
  * the envelope is spelled.
  */
 import { z } from '@/lib/openapi/zod';
+import { SocialSloCapabilitySchema } from './social-slo.schema';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 
 import { op, NO_AUTH } from './helpers';
@@ -506,41 +507,7 @@ export function registerOpsPaths(registry: OpenAPIRegistry): void {
                                         + 'the job ran and the feed did not deliver. Thresholds are '
                                         + 'PER FEED because the cadences span 500x.',
                                 }),
-                            socialSlo: z
-                                .object({
-                                    state: z.enum(['ok', 'breached', 'unknown']),
-                                    breached: z.array(
-                                        z.enum(['delivery', 'moderationQueue', 'apiErrors']),
-                                    ),
-                                    delivery: z.object({
-                                        state: z.enum(['ok', 'breached', 'insufficient', 'unknown']),
-                                        p95Ms: z.number().nullable(),
-                                        samples: z.number(),
-                                        realtimeP95Ms: z.number().nullable(),
-                                        pushP95Ms: z.number().nullable(),
-                                    }),
-                                    moderationQueue: z.object({
-                                        state: z.enum(['ok', 'breached', 'empty', 'unknown']),
-                                        oldestAgeMinutes: z.number().nullable(),
-                                    }),
-                                    apiErrors: z.object({
-                                        state: z.enum(['ok', 'breached', 'insufficient', 'unknown']),
-                                        requests: z.number(),
-                                        errors: z.number(),
-                                        errorRate: z.number().nullable(),
-                                    }),
-                                    redisMemory: z.object({
-                                        state: z.enum(['ok', 'high', 'unbounded', 'unknown']),
-                                        usedRatio: z.number().nullable(),
-                                    }),
-                                    windowMinutes: z.number(),
-                                    thresholds: z.object({
-                                        deliveryP95MaxMs: z.number(),
-                                        noticeMaxAgeMinutes: z.number(),
-                                        apiErrorRateMax: z.number(),
-                                        redisMemoryHighRatio: z.number(),
-                                    }),
-                                })
+                            socialSlo: SocialSloCapabilitySchema
                                 .openapi({
                                     description:
                                         'P11.2 — the social SLOs over a rolling window: DM and '

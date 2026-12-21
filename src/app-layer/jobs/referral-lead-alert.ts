@@ -31,7 +31,6 @@
  * again. If at least one succeeds the leads are stamped — somebody on staff
  * has been told, which is the duty.
  */
-import { env } from '@/env';
 import { getAppBaseUrl } from '@/lib/auth/app-base-url';
 import { resolveRecipientLocale } from '@/lib/email/recipient-locale';
 import { translateFor } from '@/lib/i18n/server-messages';
@@ -39,12 +38,11 @@ import { sendEmailOrFail } from '@/lib/mailer';
 import { runJob } from '@/lib/observability/job-runner';
 import { logger } from '@/lib/observability/logger';
 import prisma from '@/lib/prisma';
+import { platformStaff } from '@/lib/platform/platform-staff';
 
 import type { JobRunResult, ReferralLeadAlertPayload } from './types';
 
 const DEFAULT_BATCH = 200;
-/** A platform tenant has a handful of staff; this bounds a misconfiguration. */
-const MAX_RECIPIENTS = 20;
 
 export async function runReferralLeadAlert(
     payload: ReferralLeadAlertPayload = {},
@@ -72,14 +70,15 @@ async function sendLeadAlert(payload: ReferralLeadAlertPayload): Promise<{ resul
         };
     };
 
-    const slug = env.PLATFORM_TENANT_SLUG?.trim();
-    if (!slug) {
+    const platform = await platformStaff();
+    if (!platform) {
         logger.warn('referral-lead-alert.no_platform_tenant', {
             component: 'referral-lead-alert',
             hint: 'Set PLATFORM_TENANT_SLUG; leads wait unalerted until then.',
         });
         return finish(0, 0, 0, { skippedReason: 'no_platform_tenant' });
     }
+    const { slug, staff } = platform;
 
     const waiting = await prisma.referralLead.findMany({
         where: { alertedAt: null },
@@ -90,15 +89,6 @@ async function sendLeadAlert(payload: ReferralLeadAlertPayload): Promise<{ resul
     });
     if (waiting.length === 0) return finish(0, 0, 0, { nothingWaiting: true });
 
-    const staff = await prisma.tenantMembership.findMany({
-        where: {
-            status: 'ACTIVE',
-            role: { in: ['OWNER', 'ADMIN'] },
-            tenant: { slug, deletedAt: null },
-        },
-        take: MAX_RECIPIENTS,
-        select: { tenantId: true, userId: true, user: { select: { email: true, uiLanguage: true } } },
-    });
     const recipients = staff.map((m) => m.user).filter((u) => !!u.email);
     if (staff.length === 0) {
         logger.warn('referral-lead-alert.no_staff', { component: 'referral-lead-alert', waiting: waiting.length });

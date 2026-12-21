@@ -67,6 +67,11 @@ export const PLATFORM_AUDIT_SCOPES = [
     // #3463 — access keys: who generated and revoked which keys. Spending one
     // is recorded on the key row itself (who and when), not here.
     'access-keys',
+    // P11.8 (#1202) — the national launch: opening it, and returning it to
+    // cohort. Its own chain, because LAUNCH_OPENED's snapshot IS what the
+    // rollback restores, and a reader of "what did the launch change" must not
+    // have flag edits or key rotations interleaved into it.
+    'launch',
 ] as const;
 export type PlatformAuditScope = (typeof PLATFORM_AUDIT_SCOPES)[number];
 

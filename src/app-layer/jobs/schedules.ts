@@ -130,6 +130,19 @@ export const ALL_SCHEDULES: ScheduleDefinition[] = [
     },
     {
         /**
+         * P11.8 (#1202, OD29) — return the national launch to cohort within five
+         * minutes of a launch SLO crossing. Every minute, because OD29's budget is
+         * five minutes and the guard trips on the second consecutive breached
+         * reading. While no launch is open, a run is one indexed read of the
+         * `launch` chain and nothing else.
+         */
+        name: 'launch-rollback-guard',
+        pattern: '* * * * *',  // every minute
+        description: 'Return the national launch to cohort when a launch SLO is breached (P11.8)',
+        defaultPayload: {},
+    },
+    {
+        /**
          * #2495 step 5 — purge the documents whose retention period has run out.
          *
          * Daily, which only decides how long past its expiry day a document

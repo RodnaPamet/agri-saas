@@ -129,6 +129,13 @@ enum PlatformAuditAction {
   // every key as still good. Spending one is on the key row, not here.
   ACCESS_KEYS_GENERATED
   ACCESS_KEY_REVOKED
+  // P11.8 (#1202) — the national launch and its return to cohort, in the
+  // `launch` scope. Paired: a chain of openings with no rollbacks would show a
+  // launch as still open. LAUNCH_OPENED carries the pre-launch SNAPSHOT of
+  // every launch flag, and the rollback restores exactly that snapshot, so the
+  // chain is both the record and the source of truth for "what was before".
+  LAUNCH_OPENED
+  LAUNCH_ROLLED_BACK
 }
 
 model PlatformAuditLog {

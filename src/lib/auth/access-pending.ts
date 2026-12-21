@@ -16,10 +16,30 @@
  *
  * One read in the common case is NONE: a granted account returns before the
  * query. The membership read happens only for an ungranted one.
+ *
+ * P11.8 adds a third way in: `auth.open-registration`, below.
  */
 import type { PrismaClient } from '@prisma/client';
 
-type Reader = Pick<PrismaClient, 'tenantMembership'>;
+type Reader = Pick<PrismaClient, 'tenantMembership' | 'user'>;
+
+/**
+ * P11.8 (#1202) — the national launch's registration switch.
+ *
+ * While `auth.open-registration` is ON, nobody is held: a new account is let in
+ * AND `accessGrantedAt` is stamped, exactly as spending a key would. The stamp
+ * is the owner's ruling (2026-12-21): a rollback closes the door to NEW
+ * arrivals and must not re-lock anybody who joined while it was open. Without
+ * it, a person who signed up an hour before a trip would be sent to
+ * `/access-key` on their next token refresh, holding no key and having done
+ * nothing wrong.
+ *
+ * Read with a NULL user on purpose: the flag is a statement about the
+ * deployment, not about a person, and the person being asked about has not
+ * been let in yet. A cohort on this row therefore answers OFF for everybody,
+ * which is why the launch sets it with no cohorts.
+ */
+export const OPEN_REGISTRATION_FLAG = 'auth.open-registration';
 
 export async function isAccessPending(
     db: Reader,
@@ -31,5 +51,24 @@ export async function isAccessPending(
         where: { userId, status: 'ACTIVE', role: 'MECHANISATOR' },
         select: { id: true },
     });
-    return membership == null;
+    if (membership != null) return false;
+
+    // LAZY: `@/lib/feature-flags` pulls Redis and the Prisma singleton into the
+    // graph, and `src/auth.ts` is imported by suites that mock those partially.
+    // Only an ungranted, non-mechanisator account reaches this line.
+    const { isFeatureEnabled } = await import('@/lib/feature-flags');
+    if (!(await isFeatureEnabled(OPEN_REGISTRATION_FLAG, null))) return true;
+
+    // Only a NULL column is stamped, so a concurrent key spend keeps its own
+    // timestamp. A failed stamp still lets the person in for this token — the
+    // next refresh asks again while the flag is on.
+    try {
+        await db.user.updateMany({
+            where: { id: userId, accessGrantedAt: null },
+            data: { accessGrantedAt: new Date() },
+        });
+    } catch {
+        // see above
+    }
+    return false;
 }

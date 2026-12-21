@@ -108,6 +108,14 @@ const DELIBERATELY_UNTHROTTLED: ReadonlyArray<readonly [string, string]> = [
             + 'a live rollout and is off for everyone, so this is part of the same '
             + 'diagnosis.',
     ],
+    [
+        'src/app/api/admin/launch/route.ts',
+        'The launch console (P11.8). Polled during the first hour of a national '
+            + 'launch and during a breach, to read the guard\'s streak and the SLO '
+            + 'verdict before deciding to close by hand. A lockout there is the '
+            + 'operator losing sight of the rollback while it matters. Its POST, '
+            + 'which changes state, keeps LOGIN_LIMIT.',
+    ],
 ];
 
 /** Methods the wrapper's rate limiter structurally cannot act on. */
