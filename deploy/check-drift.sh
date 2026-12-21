@@ -398,7 +398,9 @@ print(json.dumps([{
     \"Name\": d.get(\"Name\", \"\"),
     \"Config\": {\"Cmd\": d.get(\"Config\", {}).get(\"Cmd\"),
                 \"StopTimeout\": d.get(\"Config\", {}).get(\"StopTimeout\")},
-    \"HostConfig\": {\"LogConfig\": d.get(\"HostConfig\", {}).get(\"LogConfig\")},
+    \"HostConfig\": {\"LogConfig\": d.get(\"HostConfig\", {}).get(\"LogConfig\"),
+                    \"Memory\": d.get(\"HostConfig\", {}).get(\"Memory\"),
+                    \"NanoCpus\": d.get(\"HostConfig\", {}).get(\"NanoCpus\")},
 } for d in json.load(sys.stdin)]))
 "' > "$RUNNING_JSON" 2>&1; then
     err "could not inspect the running containers on ${VM_NAME}."

@@ -16,7 +16,7 @@ import prisma from '@/lib/prisma';
 import { localiseSeriesLabel } from '@/lib/market/series-labels';
 import { PLATFORM_OVERRIDE_SOURCE as OVERRIDE_SOURCE } from './market-price-overrides';
 import { LOCALES, type Locale } from '@/lib/i18n/locales';
-import { getRedis } from '@/lib/redis';
+import { getCacheRedis } from '@/lib/redis';
 import { logger } from '@/lib/observability/logger';
 import type { MarketReference } from '@/lib/market/contract-benchmark';
 import { cursorWhere, decodeFeedCursor, encodeFeedCursor } from '@/lib/news/feed-cursor';
@@ -325,7 +325,7 @@ export async function getPriceTrends(
     // whichever language asked first would be served to everyone until the
     // TTL expired.
     const cacheKey = `trends:prices:v3:${locale}:${commodity}:${range}`;
-    const redis = getRedis();
+    const redis = getCacheRedis();
 
     if (redis) {
         try {
@@ -604,7 +604,7 @@ export async function getMarketNews(
         + (sort === 'important' ? ':important' : '');
     // A search is never cached — see the docblock. Resolved to a nullable
     // handle so the read and the write below cannot disagree about it.
-    const redis = q == null ? getRedis() : null;
+    const redis = q == null ? getCacheRedis() : null;
 
     if (redis) {
         try {
@@ -655,7 +655,7 @@ export async function getMarketNews(
 export async function invalidatePriceTrendsCache(
     commodities: readonly string[],
 ): Promise<number> {
-    const redis = getRedis();
+    const redis = getCacheRedis();
     if (!redis) return 0;
     const wanted = [...new Set(commodities.filter(Boolean))];
     if (wanted.length === 0) return 0;

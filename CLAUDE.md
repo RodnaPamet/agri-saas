@@ -439,6 +439,28 @@ bijection for the one migration it names.
 >
 > The container split is NOT a thing to re-derive from a doc: read
 > `sudo docker ps` on the host. This paragraph is a timestamp.
+>
+> **P11.1 (2026-12-21) put a CEILING on every agrent container.** Measured
+> first: `e2-highmem-2`, 2 vCPU / 16 GiB, agrent ~1.5 GB and playerz ~0.5 GB
+> at idle, and every agrent container ran with `Memory=0` (unlimited). Each
+> service in `deploy/docker-compose.vm.yml` now carries
+> `deploy.resources.limits`, the memory ceilings sum to ~10 GiB under an 11 GiB
+> budget (`vm-compose-resource-limits`), and `compare-running-state.py`
+> reports a container still running unlimited as drift, because limits, like
+> logging, are read at CREATE time. A ceiling below a real peak is an OOM kill
+> plus a `restart: always` loop, so measure before lowering one.
+>
+> **There are TWO Redis containers since P11.1.** `redis` stays `noeviction`
+> (BullMQ, rate limits, counters, pub/sub, the suspension / deletion /
+> feature-flag caches, and `list-cache`, whose version counters make it unsafe
+> under eviction). `redis-cache` is `allkeys-lru` with no persistence, reached
+> through `getCacheRedis()` / `REDIS_CACHE_URL`, and holds only TTL
+> read-through caches: ortho / soil / cadastre tiles, the AI cache, geocoder
+> results, trends, parcel risk, index tiles and the field briefing. Unset, it
+> falls back to the durable client. `cache-redis-boundary` derives the caller
+> population both ways, so a new `getCacheRedis()` caller costs a line with a
+> reason. Caddy is pinned by digest (`caddy:2.11.4-alpine@sha256:5f5c…`), and
+> log rotation (#1507) was confirmed live on all nine containers.
 
 ## Architecture
 

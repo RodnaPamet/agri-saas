@@ -9,8 +9,8 @@ jest.mock('@/env', () => ({
 }));
 
 let fakeStore: Map<string, string> | null = new Map();
-jest.mock('@/lib/redis', () => ({
-    getRedis: () =>
+jest.mock('@/lib/redis', () => {
+    const client = () =>
         fakeStore === null
             ? null
             : {
@@ -19,8 +19,9 @@ jest.mock('@/lib/redis', () => ({
                       fakeStore!.set(k, v);
                       return 'OK';
                   },
-              },
-}));
+              };
+    return { getRedis: client, getCacheRedis: client };
+});
 jest.mock('@/lib/observability/logger', () => ({
     logger: { warn: jest.fn(), error: jest.fn(), info: jest.fn(), debug: jest.fn() },
 }));

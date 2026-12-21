@@ -16,7 +16,7 @@ const getTenantCtxMock = jest.fn<Promise<unknown>, [unknown, unknown]>();
 jest.mock('@/app-layer/context', () => ({
     getTenantCtx: (p: unknown, r: unknown) => getTenantCtxMock(p, r),
 }));
-jest.mock('@/lib/redis', () => ({ getRedis: () => null }));
+jest.mock('@/lib/redis', () => ({ getRedis: () => null, getCacheRedis: () => null }));
 
 import { NextRequest } from 'next/server';
 import { GET } from '@/app/api/t/[tenantSlug]/soil/wms/[z]/[x]/[y]/route';

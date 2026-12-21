@@ -38,6 +38,35 @@ x-logging: &logging
     max-size: "10m"
     max-file: "3"
 
+# ── Resource limits (P11.1, #1202) ──────────────────────────────────────
+#
+# Every agrent service carries a `deploy.resources.limits` block, and every
+# one is a CEILING, never a reservation. This host is SHARED: playerz runs its
+# production and staging stacks beside these containers. Before P11.1 no agrent
+# container had a limit, so one runaway process (a leaking Node heap, a
+# Chromium that never exits, a clamd reload) could take memory from a product
+# that is not ours, and the kernel's OOM killer picks its victim by size, not
+# by owner.
+#
+# HOW THE NUMBERS WERE CHOSEN: from `docker stats` on the VM, each limit set
+# well above the observed peak. A limit below a real peak is worse than no
+# limit, because the kernel kills the container. The measurements and the
+# per-service reasoning are in
+# docs/implementation-notes/2026-12-21-p11-1-vm-capacity.md. The memory
+# ceilings sum to well under the host's RAM, so playerz keeps its share even
+# if every agrent container hits its ceiling at once.
+#
+# `cpus` is a CFS quota per container. Docker refuses a value above the host's
+# CPU count, so none exceeds the host. They are not a partition either: the
+# quotas add up to more than the host, because the quota's job is to stop one
+# container from taking every core, not to divide the cores.
+#
+# APPLYING THIS NEEDS A RECREATE, like `x-logging` above: limits are read when
+# a container is CREATED. `deploy/apply.sh` runs `up -d`, which recreates
+# every service whose configuration changed. `deploy/compare-running-state.py`
+# compares `HostConfig.Memory` / `NanoCpus` against these blocks, so a VM that
+# holds this file but runs unlimited containers shows up as drift.
+
 services:
   # ── Postgres (PostGIS + pgvector — spray-map geometry + RAG embeddings) ──
   db:
@@ -47,6 +76,11 @@ services:
     image: agrent-db:local
     container_name: agrent-db
     restart: always
+    deploy:
+      resources:
+        limits:
+          cpus: "1.5"
+          memory: 2g
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
@@ -88,6 +122,11 @@ services:
     image: edoburu/pgbouncer@sha256:4c1ca296ef525f108f5d3552cc337c0c09587cf8dae7f0067fd93349e47dc1cd
     container_name: agrent-pgbouncer
     restart: always
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 128m
     depends_on:
       db:
         condition: service_healthy
@@ -112,12 +151,26 @@ services:
     networks:
       - internal
 
-  # ── Redis (cache + BullMQ) ──
+  # ── Redis — DURABLE (BullMQ, rate limits, counters, pub/sub) ──
+  #
+  # `noeviction` is a BullMQ requirement: under memory pressure an evicting
+  # policy drops job records. At `maxmemory` this instance REFUSES WRITES
+  # instead, and every enqueue, rate-limit counter and heartbeat fails at once.
+  # That is why bulk caches moved to `redis-cache` below (P11.1): a busy map
+  # session must not be able to fill the queue's memory with tiles.
+  #
+  # The memory ceiling sits above `--maxmemory` because AOF rewrites fork, and
+  # the child's copy-on-write pages count against the same cgroup.
   redis:
     logging: *logging
     image: redis:7-alpine
     container_name: agrent-redis
     restart: always
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 768m
     command: redis-server --requirepass "${REDIS_PASSWORD:?REDIS_PASSWORD is required}" --appendonly yes --maxmemory 512mb --maxmemory-policy noeviction
     environment:
       REDISCLI_AUTH: ${REDIS_PASSWORD}
@@ -128,6 +181,45 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+    networks:
+      - internal
+
+  # ── Redis — CACHE (P11.1, #1202) ──
+  #
+  # A SECOND instance that is allowed to forget. `allkeys-lru` under a fixed
+  # `maxmemory`, and no persistence at all (`--save ""`, `--appendonly no`):
+  # everything here is a TTL read-through cache whose loss costs a refetch, so
+  # a restart that empties it is correct, and writing it to disk would spend
+  # the shared disk on bytes nobody needs back.
+  #
+  # The app reaches it through `getCacheRedis()` (src/lib/redis.ts) via
+  # `REDIS_CACHE_URL` below. Unset, that helper falls back to the durable
+  # client, so removing this service degrades to the pre-P11.1 layout rather
+  # than breaking anything. Which key families moved, and why the others
+  # stayed, is in docs/implementation-notes/2026-12-21-p11-1-vm-capacity.md
+  # and held by tests/guards/cache-redis-boundary.test.ts.
+  #
+  # The SAME `REDIS_PASSWORD` as the durable instance. Both sit on the same
+  # internal network behind the same trust boundary, and a second secret would
+  # mean editing /opt/agrent/.env, which Watchtower never re-reads.
+  redis-cache:
+    logging: *logging
+    image: redis:7-alpine
+    container_name: agrent-redis-cache
+    restart: always
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 384m
+    command: redis-server --requirepass "${REDIS_PASSWORD:?REDIS_PASSWORD is required}" --save "" --appendonly no --maxmemory 256mb --maxmemory-policy allkeys-lru
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD}
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
     networks:
       - internal
 
@@ -147,6 +239,11 @@ services:
     image: ghcr.io/rodnapamet/agri-saas:latest
     container_name: agrent-app
     restart: always
+    deploy:
+      resources:
+        limits:
+          cpus: "1.5"
+          memory: 2g
     # ── P7.3 (#1992) — the window SIGTERM gets before SIGKILL ──
     #
     # Docker's default is 10s. Next's own self-hosting guidance for the App
@@ -176,6 +273,10 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      # `service_started`, NOT `service_healthy`: the app must boot with the
+      # cache down, because every cache read already degrades to a miss.
+      redis-cache:
+        condition: service_started
     env_file:
       - .env
     environment:
@@ -196,6 +297,8 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-inflect}:${POSTGRES_PASSWORD}@pgbouncer:5432/${POSTGRES_DB:-agrent_production}?schema=public&pgbouncer=true
       DIRECT_DATABASE_URL: postgresql://${POSTGRES_USER:-inflect}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-agrent_production}?schema=public
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+      # P11.1 — regenerable bulk caches only; see the `redis-cache` service.
+      REDIS_CACHE_URL: redis://:${REDIS_PASSWORD}@redis-cache:6379
       STORAGE_PROVIDER: local
       # #1811 — `strict` is the DEFAULT here and in src/env.ts, so an operator
       # has to opt OUT of scanning rather than into it. It was a hardcoded
@@ -244,6 +347,11 @@ services:
     image: ghcr.io/rodnapamet/agri-saas:latest
     container_name: agrent-worker
     restart: always
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1536m
     # Matches `app`, for a different reason: this process owns its own SIGTERM
     # handler (`scripts/worker.ts`) and answers it with `worker.close()`, which
     # BullMQ implements as "stop taking new jobs, finish the ones in hand". A
@@ -275,6 +383,10 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      # `service_started`, NOT `service_healthy`: the app must boot with the
+      # cache down, because every cache read already degrades to a miss.
+      redis-cache:
+        condition: service_started
     env_file:
       - .env
     environment:
@@ -295,6 +407,8 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-inflect}:${POSTGRES_PASSWORD}@pgbouncer:5432/${POSTGRES_DB:-agrent_production}?schema=public&pgbouncer=true
       DIRECT_DATABASE_URL: postgresql://${POSTGRES_USER:-inflect}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-agrent_production}?schema=public
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+      # P11.1 — regenerable bulk caches only; see the `redis-cache` service.
+      REDIS_CACHE_URL: redis://:${REDIS_PASSWORD}@redis-cache:6379
       STORAGE_PROVIDER: local
       # #1811 — `strict` is the DEFAULT here and in src/env.ts, so an operator
       # has to opt OUT of scanning rather than into it. It was a hardcoded
@@ -412,6 +526,11 @@ services:
     image: agrent-zarnoborsa:local
     container_name: agrent-zarnoborsa
     restart: always
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 1g
     # Not `always`-on-crash-loop: a failed read must not hammer a subscriber
     # site. The loop below sleeps to the next slot regardless of outcome, so a
     # failure costs one missed read rather than a retry storm.
@@ -489,6 +608,11 @@ services:
     image: containrrr/watchtower@sha256:6dd50763bbd632a83cb154d5451700530d1e44200b268a4e9488fefdfcf2b038
     container_name: agrent-watchtower
     restart: always
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 128m
     # containrrr/watchtower defaults to Docker API client 1.25, which this
     # daemon (API 1.55) rejects (min 1.40). Pin a version in the daemon's
     # supported range.
@@ -510,9 +634,21 @@ services:
   # ── Caddy (TLS + reverse proxy) ──
   caddy:
     logging: *logging
-    image: caddy:2-alpine
+    # Pinned by digest (P11.1), not `2-alpine`: the TLS terminator for every
+    # site on this host, playerz's included, must not change on a recreate
+    # with no diff here. This is the digest the VM ran when it was pinned
+    # (2026-12-21, `caddy version` v2.11.4). The tag is for the reader; Docker
+    # resolves the digest. To upgrade, take the new digest deliberately,
+    # read Caddy's release notes against the hand-edited live Caddyfile, and
+    # apply.
+    image: caddy:2.11.4-alpine@sha256:5f5c8640aae01df9654968d946d8f1a56c497f1dd5c5cda4cf95ab7c14d58648
     container_name: agrent-caddy
     restart: always
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256m
     depends_on:
       - app
     ports:
@@ -551,6 +687,11 @@ services:
     logging: *logging
     image: clamav/clamav:1.4
     restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 2g
     volumes:
       - clamav-defs:/var/lib/clamav
     healthcheck:

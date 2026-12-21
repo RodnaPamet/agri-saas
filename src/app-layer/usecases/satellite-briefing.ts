@@ -36,7 +36,7 @@ import {
 } from '../ai/field-briefing';
 import { retrieve } from '../ai/rag/retrieve';
 import { readBlockIndexMeans } from './block-imagery';
-import { getRedis } from '@/lib/redis';
+import { getCacheRedis } from '@/lib/redis';
 import { logger } from '@/lib/observability/logger';
 
 /** The dashboard card payload. */
@@ -117,7 +117,7 @@ export async function getFieldBriefing(ctx: RequestContext): Promise<FieldBriefi
 
     // Cache hit — one satellite + Haiku pass per tenant per day.
     const cacheKey = `field-briefing:v1:${ctx.tenantId}:${date}`;
-    const redis = getRedis();
+    const redis = getCacheRedis();
     if (redis) {
         try {
             const cached = await redis.get(cacheKey);

@@ -149,7 +149,8 @@ const redisSet = jest.fn<Promise<unknown>, unknown[]>();
 let redisInstance: { get: typeof redisGet; set: typeof redisSet } | null = { get: redisGet, set: redisSet };
 jest.mock('@/lib/redis', () => ({
     getRedis: () => redisInstance,
-}));
+
+    getCacheRedis: () => redisInstance,}));
 
 import { NextRequest } from 'next/server';
 import { GET } from '@/app/api/t/[tenantSlug]/cadastre/wms/[z]/[x]/[y]/route';

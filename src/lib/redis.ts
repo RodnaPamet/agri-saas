@@ -35,6 +35,8 @@ import { logger } from '@/lib/observability/logger';
 const globalForRedis = globalThis as unknown as {
     __redis_client?: Redis | null;
     __redis_url?: string;
+    __redis_cache_client?: Redis | null;
+    __redis_cache_url?: string;
 };
 
 /**
@@ -95,6 +97,71 @@ export function getRedis(): Redis | null {
     }
 
     return globalForRedis.__redis_client;
+}
+
+/**
+ * P11.1 — the CACHE Redis: a second, evicting instance for regenerable bulk.
+ *
+ * `REDIS_URL` names the DURABLE Redis. It runs `noeviction` because BullMQ
+ * keeps job state there, and at `maxmemory` it REFUSES WRITES rather than
+ * dropping anything — so every enqueue, rate-limit counter and heartbeat on
+ * the box fails together. Several read-through caches shared that instance,
+ * and the largest, the ortho tile cache, is bounded at ~2 GB by its own
+ * counter while that Redis is capped at 512 MB. A busy afternoon on the map
+ * could fill the queue's memory with JPEGs.
+ *
+ * `REDIS_CACHE_URL` names an instance that runs `allkeys-lru` with no
+ * persistence, so under pressure it forgets a tile instead of refusing a job.
+ * Only TTL read-through caches whose loss costs a refetch belong there. The
+ * selection, and the reason each family that STAYED on the durable Redis
+ * stayed, is in `docs/implementation-notes/2026-12-21-p11-1-vm-capacity.md`.
+ * `tests/guards/cache-redis-boundary.test.ts` holds it both ways.
+ *
+ * UNSET ⇒ THE DURABLE CLIENT, so dev, test and any deployment that has not
+ * added the second container behave exactly as before. That fallback is
+ * safe because everything routed here is a plain TTL cache; nothing on the
+ * durable side is allowed to start depending on eviction.
+ *
+ * Three settings differ from `getRedis()`, and all three exist because this
+ * is a cache: a cache that is down must cost a MISS, not a stalled request.
+ *   - `enableOfflineQueue: false` — while disconnected a command fails at
+ *     once instead of waiting in a queue for a reconnect;
+ *   - `maxRetriesPerRequest: 1` — BullMQ's `null` is for the queue, not here;
+ *   - `commandTimeout: 1000` — a tile route awaits this before going upstream.
+ * Every caller already treats a Redis error as a miss.
+ */
+export function getCacheRedis(): Redis | null {
+    const url = process.env.REDIS_CACHE_URL;
+    if (!url) return getRedis();
+
+    if (globalForRedis.__redis_cache_client && globalForRedis.__redis_cache_url !== url) {
+        globalForRedis.__redis_cache_client.disconnect();
+        globalForRedis.__redis_cache_client = undefined;
+    }
+
+    if (!globalForRedis.__redis_cache_client) {
+        const client = new Redis(url, {
+            maxRetriesPerRequest: 1,
+            enableOfflineQueue: false,
+            enableReadyCheck: true,
+            retryStrategy(times: number) {
+                return Math.min(times * 50, 5000);
+            },
+            connectTimeout: 5000,
+            commandTimeout: 1000,
+            connectionName: 'agrent-cache',
+            lazyConnect: false,
+        });
+        client.on('error', (err) => {
+            logger.warn('Cache Redis connection error', {
+                component: 'redis-cache',
+                err: err instanceof Error ? err : new Error(String(err)),
+            });
+        });
+        globalForRedis.__redis_cache_client = client;
+        globalForRedis.__redis_cache_url = url;
+    }
+    return globalForRedis.__redis_cache_client;
 }
 
 /**
@@ -217,6 +284,11 @@ export async function verifyRedisEvictionPolicy(
  * Used for clean shutdown in tests and graceful process exit.
  */
 export async function disconnectRedis(): Promise<void> {
+    if (globalForRedis.__redis_cache_client) {
+        await globalForRedis.__redis_cache_client.quit();
+        globalForRedis.__redis_cache_client = undefined;
+        globalForRedis.__redis_cache_url = undefined;
+    }
     if (globalForRedis.__redis_client) {
         await globalForRedis.__redis_client.quit();
         globalForRedis.__redis_client = undefined;

@@ -88,6 +88,37 @@ export const env = createEnv({
                 }
             }),
 
+        // P11.1 — the CACHE Redis (an evicting, unpersisted second instance).
+        // OPTIONAL everywhere: unset, `getCacheRedis()` returns the durable
+        // client, which is the pre-P11.1 layout. Set by
+        // deploy/docker-compose.vm.yml's `environment:` block, not by .env.
+        // When set in production it must carry a password, for REDIS_URL's
+        // reason: the cache holds tenant-scoped payloads.
+        REDIS_CACHE_URL: z
+            .string()
+            .optional()
+            .superRefine((val, ctx) => {
+                if (!val || process.env.NODE_ENV !== 'production') return;
+                let url: URL;
+                try {
+                    url = new URL(val);
+                } catch {
+                    ctx.addIssue({
+                        code: z.ZodIssueCode.custom,
+                        message: 'REDIS_CACHE_URL is not a valid URL. Expected redis://:PASSWORD@HOST:6379.',
+                    });
+                    return;
+                }
+                if (!url.password) {
+                    ctx.addIssue({
+                        code: z.ZodIssueCode.custom,
+                        message:
+                            'REDIS_CACHE_URL must be AUTHENTICATED in production: it holds ' +
+                            'tenant-scoped cached payloads. Use redis://:PASSWORD@HOST:6379.',
+                    });
+                }
+            }),
+
         // NextAuth
         NEXTAUTH_URL: z.preprocess(
             // This makes Vercel deployments not fail if you don't set NEXTAUTH_URL
@@ -900,6 +931,7 @@ export const env = createEnv({
         DATABASE_URL: process.env.DATABASE_URL,
         DIRECT_DATABASE_URL: process.env.DIRECT_DATABASE_URL,
         REDIS_URL: process.env.REDIS_URL,
+        REDIS_CACHE_URL: process.env.REDIS_CACHE_URL,
         NEXTAUTH_URL: process.env.NEXTAUTH_URL,
         AUTH_URL: process.env.AUTH_URL,
         AUTH_SECRET: process.env.AUTH_SECRET,

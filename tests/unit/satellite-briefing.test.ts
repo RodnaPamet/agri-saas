@@ -41,7 +41,8 @@ jest.mock('@/app-layer/usecases/block-imagery', () => ({
 }));
 jest.mock('@/lib/redis', () => ({
     getRedis: jest.fn(() => null),
-}));
+
+    getCacheRedis: jest.fn(() => null),}));
 jest.mock('@/lib/observability/logger', () => ({
     logger: { warn: jest.fn(), info: jest.fn() },
 }));

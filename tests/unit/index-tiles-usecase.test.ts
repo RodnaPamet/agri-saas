@@ -23,7 +23,7 @@ const redis = {
     set: jest.fn(async (k: string, v: string) => (store.set(k, v), 'OK')),
 };
 let redisOn = true;
-jest.mock('@/lib/redis', () => ({ getRedis: () => (redisOn ? redis : null) }));
+jest.mock('@/lib/redis', () => ({ getRedis: () => (redisOn ? redis : null), getCacheRedis: () => (redisOn ? redis : null) }));
 jest.mock('@/app-layer/usecases/parcel-risk', () => ({ networkImageryDeps: {} }));
 // The Earth Engine FALLBACK (owner 2026-12-19), asked only when our source throws.
 const eeTiles = jest.fn();

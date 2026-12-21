@@ -17,7 +17,7 @@
  * - **Attribution** («© OpenStreetMap contributors») travels with every
  *   answer and is shown beside the result.
  */
-import { getRedis } from '@/lib/redis';
+import { getCacheRedis, getRedis } from '@/lib/redis';
 import { logger } from '@/lib/observability/logger';
 
 export const NOMINATIM_URL = 'https://nominatim.openstreetmap.org';
@@ -122,7 +122,7 @@ export function toCandidate(row: NominatimRow): StreetCandidate | null {
 }
 
 async function cached<T>(key: string, produce: () => Promise<T>, ttl: (value: T) => number = () => CACHE_SECONDS): Promise<T> {
-    const redis = getRedis();
+    const redis = getCacheRedis();
     if (redis) {
         try {
             const hit = await redis.get(key);
@@ -168,7 +168,7 @@ export async function searchStreets(q: string, lang: string, fetchImpl: FetchJso
         const bare = found.length === 0 ? withoutStreetWord(q) : null;
         if (bare) ({ rows, found } = await once(bare));
         logger.info('geocoder.search', { component: 'nominatim', rows: rows.length, streets: found.length });
-        const redis = getRedis();
+        const redis = getCacheRedis();
         if (redis) {
             for (const c of found) { // guardrail-allow: n+1 — at most ten cache writes, no reads
                 try {

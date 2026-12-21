@@ -34,12 +34,12 @@
 |---|---|
 | GCP project | `hazel-design-419410` |
 | Instance | `agrent`, zone `europe-west1-b` |
-| Machine type | `e2-standard-4` — 4 vCPU, 15 GiB RAM |
+| Machine type | `e2-highmem-2` — 2 vCPU, 16 GiB RAM (measured 2026-12-21; this row said `e2-standard-4` until P11.1). **Shared with playerz** |
 | Boot disk | 80 GB `pd-balanced` — **the database lives on it** |
 | Stack dir | `/opt/agrent` (`docker-compose.vm.yml`, `.env`, `Caddyfile`) |
 | Public origins | `https://app.agrent.bg` and `https://35-187-80-26.sslip.io` (same Caddy site block, same app) |
 | Images | `ghcr.io/rodnapamet/agri-saas` — tags `:latest` and `:sha-<short>` |
-| Containers | `agrent-app`, `agrent-worker`, `agrent-db`, `agrent-pgbouncer`, `agrent-redis`, `agrent-caddy`, `agrent-watchtower` |
+| Containers | `agrent-app`, `agrent-worker`, `agrent-db`, `agrent-pgbouncer`, `agrent-redis`, `agrent-redis-cache` (P11.1), `agrent-caddy`, `agrent-watchtower`, `agrent-zarnoborsa`, `agrent-clamav-1`. Every one carries a memory and CPU ceiling since P11.1 |
 
 Docker commands on the VM need `sudo`. `/opt/agrent/.env` and the Redis
 `--requirepass` value are real secrets — **never echo them**.
@@ -477,7 +477,13 @@ will now report drift, correctly. Revert the repo file too.
 
 **There is nothing to scale horizontally.** One VM, one app container,
 one worker container. No HPA, no autoscaler, no replica count. Capacity
-is the machine type: `e2-standard-4`, 4 vCPU / 15 GiB.
+is the machine type: `e2-highmem-2`, 2 vCPU / 16 GiB, shared with playerz.
+Every agrent container has a `deploy.resources.limits` ceiling (P11.1); the
+ceilings sum to about 10 GiB, under a budget of 11 GiB that
+`tests/guards/vm-compose-resource-limits.test.ts` holds, so playerz keeps its
+share if every agrent container peaks at once. A container that hits its memory
+ceiling is OOM-killed and restarted by `restart: always`, so read
+`docker inspect -f '{{.State.OOMKilled}}'` before raising one.
 
 The levers that exist, cheapest first:
 
@@ -492,7 +498,7 @@ gcloud compute ssh agrent --zone europe-west1-b --command \
 | **Disk** (80 GB, shared by Postgres, uploads, Redis AOF and images) | `sudo docker image prune -a` first — a stale build cache is the usual culprit. Then grow the disk: `gcloud compute disks resize agrent --zone europe-west1-b --size <GB>` followed by an in-VM filesystem grow. Disks grow only; they never shrink. |
 | **CPU / RAM** | Resize the machine type. It requires a **stop → change → start**, i.e. real downtime, and Postgres is on the boot disk so the database goes with it: `gcloud compute instances stop agrent --zone europe-west1-b`, `gcloud compute instances set-machine-type agrent --zone europe-west1-b --machine-type <type>`, `gcloud compute instances start agrent --zone europe-west1-b`. Take a snapshot first. |
 | **DB connections** | PgBouncer is already in transaction-pooling mode: `DEFAULT_POOL_SIZE: 25`, `MAX_CLIENT_CONN: 200`, `MAX_DB_CONNECTIONS: 50` in `deploy/docker-compose.vm.yml`. Raising them is a structural change → §1b. |
-| **Redis memory** | `--maxmemory 512mb --maxmemory-policy noeviction`. `noeviction` is a **BullMQ requirement** — jobs must not be evicted — so at 100% Redis starts *rejecting writes* and enqueues fail. Raise `--maxmemory` in the compose file (§1b) rather than changing the policy. |
+| **Redis memory** | TWO instances since P11.1. `redis` (`--maxmemory 512mb --maxmemory-policy noeviction`) holds BullMQ, rate limits, counters and pub/sub; `noeviction` is a **BullMQ requirement**, so at 100% it *rejects writes* and enqueues fail — raise `--maxmemory` (and the container ceiling with it) in the compose file (§1b) rather than changing the policy. `redis-cache` (`256mb`, `allkeys-lru`, no persistence) holds the bulk read-through caches (map tiles, AI and geocoder results, trends) and simply forgets under pressure. Which keys live where: `tests/guards/cache-redis-boundary.test.ts`. |
 | **Queue throughput** | One worker container runs both the scheduler and the worker (`node dist/scheduler.mjs && node dist/worker.mjs`). A second worker replica is not currently a supported shape — the scheduler would run twice. Treat "add workers" as a change that needs design, not a runbook step. |
 
 ---
