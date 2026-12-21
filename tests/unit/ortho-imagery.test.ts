@@ -58,6 +58,7 @@ jest.mock('@/lib/redis', () => ({
 
     getCacheRedis: () => (redisPresent ? redisDouble : null),}));
 
+import sharp from 'sharp';
 import { logger } from '@/lib/observability';
 import {
     __resetOrthoLimiterForTests,
@@ -303,11 +304,13 @@ describe('absent vs unavailable — the decision this module exists for (#2421)'
 
         expect(t.kind).toBe('absent');
         expect([...store.keys()].some((k) => k.startsWith('ortho:absent:'))).toBe(true);
-        // BOUNDED: three probes, not six. This runs per tile on a cache miss,
-        // and a screenful of tiles walking every year is a burst at a
-        // government service.
-        const tileCalls = seen.filter((u) => u.includes('Orthoimagery_')).length;
-        expect(tileCalls).toBeLessThanOrEqual(3);
+        // BOUNDED by the years there are, each asked once, from the coverage
+        // year down. An absence after three was wrong (agrent-ios #845): a
+        // place can have its only photo in the oldest year.
+        const tileCalls = seen.filter((u) => u.includes('Orthoimagery_'));
+        expect(tileCalls.map((u) => /Orthoimagery_(\d{4})/.exec(u)?.[1])).toEqual([
+            '2024', '2023', '2022', '2021', '2020',
+        ]);
     });
 
     it('#3091 — an UNAVAILABLE upstream stops the walk instead of concluding absence', async () => {
@@ -358,6 +361,53 @@ describe('absent vs unavailable — the decision this module exists for (#2421)'
     });
 });
 
+describe('a tile across two years\' flights is filled from both (agrent-ios #845)', () => {
+    /** A real JPEG: `rgb` (grained, as a photo is, so it is not taken for a blank by size) on the left `photoWidth` columns, white beside it. */
+    async function jpegRes(rgb: [number, number, number], photoWidth: number): Promise<Response> {
+        const px = Buffer.alloc(256 * 256 * 3, 255);
+        for (let y = 0; y < 256; y++) {
+            for (let x = 0; x < photoWidth; x++) px.set(rgb.map((v) => v + ((x * 7 + y * 13) % 20)), (y * 256 + x) * 3);
+        }
+        const jpeg = await sharp(px, { raw: { width: 256, height: 256, channels: 3 } }).jpeg().toBuffer();
+        return new Response(new Uint8Array(jpeg), { headers: { 'content-type': 'image/jpeg' } });
+    }
+    const pixel = async (bytes: Buffer, x: number) => {
+        const raw = await sharp(bytes).raw().toBuffer();
+        return [...raw.subarray((128 * 256 + x) * 3, (128 * 256 + x) * 3 + 3)];
+    };
+    const dates = (y: number) => jsonRes(coverageBody(y === 2025 ? 1 : 0));
+
+    it('fills the white from an older year, and stops when it is full', async () => {
+        const { impl, seen } = router({
+            dates,
+            tile: (y) => (y === 2025 ? jpegRes([200, 40, 40], 100) : jpegRes([40, 160, 40], 256)),
+        });
+        const t = await fetchOrthoTile(ctx, TILE.z, TILE.x, TILE.y, { fetchImpl: impl });
+        if (t.kind !== 'image') throw new Error(t.kind);
+        expect((await pixel(t.bytes, 40))[0]).toBeGreaterThan(180);
+        expect((await pixel(t.bytes, 200))[0]).toBeLessThan(80);
+        // The year most of the photo is from.
+        expect(t.year).toBe(2024);
+        expect(seen.filter((u) => u.includes('Orthoimagery_'))).toHaveLength(2);
+
+        // From the cache: the same bytes and the same year, nothing asked.
+        const { impl: second, seen: asked } = router({});
+        const again = await fetchOrthoTile(ctx, TILE.z, TILE.x, TILE.y, { fetchImpl: second });
+        expect(again).toEqual(t);
+        expect(asked).toHaveLength(0);
+    });
+
+    it('a year that cannot be fetched is unavailable, not a half-white tile kept for a week', async () => {
+        const { impl } = router({
+            dates,
+            tile: (y) => (y === 2025 ? jpegRes([200, 40, 40], 100) : bytesRes(0, 502)),
+        });
+        const t = await fetchOrthoTile(ctx, TILE.z, TILE.x, TILE.y, { fetchImpl: impl });
+        expect(t.kind).toBe('unavailable');
+        expect([...store.keys()].some((k) => k.startsWith('ortho:tile:'))).toBe(false);
+    });
+});
+
 describe('serving and caching a tile (#2421)', () => {
     it('returns the bytes and the year they came from', async () => {
         const { impl } = router({
@@ -402,7 +452,7 @@ describe('serving and caching a tile (#2421)', () => {
         const t = await fetchOrthoTile(ctx, TILE.z, TILE.x, TILE.y, { fetchImpl: impl });
         expect(t.kind).toBe('image');
         expect(store.get('ortho:tilecount:v1')).toBe('200000');
-        expect([...store.keys()].some((k) => k.startsWith('ortho:tile:v1:'))).toBe(false);
+        expect([...store.keys()].some((k) => k.startsWith('ortho:tile:v2:'))).toBe(false);
     });
 
     it('still serves with no Redis at all', async () => {

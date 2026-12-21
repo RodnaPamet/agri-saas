@@ -35,6 +35,7 @@ import { ORTHO_BLOCK_LAYER_PREFIX,
     type LonLatBbox,
     type OrthoSource,
 } from '@/lib/geo/ortho-source';
+import { OrthoMosaic } from '@/lib/geo/ortho-mosaic';
 
 /** The runtime flag. Dark by default; see `feature-flag-keys.ts`. */
 export const ORTHO_FLAG = 'agro.orthophoto';
@@ -50,22 +51,6 @@ const TILE_TTL_SECONDS = 604_800; // 7 days
  * photographed in March is still reported bare in April.
  */
 const ABSENT_TTL_SECONDS = 86_400; // 1 day
-
-/**
- * How many years back a blank tile may be chased before the absence is
- * believed (#3091).
- *
- * THREE, which is a cost bound and not a guess about МЗХ. The measured case
- * needed exactly two — coverage chose 2024, 2024 was blank, 2023 had pixels —
- * and three leaves a year of slack for a newly-published year sitting above a
- * blank one, which is what 2025 and `2025_TB` appearing suggests happens.
- *
- * Bounded at all because this runs per TILE on a cache miss: six years across
- * a screenful of tiles is a burst at a government service, and the first
- * non-blank year is cached per-year afterwards so the walk is paid once per
- * tile rather than per request.
- */
-const TILE_YEAR_MAX_PROBES = 3;
 
 /** Coverage is per area and changes on the same cadence as a new flight. */
 const COVERAGE_TTL_SECONDS = 86_400;
@@ -389,6 +374,14 @@ export async function fetchOrthoTile(
      * absence established across all of them is an absence. The old comment
      * was right about its own case — an edge of a flight block, where no year
      * has pixels — and that case still ends in `rememberAbsent`.
+     *
+     * NOR IS THE FIRST YEAR WITH PIXELS THE WHOLE ANSWER — agrent-ios #845.
+     * A zoomed-out tile straddles two years' flights, and one year alone is
+     * white over the rest of it (`ortho-mosaic.ts`). The walk goes on until
+     * the tile is full, through every older year: a tile measured there was
+     * whole only in 2020 with 2025 covering a part. Most tiles are full after
+     * the first, and the result is cached, so the long walk is paid once by
+     * the few that need it.
      */
     /*
      * `findIndex` and not `indexOf`, because `ORTHO_YEARS` is `as const` — a
@@ -399,35 +392,23 @@ export async function fetchOrthoTile(
      * slice below.
      */
     const startAt = ORTHO_YEARS.findIndex((y) => y === coverage.year);
-    const candidates = startAt === -1
-        // A cached coverage year no longer in ORTHO_YEARS: try the list from
-        // the top rather than nothing, so a retired year degrades to a probe
-        // instead of a blank map.
-        ? [...ORTHO_YEARS].slice(0, TILE_YEAR_MAX_PROBES)
-        : ORTHO_YEARS.slice(startAt, startAt + TILE_YEAR_MAX_PROBES);
+    // A cached coverage year no longer in ORTHO_YEARS: try the list from the
+    // top rather than nothing, so a retired year degrades to a probe instead
+    // of a blank map.
+    const candidates = ORTHO_YEARS.slice(Math.max(startAt, 0));
 
-    let lastContentType: string | null = null;
-    for (const year of candidates) {
-        const tileKey = orthoTileCacheKey(year, z, x, y);
-        if (redis) {
-            try {
-                const hit = await redis.get(tileKey);
-                if (hit) {
-                    return {
-                        kind: 'image',
-                        // Base64 because a Redis string round-trip can corrupt
-                        // raw binary under the default encoding — the same
-                        // reason the cadastre proxy stores tiles this way.
-                        bytes: Buffer.from(hit, 'base64'),
-                        contentType: 'image/jpeg',
-                        year,
-                    };
-                }
-            } catch {
-                /* fall through and fetch */
-            }
+    const tileKey = orthoTileCacheKey(coverage.year, z, x, y);
+    if (redis) {
+        try {
+            const hit = decodeCachedOrthoTile(await redis.get(tileKey));
+            if (hit) return { kind: 'image', contentType: 'image/jpeg', ...hit };
+        } catch {
+            /* fall through and fetch */
         }
+    }
 
+    const mosaic = new OrthoMosaic();
+    for (const year of candidates) {
         const res = await upstream(
             buildOrthoTileUrl(src.url, year, tileTo3857Bbox(z, x, y)),
             deps,
@@ -440,80 +421,89 @@ export async function fetchOrthoTile(
          * and continuing would turn one outage into six requests and then
          * report `absent` — caching a fact about the place from a fact about
          * the service. The existing code's comment on the coverage path makes
-         * the same distinction.
+         * the same distinction. A half-filled tile is not served either: the
+         * phone keeps what it is given for weeks, and asks again after a 503.
          */
         if (!res) return { kind: 'unavailable' };
         if (!res.ok) return { kind: 'unavailable' };
 
         const bytes = Buffer.from(await res.arrayBuffer());
-        lastContentType = res.headers.get('content-type');
-
-        if (isBlankOrthoTile(bytes.byteLength)) {
-            // This year has no pixels here. Try an older one before concluding
-            // anything about the place.
-            continue;
-        }
-
-        if (redis) {
-            try {
-                const count = await redis.incr(TILE_COUNT_KEY);
-                if (count <= TILE_CACHE_MAX_ENTRIES) {
-                    await redis.set(tileKey, bytes.toString('base64'), 'EX', TILE_TTL_SECONDS);
-                } else {
-                    // Past the ceiling: serve, do not store, and give the
-                    // counter back so it reports the cache's size rather than
-                    // the number of attempts.
-                    await redis.decr(TILE_COUNT_KEY);
-                }
-            } catch {
-                /* served uncached */
-            }
-        }
-
-        if (year !== coverage.year) {
-            /*
-             * THE FALLBACK EARNED ITS KEEP HERE, and this is the only line
-             * this module logs.
-             *
-             * It fires exactly when the coverage year was blank and an older
-             * year had pixels — the case that used to serve a cached absence
-             * and leave the map blank for a day. Rare by construction, so it
-             * does not drown; and the flag is cohort-gated to the owner and
-             * the testers, so without it nobody learns the fallback ran.
-             */
-            logger.info('ortho.tile_served_from_older_year', {
-                component: 'ortho',
-                z,
-                x,
-                y,
-                coverageYear: coverage.year,
-                servedYear: year,
-            });
-        }
-
-        return {
-            kind: 'image',
-            bytes,
-            contentType: lastContentType ?? 'image/jpeg',
-            year,
-        };
+        // No pixels at all this year: the common case, told by size alone.
+        if (isBlankOrthoTile(bytes.byteLength)) continue;
+        if (await mosaic.add(year, bytes)) break;
     }
 
-    /*
-     * EVERY candidate year was blank. NOW it is a fact about the place — an
-     * edge of every flight block we serve — and is cached as such.
-     *
-     * NOT logged, deliberately. This module's own comment says no coverage is
-     * "the common answer over two thirds of the country for any given year",
-     * so a line here would fire for most tiles of most pans and bury the one
-     * signal worth reading. That signal is the OPPOSITE case and is logged
-     * where it happens: the fallback finding pixels in an older year, which
-     * is precisely where the old code went blank.
-     */
-    await rememberAbsent(absentKey);
-    return { kind: 'absent' };
+    const tile = await mosaic.finish();
+    if (!tile) {
+        /*
+         * EVERY candidate year was blank. NOW it is a fact about the place — an
+         * edge of every flight block we serve — and is cached as such.
+         *
+         * NOT logged, deliberately. This module's own comment says no coverage is
+         * "the common answer over two thirds of the country for any given year",
+         * so a line here would fire for most tiles of most pans and bury the one
+         * signal worth reading. That signal is the OPPOSITE case and is logged
+         * below: the fallback finding pixels in an older year, which is
+         * precisely where the old code went blank.
+         */
+        await rememberAbsent(absentKey);
+        return { kind: 'absent' };
+    }
+
+    if (redis) {
+        try {
+            const count = await redis.incr(TILE_COUNT_KEY);
+            if (count <= TILE_CACHE_MAX_ENTRIES) {
+                await redis.set(tileKey, encodeCachedOrthoTile(tile), 'EX', TILE_TTL_SECONDS);
+            } else {
+                // Past the ceiling: serve, do not store, and give the
+                // counter back so it reports the cache's size rather than
+                // the number of attempts.
+                await redis.decr(TILE_COUNT_KEY);
+            }
+        } catch {
+            /* served uncached */
+        }
+    }
+
+    if (!tile.years.includes(coverage.year)) {
+        /*
+         * THE FALLBACK EARNED ITS KEEP HERE, and this is the only line
+         * this module logs.
+         *
+         * It fires exactly when the coverage year was blank and an older
+         * year had pixels — the case that used to serve a cached absence
+         * and leave the map blank for a day. Rare by construction, so it
+         * does not drown; a tile filled from two years is ordinary and is
+         * not logged.
+         */
+        logger.info('ortho.tile_served_from_older_year', {
+            component: 'ortho',
+            z,
+            x,
+            y,
+            coverageYear: coverage.year,
+            servedYear: tile.year,
+        });
+    }
+
+    return { kind: 'image', bytes: tile.bytes, contentType: 'image/jpeg', year: tile.year };
 }
 
+/**
+ * A cached tile is `<year>:<base64>`: the year is not in the key, which holds
+ * the COVERAGE year. Base64 because a Redis string round-trip can corrupt raw
+ * binary under the default encoding — the same reason the cadastre proxy
+ * stores tiles this way.
+ */
+function encodeCachedOrthoTile(tile: { bytes: Buffer; year: number }): string {
+    return `${tile.year}:${tile.bytes.toString('base64')}`;
+}
+
+function decodeCachedOrthoTile(value: string | null): { bytes: Buffer; year: number } | null {
+    const m = value ? /^(\d{4}):/.exec(value) : null;
+    return m ? { year: Number(m[1]), bytes: Buffer.from(value!.slice(m[0].length), 'base64') } : null;
+}
 
 async function rememberAbsent(key: string): Promise<void> {
     const redis = getCacheRedis();

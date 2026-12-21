@@ -29,7 +29,7 @@ const BASE = 'http://example.test/geoserver/ows';
 const BBOX = { west: 24.39, south: 43.07, east: 24.41, north: 43.09 };
 
 describe('#3091 — the absent key carries a version, and it moved', () => {
-    it('is v2, so absences recorded under the OLD rule are discarded', () => {
+    it('is v3, so absences recorded under the OLD rule are discarded', () => {
         /*
          * The bump is what makes #3091's fix take effect rather than merely
          * be correct. A remembered absence outlives its cause by
@@ -41,7 +41,7 @@ describe('#3091 — the absent key carries a version, and it moved', () => {
          * module: an assertion there would be grading the mock. Same reason a
          * dependency bump needs a path that runs the real thing.
          */
-        expect(orthoTileAbsentKey(12, 2345, 1456)).toContain(':v2:');
+        expect(orthoTileAbsentKey(12, 2345, 1456)).toContain(':v3:');
     });
 
     it('still separates tiles from one another and from the tile cache', () => {
@@ -176,7 +176,7 @@ describe('cache keys (#2421)', () => {
         // every farm; the tenant is in the request path to scope AUTH. Keying
         // by it would store the same JPEG once per tenant.
         const k = orthoTileCacheKey(2023, 15, 1, 2);
-        expect(k).toBe('ortho:tile:v1:2023:15:1:2');
+        expect(k).toBe('ortho:tile:v2:2023:15:1:2');
         expect(k).not.toMatch(/tenant|acme|t1/i);
     });
 
