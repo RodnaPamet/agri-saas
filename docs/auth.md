@@ -57,8 +57,8 @@ if a future PR reintroduces them in `src/auth.ts`,
 |--------|--------------|--------------|
 | `getServerSession(authOptions)` | New code, all server contexts | The canonical v4 helper. Returns `Session \| null`. |
 | `auth()` | Existing 15+ server-component sites | Back-compat shim for the v5 export name. Internally calls `getServerSession(authOptions)`. New code should not use it. |
-| `signOut({ redirectTo })` | The 2 pages that log a user out before showing a "no access" UI | Server-side shim for v5's `signOut`. Redirects to `/api/auth/signout?callbackUrl=…`. |
-| `next-auth/react.signIn` / `signOut` | Client components | The standard NextAuth client API. Unchanged from v5. |
+| `<SignOutButton>` (`src/components/auth/`) | A server-rendered page that offers sign-out | Clears this device's caches, then signs out. There is no server-side `signOut`. |
+| `next-auth/react.signIn` | Client components | The standard NextAuth client API. Sign-out goes through `signOutAndPurge` (`src/lib/auth/sign-out.ts`), never the raw `signOut`. |
 
 ## Middleware enforcement
 

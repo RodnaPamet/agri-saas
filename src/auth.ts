@@ -1532,26 +1532,3 @@ export async function auth(): Promise<Session | null> {
 
 // Re-export `getServerSession` for ergonomics.
 export { getServerSession };
-
-// ─── Server-side signOut shim ───────────────────────────────────────
-//
-// v5 exported a server-side `signOut()` from the NextAuth() return.
-// v4 does not — sign-out is a client-side `next-auth/react` flow OR a
-// direct DELETE of the session cookie. The two server components that
-// call `signOut()` (no-tenant page, tenant-picker page) use it to log
-// the user out before showing a "you don't have access" UI. We
-// preserve that behavior by providing a thin server-side helper that
-// redirects to the canonical NextAuth signout page.
-//
-// Returns a redirect Response that the page should `return`.
-export async function signOut(options?: {
-    redirectTo?: string;
-}): Promise<void> {
-    const { redirect } = await import('next/navigation');
-    const target = options?.redirectTo ?? '/login';
-    // NextAuth's signout endpoint clears the cookie and then redirects
-    // to `callbackUrl`. Hitting it from a server component this way
-    // matches the v5 behavior — the user lands at `target` with no
-    // active session. `redirect()` throws and never returns.
-    redirect(`/api/auth/signout?callbackUrl=${encodeURIComponent(target)}`);
-}
