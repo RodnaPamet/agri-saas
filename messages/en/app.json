@@ -8066,6 +8066,7 @@
         "SEASON_WINDOW_INVERTED": "The season end date must be on or after the start date.",
         "SEED_EXPECTED": "That item is not a seed. A sowing records a seed variety — record a product application as a spraying or a fertilisation instead.",
         "SUPPORT_SCHEME_NOT_FOUND": "That support scheme was not found.",
+        "SUSPEND_TARGET_NOT_FOUND": "No account with that id exists, so nothing was recorded.",
         "SUSPEND_TARGET_REQUIRED": "Name the account to suspend.",
         "TARGET_USER_NOT_IN_TENANT": "That person is not a member of this farm.",
         "TASK_BELONGS_TO_TREATMENT": "This task is one block's share of a recorded treatment. Delete the whole treatment instead — removing one block would leave the rest of it behind, half recorded.",

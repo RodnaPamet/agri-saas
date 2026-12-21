@@ -10,12 +10,22 @@
 
 | | |
 |---|---|
-| Name | ____ (rendered on `/privacy` from `PRIVACY_CONTROLLER_NAME`) |
-| Address | ____ (`PRIVACY_CONTROLLER_ADDRESS`) |
-| Contact for data protection | ____ (`PRIVACY_CONTACT_EMAIL`) |
-| DSA single point of contact | ____ (`DSA_CONTACT_EMAIL`; `/dsa-contact`) |
+| Name | **«Агрент ООД»** (Agrent OOD) — owner ruling 2026-12-21 (OD35); registration in progress |
+| ЕИК | [ЕИК — registration in progress] |
+| Registered address | [Registered address — registration in progress] |
+| ДДС number | [VAT no. — registration in progress] |
+| Contact for data protection | the privacy contact role on `/privacy` (`PRIVACY_CONTACT_EMAIL`) |
+| DSA single point of contact | the managing director / owner of Агрент ООД (OD35), via `/dsa-contact` (`DSA_CONTACT_EMAIL`) |
+| Moderator | the same role, alone (OD35) |
 | DPO | none appointed (OD31); data-protection requests go to the privacy contact above |
-| Representative (Art 27) | not applicable if the controller is established in the EU — **TO CONFIRM** |
+| Representative (Art 27) | not applicable — Агрент ООД is established in Bulgaria |
+
+**What `/privacy` shows today is NOT this table.** The live page names the
+controller from `PRIVACY_CONTROLLER_NAME` / `_ADDRESS` / `_PHONE`, which still
+name the previous entity («Инфлект» ЕООД). They are deliberately unchanged
+until Агрент ООД is registered; the switch, and the fields to fill, are in
+[`after-registration.md`](after-registration.md). The national launch waits on
+it (OD39).
 
 ## Where the categories come from
 
@@ -35,11 +45,11 @@ unless it cites a measurement.**
 
 | # | Recipient | Role | Code path | Configured in production? | DPA in place? | Location / transfer |
 |---|---|---|---|---|---|---|
-| X1 | **Google Cloud** (Compute Engine VM `agrent`, persistent disk, Cloud Storage backup buckets) | processor (hosting) | `deploy/docker-compose.vm.yml`, `docs/runbooks/production-vm.md` | yes — documented in `CLAUDE.md` | **TO CONFIRM** (Google Cloud DPA acceptance) | `europe-west1-b` (Belgium); backup buckets `EU` |
-| X2 | **Anthropic** (Messages API) | processor | `src/app-layer/ai/photo-hint-reader.ts`, `notice-scorer.ts`, `invoice-reader.ts`, `memory-extractor.ts` (via `routing.ts`), `field-briefing.ts`, `promotion-leaflet-reader.ts`, `support-scheme-extractor.ts`, news/МЗХ readers | **yes** — `ANTHROPIC_API_KEY` present and `AI_BACKEND=claude`, so the assistant runs on Anthropic as well as the direct readers (measured by env-var name, 2026-12-21) | **TO CONFIRM** | USA — **TO CONFIRM** mechanism |
-| X3 | **Resend** (email API) | processor | `src/lib/mailer.ts` (`https://api.resend.com/emails`), delivery webhooks | **yes** — `RESEND_API_KEY` present (measured by env-var name, 2026-12-21) | **TO CONFIRM** | account region **TO CONFIRM** |
+| X1 | **Google Cloud** (Compute Engine VM `agrent`, persistent disk, Cloud Storage backup buckets) | processor (hosting) | `deploy/docker-compose.vm.yml`, `docs/runbooks/production-vm.md` | yes — documented in `CLAUDE.md` | **yes — accepted** (owner, OD38); also covers Cloud Monitoring uptime checks (`infra/alerts/`) | `europe-west1-b` (Belgium); backup buckets `EU` |
+| X2 | **Anthropic** (Messages API) | processor | `src/app-layer/ai/photo-hint-reader.ts`, `notice-scorer.ts`, `invoice-reader.ts`, `memory-extractor.ts` (via `routing.ts`), `field-briefing.ts`, `promotion-leaflet-reader.ts`, `support-scheme-extractor.ts`, news/МЗХ readers | **yes** — `ANTHROPIC_API_KEY` present and `AI_BACKEND=claude`, so the assistant runs on Anthropic as well as the direct readers (measured by env-var name, 2026-12-21) | **yes — accepted** (owner, OD38). **Standard commercial API terms, NOT zero data retention**: inputs and outputs are kept for the period Anthropic publishes in its privacy centre and Data Processing Addendum (`anthropic.com/legal/data-processing-addendum`); no number is restated here — read it from the policy at review time. Its Commercial Terms say Anthropic "may not train models on Customer Content from Services" (`anthropic.com/legal/commercial-terms`) | USA — transfer mechanism per the DPA, **lawyer to confirm** |
+| X3 | **Resend** (email API) | processor | `src/lib/mailer.ts` (`https://api.resend.com/emails`), delivery webhooks | **yes** — `RESEND_API_KEY` present (measured by env-var name, 2026-12-21) | **yes — accepted** (owner, OD38) | **EU region** (owner, OD38) |
 | X4 | **SMTP relay** (fallback mailer, `nodemailer`) | processor | `src/lib/mailer.ts` | **yes, and it is Resend too** — `SMTP_HOST=smtp.resend.com` (measured by env-var name, 2026-12-21); no second email vendor | see X3 | see X3 |
-| X5 | **Sentry** (`@sentry/nextjs`) | processor | `src/lib/observability/sentry.ts` (server — sets an opaque user id), `sentry-client.ts` (browser — no replay), iOS app | **server: yes** — `SENTRY_DSN` present; **web client: no** — no `NEXT_PUBLIC_SENTRY_*` var (measured by env-var name, 2026-12-21). iOS is configured in the app, not here | **TO CONFIRM** | **EU (Germany)** — ingest host `*.ingest.de.sentry.io` |
+| X5 | **Sentry** (`@sentry/nextjs`) | processor | `src/lib/observability/sentry.ts` (server — sets an opaque user id), `sentry-client.ts` (browser — no replay), iOS app | **server: yes** — `SENTRY_DSN` present; **web client: no** — no `NEXT_PUBLIC_SENTRY_*` var (measured by env-var name, 2026-12-21). iOS is configured in the app, not here | **yes — accepted** (owner, OD38) | **EU (Germany)** — ingest host `*.ingest.de.sentry.io` (verified) |
 | X6 | **Google** (OAuth sign-in; Drive integration) | independent controller for sign-in; processor-like for Drive copies — **lawyer to classify** | `src/auth.ts`; `farm-record-drive-export.ts` | **TO CONFIRM** | Google API terms — **TO CONFIRM** | USA |
 | X7 | **Apple** (Sign in with Apple; APNs push; Apple Weather from the iOS app) | independent controller for sign-in; processor for push — **lawyer to classify** | `src/auth.ts`, `src/lib/notifications/apns.ts` | sign-in on web enabled (OD25); APNs **yes** — `APNS_*` present (measured by env-var name, 2026-12-21) | **TO CONFIRM** | USA |
 | X8 | **Microsoft Entra ID** (OAuth sign-in) | independent controller | `src/auth.ts` (`azure-ad`) | **yes** — `MICROSOFT_CLIENT_ID`/`_SECRET`/`_TENANT_ID` present (measured by env-var name, 2026-12-21) | n/a / **TO CONFIRM** | **TO CONFIRM** |
@@ -52,6 +62,14 @@ unless it cites a measurement.**
 | X15 | **agrozastrahovane.bg** (insurance partner) | independent recipient | insurance lead hand-over | disclosed in the privacy notice (`useInsurance`) | **TO CONFIRM** data-sharing agreement | Bulgaria |
 | X16 | **Suppliers** receiving a consented offer request | independent recipient | `PromotionLead` | disclosed (`useSuppliers`) | per-consent | EU |
 | X17 | **ClamAV, Redis, PgBouncer, Ollama** | run on the same VM, no third party | `deploy/docker-compose.vm.yml` | yes (ClamAV, Redis, PgBouncer) | n/a | VM |
+
+| X18 | **Cloudflare Turnstile** (bot check on sign-up/sign-in) | processor — receives the visitor's IP and browser signals | `src/lib/security/turnstile.ts`, `src/components/auth/TurnstileWidget.tsx` | **TO CONFIRM** — active only when `TURNSTILE_SECRET_KEY` / `TURNSTILE_SITEKEY` are set | **DPA status to confirm with owner** | USA / global |
+| X19 | **OpenStreetMap Nominatim** (street search) | recipient of the search text, sent from the VM (no account data) | `src/lib/geocoding/nominatim.ts` | yes by code (no key needed) | none (public service under a usage policy) — **owner to confirm** | **TO CONFIRM** |
+| X20 | **Microsoft Graph** (Entra group sync; SharePoint integration on a farm's opt-in) | processor-like | `src/lib/auth/entra-graph.ts` | **TO CONFIRM** | **DPA status to confirm with owner** | **TO CONFIRM** |
+| X21 | **Meteobot** (weather-station dashboard embedded on `/climate`) | recipient of the viewer's IP via the browser, on a farm's opt-in | `src/lib/security/meteobot.ts` | per farm | **DPA status to confirm with owner** | **TO CONFIRM** |
+
+OD38 covers X1, X2, X3/X4 and X5 only. For X6–X9, X12–X14 and X18–X21 the
+**DPA status is to confirm with the owner**.
 
 Not used, verified: Upstash (production pins `RATE_LIMIT_MODE: redis` on the
 VM), S3 (production pins `STORAGE_PROVIDER: local`).
@@ -71,7 +89,7 @@ them) or for ever.
 | Registry models | `Account`, `AuthSession`, `PasskeyCredential`, `PasskeyChallenge`, `PasswordResetToken`, `OrgMembership` |
 | Basis | Art 6(1)(b) — **lawyer** |
 | Recipients | X1, X3/X4 (verification and reset mail), X6/X7/X8 (sign-in) |
-| Retention | while the account exists; unverified accounts swept after 7 days (`UNVERIFIED_GRACE_DAYS`); reset tokens expire after 1 hour; erasure 30 days after request (`DELETION_GRACE_DAYS`); web sessions 14 days |
+| Retention | while the account exists; unverified accounts swept after 7 days (`UNVERIFIED_GRACE_DAYS`); reset tokens expire after 1 hour; erasure 30 days after request (`DELETION_GRACE_DAYS`). Sessions are valid while active: web 14 days (`SESSION_MAX_AGE_DAYS`), native 30 days idle, sliding (`SESSION_IDLE_MAX_AGE_DAYS`). **Expired and revoked `UserSession` rows (IP, user agent) are swept by no job** — they stay until the account is erased (gap G-08) |
 | Transfers | X6/X7/X8 — **TO CONFIRM** |
 
 ### P2 — Farm records (tenant data)
@@ -163,7 +181,7 @@ them) or for ever.
 | Categories | reason code, subject reference, free-text detail (encrypted), snapshot of reported content, decision, rationale (encrypted), statement body (encrypted), delivery time, suspension timestamps |
 | Registry models | `ContentReport` (RETAIN_AND_EXPORT), `StatementOfReasons` (RETAIN_AND_EXPORT), `PlatformAuditLog` (RETAIN_ONLY) |
 | Basis | Art 6(1)(c) — DSA Arts 16, 17, 23 |
-| Recipients | the two moderators (OD10); X3/X4 for statements and the count-only triage alert; competent authorities on order |
+| Recipients | the moderator — the managing director / owner of Агрент ООД, alone (OD35); X3/X4 for statements and the count-only triage alert; competent authorities on order |
 | Retention | **6 years** (OD34) for `ContentReport`, `ReportSnapshot`, `ModerationAction`, `StatementOfReasons`, including past erasure under Art 17(3)(b). **Not yet enforced** — no deletion job exists (#3676) |
 | Transfers | none beyond email |
 

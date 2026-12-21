@@ -518,6 +518,18 @@ export async function sendDirectMessage(
     // Best-effort by construction: `fetchLinkCard` returns a card with nothing
     // in it rather than throwing, for every failure except a URL that is not
     // `https:` — which is a bad request and should be one.
+    //
+    // P11.9: only for somebody ENTITLED to write here. The fetch used to run
+    // before any check at all, so any signed-in caller could name a made-up
+    // `conversationId` and have this host fetch a URL of their choosing before
+    // the 404 — a request reflector from production's address, up to four
+    // hops of DNS + fetch per call. The participant + block pre-check is the
+    // same privileged read photos and reactions use, and answers with the same
+    // not-found; the transaction below still re-checks everything, because a
+    // block can land between the two.
+    if (input.linkUrl) {
+        await assertMayWriteToConversation(ctx, input.conversationId, notThere);
+    }
     const card = input.linkUrl ? await fetchLinkCard(input.linkUrl) : null;
     // THE ONE sanitising pass over the card's text (#2874). `fetchLinkCard`
     // trims and caps and deliberately does not sanitise — two passes decode
@@ -536,6 +548,17 @@ export async function sendDirectMessage(
     const linkDescription = card?.description == null ? null : (sanitizePlainText(card.description) || null);
 
     const sent = await prisma.$transaction(async (tx) => {
+        // P11.9 — SERIALISE sends on this conversation before reading
+        // `lastMessageAt`. The request rule below is a read-then-write under
+        // READ COMMITTED, and this write is privileged, so
+        // `direct_message_insert`'s WITH CHECK never runs: without a lock, N
+        // concurrent sends from a stranger all read `lastMessageAt` NULL and
+        // all commit — "one message until accepted" became "as many as you can
+        // fire in parallel", each with its own live frame and push. Holding the
+        // row lock makes the second send's read (a NEW statement, so a fresh
+        // snapshot) see the first one's stamp. A missing row locks nothing and
+        // falls through to the same not-found below.
+        await tx.$queryRaw`SELECT 1 FROM "Conversation" WHERE "id" = ${input.conversationId} FOR UPDATE`;
         const conversation = await tx.conversation.findUnique({
             where: { id: input.conversationId },
             select: {

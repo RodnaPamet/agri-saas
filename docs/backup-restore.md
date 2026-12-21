@@ -269,16 +269,15 @@ gcloud compute snapshots list --sort-by=~creationTimestamp \
 
 ### What this buys, and what it does not
 
-- **RPO is up to 24 hours from the dump alone.** The dump is daily, so on
-  its own a failure just before 01:15 UTC loses nearly a full day of work.
-  Since P11.3 a WAL archive sits beside it (see
-  [WAL archiving](#wal-archiving-pitr--p113) below) and is DESIGNED for about
-  five minutes. It counts as the achieved figure only once the PITR leg of the
-  drill has passed against the live bucket, so until then 24 hours is still
-  the honest answer. `docs/slos.md` SLO 6 states 24 hours as the
-  objective too — the 1-hour target it used to carry was **retired** on
-  2026-09-10 (#842), not met; SLO 6 keeps the history and the cost of
-  tightening it.
+- **RPO is about 5 minutes with the WAL archive, and up to 24 hours from the
+  dump alone.** The dump is daily, so on its own a failure just before 01:15
+  UTC loses nearly a full day of work. The WAL archive beside it (see
+  [WAL archiving](#wal-archiving-pitr--p113) below) closes that to about five
+  minutes. That figure is ACHIEVED, not just designed: on 2026-12-21 the PITR
+  leg of the drill passed against the live bucket (run 50862604352), and its
+  newest recovered transaction was 85 seconds older than the run. `docs/slos.md`
+  SLO 6 states 5 minutes as the objective. The 1-hour target it carried before
+  2026-09-10 was **retired** (#842), not met, and SLO 6 keeps that history.
 - **The snapshot is crash-consistent, not application-consistent.** It
   captures the volume mid-transaction; Postgres replays WAL when it
   starts. This is a supported recovery mode, and the drill below
@@ -311,7 +310,7 @@ approved and required before the national launch (#1202).
 | Retention | `repo1-retention-full=2`, so two fulls and the WAL to replay from the older: a **7 to 14 day** point-in-time window |
 | Identity | `agrent-wal-archive@hazel-design-419410.iam.gserviceaccount.com`, `roles/storage.objectAdmin` on THIS bucket only, nothing at project level |
 | Key | `/etc/agrent-wal/gcs-key.json` on the VM, owner uid 999, mode 0400, bind-mounted read-only into `agrent-db`. **Never in this repository** |
-| Designed RPO | about **5 minutes**: `archive_timeout` forces a segment closed at least that often, and a closed segment is pushed at once |
+| RPO | about **5 minutes**, achieved and drilled 2026-12-21: `archive_timeout` forces a segment closed at least that often, and a closed segment is pushed at once. Run 50862604352 recovered to 85 s before it started |
 
 **Why a key and not the metadata server.** The same reason as the dump: this
 VM's OAuth scope is `devstorage.read_only`, which caps a metadata token
@@ -701,10 +700,9 @@ re-pointing the workflow at it, and rewriting the guard to describe the
 posture actually deployed. The AWS scripts (`restore-test.sh`,
 `pg-dump-to-s3.sh`) were retired.
 
-**Still open:** RPO is 24h, and since 2026-09-10 (#842) that is the
-stated objective rather than a missed 1-hour target. Tightening it needs
-continuous WAL archiving or a managed Postgres; neither is funded.
-Detection is no longer the larger open item — a GCP uptime check and alert
+**Closed 2026-12-21:** the RPO was 24h, the stated objective since
+2026-09-10 (#842). P11.3's WAL archive and its drilled point-in-time restore
+brought it to about five minutes (`docs/slos.md` SLO 6). Detection is no longer the larger open item — a GCP uptime check and alert
 policy have emailed an outage to one address since 2026-09-17 (#854). What
 remains is that nobody is paged: response out of hours waits for someone to
 read that inbox, accepted as the posture in #981 rather than tracked as a

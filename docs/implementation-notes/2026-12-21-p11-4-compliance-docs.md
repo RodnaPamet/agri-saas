@@ -49,3 +49,28 @@ count would read zero with no error.
 - **The registry is restated, not replaced.** `personal-data-registry.ts` stays
   the guard-enforced authority; the records cite it so a reviewer can check the
   restatement.
+
+## Follow-up — the owner's facts (same day)
+
+The owner answered the pack's blanks (ADR 0002, OD35–OD39). The pack keeps its
+structure; the answers went into the cells that asked for them.
+
+- **Controller: «Агрент ООД»**, not yet registered. Every document names it
+  with the same two placeholder spellings, and `after-registration.md` is the
+  one list of what to fill. The live `/privacy` env vars are deliberately left
+  on the previous entity: a notice naming an unregistered company names no
+  legal person. The national launch waits on the switch (step 0 of
+  `docs/runbooks/launch.md`), because that is the moment the population reading
+  the notice stops being a cohort.
+- **Micro enterprise.** Recorded as the owner's declaration, with the
+  linked-enterprise question left for the lawyer: a new company does not escape
+  aggregation by being new.
+- **The DSA text was not re-read.** EUR-Lex and the Commission's pages were
+  unreachable from this session's network, so the size determination says the
+  article readings are the pack's summary, not a fresh quote.
+- **MAU has a method and no number.** `UsageEvent` lives 90 days, so a
+  six-month average must be recorded monthly. That needs a table, so it was
+  filed (#3703) rather than built in a docs PR.
+- **Anthropic retention is cited by reference.** The DPA and policy carry the
+  period; restating a number here would go stale silently, and the period could
+  not be read from this session.

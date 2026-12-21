@@ -8,19 +8,22 @@
 
 | # | Gap | Kind | Issue |
 |---|---|---|---|
-| G-01 | No record of a DPA (Art 28) or transfer mechanism (Ch. V) with any processor | owner action | #3677 |
+| G-01 | ~~No record of a DPA with any processor~~ DPAs accepted for Google Cloud, Anthropic, Resend and Sentry (OD38, 2026-12-21). Still open: DPA status for X6–X9, X12–X14 and X18–X21 in `records-of-processing.md`, and the transfer mechanism (Ch. V) for Anthropic | owner action | #3677 |
 | G-02 | Privacy notice never mentions direct messages, nor that the operator can read them (OD6 — the ADR says this must be stated plainly) | notice claim | #3673 |
 | G-03 | Privacy notice never mentions AI, Anthropic, or the transfer of photos and notice text to the US | notice claim | #3674 |
 | G-04 | Privacy notice's deletion text omits channel posts, which survive erasure in plaintext, readable by every signed-in user | notice claim | #3673 |
-| G-05 | Privacy notice does not say erased data persists in 14-day backups | notice claim | #3673 |
+| G-05 | Privacy notice does not say erased data persists in backups — nightly dumps 30 days, WAL archive 7–14 days | notice claim | #3673 |
 | G-06 | ~~OD20 minimum age 16+ is neither stated in the Terms nor checked at sign-up~~ Superseded by OD33 (18+, 2026-12-21): stated in the Terms (awaiting legal review) and declared at every sign-up; existing accounts asked once behind `auth.age-confirmation` — see `docs/implementation-notes/2026-12-21-age-18-declaration.md` | product + Terms | #3675 |
 | G-07 | Trust & safety records: period DECIDED, 6 years (OD34), but no job enforces it; `NoticeScore` period still open | jobs | #3676 |
-| G-08 | No retention period for DMs, channels, `AiUsageEvent`, `NotificationOutbox`, audit logs | policy + jobs | #3676 |
+| G-08 | No retention period for DMs, channels, `AiUsageEvent`, `NotificationOutbox`, audit logs; expired and revoked `UserSession` rows (IP, user agent) are swept by no job | policy + jobs | #3676 |
 | G-09 | `ReferralLead` (name, phone) has no automatic retention | jobs | #3653 (already open) |
 | G-10 | Privacy notice silent on public farm/person profiles, referral leads and moderation (snapshots, statements, suspension) | notice claim | #3673 |
 | G-11 | `collectDiagnostics` says reports are "not linked to your account" (true of iOS); the server-side Sentry init sets an opaque user id, and `SENTRY_DSN` is set in production (2026-12-21) | notice claim | #3673 |
 | G-12 | Notice scoring has no written LIA — scoring turned OFF until one is signed off (OD32) | policy | #3674 |
-| G-13 | No procedure for DSA Art 18 (criminal-offence notification); no method for the Art 24(3) recipient count | runbook | #3678 |
+| G-13 | No procedure for DSA Art 18 (criminal-offence notification). ~~No method for the Art 24(3) recipient count~~ — method chosen (OD37) | runbook | #3678 |
+| G-14 | The OD37 recipient count has no reader, and `UsageEvent` is deleted after 90 days, so a six-month average needs each month recorded as it closes | job + admin read | #3703 |
+| G-15 | The controller is «Агрент ООД» (OD35), but `/privacy` and the Terms still name the previous entity until registration completes. Placeholders listed in `after-registration.md`. **Blocks the national launch** (OD39, `docs/runbooks/launch.md` step 0) | owner action after registration | — (held by the launch runbook) |
+| G-16 | One person moderates (OD35) against OD10's "owner plus one deputy": no cover for the 24h notice target when the owner is unavailable | owner decision | — |
 
 ## Claims in the privacy notice that were checked and DO match the code
 
@@ -45,9 +48,10 @@ Recorded so the next review does not redo them.
 
 ## Not gaps, but for the lawyer
 
-- **Controller identity.** `/privacy` names the controller from
-  `PRIVACY_CONTROLLER_NAME`. Whether that entity is also the DSA provider, and
-  whether linked enterprises exist, decides `dsa-size-determination.md`.
+- **Controller identity.** Settled by OD35: «Агрент ООД» is the controller and
+  the DSA provider. What remains for the lawyer is whether the owner's other
+  companies are LINKED enterprises whose figures aggregate with Агрент ООД's
+  (`dsa-size-determination.md` §3).
 - **Terms are an unreviewed draft** and say so in a banner. OD10 already
   requires the review.
 - **ЕИК as personal data (OD2).** The public allowlist (OD3) keeps ЕИК off the

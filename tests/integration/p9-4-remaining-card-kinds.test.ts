@@ -287,6 +287,45 @@ describeFn('#3063 — SCHEME and EVENT', () => {
         expect(cards.some((c) => c.channelId === OBLAST_CHANNEL)).toBe(false);
     });
 
+    /*
+     * P11.9 — a SCHEME card is the platform speaking, so it may only carry a
+     * scheme a human APPROVED. The three schemes close TODAY and carry ids
+     * that sort before any cuid, so the generator's "soonest deadline, then
+     * id" order reaches the unreviewed ones FIRST: without the
+     * `reviewStatus` clause the PROPOSED one is the card. The APPROVED one is
+     * the control — "no unreviewed card" is also what a broken generator
+     * produces.
+     */
+    it('P11.9 — never broadcasts a PROPOSED or REJECTED scheme; the APPROVED one is the card', async () => {
+        const { dayKeyToInstant, farmToday } = await import('@/lib/calendar-day-key');
+        const today = dayKeyToInstant(farmToday(new Date()));
+        const ids = {
+            proposed: `0000-p119-${TAG}-a`,
+            rejected: `0000-p119-${TAG}-b`,
+            approved: `0000-p119-${TAG}-c`,
+        };
+        await prisma.supportScheme.createMany({
+            data: [
+                { id: ids.proposed, title: `TEST-ONLY unreviewed ${TAG}`, authority: 'DFZ', applicationClosesAt: today, reviewStatus: 'PROPOSED' },
+                { id: ids.rejected, title: `TEST-ONLY rejected ${TAG}`, authority: 'DFZ', applicationClosesAt: today, reviewStatus: 'REJECTED' },
+                { id: ids.approved, title: `TEST-ONLY approved ${TAG}`, authority: 'DFZ', applicationClosesAt: today, reviewStatus: 'APPROVED' },
+            ],
+        });
+        try {
+            const { runChannelCards } = await import('@/app-layer/jobs/channel-cards');
+            await runChannelCards();
+
+            const cards = await cardsOf('SCHEME');
+            const schemeIds = cards.map((c) => (c.cardPayloadJson as { schemeId?: string } | null)?.schemeId);
+            expect(schemeIds).not.toContain(ids.proposed);
+            expect(schemeIds).not.toContain(ids.rejected);
+            const crop = cards.find((c) => c.channelId === CROP_CHANNEL);
+            expect((crop?.cardPayloadJson as { schemeId?: string } | null)?.schemeId).toBe(ids.approved);
+        } finally {
+            await prisma.supportScheme.deleteMany({ where: { id: { in: Object.values(ids) } } });
+        }
+    });
+
     it('EVENT reports DORMANT while no upcoming AgriEvent exists (#3078)', async () => {
         const { runChannelCards } = await import('@/app-layer/jobs/channel-cards');
         const r = await runChannelCards();

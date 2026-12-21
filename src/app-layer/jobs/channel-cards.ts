@@ -593,9 +593,19 @@ async function generateSchemeCards(
      * a scheme with no stated deadline is the common case for an announcement
      * and reading it as closed would hide exactly the news a farmer wants.
      */
+    /*
+     * APPROVED ONLY (P11.9). `listSupportSchemes` calls this clause "the single
+     * most important clause in this file": an unreviewed AI extraction is a
+     * guess, and a farmer acting on a wrong ДФЗ date can lose money. This read
+     * runs privileged and its `where` is the only control, so without it a
+     * PROPOSED (the column default) or REJECTED scheme was broadcast into every
+     * crop and topic channel as the platform's own data — the one path that
+     * published an extraction no human had checked.
+     */
     const schemes = await runWithoutRls({ reason: 'channel-card-generation' }, (db) =>
         db.supportScheme.findMany({
             where: {
+                reviewStatus: 'APPROVED',
                 OR: [
                     { applicationClosesAt: null },
                     { applicationClosesAt: { gte: ctx.cardDay } },
