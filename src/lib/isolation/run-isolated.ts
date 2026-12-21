@@ -104,7 +104,8 @@ function spawnParser(input: Buffer, parser: IsolatedParser): Promise<IsolatedOut
             ],
             // `/` is not writable by the image's user, so an aborted child
             // leaves no core file on the disk Postgres shares.
-            { cwd: '/', env: {}, stdio: ['pipe', 'pipe', 'pipe'] },
+            // Next types NODE_ENV as required; the child is given nothing.
+            { cwd: '/', env: {} as NodeJS.ProcessEnv, stdio: ['pipe', 'pipe', 'pipe'] },
         );
 
         let stopped: 'work' | 'time' | null = null;

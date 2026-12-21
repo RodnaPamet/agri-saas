@@ -8,11 +8,12 @@
  * as `scripts/build-worker.mjs` does and running the result in plain node.
  */
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 
 import { build } from 'esbuild';
 
+import { blankNonCode } from '../../helpers/blank-non-code';
 import { minimalPdf } from '../../helpers/minimal-pdf';
 
 const ROOT = path.resolve(__dirname, '../../..');
@@ -28,7 +29,7 @@ function loadedPackages(source: string): string[] {
 describe('isolated parsers ship', () => {
     it('every package a program loads is a production dependency', () => {
         const pkg = JSON.parse(read('package.json')) as { dependencies: Record<string, string> };
-        const loaded = PROGRAM_FILES.flatMap((f) => loadedPackages(read(f)));
+        const loaded = PROGRAM_FILES.flatMap((f) => loadedPackages(blankNonCode(read(f))));
         // The control: the matcher finds what we know is there.
         expect(loaded).toEqual(expect.arrayContaining(['pdf-lib', '@xmldom/xmldom', '@tmcw/togeojson']));
         for (const name of loaded) expect(Object.keys(pkg.dependencies)).toContain(name);
@@ -36,7 +37,10 @@ describe('isolated parsers ship', () => {
 
     it('a minified bundle of the PDF rewrite still rewrites', async () => {
         // Inside the repo so the bundle resolves `node_modules`, as `dist/` does.
-        const dir = mkdtempSync(path.join(ROOT, 'node_modules/.cache/isolated-'));
+        // A fresh `npm ci` leaves no `.cache`, so it is made here.
+        const cache = path.join(ROOT, 'node_modules/.cache');
+        mkdirSync(cache, { recursive: true });
+        const dir = mkdtempSync(path.join(cache, 'isolated-'));
         try {
             const outfile = path.join(dir, 'probe.mjs');
             await build({
