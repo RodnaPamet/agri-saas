@@ -57,6 +57,7 @@ import { mintAppleClientSecret } from '@/lib/auth/apple-client-secret';
 import { secureCookiesEnabled } from '@/lib/auth/secure-cookies';
 import { redeemPendingInvites } from '@/lib/auth/invite-redemption';
 import { markEmailVerifiedByIdp } from '@/lib/auth/email-verified-by-idp';
+import { NO_FACTORS } from '@/lib/auth/mfa-requirement';
 import { isAccessPending } from '@/lib/auth/access-pending';
 import { isAgeConfirmationPending } from '@/lib/legal/age';
 import { verifyPasskeySignIn } from '@/app-layer/usecases/passkeys';
@@ -1030,6 +1031,7 @@ export const authOptions: NextAuthOptions = {
                         userId: token.userId!,
                         tenantId: token.tenantId ?? null,
                         expiresAt: new Date(Date.now() + SESSION_MAX_AGE_MS),
+                        mfaByPasskey: token.mfaByPasskey === true,
                     });
                     token.userSessionId = recorded.sessionId;
                 } catch {
@@ -1062,7 +1064,11 @@ export const authOptions: NextAuthOptions = {
                 }
             }
 
-            // Epic C.3 — verify session row still exists + isn't revoked.
+            // Epic C.3 — verify session row still exists + isn't revoked. The
+            // same read says which second factors this session has presented;
+            // a session with no row has presented none it can show.
+            let factors = NO_FACTORS;
+            let factorsUnavailable = false;
             if (typeof token.userSessionId === 'string' && token.userSessionId) {
                 try {
                     const { verifyAndTouchSession } = await import(
@@ -1074,10 +1080,13 @@ export const authOptions: NextAuthOptions = {
                     if (result.revoked) {
                         return { ...token, error: 'SessionRevoked' };
                     }
+                    factors = result.factors ?? NO_FACTORS;
+                    factorsUnavailable = result.unavailable === true;
                 } catch {
                     // Helper already logs; fail-open on telemetry-side
                     // failures so a transient DB blip doesn't sign every
                     // user out.
+                    factorsUnavailable = true;
                 }
             }
 
@@ -1172,9 +1181,15 @@ export const authOptions: NextAuthOptions = {
                 }
             }
 
-            // MFA challenge completion check.
-            if (token.mfaByPasskey !== true && token.mfaPending === true && token.userId && token.tenantId) {
+            // MFA challenge completion check, for the session's primary farm.
+            // The factor has to be on THIS session's row: another session of
+            // the same person presenting it says nothing about this one.
+            const byPasskey = token.mfaByPasskey === true || factors.byPasskey;
+            if (byPasskey) {
+                token.mfaPending = false;
+            } else if (token.mfaPending === true && token.userId && token.tenantId) {
                 try {
+                    if (factorsUnavailable) throw new Error('session factors unavailable');
                     const enrollment = await prisma.userMfaEnrollment.findUnique({
                         where: {
                             userId_tenantId_type: {
@@ -1183,15 +1198,11 @@ export const authOptions: NextAuthOptions = {
                                 type: 'TOTP',
                             },
                         },
-                        select: { lastChallengeAt: true, isVerified: true },
+                        select: { id: true, isVerified: true },
                     });
 
-                    if (enrollment?.lastChallengeAt) {
-                        const tokenIat = (token.iat as number | undefined) ?? 0;
-                        const challengeTime = Math.floor(enrollment.lastChallengeAt.getTime() / 1000);
-                        if (challengeTime >= tokenIat) {
-                            token.mfaPending = false;
-                        }
+                    if (enrollment?.isVerified && factors.enrollmentIds.includes(enrollment.id)) {
+                        token.mfaPending = false;
                     }
                 } catch {
                     if (token.mfaFailClosed) {
@@ -1211,19 +1222,19 @@ export const authOptions: NextAuthOptions = {
             // factor. On the web as much as a phone: the phone only changes
             // the slug in the URL.
             //
-            // Computed HERE rather than at the two gates, because this is the
-            // only place with both a database and the token's `iat`, and
-            // satisfaction is `lastChallengeAt >= iat` per enrolment.
-            // `middleware.ts` has no database, and `getSession()` narrows
-            // `iat` away before a handler sees it.
+            // Computed HERE rather than at the two gates: `middleware.ts` has
+            // no database, and a handler reads the verdict off the session.
+            // Satisfaction is per SESSION, from the row read above, so
+            // re-encoding the cookie (which NextAuth stamps with a new `iat`)
+            // changes nothing.
             //
             // TWO queries regardless of how many farms: one for the settings,
             // one for the enrolments of only the farms whose policy can oblige
             // anything. A farm with MFA off — the common case — costs nothing.
-            if (token.mfaByPasskey === true) {
+            if (byPasskey) {
                 // Every farm's factor was presented at sign-in (#3478).
                 token.mfaPendingTenantIds = [];
-            } else if (token.userId) {
+            } else if (token.userId && !factorsUnavailable) {
                 const membershipTenantIds = (token.memberships ?? [])
                     .map((m) => m.tenantId)
                     .filter((id): id is string => typeof id === 'string' && id.length > 0);
@@ -1235,7 +1246,7 @@ export const authOptions: NextAuthOptions = {
                     const verdict = await resolveMfaRequirementsForTenants({
                         userId: token.userId,
                         tenantIds: membershipTenantIds,
-                        tokenIssuedAt: token.iat as number | undefined,
+                        factors,
                     });
 
                     if (verdict.dependencyFailure) {
@@ -1253,8 +1264,10 @@ export const authOptions: NextAuthOptions = {
                         // gates PERSON paths, which carry no slug and so have
                         // no tenant to test. A factor owed anywhere holds
                         // somebody's own account pages, which is the session a
-                        // stolen first factor produces.
-                        if (verdict.pendingTenantIds.length > 0) token.mfaPending = true;
+                        // stolen first factor produces. BOTH directions: left
+                        // set after the last farm was answered, it would hold
+                        // those pages for the rest of the session.
+                        token.mfaPending = verdict.pendingTenantIds.length > 0;
                     }
                 } else {
                     token.mfaPendingTenantIds = [];
@@ -1409,13 +1422,10 @@ export const authOptions: NextAuthOptions = {
  *       cookie session without going through the `jwt` callback at all. The
  *       requirement is resolved from the tenant's policy here.
  *
- * Why 'evaluate' is NOT simply the default for everything: the cookie's
- * clearing rule compares the enrollment's `lastChallengeAt` against the
- * token's `iat`, which works because a cookie token is MUTATED across
- * requests and keeps its sign-in `iat`. A refresh mints a FRESH token whose
- * `iat` is always newer than any past challenge, so evaluating there would
- * produce a claim that can never clear — every refresh re-challenging, which
- * is a lockout rather than a gate and the reverse of the bug being fixed.
+ * Why 'evaluate' is NOT simply the default for everything: it asks what the
+ * policy wants and not what this session presented, so on a refresh it would
+ * claim a factor owed that was already given. The live per-farm answer is
+ * `resolveMfaRequirementsForTenants`, from the session's own row.
  */
 export type MfaClaimSource = 'inherit-satisfied' | 'passkey' | 'evaluate';
 

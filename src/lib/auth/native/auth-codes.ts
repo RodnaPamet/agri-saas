@@ -321,7 +321,7 @@ export type MfaTicketResult =
      * records one now, AFTER the code passed, so issuing a ticket can never
      * evict a live session at a farm with `maxConcurrentSessions` set.
      */
-    | { ok: true; userId: string; tenantId: string }
+    | { ok: true; userId: string; tenantId: string; enrollmentId: string }
     /**
      * The ticket itself is no good — expired, consumed, unknown, wrong
      * purpose, or a PKCE mismatch. ONE reason for all of them, deliberately:
@@ -437,5 +437,6 @@ export async function redeemMfaTicket(input: {
     );
     if (claimed.count !== 1) return { ok: false, reason: 'ticket_invalid' };
 
-    return { ok: true, userId: row.userId, tenantId: row.tenantId };
+    if (!verdict.enrollmentId) return { ok: false, reason: 'ticket_invalid' };
+    return { ok: true, userId: row.userId, tenantId: row.tenantId, enrollmentId: verdict.enrollmentId };
 }

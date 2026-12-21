@@ -124,6 +124,8 @@ async function handleNativeMfa(req: NextRequest): Promise<NextResponse> {
         userId: redeemed.userId,
         tenantId: redeemed.tenantId,
         expiresAt,
+        // The one factor presented: this farm's, and no other's.
+        mfaEnrollmentIds: [redeemed.enrollmentId],
     });
     const sessionRow = {
         id: recorded.rowId,

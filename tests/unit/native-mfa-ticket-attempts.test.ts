@@ -128,7 +128,7 @@ describe('the final miss', () => {
 describe('a correct code', () => {
     it('claims the ticket atomically and returns the session', async () => {
         findFirst.mockResolvedValue(ticketRow(2));
-        verifyMfaChallenge.mockResolvedValue({ success: true, message: 'ok' });
+        verifyMfaChallenge.mockResolvedValue({ success: true, message: 'ok', enrollmentId: 'enr-1' });
 
         const r = await redeemMfaTicket({
             rawCode: 'raw', codeVerifier: VERIFIER, totpCode: '654321',
@@ -141,7 +141,7 @@ describe('a correct code', () => {
         // somebody holding only a stolen first factor evict the real
         // person's live sessions without ever knowing a code. The route
         // records the session after this returns.
-        expect(r).toEqual({ ok: true, userId: 'user-1', tenantId: 'tenant-1' });
+        expect(r).toEqual({ ok: true, userId: 'user-1', tenantId: 'tenant-1', enrollmentId: 'enr-1' });
         expect(r).not.toHaveProperty('userSessionRowId');
         // The same claim shape the session exchange uses: the winner is
         // whoever moves `consumedAt` off null, so two concurrent correct

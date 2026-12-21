@@ -1686,7 +1686,8 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
             + 'challenge is single-use and lasts five minutes. Resident key and user verification are '
             + 'REQUIRED: a passkey made without Face ID or a PIN would be one factor, and a passkey '
             + 'sign-in counts as two (owner ruling 2026-12-10).'
-            + '\n\nRefusal codes: `PASSKEY_LIMIT` (400) — the account holds 20 already; '
+            + '\n\nRefusal codes: `MFA_REQUIRED` (403) — one of the caller\'s farms still wants its '
+            + 'second factor from this session; `PASSKEY_LIMIT` (400) — the account holds 20 already; '
             + '`PASSKEYS_UNAVAILABLE` (400) — the server has no base URL to name its relying party; '
             + '`USER_NOT_FOUND` (404) — the session\'s account no longer exists.',
         tags: ['Account'],
@@ -1729,7 +1730,8 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
             + '\n\nRefusal codes (400): `PASSKEY_RESPONSE_INVALID` — the body is not a WebAuthn '
             + 'response; `PASSKEY_CHALLENGE_INVALID` — the challenge is unknown, spent, expired or '
             + 'not this person\'s; `PASSKEY_NOT_VERIFIED` — the response failed verification; '
-            + '`PASSKEY_ALREADY_ADDED` — that passkey is already on an account.',
+            + '`PASSKEY_ALREADY_ADDED` — that passkey is already on an account. `MFA_REQUIRED` (403) as on '
+            + '`POST /api/account/passkeys/options`.',
         tags: ['Account'],
         body: FinishPasskeyRegistrationSchema,
         success: {

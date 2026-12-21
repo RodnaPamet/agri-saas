@@ -18,6 +18,10 @@ Middleware intercepts tenant routes when mfaPending=true
  ├─ APIs → 403 "MFA verification required"
  └─ MFA/auth routes → allowed (exempt)
 
+A passed challenge is recorded on the SESSION that presented it
+ └─ UserSession.mfaEnrollmentIds (mfaByPasskey for a passkey sign-in)
+    → that session is released for that farm; no other session is
+
 Session revocation uses sessionVersion increment strategy
  └─ JWT callback detects stale token → forces re-auth
 ```
@@ -45,7 +49,7 @@ Session revocation uses sessionVersion increment strategy
 
 ## Session Revocation
 
-**Strategy**: JWT `sessionVersion` field. Each revocation increments `User.sessionVersion` in the database. The JWT callback compares the token's version against the DB on every request; stale tokens force re-authentication.
+**Strategy**: JWT `sessionVersion` field, plus `UserSession.revokedAt`. Each revocation increments `User.sessionVersion` in the database and stamps the person's live session rows, which is what ends a phone's session. The JWT callback compares the token's version against the DB on every request; stale tokens force re-authentication.
 
 ### Endpoints
 

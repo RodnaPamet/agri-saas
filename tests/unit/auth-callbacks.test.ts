@@ -572,33 +572,35 @@ describe('jwt callback — the OAuth refresh that is GONE (#1986)', () => {
 });
 
 describe('jwt callback — MFA challenge completion', () => {
-    it('clears mfaPending once a challenge lands at or after the token was issued', async () => {
-        // Break: comparing the wrong way would leave the user stuck on
-        // the MFA screen forever after a correct code.
-        const iat = 1_000_000;
-        mfaFindUnique.mockResolvedValue({
-            lastChallengeAt: new Date(iat * 1000),
-            isVerified: true,
-        });
+    const live = (enrollmentIds: string[]) => ({
+        revoked: false, rowId: 'r-1', factors: { enrollmentIds, byPasskey: false },
+    });
+
+    it('clears mfaPending once THIS session has presented the code', async () => {
+        // Break: reading it from anywhere but the session row would leave the
+        // user stuck on the MFA screen forever after a correct code. The `iat`
+        // is newer than everything, as NextAuth makes it on every re-encode.
+        mfaFindUnique.mockResolvedValue({ id: 'enr-1', isVerified: true });
+        verifyAndTouchSession.mockResolvedValue(live(['enr-1']));
 
         const result = await runJwt({
-            token: { userId: 'u-1', tenantId: 't-1', mfaPending: true, iat },
+            token: {
+                userId: 'u-1', tenantId: 't-1', userSessionId: 's-1', mfaPending: true,
+                iat: Math.floor(Date.now() / 1000) + 60,
+            },
         });
 
         expect(result.mfaPending).toBe(false);
     });
 
-    it('keeps mfaPending when the only challenge predates the token', async () => {
-        // Break: accepting a stale challenge would let a replayed old
-        // verification satisfy MFA for a brand-new session.
-        const iat = 1_000_000;
-        mfaFindUnique.mockResolvedValue({
-            lastChallengeAt: new Date((iat - 600) * 1000),
-            isVerified: true,
-        });
+    it('keeps mfaPending when the factor was presented by another session', async () => {
+        // Break: `lastChallengeAt` is one value per person and farm, so it
+        // would let one session's code satisfy MFA for all of them.
+        mfaFindUnique.mockResolvedValue({ id: 'enr-1', isVerified: true, lastChallengeAt: new Date() });
+        verifyAndTouchSession.mockResolvedValue(live([]));
 
         const result = await runJwt({
-            token: { userId: 'u-1', tenantId: 't-1', mfaPending: true, iat },
+            token: { userId: 'u-1', tenantId: 't-1', userSessionId: 's-1', mfaPending: true, iat: 1_000_000 },
         });
 
         expect(result.mfaPending).toBe(true);
