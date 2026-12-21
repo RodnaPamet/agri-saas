@@ -442,7 +442,9 @@ const ROOT = path.resolve(__dirname, '../..');
 // (owner ruling 2026-12-20, P10.8 follow-up): `pest-suggestion-card.test.tsx`
 // went with the card it rendered, which nothing mounts any more. The
 // on-demand photo hint above is what replaced it.
-const RENDERED_TEST_FLOOR = 297;
+// 297 → 298 (#3656): `task-library-modal.test.tsx` — the task library,
+// banked for «Празна задача» above the ranked list and the choice handed on.
+const RENDERED_TEST_FLOOR = 298;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,

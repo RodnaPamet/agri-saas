@@ -34,6 +34,10 @@ const TENANT_API_DIR = path.join(REPO_ROOT, 'src/app/api/t/[tenantSlug]');
  * whose IMAGERY is being redistributed.
  */
 const DELIBERATELY_EXCLUDED: readonly string[] = [
+    // The task library (#3656): the new-task form's catalogue of standard
+    // tasks, read by the web and the phone as they open that form. No
+    // machine client has asked for it; fail-closed until one does.
+    'task-templates',
     // The «Аренда» owners and heirs register (#3636). Excluded because every
     // row is a THIRD PARTY's name, address and phone — people who own land the
     // farm rents, not members of it — and no machine client has needed them.
