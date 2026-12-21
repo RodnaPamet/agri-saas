@@ -28,12 +28,14 @@ jest.mock('@/lib/observability/edge-logger', () => ({
     edgeLogger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
 }));
 
-import { importSharePointItems, runSharePointDeltaSync, SP_IMPORT_MAX_ITEMS } from '@/app-layer/integrations/providers/sharepoint/import';
+import { codedForbidden } from '@/lib/errors/types';
+import { importSharePointItems, runSharePointDeltaSync, SP_IMPORT_MAX_BYTES, SP_IMPORT_MAX_ITEMS } from '@/app-layer/integrations/providers/sharepoint/import';
 
 const ctx = { tenantId: 't1', userId: 'u1', permissions: { canWrite: true } } as any;
 
 function fakeClient(over: any = {}) {
     return {
+        assertDriveAllowed: jest.fn(async (_driveId: string) => undefined),
         getItem: jest.fn(async (_d: string, itemId: string) => ({
             id: itemId,
             name: `${itemId}.pdf`,
@@ -86,6 +88,31 @@ describe('importSharePointItems', () => {
         expect(r.errors[0].itemId).toBe('a');
     });
 
+    it('refuses a library outside the approved sites before reading anything in it', async () => {
+        const client = fakeClient({
+            assertDriveAllowed: jest.fn(async () => {
+                throw codedForbidden('SHAREPOINT_DRIVE_NOT_ALLOWED', 'no');
+            }),
+        });
+        mockGetClient.mockResolvedValue(client);
+        const r = await importSharePointItems(ctx, { connectionId: 'c1', items: [{ driveId: 'x', itemId: 'a' }] });
+        expect(r).toMatchObject({ imported: 0, failed: 1 });
+        expect(client.getItem).not.toHaveBeenCalled();
+        expect(client.downloadItemContent).not.toHaveBeenCalled();
+    });
+
+    it('refuses an oversized item without downloading it, and passes the limit on otherwise', async () => {
+        const client = fakeClient();
+        client.getItem.mockResolvedValueOnce({ id: 'big', name: 'big.pdf', size: SP_IMPORT_MAX_BYTES + 1 } as any);
+        mockGetClient.mockResolvedValue(client);
+        const r = await importSharePointItems(ctx, {
+            connectionId: 'c1',
+            items: [{ driveId: 'd1', itemId: 'big' }, { driveId: 'd1', itemId: 'ok' }],
+        });
+        expect(r).toMatchObject({ imported: 1, failed: 1 });
+        expect(client.downloadItemContent.mock.calls).toEqual([['d1', 'ok', SP_IMPORT_MAX_BYTES]]);
+    });
+
     it('rejects oversized batches', async () => {
         mockGetClient.mockResolvedValue(fakeClient());
         const items = Array.from({ length: SP_IMPORT_MAX_ITEMS + 1 }, (_, i) => ({ driveId: 'd1', itemId: String(i) }));
@@ -99,6 +126,21 @@ describe('importSharePointItems', () => {
 });
 
 describe('runSharePointDeltaSync', () => {
+    it('skips a library that is no longer approved and still syncs the rest', async () => {
+        mockDb.integrationSyncMapping.findMany.mockResolvedValue([
+            { id: 'm1', remoteEntityId: 'gone:a', remoteDataJson: {}, localEntityId: 'ev1' },
+            { id: 'm2', remoteEntityId: 'd1:b', remoteDataJson: {}, localEntityId: 'ev2' },
+        ]);
+        const client = fakeClient({
+            assertDriveAllowed: jest.fn(async (d: string) => {
+                if (d === 'gone') throw codedForbidden('SHAREPOINT_DRIVE_NOT_ALLOWED', 'no');
+            }),
+        });
+        mockGetClient.mockResolvedValue(client);
+        expect((await runSharePointDeltaSync(ctx, 'c1')).drivesSynced).toBe(1);
+        expect(client.getDelta.mock.calls.map((c: any[]) => c[0])).toEqual(['d1']);
+    });
+
     it('re-imports changed files (eTag differs) and marks deleted ones stale', async () => {
         mockDb.integrationSyncMapping.findMany.mockResolvedValue([
             { id: 'm1', remoteEntityId: 'd1:a', remoteDataJson: { eTag: 'old' }, localEntityId: 'ev1' },

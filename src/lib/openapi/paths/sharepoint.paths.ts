@@ -535,13 +535,17 @@ export function registerSharePointPaths(registry: OpenAPIRegistry): void {
         query: z.object({
             connectionId: z.string().openapi({ description: 'Required.' }),
             driveId: z.string().openapi({
-                description: 'Required — the document library, from the sites read.',
+                description:
+                    'Required — the document library, from the sites read. One '
+                    + 'outside the approved sites is a 403 `SHAREPOINT_DRIVE_NOT_ALLOWED`.',
             }),
             itemId: z.string().optional().openapi({
                 description: 'The folder to list. Absent lists the library root.',
             }),
             pageToken: z.string().optional().openapi({
-                description: 'A `nextPageToken` from a previous page.',
+                description:
+                    'A `nextPageToken` from a previous page of the SAME library. '
+                    + 'Anything else is a 400 `SHAREPOINT_CURSOR_INVALID`.',
             }),
         }),
         success: {
@@ -550,8 +554,8 @@ export function registerSharePointPaths(registry: OpenAPIRegistry): void {
             schema: BrowsePageSchema,
         },
         extraResponses: codedErrorResponses({
-            400: '`connectionId` or `driveId` was not supplied.',
-            403: UPLOAD_403,
+            400: '`connectionId` or `driveId` was not supplied, or `SHAREPOINT_CURSOR_INVALID`.',
+            403: `${UPLOAD_403} Or \`SHAREPOINT_DRIVE_NOT_ALLOWED\`.`,
             404: 'No such connection on this farm.',
         }),
     });
@@ -564,7 +568,9 @@ export function registerSharePointPaths(registry: OpenAPIRegistry): void {
         description:
             'Fetches each item from Graph and files it as evidence on this farm, '
             + 'through the same ingest path as an upload — so the allowlist, the byte '
-            + 'sniff, the AV scan and the metadata strip all apply.\n\n'
+            + 'sniff, the AV scan and the metadata strip all apply. A file over '
+            + '10 MB, or in a library outside the approved sites, fails on its own '
+            + 'line in `errors` without being fetched.\n\n'
             + '**Synchronous and uncapped.** Unlike the sync below, this does the work '
             + 'in the request, and `items` has no maximum — so a large selection '
             + 'holds the connection open for as long as every file takes to fetch and '

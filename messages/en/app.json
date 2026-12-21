@@ -8003,6 +8003,8 @@
         "LEAFLET_SCAN_INPUT_MISSING": "Send the leaflet file in the `file` field.",
         "LEASE_NOT_FOUND": "That lease was not found.",
         "LEASE_PAYMENT_NOT_FOUND": "Payment not found.",
+        "SHAREPOINT_CURSOR_INVALID": "That page link is not valid. Open the library again.",
+        "SHAREPOINT_DRIVE_NOT_ALLOWED": "That library is not in a SharePoint site approved for this farm.",
         "TASK_TEMPLATE_TITLE_REQUIRED": "Give the template a name.",
         "TASK_TEMPLATE_NOT_FOUND": "Template not found.",
         "MARKER_NOT_FOUND": "That marker was not found.",
