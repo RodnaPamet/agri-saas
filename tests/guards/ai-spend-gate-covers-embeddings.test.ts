@@ -99,10 +99,8 @@ const DELIBERATELY_UNGATED: Readonly<Record<string, string>> = {
         'A provider IMPLEMENTATION: it is what a gated caller calls, so gating it would charge the budget twice for one request and would gate the router against itself.',
     'src/app-layer/ai/provider/openai-compatible-provider.ts':
         'A provider IMPLEMENTATION, same reasoning as claude-provider — the spend is attributed at the caller, which is where the tenant is known.',
-    'src/app-layer/ai/vision/claude-vision-provider.ts':
-        'A provider implementation for the vision surface; its callers hold the RequestContext and are where a budget decision belongs. It has NO caller since the P10.8 follow-up retired `jobs/classify-photo.ts` (owner ruling 2026-12-20) — the ungated caller #2596 found is gone rather than gated — and §5 still covers any caller added later.',
     'src/app-layer/ai/invoice-reader.ts':
-        'A provider implementation for the invoice-scan surface (#482): it takes bytes and returns a parsed result, holding no RequestContext and making no budget decision. Its ONE caller, `usecases/invoice-scan.ts`, does both halves — `assertAiBudget(ctx)` before the call and `recordAiUsage(ctx, …)` after it, including when the read FAILS, since an unreadable document still spent the tokens. That is the arrangement this exemption asserts rather than assumes, and it is the difference from the sibling entry above, whose caller (`jobs/classify-photo.ts`, since retired) gated nothing — see #2596.',
+        'A provider implementation for the invoice-scan surface (#482): it takes bytes and returns a parsed result, holding no RequestContext and making no budget decision. Its ONE caller, `usecases/invoice-scan.ts`, does both halves — `assertAiBudget(ctx)` before the call and `recordAiUsage(ctx, …)` after it, including when the read FAILS, since an unreadable document still spent the tokens. That is the arrangement this exemption asserts rather than assumes, and it is the difference from the pest-vision provider that used to sit beside it, whose caller (`jobs/classify-photo.ts`) gated nothing — see #2596. Both went in the P10.8 follow-ups (owner ruling 2026-12-20).',
     'src/app-layer/ai/photo-hint-reader.ts':
         'A provider implementation for «Предположение на ИИ» (P10.8): takes photo bytes and a locale, returns a parsed hint plus its usage, holding no RequestContext. Its ONE caller, `usecases/photo-hint.ts`, asserts `assertAiBudget(ctx)` — which carries OD11 — before the call and records `recordAiUsage(ctx, …)` after it, parsed or not. §5 below checks that caller.',
 
@@ -371,7 +369,9 @@ describe('§4 the detector can tell gated from ungated', () => {
  *
  * That gap shipped an unmetered paid vision call reachable from any photo
  * upload, while the sibling `askKnowledgeBase` call in the SAME job was gated
- * the whole time.
+ * the whole time. That job and the `identifyPhoto` stack it called were
+ * retired and then removed in the P10.8 follow-ups (owner ruling 2026-12-20),
+ * which is why `identifyPhoto` is no longer an entry point here.
  *
  * The population is derived from the ENTRY POINT rather than from a list of
  * callers, so a second caller added later is covered the moment it exists —
@@ -379,16 +379,12 @@ describe('§4 the detector can tell gated from ungated', () => {
  * this is for.
  */
 const SPENDING_ENTRY_POINTS: Readonly<Record<string, string>> = {
-    identifyPhoto: 'src/app-layer/ai/vision/claude-vision-provider.ts',
     readInvoice: 'src/app-layer/ai/invoice-reader.ts',
     readPhotoHint: 'src/app-layer/ai/photo-hint-reader.ts',
 };
 
 /** The modules that DEFINE or orchestrate an entry point, not callers of it. */
 const ENTRY_POINT_HOMES: readonly string[] = [
-    'src/app-layer/ai/vision/index.ts',
-    'src/app-layer/ai/vision/claude-vision-provider.ts',
-    'src/app-layer/ai/vision/onnx-provider.ts',
     'src/app-layer/ai/invoice-reader.ts',
     'src/app-layer/ai/photo-hint-reader.ts',
 ];
@@ -432,7 +428,7 @@ describe('§5 every CALLER of an exempted provider makes the budget decision', (
     );
 
     it('the entry points still exist — a rename would empty this section', () => {
-        // Without this, renaming `identifyPhoto` makes §5 range over nothing
+        // Without this, renaming `readInvoice` makes §5 range over nothing
         // and pass forever, which is the failure this whole file is about.
         for (const [fn, provider] of Object.entries(SPENDING_ENTRY_POINTS)) {
             expect(Object.keys(DELIBERATELY_UNGATED)).toContain(provider);

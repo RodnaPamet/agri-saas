@@ -101,8 +101,6 @@ describe('Guard: No direct fs in production paths', () => {
             + 'file is the interface precisely because Playwright may not be in '
             + 'this image, so there is no provider to go through and the content '
             + 'is a price feed rather than anything a tenant uploaded',
-        'src/app-layer/ai/vision/onnx-provider.ts':
-            'reads the ONNX MODEL off disk at startup — a build artifact shipped in the image, not tenant content',
         'src/app/api/docs/assets/[asset]/route.ts':
             'serves the API-docs static assets, which are repo files rather than uploads. Newly in scope because the pattern now also matches the `node:fs` forms the old one missed',
     };

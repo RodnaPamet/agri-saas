@@ -28,9 +28,16 @@ English, its recommendation is grounded in the knowledge base (so it can carry a
 dose), and it is not on demand. Production has never produced a row (#2739). Left
 untouched by the PR that built the hint; the owner then ruled to RETIRE it
 (2026-12-20), and the follow-up PR did: no enqueue, no executor, no
-`PestSuggestionCard`. Existing `pestId` data stays (no migration), and the
-`ai/vision/` stack stays, callerless, because deleting it also removes the
-optional `onnxruntime-node` dependency and the image-build guards around it.
+`PestSuggestionCard`. Existing `pestId` data stays (no migration). A further
+owner ruling the same day removed the then-callerless `ai/vision/` stack with
+the optional `onnxruntime-node` dependency, its `VISION_*` env vars, the
+Dockerfile prune of its foreign-OS binaries and the guards that existed only for
+it. The lockfile was edited by applying exactly the delta
+`npm uninstall --package-lock-only` computes (8 entries removed, 5 flipped from
+`devOptional` to `dev`) onto the existing file, because that command also strips
+every `libc` entry (42 → 0, measured). The optional-closure pre-install check
+stayed: with only the platform binaries' `optional` flags stripped, `npm ci`
+still dies on EBADPLATFORM.
 
 ## Design
 

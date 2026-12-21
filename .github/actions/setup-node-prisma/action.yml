@@ -24,8 +24,9 @@ runs:
         cache: npm
 
     # #1159 — BEFORE `npm ci`, deliberately. When the lockfile loses its
-    # optional-dependency flags, `npm ci` dies on onnxruntime-node's network
-    # postinstall and every downstream check goes red with a stated cause
+    # optional-dependency flags, `npm ci` dies — on EBADPLATFORM for another
+    # OS's platform binaries today, on onnxruntime-node's network postinstall
+    # while that package existed — and every downstream check goes red with a stated cause
     # unrelated to the real one (#1159 was an ESLint patch bump). The jest
     # guard that asserts the same properties CANNOT fire, because the install
     # fails before any test runs — so this check is zero-dependency and runs
@@ -46,7 +47,8 @@ runs:
         # engine check.
         npm_config_engine_strict: "true"
       # CI hardening — `npm ci` runs package postinstall scripts, and a
-      # few (notably onnxruntime-node) download prebuilt binaries from
+      # few download prebuilt binaries (onnxruntime-node did, until it was
+      # removed with ai/vision/) from
       # external CDNs / GitHub releases that intermittently time out
       # (ETIMEDOUT), failing an otherwise-green job. Raise npm's own
       # registry-fetch retry budget, then retry the whole install up to
