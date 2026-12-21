@@ -144,6 +144,9 @@ BACKUP_PAIRS="
 backup/agrent-db-backup|/usr/local/sbin/agrent-db-backup|the nightly pg_dump itself|agrent
 backup/agrent-db-backup.service|/etc/systemd/system/agrent-db-backup.service|what the timer runs|agrent
 backup/agrent-db-backup.timer|/etc/systemd/system/agrent-db-backup.timer|when it runs|agrent
+backup/agrent-pgbackrest-backup|/usr/local/sbin/agrent-pgbackrest-backup|the WAL archive's base backups (P11.3)|agrent
+backup/agrent-pgbackrest-backup.service|/etc/systemd/system/agrent-pgbackrest-backup.service|what the timer runs|agrent
+backup/agrent-pgbackrest-backup.timer|/etc/systemd/system/agrent-pgbackrest-backup.timer|when it runs|agrent
 backup/inflect-db-backup|/usr/local/sbin/inflect-db-backup|the nightly pg_dump itself|inflect-compliance
 backup/inflect-db-backup.service|/etc/systemd/system/inflect-db-backup.service|what the timer runs|inflect-compliance
 backup/inflect-db-backup.timer|/etc/systemd/system/inflect-db-backup.timer|when it runs|inflect-compliance

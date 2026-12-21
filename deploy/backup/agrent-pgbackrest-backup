@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+#
+# Base backups for agrent's WAL archive — P11.3 (#1202).
+#
+# Continuous archiving needs a BASE to replay onto. This runs once a day from
+# agrent-pgbackrest-backup.timer and takes a FULL backup on Sundays and a
+# DIFFERENTIAL on every other day, into the same gs://agrent-wal-hazel
+# repository `archive_command` pushes WAL into. pgBackRest then expires
+# whatever `repo1-retention-full=2` no longer needs (deploy/postgres/
+# pgbackrest.conf), so the recovery window is 7 to 14 days.
+#
+# It runs INSIDE agrent-db, as the postgres user, because pgBackRest has to
+# read PGDATA and talk to the postmaster. The GCS key is mounted there, not
+# here. This script holds no credential and reads no secret.
+#
+# `check` first: it forces a WAL switch and waits until that segment is in the
+# archive, so a broken archive_command fails THIS unit, by name, in the
+# journal. Without it a dead archive is silent until a restore needs it, and
+# the only other symptom is pg_wal growing on a disk shared with playerz.
+set -euo pipefail
+
+CONTAINER="${PGBR_CONTAINER:-agrent-db}"
+STANZA="${PGBR_STANZA:-agrent}"
+TYPE="${1:-}"
+if [ -z "$TYPE" ]; then
+    # 7 = Sunday under `date +%u`.
+    if [ "$(date -u +%u)" = "7" ]; then TYPE=full; else TYPE=diff; fi
+fi
+case "$TYPE" in full|diff|incr) ;; *) echo "unknown backup type: $TYPE" >&2; exit 2 ;; esac
+
+log() { echo "agrent-pgbackrest-backup: $*"; }
+
+log "step=check stanza=${STANZA}"
+docker exec -u postgres "$CONTAINER" pgbackrest --stanza="$STANZA" check
+
+log "step=backup type=${TYPE}"
+docker exec -u postgres "$CONTAINER" pgbackrest --stanza="$STANZA" --type="$TYPE" backup
+
+log "step=info"
+docker exec -u postgres "$CONTAINER" pgbackrest --stanza="$STANZA" info
+log "done type=${TYPE}"

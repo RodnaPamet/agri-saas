@@ -80,6 +80,11 @@ import yaml
 # compose block flags both as needing a recreate.
 PAIRS = [
     ('watchtower', 'agrent-watchtower', 'command'),
+    # P11.3: the db's command is where WAL archiving is switched on
+    # (archive_mode / archive_command / archive_timeout), and it is read at
+    # create time. A db that was never recreated keeps running with archiving
+    # OFF while the file says on. It carries no secret, so it is safe here.
+    ('db', 'agrent-db', 'command'),
     ('app', 'agrent-app', 'stop_grace_period'),
     ('worker', 'agrent-worker', 'stop_grace_period'),
 ]

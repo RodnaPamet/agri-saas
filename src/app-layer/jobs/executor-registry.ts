@@ -1160,6 +1160,14 @@ executorRegistry.register('epord-reminder', async (payload) => {
     );
 });
 
+// ── launch-rollback-guard (P11.8) ─────────────────────────────────────
+
+executorRegistry.register('launch-rollback-guard', async () => {
+    const { runLaunchRollbackGuard } = await import('./launch-rollback-guard');
+    const { result } = await runLaunchRollbackGuard();
+    return result;
+});
+
 // ── referral-lead-alert (P10.5 §1b) ──────────────────────────────────
 
 executorRegistry.register('referral-lead-alert', async (payload) => {

@@ -1,0 +1,15 @@
+[Unit]
+Description=agrent: daily pgBackRest base backup (full Sunday, differential otherwise)
+Documentation=https://github.com/RodnaPamet/agri-saas/issues/1202
+
+[Timer]
+# 02:45 UTC. After the 00:15 co-tenant dump and agrent's own 01:15 pg_dump, so
+# no two backups contend for this host's two vCPUs, and before the 04:00 UTC
+# restore drill on the first of the month.
+OnCalendar=*-*-* 02:45:00 UTC
+Persistent=true
+RandomizedDelaySec=300
+Unit=agrent-pgbackrest-backup.service
+
+[Install]
+WantedBy=timers.target

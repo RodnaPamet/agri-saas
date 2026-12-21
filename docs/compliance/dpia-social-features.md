@@ -130,7 +130,7 @@ specifically.
   recipient's language at send time and emailed by `statement-dispatch`.
 - **Suspension and termination:** `User.suspendedAt`, enforced on every
   authenticated request through `getSessionOrThrow` and the session gates.
-- **Notice scoring (shadow) — OFF by OD32**, behind the flag `trust-safety.notice-score` (default OFF), until a legitimate-interest assessment is signed off. When on, `notice-score` sends each notice's `detail`
+- **Notice scoring (shadow) — OFF by OD32**, behind the flag `moderation.notice-score` (default OFF), until a legitimate-interest assessment is signed off. When on, `notice-score` sends each notice's `detail`
   text, its reason code and an `anonymous` flag — never the reporter's id — to
   Anthropic, and stores a `NoticeScore` that **nothing reads**
   (`tests/guards/notice-score-is-shadow-only.test.ts`; RLS denies every
@@ -189,7 +189,7 @@ Scored **likelihood × severity**, each Low / Medium / High, BEFORE mitigation.
 
 | Risk | Controls in place | Residual |
 |---|---|---|
-| **R1** | `DirectMessage.body` encrypted at rest under the global KEK (`src/lib/security/encrypted-fields.ts`, `GLOBAL_KEK_MODELS`); KEK required in production by three independent startup checks; the key sits in `/opt/agrent/.env`, not in the database. Moderation access is two people (OD10). | **HIGH, accepted by OD6.** Not end-to-end encrypted. The operator — and anyone holding the VM — can decrypt every DM. The key sits on the same disk as the ciphertext, so a whole-disk snapshot holds both (`docs/backup-restore.md`). **This must be said plainly in the privacy notice** (gap G-02). |
+| **R1** | `DirectMessage.body` encrypted at rest under the global KEK (`src/lib/security/encrypted-fields.ts`, `GLOBAL_KEK_MODELS`); KEK required in production by three independent startup checks; the key sits in `/opt/agrent/.env`, not in the database. Moderation access is two people (OD10). | **HIGH, accepted by OD6.** Not end-to-end encrypted. The operator — and anyone holding the VM — can decrypt every DM. The key sits on the same disk as the ciphertext. The backups (a nightly `pg_dump` and the WAL archive) hold ciphertext without the key, and no disk snapshot exists (`docs/backup-restore.md`). **This must be said plainly in the privacy notice** (gap G-02). |
 | **R2** | Postgres RLS on every DM and channel table; `conversation_participant_select` admits the caller's own row only; block predicates in `person-blocks.ts`; property test over 8,000 pairs (P8.9); integration tests run in the production caller's context (#1664 lesson); `getSessionOrThrow` suspension gate. | Low. P11.9 adds a manual cross-user sweep before launch. |
 | **R3** | Request bucket (one message until accepted, OD13), `DM_OPEN_LIMIT` 5/hour, slow mode for unverified or <7-day-old accounts (`src/lib/security/slow-mode.ts`), person blocks, report control on every message and post, mention cap of five, channel bans that keep the membership row. | Medium. Moderation is two people (OD10); a flood depends on them meeting the 24h target. |
 | **R4** | OD3 allowlist enforced by the projection (`PublicFarmProfile` has no hectares/parcel/address columns); per-field hide toggles; publish needs explicit consent recorded with text version; `noindex` default (OD15); the referral page never shows the registered name. | Medium. A sole trader who types their own name as the farm's display name publishes it by choice. The consent copy should say so (**lawyer**). |

@@ -66,9 +66,16 @@ ${LOGGING}  watchtower:
     image: w
     container_name: agrent-watchtower
     command: --label-enable --cleanup --interval 300 --stop-timeout 30s
+${LOGGING}  db:
+    image: d
+    container_name: agrent-db
+    command: [postgres, -c, archive_mode=on, -c, archive_timeout=300]
 ${LOGGING}  clamav:
     image: c
 ${LOGGING}`;
+
+/** P11.3: WAL archiving is switched on in the db's create-time command. */
+const DB_CMD = ['postgres', '-c', 'archive_mode=on', '-c', 'archive_timeout=300'];
 
 const WATCHTOWER_CMD = [
     '--label-enable', '--cleanup', '--interval', '300', '--stop-timeout', '30s',
@@ -94,6 +101,7 @@ const AGREEING: Entry[] = [
     container('agrent-app', { StopTimeout: 30 }),
     container('agrent-worker', { StopTimeout: 30 }),
     container('agrent-redis', { Cmd: ['redis-server'] }),
+    container('agrent-db', { Cmd: DB_CMD }),
     // No `container_name` in the compose, so the comparator must derive this.
     container('agrent-clamav-1', {}),
 ];
@@ -127,7 +135,17 @@ describe('compare-running-state (#2189)', () => {
         // `logging` comparison DERIVED for every service that declares it. The
         // figure is asserted rather than the words, because "N of M" narrowing
         // while staying green is exactly what this print is for.
-        expect(out).toMatch(/8 create-time setting\(s\) compared across 5 of 5 service\(s\)/);
+        expect(out).toMatch(/10 create-time setting\(s\) compared across 6 of 6 service\(s\)/);
+    });
+
+    it('catches a db still running WITHOUT archiving — the state before the P11.3 recreate', () => {
+        const { code, out } = run(
+            AGREEING.map((e) =>
+                e.Name === '/agrent-db' ? container('agrent-db', { Cmd: ['postgres'] }) : e,
+            ),
+        );
+        expect(code).toBe(1);
+        expect(out).toContain('db: command differs');
     });
 
     it('catches the REAL drift: watchtower missing its flag', () => {
@@ -320,15 +338,12 @@ describe('compare-running-state (#2189)', () => {
  * `logging` is.
  */
 describe('compare-running-state — resource limits (P11.1)', () => {
-    const LIMITED = `${COMPOSE}  db:
-    image: d
-    container_name: agrent-db
-    deploy:
-      resources:
-        limits:
-          cpus: "1.5"
-          memory: 3g
-  redis-cache:
+    // `db` is already in COMPOSE (P11.3 put its command there), so its limits
+    // are spliced into that declaration rather than redeclaring the service.
+    const LIMITED = `${COMPOSE.replace(
+        'container_name: agrent-db\n',
+        'container_name: agrent-db\n    deploy:\n      resources:\n        limits:\n          cpus: "1.5"\n          memory: 3g\n',
+    )}  redis-cache:
     image: r
     container_name: agrent-redis-cache
     deploy:
@@ -344,21 +359,28 @@ describe('compare-running-state — resource limits (P11.1)', () => {
         Config: {},
         HostConfig: { Memory: memory, NanoCpus: nano },
     });
+    /** The db also carries its command and logging, which the base fixture compares. */
+    const limitedDb = (memory: unknown, nano: unknown): Entry => ({
+        Name: '/agrent-db',
+        Config: { Cmd: DB_CMD },
+        HostConfig: { LogConfig: LOG_OK, Memory: memory, NanoCpus: nano },
+    });
+    const BASE = AGREEING.filter((e) => e.Name !== '/agrent-db');
 
     it('agrees when the running limits equal the declaration, and counts both services', () => {
         const { code, out } = run(
-            [...AGREEING, limited('agrent-db', 3 * GiB, 1.5e9), limited('agrent-redis-cache', 384 * MiB, 0.25e9)],
+            [...BASE, limitedDb(3 * GiB, 1.5e9), limited('agrent-redis-cache', 384 * MiB, 0.25e9)],
             LIMITED,
         );
         expect(code).toBe(0);
-        // The five #2189 services plus the two limited ones: eight existing
-        // comparisons plus one resources comparison each.
-        expect(out).toMatch(/10 create-time setting\(s\) compared across 7 of 7 service\(s\)/);
+        // The six base services (the five #2189 ones plus db) and redis-cache:
+        // ten base comparisons plus one resources comparison for each of the two.
+        expect(out).toMatch(/12 create-time setting\(s\) compared across 7 of 7 service\(s\)/);
     });
 
     it('catches a container still running UNLIMITED — the state before the recreate', () => {
         const { code, out } = run(
-            [...AGREEING, limited('agrent-db', 0, 0), limited('agrent-redis-cache', 384 * MiB, 0.25e9)],
+            [...BASE, limitedDb(0, 0), limited('agrent-redis-cache', 384 * MiB, 0.25e9)],
             LIMITED,
         );
         expect(code).toBe(1);
@@ -369,8 +391,8 @@ describe('compare-running-state — resource limits (P11.1)', () => {
     it('an ABSENT Memory key refuses rather than reading as zero/unlimited', () => {
         const { code, out } = run(
             [
-                ...AGREEING,
-                { Name: '/agrent-db', Config: {}, HostConfig: { NanoCpus: 1.5e9 } },
+                ...BASE,
+                { Name: '/agrent-db', Config: { Cmd: DB_CMD }, HostConfig: { LogConfig: LOG_OK, NanoCpus: 1.5e9 } },
                 limited('agrent-redis-cache', 384 * MiB, 0.25e9),
             ],
             LIMITED,
@@ -381,7 +403,7 @@ describe('compare-running-state — resource limits (P11.1)', () => {
 
     it('a service with no limits is not in the population', () => {
         const { code, out } = run(
-            [...AGREEING, limited('agrent-db', 3 * GiB, 1.5e9), limited('agrent-redis-cache', 384 * MiB, 0.25e9)],
+            [...BASE, limitedDb(3 * GiB, 1.5e9), limited('agrent-redis-cache', 384 * MiB, 0.25e9)],
             `${LIMITED}  caddy:\n    image: c\n    container_name: agrent-caddy\n`,
         );
         expect(code).toBe(0);

@@ -216,6 +216,13 @@ export const PUBLIC_PATH_PREFIXES = [
     // being a hole: a route behind a public prefix must authenticate itself,
     // and these two do it first, before reading a body.
     '/api/admin/moderation/',
+    // ── Launch console (P11.8, #1202) ──
+    //
+    // `/api/admin/launch/rollback` verifies `x-platform-admin-key` through
+    // `platformKeyGate`, and the Edge 401s that header before any handler
+    // runs. Children only, with the slash; the console's own path is EXACT
+    // below so `/api/admin/launchsomething` is not opened with it.
+    '/api/admin/launch/',
     // ── Signed webhooks ──
     //
     // Each of these verifies its OWN credential — a Stripe signature, an
@@ -376,6 +383,10 @@ export const PUBLIC_PATH_EXACT = new Set([
     // what direction B of `public-routes-self-authenticate` requires and what
     // `tests/unit/admin-feature-flags-console.test.ts` executes.
     '/api/admin/feature-flags',
+    // The launch console (P11.8). EXACT for the reason the flag console is:
+    // a bare prefix would open `/api/admin/launch-anything`. It authenticates
+    // itself with `platformKeyGate` on GET and POST.
+    '/api/admin/launch',
     // Platform master-KEK rotation. Exact rather than a bare prefix for the
     // same reason as the flag console: `startsWith('/api/admin/key-rotation')`
     // would also open a future `/api/admin/key-rotation-report`. Note the

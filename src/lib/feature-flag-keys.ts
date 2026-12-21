@@ -158,6 +158,14 @@ export const REFERENCED_FLAG_KEYS = [
      */
     'auth.age-confirmation',
     /**
+     * The national launch's registration switch (P11.8, #1202). ON lets a new
+     * account in without an access key and stamps `accessGrantedAt`
+     * (`isAccessPending`). Written ONLY by `POST /api/admin/launch` and its
+     * rollback, never by hand. No row before launch day is the intended
+     * closed state; the first launch creates it.
+     */
+    'auth.open-registration',
+    /**
      * Tenant SAML / OIDC SSO and SCIM provisioning, TURNED OFF and dormant
      * (owner ruling 2026-11-18) — see `@/lib/auth/tenant-sso-availability`.
      * Unlike a dark launch these are not waiting to go on: no row is the
@@ -169,6 +177,13 @@ export const REFERENCED_FLAG_KEYS = [
     'auth.scim',
     'auth.tenant-sso',
     'integrations.google',
+    /**
+     * P11.8 — while ON, the launch rollback guard logs and mails a breach and
+     * changes nothing. Absent or OFF means ENFORCE, the intended state; the
+     * launch runbook has the operator create the row explicitly OFF so the
+     * choice is recorded.
+     */
+    'launch.rollback-dry-run',
     /**
      * «Вдъхновение» — the book library (#2980). Gates both reads:
      * `GET /api/library/books` and `GET /api/library/books/{slug}`.

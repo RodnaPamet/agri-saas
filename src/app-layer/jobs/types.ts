@@ -475,6 +475,9 @@ export interface ReferralLeadAlertPayload {
     limit?: number;
 }
 
+/** P11.8 — the launch rollback guard. Takes nothing: it reads the launch chain. */
+export type LaunchRollbackGuardPayload = Record<string, never>;
+
 /** «Нужно ли е уведомление в ЕПОРД?» (#3654). Omit `tenantId` for every farm. */
 export interface EpordReminderPayload {
     tenantId?: string;
@@ -1145,6 +1148,7 @@ export interface JobPayloadMap {
     'document-drive-copy-sweep': DocumentDriveCopySweepPayload;
     'notice-triage-alert': NoticeTriageAlertPayload;
     'referral-lead-alert': ReferralLeadAlertPayload;
+    'launch-rollback-guard': LaunchRollbackGuardPayload;
     'epord-reminder': EpordReminderPayload;
     'sync-pull': SyncPullPayload;
     'compliance-snapshot': ComplianceSnapshotPayload;
@@ -1640,6 +1644,15 @@ export const JOB_DEFAULTS: Record<JobName, {
         attempts: 1,
         backoff: { type: 'exponential', delay: 10000 },
         removeOnComplete: 200,
+        removeOnFail: 500,
+    },
+    'launch-rollback-guard': {
+        // One attempt: a retry re-reads the same breach, which the next
+        // minute's run does anyway with the streak intact.
+        attempts: 1,
+        // Inert — `attempts: 1` leaves nothing to delay.
+        backoff: { type: 'exponential', delay: 10000 },
+        removeOnComplete: 100,
         removeOnFail: 500,
     },
     'notice-triage-alert': {

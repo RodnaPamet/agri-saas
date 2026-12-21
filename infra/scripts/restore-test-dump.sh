@@ -67,6 +67,9 @@ trap cleanup EXIT
 
 say() { echo "  $*"; }
 die() { echo "::error::$1"; exit 1; }
+# P11.3 — the social tables' count assertion, shared with the PITR drill.
+# shellcheck source=infra/scripts/restore-battery-social.sh
+. "$(dirname "$0")/restore-battery-social.sh"
 
 echo "── locating the newest dump in gs://${BUCKET}/${PREFIX} ──"
 
@@ -218,6 +221,9 @@ say "✓ pg_roles: app_user present"
 GRANTS="$(q "SELECT count(*) FROM information_schema.role_table_grants WHERE grantee = 'app_user'")"
 [ "$GRANTS" -gt 0 ] || die "app_user exists but holds ZERO table grants — the restore dropped privileges"
 say "✓ role_table_grants: ${GRANTS} grants to app_user"
+
+# P11.3 — the tables the social launch added came back, by name.
+assert_social_tables q
 
 # Informational. See the header: freshness is the daily probe's gate, not
 # this drill's, so a low number here is not a failure — a fresh dump of an

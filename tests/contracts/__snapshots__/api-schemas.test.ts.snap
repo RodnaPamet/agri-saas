@@ -14449,6 +14449,187 @@ exports[`API contract — per-schema snapshots schema: FieldOperationReviewResul
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: FieldsByDistrict 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "year": {
+      "type": "integer",
+      "description": "The harvest year the districts are for.",
+      "example": 2026
+    },
+    "currentYear": {
+      "type": "integer",
+      "description": "The current harvest year in Sofia: October on already counts toward the next harvest."
+    },
+    "years": {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      },
+      "description": "Every year the farm has a crop record for, and the current one, newest first."
+    },
+    "districts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "ekatte": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The землище as imported («Дерманци (20688)»), or null."
+          },
+          "areaHa": {
+            "type": "number",
+            "description": "The fields’ total area today, in hectares."
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "locationId": {
+                  "type": "string",
+                  "description": "The блок the field is in."
+                },
+                "name": {
+                  "type": "string"
+                },
+                "displayName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "areaHa": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "description": "TODAY’s area, in hectares."
+                },
+                "locality": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The местност, as the import or the farm named it."
+                },
+                "crops": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "The crops for the year, in record order (a catch crop is a second one); empty when none is known."
+                },
+                "cropSource": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "season",
+                    "current",
+                    null
+                  ],
+                  "description": "\`season\` — the field’s «История» record for the year; \`current\` — the current harvest year has no record, so today’s crop; null — no crop known."
+                }
+              },
+              "required": [
+                "id",
+                "locationId",
+                "name",
+                "displayName",
+                "areaHa",
+                "locality",
+                "crops",
+                "cropSource"
+              ]
+            }
+          }
+        },
+        "required": [
+          "ekatte",
+          "name",
+          "areaHa",
+          "fields"
+        ]
+      },
+      "description": "Named землища first, alphabetically; the fields naming none last (both \`ekatte\` and \`name\` null)."
+    },
+    "areasByYear": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "year": {
+            "type": "integer"
+          },
+          "areaHa": {
+            "type": "number",
+            "description": "Each field with a crop that year once."
+          },
+          "crops": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "crop": {
+                  "type": "string"
+                },
+                "areaHa": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "crop",
+                "areaHa"
+              ]
+            }
+          }
+        },
+        "required": [
+          "year",
+          "areaHa",
+          "crops"
+        ]
+      }
+    },
+    "areaIsToday": {
+      "type": "boolean",
+      "enum": [
+        true
+      ],
+      "description": "Past years are reckoned at today’s areas — say so."
+    },
+    "truncated": {
+      "type": "boolean",
+      "description": "The farm has more fields than one report reads."
+    }
+  },
+  "required": [
+    "year",
+    "currentYear",
+    "years",
+    "districts",
+    "areasByYear",
+    "areaIsToday",
+    "truncated"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: FileIntegrityResult 1`] = `
 "{
   "type": "object",
@@ -17623,6 +17804,268 @@ exports[`API contract — per-schema snapshots schema: LandscapeFeatureReshaped 
   },
   "required": [
     "id"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: LaunchFlagSnapshot 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "key": {
+      "type": "string"
+    },
+    "exists": {
+      "type": "boolean",
+      "description": "False when no row existed before the launch. A rollback leaves such a flag OFF."
+    },
+    "enabled": {
+      "type": "boolean"
+    },
+    "cohorts": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "key",
+    "exists",
+    "enabled",
+    "cohorts"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: LaunchGuardStatus 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "mode": {
+      "type": "string",
+      "enum": [
+        "dry_run",
+        "enforce"
+      ],
+      "description": "\`dry_run\` while the \`launch.rollback-dry-run\` flag is on: a breach is logged and mailed, and nothing changes. Absent flag means \`enforce\`."
+    },
+    "streak": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "description": "Consecutive breached readings so far. NULL when Redis cannot be read, in which case the guard trips on the FIRST breached reading."
+    },
+    "tripAfterReadings": {
+      "type": "integer"
+    },
+    "verdict": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "ok",
+            "breached",
+            "unknown"
+          ]
+        },
+        "breached": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "delivery",
+              "moderationQueue",
+              "apiErrors"
+            ]
+          }
+        },
+        "delivery": {
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "enum": [
+                "ok",
+                "breached",
+                "insufficient",
+                "unknown"
+              ]
+            },
+            "p95Ms": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "samples": {
+              "type": "number"
+            },
+            "realtimeP95Ms": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "pushP95Ms": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "state",
+            "p95Ms",
+            "samples",
+            "realtimeP95Ms",
+            "pushP95Ms"
+          ]
+        },
+        "moderationQueue": {
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "enum": [
+                "ok",
+                "breached",
+                "empty",
+                "unknown"
+              ]
+            },
+            "oldestAgeMinutes": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "state",
+            "oldestAgeMinutes"
+          ]
+        },
+        "apiErrors": {
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "enum": [
+                "ok",
+                "breached",
+                "insufficient",
+                "unknown"
+              ]
+            },
+            "requests": {
+              "type": "number"
+            },
+            "errors": {
+              "type": "number"
+            },
+            "errorRate": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "state",
+            "requests",
+            "errors",
+            "errorRate"
+          ]
+        },
+        "redisMemory": {
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "enum": [
+                "ok",
+                "high",
+                "unbounded",
+                "unknown"
+              ]
+            },
+            "usedRatio": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "state",
+            "usedRatio"
+          ]
+        }
+      },
+      "required": [
+        "state",
+        "breached",
+        "delivery",
+        "moderationQueue",
+        "apiErrors",
+        "redisMemory"
+      ],
+      "description": "The same social SLO verdict \`/api/readyz\` reports as \`capabilities.socialSlo\`."
+    }
+  },
+  "required": [
+    "mode",
+    "streak",
+    "tripAfterReadings",
+    "verdict"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: LaunchState 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "state": {
+      "type": "string",
+      "enum": [
+        "open",
+        "closed"
+      ]
+    },
+    "mode": {
+      "type": "string",
+      "enum": [
+        "launch",
+        "rehearsal"
+      ],
+      "description": "Present when \`state\` is \`open\`."
+    },
+    "openedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "snapshot": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/LaunchFlagSnapshot"
+      },
+      "description": "The pre-launch rows a rollback restores. Present when \`state\` is \`open\`."
+    },
+    "lastRolledBackAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time",
+      "description": "Present when \`state\` is \`closed\`: the newest \`launch\` chain entry, if any."
+    }
+  },
+  "required": [
+    "state"
   ]
 }"
 `;
