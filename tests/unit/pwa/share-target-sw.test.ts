@@ -16,6 +16,7 @@ import path from 'node:path';
 import { PHOTO_HINT_MEDIA } from '@/app-layer/ai/photo-hint-reader';
 import { discardSharedPhoto, readSharedPhoto, SHARE_STASH_MAX_AGE_MS } from '@/lib/pwa/share-stash';
 import { FakeCacheStorage } from './fake-cache-storage';
+import { blankNonCode } from '../../helpers/blank-non-code';
 
 /**
  * `PHOTO_HINT_MAX_BYTES`, read from the usecase's SOURCE: importing the
@@ -23,7 +24,7 @@ import { FakeCacheStorage } from './fake-cache-storage';
  * (it cannot import `src/`), and the last describe holds the two equal.
  */
 function constantFrom(file: string, name: string): number {
-    const src = fs.readFileSync(path.join(process.cwd(), file), 'utf8');
+    const src = blankNonCode(fs.readFileSync(path.join(process.cwd(), file), 'utf8'));
     const m = src.match(new RegExp(`const ${name} = ([0-9 *]+);`));
     if (!m) throw new Error(`${name} not found in ${file}`);
     return Function(`return (${m[1]});`)() as number;

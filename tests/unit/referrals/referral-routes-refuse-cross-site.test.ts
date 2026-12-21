@@ -27,6 +27,7 @@ jest.mock('@/app-layer/usecases/referral-leads', () => ({
 import { POST as openBeacon } from '@/app/api/public/referrals/open/route';
 import { POST as leadRoute } from '@/app/api/public/referrals/lead/route';
 import { REFERRAL_COOKIE } from '@/lib/referrals/code';
+import { blankNonCode } from '../../helpers/blank-non-code';
 
 const params = { params: Promise.resolve({}) };
 let ip = 0;
@@ -103,7 +104,7 @@ describe('POST /api/public/referrals/lead', () => {
 
 describe('the real clients send what the routes require', () => {
     it.each(['ReferralOpenBeacon.tsx', 'ReferralLeadForm.tsx'])('%s posts application/json via fetch', (file) => {
-        const src = readFileSync(path.join(process.cwd(), 'src/app/r/[code]', file), 'utf8');
+        const src = blankNonCode(readFileSync(path.join(process.cwd(), 'src/app/r/[code]', file), 'utf8'));
         expect(src).toMatch(/'Content-Type': 'application\/json'/);
         expect(src).not.toMatch(/sendBeacon/);
     });
