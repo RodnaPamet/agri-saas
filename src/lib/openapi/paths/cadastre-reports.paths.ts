@@ -54,6 +54,7 @@ import {
     CadastreWithinRequestSchema,
     FieldCadastreResponseSchema,
 } from '@/lib/dto/cadastre-search.dto';
+import { FieldsByDistrictSchema } from '@/lib/dto/fields-by-district.dto';
 import { codedErrorResponses, op } from './helpers';
 
 const TenantParams = z.object({
@@ -400,6 +401,27 @@ export function registerCadastreAndReportPaths(registry: OpenAPIRegistry): void 
                 'application/pdf': z.string().openapi({ format: 'binary' }),
             },
         },
+    });
+
+    op(registry, {
+        method: 'get',
+        path: '/api/t/{tenantSlug}/reports/fields-by-district',
+        operationId: 'getFieldsByDistrict',
+        summary: 'Fields by землище, and sown area by year',
+        description:
+            '«Полета по землища» (agrent-ios #807; owner 2026-12-21). The farm’s fields grouped by землище for one HARVEST ' +
+            'year, and the sown area per year. A field’s crop for a year is its «История» record for that year; for the ' +
+            'current harvest year with none, its current crop. Every year is reckoned at TODAY’s areas (`areaIsToday`). ' +
+            'October–December already count toward the next harvest.',
+        tags: ['Reports'],
+        params: TenantParams,
+        query: z.object({
+            year: z.string().optional().openapi({ description: 'A four-digit harvest year; omit for the current one.', example: '2026' }),
+        }),
+        success: { status: 200, description: 'The report.', schema: FieldsByDistrictSchema },
+        extraResponses: codedErrorResponses({
+            400: '`REPORT_YEAR_INVALID` — `year` is not a four-digit year between 1990 and 2100.',
+        }),
     });
 
     op(registry, {

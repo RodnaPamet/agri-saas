@@ -2725,6 +2725,11 @@
       "documented": true
     },
     {
+      "path": "/api/t/{tenantSlug}/reports/fields-by-district",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/reports/rent-roll",
       "status": "live",
       "documented": true
