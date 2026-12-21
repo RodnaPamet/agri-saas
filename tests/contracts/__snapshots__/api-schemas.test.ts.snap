@@ -17546,11 +17546,17 @@ exports[`API contract — per-schema snapshots schema: LandOwner 1`] = `
       "items": {
         "type": "object",
         "properties": {
-          "parcelId": {
+          "propertyId": {
             "type": "string"
           },
-          "parcelName": {
+          "cadastralId": {
             "type": "string"
+          },
+          "locality": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "numerator": {
             "type": "integer"
@@ -17560,8 +17566,9 @@ exports[`API contract — per-schema snapshots schema: LandOwner 1`] = `
           }
         },
         "required": [
-          "parcelId",
-          "parcelName",
+          "propertyId",
+          "cadastralId",
+          "locality",
           "numerator",
           "denominator"
         ]
@@ -17623,6 +17630,184 @@ exports[`API contract — per-schema snapshots schema: LandOwner 1`] = `
     "shares",
     "heirs",
     "heirOf"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: LandProperty 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "cadastralId": {
+      "type": "string",
+      "description": "Dotted: ЕКАТТЕ.масив.имот.",
+      "example": "20688.13.2"
+    },
+    "areaDca": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "locality": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "landCategory": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "parcelId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The farm's field it lies in, when known."
+    },
+    "shares": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "ownerId": {
+            "type": "string"
+          },
+          "numerator": {
+            "type": "integer"
+          },
+          "denominator": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ownerId",
+          "numerator",
+          "denominator"
+        ]
+      },
+      "description": "The deed shares on record — not read down the heirs; that is \`…/owners\`."
+    },
+    "leaseIds": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "The lease contracts that list it."
+    }
+  },
+  "required": [
+    "id",
+    "cadastralId",
+    "areaDca",
+    "locality",
+    "landCategory",
+    "parcelId",
+    "shares",
+    "leaseIds"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: LandPropertyOwners 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "propertyId": {
+      "type": "string"
+    },
+    "holders": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "ownerId": {
+            "type": "string"
+          },
+          "fullName": {
+            "type": "string"
+          },
+          "numerator": {
+            "type": "integer"
+          },
+          "denominator": {
+            "type": "integer"
+          },
+          "via": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "ownerId": {
+                  "type": "string"
+                },
+                "fullName": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "ownerId",
+                "fullName"
+              ]
+            },
+            "description": "The deceased owners the share came through, nearest first."
+          }
+        },
+        "required": [
+          "ownerId",
+          "fullName",
+          "numerator",
+          "denominator",
+          "via"
+        ]
+      }
+    },
+    "total": {
+      "type": "object",
+      "properties": {
+        "numerator": {
+          "type": "integer"
+        },
+        "denominator": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "numerator",
+        "denominator"
+      ]
+    },
+    "unresolved": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "ownerId": {
+            "type": "string"
+          },
+          "fullName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ownerId",
+          "fullName"
+        ]
+      },
+      "description": "Deceased owners with no heirs recorded."
+    }
+  },
+  "required": [
+    "propertyId",
+    "holders",
+    "total",
+    "unresolved"
   ]
 }"
 `;
@@ -24583,103 +24768,6 @@ exports[`API contract — per-schema snapshots schema: ParcelMergeRequest 1`] = 
     "name"
   ],
   "description": "Union ≥2 of the location’s parcels into one new parcel. The originals are SOFT-DELETED and their ids stop resolving — the response carries the new parcel only."
-}"
-`;
-
-exports[`API contract — per-schema snapshots schema: ParcelOwners 1`] = `
-"{
-  "type": "object",
-  "properties": {
-    "parcelId": {
-      "type": "string"
-    },
-    "holders": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "properties": {
-          "ownerId": {
-            "type": "string"
-          },
-          "fullName": {
-            "type": "string"
-          },
-          "numerator": {
-            "type": "integer"
-          },
-          "denominator": {
-            "type": "integer"
-          },
-          "via": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "ownerId": {
-                  "type": "string"
-                },
-                "fullName": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "ownerId",
-                "fullName"
-              ]
-            },
-            "description": "The deceased owners the share came through, nearest first."
-          }
-        },
-        "required": [
-          "ownerId",
-          "fullName",
-          "numerator",
-          "denominator",
-          "via"
-        ]
-      }
-    },
-    "total": {
-      "type": "object",
-      "properties": {
-        "numerator": {
-          "type": "integer"
-        },
-        "denominator": {
-          "type": "integer"
-        }
-      },
-      "required": [
-        "numerator",
-        "denominator"
-      ]
-    },
-    "unresolved": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "properties": {
-          "ownerId": {
-            "type": "string"
-          },
-          "fullName": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "ownerId",
-          "fullName"
-        ]
-      },
-      "description": "Deceased owners with no heirs recorded."
-    }
-  },
-  "required": [
-    "parcelId",
-    "holders",
-    "total",
-    "unresolved"
-  ]
 }"
 `;
 

@@ -9,6 +9,11 @@ import {
     LandOwnerSchema,
     LandOwnerSharesSchema,
 } from '@/app-layer/schemas/land-owner.schemas';
+import {
+    LandPropertySchema,
+    LandPropertyUpdateSchema,
+    LeasePropertiesSchema,
+} from '@/app-layer/schemas/land-property.schemas';
 
 const TenantParams = z.object({
     tenantSlug: z.string().openapi({ param: { name: 'tenantSlug', in: 'path' }, example: 'acme' }),
@@ -16,8 +21,11 @@ const TenantParams = z.object({
 const OwnerParams = TenantParams.extend({
     ownerId: z.string().openapi({ param: { name: 'ownerId', in: 'path' } }),
 });
-const ParcelParams = TenantParams.extend({
-    parcelId: z.string().openapi({ param: { name: 'parcelId', in: 'path' } }),
+const PropertyParams = TenantParams.extend({
+    propertyId: z.string().openapi({ param: { name: 'propertyId', in: 'path' } }),
+});
+const LeaseParams = TenantParams.extend({
+    leaseId: z.string().openapi({ param: { name: 'leaseId', in: 'path' } }),
 });
 
 const Owner = z
@@ -32,8 +40,9 @@ const Owner = z
             description: 'Other people on the register with the same name, for the farmer to compare. No ЕГН is stored, so a namesake is flagged, never refused.',
         }),
         shares: z.array(z.object({
-            parcelId: z.string(),
-            parcelName: z.string(),
+            propertyId: z.string(),
+            cadastralId: z.string(),
+            locality: z.string().nullable(),
             numerator: z.number().int(),
             denominator: z.number().int(),
         })),
@@ -43,9 +52,9 @@ const Owner = z
     .openapi('LandOwner');
 
 const Person = z.object({ ownerId: z.string(), fullName: z.string() });
-const ParcelOwners = z
+const PropertyOwners = z
     .object({
-        parcelId: z.string(),
+        propertyId: z.string(),
         holders: z.array(Person.extend({
             numerator: z.number().int(),
             denominator: z.number().int(),
@@ -54,7 +63,21 @@ const ParcelOwners = z
         total: z.object({ numerator: z.number().int(), denominator: z.number().int() }),
         unresolved: z.array(Person).openapi({ description: 'Deceased owners with no heirs recorded.' }),
     })
-    .openapi('ParcelOwners');
+    .openapi('LandPropertyOwners');
+
+const Property = z
+    .object({
+        id: z.string(),
+        cadastralId: z.string().openapi({ description: 'Dotted: ЕКАТТЕ.масив.имот.', example: '20688.13.2' }),
+        areaDca: z.number().nullable(),
+        locality: z.string().nullable(),
+        landCategory: z.string().nullable(),
+        parcelId: z.string().nullable().openapi({ description: 'The farm\'s field it lies in, when known.' }),
+        shares: z.array(z.object({ ownerId: z.string(), numerator: z.number().int(), denominator: z.number().int() }))
+            .openapi({ description: 'The deed shares on record — not read down the heirs; that is `…/owners`.' }),
+        leaseIds: z.array(z.string()).openapi({ description: 'The lease contracts that list it.' }),
+    })
+    .openapi('LandProperty');
 
 const Ack = z.object({ id: z.string() });
 
@@ -101,7 +124,7 @@ export function registerLandOwnerPaths(registry: OpenAPIRegistry): void {
         path: '/api/t/{tenantSlug}/arenda/owners/{ownerId}',
         operationId: 'deleteLandOwner',
         summary: 'Remove a person from the register',
-        description: 'Their shares and inheritance links go with them, so the parcels still add up.',
+        description: 'Their shares and inheritance links go with them, so the имоти still add up.',
         tags: ['Leases'],
         params: OwnerParams,
         extraResponses: codedErrorResponses({ 404: 'LAND_OWNER_NOT_FOUND.' }),
@@ -112,13 +135,13 @@ export function registerLandOwnerPaths(registry: OpenAPIRegistry): void {
         path: '/api/t/{tenantSlug}/arenda/owners/{ownerId}/shares',
         operationId: 'setLandOwnerShares',
         summary: 'A person\'s deed shares, as a whole list',
-        description: 'Replaces the list. Each parcel\'s shares, everybody\'s together, may not exceed the whole.',
+        description: 'Replaces the list. A share is of a cadastral имот (owner, 2026-12-21). Each имот\'s shares, everybody\'s together, may not exceed the whole.',
         tags: ['Leases'],
         params: OwnerParams,
         body: LandOwnerSharesSchema,
         extraResponses: codedErrorResponses({
-            400: 'INVALID_JSON, INVALID_BODY, LAND_SHARE_PARCEL_TWICE, LAND_SHARE_OVER_WHOLE, LAND_SHARES_EXCEED_PARCEL (`params.parcel`, `params.total`).',
-            404: 'LAND_OWNER_NOT_FOUND, LAND_SHARE_PARCEL_NOT_FOUND.',
+            400: 'INVALID_JSON, INVALID_BODY, LAND_SHARE_PROPERTY_TWICE, LAND_SHARE_OVER_WHOLE, LAND_SHARES_EXCEED_PROPERTY (`params.property`, `params.total`).',
+            404: 'LAND_OWNER_NOT_FOUND, LAND_PROPERTY_NOT_FOUND.',
         }),
         success: { status: 200, description: 'Recorded.', schema: z.object({ id: z.string(), shares: z.number().int() }) },
     });
@@ -139,13 +162,88 @@ export function registerLandOwnerPaths(registry: OpenAPIRegistry): void {
     });
     op(registry, {
         method: 'get',
-        path: '/api/t/{tenantSlug}/arenda/parcels/{parcelId}/owners',
-        operationId: 'getParcelOwners',
-        summary: 'Who holds a parcel today',
+        path: '/api/t/{tenantSlug}/arenda/properties',
+        operationId: 'listLandProperties',
+        summary: 'The register\'s cadastral имоти',
+        description: 'What owners hold ideal shares of (#3636; owner, 2026-12-21: an имот, not a field). Ordered by КИ.',
+        tags: ['Leases'],
+        params: TenantParams,
+        success: { status: 200, description: 'The имоти.', schema: z.object({ properties: z.array(Property) }) },
+    });
+    op(registry, {
+        method: 'post',
+        path: '/api/t/{tenantSlug}/arenda/properties',
+        operationId: 'createLandProperty',
+        summary: 'Add an имот to the register',
+        description: 'The КИ is checked and stored dotted («20688-13-2» is «20688.13.2»). A farm lists an имот once.',
+        tags: ['Leases'],
+        params: TenantParams,
+        body: LandPropertySchema,
+        extraResponses: codedErrorResponses({
+            400: 'INVALID_JSON, INVALID_BODY, LAND_PROPERTY_CADASTRAL_ID_INVALID, LAND_PROPERTY_EXISTS (`params.existingId`).',
+            404: 'LAND_PROPERTY_FIELD_NOT_FOUND.',
+        }),
+        success: { status: 201, description: 'Added.', schema: Property },
+    });
+    op(registry, {
+        method: 'patch',
+        path: '/api/t/{tenantSlug}/arenda/properties/{propertyId}',
+        operationId: 'updateLandProperty',
+        summary: 'Change an имот',
+        tags: ['Leases'],
+        params: PropertyParams,
+        body: LandPropertyUpdateSchema,
+        extraResponses: codedErrorResponses({
+            400: 'INVALID_JSON, INVALID_BODY, LAND_PROPERTY_CADASTRAL_ID_INVALID, LAND_PROPERTY_EXISTS.',
+            404: 'LAND_PROPERTY_NOT_FOUND, LAND_PROPERTY_FIELD_NOT_FOUND.',
+        }),
+        success: { status: 200, description: 'Changed.', schema: Property },
+    });
+    op(registry, {
+        method: 'delete',
+        path: '/api/t/{tenantSlug}/arenda/properties/{propertyId}',
+        operationId: 'deleteLandProperty',
+        summary: 'Take an имот off the register',
+        description: 'Soft: the row stays for the record; its shares and lease links stop being read.',
+        tags: ['Leases'],
+        params: PropertyParams,
+        extraResponses: codedErrorResponses({ 404: 'LAND_PROPERTY_NOT_FOUND.' }),
+        success: { status: 200, description: 'Removed.', schema: Ack },
+    });
+    op(registry, {
+        method: 'get',
+        path: '/api/t/{tenantSlug}/arenda/properties/{propertyId}/owners',
+        operationId: 'getLandPropertyOwners',
+        summary: 'Who holds an имот today',
         description: 'The deed shares read down the inheritance chain, in exact fractions.',
         tags: ['Leases'],
-        params: ParcelParams,
-        extraResponses: codedErrorResponses({ 404: 'LAND_SHARE_PARCEL_NOT_FOUND.' }),
-        success: { status: 200, description: 'The holders.', schema: ParcelOwners },
+        params: PropertyParams,
+        extraResponses: codedErrorResponses({ 404: 'LAND_PROPERTY_NOT_FOUND.' }),
+        success: { status: 200, description: 'The holders.', schema: PropertyOwners },
+    });
+    op(registry, {
+        method: 'get',
+        path: '/api/t/{tenantSlug}/arenda/leases/{leaseId}/properties',
+        operationId: 'getLeaseProperties',
+        summary: 'The имоти a lease contract covers',
+        description: 'A lease made before the register lists none until someone links it; it keeps its lessor name.',
+        tags: ['Leases'],
+        params: LeaseParams,
+        extraResponses: codedErrorResponses({ 404: 'LEASE_NOT_FOUND.' }),
+        success: { status: 200, description: 'The имоти.', schema: z.object({ properties: z.array(Property) }) },
+    });
+    op(registry, {
+        method: 'put',
+        path: '/api/t/{tenantSlug}/arenda/leases/{leaseId}/properties',
+        operationId: 'setLeaseProperties',
+        summary: 'A lease contract\'s имоти, as a whole list',
+        tags: ['Leases'],
+        params: LeaseParams,
+        body: LeasePropertiesSchema,
+        extraResponses: codedErrorResponses({
+            400: 'INVALID_JSON, INVALID_BODY.',
+            404: 'LEASE_NOT_FOUND, LAND_PROPERTY_NOT_FOUND.',
+        }),
+        success: { status: 200, description: 'Recorded.', schema: z.object({ leaseId: z.string(), properties: z.number().int() }) },
     });
 }

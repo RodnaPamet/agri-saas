@@ -483,11 +483,14 @@ const LIST_MODELS_TENANT_INDEX_SUFFICIENT: Record<string, string> = {
         'listLeasePayments findMany filters by (tenantId, leaseId, deletedAt), orders by paidAt/createdAt desc, take:200 — covered by @@index([tenantId, leaseId]); a lease settles a handful of times per season so the date sort runs over a tiny set. The rent-roll aggregation reads payments through a raw-SQL LEFT JOIN grouped by leaseId and filtered on (tenantId, deletedAt, seasonYear) — served by @@index([tenantId, seasonYear]).',
     // «Аренда» owners and heirs register (#3636).
     LandOwner:
-        'listLandOwners / getParcelOwners findMany by (tenantId, deletedAt), ordered by createdAt, take:2000 — covered by @@index([tenantId, deletedAt]); a farm register is hundreds of people, and the names are encrypted so the by-name sort happens in memory after decryption.',
+        'listLandOwners / getPropertyOwners findMany by (tenantId, deletedAt), ordered by createdAt, take:2000 — covered by @@index([tenantId, deletedAt]); a farm register is hundreds of people, and the names are encrypted so the by-name sort happens in memory after decryption.',
     LandOwnerShare:
-        'findMany by (tenantId, ownerId) or (tenantId, parcelId), bounded — covered by @@index([tenantId, ownerId]) and @@index([tenantId, parcelId]).',
+        'findMany by (tenantId, ownerId) or (tenantId, propertyId), bounded — covered by @@index([tenantId, ownerId]) and @@index([tenantId, propertyId]).',
     LandOwnerHeir:
         'findMany by (tenantId, deceasedId) or the whole farm links (tenantId), bounded take:10000 — covered by @@index([tenantId, deceasedId]) / [tenantId, heirId]; a register has at most a few hundred inheritance links.',
+    // The register's cadastral имоти (#3636; owner, 2026-12-21).
+    LandProperty:
+        'listLandProperties / getLeaseProperties findMany by (tenantId, deletedAt), ordered by cadastralId, take:5000 — covered by @@index([tenantId, cadastralId]); a farm leases hundreds of имоти.',
     // A farm's map markers (#3661).
     FarmMarker:
         'listFarmMarkers findMany by tenantId, ordered by createdAt desc, take:1000 — covered by @@index([tenantId, createdAt]); a farm keeps tens of pins.',

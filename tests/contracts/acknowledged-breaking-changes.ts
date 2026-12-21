@@ -106,6 +106,9 @@ const ACCESS_REVIEW_RETIREMENT_SCHEMAS: readonly string[] = [
     'AccessReviewPerson',
 ];
 
+/** The PR that moved the land register's shares onto имоти (#3636). */
+const LAND_PROPERTY_PR = 3700;
+
 const ACCESS_REVIEW_RETIREMENT_WHY =
     'Removed with the access-review campaigns surface. Owner ruling 2026-12-10 '
     + '\u2014 "Retire it \u2014 nobody uses it" \u2014 answered on the '
@@ -732,6 +735,22 @@ export const ACKNOWLEDGED_BREAKING_CHANGES: readonly AcknowledgedBreakingChange[
         date: '2026-12-10',
         why: MODULE_KEY_NARROWING_WHY,
     },
+    // #3636 (owner, 2026-12-21): an owner's share is of a cadastral ИМОТ, not
+    // of a field. Production held 0 LandOwner / LandOwnerShare rows; no client
+    // read the field shape (the web page changed in this PR, the phone screens
+    // were never built).
+    ...([
+        { kind: 'property-removed', schema: 'LandOwner', property: 'shares[].parcelId' },
+        { kind: 'property-removed', schema: 'LandOwner', property: 'shares[].parcelName' },
+        { kind: 'schema-removed', schema: 'ParcelOwners' },
+        { kind: 'property-now-required', schema: 'PUT /api/t/{tenantSlug}/arenda/owners/{ownerId}/shares -> request', property: 'shares[].propertyId' },
+    ] as const).map((f) => ({
+        ...f,
+        contractVersion: 3,
+        pr: LAND_PROPERTY_PR,
+        date: '2026-12-21',
+        why: 'Owner ruling 2026-12-21: shares are of a cadastral имот, not a field; the register held no rows in production and no client read the field shape.',
+    })),
     ...ACCESS_REVIEW_RETIREMENT_SCHEMAS.map((schema) => ({
         kind: 'schema-removed',
         schema,

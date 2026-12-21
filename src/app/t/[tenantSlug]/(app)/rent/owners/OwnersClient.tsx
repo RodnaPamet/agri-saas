@@ -4,7 +4,7 @@
  * «Собственици и наследници» — the «Аренда» register (#3636, owner
  * 2026-12-20: the owners and heirs register first). People without ЕГН (name,
  * address, phone), their deed shares as exact fractions, a deceased owner's
- * heirs, and who holds a parcel today read down the chain. A likely duplicate
+ * heirs, and who holds an имот today read down the chain. A likely duplicate
  * is flagged for the farmer to look at, never refused.
  */
 import { useMemo, useState } from 'react';
@@ -28,6 +28,7 @@ import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useTenantApiUrl, useTenantHref } from '@/lib/tenant-context-provider';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { cn } from '@/lib/cn';
+import { PropertiesSection, propertyLabel, type LandPropertyRow } from './PropertiesSection';
 
 export interface LandOwnerRow {
     id: string;
@@ -37,18 +38,12 @@ export interface LandOwnerRow {
     notes: string | null;
     deceasedAt: string | null;
     possibleDuplicateOf: string[];
-    shares: Array<{ parcelId: string; parcelName: string; numerator: number; denominator: number }>;
+    shares: Array<{ propertyId: string; cadastralId: string; locality: string | null; numerator: number; denominator: number }>;
     heirs: Array<{ heirId: string; numerator: number; denominator: number }>;
     heirOf: Array<{ deceasedId: string; numerator: number; denominator: number }>;
 }
 
-interface ParcelOption {
-    id: string;
-    name: string;
-    locationName: string;
-}
-
-interface ParcelOwners {
+interface PropertyOwners {
     holders: Array<{
         ownerId: string;
         fullName: string;
@@ -79,12 +74,13 @@ export function OwnersClient({ canWrite }: { canWrite: boolean }) {
     const apiUrl = useTenantApiUrl();
     const { formatDate } = useDateFormat();
     const ownersQ = useTenantSWR<{ owners: LandOwnerRow[] }>('/arenda/owners');
-    const parcelsQ = useTenantSWR<{ parcels: ParcelOption[] }>('/leases/parcel-options');
+    const propertiesQ = useTenantSWR<{ properties: LandPropertyRow[] }>('/arenda/properties');
     const owners = ownersQ.data?.owners ?? NO_OWNERS;
     const nameOf = useMemo(() => new Map(owners.map((o) => [o.id, o.fullName])), [owners]);
-    const parcelOptions: ComboboxOption[] = useMemo(
-        () => (parcelsQ.data?.parcels ?? []).map((p) => ({ value: p.id, label: `${p.name} · ${p.locationName}` })),
-        [parcelsQ.data],
+    // Shares are of a cadastral имот (owner, 2026-12-21), not of a field.
+    const propertyOptions: ComboboxOption[] = useMemo(
+        () => (propertiesQ.data?.properties ?? []).map((p) => ({ value: p.id, label: propertyLabel(p) })),
+        [propertiesQ.data],
     );
     const [editing, setEditing] = useState<LandOwnerRow | 'new' | null>(null);
     const [sharesFor, setSharesFor] = useState<LandOwnerRow | null>(null);
@@ -129,7 +125,12 @@ export function OwnersClient({ canWrite }: { canWrite: boolean }) {
                 ) : null}
             />
             {error ? <p className="text-content-error">{error}</p> : null}
-            <ParcelHolders parcelOptions={parcelOptions} />
+            <PropertiesSection
+                properties={propertiesQ.data?.properties ?? []}
+                canWrite={canWrite}
+                onChanged={() => { void propertiesQ.mutate(); void ownersQ.mutate(); }}
+            />
+            <PropertyHolders propertyOptions={propertyOptions} />
             {ownersQ.isLoading && !ownersQ.data ? null : visible.length === 0 ? (
                 <EmptyState title={t('noneTitle')} description={t('noneBody')} />
             ) : (
@@ -151,7 +152,7 @@ export function OwnersClient({ canWrite }: { canWrite: boolean }) {
                             {o.shares.length > 0 ? (
                                 <p className="text-sm">
                                     {t('sharesLine', {
-                                        list: o.shares.map((s) => `${s.parcelName} ${fraction(s.numerator, s.denominator)}`).join(', '),
+                                        list: o.shares.map((s) => `${s.cadastralId} ${fraction(s.numerator, s.denominator)}`).join(', '),
                                     })}
                                 </p>
                             ) : null}
@@ -186,16 +187,17 @@ export function OwnersClient({ canWrite }: { canWrite: boolean }) {
             {sharesFor ? (
                 <FractionsModal
                     title={t('sharesTitle', { name: sharesFor.fullName })}
-                    targetLabel={t('parcel')}
-                    options={parcelOptions}
-                    initial={sharesFor.shares.map((s) => ({ target: s.parcelId, numerator: String(s.numerator), denominator: String(s.denominator) }))}
+                    targetLabel={t('propertyPick')}
+                    options={propertyOptions}
+                    initial={sharesFor.shares.map((s) => ({ target: s.propertyId, numerator: String(s.numerator), denominator: String(s.denominator) }))}
                     onClose={() => setSharesFor(null)}
                     save={async (rows) => {
                         await apiPut(apiUrl(`/arenda/owners/${sharesFor.id}/shares`), {
-                            shares: rows.map((r) => ({ parcelId: r.target, numerator: Number(r.numerator), denominator: Number(r.denominator) })),
+                            shares: rows.map((r) => ({ propertyId: r.target, numerator: Number(r.numerator), denominator: Number(r.denominator) })),
                         });
                         setSharesFor(null);
                         void ownersQ.mutate();
+                        void propertiesQ.mutate();
                     }}
                 />
             ) : null}
@@ -219,21 +221,21 @@ export function OwnersClient({ canWrite }: { canWrite: boolean }) {
     );
 }
 
-/** Who holds a parcel today, read down the heirs. */
-function ParcelHolders({ parcelOptions }: { parcelOptions: ComboboxOption[] }) {
+/** Who holds an имот today, read down the heirs. */
+function PropertyHolders({ propertyOptions }: { propertyOptions: ComboboxOption[] }) {
     const t = useTranslations('ag.landOwners');
-    const [parcelId, setParcelId] = useState<string | null>(null);
-    const q = useTenantSWR<ParcelOwners>(parcelId ? `/arenda/parcels/${parcelId}/owners` : null);
+    const [propertyId, setPropertyId] = useState<string | null>(null);
+    const q = useTenantSWR<PropertyOwners>(propertyId ? `/arenda/properties/${propertyId}/owners` : null);
     const whole = q.data && q.data.total.numerator === q.data.total.denominator;
     return (
-        <section className={cn(cardVariants(), 'space-y-tight')} id="land-parcel-holders">
+        <section className={cn(cardVariants(), 'space-y-tight')} id="land-property-holders">
             <Heading level={2}>{t('holdersTitle')}</Heading>
-            <FormField label={t('parcel')}>
+            <FormField label={t('propertyPick')}>
                 <Combobox
-                    id="land-holders-parcel"
-                    options={parcelOptions}
-                    selected={parcelOptions.find((o) => o.value === parcelId) ?? null}
-                    setSelected={(o) => setParcelId(o?.value ?? null)}
+                    id="land-holders-property"
+                    options={propertyOptions}
+                    selected={propertyOptions.find((o) => o.value === propertyId) ?? null}
+                    setSelected={(o) => setPropertyId(o?.value ?? null)}
                 />
             </FormField>
             {q.data ? (
@@ -340,7 +342,7 @@ function PersonModal({ owner, onClose, onSaved }: { owner: LandOwnerRow | null; 
     );
 }
 
-/** A list of «X: n/d» rows — a person's parcels, or a deceased person's heirs. */
+/** A list of «X: n/d» rows — a person's имоти, or a deceased person's heirs. */
 function FractionsModal({
     title,
     targetLabel,

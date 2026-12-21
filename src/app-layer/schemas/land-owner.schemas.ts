@@ -25,7 +25,7 @@ const Fraction = {
 export const LandOwnerSharesSchema = z.object({
     /** The owner's whole list: what is sent replaces what was there. */
     shares: z
-        .array(z.object({ parcelId: z.string().min(1).max(64), ...Fraction }))
+        .array(z.object({ propertyId: z.string().min(1).max(64), ...Fraction }))
         .max(500),
 });
 

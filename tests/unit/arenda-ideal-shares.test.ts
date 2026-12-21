@@ -3,15 +3,15 @@
  * three thirds are exactly whole and an heir's part of a deceased owner's
  * share is a product of fractions, never a rounded decimal.
  */
-import { formatFraction, holdingsByParcel } from '@/lib/arenda/ideal-shares';
+import { formatFraction, holdingsByProperty } from '@/lib/arenda/ideal-shares';
 
-const P = 'parcel-1';
+const P = 'property-1';
 
-describe('holdingsByParcel', () => {
+describe('holdingsByProperty', () => {
     it('keeps deed shares as they are when everybody is alive', () => {
-        const r = holdingsByParcel(
+        const r = holdingsByProperty(
             [{ id: 'a', deceased: false }, { id: 'b', deceased: false }],
-            [{ ownerId: 'a', parcelId: P, n: 2, d: 3 }, { ownerId: 'b', parcelId: P, n: 1, d: 3 }],
+            [{ ownerId: 'a', propertyId: P, n: 2, d: 3 }, { ownerId: 'b', propertyId: P, n: 1, d: 3 }],
             [],
         ).get(P)!;
         expect(r.holdings.map((h) => [h.ownerId, formatFraction(h.share)])).toEqual([['a', '2/3'], ['b', '1/3']]);
@@ -21,9 +21,9 @@ describe('holdingsByParcel', () => {
 
     it("passes a deceased owner's share to the heirs at their fractions", () => {
         // A held 1/2 and died; three children inherit equally.
-        const r = holdingsByParcel(
+        const r = holdingsByProperty(
             [{ id: 'a', deceased: true }, { id: 'b', deceased: false }, { id: 'c1', deceased: false }, { id: 'c2', deceased: false }, { id: 'c3', deceased: false }],
-            [{ ownerId: 'a', parcelId: P, n: 1, d: 2 }, { ownerId: 'b', parcelId: P, n: 1, d: 2 }],
+            [{ ownerId: 'a', propertyId: P, n: 1, d: 2 }, { ownerId: 'b', propertyId: P, n: 1, d: 2 }],
             ['c1', 'c2', 'c3'].map((h) => ({ deceasedId: 'a', heirId: h, n: 1, d: 3 })),
         ).get(P)!;
         const byOwner = Object.fromEntries(r.holdings.map((h) => [h.ownerId, formatFraction(h.share)]));
@@ -34,9 +34,9 @@ describe('holdingsByParcel', () => {
 
     it('goes down more than one generation, and sums a person reached twice', () => {
         // A (1/1) → B 1/2, C 1/2; C died → B 1/1 of C's part. B holds the whole.
-        const r = holdingsByParcel(
+        const r = holdingsByProperty(
             [{ id: 'a', deceased: true }, { id: 'b', deceased: false }, { id: 'c', deceased: true }],
-            [{ ownerId: 'a', parcelId: P, n: 1, d: 1 }],
+            [{ ownerId: 'a', propertyId: P, n: 1, d: 1 }],
             [
                 { deceasedId: 'a', heirId: 'b', n: 1, d: 2 },
                 { deceasedId: 'a', heirId: 'c', n: 1, d: 2 },
@@ -48,15 +48,15 @@ describe('holdingsByParcel', () => {
     });
 
     it('names a deceased owner with no heirs recorded, and keeps the share with them', () => {
-        const r = holdingsByParcel([{ id: 'a', deceased: true }], [{ ownerId: 'a', parcelId: P, n: 1, d: 4 }], []).get(P)!;
+        const r = holdingsByProperty([{ id: 'a', deceased: true }], [{ ownerId: 'a', propertyId: P, n: 1, d: 4 }], []).get(P)!;
         expect(r.unresolved).toEqual(['a']);
         expect(formatFraction(r.total)).toBe('1/4');
     });
 
     it('stops on a cycle in the records instead of recursing for ever', () => {
-        const r = holdingsByParcel(
+        const r = holdingsByProperty(
             [{ id: 'a', deceased: true }, { id: 'b', deceased: true }],
-            [{ ownerId: 'a', parcelId: P, n: 1, d: 1 }],
+            [{ ownerId: 'a', propertyId: P, n: 1, d: 1 }],
             [{ deceasedId: 'a', heirId: 'b', n: 1, d: 1 }, { deceasedId: 'b', heirId: 'a', n: 1, d: 1 }],
         ).get(P)!;
         expect(formatFraction(r.total)).toBe('1/1');
