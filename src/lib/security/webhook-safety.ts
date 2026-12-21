@@ -45,18 +45,47 @@
  * reuses layer 1 ALONE — a synchronous zod refinement at write time, say —
  * has no second layer beneath it.
  */
-import { isIP } from 'node:net';
+import { BlockList, isIP } from 'node:net';
 import { lookup } from 'node:dns/promises';
 
-const PRIVATE_V4 = [
-    /^10\./,
-    /^127\./,
-    /^0\./,
-    /^169\.254\./, // link-local incl. cloud metadata 169.254.169.254
-    /^192\.168\./,
-    /^172\.(1[6-9]|2\d|3[0-1])\./, // 172.16/12
-    /^100\.(6[4-9]|[7-9]\d|1[0-1]\d|12[0-7])\./, // CGNAT 100.64/10
-];
+/**
+ * Every special-purpose range in the IANA registries that is not a reachable
+ * public host. A range table rather than prefix regexes: the regexes covered
+ * the familiar half and read `fe90::1` (link-local is a /10, not `fe80:`),
+ * benchmarking space and multicast as public.
+ */
+const NOT_PUBLIC = new BlockList();
+for (const [net, prefix] of [
+    ['0.0.0.0', 8], // "this network"
+    ['10.0.0.0', 8],
+    ['100.64.0.0', 10], // CGNAT
+    ['127.0.0.0', 8],
+    ['169.254.0.0', 16], // link-local incl. cloud metadata
+    ['172.16.0.0', 12],
+    ['192.0.0.0', 24], // IETF protocol assignments
+    ['192.0.2.0', 24], // documentation
+    ['192.88.99.0', 24], // retired 6to4 relay anycast
+    ['192.168.0.0', 16],
+    ['198.18.0.0', 15], // benchmarking
+    ['198.51.100.0', 24], // documentation
+    ['203.0.113.0', 24], // documentation
+    ['224.0.0.0', 4], // multicast
+    ['240.0.0.0', 4], // reserved, incl. broadcast
+] as const) {
+    NOT_PUBLIC.addSubnet(net, prefix, 'ipv4');
+}
+for (const [net, prefix] of [
+    ['2001::', 23], // IETF protocol assignments, incl. Teredo
+    ['2001:db8::', 32], // documentation
+    ['2002::', 16], // 6to4: carries an arbitrary v4 address, and is retired
+    ['3fff::', 20], // documentation
+] as const) {
+    NOT_PUBLIC.addSubnet(net, prefix, 'ipv6');
+}
+
+/** The only v6 block IANA assigns to public hosts; everything else is refused. */
+const V6_GLOBAL_UNICAST = new BlockList();
+V6_GLOBAL_UNICAST.addSubnet('2000::', 3, 'ipv6');
 
 /**
  * Normalise a host for comparison: lowercase, strip IPv6 brackets, strip a
@@ -70,25 +99,43 @@ export function normalizeHost(host: string): string {
     return host.toLowerCase().replace(/^\[/, '').replace(/\]$/, '').replace(/\.$/, '');
 }
 
-/**
- * Expand a v4-mapped IPv6 address to its dotted-quad form, or null.
- *
- * Handles BOTH spellings, which is the point: `::ffff:169.254.169.254` (what a
- * human types) and `::ffff:a9fe:a9fe` (what `new URL()` normalises it to).
- */
-function mappedV4(h: string): string | null {
-    if (!h.startsWith('::ffff:')) return null;
-    const tail = h.slice(7);
-    if (tail.includes('.')) return tail; // already dotted
-    const groups = tail.split(':');
-    if (groups.length !== 2) return null;
-    const [hi, lo] = groups.map((g) => Number.parseInt(g, 16));
-    if (!Number.isInteger(hi) || !Number.isInteger(lo)) return null;
-    return [hi >> 8, hi & 0xff, lo >> 8, lo & 0xff].join('.');
+/** The eight 16-bit groups of a VALID v6 literal (either spelling of the tail). */
+function ipv6Groups(h: string): number[] {
+    let text = h;
+    const dotted = /^(.*:)(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(text);
+    if (dotted) {
+        const [a, b, c, d] = dotted.slice(2).map(Number);
+        text = `${dotted[1]}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
+    }
+    const [head, tail] = text.split('::');
+    const parse = (part: string | undefined) =>
+        part ? part.split(':').map((g) => Number.parseInt(g, 16)) : [];
+    const left = parse(head);
+    const right = parse(tail);
+    return [...left, ...new Array<number>(8 - left.length - right.length).fill(0), ...right];
 }
 
 /**
- * True for a raw IP literal (v4/v6) that is private / loopback / link-local.
+ * The v4 address a v6 literal stands for, or null.
+ *
+ * v4-mapped (`::ffff:0:0/96`) and the NAT64 prefix (`64:ff9b::/96`) are the two
+ * forms where the v4 address is where the packet ends up, so the v4 table must
+ * judge it. They are unwrapped rather than refused because on a NAT64 network
+ * every public v4-only host resolves to the second one. Both spellings of each
+ * reach here: `::ffff:169.254.169.254` and what `new URL()` makes of it,
+ * `::ffff:a9fe:a9fe`.
+ */
+function embeddedV4(h: string): string | null {
+    const g = ipv6Groups(h);
+    const mapped = g.slice(0, 5).every((x) => x === 0) && g[5] === 0xffff;
+    const nat64 = g[0] === 0x64 && g[1] === 0xff9b && g.slice(2, 6).every((x) => x === 0);
+    if (!mapped && !nat64) return null;
+    return [g[6] >> 8, g[6] & 0xff, g[7] >> 8, g[7] & 0xff].join('.');
+}
+
+/**
+ * True for a raw IP literal (v4/v6) that is not a public host address:
+ * private, loopback, link-local, multicast, reserved or documentation space.
  *
  * Returns FALSE for anything that is not an IP literal. That is the fix for
  * #696 defect 1 and it is deliberate: a hostname is not an address, and
@@ -96,18 +143,16 @@ function mappedV4(h: string): string | null {
  * Names are the blocklist's job and DNS's job — see `assertPublicAddress`.
  */
 export function isPrivateAddress(host: string): boolean {
-    const h = normalizeHost(host);
+    // A zone id (`fe80::1%eth0`) names an interface, not a different address.
+    const h = normalizeHost(host).replace(/%.*$/, '');
 
-    const mapped = mappedV4(h);
-    if (mapped) return isPrivateAddress(mapped);
+    const version = isIP(h);
+    if (version === 0) return false; // a NAME, not an address
+    if (version === 4) return NOT_PUBLIC.check(h, 'ipv4');
 
-    if (isIP(h) === 0) return false; // a NAME, not an address
-
-    if (h === '::1' || h === '::' || h === '0.0.0.0') return true;
-    // Link-local + unique-local, now anchored on real v6 syntax rather than a
-    // bare two-letter prefix.
-    if (/^fe80:/.test(h) || /^f[cd][0-9a-f]{2}:/.test(h)) return true;
-    return PRIVATE_V4.some((re) => re.test(h));
+    const v4 = embeddedV4(h);
+    if (v4) return NOT_PUBLIC.check(v4, 'ipv4');
+    return !V6_GLOBAL_UNICAST.check(h, 'ipv6') || NOT_PUBLIC.check(h, 'ipv6');
 }
 
 const BLOCKED_HOSTNAMES = new Set([
@@ -155,25 +200,39 @@ export function checkWebhookUrl(rawUrl: string): WebhookUrlVerdict {
 }
 
 /**
- * Additional rule for a WEB PUSH endpoint: reject a single-label host.
+ * The push services a browser can hand us an endpoint for.
  *
- * Not cosmetic. Inside the production compose network `redis`, `db`,
- * `pgbouncer` and `caddy` all resolve to 172.18.0.x, and `https://redis/`
- * passes `checkWebhookUrl` — a single-label name is neither an IP literal nor
- * a blocked name nor a `.internal` suffix. It also closes the host-less form
- * `https:///wpush/v2/abc`, which `URL` parses with hostname `wpush`.
+ * An ALLOWLIST, because an endpoint is client-supplied and the worker POSTs to
+ * it: "any public https host" lets a caller pick who the worker talks to. The
+ * set is small and slow-moving, since the BROWSER vendor chooses it. Opera,
+ * Samsung Internet, Brave and Edge on Android all use FCM. A browser whose
+ * service is missing gets a 400 at subscribe, which is visible; add it here.
+ */
+const PUSH_SERVICE_HOSTS = new Set([
+    'fcm.googleapis.com',
+    'jmt17.google.com', // Chrome pre-release channels
+]);
+const PUSH_SERVICE_SUFFIXES = [
+    '.push.services.mozilla.com', // Firefox
+    '.notify.windows.com', // Edge / WNS, per-region
+    '.push.apple.com', // Safari
+] as const;
+
+/**
+ * Additional rule for a WEB PUSH endpoint: a known push service, on 443.
  *
- * Every real push service endpoint is an FQDN (`fcm.googleapis.com`,
- * `updates.push.services.mozilla.com`, `web.push.apple.com`,
- * `*.notify.windows.com`), so the rule costs nothing legitimate.
+ * The port is pinned because it is the other half of "who the worker talks to"
+ * and no push service publishes one. This subsumes the earlier single-label
+ * rule (`https://redis/`, and the host-less form that parses to `wpush`).
  */
 export function checkPushEndpoint(rawUrl: string): WebhookUrlVerdict {
     const verdict = checkWebhookUrl(rawUrl);
     if (!verdict.ok) return verdict;
     const host = verdict.host!;
-    if (isIP(host) === 0 && !host.includes('.')) {
-        return { ok: false, reason: `single-label host ${host}`, host };
-    }
+    const known =
+        PUSH_SERVICE_HOSTS.has(host) || PUSH_SERVICE_SUFFIXES.some((s) => host.endsWith(s));
+    if (!known) return { ok: false, reason: `not a known push service ${host}`, host };
+    if (new URL(rawUrl).port !== '') return { ok: false, reason: `unexpected port on ${host}`, host };
     return verdict;
 }
 
@@ -201,8 +260,8 @@ const dnsVerdictCache = new Map<string, { verdict: WebhookUrlVerdict; expiresAt:
  *     be a legitimate target, and failing open here would undo layer 1.
  *
  * What it does NOT close: DNS rebinding. The address is checked, then the HTTP
- * client resolves again, and the answer can change in between. Bounding that
- * window is the caller's socket timeout, not this function's job.
+ * client resolves again, and the answer can change in between. `fetchPublicUrl`
+ * closes that by vetting the address the socket connects to, so send through it.
  */
 export async function assertPublicAddress(host: string): Promise<WebhookUrlVerdict> {
     const h = normalizeHost(host);

@@ -5518,9 +5518,8 @@ mechanism.
   `checkWebhookUrl` (structural — scheme + literal host) and
   `assertPublicAddress` (resolves DNS with `{ all: true }`, refuses if ANY
   address is private, bounded at 2s, fails CLOSED on a resolve error, per-host
-  cached). Web Push additionally uses `checkPushEndpoint`, which adds a
-  single-label-host rejection — `https://redis/` resolves inside the compose
-  network, and the host-less `https:///path` form parses to one.
+  cached). Web Push additionally uses `checkPushEndpoint`, an ALLOWLIST of the
+  known push services (FCM, Mozilla, WNS, Apple), at subscribe AND at send.
   **`isPrivateAddress` returns false for anything that is not an IP literal**,
   and that is deliberate: it used to match `startsWith('fc')` on a raw
   hostname, so it classified `fcm.googleapis.com` — every Chrome/Android push
@@ -5532,8 +5531,8 @@ mechanism.
   URL the caller chose while the responder chooses where the request lands.
   Use `fetchPublicUrl` from `@/lib/security/safe-fetch`, which takes the
   redirect loop back (`redirect: 'manual'`) and re-runs both layers per hop.
-  `web-push` did not need this — it uses raw `https.request` and treats any
-  non-2xx as an error, so there is no `Location` handling to abuse.
+  Web Push goes through it too: `web-push` only BUILDS the request, because its
+  own sender has no total deadline and buffers the response without a cap.
   **`maxRedirects: 0` for any request whose BODY carries a credential**: the
   OIDC token exchange POSTs `client_secret`, and following a redirect would
   re-send it to a host the responder named (#708).
