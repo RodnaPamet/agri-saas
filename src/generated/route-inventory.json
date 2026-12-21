@@ -30,6 +30,11 @@
   ],
   "routes": [
     {
+      "path": "/api/account/ai-consent",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/account/assistant-conversations",
       "status": "live",
       "documented": true

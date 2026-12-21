@@ -416,6 +416,33 @@ const RememberedPointSchema = z
     })
     .openapi('RememberedPoint');
 
+const AiConsentStateSchema = z
+    .object({
+        consentedAt: z.string().datetime({ offset: true }).nullable().openapi({
+            description:
+                'When the caller agreed to AI processing, or `null` when they have not (or '
+                + 'withdrew). Set ONLY under the version in `version`.',
+        }),
+        version: z.string().nullable().openapi({
+            description: 'The consent-text version the caller agreed to, or `null`.',
+        }),
+        currentVersion: z.string().openapi({
+            description:
+                'The consent-text version the server requires now. Send it back as `version` '
+                + 'when recording consent.',
+        }),
+        provider: z.string().openapi({
+            description: 'The external AI provider the caller\'s data is sent to (`Anthropic`).',
+        }),
+        required: z.boolean().openapi({
+            description:
+                'True when the one-time consent screen must be shown before any AI feature: '
+                + 'no consent, or consent under an older `version`. While true, every AI route '
+                + 'answers 403 `AI_CONSENT_REQUIRED`.',
+        }),
+    })
+    .openapi('AiConsentState');
+
 export function registerAccountPaths(registry: OpenAPIRegistry): void {
     op(registry, {
         method: 'get',
@@ -572,6 +599,13 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
                                 + '`AGE_CONFIRMATION_REQUIRED`; present the declaration and '
                                 + 'call `confirmAge`, then refresh the token. Computed live, '
                                 + 'so it can lead the session claim after a flag flip.',
+                        }),
+                        aiConsent: AiConsentStateSchema.openapi({
+                            description:
+                                'The caller\'s AI-processing consent (owner ruling '
+                                + '2026-12-21). When `required` is true, show the one-time '
+                                + 'consent screen before any AI feature and record the answer '
+                                + 'with `recordAiConsent`.',
                         }),
                         avatarUrl: AvatarUrl,
                         deletion: z
@@ -844,6 +878,66 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
             description: 'The stored arrangement, as persisted.',
             schema: z.object({ bottomTabOrder: BottomTabOrder }),
         },
+    });
+
+    op(registry, {
+        method: 'get',
+        path: '/api/account/ai-consent',
+        operationId: 'getAiConsent',
+        summary: "Read the caller's own AI-processing consent",
+        description:
+            'The one-time AI consent (App Store 5.1.2(i); owner ruling 2026-12-21). Before a '
+            + "person's first use of any feature that sends their data to the external AI "
+            + 'provider, a client shows a screen naming the provider and what is sent, with '
+            + 'Agree / Not now. Until the caller has agreed under `currentVersion`, every AI '
+            + 'route — the assistant, the knowledge answer, invoice extraction, the field '
+            + 'briefing and the photo hint — answers 403 `AI_CONSENT_REQUIRED`. The same object '
+            + 'rides `getCurrentUser` as `user.aiConsent`. Per PERSON, across every farm.',
+        tags: ['Account'],
+        success: { status: 200, description: 'The caller\'s consent state.', schema: AiConsentStateSchema },
+    });
+
+    op(registry, {
+        method: 'post',
+        path: '/api/account/ai-consent',
+        operationId: 'recordAiConsent',
+        summary: "Record the caller's AI-processing consent",
+        description:
+            'Send `{ "agree": true, "version": <currentVersion> }` after the person pressed '
+            + 'Agree on the consent screen. `agree` must be the boolean `true` — anything else is '
+            + 'a 400 `AI_CONSENT_NOT_GIVEN`, so "Not now" is simply not calling this. `version` '
+            + 'must equal the server\'s `currentVersion`, else a 400 `AI_CONSENT_VERSION_MISMATCH` '
+            + 'carrying `currentVersion`: the person agreed to the text the client showed, and a '
+            + 'stale text is not consent to the current one. Idempotent — a repeat keeps the '
+            + 'first timestamp.',
+        tags: ['Account'],
+        body: z
+            .object({ agree: z.literal(true), version: z.string() })
+            .openapi('RecordAiConsentRequest'),
+        success: { status: 200, description: 'The stored consent state.', schema: AiConsentStateSchema },
+        extraResponses: {
+            ...rawErrorResponses({}),
+            400: {
+                description:
+                    '`AI_CONSENT_NOT_GIVEN` — `agree` is not `true`; or '
+                    + '`AI_CONSENT_VERSION_MISMATCH` — `version` is not the current one '
+                    + '(`params.currentVersion` names it).',
+            },
+        },
+    });
+
+    op(registry, {
+        method: 'delete',
+        path: '/api/account/ai-consent',
+        operationId: 'withdrawAiConsent',
+        summary: "Withdraw the caller's AI-processing consent",
+        description:
+            'Clears the caller\'s consent. From the next request every AI route answers 403 '
+            + '`AI_CONSENT_REQUIRED` again, and the background extraction of remembered points '
+            + 'from their assistant conversations stops picking them up. Nothing else is '
+            + 'deleted. Idempotent.',
+        tags: ['Account'],
+        success: { status: 200, description: 'The consent state after withdrawal.', schema: AiConsentStateSchema },
     });
 
     op(registry, {

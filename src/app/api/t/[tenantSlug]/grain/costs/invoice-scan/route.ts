@@ -7,6 +7,7 @@ import { withApiErrorHandling } from '@/lib/errors/api';
 import { codedBadRequest } from '@/lib/errors/types';
 import { jsonResponse } from '@/lib/api-response';
 import { assertRequestBodyWithinProxyLimit } from '@/lib/http/upload-body-limit';
+import { assertAiConsent } from '@/lib/legal/ai-consent';
 
 type Ctx = { params: Promise<{ tenantSlug: string }> };
 
@@ -40,6 +41,10 @@ export const POST = withApiErrorHandling(async (req: NextRequest, { params: para
     const params = await paramsPromise;
     const ctx = await getTenantCtx(params, req);
     await assertModuleEnabled(ctx, 'GRAIN');
+    // Before any work: this request would send the person's data to the
+    // external AI provider (App Store 5.1.2(i)). 403 AI_CONSENT_REQUIRED until
+    // they agree — the server-side gate an older client cannot bypass.
+    await assertAiConsent(ctx.userId);
 
     const contentType = req.headers.get('content-type') || '';
     if (!contentType.includes('multipart/form-data')) {

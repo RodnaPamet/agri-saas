@@ -15,6 +15,7 @@ import { getTenantCtx } from '@/app-layer/context';
 import { getFieldBriefing } from '@/app-layer/usecases/satellite-briefing';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { jsonResponse } from '@/lib/api-response';
+import { assertAiConsent } from '@/lib/legal/ai-consent';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -23,6 +24,10 @@ export const GET = withApiErrorHandling(
     async (req: NextRequest, { params: paramsPromise }: { params: Promise<{ tenantSlug: string }> }) => {
         const params = await paramsPromise;
         const ctx = await getTenantCtx(params, req);
+        // Before any work: this request would send the person's data to the
+        // external AI provider (App Store 5.1.2(i)). 403 AI_CONSENT_REQUIRED until
+        // they agree — the server-side gate an older client cannot bypass.
+        await assertAiConsent(ctx.userId);
         const payload = await getFieldBriefing(ctx);
         return jsonResponse(payload);
     },

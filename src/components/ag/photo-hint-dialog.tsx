@@ -9,6 +9,7 @@ import { Modal } from '@/components/ui/modal';
 import { Heading } from '@/components/ui/typography';
 import { NucleoPhoto, ImageIcon } from '@/components/ui/icons/nucleo';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
+import { useAiConsentGate } from '@/components/ai/ai-consent';
 import { recordUsageEvent } from '@/lib/telemetry/usage-client';
 
 /**
@@ -91,6 +92,9 @@ export function PhotoHintDialog({
     const [state, setState] = useState<State>({ kind: 'idle' });
     const cameraRef = useRef<HTMLInputElement>(null);
     const pickerRef = useRef<HTMLInputElement>(null);
+    // The photo goes to the AI provider, so the one-time consent screen is
+    // asked BEFORE the dialog opens (owner ruling 2026-12-21).
+    const { ensure, dialog } = useAiConsentGate();
 
     const reset = () => setState({ kind: 'idle' });
 
@@ -116,7 +120,8 @@ export function PhotoHintDialog({
             <Button
                 variant="secondary"
                 icon={<NucleoPhoto className="size-4" />}
-                onClick={() => {
+                onClick={async () => {
+                    if (available && !(await ensure())) return;
                     reset();
                     setOpen(true);
                 }}
@@ -124,6 +129,7 @@ export function PhotoHintDialog({
             >
                 {t('trigger')}
             </Button>
+            {dialog}
             <Modal
                 showModal={open}
                 setShowModal={(o) => setOpen(typeof o === 'function' ? o(open) : o)}

@@ -9,6 +9,7 @@ import { assertFeatureEnabled } from '@/lib/feature-flags';
 import { assertRequestBodyWithinProxyLimit } from '@/lib/http/upload-body-limit';
 import { requirePermission } from '@/lib/security/permission-middleware';
 import { PHOTO_HINT_LIMIT } from '@/lib/security/rate-limit';
+import { assertAiConsent } from '@/lib/legal/ai-consent';
 
 /**
  * «Предположение на ИИ» — a cautious hint from one crop photo (P10.8, OD28).
@@ -43,6 +44,10 @@ export const GET = withApiErrorHandling(
 export const POST = withApiErrorHandling(
     requirePermission('knowledge.view', async (req: NextRequest, _routeArgs, ctx) => {
         await assertFeatureEnabled('ai.photo-hint', ctx.userId);
+        // Before any work: this request would send the person's data to the
+        // external AI provider (App Store 5.1.2(i)). 403 AI_CONSENT_REQUIRED until
+        // they agree — the server-side gate an older client cannot bypass.
+        await assertAiConsent(ctx.userId);
 
         // Refuse a body the proxy would truncate, BEFORE the form is read (#3316).
         assertRequestBodyWithinProxyLimit(req.headers.get('content-length'));

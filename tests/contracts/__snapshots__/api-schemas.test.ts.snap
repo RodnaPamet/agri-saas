@@ -2588,6 +2588,49 @@ exports[`API contract — per-schema snapshots schema: AgroThresholds 1`] = `
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: AiConsentState 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "consentedAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time",
+      "description": "When the caller agreed to AI processing, or \`null\` when they have not (or withdrew). Set ONLY under the version in \`version\`."
+    },
+    "version": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The consent-text version the caller agreed to, or \`null\`."
+    },
+    "currentVersion": {
+      "type": "string",
+      "description": "The consent-text version the server requires now. Send it back as \`version\` when recording consent."
+    },
+    "provider": {
+      "type": "string",
+      "description": "The external AI provider the caller's data is sent to (\`Anthropic\`)."
+    },
+    "required": {
+      "type": "boolean",
+      "description": "True when the one-time consent screen must be shown before any AI feature: no consent, or consent under an older \`version\`. While true, every AI route answers 403 \`AI_CONSENT_REQUIRED\`."
+    }
+  },
+  "required": [
+    "consentedAt",
+    "version",
+    "currentVersion",
+    "provider",
+    "required"
+  ],
+  "description": "The caller's AI-processing consent (owner ruling 2026-12-21). When \`required\` is true, show the one-time consent screen before any AI feature and record the answer with \`recordAiConsent\`."
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: AntivirusScanResult 1`] = `
 "{
   "type": "object",
@@ -9527,6 +9570,9 @@ exports[`API contract — per-schema snapshots schema: CurrentUser 1`] = `
           "type": "boolean",
           "description": "Whether the account is held for the 18+ declaration right now: \`ageConfirmedAt\` is null AND the \`auth.age-confirmation\` flag is on for the caller. While true, every tenant and person route answers 403 \`AGE_CONFIRMATION_REQUIRED\`; present the declaration and call \`confirmAge\`, then refresh the token. Computed live, so it can lead the session claim after a flag flip."
         },
+        "aiConsent": {
+          "$ref": "#/components/schemas/AiConsentState"
+        },
         "avatarUrl": {
           "type": [
             "string",
@@ -9570,6 +9616,7 @@ exports[`API contract — per-schema snapshots schema: CurrentUser 1`] = `
         "navTrialLayout",
         "ageConfirmedAt",
         "agePending",
+        "aiConsent",
         "deletion"
       ]
     },
@@ -29629,6 +29676,27 @@ exports[`API contract — per-schema snapshots schema: ReadinessReport 1`] = `
     "failed",
     "capabilities",
     "latencyMs"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: RecordAiConsentRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "agree": {
+      "type": "boolean",
+      "enum": [
+        true
+      ]
+    },
+    "version": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "agree",
+    "version"
   ]
 }"
 `;

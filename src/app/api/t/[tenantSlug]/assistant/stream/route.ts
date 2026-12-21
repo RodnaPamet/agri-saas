@@ -90,6 +90,7 @@ import { createSseResponse } from '@/lib/realtime/sse';
 import { ASSISTANT_ASK_LIMIT } from '@/lib/security/rate-limit';
 
 import { httpStatusOf, isProviderRejection } from '@/app-layer/ai/provider/error-status';
+import { assertAiConsent } from '@/lib/legal/ai-consent';
 // Node runtime: a long-lived ReadableStream, a heartbeat and the provider
 // clients all stay on one process. Matches `notifications/stream`.
 export const runtime = 'nodejs';
@@ -157,6 +158,10 @@ export const POST = withApiErrorHandling(
         // 404 rather than 403: an unlaunched surface should not announce that
         // it exists and is merely switched off.
         await assertFeatureEnabled('assistant.enabled', ctx.userId);
+        // Before any work: this request would send the person's data to the
+        // external AI provider (App Store 5.1.2(i)). 403 AI_CONSENT_REQUIRED until
+        // they agree — the server-side gate an older client cannot bypass.
+        await assertAiConsent(ctx.userId);
 
         const raw = await req.json().catch(() => ({}));
         const parsed = AskSchema.safeParse(raw);

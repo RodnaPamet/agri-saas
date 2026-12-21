@@ -15,6 +15,7 @@ import * as React from 'react';
 import { render, screen } from '@testing-library/react';
 import { SWRConfig } from 'swr';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { mobileOnly } from './viewport';
 
 jest.mock('@/lib/tenant-context-provider', () => ({
     useTenantApiUrl:
@@ -61,6 +62,10 @@ import DashboardClient from '@/app/t/[tenantSlug]/(app)/dashboard/DashboardClien
 //    to null so the strip renders nothing and stays out of the way. ──
 const fetchMock = jest.fn();
 beforeEach(() => {
+    // The SWR wiring under test does not depend on the viewport. The only
+    // switcher this tree reaches is the AI consent <Modal> inside the field
+    // briefing card, which ai-consent-gate.test.tsx covers on both devices.
+    mobileOnly('SWR composition is viewport-independent; the consent modal is tested on both devices elsewhere');
     fetchMock.mockReset();
     refreshSpy.mockReset();
     fetchMock.mockResolvedValue({ ok: true, json: async () => null });

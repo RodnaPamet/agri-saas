@@ -58,6 +58,7 @@ import { logger } from '@/lib/observability/logger';
 import { isAppError } from '@/lib/errors/types';
 import type { RequestContext } from '@/app-layer/types';
 import type { JobRunResult, MemoryExtractPayload } from './types';
+import { AI_CONSENT_VERSION } from '@/lib/legal/ai-consent';
 
 const COMPONENT = 'memory-extract';
 const MEMORY_FLAG = 'assistant.memory';
@@ -101,13 +102,25 @@ export async function runMemoryExtract(
     let skipped = 0;
     let pointsWritten = 0;
 
+    /*
+     * Only people with CURRENT AI consent (App Store 5.1.2(i), owner ruling
+     * 2026-12-21). This job sends a person's own words to the provider, so a
+     * withdrawal must stop it too — not only the routes. A conversation of
+     * somebody without consent stays UNSTAMPED, as for the flag below, so it
+     * is extracted if they agree later rather than silently skipped for ever.
+     * In the WHERE, never a post-filter: `LIMIT` would otherwise fill the batch
+     * with rows the loop then throws away.
+     */
     const queue = await prisma.$queryRaw<Array<{ id: string; tenantId: string; userId: string }>>`
-        SELECT "id", "tenantId", "userId"
-        FROM "AssistantConversation"
-        WHERE "extractedAt" IS NULL
-          AND "deletedAt" IS NULL
-          AND "lastTurnAt" < ${cutoff}
-        ORDER BY "lastTurnAt" ASC
+        SELECT c."id", c."tenantId", c."userId"
+        FROM "AssistantConversation" c
+        JOIN "User" u ON u."id" = c."userId"
+        WHERE c."extractedAt" IS NULL
+          AND c."deletedAt" IS NULL
+          AND c."lastTurnAt" < ${cutoff}
+          AND u."aiConsentAt" IS NOT NULL
+          AND u."aiConsentVersion" = ${AI_CONSENT_VERSION}
+        ORDER BY c."lastTurnAt" ASC
         LIMIT ${take}
     `;
     scanned = queue.length;

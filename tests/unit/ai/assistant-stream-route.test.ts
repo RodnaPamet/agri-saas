@@ -26,6 +26,14 @@ const assertFeatureEnabled = jest.fn<Promise<undefined>, unknown[]>(async () => 
  * second place, found by counting FK-failure log lines per suite across
  * tests/unit/ai rather than trusting the issue's population.
  */
+// The AI-consent gate (owner ruling 2026-12-21) reads the person's row; this
+// suite is about the route past that gate, so the person has agreed.
+// tests/unit/ai-consent-route.test.ts covers the gate itself.
+jest.mock('@/lib/legal/ai-consent', () => ({
+    ...jest.requireActual('@/lib/legal/ai-consent'),
+    assertAiConsent: jest.fn(async () => undefined),
+}));
+
 jest.mock('@/app-layer/ai/assistant/stage-timing-store', () => ({
     recordStageTiming: jest.fn().mockResolvedValue(undefined),
 }));

@@ -628,6 +628,18 @@ model User {
   /// and `accept-terms` for a provider sign-in); an existing account is asked
   /// once, at `/confirm-age`, while the `auth.age-confirmation` flag is on.
   ageConfirmedAt DateTime?
+  /// When this person agreed that their AI requests may be sent to the
+  /// external AI provider (Anthropic), and which wording they agreed to
+  /// (App Store 5.1.2(i); owner ruling 2026-12-21: ask ONCE before first use).
+  ///
+  /// NULL means "not agreed" — never asked, said «Не сега», or withdrew.
+  /// Every AI route refuses `403 AI_CONSENT_REQUIRED` until both are set and
+  /// the version is the current `AI_CONSENT_VERSION` (`@/lib/legal/ai-consent`),
+  /// so a change to what is sent re-asks rather than relying on an older
+  /// agreement. Withdrawing sets both back to NULL. No backfill: nobody has
+  /// agreed to anything yet, and inventing it would file consent nobody gave.
+  aiConsentAt      DateTime?
+  aiConsentVersion String?
   /// When platform moderation withheld this account's access (P5.9, #1600).
   ///
   /// A TIMESTAMP rather than a boolean, because "suspended since when" is a
