@@ -77,6 +77,9 @@ say() { echo "  $*"; }
 die() { echo "::error::$1"; exit 1; }
 # shellcheck source=infra/scripts/restore-battery-social.sh
 . "$(dirname "$0")/restore-battery-social.sh"
+# What this script may print when recovery fails: the log is public.
+# shellcheck source=infra/scripts/restore-log-safe.sh
+. "$(dirname "$0")/restore-log-safe.sh"
 
 [ -r "$CONF" ] || die "$CONF is unreadable — the drill restores with production's own pgBackRest configuration"
 
@@ -164,13 +167,13 @@ while [ "$(date +%s)" -lt "$DEADLINE" ]; do
     STATE="$(docker exec -u postgres "$CONTAINER" psql -U "$PG_SUPERUSER" -d postgres -tAc 'SELECT pg_is_in_recovery()' 2>/dev/null || true)"
     if [ "$STATE" = "f" ]; then PROMOTED=1; break; fi
     if [ "$(docker inspect -f '{{.State.Running}}' "$CONTAINER")" != "true" ]; then
-        docker logs --tail 40 "$CONTAINER"
+        docker logs --tail 80 "$CONTAINER" 2>&1 | safe_restore_log | tail -40
         die "the restored postmaster EXITED during recovery — see the log above"
     fi
     sleep 5
 done
 if [ -z "$PROMOTED" ]; then
-    docker logs --tail 40 "$CONTAINER"
+    docker logs --tail 80 "$CONTAINER" 2>&1 | safe_restore_log | tail -40
     die "recovery did not finish within ${READY_TIMEOUT_S}s (or role ${PG_SUPERUSER} does not exist — set PITR_PG_SUPERUSER)"
 fi
 docker logs "$CONTAINER" > "$WORK/pg.log" 2>&1
