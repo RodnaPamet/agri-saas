@@ -12,6 +12,11 @@ const events: string[] = [];
 
 jest.mock('@/lib/prisma', () => ({
     prisma: {
+        // The transition lock (P11.9). Its serialisation is proved against
+        // Postgres in tests/integration/launch-transition-lock.test.ts.
+        $transaction: jest.fn(async (fn: (tx: unknown) => Promise<unknown>) =>
+            fn({ $executeRawUnsafe: jest.fn(async () => 0) }),
+        ),
         platformAuditLog: {
             findFirst: jest.fn(async () => {
                 const e = chain[chain.length - 1];
