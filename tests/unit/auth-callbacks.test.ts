@@ -24,10 +24,11 @@ const mfaFindUnique = jest.fn();
 const accountUpdateMany = jest.fn();
 const accountFindUnique = jest.fn();
 const accountCreate = jest.fn();
+const passkeyDeleteMany = jest.fn();
+const userSessionUpdateMany = jest.fn();
 
-jest.mock('@/lib/prisma', () => ({
-    __esModule: true,
-    default: {
+jest.mock('@/lib/prisma', () => {
+    const client: Record<string, unknown> = {
         user: {
             // #1237: the email lookup is `findFirst` now — an `in`
             // predicate is not valid on `findUnique`. Same double.
@@ -47,8 +48,12 @@ jest.mock('@/lib/prisma', () => ({
             findFirst: (...a: unknown[]) => accountFindUnique(...a),
             create: (...a: unknown[]) => accountCreate(...a),
         },
-    },
-}));
+        passkeyCredential: { deleteMany: (...a: unknown[]) => passkeyDeleteMany(...a) },
+        userSession: { updateMany: (...a: unknown[]) => userSessionUpdateMany(...a) },
+    };
+    client.$transaction = (fn: (tx: unknown) => unknown) => fn(client);
+    return { __esModule: true, default: client };
+});
 
 const isTokenExpired = jest.fn();
 // The two provider functions, not the `refreshAccessToken` dispatcher that
@@ -131,6 +136,10 @@ beforeEach(() => {
     secSettingsFindUnique.mockResolvedValue(null);
     mfaFindUnique.mockResolvedValue(null);
     userFindUnique.mockResolvedValue(null);
+    // Nothing to retire: every IdP sign-in here is on an already-proved row
+    // unless a case says otherwise. `mockReset` because a queued rejection
+    // must not reach the next case.
+    userUpdateMany.mockReset().mockResolvedValue({ count: 0 });
 });
 
 describe('signIn callback — provider trust and account linking', () => {
@@ -799,7 +808,6 @@ describe('jwt callback — MFA enforcement at sign-in', () => {
         // `emailVerified = NULL` for ever, and slow mode reads an explicit
         // null as "never confirmed" whatever the account's age.
         secSettingsFindUnique.mockResolvedValue(null);
-        userUpdateMany.mockResolvedValue({ count: 1 });
 
         await signIn({ account: { provider: 'google' } });
 
@@ -833,13 +841,15 @@ describe('jwt callback — MFA enforcement at sign-in', () => {
         expect(userUpdateMany).not.toHaveBeenCalled();
     });
 
-    it('#3178: a failed verification write does not fail the sign-in', async () => {
+    it('a failed verification write REFUSES the sign-in, with the fixed code', async () => {
+        // The write also retires a password set before the address was proved,
+        // so continuing past a failure would sign the owner in beside it. The
+        // message is the fixed code because next-auth puts it in the URL.
         secSettingsFindUnique.mockResolvedValue(null);
         userUpdateMany.mockRejectedValueOnce(new Error('pool timeout'));
 
-        const result = await signIn({ account: { provider: 'google' } });
-
-        expect(result.provider).toBe('google');
+        await expect(signIn({ account: { provider: 'google' } })).rejects.toThrow(/^Callback$/);
+        expect(redeemPendingInvites).not.toHaveBeenCalled();
     });
 
     it('redeems a pending invite before reading membership claims', async () => {

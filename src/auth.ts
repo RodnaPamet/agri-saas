@@ -796,6 +796,30 @@ export const authOptions: NextAuthOptions = {
         async jwt({ token, user, account, profile, trigger }) {
             // Initial sign in.
             if (account && user) {
+                // An OAuth sign-in confirms the address (#3178). Before the
+                // claims are read, so this very session carries the timestamp
+                // and is not held in slow mode for the age of its token, and
+                // before an invite is redeemed, so no farm is granted to an
+                // account whose earlier password still works.
+                //
+                // The first confirmation also retires a password chosen before
+                // anybody proved the address, so it fails CLOSED: carrying on
+                // would sign the owner in beside a credential they never set.
+                // The thrown message is the fixed code `signIn` uses, because
+                // next-auth copies it into the redirect URL.
+                if (isIdpProvider(account.provider)) {
+                    try {
+                        await markEmailVerifiedByIdp(user.id);
+                    } catch (err) {
+                        edgeLogger.error('jwt address-verification step failed', {
+                            component: 'auth',
+                            provider: account.provider,
+                            error: err instanceof Error ? err.message : String(err),
+                        });
+                        throw new Error('Callback');
+                    }
+                }
+
                 // Redeem any pending invite BEFORE reading membership
                 // claims, using the PERSISTED User.id resolved by email.
                 // The adapter has created the row by now, so a first-time
@@ -817,13 +841,6 @@ export const authOptions: NextAuthOptions = {
                         // email_verified === false.
                         emailVerifiedByIdp: isIdpProvider(account.provider),
                     });
-                }
-
-                // An OAuth sign-in confirms the address (#3178). Before the
-                // claims are read, so this very session carries the timestamp
-                // and is not held in slow mode for the age of its token.
-                if (isIdpProvider(account.provider)) {
-                    await markEmailVerifiedByIdp(user.id);
                 }
 
                 await applyMembershipClaims(token, user.id);
