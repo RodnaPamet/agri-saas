@@ -268,7 +268,13 @@ export async function postChannelPhoto(
     // THEN strip — a farm photograph carries GPS, and a parcel location is
     // exactly what must not travel. The helper PRESERVES the format; the DM
     // path records what assuming a WebP conversion cost.
-    const stripped = await stripImageMetadata(input.bytes, sniffed, { component: 'channel-media' });
+    // An animated or multi-page image is REFUSED rather than passed through —
+    // the helper's pass-through keeps its metadata, and every member would
+    // receive it.
+    const stripped = await stripImageMetadata(input.bytes, sniffed, {
+        component: 'channel-media',
+        refuseMultiPage: true,
+    });
 
     return writePost(ctx, channelId, {
         bytes: stripped.bytes,

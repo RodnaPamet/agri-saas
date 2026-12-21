@@ -279,25 +279,116 @@ export async function assertMayWriteToConversation(
     conversationId: string,
     onRefused: () => never,
 ): Promise<void> {
-    const participants = await prisma.conversationParticipant.findMany({
-        where: { conversationId },
-        select: { userId: true },
-        take: 10,
-    });
-    const members = participants.map((p) => p.userId);
+    const members = await conversationMembers(conversationId);
     if (!members.includes(ctx.userId)) onRefused();
     const others = members.filter((m) => m !== ctx.userId);
     if (await blockStandsBetween(prisma as unknown as PrismaTx, ctx.userId, others)) onRefused();
 }
 
-/** The conversation a message belongs to, or `onMissing()`. Privileged read. */
-async function conversationOfMessage(messageId: string, onMissing: () => never): Promise<string> {
+/**
+ * Everybody in the conversation, INCLUDING the caller — read PRIVILEGED.
+ *
+ * The ONE source every block decision in this module derives the counterparty
+ * from. `conversation_participant_select` admits the
+ * caller's own row only, so a user-context read cannot name the other person;
+ * a privileged read of IDS ONLY is the narrowest thing that can.
+ *
+ * `readConversation` used to derive the counterparty from the distinct
+ * SENDERS of the conversation's messages. That is a different population, and
+ * the difference was a disclosure: a recipient who had never written and then
+ * blocked the requester was not a sender, so the blocked requester went on
+ * reading a conversation that the inbox hid and that `sendDirectMessage`
+ * answered not-found for. Two spellings of "who is the other party" is #1664's
+ * shape, so there is one now.
+ */
+async function conversationMembers(conversationId: string): Promise<string[]> {
+    const participants = await prisma.conversationParticipant.findMany({
+        where: { conversationId },
+        select: { userId: true },
+        take: 10,
+    });
+    return participants.map((p) => p.userId);
+}
+
+/**
+ * Refuse, with `onRefused`, a READ of `conversationId` by `ctx.userId` unless
+ * they are a participant and nobody in it has blocked them.
+ *
+ * VISIBILITY, so one-directional (P5.2b): the blocked party loses sight, the
+ * blocker keeps their history. Every read path of a conversation — the
+ * timeline, the photo egress, answering a request — goes through this, so the
+ * three cannot disagree with each other or with the inbox about whether a
+ * conversation exists. Privileged, BEFORE any user-context transaction opens,
+ * for the reason `assertMayWriteToConversation` gives (#1191).
+ */
+export async function assertMaySeeConversation(
+    ctx: UserContext,
+    conversationId: string,
+    onRefused: () => never,
+): Promise<void> {
+    const members = await conversationMembers(conversationId);
+    if (!members.includes(ctx.userId)) onRefused();
+    if (await amIBlockedByAnyOf(prisma as unknown as PrismaTx, ctx.userId, members)) onRefused();
+}
+
+/**
+ * At most this many distinct reactions one person may put on one message.
+ *
+ * A reaction is up to 16 characters the other party sees, so without a cap the
+ * reaction list is a second, unbounded message channel beside the body — one
+ * that edits and the request rule never looked at. Ten clears any honest use.
+ */
+export const DM_MAX_REACTIONS_PER_MESSAGE = 10;
+
+/**
+ * Refuse an EDIT or a REACTION on `messageId` unless the caller may write into
+ * its conversation AND the conversation is ACCEPTED (owner ruling 2026-12-21).
+ *
+ * The request rule admits ONE message so a stranger can say who they are.
+ * Editing that message, or reacting to anything, while the request is pending
+ * would be further contact the recipient never agreed to — so neither side
+ * may do either until it is accepted, and after a decline nobody may.
+ *
+ * The block check runs FIRST, so a blocked caller gets the silent not-found
+ * rather than learning the state. Then:
+ *
+ *   * DECLINED → the same not-found a missing message gets. The requester is
+ *     told nothing new by it, and the inbox already hides the conversation.
+ *   * REQUEST → `DM_REQUEST_NOT_ACCEPTED`. Both parties can see the request is
+ *     pending, so a coded refusal discloses nothing and is the honest answer.
+ */
+async function assertMayAmendMessage(ctx: UserContext, messageId: string): Promise<void> {
+    const row = await prisma.directMessage.findUnique({
+        where: { id: messageId },
+        select: { conversationId: true, conversation: { select: { state: true } } },
+    });
+    if (!row) messageNotThere();
+    await assertMayWriteToConversation(ctx, row.conversationId, messageNotThere);
+    if (row.conversation.state === 'DECLINED') messageNotThere();
+    if (row.conversation.state !== 'ACCEPTED') {
+        throw codedBadRequest(
+            'DM_REQUEST_NOT_ACCEPTED',
+            'This request has not been accepted yet.',
+        );
+    }
+}
+
+/**
+ * `assertMaySeeConversation` for the conversation `messageId` belongs to — the
+ * photo egress's entry point, which is addressed by message. A missing message
+ * is `onRefused` too, so the four causes stay one answer.
+ */
+export async function assertMaySeeMessage(
+    ctx: UserContext,
+    messageId: string,
+    onRefused: () => never,
+): Promise<void> {
     const row = await prisma.directMessage.findUnique({
         where: { id: messageId },
         select: { conversationId: true },
     });
-    if (!row) onMissing();
-    return row.conversationId;
+    if (!row) onRefused();
+    await assertMaySeeConversation(ctx, row.conversationId, onRefused);
 }
 
 /**
@@ -417,6 +508,20 @@ export async function openConversationFromHandle(
     if (blocked) notThere();
 
     return prisma.$transaction(async (tx) => {
+        // SERIALISE opens for this PAIR, then look. Without the lock this was
+        // check-then-create: two concurrent opens (a double tap, a retried
+        // request) both found nothing and both created a conversation, and a
+        // second conversation is a second REQUEST — the one-message rule
+        // escaped by opening twice at once.
+        //
+        // Keyed on the SORTED pair so A→B and B→A contend for the same lock;
+        // transaction-scoped, so it is released at COMMIT, after which the
+        // waiter's re-read (a fresh READ COMMITTED snapshot per statement)
+        // finds the row the first one wrote. No schema change: a unique pair
+        // column would have to be backfilled across existing conversations.
+        const pairKey = ['dm-pair', ...[ctx.userId, recipientUserId].sort()].join(':');
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${pairKey}))`;
+
         const existing = await tx.conversationParticipant.findFirst({
             where: {
                 userId: ctx.userId,
@@ -842,6 +947,10 @@ export async function respondToConversation(
     conversationId: string,
     decision: 'ACCEPT' | 'DECLINE',
 ): Promise<{ state: 'ACCEPTED' | 'DECLINED' }> {
+    // The same visibility predicate the timeline uses, BEFORE the transaction:
+    // a requester who blocked the recipient has hidden the request from them,
+    // so answering it must be the not-found reading it is.
+    await assertMaySeeConversation(ctx, conversationId, notThere);
     return prisma.$transaction(async (tx) => {
         const conversation = await tx.conversation.findUnique({
             where: { id: conversationId },
@@ -876,8 +985,15 @@ export async function respondToConversation(
  * User context, so RLS is the control: a non-participant's `SELECT` returns
  * nothing and the empty result becomes the not-found. The caller's own
  * participant row is the only one visible — see the model docblock on why that
- * narrowness is forced — so the counterparty is derived from the MESSAGES,
- * which is exactly how P5.2b derives it on an exchange thread.
+ * narrowness is forced — so the counterparty comes from the privileged
+ * participant read in `assertMaySeeConversation`, the predicate every other
+ * read path shares. It was derived from the message SENDERS until P11.9, which
+ * missed a counterparty who had never written.
+ *
+ * A DECLINED conversation is a not-found to the person who OPENED it: the
+ * decision was final, the inbox already hides the row, and the send path
+ * already answers not-found — so the timeline was the one place a declined
+ * requester could still read on.
  *
  * A soft-deleted message keeps its place with a null body. Removing it from
  * the list would renumber the conversation under the other party.
@@ -887,23 +1003,19 @@ export async function readConversation(
     conversationId: string,
     options: { limit?: number; before?: string | null } = {},
 ): Promise<ConversationView> {
+    // The blocked party loses SIGHT of the conversation, one-directionally —
+    // the blocker keeps their history. Outside the user-context transaction,
+    // because the participant read is privileged (#1191).
+    await assertMaySeeConversation(ctx, conversationId, notThere);
     return runInUserContext(ctx, async (db) => {
         const conversation = await db.conversation.findUnique({
             where: { id: conversationId },
             select: { id: true, state: true, initiatedByUserId: true, lastMessageAt: true },
         });
         if (!conversation) notThere();
-
-        // The blocked party loses SIGHT of the conversation, one-directionally
-        // — the blocker keeps their history. `amIBlockedByAnyOf` is the
-        // visibility predicate for that reason.
-        const senders = await db.directMessage.findMany({
-            where: { conversationId },
-            select: { senderUserId: true },
-            distinct: ['senderUserId'],
-        });
-        const others = senders.map((s) => s.senderUserId).filter((s) => s !== ctx.userId);
-        if (others.length > 0 && (await amIBlockedByAnyOf(db, ctx.userId, others))) notThere();
+        if (conversation.state === 'DECLINED' && conversation.initiatedByUserId === ctx.userId) {
+            notThere();
+        }
 
         const mine = await db.conversationParticipant.findFirst({
             where: { conversationId, userId: ctx.userId },
@@ -1058,10 +1170,9 @@ export async function editDirectMessage(
     rawBody: string,
 ): Promise<void> {
     const body = cleanBody(rawBody);
-    // A blocked author must not rewrite what the blocker can still read (#3202).
-    await assertMayWriteToConversation(
-        ctx, await conversationOfMessage(messageId, messageNotThere), messageNotThere,
-    );
+    // A blocked author must not rewrite what the blocker can still read
+    // (#3202), and nobody edits inside a request that is not accepted.
+    await assertMayAmendMessage(ctx, messageId);
     const count = await runInUserContext(ctx, async (db) => {
         const { count: n } = await db.directMessage.updateMany({
             // `deletedAt: null` so editing a deleted message is a not-found
@@ -1203,12 +1314,29 @@ export async function addReaction(
     if (value.length > DM_MAX_EMOJI_LENGTH) {
         throw codedBadRequest('DM_REACTION_TOO_LONG', 'That is not a reaction.');
     }
-    // A reaction is up to 16 characters of text the other party sees (#3202).
-    await assertMayWriteToConversation(
-        ctx, await conversationOfMessage(messageId, messageNotThere), messageNotThere,
-    );
+    // A reaction is up to 16 characters of text the other party sees (#3202),
+    // so it waits for the request to be accepted like an edit does.
+    await assertMayAmendMessage(ctx, messageId);
 
     await runInUserContext(ctx, async (db) => {
+        // Serialise this person's reactions on this message, so two concurrent
+        // adds cannot both read nine and both insert past the cap. Transaction-
+        // scoped and keyed on the (message, person) pair — the house shape
+        // (`task.ts`, `journal.ts`), released at COMMIT.
+        await db.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`dm-reaction:${messageId}:${ctx.userId}`}))`;
+        const mine = await db.messageReaction.findMany({
+            where: { messageId, userId: ctx.userId },
+            select: { emoji: true },
+            take: DM_MAX_REACTIONS_PER_MESSAGE + 1,
+        });
+        // Re-adding one you already have is the idempotent case, cap or not.
+        if (mine.some((r) => r.emoji === value)) return;
+        if (mine.length >= DM_MAX_REACTIONS_PER_MESSAGE) {
+            throw codedBadRequest(
+                'DM_REACTION_LIMIT',
+                'You have reached the reaction limit on this message.',
+            );
+        }
         try {
             await db.messageReaction.create({
                 data: { messageId, userId: ctx.userId, emoji: value },
