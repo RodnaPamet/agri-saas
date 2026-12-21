@@ -171,6 +171,13 @@ while IFS='|' read -r rel remote why host; do
     # to the empty string, which gcloud would reject with a confusing error
     # about an instance named "".
     row_host="${host:-$VM_NAME}"
+    # `agrent` in the table means THIS stack's VM, and that is whatever the
+    # operator reaches it as — `$VM_NAME`, which can be `user@agrent` behind an
+    # IAP wrapper. Spelled literally, these rows ssh'd as a different user than
+    # every other comparison in this script and reported "could not read" on a
+    # perfectly healthy file (2026-12-21, P11.1 apply). The other product's
+    # rows stay literal: they name a different machine on purpose.
+    [ "$row_host" = agrent ] && row_host="$VM_NAME"
     r_sha="$(gcloud compute ssh "$row_host" --zone "$VM_ZONE" \
         --command "sudo sha256sum '${remote}'" < /dev/null 2>/dev/null | awk '{print $1}')" || r_sha=""
     BACKUP_CHECKED=$((BACKUP_CHECKED + 1))
@@ -234,6 +241,8 @@ KEY_DRIFT=0
 KEY_CHECKED=0
 while IFS='|' read -r k_host k_container k_secret; do
     [ -n "$k_host" ] || continue
+    # Same rule as the backup rows: `agrent` is this stack's VM, reached as $VM_NAME.
+    [ "$k_host" = agrent ] && k_host="$VM_NAME"
     KEY_CHECKED=$((KEY_CHECKED + 1))
 
     # `< /dev/null` for the same reason as the loop above: ssh reads stdin, and
