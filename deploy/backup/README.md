@@ -71,7 +71,7 @@ is asking.
 `devstorage.read_only` permits exactly that, so the machine's identity can read
 every bucket that grants `projectEditor`, this one included. Two controls
 narrow it, and neither is in place yet: the metadata guard stops containers
-asking for the identity at all (`docs/runbooks/production-vm.md`, §1d), and
+asking for the identity at all (`docs/runbooks/production-vm.md`, §1e), and
 giving the VM a service account with no project role, or removing the
 `projectEditor` bindings from the backup buckets, stops the identity itself
 from reading.

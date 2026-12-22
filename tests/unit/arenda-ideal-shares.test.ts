@@ -61,4 +61,54 @@ describe('holdingsByProperty', () => {
         ).get(P)!;
         expect(formatFraction(r.total)).toBe('1/1');
     });
+
+    /** `depth` generations of `width` people, each inheriting from everybody above. */
+    const everybodyInheritsFromEverybody = (depth: number, width: number, d = width) => {
+        const id = (g: number, i: number) => `g${g}-${i}`;
+        const owners = [];
+        const heirs = [];
+        for (let g = 0; g <= depth; g++) {
+            for (let i = 0; i < width; i++) {
+                owners.push({ id: id(g, i), deceased: g < depth });
+                if (g < depth) {
+                    for (let j = 0; j < width; j++) heirs.push({ deceasedId: id(g, i), heirId: id(g + 1, j), n: 1, d });
+                }
+            }
+        }
+        return { owners, heirs, first: id(0, 0) };
+    };
+
+    it('does work that follows the records, not the number of paths through them', () => {
+        // 10^12 paths over 1,200 rows: finishing at all is the assertion.
+        const { owners, heirs, first } = everybodyInheritsFromEverybody(12, 10);
+        const r = holdingsByProperty(owners, [{ ownerId: first, propertyId: P, n: 1, d: 1 }], heirs).get(P)!;
+        expect(r.holdings).toHaveLength(10);
+        expect(formatFraction(r.holdings[0].share)).toBe('1/10');
+        expect(formatFraction(r.total)).toBe('1/1');
+        expect(r.holdings[0].via.length).toBeLessThanOrEqual(12);
+    });
+
+    it('refuses records past the step ceiling with a code', () => {
+        const { owners, heirs } = everybodyInheritsFromEverybody(1, 400);
+        expect(() => holdingsByProperty(
+            owners,
+            owners.slice(0, 400).map((o) => ({ ownerId: o.id, propertyId: P, n: 1, d: 400 })),
+            heirs,
+        )).toThrow(expect.objectContaining({ code: 'INHERITANCE_TOO_COMPLEX' }));
+    });
+
+    it('stays right when an exact fraction no longer fits', () => {
+        // Halves of 1/99991, 1/99989, … : the exact denominator passes 2^53.
+        const primes = [99991, 99989, 99971, 99961, 99929];
+        const owners = [...primes.map((_, i) => ({ id: `d${i}`, deceased: true })), { id: 'last', deceased: false }];
+        const heirs = primes.flatMap((p, i) => {
+            const next = i + 1 < primes.length ? `d${i + 1}` : 'last';
+            return [{ deceasedId: `d${i}`, heirId: next, n: p - 1, d: p }, { deceasedId: `d${i}`, heirId: `x${i}`, n: 1, d: p }];
+        });
+        const r = holdingsByProperty(owners, [{ ownerId: 'd0', propertyId: P, n: 1, d: 1 }], heirs).get(P)!;
+        for (const h of r.holdings) expect(Number.isSafeInteger(h.share.n) && Number.isSafeInteger(h.share.d)).toBe(true);
+        const last = r.holdings.find((h) => h.ownerId === 'last')!.share;
+        expect(last.n / last.d).toBeCloseTo(primes.reduce((v, p) => (v * (p - 1)) / p, 1), 9);
+        expect(formatFraction(r.total)).toBe('1/1');
+    });
 });

@@ -15,7 +15,7 @@
 # stop name resolution for every container on the host, another product's
 # included.
 #
-# Installed by hand, with checks first: docs/runbooks/production-vm.md, 1d.
+# Installed by hand, with checks first: docs/runbooks/production-vm.md, 1e.
 #
 # Usage: agrent-metadata-guard apply | check | remove
 set -euo pipefail

@@ -697,5 +697,5 @@ banner says otherwise.
 
 | Date | Change |
 |---|---|
-| 2026-12-21 | §1d: container privileges, and the metadata guard with its pre-checks. Tracked, not installed. |
+| 2026-12-21 | §1e: container privileges, and the metadata guard with its pre-checks. Tracked, not installed. |
 | 2026-09-10 | Initial VM runbook (#842). Four axes with the actual commands, rollback split into image-only vs schema-affecting vs snapshot, and an explicit inventory of what is not deployed. Values verified against the running VM and the repo, not copied from the EKS runbook this replaces. |

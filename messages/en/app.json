@@ -8018,6 +8018,7 @@
         "MARKER_PHOTO_NOT_FOUND": "That marker has no photo.",
         "MARKER_POINT_INVALID": "A marker needs a point on the map.",
         "LAND_OWNER_NAME_REQUIRED": "Enter the person’s name.",
+        "INHERITANCE_TOO_COMPLEX": "The recorded inheritance is too complex to divide. Check the heirs entered for these owners.",
         "LAND_OWNER_NOT_FOUND": "This person is not on the register.",
         "LAND_SHARE_PROPERTY_TWICE": "A property is listed twice for the same owner.",
         "LAND_SHARE_OVER_WHOLE": "A share cannot be more than the whole property.",

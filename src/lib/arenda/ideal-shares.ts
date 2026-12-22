@@ -11,6 +11,7 @@
  * Pure: the usecase reads the rows and this does the arithmetic, so the
  * rules are tested without a database.
  */
+import { codedBadRequest } from '@/lib/errors/types';
 
 export interface Fraction {
     n: number;
@@ -64,25 +65,59 @@ export function reduce(f: Fraction): Fraction {
     return { n: f.n / g, d: f.d / g };
 }
 
+/**
+ * The fraction this repo falls back to when an exact one no longer fits a
+ * JavaScript integer: the value to twelve decimals. Reached only after several
+ * inheritances with unrelated denominators, where the alternative is a product
+ * past 2^53 that looks exact and is not.
+ */
+const APPROX_DENOMINATOR = 1_000_000_000_000;
+
+function fit(n: number, d: number, value: number): Fraction {
+    if (Number.isSafeInteger(n) && Number.isSafeInteger(d)) return reduce({ n, d });
+    return reduce({ n: Math.round(value * APPROX_DENOMINATOR), d: APPROX_DENOMINATOR });
+}
+
 export function multiply(a: Fraction, b: Fraction): Fraction {
     // Cross-reduce first so the products stay small.
     const g1 = gcd(a.n, b.d);
     const g2 = gcd(b.n, a.d);
-    return reduce({ n: (a.n / g1) * (b.n / g2), d: (a.d / g2) * (b.d / g1) });
+    return fit((a.n / g1) * (b.n / g2), (a.d / g2) * (b.d / g1), (a.n / a.d) * (b.n / b.d));
 }
 
 export function add(a: Fraction, b: Fraction): Fraction {
     const g = gcd(a.d, b.d);
-    return reduce({ n: a.n * (b.d / g) + b.n * (a.d / g), d: (a.d / g) * b.d });
+    return fit(a.n * (b.d / g) + b.n * (a.d / g), (a.d / g) * b.d, a.n / a.d + b.n / b.d);
 }
 
-/** A chain longer than this is a cycle in the records, not a family. */
-const MAX_DEPTH = 12;
+/** Rounding above must not turn a complete имот into one that is a hair short. */
+function settle(total: Fraction): Fraction {
+    return Math.abs(total.n / total.d - 1) < 1e-9 ? { n: 1, d: 1 } : total;
+}
+
+/** How many names of the chain a holding carries; the arithmetic has no such limit. */
+const MAX_VIA = 12;
+
+/**
+ * How many (holder, deceased) sums one reading may do. A family register is a
+ * few per имот; past this the records describe something that is not one, and
+ * this runs on the thread every farm's requests share.
+ */
+export const MAX_INHERITANCE_STEPS = 100_000;
+
+interface Part {
+    share: Fraction;
+    via: string[];
+}
 
 /**
  * Who holds each имот today, and how much. Shares of the same person
  * reached by two paths (a deed AND an inheritance, or two inheritances) are
  * summed into one holding per (owner, имот), keeping the first path.
+ *
+ * Each deceased person's estate is divided ONCE and reused, so the work follows
+ * the number of heirs recorded. Following every path instead multiplies with
+ * each generation in which the same people inherit from several relatives.
  */
 export function holdingsByProperty(
     owners: OwnerNode[],
@@ -91,37 +126,69 @@ export function holdingsByProperty(
 ): Map<string, PropertyReading> {
     const deceased = new Set(owners.filter((o) => o.deceased).map((o) => o.id));
     const heirsOf = new Map<string, HeirRow[]>();
-    for (const h of heirs) heirsOf.set(h.deceasedId, [...(heirsOf.get(h.deceasedId) ?? []), h]);
+    for (const h of heirs) {
+        const rows = heirsOf.get(h.deceasedId);
+        if (rows) rows.push(h);
+        else heirsOf.set(h.deceasedId, [h]);
+    }
+
+    let steps = 0;
+    const put = (into: Map<string, Part>, ownerId: string, share: Fraction, via: string[]) => {
+        const existing = into.get(ownerId);
+        if (existing) existing.share = add(existing.share, share);
+        else into.set(ownerId, { share, via });
+    };
+
+    /** Who a whole share of this person's comes to. */
+    const estates = new Map<string, Map<string, Part>>();
+    const dividing = new Set<string>();
+    const estateOf = (personId: string): Map<string, Part> => {
+        const known = estates.get(personId);
+        if (known) return known;
+        const rows = deceased.has(personId) ? heirsOf.get(personId) ?? [] : [];
+        const parts = new Map<string, Part>();
+        // Alive, or nobody recorded to pass to, or a cycle in the records: the
+        // share stays with this person.
+        if (rows.length === 0 || dividing.has(personId)) {
+            parts.set(personId, { share: { n: 1, d: 1 }, via: [] });
+            return parts;
+        }
+        dividing.add(personId);
+        for (const h of rows) {
+            for (const [ownerId, part] of estateOf(h.heirId)) {
+                spend();
+                put(parts, ownerId, multiply({ n: h.n, d: h.d }, part.share), [...part.via, personId].slice(0, MAX_VIA));
+            }
+        }
+        dividing.delete(personId);
+        estates.set(personId, parts);
+        return parts;
+    };
+    const spend = () => {
+        if (++steps > MAX_INHERITANCE_STEPS) {
+            throw codedBadRequest('INHERITANCE_TOO_COMPLEX', 'The recorded inheritance is too complex to divide.');
+        }
+    };
+
+    const held = new Map<string, Map<string, Part>>();
+    for (const s of shares) {
+        let parts = held.get(s.propertyId);
+        if (!parts) held.set(s.propertyId, (parts = new Map()));
+        const share = reduce({ n: s.n, d: s.d });
+        for (const [ownerId, part] of estateOf(s.ownerId)) {
+            if (ownerId !== s.ownerId) spend();
+            put(parts, ownerId, multiply(share, part.share), part.via);
+        }
+    }
 
     const out = new Map<string, PropertyReading>();
-    const reading = (propertyId: string): PropertyReading => {
-        let r = out.get(propertyId);
-        if (!r) {
-            r = { holdings: [], total: { n: 0, d: 1 }, unresolved: [] };
-            out.set(propertyId, r);
-        }
-        return r;
-    };
-
-    const place = (ownerId: string, propertyId: string, share: Fraction, via: string[], depth: number) => {
-        const r = reading(propertyId);
-        const passes = deceased.has(ownerId) && depth < MAX_DEPTH;
-        const next = passes ? heirsOf.get(ownerId) ?? [] : [];
-        if (passes && next.length > 0) {
-            for (const h of next) {
-                place(h.heirId, propertyId, multiply(share, { n: h.n, d: h.d }), [ownerId, ...via], depth + 1);
-            }
-            return;
-        }
-        if (deceased.has(ownerId) && !r.unresolved.includes(ownerId)) r.unresolved.push(ownerId);
-        const existing = r.holdings.find((x) => x.ownerId === ownerId);
-        if (existing) existing.share = add(existing.share, share);
-        else r.holdings.push({ ownerId, propertyId, share, via });
-    };
-
-    for (const s of shares) place(s.ownerId, s.propertyId, reduce({ n: s.n, d: s.d }), [], 0);
-    for (const r of out.values()) {
-        r.total = r.holdings.reduce((acc, h) => add(acc, h.share), { n: 0, d: 1 });
+    for (const [propertyId, parts] of held) {
+        const holdings = [...parts].map(([ownerId, p]) => ({ ownerId, propertyId, share: p.share, via: p.via }));
+        out.set(propertyId, {
+            holdings,
+            total: settle(holdings.reduce((acc, h) => add(acc, h.share), { n: 0, d: 1 })),
+            unresolved: holdings.filter((h) => deceased.has(h.ownerId)).map((h) => h.ownerId),
+        });
     }
     return out;
 }

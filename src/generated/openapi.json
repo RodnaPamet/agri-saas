@@ -109736,7 +109736,7 @@
             }
           },
           "400": {
-            "description": "Invalid request body or query parameters.",
+            "description": "INHERITANCE_TOO_COMPLEX.",
             "content": {
               "application/json": {
                 "schema": {
@@ -110276,7 +110276,7 @@
             }
           },
           "400": {
-            "description": "REPORT_YEAR_INVALID.",
+            "description": "REPORT_YEAR_INVALID, INHERITANCE_TOO_COMPLEX.",
             "content": {
               "application/json": {
                 "schema": {

@@ -118,9 +118,9 @@ describeFn('Epic O-2 — full organization lifecycle (DB-backed)', () => {
 
     /** The person signs up, then accepts: the only way into an org. */
     async function inviteAndAccept(ctx: OrgContext, email: string, role: 'ORG_ADMIN' | 'ORG_READER') {
-        const { invite } = await createOrgInviteToken(ctx, { email, role });
+        const { url } = await createOrgInviteToken(ctx, { email, role });
         const user = await prisma.user.create({ data: { email } });
-        const result = await redeemOrgInvite({ token: invite.token, userId: user.id, userEmail: email });
+        const result = await redeemOrgInvite({ token: url.split('/').pop()!, userId: user.id, userEmail: email });
         return { result, userId: user.id };
     }
 

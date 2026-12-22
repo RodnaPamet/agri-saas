@@ -227,7 +227,7 @@ GUARD_STATE="$(gcloud compute ssh "$VM_NAME" --zone "$VM_ZONE" --command \
        if sudo /usr/local/sbin/agrent-metadata-guard check >/dev/null 2>&1; then echo rule=present; else echo rule=missing; fi; \
      else echo guard=absent; fi" < /dev/null)" || GUARD_STATE=""
 if grep -q '^guard=absent' <<<"$GUARD_STATE"; then
-    printf '[drift] NOTICE — the metadata guard is not installed. See docs/runbooks/production-vm.md, section 1d.\n'
+    printf '[drift] NOTICE — the metadata guard is not installed. See docs/runbooks/production-vm.md, section 1e.\n'
 elif ! grep -q '^rule=' <<<"$GUARD_STATE"; then
     err "could not read the metadata guard's state on ${VM_NAME}."
     GUARD_DRIFT=1

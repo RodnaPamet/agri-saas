@@ -231,7 +231,7 @@ case "$Q4" in
     *)
         err "  Q4 FAIL — the fetch container cannot write ${HANDOFF_DIR}."
         err "         The volume must belong to the uid in the compose file:"
-        err "         docs/runbooks/production-vm.md, section 1d."
+        err "         docs/runbooks/production-vm.md, section 1e."
         DEGRADED=1
         ;;
 esac

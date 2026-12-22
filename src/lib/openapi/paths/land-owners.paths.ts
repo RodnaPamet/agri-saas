@@ -300,7 +300,7 @@ export function registerLandOwnerPaths(registry: OpenAPIRegistry): void {
         description: 'The deed shares read down the inheritance chain, in exact fractions.',
         tags: ['Leases'],
         params: PropertyParams,
-        extraResponses: codedErrorResponses({ 404: 'LAND_PROPERTY_NOT_FOUND.' }),
+        extraResponses: codedErrorResponses({ 400: 'INHERITANCE_TOO_COMPLEX.', 404: 'LAND_PROPERTY_NOT_FOUND.' }),
         success: { status: 200, description: 'The holders.', schema: PropertyOwners },
     });
     op(registry, {
@@ -351,7 +351,7 @@ export function registerLandOwnerPaths(registry: OpenAPIRegistry): void {
         tags: ['Leases'],
         params: TenantParams,
         query: RentQuery,
-        extraResponses: codedErrorResponses({ 400: 'REPORT_YEAR_INVALID.' }),
+        extraResponses: codedErrorResponses({ 400: 'REPORT_YEAR_INVALID, INHERITANCE_TOO_COMPLEX.' }),
         success: { status: 200, description: 'The roll.', schema: OwnerRentRoll },
     });
     op(registry, {
