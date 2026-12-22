@@ -481,9 +481,9 @@ untested, is a worse option than a 24-hour restore.
 
 ### 2c. Database restore (last resort)
 
-Full procedures: `docs/backup-restore.md` § "Recovering to a point in time"
-(WAL archive) and § "Restoring — and the rehearsal that proves it works"
-(nightly dump). The short version and its cost:
+Full procedure: `docs/backup-restore.md` § "Recovering for real" — start
+there, because its step 0 is the encryption key. The WAL leg is
+§ "Recovering to a point in time". The short version and its cost:
 
 - There is **no disk snapshot** (owner ruling 2026-12-21; every snapshot and
   both schedules were deleted on 2026-10-12, #2329). This section described a
@@ -496,10 +496,12 @@ Full procedures: `docs/backup-restore.md` § "Recovering to a point in time"
   30-day lifecycle) if the archive is broken: loses up to 24 hours.
 - Before restoring, salvage whatever is still readable from the live volume;
   the backup is the floor, not the ceiling.
-- **Neither backup holds `DATA_ENCRYPTION_KEY`.** It lives only in
-  `/opt/agrent/.env`, which no backup covers (owner ruling 2026-12-21).
-  Restored ciphertext without that key is unreadable, so a restore onto a
-  rebuilt VM needs the key from wherever the owner keeps it.
+- **Fetch the encryption key FIRST.** Neither the dump nor the WAL archive
+  holds `DATA_ENCRYPTION_KEY`; its durable copy is in Secret Manager, secret
+  `agrent-data-encryption-key` (replicated to two EU regions). Read it before
+  touching the database, as step 0 of "Recovering for real" shows, and put it
+  in the new host's env file. Restored rows without the key have every
+  encrypted column unreadable, and `/api/readyz` fails on it.
 
 ### 2d. Rolling back a structural compose change
 
@@ -644,4 +646,4 @@ banner says otherwise.
 | Date | Change |
 |---|---|
 | 2026-09-10 | Initial VM runbook (#842). Four axes with the actual commands, rollback split into image-only vs schema-affecting vs snapshot, and an explicit inventory of what is not deployed. Values verified against the running VM and the repo, not copied from the EKS runbook this replaces. |
-| 2026-12-21 | §2c rewritten: it still described the daily disk snapshot deleted on 2026-10-12. It now points at the WAL archive (PITR) and the nightly dump, and says the encryption key is in neither. |
+| 2026-12-21 | §2c rewritten: it still described the daily disk snapshot deleted on 2026-10-12. It now points at "Recovering for real", the WAL archive (PITR) and the nightly dump, and says to fetch the encryption key from Secret Manager first. |

@@ -26,7 +26,7 @@ once, which is the usual threshold for doing one:
 |---|---|---|
 | Evaluation or scoring | **Yes** | `notice-score` would ask a model to score each DSA notice for abuse likelihood — **OFF by OD32** until an LIA is signed off (shadow mode, §3.6) |
 | Innovative use of technology | **Yes** | AI photo hint and notice scoring send content to a third-party large language model |
-| Data concerning vulnerable data subjects | **Not intended** | minimum age is 18 (OD33, superseding OD20); a declaration at sign-up is being built (#3675). Until it ships, nothing stops a minor signing up |
+| Data concerning vulnerable data subjects | **Not intended** | minimum age is 18 (OD33, superseding OD20); every new account declares it at sign-up, and existing accounts are asked once behind `auth.age-confirmation` (#3675). A declaration is not verification |
 | Large scale | **Not yet** | national launch (OD29) opens all of Bulgaria; recipient numbers are ____ |
 | Matching or combining datasets | **Partly** | referral attribution links a person's code to farms that later register |
 | Communications content | **Yes** | DMs and channel posts are content of communications between natural persons |
@@ -228,13 +228,14 @@ Scored **likelihood × severity**, each Low / Medium / High, BEFORE mitigation.
    audit chain is never rewritten (Art 17(3)(b), owner ruling 2026-10-11).
 4. **Backups keep erased data for up to 30 days** (nightly dumps; the WAL archive for 7–14).
 5. **One person moderates** — the managing director / owner (OD35). A notice flood, or that person's absence, can push handling beyond 24h.
-6. **No age gate yet.** OD33 sets 18+; until the declaration ships (#3675), a minor can sign up. After it ships, the gate is a self-declaration.
+6. **The age gate is a self-declaration.** OD33 sets 18+, and every new account declares it (#3675); nothing verifies it, by design (no date of birth).
 7. **Photos and notice text go to a US AI provider** under terms that are
    **TO CONFIRM**.
 8. **Several retention periods are undefined** — DMs, channel posts, notices,
-   moderation actions, statements, snapshots, referral leads and attributions
-   are kept until erasure or for ever (see `records-of-processing.md` and
-   `gaps.md`).
+   moderation actions, statements, snapshots and referral attributions are
+   kept until erasure or for ever (see `records-of-processing.md` and
+   `gaps.md`). Referral leads are deleted after 180 days (#3696); DSA records
+   have a decided six-year period with its sweep in review (#3755).
 
 ## 8. Conclusion (to be completed by the controller)
 
