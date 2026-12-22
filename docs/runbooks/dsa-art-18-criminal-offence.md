@@ -19,16 +19,24 @@ provider's size (`docs/compliance/dsa-size-determination.md`).
 It is narrower than "anything illegal": an illegal listing or a defamatory post
 is handled through the normal notice flow. This runbook is for a **threat to
 life or safety** — a credible threat to kill or harm, a plan to attack, child
-sexual abuse material, someone saying they are about to harm themselves.
+sexual abuse material. **TO CONFIRM (lawyer):** whether someone saying they
+are about to harm THEMSELVES falls under Art 18; until answered, call 112 if
+the danger is immediate and follow this runbook.
 
 ## There is no code path, on purpose
 
 Moderation (`src/app-layer/usecases/moderation.ts`) has no "notified the
 police" outcome, and none is proposed: how often this happens is expected to be
 rarely or never, and a button that sends data to an authority is a surface
-someone can press by mistake. The procedure is manual. What the code DOES give
-you is the evidence: a notice carries a `ReportSnapshot` captured when it was
-filed, so the content survives its author deleting it.
+someone can press by mistake. The procedure is manual.
+
+**The evidence the product keeps is limited, and you cannot read it from the
+console.** A notice gets a `ReportSnapshot` of the TEXT when it is filed, but
+the console (`GET /api/admin/moderation/notices`) shows only WHETHER evidence
+was captured (`capturedAt`, `captureError`), never what it says. Photos and
+voice notes are not captured at all. A reader for the snapshot and media
+capture are #3758. Until then the live content is your evidence — which is why
+step 3 says to save it before anything else.
 
 ## What to do
 
@@ -39,12 +47,16 @@ filed, so the content survives its author deleting it.
    a reasonable person would hold — not proof. When in doubt, notify: the duty
    is triggered by suspicion, and the cost of an unnecessary notification is far
    smaller than the cost of a missed one.
-3. **Preserve before acting.** Do not remove the content or suspend the account
-   until what will be sent has been gathered: the snapshot from the moderation
-   console (`GET /api/admin/moderation/notices`), the subject's id and kind, the
-   timestamps, and the account and farm it belongs to. If the account has
-   asked to be deleted, the erasure sweep runs after the 30-day grace period —
-   **there is no legal hold yet** (see "Open items"), so act inside it.
+3. **Preserve before acting, AT ONCE.** Before removing anything, save the
+   live content as the reporter saw it: the text, and every photo or voice
+   note downloaded from the live post or message (the product keeps no copy of
+   media, and its text snapshot is not readable from the console — see above).
+   Note the subject's id and kind (from the notice), the timestamps, and the
+   account and farm it belongs to. Keep this in the operator's private records,
+   never in the repository or its issue tracker. If the account has asked to be
+   deleted, the erasure sweep runs after the 30-day grace period, **there is no
+   legal hold, and an operator has no control to cancel another person's
+   erasure** (see "Open items"), so the content may be gone within that window.
 4. **Notify the authority.** **TO CONFIRM (lawyer):** which authority receives
    it in Bulgaria and through which channel — candidates are the МВР (the
    cybercrime unit of ГДБОП) and the прокуратура. Send:
@@ -59,7 +71,9 @@ filed, so the content survives its author deleting it.
    both.
 5. **Then moderate.** Act on the content through the console as for any notice
    (`CONTENT_REMOVED`, `ACCOUNT_SUSPENDED`, …), so the decision and its
-   statement of reasons are recorded. **TO CONFIRM (lawyer):** whether the
+   statement of reasons are recorded. **A direct message cannot be removed**
+   (owner ruling 2026-11-08): for a DM the remedy is suspending the sender's
+   account. **TO CONFIRM (lawyer):** whether the
    statement of reasons may be delayed or limited so as not to warn a suspect
    while an investigation is open.
 6. **Record that you notified.** Until there is a place in the product for it,
@@ -69,8 +83,11 @@ filed, so the content survives its author deleting it.
 
 ## Open items
 
-- **No legal hold.** Nothing stops `account-erasure-sweep` erasing an account
-  an authority has asked us to preserve. If that request ever arrives, cancel
-  the erasure by hand and open an issue for a hold mechanism.
+- **No legal hold, and no operator control to cancel someone else's
+  erasure.** Nothing stops `account-erasure-sweep` erasing an account an
+  authority has asked us to preserve; only the person can cancel their own
+  request. If a preservation request ever arrives, it needs an engineer and a
+  direct database change, so open an issue for a hold mechanism at once.
+- **No snapshot reader, no media capture** (#3758).
 - **The authority and channel** (step 4) and the **statement-of-reasons
   question** (step 5) wait on the lawyer (#3678).
