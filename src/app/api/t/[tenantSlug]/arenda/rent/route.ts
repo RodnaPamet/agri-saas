@@ -12,9 +12,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getTenantCtx } from '@/app-layer/context';
 import { getOwnerRentRoll, type OwnerRentRoll } from '@/app-layer/usecases/land-rent';
 import { withApiErrorHandling } from '@/lib/errors/api';
-import { codedBadRequest } from '@/lib/errors/types';
 import { jsonResponse } from '@/lib/api-response';
 import { contentDisposition } from '@/lib/http/content-disposition';
+import { readRentFilters } from '@/lib/arenda/rent-query';
 import { escapeCSV } from '@/lib/reports/csv-escape';
 
 type Ctx = { params: Promise<{ tenantSlug: string }> };
@@ -30,7 +30,7 @@ function toCsv(roll: OwnerRentRoll): string {
         [
             'Собственик',
             'Починал',
-            'Имоти',
+            'Парцели',
             'Площ (дка)',
             'Рента (EUR)',
             'Рента (кг)',
@@ -60,25 +60,13 @@ function toCsv(roll: OwnerRentRoll): string {
 export const GET = withApiErrorHandling(async (req: NextRequest, { params }: Ctx) => {
     const ctx = await getTenantCtx(await params, req);
     const search = req.nextUrl.searchParams;
-    const raw = search.get('year');
-    let seasonYear = new Date().getUTCFullYear();
-    if (raw !== null) {
-        seasonYear = Number(raw);
-        if (!/^[0-9]{4}$/.test(raw) || seasonYear < 1990 || seasonYear > 2100) {
-            throw codedBadRequest('REPORT_YEAR_INVALID', 'year must be a four-digit season year.');
-        }
-    }
-    const roll = await getOwnerRentRoll(ctx, {
-        seasonYear,
-        leaseId: search.get('leaseId') || undefined,
-        locality: search.get('locality') || undefined,
-        landCategory: search.get('landCategory') || undefined,
-    });
+    const filters = readRentFilters(search);
+    const roll = await getOwnerRentRoll(ctx, filters);
     if (search.get('format') === 'csv') {
         return new NextResponse(toCsv(roll), {
             headers: {
                 'Content-Type': 'text/csv; charset=utf-8',
-                'Content-Disposition': contentDisposition(`renta-${seasonYear}.csv`),
+                'Content-Disposition': contentDisposition(`renta-${filters.seasonYear}.csv`),
                 'Cache-Control': 'private, no-store',
             },
         });

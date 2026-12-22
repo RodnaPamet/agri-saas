@@ -33,6 +33,7 @@ jest.mock('@/lib/api-client', () => ({
     apiPost: (...a: unknown[]) => apiPost(...a),
     apiPatch: (...a: unknown[]) => apiPatch(...a),
     apiDelete: (...a: unknown[]) => apiDelete(...a),
+    apiPut: jest.fn(async () => ({})),
     ApiClientError: class extends Error {},
 }));
 
@@ -54,6 +55,9 @@ jest.mock('@/lib/hooks/use-tenant-swr', () => ({
         }
         if (key.startsWith('/leases')) {
             return { data: leasesData, isLoading: false, mutate: leasesMutate };
+        }
+        if (key.startsWith('/arenda/')) {
+            return { data: { properties: [] }, isLoading: false, mutate: jest.fn() };
         }
         return { data: undefined, isLoading: false, mutate: jest.fn() };
     },
@@ -128,4 +132,15 @@ it('revalidates the rent-roll card key when a lease is saved', async () => {
     // Both keys revalidate — the card key is the regression this locks.
     await waitFor(() => expect(rentRollMutate).toHaveBeenCalled());
     expect(leasesMutate).toHaveBeenCalled();
+});
+
+it('reads the contracts again once one\'s parcels are saved: they decide where its rent is paid', async () => {
+    leasesData = { leases: [lease({ id: 'l1' })] };
+    renderClient();
+    fireEvent.click(screen.getByRole('button', { name: 'Parcels on the contract' }));
+    await waitFor(() => expect(document.getElementById('lease-parcels-form')).not.toBeNull());
+    expect(leasesMutate).not.toHaveBeenCalled();
+    fireEvent.submit(document.getElementById('lease-parcels-form')!);
+    await waitFor(() => expect(leasesMutate).toHaveBeenCalled());
+    expect(rentRollMutate).toHaveBeenCalled();
 });

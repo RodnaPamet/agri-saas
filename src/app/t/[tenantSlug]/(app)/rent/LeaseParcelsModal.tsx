@@ -37,7 +37,7 @@ export interface LeaseParcelsTarget {
 /** The form's own value: ticked, and the own rate as typed (empty = the contract's). */
 type Picked = Map<string, string>;
 
-export function LeaseParcelsModal({ lease, onClose }: { lease: LeaseParcelsTarget; onClose: () => void }) {
+export function LeaseParcelsModal({ lease, onSaved, onClose }: { lease: LeaseParcelsTarget; onSaved: () => void; onClose: () => void }) {
     const t = useTranslations('ag.leaseParcels');
     const tl = useTranslations('ag.landOwners');
     const apiUrl = useTenantApiUrl();
@@ -80,6 +80,7 @@ export function LeaseParcelsModal({ lease, onClose }: { lease: LeaseParcelsTarge
                 .filter(([, v]) => v.trim() !== '' && Number.isFinite(Number(v.replace(',', '.'))))
                 .map(([propertyId, v]) => ({ propertyId, rentAmount: Number(v.replace(',', '.')) }));
             await apiPut(apiUrl(`/arenda/leases/${lease.id}/properties`), { propertyIds, rates });
+            onSaved();
             onClose();
         } catch {
             setError(t('saveFailed'));

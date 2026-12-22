@@ -16,9 +16,13 @@ import { randomUUID } from 'crypto';
 import { DB_URL, DB_AVAILABLE } from './db-helper';
 import { makeRequestContext } from '../helpers/make-context';
 import { hashForLookup } from '@/lib/security/encryption';
-import { createLandOwner, setLandOwnerHeirs, setLandOwnerShares } from '@/app-layer/usecases/land-owners';
+import { createLandOwner, deleteLandOwner, listLandOwners, setLandOwnerHeirs, setLandOwnerShares, updateLandOwner } from '@/app-layer/usecases/land-owners';
 import { createLandProperty, setLeaseProperties } from '@/app-layer/usecases/land-properties';
 import { getOwnerRentRoll, setRentProducePrice } from '@/app-layer/usecases/land-rent';
+import { recordLeasePayment } from '@/app-layer/usecases/lease-payment';
+import { listTenantLeases } from '@/app-layer/usecases/parcel-lease';
+import { getRentRoll } from '@/app-layer/usecases/rent-roll';
+import { deleteRentPayout, getRentPayoutReceipt, listRentPayouts, recordRentPayout } from '@/app-layer/usecases/rent-payouts';
 
 const globalPrisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: DB_URL }) });
 const describeFn = DB_AVAILABLE ? describe : describe.skip;
@@ -96,6 +100,7 @@ describeFn('land rent — real database', () => {
         const where = { tenantId: { in: [TENANT_A, TENANT_B] } };
         await globalPrisma.leasePayment.deleteMany({ where });
         await globalPrisma.rentProducePrice.deleteMany({ where });
+        await globalPrisma.ownerRentPayout.deleteMany({ where });
         await globalPrisma.landOwnerHeir.deleteMany({ where });
         await globalPrisma.landOwnerShare.deleteMany({ where });
         await globalPrisma.landOwner.deleteMany({ where });
@@ -160,6 +165,8 @@ describeFn('land rent — real database', () => {
         expect(owner(byLocality, ids.ivan)).toMatchObject({ rentEur: 150, rentKg: 0 });
         const byLease = await getOwnerRentRoll(A, { seasonYear: YEAR, leaseId: ids.leaseKg });
         expect(byLease.owners.map((o) => o.ownerId).sort()).toEqual([ids.georgi, ids.ivan].sort());
+        // What was paid is worked out before narrowing: 30 of his 60 EUR share, not the filtered lines' own split.
+        expect(owner(byLocality, ids.ivan)).toMatchObject({ paidEur: 30, dueEur: 120 });
         // The options come from the whole season, not from the narrowed rows.
         expect(byLocality.options.localities).toEqual(['СИНТ-А', 'СИНТ-Б']);
         expect(byLocality.options.landCategories).toEqual(['нива']);
@@ -180,5 +187,157 @@ describeFn('land rent — real database', () => {
         expect(other.options.leases).toEqual([]);
         // Positive control: the same call for the owning farm is not empty.
         expect((await getOwnerRentRoll(A, { seasonYear: YEAR })).owners.length).toBeGreaterThan(0);
+    });
+
+    describe('paid out per person', () => {
+        const payout = (over: Record<string, unknown> = {}) => ({
+            ownerId: ids.ivan, seasonYear: YEAR, amountEur: 0, amountKg: 0, convertedKg: 0,
+            method: null, paidAt: '2026-10-01', receivedBy: null, note: null, ...over,
+        }) as Parameters<typeof recordRentPayout>[1];
+        const refusal = (code: string) => expect.objectContaining({ code });
+
+        it('refuses a payment on a contract the register covers, and says so on the list', async () => {
+            await expect(recordLeasePayment(A, ids.leaseEur, { seasonYear: YEAR, amountPaid: 10 } as never))
+                .rejects.toEqual(refusal('LEASE_PAID_PER_PERSON'));
+            const leases = await listTenantLeases(A);
+            expect(leases.find((l) => l.id === ids.leaseEur)?.paidPerPerson).toBe(true);
+        });
+
+        it('still takes a payment on a contract outside the register', async () => {
+            const parcel = await globalPrisma.parcel.findFirstOrThrow({ where: { tenantId: TENANT_A } });
+            const lease = await globalPrisma.parcelLease.create({
+                data: { tenantId: TENANT_A, parcelId: parcel.id, lessorName: 'Синт Извън', rentAmount: 20, rentUnit: '€/дка' },
+            });
+            await recordLeasePayment(A, lease.id, { seasonYear: YEAR, amountPaid: 10 } as never);
+            expect((await listTenantLeases(A)).find((l) => l.id === lease.id)?.paidPerPerson).toBe(false);
+        });
+
+        it('refuses what the person is not owed, and produce in money with no price', async () => {
+            await expect(recordRentPayout(A, payout({ ownerId: ids.petar, amountKg: 5 }))).rejects.toEqual(refusal('RENT_PAYOUT_NO_RENT_IN_KIND'));
+            await expect(recordRentPayout(A, payout({ ownerId: ids.georgi, amountEur: 5, method: 'CASH' }))).rejects.toEqual(refusal('RENT_PAYOUT_NO_MONEY_RENT'));
+            await expect(recordRentPayout(A, payout({ convertedKg: 5, pricePerTonneEur: 300, method: 'CASH' }))).rejects.toEqual(refusal('RENT_PRICE_NOT_SET'));
+            await expect(recordRentPayout(A, payout({ ownerId: 'nobody', amountEur: 5, method: 'CASH' }))).rejects.toEqual(refusal('LAND_OWNER_NOT_FOUND'));
+            // Nothing was numbered by a refusal.
+            expect(await globalPrisma.ownerRentPayout.count({ where: { tenantId: TENANT_A } })).toBe(0);
+        });
+
+        it('counts what was paid, prices produce itself, and keeps the price it was paid at', async () => {
+            await setRentProducePrice(A, { seasonYear: YEAR, pricePerTonneEur: 333.33 });
+            const paid = await recordRentPayout(A, payout({
+                amountEur: 100.55, amountKg: 50.5, convertedKg: 100.1, pricePerTonneEur: 333.33, method: 'BANK', receivedBy: 'Синт Пълномощник', note: '<b>бел</b>',
+            }));
+            // 0,1001 т × 333,33 = 33,366… EUR
+            expect(paid).toMatchObject({ number: 1, convertedEur: 33.37, pricePerTonneEur: 333.33, method: 'BANK', cadastralIds: ['99871.1.1', '99871.1.2'], note: 'бел' });
+            const roll = await getOwnerRentRoll(A, { seasonYear: YEAR });
+            // 30 EUR shared from the contract + 100,55; the kg settle as kg, whatever they fetched.
+            expect(owner(roll, ids.ivan)).toMatchObject({ paidEur: 130.55, dueEur: 19.45, paidKg: 150.6, dueKg: 49.4 });
+            expect(owner(roll, ids.petar)).toMatchObject({ paidEur: 15, dueEur: 60 });
+
+            await setRentProducePrice(A, { seasonYear: YEAR, pricePerTonneEur: 500 });
+            const receipt = await getRentPayoutReceipt(A, paid.id);
+            expect(receipt.payout.convertedEur).toBe(33.37);
+            // Both names read back in clear, the owner's through the relation.
+            expect(receipt.ownerName).toBe('Синт Иванов');
+            expect(receipt.payout.receivedBy).toBe('Синт Пълномощник');
+            const raw = await globalPrisma.$queryRaw<Array<{ receivedBy: string }>>`SELECT "receivedBy" FROM "OwnerRentPayout" WHERE id = ${paid.id}`;
+            expect(raw[0].receivedBy).not.toContain('Пълномощник');
+        });
+
+        it('refuses produce in money at a price changed since it was shown', async () => {
+            const before = await globalPrisma.ownerRentPayout.count({ where: { tenantId: TENANT_A } });
+            // 500 now; the payer counted the money out at 333,33.
+            await expect(recordRentPayout(A, payout({ convertedKg: 5, pricePerTonneEur: 333.33, method: 'CASH' })))
+                .rejects.toEqual(refusal('RENT_PRICE_CHANGED'));
+            expect(await globalPrisma.ownerRentPayout.count({ where: { tenantId: TENANT_A } })).toBe(before);
+        });
+
+        it('counts a whole season\'s payout the same however the page is narrowed', async () => {
+            const narrowed = await getOwnerRentRoll(A, { seasonYear: YEAR, leaseId: ids.leaseEur });
+            expect(owner(narrowed, ids.ivan)).toMatchObject({ rentEur: 150, paidEur: 130.55, dueEur: 19.45 });
+        });
+
+        it('never reuses a removed payout\'s number, and stops counting it', async () => {
+            const second = await recordRentPayout(A, payout({ ownerId: ids.ana, amountEur: 60, method: 'CASH' }));
+            expect(second.number).toBe(2);
+            expect(owner(await getOwnerRentRoll(A, { seasonYear: YEAR }), ids.ana)).toMatchObject({ paidEur: 75, dueEur: 0 });
+            await deleteRentPayout(A, second.id);
+            expect(owner(await getOwnerRentRoll(A, { seasonYear: YEAR }), ids.ana)).toMatchObject({ paidEur: 15, dueEur: 60 });
+            await expect(getRentPayoutReceipt(A, second.id)).rejects.toEqual(refusal('RENT_PAYOUT_NOT_FOUND'));
+            expect((await recordRentPayout(A, payout({ ownerId: ids.ana, amountEur: 1, method: 'CASH' }))).number).toBe(3);
+        });
+
+        it('numbers two payouts recorded at once apart', async () => {
+            const both = await Promise.all([ids.petar, ids.ana].map((ownerId) => recordRentPayout(A, payout({ ownerId, amountEur: 1, method: 'CASH' }))));
+            expect(both.map((p) => p.number).sort()).toEqual([4, 5]);
+        });
+
+        it('keeps one farm\'s payouts out of another\'s', async () => {
+            const [mine] = await listRentPayouts(A, { seasonYear: YEAR, ownerId: ids.ivan });
+            expect(mine.ownerId).toBe(ids.ivan);
+            expect(await listRentPayouts(B, { seasonYear: YEAR })).toEqual([]);
+            await expect(getRentPayoutReceipt(B, mine.id)).rejects.toEqual(refusal('RENT_PAYOUT_NOT_FOUND'));
+            await expect(deleteRentPayout(B, mine.id)).rejects.toEqual(refusal('RENT_PAYOUT_NOT_FOUND'));
+            await expect(recordRentPayout(B, payout({ amountEur: 5, method: 'CASH' }))).rejects.toEqual(refusal('LAND_OWNER_NOT_FOUND'));
+        });
+
+        it('lets a reader read and not record', async () => {
+            const reader = makeRequestContext('READER', { tenantId: TENANT_A, userId: USER_ID });
+            expect((await listRentPayouts(reader, { seasonYear: YEAR })).length).toBeGreaterThan(0);
+            await expect(recordRentPayout(reader, payout({ amountEur: 5, method: 'CASH' }))).rejects.toThrow();
+        });
+
+        it('will not remove a person rent was paid to, only one nothing was', async () => {
+            await expect(deleteLandOwner(A, ids.ivan)).rejects.toEqual(refusal('LAND_OWNER_HAS_PAYOUTS'));
+            const twin = await createLandOwner(A, { fullName: 'Синт Иванов' });
+            await deleteLandOwner(A, twin.id);
+            const left = (await listLandOwners(A)).map((o) => o.id);
+            expect(left).toContain(ids.ivan);
+            expect(left).not.toContain(twin.id);
+        });
+
+        it('counts what a person was paid before they died to their heirs, and says so', async () => {
+            const parcel = await globalPrisma.parcel.findFirstOrThrow({ where: { tenantId: TENANT_A } });
+            const lease = await globalPrisma.parcelLease.create({
+                data: { tenantId: TENANT_A, parcelId: parcel.id, lessorName: 'Синт Общ', rentAmount: 10, rentUnit: '€/дка' },
+            });
+            const land = await createLandProperty(A, { cadastralId: '99871-1-9', areaDca: 10 });
+            const parent = await createLandOwner(A, { fullName: 'Синт Родител' });
+            const child = await createLandOwner(A, { fullName: 'Синт Дете' });
+            await setLandOwnerShares(A, parent.id, { shares: [{ propertyId: land.id, numerator: 1, denominator: 1 }] });
+            await setLeaseProperties(A, lease.id, { propertyIds: [land.id] });
+            await recordRentPayout(A, payout({ ownerId: parent.id, amountEur: 60, method: 'CASH' }));
+
+            await updateLandOwner(A, parent.id, { deceasedAt: '2026-11-01T00:00:00.000Z' });
+            await setLandOwnerHeirs(A, parent.id, { heirs: [{ heirId: child.id, numerator: 1, denominator: 1 }] });
+            const roll = await getOwnerRentRoll(A, { seasonYear: YEAR });
+            expect(owner(roll, parent.id)).toBeUndefined();
+            expect(owner(roll, child.id)).toMatchObject({
+                rentEur: 100, paidEur: 60, dueEur: 40,
+                paidToDeceased: [{ ownerId: parent.id, fullName: 'Синт Родител', eur: 60, kg: 0 }],
+            });
+        });
+
+        it('leaves nothing owed on a contract once its people are paid to the cent', async () => {
+            // The contract's field has no area; its register parcel has 10 дка.
+            // Thirds of 100 EUR are 33,33 each: a cent short, and yet settled.
+            const parcel = await globalPrisma.parcel.findFirstOrThrow({ where: { tenantId: TENANT_A } });
+            const lease = await globalPrisma.parcelLease.create({
+                data: { tenantId: TENANT_A, parcelId: parcel.id, lessorName: 'Синт Трима', rentAmount: 10, rentUnit: '€/дка' },
+            });
+            const land = await createLandProperty(A, { cadastralId: '99871-1-10', areaDca: 10 });
+            const three = [];
+            for (const n of [1, 2, 3]) {
+                const { id } = await createLandOwner(A, { fullName: `Синт Съсобственик ${n}` });
+                await setLandOwnerShares(A, id, { shares: [{ propertyId: land.id, numerator: 1, denominator: 3 }] });
+                three.push(id);
+            }
+            await setLeaseProperties(A, lease.id, { propertyIds: [land.id] });
+            const row = async () => (await getRentRoll(A, { seasonYear: YEAR })).byLessor.find((l) => l.lessorName === 'Синт Трима');
+
+            await recordRentPayout(A, payout({ ownerId: three[0], amountEur: 33.33, method: 'CASH' }));
+            expect(await row()).toMatchObject({ rentTotal: 100, outstanding: 66.67 });
+            for (const id of three.slice(1)) await recordRentPayout(A, payout({ ownerId: id, amountEur: 33.33, method: 'CASH' }));
+            expect(await row()).toMatchObject({ rentTotal: 100, paid: 100, outstanding: 0 });
+        });
     });
 });

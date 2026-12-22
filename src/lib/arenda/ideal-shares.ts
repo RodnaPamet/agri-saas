@@ -42,6 +42,12 @@ export interface Holding {
     share: Fraction;
     /** The deceased owners the share came through, nearest first; empty when held by deed. */
     via: string[];
+    /**
+     * How much of the share came through each deceased person on the way,
+     * over every path. A grandparent's part is also in the parent's, so these
+     * do not add up to the share.
+     */
+    inherited: Map<string, Fraction>;
 }
 
 export interface PropertyReading {
@@ -50,6 +56,8 @@ export interface PropertyReading {
     total: Fraction;
     /** A deceased owner with no heirs recorded: their part has nobody to pass to. */
     unresolved: string[];
+    /** What each deceased owner with heirs passed on, whoever holds it now. */
+    passedOn: Map<string, Fraction>;
 }
 
 function gcd(a: number, b: number): number {
@@ -93,11 +101,13 @@ export function holdingsByProperty(
     const heirsOf = new Map<string, HeirRow[]>();
     for (const h of heirs) heirsOf.set(h.deceasedId, [...(heirsOf.get(h.deceasedId) ?? []), h]);
 
+    const addTo = (m: Map<string, Fraction>, id: string, f: Fraction) => m.set(id, add(m.get(id) ?? { n: 0, d: 1 }, f));
+
     const out = new Map<string, PropertyReading>();
     const reading = (propertyId: string): PropertyReading => {
         let r = out.get(propertyId);
         if (!r) {
-            r = { holdings: [], total: { n: 0, d: 1 }, unresolved: [] };
+            r = { holdings: [], total: { n: 0, d: 1 }, unresolved: [], passedOn: new Map() };
             out.set(propertyId, r);
         }
         return r;
@@ -108,6 +118,7 @@ export function holdingsByProperty(
         const passes = deceased.has(ownerId) && depth < MAX_DEPTH;
         const next = passes ? heirsOf.get(ownerId) ?? [] : [];
         if (passes && next.length > 0) {
+            addTo(r.passedOn, ownerId, share);
             for (const h of next) {
                 place(h.heirId, propertyId, multiply(share, { n: h.n, d: h.d }), [ownerId, ...via], depth + 1);
             }
@@ -115,8 +126,10 @@ export function holdingsByProperty(
         }
         if (deceased.has(ownerId) && !r.unresolved.includes(ownerId)) r.unresolved.push(ownerId);
         const existing = r.holdings.find((x) => x.ownerId === ownerId);
+        const holding = existing ?? { ownerId, propertyId, share, via, inherited: new Map<string, Fraction>() };
         if (existing) existing.share = add(existing.share, share);
-        else r.holdings.push({ ownerId, propertyId, share, via });
+        else r.holdings.push(holding);
+        for (const id of new Set(via)) addTo(holding.inherited, id, share);
     };
 
     for (const s of shares) place(s.ownerId, s.propertyId, reduce({ n: s.n, d: s.d }), [], 0);

@@ -1747,6 +1747,8 @@ model LandOwner {
   heirs    LandOwnerHeir[]  @relation("deceased")
   inherits LandOwnerHeir[]  @relation("heir")
 
+  rentPayouts OwnerRentPayout[]
+
   @@unique([id, tenantId])
   @@index([tenantId, deletedAt])
 }
@@ -1853,4 +1855,51 @@ model RentProducePrice {
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
   @@unique([tenantId, seasonYear])
+}
+
+enum RentPayoutMethod {
+  CASH
+  BANK
+}
+
+/// Rent handed to ONE person for a season (#3636; owner, 2026-12-22: payouts
+/// are recorded per person, never per contract, for contracts whose parcels
+/// and owners are in the register). `number` is the receipt number («Разписка
+/// №»), continuous per farm; a removed payout keeps its own.
+///
+/// `amountEur` pays rent in money and `amountKg` is produce handed over.
+/// `convertedKg` is rent in kind paid in money instead: the server prices it
+/// at the season's `RentProducePrice`, and both the price and `convertedEur`
+/// are saved here, so changing the season's price never rewrites a receipt.
+model OwnerRentPayout {
+  id               String            @id @default(cuid())
+  tenantId         String
+  ownerId          String
+  seasonYear       Int
+  number           Int
+  amountEur        Decimal           @default(0) @db.Decimal(14, 2)
+  amountKg         Decimal           @default(0) @db.Decimal(14, 2)
+  convertedKg      Decimal           @default(0) @db.Decimal(14, 2)
+  convertedEur     Decimal           @default(0) @db.Decimal(14, 2)
+  pricePerTonneEur Decimal?          @db.Decimal(12, 2)
+  /// Null when only produce was handed over.
+  method           RentPayoutMethod?
+  /// The person's parcels that season, as they stood when it was recorded, so
+  /// a reprinted receipt says the same thing after the register changes.
+  cadastralIds     String[]
+  paidAt           DateTime
+  /// Who took it when that was not the owner (an heir, a proxy).
+  receivedBy       String?
+  note             String?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  deletedAt        DateTime?
+
+  tenant Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  owner  LandOwner @relation(fields: [ownerId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  @@unique([id, tenantId])
+  @@unique([tenantId, number])
+  @@index([tenantId, seasonYear])
+  @@index([tenantId, ownerId])
 }
