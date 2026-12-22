@@ -13,7 +13,6 @@
  * Real English copy from the catalogue: a key-echo mock would pass while the
  * wrong SENTENCE is shown, which is the defect this page can have.
  */
-import * as React from 'react';
 import { render, screen, cleanup } from '@testing-library/react';
 
 import { setViewport, restoreViewport } from './viewport';
