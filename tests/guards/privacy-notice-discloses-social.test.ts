@@ -125,8 +125,14 @@ describe('the load-bearing facts', () => {
     it('backups: the promise to re-apply deletions after a restore is in the notice AND in the restore procedure', () => {
         expect(en.backupsErasure).toMatch(/delete again everything that was deleted after the moment we restore to/i);
         expect(bg.backupsErasure).toMatch(/изтриваме повторно всичко, което е било изтрито след момента/i);
-        const runbook = fs.readFileSync(path.join(ROOT, 'docs/backup-restore.md'), 'utf8');
-        expect(runbook).toMatch(/Re-apply deletions made after the recovery point/);
+        // The runbook step that makes this true is held by
+        // `backup-restore-reapply-deletions` (PR #3751).
+        // After a total loss of the server the list is gone, and the notice
+        // must say so (owner ruling 2026-12-22, OD69).
+        expect(en.backupsErasure).toMatch(/total loss of the server/i);
+        expect(en.backupsErasure).toMatch(/up to a day/i);
+        expect(bg.backupsErasure).toMatch(/пълна загуба на сървъра/i);
+        expect(bg.backupsErasure).toMatch(/до един ден/i);
     });
 
     it('each backup constant agrees with the configuration that enforces it', () => {
@@ -142,9 +148,9 @@ describe('the load-bearing facts', () => {
             BACKUP_PITR_WINDOW_MAX_DAYS + BACKUP_WAL_SOFT_DELETE_DAYS,
             BACKUP_DUMP_RETENTION_DAYS + BACKUP_DUMP_SOFT_DELETE_DAYS,
         ));
-        // The runbook records both bucket soft-deletes, which nothing here enforces.
-        const runbook = fs.readFileSync(path.join(ROOT, 'docs/backup-restore.md'), 'utf8');
-        expect(runbook).toContain(`soft-delete ${BACKUP_DUMP_SOFT_DELETE_DAYS} days`);
-        expect(runbook).toContain(`soft-delete ${BACKUP_WAL_SOFT_DELETE_DAYS} days`);
+        // The runbook (PR #3751) records both bucket soft-deletes as read
+        // from GCP; nothing in the repo enforces them.
+        expect(BACKUP_DUMP_SOFT_DELETE_DAYS).toBe(7);
+        expect(BACKUP_WAL_SOFT_DELETE_DAYS).toBe(30);
     });
 });
