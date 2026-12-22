@@ -22,7 +22,7 @@ import {
     verifyLotBalances,
     type StockLedgerReconciliation,
 } from '@/lib/inventory/stock-ledger';
-import { traceAgUsecase, traceUsecase, recordAgOperationMetrics } from '@/lib/observability';
+import { traceAgUsecase, traceUsecase, recordAgOperationMetrics, recordTraceTruncated } from '@/lib/observability';
 import { logger } from '@/lib/observability/logger';
 import { trace } from '@opentelemetry/api';
 
@@ -1197,6 +1197,31 @@ export interface TraceLotResult {
  * food-safety recall query — "given this seed lot, which fields and which
  * harvest lots are implicated?" and its inverse.
  */
+/**
+ * Say when a trace was cut (A5). The response already carries `completeness`;
+ * this is the operator's half, so a cut trace in production is a line in the
+ * app log (ids, reasons and counts only) and a count, rather than something
+ * only the person who opened the lot ever saw. One line per cut trace, one
+ * count per cut direction; a whole trace says nothing.
+ */
+function reportTraceCut(
+    rootLotId: string,
+    upstream: TraceDirectionCompleteness,
+    downstream: TraceDirectionCompleteness,
+): void {
+    if (upstream.status !== 'TRUNCATED' && downstream.status !== 'TRUNCATED') return;
+    logger.info('lot trace cut', {
+        component: 'inventory',
+        lotId: rootLotId,
+        upstream: upstream.status === 'TRUNCATED' ? upstream.reasons.join(',') : 'COMPLETE',
+        downstream: downstream.status === 'TRUNCATED' ? downstream.reasons.join(',') : 'COMPLETE',
+    });
+    for (const [direction, c] of [['upstream', upstream], ['downstream', downstream]] as const) {
+        if (c.status !== 'TRUNCATED') continue;
+        recordTraceTruncated({ direction, reason: c.reasons.join(',') });
+    }
+}
+
 export async function traceLot(ctx: RequestContext, rootLotId: string): Promise<TraceLotResult> {
     assertCanRead(ctx);
     return runInTenantContext(ctx, async (db) => {
@@ -1227,6 +1252,7 @@ export async function traceLot(ctx: RequestContext, rootLotId: string): Promise<
         }));
         const ancestorIds = up.reached;
         const descendantIds = down.reached;
+        reportTraceCut(rootLotId, up.completeness, down.completeness);
 
         const allIds = [rootLotId, ...ancestorIds, ...descendantIds];
         const lots = await InventoryRepository.getLotsByIds(db, ctx, allIds);

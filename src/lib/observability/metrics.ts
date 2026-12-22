@@ -630,6 +630,35 @@ export function recordCiphertextEgress(attrs: { route: string }): void {
     getCiphertextEgress().add(1, { route: attrs.route });
 }
 
+// ── Lot trace cut (A5) ────────────────────────────────────────────────
+
+let _traceTruncated: ReturnType<ReturnType<typeof getMeter>['createCounter']> | null = null;
+
+function getTraceTruncated() {
+    if (!_traceTruncated) {
+        _traceTruncated = getMeter().createCounter('inventory.trace.truncated', {
+            description:
+                'Lot traces (GET …/lots/{lotId}/trace) whose walk was cut in one direction '
+                + 'by a bound: DEPTH (the 12-level limit) or WIDTH (the per-level link cap). '
+                + 'Counted once per direction per cut trace. See A5 on the reasoning roadmap.',
+            unit: '1',
+        });
+    }
+    return _traceTruncated;
+}
+
+/**
+ * One direction of a lot trace was cut by a bound.
+ *
+ * DIRECTION and REASON only: a tenant or lot id would make the series
+ * unbounded. The accompanying log line (`lot trace cut`) carries the ids, and
+ * it is the signal that can actually be read on the production VM, which runs
+ * no metrics pipeline.
+ */
+export function recordTraceTruncated(attrs: { direction: 'upstream' | 'downstream'; reason: string }): void {
+    getTraceTruncated().add(1, { direction: attrs.direction, reason: attrs.reason });
+}
+
 // ── Auth verification-email delivery counters ─────────────────────────
 
 let _verificationEmailSent: ReturnType<ReturnType<typeof getMeter>['createCounter']> | null = null;

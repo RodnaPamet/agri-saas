@@ -316,9 +316,11 @@ describe('deliberately-rowless flag keys (#2841)', () => {
     });
 
     it('the list is tiny, and each entry is a ruling somebody made', () => {
-        // Four today. A growing list means absences are being excused rather
-        // than decided, which is how this stops meaning anything.
-        expect(DELIBERATELY_ROWLESS_FLAG_KEYS.length).toBeLessThanOrEqual(4);
+        // Five today. A growing list means absences are being excused rather
+        // than decided, which is how this stops meaning anything. The fifth,
+        // `ai.keyword-only-retrieval` (A5, owner decision 2026-12-22), is a
+        // rollback switch whose ABSENT row is the live state (vectors on).
+        expect(DELIBERATELY_ROWLESS_FLAG_KEYS.length).toBeLessThanOrEqual(5);
         // CONTROL: and it is not empty, so the assertion above is not
         // passing over nothing.
         expect(DELIBERATELY_ROWLESS_FLAG_KEYS.length).toBeGreaterThan(0);
