@@ -292,8 +292,13 @@ describe('the delivery decision — P7.5 (#1994)', () => {
 
         await runPushSend(payload);
 
+        // This asserted `push-summary:t-1:u-2:2026-11-05` until 2026-12-22,
+        // an id real BullMQ REFUSES (four colon parts). The queue is mocked
+        // here, so this case stayed green while every quiet-hours farm
+        // notification threw in production. The real-Queue half is now in
+        // `bullmq-real-api.test.ts`.
         expect(enqueue.mock.calls[0][2]).toMatchObject({
-            jobId: 'push-summary:t-1:u-2:2026-11-05',
+            jobId: 'push-summary/t-1/u-2/2026-11-05',
         });
         // And it is delayed rather than immediate.
         expect(enqueue.mock.calls[0][2].delay).toBeGreaterThan(0);
