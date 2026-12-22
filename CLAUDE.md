@@ -3634,6 +3634,64 @@ opened — waiting for an answer is not owing one — and `null` on an exchange
 row, because the exchange has no request state and `false` there would read as
 "already answered".
 
+### Who a DM is from — one attribution rule for channels and DMs (2026-12-22)
+
+Owner ruling 2026-12-22: a direct message, its header and its inbox row show
+the sender's PUBLISHED `PersonProfile.displayName` plus the farm they speak AS
+in that conversation, or the farm alone, or a neutral «Потребител» / "Member".
+**Never `User.name`**, never an id and never an empty header. The DM push stays
+neutral, so it needs no rule.
+
+**There is one spelling, `usecases/person-attribution.ts`.** It holds the
+published-name read, the farm-name reads (registered and published), the
+`farmLabel` rule and the acting-farm check (ACTIVE
+membership of a live tenant, else `NOT_A_MEMBER_OF_THAT_FARM`). Channels'
+author line delegates to it. A third surface that names a person calls it; it
+does not copy it. `PersonProfile` has RLS DISABLED, so `published: true` is the
+only thing withholding a name.
+
+**A farm is NAMED by its PUBLISHED public name, not `Tenant.name`.** The
+registered name of a sole trader is often the person's own (OD2), and the
+public page withholds it on purpose. So `farmLabel` in the shared module takes
+an explicit `writerSpokeAsFarm`: the published name whenever the page is live
+(`FarmBrand.published` AND a `PublicFarmProfile` row), else the registered name
+only for a person who has WRITTEN in that conversation, else null. A recipient
+reached through a handle who has not answered is never shown by the registered
+name, including after the page is withdrawn. Channels keep showing the
+registered name; their author always wrote as that farm.
+
+**`counterparty.userId` is null while you opened the conversation and the
+other person has not written.** Otherwise a handle gives a stranger the
+owner's id, and with it their avatar. A block takes its target from a message.
+
+**A person awaiting deletion has no published name.** `resolvePublishedNames`
+filters on `deletionRequestedAt: null`, which covers channels and DMs alike. The
+#1655 notice says they stop being visible at once, and cancelling restores the
+name.
+
+**The farm is `ConversationParticipant.farmTenantId`, and the first write wins.**
+- At open, the opener's farm comes from the optional `tenantSlug`. The
+  recipient's farm is the farm whose handle was used.
+- On a send (text or photo), the caller's OWN row is filled only while it is
+  NULL. `recordActingFarmOnce` writes with `farmTenantId: null` in the `where`,
+  and that is the whole rule.
+- Reopening the pair through another handle, or as another farm, changes
+  neither row. Nothing overwrites a recorded farm, so a person who leaves a
+  farm is not relabelled.
+
+**The identities are read PRIVILEGED, after visibility.**
+`conversation_participant_select` admits the caller's own row only, so the
+other person's farm needs the global client. `resolveConversationIdentities`
+therefore runs only on conversations the caller is already allowed to see:
+after `assertMaySeeConversation`, or the inbox's own block-filtered query. A
+blocked person's responses are unchanged. It takes a FIXED three statements
+per inbox page, never one per row, and
+`tests/integration/dm-sender-identity.test.ts` counts that at the driver.
+
+**A deleted DM keeps `sender`**, unlike a hidden channel post's `author`. The
+header already names the other person, so withholding it would hide nothing.
+Erasure NULLs `farmTenantId` (`clearAuthoredMedia`), and the export carries it.
+
 ### P8.3 — the chat primitives, and the row list that makes windowing possible
 
 Five components under `src/components/chat/`, one hook, and one optional prop
