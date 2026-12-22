@@ -160,6 +160,19 @@ describe('DeleteAccountSection', () => {
         );
     });
 
+    it('the confirm step suggests downloading the data first, linking to the export above', async () => {
+        const user = userEvent.setup();
+        serve([]);
+        renderIdle();
+        // Not before the confirm step: it is the last moment the advice is useful.
+        expect(screen.queryByRole('link', { name: `${D}.exportFirstLink` })).toBeNull();
+        await toConfirm(user);
+
+        const link = screen.getByRole('link', { name: `${D}.exportFirstLink` });
+        expect(link).toHaveAttribute('href', '#download-data');
+        expect(link.closest('p')).toHaveTextContent(`${D}.exportFirst`);
+    });
+
     it('holds the confirm step until each farm is handed over or explicitly left', async () => {
         const user = userEvent.setup();
         serve([IZGREV]);

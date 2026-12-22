@@ -6,6 +6,7 @@ import { DELETION_GRACE_DAYS, getAccountDeletionState } from '@/app-layer/usecas
 import { Heading } from '@/components/ui/typography';
 
 import { ChangePasswordForm } from './ChangePasswordForm';
+import { DataExportSection } from './DataExportSection';
 import { DeleteAccountSection } from './DeleteAccountSection';
 import { DeviceList } from './DeviceList';
 import { PasskeyList } from './PasskeyList';
@@ -39,6 +40,11 @@ export default async function AccountSecurityPage() {
                     the web or the phone. */}
                 <PasskeyList />
                 <DeviceList />
+                {/* «Изтеглете данните си»: the privacy notice promised a
+                    download "from your account settings" and nothing on the
+                    web called the export. Above deletion, so it is offered
+                    first. */}
+                <DataExportSection />
                 {/* «Изтриване на профила» (owner decision 2026-12-22). The
                     privacy notice said this was possible "from the settings"
                     while the web had no such screen. */}

@@ -477,7 +477,10 @@ const ROOT = path.resolve(__dirname, '../..');
 // farm handed over or explicitly left before the confirm step, the typed word,
 // and the pending state with its cancel. Raised to the merged tree's live
 // count, measured.
-const RENDERED_TEST_FLOOR = 310;
+// 310 → 311: `account-data-export` — «Изтеглете данните си»: the file under the
+// server's name, one request per press, and the rate-limit, failure and
+// signed-out lines, at both viewports.
+const RENDERED_TEST_FLOOR = 311;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,

@@ -361,6 +361,13 @@ export function DeleteAccountSection({
                             tabIndex={-1}
                             className="space-y-default rounded-lg border border-border-emphasis p-3 outline-none"
                         >
+                            {/* Download first: once the erasure runs there is nothing to export. */}
+                            <p className="text-xs text-content-muted">
+                                {t('exportFirst')}{' '}
+                                <a className="underline" href="#download-data">
+                                    {t('exportFirstLink')}
+                                </a>
+                            </p>
                             <FormField
                                 label={t('confirmLabel', { word: t('confirmWord') })}
                                 description={t('confirmHint', { graceDays })}

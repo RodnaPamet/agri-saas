@@ -6013,7 +6013,18 @@
             "deleteAllConfirm": "Delete all"
         },
         "security": {
+                "dataExport": {
+                    "action": "Download your data",
+                    "busy": "Downloading…",
+                    "done": "Your data file has been downloaded.",
+                    "failed": "Your data was not downloaded. Please try again.",
+                    "rateLimited": "You have downloaded your data several times in a short while. Try again in {minutes} min.",
+                    "signedOut": "Your session has ended.",
+                    "signInAgain": "Sign in again"
+                },
                 "deletion": {
+                    "exportFirst": "Before you go on, you can download a copy of your data.",
+                    "exportFirstLink": "Download your data",
                     "signInAgain": "Sign in again",
                     "cancelled": "The deletion is cancelled. Your account stays.",
                     "checkSkipped": "Your farms were not checked. You can check them here while the deletion is pending.",
