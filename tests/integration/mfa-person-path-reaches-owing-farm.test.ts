@@ -110,6 +110,15 @@ describeFn('a person page reaches the farm that owes the code (#3798)', () => {
             await prisma.tenant.upsert({ where: { id }, update: {}, create: { id, name: id, slug: id } });
         }
         userId = (await prisma.user.create({ data: { email: `${TAG}@example.test`, name: 'Two farms' }, select: { id: true } })).id;
+        // Real memberships, oldest first, so OPEN is the primary: which farms
+        // owe is read from these, not from the token's claim. EDITOR, so the
+        // last-OWNER trigger does not refuse the cleanup.
+        await prisma.tenantMembership.createMany({
+            data: [
+                { tenantId: OPEN, userId, role: 'EDITOR', status: 'ACTIVE', createdAt: new Date(Date.now() - 60_000) },
+                { tenantId: STRICT, userId, role: 'EDITOR', status: 'ACTIVE' },
+            ],
+        });
         await prisma.userSession.create({
             data: { sessionId: SESSION_ID, userId, tenantId: OPEN, expiresAt: new Date(Date.now() + 86_400_000) },
         });
@@ -130,6 +139,7 @@ describeFn('a person page reaches the farm that owes the code (#3798)', () => {
     afterAll(async () => {
         await prisma.userMfaEnrollment.deleteMany({ where: { userId } });
         await prisma.userSession.deleteMany({ where: { userId } });
+        await prisma.tenantMembership.deleteMany({ where: { userId } });
         await prisma.tenantSecuritySettings.deleteMany({ where: { tenantId: { in: [OPEN, STRICT] } } });
     });
 
@@ -161,14 +171,6 @@ describeFn('a person page reaches the farm that owes the code (#3798)', () => {
     });
 
     it('the FIRST cookie already names a non-primary farm that owes a code', async () => {
-        // Real memberships, oldest first, so OPEN is the primary. EDITOR, so
-        // the last-OWNER trigger does not refuse the cleanup.
-        await prisma.tenantMembership.createMany({
-            data: [
-                { tenantId: OPEN, userId, role: 'EDITOR', status: 'ACTIVE', createdAt: new Date(Date.now() - 60_000) },
-                { tenantId: STRICT, userId, role: 'EDITOR', status: 'ACTIVE' },
-            ],
-        });
         try {
             const email = `${TAG}@example.test`;
             const first = (await jwtCallback({
@@ -194,18 +196,41 @@ describeFn('a person page reaches the farm that owes the code (#3798)', () => {
             expect(openPage.headers.get('location') ?? '').not.toContain('/auth/mfa');
         } finally {
             await prisma.userSession.deleteMany({ where: { userId, NOT: { sessionId: SESSION_ID } } });
-            await prisma.tenantMembership.deleteMany({ where: { userId } });
         }
     });
 
-    it('over a TRUNCATED membership list the session flag is left as it was', async () => {
-        // That verdict does not see every farm, so "nothing owed" is not the
-        // whole answer: keep holding rather than release.
-        const owing = await refresh({ ...baseToken(), membershipsTruncated: true });
+    it('a farm the capped claim does not list is still asked for, and is where the person goes', async () => {
+        // The claim stops at 50 farms; here it lists only OPEN, as a truncated
+        // one would. STRICT is a real membership all the same.
+        const owing = await refresh({
+            ...baseToken(),
+            memberships: [{ tenantId: OPEN, slug: OPEN, role: 'EDITOR' }],
+            membershipsTruncated: true,
+        });
+        expect(owing.mfaPendingTenantIds).toEqual([STRICT]);
+        expect(owing.mfaPending).toBe(true);
+        const held = await personPage(owing);
+        expect(new URL(held.headers.get('location')!).pathname).toBe(`/t/${STRICT}/auth/mfa`);
+
         await present(STRICT, strictSecret);
         const after = await refresh(owing);
         expect(after.mfaPendingTenantIds).toEqual([]);
-        expect(after.mfaPending).toBe(true);
+        expect(after.mfaPending).toBe(false);
+    });
+
+    it('a farm left since the cookie was written no longer holds the person', async () => {
+        const owing = await refresh(baseToken());
+        expect(owing.mfaPendingTenantIds).toEqual([STRICT]);
+        await prisma.tenantMembership.updateMany({ where: { userId, tenantId: STRICT }, data: { status: 'REMOVED' } });
+        try {
+            // The claim still lists STRICT; the database does not.
+            const after = await refresh(owing);
+            expect(after.mfaPendingTenantIds).toEqual([]);
+            expect(after.mfaPending).toBe(false);
+            expect((await personPage(after)).headers.get('location') ?? '').not.toContain('/auth/mfa');
+        } finally {
+            await prisma.tenantMembership.updateMany({ where: { userId, tenantId: STRICT }, data: { status: 'ACTIVE' } });
+        }
     });
 
     it('a code on the PRIMARY does not release it — which is why the old target looped', async () => {

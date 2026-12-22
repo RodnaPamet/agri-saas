@@ -148,15 +148,9 @@ function assertSecondFactorPresented(session: JwtPayload, tenantId: string): voi
     // answer it from the session's row on this very request, so re-deriving
     // here would repeat two queries for the same answer. And the claim is not hearsay: it is a signed token this server minted, which is
     // exactly how `mfaPending` has always been trusted.
+    // The list is read from the database (#3798), not from the capped
+    // `memberships` claim, so a farm past 50 memberships is on it too.
     if (session.mfaPendingTenantIds?.includes(tenantId)) {
-        throw codedForbidden('MFA_REQUIRED', 'MFA verification required.');
-    }
-
-    // `memberships` is capped at `MAX_JWT_MEMBERSHIPS` (50), so a user in more
-    // farms than that has an INCOMPLETE list and a missing tenant would read
-    // as "nothing owed". Fall back to the session-wide boolean, which holds
-    // rather than releases.
-    if (session.membershipsTruncated === true && session.mfaPending === true) {
         throw codedForbidden('MFA_REQUIRED', 'MFA verification required.');
     }
 }

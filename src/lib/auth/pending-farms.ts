@@ -12,7 +12,6 @@ import { logger } from '@/lib/observability/logger';
 interface MfaClaims {
     userId?: string;
     sub?: string;
-    memberships?: ReadonlyArray<{ tenantId?: string }>;
     mfaPendingTenantIds?: string[];
     mfaFailClosed?: boolean;
 }
@@ -31,12 +30,10 @@ export async function pendingFarmsForClaims(
     factors: SessionFactors,
 ): Promise<string[] | 'refuse'> {
     const userId = claims.userId ?? claims.sub;
-    const tenantIds = (claims.memberships ?? [])
-        .map((m) => m.tenantId)
-        .filter((id): id is string => typeof id === 'string' && id.length > 0);
-    if (!userId || tenantIds.length === 0) return [];
+    if (!userId) return [];
 
-    const verdict = await resolveMfaRequirementsForTenants({ userId, tenantIds, factors });
+    // Which farms comes from the database, not the claim (#3798).
+    const verdict = await resolveMfaRequirementsForTenants({ userId, factors });
     if (verdict.dependencyFailure) {
         // Fail closed only where a farm asked for it; otherwise keep the claim
         // as minted, exactly as the cookie path does — refusing by default

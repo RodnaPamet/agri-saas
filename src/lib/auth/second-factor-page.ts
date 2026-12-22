@@ -24,12 +24,8 @@ export async function redirectIfSecondFactorOwed(tenant: { id: string; slug: str
     const user = session?.user;
     if (!user) return; // the page's own unauthenticated branch answers
 
-    const owed =
-        user.mfaPendingTenantIds?.includes(tenant.id) === true ||
-        // Over a truncated membership list the per-farm list may not name
-        // this farm; hold on the session-wide flag, as the API does.
-        (user.membershipsTruncated === true && user.mfaPending === true);
-    if (!owed) return;
+    // The same list the API resolvers read, from the database.
+    if (user.mfaPendingTenantIds?.includes(tenant.id) !== true) return;
 
     const path = await servedPathname();
     if (path !== null && isMfaAllowedPath(path)) return;

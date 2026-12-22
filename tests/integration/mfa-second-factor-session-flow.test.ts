@@ -273,7 +273,7 @@ describeFn('the second factor is remembered per session, end to end (#3798)', ()
         await requireCode(OTHER);
         await enrol(OTHER);
         await signIn();
-        expect((await claims()).mfaPendingTenantIds).toEqual([STRICT, OTHER]);
+        expect([...((await claims()).mfaPendingTenantIds as string[])].sort()).toEqual([STRICT, OTHER].sort());
 
         tick();
         await present(STRICT);

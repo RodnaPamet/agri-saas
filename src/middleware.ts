@@ -414,8 +414,9 @@ async function authMiddleware(req: NextRequest): Promise<NextResponse> {
             const segments = pathname.split('/');
             const tIndex = segments.indexOf('t');
             // A person path carries no slug, so send them to a farm that
-            // actually OWES the code (#3798): the first membership whose
-            // tenant is in `mfaPendingTenantIds`. The challenge page is
+            // actually OWES the code (#3798): `mfaOwingSlug`, which the jwt
+            // callback reads from the database with that list, so it names a
+            // farm past the capped `memberships` claim too. The challenge page is
             // tenant-scoped (`/t/:slug/auth/mfa`) and has no person-scoped
             // equivalent.
             //
@@ -425,10 +426,10 @@ async function authMiddleware(req: NextRequest): Promise<NextResponse> {
             // still listed the other farm, and `next` led straight back here:
             // a loop that never offered the farm that owed the code.
             //
-            // The primary stays the fallback where the owing farm cannot be
-            // named: a TRUNCATED membership list, a session minted before the
-            // claim existed, or a claimed id no membership maps.
+            // A cookie written before that claim existed falls back to the
+            // first listed membership that owes, then the primary.
             const owingSlug = (() => {
+                if (typeof token.mfaOwingSlug === 'string' && token.mfaOwingSlug) return token.mfaOwingSlug;
                 if (token.membershipsTruncated === true) return null;
                 const owed = token.mfaPendingTenantIds;
                 if (!Array.isArray(owed) || owed.length === 0) return null;

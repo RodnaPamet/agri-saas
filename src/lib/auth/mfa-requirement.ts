@@ -156,20 +156,39 @@ export async function resolveMfaRequirement(input: {
  * Returns the tenant IDs that owe a factor this SESSION has not presented. A
  * farm is satisfied by its own verified enrolment being on the session's list,
  * so an enrolment that was removed and set up again is owed again.
+ *
+ * WHICH farms is read from the database (#3798), not from the credential's
+ * `memberships` claim: that list stops at `MAX_JWT_MEMBERSHIPS`, and it still
+ * names a farm the person has since left. The membership test is a filter on
+ * the settings read, so it costs no extra statement; a person whose farms have
+ * no settings row, or MFA off, pays exactly that one read.
+ *
+ * `owingSlug` is the slug of the first farm owed, for the code page a person
+ * path is sent to. It is read only while something is owed.
  */
 export async function resolveMfaRequirementsForTenants(input: {
     userId: string;
-    tenantIds: readonly string[];
     factors: SessionFactors;
-}): Promise<{ pendingTenantIds: string[]; failClosed: boolean; dependencyFailure: boolean }> {
-    if (input.tenantIds.length === 0 || input.factors.byPasskey) {
-        return { pendingTenantIds: [], failClosed: false, dependencyFailure: false };
+}): Promise<{
+    pendingTenantIds: string[];
+    owingSlug: string | null;
+    failClosed: boolean;
+    dependencyFailure: boolean;
+}> {
+    if (input.factors.byPasskey) {
+        return { pendingTenantIds: [], owingSlug: null, failClosed: false, dependencyFailure: false };
     }
 
     try {
         const settings = await prisma.tenantSecuritySettings.findMany({
-            where: { tenantId: { in: [...input.tenantIds] } },
+            where: {
+                tenant: {
+                    deletedAt: null,
+                    memberships: { some: { userId: input.userId, status: 'ACTIVE' } },
+                },
+            },
             select: { tenantId: true, mfaPolicy: true, mfaFailClosed: true },
+            orderBy: { tenantId: 'asc' },
         });
 
         // Only these can oblige anything, so only these need an enrolment read.
@@ -179,7 +198,7 @@ export async function resolveMfaRequirementsForTenants(input: {
         );
         const failClosed = settings.some((s) => s.mfaFailClosed);
         if (governed.length === 0) {
-            return { pendingTenantIds: [], failClosed, dependencyFailure: false };
+            return { pendingTenantIds: [], owingSlug: null, failClosed, dependencyFailure: false };
         }
 
         const enrollments = await prisma.userMfaEnrollment.findMany({
@@ -212,11 +231,15 @@ export async function resolveMfaRequirementsForTenants(input: {
             if (!satisfied) pendingTenantIds.push(s.tenantId);
         }
 
-        return { pendingTenantIds, failClosed, dependencyFailure: false };
+        const owing = pendingTenantIds.length > 0
+            ? await prisma.tenant.findUnique({ where: { id: pendingTenantIds[0] }, select: { slug: true } })
+            : null;
+
+        return { pendingTenantIds, owingSlug: owing?.slug ?? null, failClosed, dependencyFailure: false };
     } catch {
         // The caller decides which way this falls, exactly as the single-tenant
         // resolver does: a settings read that fails is "we could not find out",
         // not "nothing is owed".
-        return { pendingTenantIds: [], failClosed: false, dependencyFailure: true };
+        return { pendingTenantIds: [], owingSlug: null, failClosed: false, dependencyFailure: true };
     }
 }
