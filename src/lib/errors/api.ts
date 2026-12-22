@@ -61,7 +61,7 @@ export interface ApiWrapperOptions {
          * OVERRIDE the default identity resolution.
          *
          * Rarely needed: the wrapper resolves the caller's user id itself
-         * (`resolveRequestUserId`), so a route gets a `(IP, userId)` key with
+         * (`resolveRequestUserId`), so a route gets a per-person key with
          * no opt-in. Pass this only when the id that should bound the budget
          * is NOT the authenticated caller — e.g. a route acting on a TARGET
          * user, where keying by the admin would let one admin exhaust the

@@ -695,19 +695,23 @@ Three tiers, each scoped to a different traffic class. Operator runbook:
 [`docs/rate-limiting.md`](docs/rate-limiting.md).
 
 - **Mutation tier** — `API_MUTATION_LIMIT` (60/min) on POST/PUT/DELETE/PATCH
-  for every route wrapped in `withApiErrorHandling`, keyed `(IP, userId)` BY
+  for every route wrapped in `withApiErrorHandling`, keyed on the PERSON BY
   DEFAULT. The wrapper resolves the userId itself; `getUserId` is an OVERRIDE
   for the rare route whose budget should be bounded by a TARGET user. Stricter
   presets (`LOGIN_LIMIT`, `SIGNUP_LIMIT`, `API_KEY_CREATE_LIMIT`,
   `EMAIL_DISPATCH_LIMIT`) are applied per route.
-- **`getBucket` caps a SHARED resource** and REPLACES the `(IP, userId)` portion
+  **The signed-in key carries NO IP**, on the read tier either: a phone changes
+  address all day and each change was a fresh budget. The IP keys only a
+  signed-out caller. Do not add a per-IP ceiling for signed-in traffic —
+  carrier NAT puts thousands of subscribers behind one address.
+- **`getBucket` caps a SHARED resource** and REPLACES the per-caller portion
   of the key — appending it keeps the per-caller split and changes nothing.
   Reach for it when the cost lands on somebody ELSE. **Derive the bucket from
   the URL**: the resolver runs BEFORE the handler, so a database read there is
   work an abusive caller can compel inside the check meant to stop them. It
   fails CLOSED onto the per-caller key.
 - **Read tier** — `API_READ_LIMIT` (120/min) at the Edge for tenant-scoped
-  **GETs AND HEADs**, keyed `(IP, userId, tenantSlug)`. Health probes and
+  **GETs AND HEADs**, keyed `(userId, tenantSlug)`. Health probes and
   `/api/docs` are excluded: operators must keep monitoring access during an
   attack.
   **HEAD is charged since #3315, and the method rule lives in ONE place** —
@@ -730,7 +734,10 @@ Three tiers, each scoped to a different traffic class. Operator runbook:
   holds the count of routes exporting their own `HEAD` at zero — #3310's
   cadastre 405 was a stopgap for this class and was retired by the fix.
 - **Auth tier** — tiered per-endpoint at the Edge, keyed `(IP, ua-hash)`
-  because it runs pre-authentication.
+  because it runs pre-authentication. The caller writes the User-Agent,
+  so a second counter caps ONE IP at ten times the tier.
+- **An in-memory counter is written with `putCounter`** (`bounded-store.ts`),
+  never `map.set`, so no key a caller invents can grow a Map for ever.
 - **Storage is Upstash with an in-process Map fallback**, degrading
   fail-to-local on a Redis error, never fail-open. **The Map is only correct on
   a single node** — behind a load balancer the real limit is `N × preset`, and
@@ -1258,7 +1265,12 @@ person, tenant access needs an explicit grant.
 - **Membership creation is EXPLICIT and allowlisted.** Only the modules listed
   in `tests/guardrails/no-auto-join.test.ts` may write a `TenantMembership`
   row, each with a written reason; any site not on that list fails CI. There is
-  no auto-join path: no invite ⇒ no membership.
+  no auto-join path: no invite ⇒ no membership. **An ORGANIZATION is no
+  exception**: `POST /api/org/{slug}/members` issues the same `OrgInvite` as
+  `/invites` and writes no `User`, `OrgMembership` or `TenantMembership` until
+  the person accepts, because an ORG_ADMIN is also placed in every farm under
+  the org. The answer and the org ledger are the same whether or not the
+  address has an account.
 - **The tenant-access gate reads `memberships[]`, never the single
   `tenantSlug` claim** — that claim is the oldest membership, kept for
   backward compatibility, and gating on it denies a legitimate member of a
@@ -1359,6 +1371,14 @@ await fetch('/api/auth/session', {
 `Content-Type: application/json`, `JSON.stringify`s the body and switches to
 POST whenever a body is present (`client/_utils.ts`). A form-encoded body is
 silently rejected and the re-mint does nothing.
+
+**A person may OWN at most 10 farms at once** (`MAX_FARMS_PER_PERSON`,
+`farm-limit.ts`), counted under a per-person advisory lock in the transaction
+that writes the OWNER row, on `POST /api/me/farms` and
+`POST /api/org/{slug}/tenants` alike: `403 FARM_LIMIT_REACHED`. Both spend one
+`FARM_CREATE_LIMIT` (10/hour per person). The platform console is not bound by
+the ceiling. A third door that makes a caller OWNER of a new farm calls
+`assertFarmCapacityOnTx` too.
 
 **Any write that grants a membership owes this call**, awaited, before the UI
 offers the new tenant. The sign-up walk is immune only by accident — it ends in
@@ -2536,7 +2556,7 @@ nature is exempted in `public-routes-self-authenticate` instead.
 
 **`PUBLIC_NOTICE_LIMIT` is 10/min per IP** — a tuning choice, not a new
 mechanism. `withApiErrorHandling` already defaults every mutation to
-`API_MUTATION_LIMIT` (60/min) keyed on `(IP, userId)` with the userId NULL when
+`API_MUTATION_LIMIT` (60/min) keyed on the person, or on the IP when
 anonymous. 10 rather than 60 because the harm is a flood burying real notices
 in the triage queue; not lower, because carrier-grade NAT puts a village behind
 one IPv4 and a genuine burst about one bad listing is what an incident looks
@@ -4313,18 +4333,24 @@ thing.
 
 ### «Моите устройства» — the ONE route that can revoke a single session
 
-`GET`/`DELETE /api/account/sessions` (#3271). Every other revocation path in
-this API acts on the PERSON: it stamps `revokedAt` on every live `UserSession`
-row and increments `User.sessionVersion`, a single counter per person, so the
-smallest thing those routes can revoke is *all of this person's sessions, in
-every farm*. **Both halves are load-bearing**: a phone is checked by its row
-alone, so a counter bump without the rows leaves it signed in, and
-`trigger === 'update'` keeps the version a cookie was minted with, so
-re-reading claims cannot renew a revoked one.
+`GET`/`DELETE /api/account/sessions` (#3271). A person's other way to sign out
+stamps `revokedAt` on every live `UserSession` row and increments
+`User.sessionVersion`, a single counter per person, so the smallest thing it
+can revoke is *all of this person's sessions, in every farm*. **Both halves are
+load-bearing**: a phone is checked by its row alone, so a counter bump without
+the rows leaves it signed in, and `trigger === 'update'` keeps the version a
+cookie was minted with, so re-reading claims cannot renew a revoked one.
 `security/sessions/revoke-current` does exactly that **despite its name**, and
 it is the route a client developer reaches for to build "sign out this device".
 So the remedy for a lost phone also signed somebody out of the phone in their
 hand.
+
+**A FARM never moves that counter.** `revoke-user` / `revoke-all` stamp the
+`UserSession` rows signed in against the farm that asks, plus every row of a
+member who belongs to no other live farm. Anybody can create a farm and invite
+a person into it, so a platform-wide revoke would let one farm sign a person
+out of another. The cost: a session started in another farm of theirs stays,
+and removing the member is what cuts access here.
 
 **This pair is row-level: it stamps `UserSession.revokedAt` and does NOT touch
 `sessionVersion`.** That is the whole mechanism — `verifyAndTouchSession` runs

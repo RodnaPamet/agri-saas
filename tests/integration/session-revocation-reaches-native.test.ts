@@ -119,7 +119,8 @@ describeFn('session revocation reaches a native session', () => {
         expect(before.error).toBeUndefined();
         expect(before.memberships).toHaveLength(1);
 
-        await revokeUserSessions(admin(), m.id);
+        // Their own act: only the person moves the counter, a farm never does.
+        await revokeCurrentSession(makeRequestContext('EDITOR', { tenantId: TENANT, userId: m.id }));
         expect((await update()).error).toBe('SessionRevoked');
     });
 });

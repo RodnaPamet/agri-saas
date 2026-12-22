@@ -22,6 +22,7 @@ import { CreateOrgTenantInput } from '@/app-layer/schemas/organization.schemas';
 import { createTenantUnderOrg } from '@/app-layer/usecases/org-tenants';
 import { forbidden } from '@/lib/errors/types';
 import { assertFeatureEnabled } from '@/lib/feature-flags';
+import { FARM_CREATE_LIMIT } from '@/lib/security/rate-limit';
 
 interface RouteContext {
     params: Promise<{ orgSlug: string }>;
@@ -56,6 +57,8 @@ export const POST = withApiErrorHandling(
             );
         },
     ),
+    // One allowance with `POST /api/me/farms`: both create a farm.
+    { rateLimit: { config: FARM_CREATE_LIMIT, scope: 'farm-create' } },
 );
 
 export const GET = withApiErrorHandling(

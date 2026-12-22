@@ -240,6 +240,12 @@ describeFn('Epic D — org invite lifecycle (integration)', () => {
         expect(row).toBeDefined();
         expect(row?.status).toBe('REFUSED');
         expect(row?.refusedReason).toBe('EMAIL_MISMATCH');
+        // A fresh invite to the same address starts clean: the refusal belonged
+        // to the token it burnt.
+        await createOrgInviteToken(ctx, { email: listEmail, role: 'ORG_READER' });
+        const again = (await listPendingOrgInvites(ctx)).find((r) => r.email === listEmail);
+        expect(again?.status).toBe('PENDING');
+
         // #1450's property, against the real query rather than its `select`:
         // the acceptance credential must not ride along to a client component.
         expect(row).not.toHaveProperty('token');

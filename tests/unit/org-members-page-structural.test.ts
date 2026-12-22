@@ -78,14 +78,12 @@ describe('GAP O4-2 — org members page structural contract', () => {
         expect(src).toMatch(/<Modal\b/);
     });
 
-    it('add + remove + role-change flows hit /api/org/{slug}/members with the right HTTP verbs', () => {
+    it('invite + remove + role-change flows hit the right endpoints with the right HTTP verbs', () => {
         const src = read(CLIENT_PATH);
-        // POST add
+        // POST invite — the only way in from this screen.
         expect(src).toMatch(/method:\s*['"]POST['"]/);
-        expect(src).toMatch(/`\/api\/org\/\$\{orgSlug\}\/members`/);
-        expect(src).toMatch(
-            /JSON\.stringify\(\s*\{[^}]*\buserEmail\b[^}]*\brole\b[^}]*\}\s*\)/,
-        );
+        expect(src).toMatch(/`\/api\/org\/\$\{orgSlug\}\/invites`/);
+        expect(src).not.toContain('userEmail');
         // PUT role-change (atomic — the legacy remove-and-readd
         // workaround would create a brief deprovisioning window).
         expect(src).toMatch(/method:\s*['"]PUT['"]/);
@@ -157,11 +155,11 @@ describe('GAP O4-2 — org members page structural contract', () => {
         const src = read(CLIENT_PATH);
         for (const id of [
             'org-members-table',
-            'org-members-add-button',
-            'org-add-member-form',
-            'org-add-member-email',
-            'org-add-member-submit',
-            'org-add-member-cancel',
+            'org-members-invite-button',
+            'org-invite-member-form',
+            'org-invite-member-email',
+            'org-invite-member-submit',
+            'org-invite-member-cancel',
             'org-remove-member-confirm',
             'org-remove-member-cancel',
             'org-member-remove-',

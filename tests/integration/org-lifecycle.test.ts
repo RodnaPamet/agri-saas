@@ -24,10 +24,8 @@ import { DB_AVAILABLE } from './db-helper';
 import { prismaTestClient, hardDeleteTenants, hardDeleteOrganizations } from '../helpers/db';
 import type { PrismaClient } from '@prisma/client';
 
-import {
-    addOrgMember,
-    removeOrgMember,
-} from '@/app-layer/usecases/org-members';
+import { removeOrgMember } from '@/app-layer/usecases/org-members';
+import { createOrgInviteToken, redeemOrgInvite } from '@/app-layer/usecases/org-invites';
 import { createTenantUnderOrg } from '@/app-layer/usecases/org-tenants';
 import { provisionOrgAdminToTenants } from '@/app-layer/usecases/org-provisioning';
 import type { OrgContext } from '@/app-layer/types';
@@ -118,6 +116,14 @@ describeFn('Epic O-2 — full organization lifecycle (DB-backed)', () => {
         await prisma.$disconnect();
     });
 
+    /** The person signs up, then accepts: the only way into an org. */
+    async function inviteAndAccept(ctx: OrgContext, email: string, role: 'ORG_ADMIN' | 'ORG_READER') {
+        const { invite } = await createOrgInviteToken(ctx, { email, role });
+        const user = await prisma.user.create({ data: { email } });
+        const result = await redeemOrgInvite({ token: invite.token, userId: user.id, userEmail: email });
+        return { result, userId: user.id };
+    }
+
     // ── 1–2. Create 3 tenants under the org ─────────────────────────
 
     it('creator can create tenants under the org and becomes OWNER of each', async () => {
@@ -162,11 +168,9 @@ describeFn('Epic O-2 — full organization lifecycle (DB-backed)', () => {
     it('adding a second ORG_ADMIN fans AUDITOR memberships into all org tenants', async () => {
         const ctx = ctxFor('ORG_ADMIN', creatorUserId);
 
-        const result = await addOrgMember(ctx, {
-            userEmail: `${uniq}-ciso2@example.com`,
-            role: 'ORG_ADMIN',
-        });
-        secondCisoUserId = result.user.id;
+        const joined = await inviteAndAccept(ctx, `${uniq}-ciso2@example.com`, 'ORG_ADMIN');
+        const result = joined.result;
+        secondCisoUserId = joined.userId;
 
         expect(result.provision).toBeDefined();
         expect(result.provision!.created).toBe(3);
@@ -189,11 +193,9 @@ describeFn('Epic O-2 — full organization lifecycle (DB-backed)', () => {
     it('adding an ORG_READER does NOT fan out tenant memberships', async () => {
         const ctx = ctxFor('ORG_ADMIN', creatorUserId);
 
-        const result = await addOrgMember(ctx, {
-            userEmail: `${uniq}-reader@example.com`,
-            role: 'ORG_READER',
-        });
-        readerUserId = result.user.id;
+        const joined = await inviteAndAccept(ctx, `${uniq}-reader@example.com`, 'ORG_READER');
+        const result = joined.result;
+        readerUserId = joined.userId;
 
         expect(result.provision).toBeUndefined();
 

@@ -162,7 +162,7 @@ const BOTH_TENANTS = [
 /**
  * No headers at all. `getClientIp` (apiReadRateLimit.ts:129-136) falls back to
  * '127.0.0.1', which is what puts every request in the loop into the SAME
- * bucket `rl:api-read:t:acme-corp:ip:127.0.0.1:u:usr_1`. A per-request varying
+ * bucket `rl:api-read:t:acme-corp:u:usr_1`. A per-request varying
  * `x-forwarded-for` would hand each request a fresh bucket and no 429 would
  * ever arrive. `x-agrent-client-version` is likewise omitted — an old value
  * 426s at §2c, upstream of the branch under test.

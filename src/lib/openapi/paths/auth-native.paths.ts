@@ -400,7 +400,7 @@ export function registerAuthNativePaths(registry: OpenAPIRegistry): void {
             + 'this refuses. Sign in again to get a tracked session.'
             + '\n\n**Two rate limits apply and neither is redundant.** Middleware caps '
             + '`/api/auth/token*` at 10/min per (IP, ua-hash) before the handler runs — the right '
-            + 'key pre-authentication — and `LOGIN_LIMIT` adds a per-(IP, userId) cap for a '
+            + 'key pre-authentication — and `LOGIN_LIMIT` adds a per-person cap for a '
             + 'caller who is already authenticated. The stricter governs; neither key shape alone '
             + 'covers both.'
             + '\n\nUndocumented until #3080, which is worth saying because `/api/auth/token/'
