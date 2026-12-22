@@ -57,9 +57,9 @@ jest.mock('@/lib/db/rls-middleware', () => ({
             // sent — a double that swallowed the write would leave the hold
             // indistinguishable from the drop it replaced.
             personPushDeferral: {
-                create: async (args: { data: Record<string, unknown> }) => {
-                    deferralsWritten.push(args.data);
-                    return { id: 'pd-1' };
+                createMany: async (args: { data: Record<string, unknown>[] }) => {
+                    deferralsWritten.push(...args.data);
+                    return { count: args.data.length };
                 },
             },
         });

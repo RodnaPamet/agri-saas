@@ -305,7 +305,15 @@ describe('the typed bypass is actually USED — not a control that only exists',
         // notifications. Its own reason (`push-device-token-handover`): a
         // DELETE bounded by (iOS, this exact token, a different user), which
         // returns nothing.
-        expect(callers.length).toBeLessThanOrEqual(15);
+        // 15 -> 16 (owner ruling 2026-12-21): `jobs/channel-push-trailing.ts`,
+        // the end of a channel push window. In quiet hours it asks which held
+        // posts already have a `PersonPushDeferral` row, so it writes rows
+        // only for the rest. That table is bypass-only (see the
+        // `person-push-summary` entry above), so there is no context to read
+        // it in. It reuses `person-push-deferral` because it is the same
+        // table for the same purpose, and the write goes through
+        // `holdPersonPushes`, the one writer.
+        expect(callers.length).toBeLessThanOrEqual(16);
 
         // ── and the SITES, because the file count hid five of them ──
         //
@@ -456,7 +464,11 @@ describe('the typed bypass is actually USED — not a control that only exists',
         // that already bypasses, so the FILE count is unchanged. Its own
         // reason rather than `channel-author-farm-handle`: same rule, other
         // reader.
-        expect(sites.length).toBeLessThanOrEqual(35);
+        // 35 -> 36 (owner ruling 2026-12-21): ONE site in
+        // `jobs/channel-push-trailing.ts` — the read of which held posts
+        // already have a deferral row (see the file ceiling above). The WRITE
+        // stays the one site in `person-push-send.ts`, now `holdPersonPushes`.
+        expect(sites.length).toBeLessThanOrEqual(36);
 
         // The floor, and it is an INVARIANT rather than a second hardcoded
         // number: every file that bypasses contains at least one call, so

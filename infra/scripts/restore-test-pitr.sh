@@ -56,6 +56,12 @@ STANZA="${PITR_STANZA:-agrent}"
 PG_SUPERUSER="${PITR_PG_SUPERUSER:-postgres}"
 CONF="$(cd "$(dirname "$0")/../.." && pwd)/deploy/postgres/pgbackrest.conf"
 VOLUME="${CONTAINER}-pgdata"
+# The configuration travels in a docker VOLUME rather than a bind mount of
+# "$CONF". A bind mount names a path on the DOCKER HOST, which is this
+# machine on a GitHub runner but not inside a Cloud Build step, where the
+# daemon is the worker's and the checkout is in the step's /workspace. A
+# volume is resolved by the daemon wherever it runs.
+CONF_VOLUME="${CONTAINER}-conf"
 WORK="$(mktemp -d)"
 READY_TIMEOUT_S="${PITR_READY_TIMEOUT_S:-900}"
 # LOCAL RUNS ONLY: extra `docker run` arguments, word-split, e.g. a volume
@@ -69,16 +75,35 @@ cleanup() {
     docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
     # shell-check-ok: as above.
     docker volume rm -f "$VOLUME" >/dev/null 2>&1 || true
+    # shell-check-ok: as above.
+    docker volume rm -f "$CONF_VOLUME" >/dev/null 2>&1 || true
     rm -rf "$WORK"
 }
 trap cleanup EXIT
 
 say() { echo "  $*"; }
-die() { echo "::error::$1"; exit 1; }
+# A failure prints the redacted error lines of any stderr kept in $WORK, then
+# its own message — never the raw output (restore-log-redact.sh).
+die() {
+    local f
+    for f in "$WORK"/*.err; do [ -e "$f" ] && redact_errors_file "$f" 5; done
+    echo "::error::$1"; exit 1
+}
+# A key=value line in "$DRILL_RESULT_FILE", when one is named: the facts the
+# Cloud Build run reports back (#restore-drill-eu). Names, times and counts
+# only — never row contents.
+record() {
+    if [ -n "${DRILL_RESULT_FILE:-}" ]; then printf 'pitr_%s=%s\n' "$1" "$2" >> "$DRILL_RESULT_FILE"; fi
+}
 # shellcheck source=infra/scripts/restore-battery-social.sh
 . "$(dirname "$0")/restore-battery-social.sh"
+# shellcheck source=infra/scripts/restore-log-redact.sh
+. "$(dirname "$0")/restore-log-redact.sh"
 
 [ -r "$CONF" ] || die "$CONF is unreadable — the drill restores with production's own pgBackRest configuration"
+docker volume create "$CONF_VOLUME" >/dev/null
+docker run --rm -i -v "$CONF_VOLUME:/conf" --entrypoint sh "$PG_IMAGE" \
+    -c 'cat > /conf/pgbackrest.conf && chmod 0644 /conf/pgbackrest.conf' < "$CONF"
 
 # Every PGBACKREST_* variable, forwarded by NAME so no value is written into
 # this script's argv or log. `docker run -e NAME` reads the value from here.
@@ -89,7 +114,7 @@ done < <(env | sed -n 's/^\(PGBACKREST_[A-Z0-9_]*\)=.*/\1/p' | sort -u)
 
 pgbr() {
     docker run --rm -u postgres "${ENV_ARGS[@]}" "${EXTRA_ARGS[@]}" \
-        -v "$CONF:/etc/pgbackrest/pgbackrest.conf:ro" \
+        -v "$CONF_VOLUME:/etc/pgbackrest:ro" \
         -v "$VOLUME:/var/lib/postgresql/data" \
         --entrypoint pgbackrest "$PG_IMAGE" --stanza="$STANZA" "$@"
 }
@@ -97,7 +122,7 @@ pgbr() {
 echo "── reading the archive: newest base backup and newest WAL segment ──"
 docker volume create "$VOLUME" >/dev/null
 if ! pgbr --output=json info > "$WORK/info.json" 2> "$WORK/info.err"; then
-    die "pgbackrest info failed — this drill could not READ the archive, which is not a statement about the backup: $(tr '\n' ' ' < "$WORK/info.err" | cut -c1-300)"
+    die "pgbackrest info failed — this drill could not READ the archive, which is not a statement about the backup (its error lines above)"
 fi
 # `info` exits 0 even when it could NOT read the repository: since pgBackRest
 # grew multi-repo support it reports a repo error as the stanza's `status`
@@ -143,18 +168,18 @@ say "archive max   : ${ARCHIVE_MAX}"
 
 echo "── restoring the newest backup, archiving OFF ──"
 if ! pgbr --archive-mode=off restore > "$WORK/restore.log" 2>&1; then
-    tail -20 "$WORK/restore.log"
-    die "pgbackrest restore failed — see the lines above"
+    redact_errors 20 < "$WORK/restore.log"
+    die "pgbackrest restore failed — its error lines above, values masked"
 fi
 say "✓ base backup restored into a clean volume"
 
 echo "── starting it: recovery replays the archived WAL, then promotes ──"
 docker run -d --name "$CONTAINER" "${ENV_ARGS[@]}" "${EXTRA_ARGS[@]}" \
-    -v "$CONF:/etc/pgbackrest/pgbackrest.conf:ro" \
+    -v "$CONF_VOLUME:/etc/pgbackrest:ro" \
     -v "$VOLUME:/var/lib/postgresql/data" \
     "$PG_IMAGE" postgres -c archive_mode=off >/dev/null
 
-q() { docker exec -u postgres "$CONTAINER" psql -U "$PG_SUPERUSER" -d "$DB" -tAc "$1"; }
+q() { docker exec -u postgres "$CONTAINER" psql -U "$PG_SUPERUSER" -d "$DB" -tAc "$1" 2>> "$WORK/q.err"; }
 
 DEADLINE=$(( $(date +%s) + READY_TIMEOUT_S ))
 PROMOTED=""
@@ -164,13 +189,13 @@ while [ "$(date +%s)" -lt "$DEADLINE" ]; do
     STATE="$(docker exec -u postgres "$CONTAINER" psql -U "$PG_SUPERUSER" -d postgres -tAc 'SELECT pg_is_in_recovery()' 2>/dev/null || true)"
     if [ "$STATE" = "f" ]; then PROMOTED=1; break; fi
     if [ "$(docker inspect -f '{{.State.Running}}' "$CONTAINER")" != "true" ]; then
-        docker logs --tail 40 "$CONTAINER"
+        docker logs --tail 40 "$CONTAINER" 2>&1 | redact_errors 20
         die "the restored postmaster EXITED during recovery — see the log above"
     fi
     sleep 5
 done
 if [ -z "$PROMOTED" ]; then
-    docker logs --tail 40 "$CONTAINER"
+    docker logs --tail 40 "$CONTAINER" 2>&1 | redact_errors 20
     die "recovery did not finish within ${READY_TIMEOUT_S}s (or role ${PG_SUPERUSER} does not exist — set PITR_PG_SUPERUSER)"
 fi
 docker logs "$CONTAINER" > "$WORK/pg.log" 2>&1
@@ -182,8 +207,12 @@ LAST_RESTORED="$(grep -oE 'restored log file "[0-9A-F]{24}"' "$WORK/pg.log" | gr
 [[ "$LAST_RESTORED" > "$ARCHIVE_MAX" || "$LAST_RESTORED" == "$ARCHIVE_MAX" ]] \
     || die "recovery replayed up to ${LAST_RESTORED} but the archive holds ${ARCHIVE_MAX} — the WAL stream has a gap or restore_command could not fetch the rest"
 say "✓ WAL replayed through ${LAST_RESTORED} (archive max ${ARCHIVE_MAX})"
+record backup_label "$BACKUP_LABEL"
+record wal_replayed_through "$LAST_RESTORED"
+record archive_max "$ARCHIVE_MAX"
 REPLAYED_TO="$(grep -oE 'last completed transaction was at log time [^"]+$' "$WORK/pg.log" | tail -1 | sed 's/.*log time //' || true)"
 say "ℹ last replayed transaction: ${REPLAYED_TO:-not logged} (informational — freshness is not this drill's gate)"
+record last_transaction "${REPLAYED_TO:-not logged}"
 
 echo "── validation battery ──"
 # The application database, discovered from the cluster rather than assumed.
@@ -206,5 +235,8 @@ say "✓ pg_roles: app_user present"
 
 assert_social_tables q
 
+record migrations "$MIGRATIONS"
+record tenant_isolation_policies "$POLICIES"
+record tenants "$TENANTS"
 echo "── PITR DRILL PASSED ──"
 say "restored backup ${BACKUP_LABEL} and replayed WAL through ${LAST_RESTORED}: ${MIGRATIONS} migrations, ${POLICIES} policies, ${TENANTS} tenants"
