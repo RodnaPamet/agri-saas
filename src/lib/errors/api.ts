@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { isDeletionFreezeExempt } from '@/lib/auth/deletion-freeze-exempt';
-import { toApiErrorResponse, codedForbidden } from './types';
+import { ServerBusyError, toApiErrorResponse, codedForbidden } from './types';
 import { localizeErrorPayload } from './localize';
 import { runWithRequestContext, getRequestContext } from '@/lib/observability/context';
 import { logger, extractErrorMeta } from '@/lib/observability/logger';
@@ -466,6 +466,7 @@ export function withApiErrorHandling<Context = unknown>(
                         // the remaining ~100 migrate a family at a time. Never
                         // throws; see `localizeErrorPayload`.
                         await localizeErrorPayload(payload);
+                        const busy = error instanceof ServerBusyError ? error : null;
                         const durationMs = Math.round(performance.now() - startTime);
 
                         // ── Span error ──
@@ -482,6 +483,7 @@ export function withApiErrorHandling<Context = unknown>(
                         recordRequestMetrics({
                             method, route, status, durationMs,
                             client: usageClient, device: usageDevice,
+                            refusedAsBusy: busy !== null,
                         });
                         recordRequestError({ method, route, errorCode: payload.error.code });
 
@@ -513,7 +515,8 @@ export function withApiErrorHandling<Context = unknown>(
                             headers: {
                                 'x-request-id': requestId,
                                 [API_VERSION_HEADER]: API_VERSION,
-                                'Cache-Control': 'no-store, max-age=0'
+                                'Cache-Control': 'no-store, max-age=0',
+                                ...(busy ? { 'Retry-After': String(busy.retryAfterSeconds) } : {}),
                             }
                         });
                     } finally {

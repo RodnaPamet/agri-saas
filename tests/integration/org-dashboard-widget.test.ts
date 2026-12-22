@@ -29,6 +29,7 @@ import type { PrismaClient } from '@prisma/client';
 import {
     listOrgDashboardWidgets,
     createOrgDashboardWidget,
+    MAX_ORG_DASHBOARD_WIDGETS,
     updateOrgDashboardWidget,
     deleteOrgDashboardWidget,
 } from '@/app-layer/usecases/org-dashboard-widgets';
@@ -127,6 +128,25 @@ describeFn('Epic 41 — OrgDashboardWidget CRUD (DB-backed)', () => {
             where: { id: { in: [acmeUserId, acmeReaderUserId] } },
         }).catch(() => {});
         await prisma.$disconnect();
+    });
+
+    it('refuses to grow a dashboard past its ceiling, and only that dashboard', async () => {
+        const base = {
+            type: 'KPI', chartType: 'tenants', config: {}, position: { x: 0, y: 0 }, size: { w: 3, h: 2 },
+        } as const;
+        const full = await prisma.organization.create({ data: { name: `${uniq} full`, slug: `${uniq}-full` } });
+        try {
+            await prisma.orgDashboardWidget.createMany({
+                data: Array.from({ length: MAX_ORG_DASHBOARD_WIDGETS - 1 }, () => ({ ...base, organizationId: full.id })),
+            });
+            const ctx = adminCtxFor(full.id, `${uniq}-full`, acmeUserId);
+            const input = { ...base, config: { metric: 'tenants' } } as unknown as Parameters<typeof createOrgDashboardWidget>[1];
+            await createOrgDashboardWidget(ctx, input); // the last place
+            await expect(createOrgDashboardWidget(ctx, input)).rejects.toMatchObject({ code: 'ORG_WIDGET_LIMIT_REACHED' });
+            expect(await prisma.orgDashboardWidget.count({ where: { organizationId: full.id } })).toBe(MAX_ORG_DASHBOARD_WIDGETS);
+        } finally {
+            await prisma.organization.delete({ where: { id: full.id } });
+        }
     });
 
     it('create persists a widget for the caller org', async () => {

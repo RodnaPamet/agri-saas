@@ -63,7 +63,7 @@ export const OidcConfigSchema = z.object({
     issuer: httpsUrl(),
     /** Client ID */
     clientId: z.string().min(1),
-    /** Client Secret (encrypted at rest in production) */
+    /** Client secret. Stored encrypted in `secretEncrypted`, never in `configJson`. */
     clientSecret: z.string().min(1),
     /** Scopes to request (default: openid email profile) */
     scopes: z.array(z.string()).default(['openid', 'email', 'profile']),
@@ -120,6 +120,9 @@ export const UpsertSsoConfigInput = z.object({
     /** Default role for JIT-provisioned users (restricted to safe roles) */
     jitDefaultRole: z.enum(['READER', 'EDITOR']).default('READER'),
 }).superRefine((data, ctx) => {
+    // On an update a masked or missing value means "keep the stored one", which
+    // only the usecase can look up; it validates the joined configuration.
+    if (data.id) return;
     // Validate config shape based on provider type
     if (data.type === 'SAML') {
         const result = SamlConfigSchema.safeParse(data.config);

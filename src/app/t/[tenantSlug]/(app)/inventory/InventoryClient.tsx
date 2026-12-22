@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
+import { useWriteKey } from '@/lib/hooks/use-write-key';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
 import { apiGet, apiPost, apiPatch } from '@/lib/api-client';
 import { ListPageShell } from '@/components/layout/ListPageShell';
@@ -213,6 +214,7 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
 
     const [error, setError] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
+    const writeKey = useWriteKey();
 
     // Product modal — dual-mode (create when editItemId is null, edit otherwise).
     const [showProduct, setShowProduct] = useState(false);
@@ -493,12 +495,20 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
         }
     };
 
+    /** A stock write that a second press after a lost answer cannot repeat. */
+    const postOnce = async (url: string, body: unknown) => {
+        await apiPost(url, body, undefined, {
+            headers: { 'Idempotency-Key': writeKey.keyFor(url, body) },
+        });
+        writeKey.done();
+    };
+
     const createLot = async (e: React.FormEvent) => {
         e.preventDefault();
         setBusy(true);
         setError(null);
         try {
-            await apiPost(buildUrl('/inventory/lots'), {
+            await postOnce(buildUrl('/inventory/lots'), {
                 itemId: lItemId,
                 lotCode: lCode,
                 initialQuantity: lQty ? Number(lQty) : null,
@@ -526,11 +536,11 @@ export function InventoryClient({ tenantSlug }: { tenantSlug: string }) {
         setError(null);
         try {
             if (mvMode === 'receive') {
-                await apiPost(buildUrl(`/inventory/lots/${activeLotId}/receive`), {
+                await postOnce(buildUrl(`/inventory/lots/${activeLotId}/receive`), {
                     quantity: Number(mvQty),
                 });
             } else {
-                await apiPost(buildUrl(`/inventory/lots/${activeLotId}/adjust`), {
+                await postOnce(buildUrl(`/inventory/lots/${activeLotId}/adjust`), {
                     delta: Number(mvQty),
                     reason: mvReason,
                 });

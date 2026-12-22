@@ -64,8 +64,9 @@ import {
 import {
     BYTE_RANGE_DESCRIPTION,
     BYTE_RANGE_RESPONSES,
-    UPLOAD_BODY_LIMIT_413,
+    CHAT_MEDIA_413,
     UPLOAD_LENGTH_REQUIRED_411,
+    UPLOAD_SERVER_BUSY_503,
     codedErrorResponses,
     op,
 } from './helpers';
@@ -444,7 +445,8 @@ export function registerDirectMessagePaths(registry: OpenAPIRegistry): void {
         }),
         extraResponses: codedErrorResponses({
             411: UPLOAD_LENGTH_REQUIRED_411,
-            413: UPLOAD_BODY_LIMIT_413,
+            413: CHAT_MEDIA_413,
+            503: UPLOAD_SERVER_BUSY_503,
             400: 'INVALID_BODY, FILE_TOO_LARGE, FILE_EMPTY, FILE_TYPE_NOT_ALLOWED, DM_PHOTO_NEEDS_ACCEPTED, IMAGE_UNREADABLE or IMAGE_ANIMATED_NOT_ALLOWED — an animated or multi-page image is refused, because its metadata is not stripped frame by frame and would reach the other person.',
             403: 'NOT_A_MEMBER_OF_THAT_FARM — `tenantSlug` names a farm the caller is not an ACTIVE member of. One code also covers "no such farm", deliberately: two would make this an enumeration oracle for farm slugs.',
             404: 'CONVERSATION_NOT_FOUND — no such conversation, not a participant, or a block in either direction.',

@@ -6,6 +6,7 @@
  * parser on the main thread would stop it.
  */
 import { withHeavyDecodeSlot, HEAVY_DECODE_SLOTS } from '@/lib/isolation/decode-slots';
+import { existsSync, readFileSync } from 'node:fs';
 import { EXIT_OVER_LIMIT, runIsolated, type IsolatedParser } from '@/lib/isolation/run-isolated';
 
 const base: Omit<IsolatedParser, 'program'> = {
@@ -84,6 +85,20 @@ describe('runIsolated', () => {
     it('REJECTS when the program itself is broken — our fault is never the file\'s', async () => {
         await expect(runIsolated(Buffer.alloc(0), { ...base, program: 'load("no-such-package");' }))
             .rejects.toThrow(/isolated parser failed to run/);
+    });
+});
+
+const OOM_SCORE = '/proc/self/oom_score_adj';
+
+(existsSync(OOM_SCORE) ? describe : describe.skip)('when the container runs out of memory', () => {
+    it('the child is the process the kernel would choose, not this one', async () => {
+        const out = await runIsolated(Buffer.alloc(0), {
+            ...base,
+            program: `respond(process.getBuiltinModule('node:fs').readFileSync('${OOM_SCORE}'));`,
+        });
+        expect((out as { output: Buffer }).output.toString().trim()).toBe('1000');
+        // The control: this process did not start with that score.
+        expect(readFileSync(OOM_SCORE, 'utf8').trim()).not.toBe('1000');
     });
 });
 

@@ -328,13 +328,19 @@ export async function rewrapTenantDeks(): Promise<DekRewrapResult> {
             try {
                 // Dual-KEK unwrap, then wrap under the primary. Identical bytes.
                 const fresh = wrapDek(unwrapDek(wrapped));
-                await prisma.$executeRawUnsafe(
-                    `UPDATE "Tenant" SET "${col}" = $1 WHERE id = $2`,
+                // Only over the wrap that was read. A per-tenant rotation may
+                // have swapped in another data key since, and putting the old
+                // one back would make what the new one encrypted unreadable. A
+                // changed wrap is not counted; `countUnwrappedDeks` reads the
+                // table again and says whether anything is left to do.
+                const written = await prisma.$executeRawUnsafe(
+                    `UPDATE "Tenant" SET "${col}" = $1 WHERE id = $2 AND "${col}" = $3`,
                     fresh,
                     row.id,
+                    wrapped,
                 );
                 clearTenantDekCache(row.id);
-                out.rewrapped++;
+                out.rewrapped += written;
             } catch (err) {
                 out.errors++;
                 logger.error('global-key-rotation.dek_rewrap_failed', {
@@ -537,12 +543,13 @@ export async function repairMisplacedV2(): Promise<V2RepairResult[]> {
                 const primary = await getTenantDek(row.tenant);
                 const previous = await getTenantPreviousDek(row.tenant);
                 const plaintext = decryptWithKeyOrPrevious(primary, previous, row.value);
-                await prisma.$executeRawUnsafe(
-                    `UPDATE "${table}" SET "${column}" = $1 WHERE "${rowKey}" = $2`,
+                // Conditional on the value read, as in the sweep below.
+                result.repaired += await prisma.$executeRawUnsafe(
+                    `UPDATE "${table}" SET "${column}" = $1 WHERE "${rowKey}" = $2 AND "${column}" = $3`,
                     encryptField(plaintext),
                     row.id,
+                    row.value,
                 );
-                result.repaired++;
             } catch (err) {
                 result.errors++;
                 logger.error('global-key-rotation.v2_repair_failed', {
@@ -827,13 +834,14 @@ export async function sweepGlobalKeyRotation(
                     // Raw SQL so neither the encryption extension nor
                     // pii-middleware touches the value — the middleware would
                     // re-encrypt an already-encrypted string, or map the column
-                    // away entirely.
-                    await prisma.$executeRawUnsafe(
-                        `UPDATE "${table}" SET "${column}" = $1 WHERE "${rowKey}" = $2`,
+                    // away entirely. Conditional on the value read, so a row
+                    // saved in between keeps what was saved.
+                    result.rewritten += await prisma.$executeRawUnsafe(
+                        `UPDATE "${table}" SET "${column}" = $1 WHERE "${rowKey}" = $2 AND "${column}" = $3`,
                         encryptField(plaintext),
                         row.id,
+                        row.value,
                     );
-                    result.rewritten++;
                 } catch (err) {
                     result.errors++;
                     logger.error('global-key-rotation.update_failed', {

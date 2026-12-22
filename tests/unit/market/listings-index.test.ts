@@ -14,12 +14,16 @@ import {
  * the maths. The fixture now uses the casing production actually writes, so a
  * regression in normalisation fails here instead of silently emptying a tile.
  */
-const row = (tenant: string, price: number, commodity = 'Wheat', currency = 'BGN'): ListingPriceRow => ({
+const row = (
+    tenant: string, price: number, commodity = 'Wheat', currency = 'BGN', owners: string[] = [`${tenant}-owner`],
+): ListingPriceRow => ({
     commodity,
     pricePerTonne: price,
     priceCurrency: currency,
     sellerTenantId: tenant,
+    sellerOwnerIds: owners,
 });
+const owned = (tenant: string, price: number, ...owners: string[]) => row(tenant, price, 'Wheat', 'BGN', owners);
 
 describe('computeListingsMedianIndex (k-anonymity)', () => {
     it('has a k-anonymity floor of 3 distinct tenants', () => {
@@ -51,6 +55,23 @@ describe('computeListingsMedianIndex (k-anonymity)', () => {
             median: 200, // middle of [100,200,300]
             count: 3, // distinct tenants
         });
+    });
+
+    it('counts OWNERS: three farms of one person publish nothing', () => {
+        expect(computeListingsMedianIndex([owned('t1', 9000, 'p'), owned('t2', 9000, 'p'), owned('t3', 9000, 'p')])).toEqual([]);
+        // Joined through a co-owner, in either order of arrival.
+        expect(computeListingsMedianIndex([owned('t1', 1, 'p'), owned('t2', 1, 'q'), owned('t3', 1, 'q', 'p'), owned('t4', 1, 'r')])).toEqual([]);
+    });
+
+    it('gives a person with several farms one vote in the median', () => {
+        const out = computeListingsMedianIndex([
+            owned('t1', 9000, 'p'), owned('t2', 9000, 'p'), owned('t3', 9000, 'p'), owned('t4', 200, 'q'), owned('t5', 210, 'r'),
+        ]);
+        expect(out[0]).toMatchObject({ median: 210, count: 3 });
+    });
+
+    it('counts a farm with no owner on record as itself', () => {
+        expect(computeListingsMedianIndex([owned('t1', 1), owned('t2', 2), owned('t3', 3)])[0]).toMatchObject({ count: 3 });
     });
 
     it('averages the two middle values for an even count', () => {

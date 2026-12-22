@@ -469,18 +469,19 @@ const ROOT = path.resolve(__dirname, '../..');
 // потребителя» and attachments on channel posts, at both viewports.
 // 307 → 308: `referral-landing-open-registration` — `/r/{code}` leads to
 // `/start` once registration is open nationally, and back on a rollback.
+// 308 → 312 (P11.9): `use-write-key`, `role-switches-hide-controls` (a control a custom role
+// switched off is not drawn), `org-drilldown-needs-permission` and
+// `tenant-picker-entra-gate`, each at both viewports.
 // 308 → 309: `warning-explanation-errors` — «Обясни» says offline, timeout,
 // a rate limit and a bare 502 in Bulgarian, waits for the server's chain, and
 // sends one request on a double tap.
-// 309 → 310 (sole-owner handover, owner decision 2026-12-22):
+// 313 → 315 (sole-owner handover, owner decision 2026-12-22):
 // `account-delete-section` — the deletion screen: the notice's own wording, a
 // farm handed over or explicitly left before the confirm step, the typed word,
-// and the pending state with its cancel. Raised to the merged tree's live
-// count, measured.
-// 310 → 311: `account-data-export` — «Изтеглете данните си»: the file under the
-// server's name, one request per press, and the rate-limit, failure and
-// signed-out lines, at both viewports.
-const RENDERED_TEST_FLOOR = 311;
+// and the pending state with its cancel; and `account-data-export` —
+// «Изтеглете данните си»: the file under the server's name, one request per
+// press, and the rate-limit, failure and signed-out lines, at both viewports.
+const RENDERED_TEST_FLOOR = 315;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,

@@ -63,20 +63,20 @@ describeFn('Json columns and the decrypting read path', () => {
         });
     });
 
-    it('leaves the snapshot an audit row records as it was recorded', async () => {
+    it('never puts an encrypted column into the audit snapshot, however its text looks', async () => {
         await inTenant(async () => {
             const { id } = await prisma.task.create({
                 data: { tenantId, title: TAG, createdByUserId: userId, description: 'first' },
             });
             // Submitted as text, so it is text: encrypted in the column, read
-            // back as typed, and the same in the audit snapshot.
+            // back as typed, and withheld from the audit snapshot.
             const updated = await prisma.task.update({ where: { id }, data: { description: envelope } });
             expect(updated.description).toBe(envelope);
 
             const row = await prisma.auditLog.findFirstOrThrow({
                 where: { entityId: id, action: 'UPDATE' },
             });
-            expect(row.diffJson).toMatchObject({ after: { description: envelope } });
+            expect(row.diffJson).toMatchObject({ after: { description: '[REDACTED]' } });
         });
     });
 });

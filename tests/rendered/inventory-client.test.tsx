@@ -693,6 +693,9 @@ describe('InventoryClient — stock movements', () => {
         expect(apiPost.mock.calls[0]).toEqual([
             '/api/t/acme/inventory/lots/lot-a/receive',
             { quantity: 12 },
+            undefined,
+            // Repeated on a re-send, so the stock moves once.
+            { headers: { 'Idempotency-Key': expect.any(String) } },
         ]);
         // The ledger is re-read after a movement, not left stale.
         await waitFor(() =>
@@ -742,6 +745,9 @@ describe('InventoryClient — stock movements', () => {
         expect(apiPost.mock.calls[0]).toEqual([
             '/api/t/acme/inventory/lots/lot-a/adjust',
             { delta: -2.5, reason: 'spillage' },
+            undefined,
+            // Repeated on a re-send, so the stock moves once.
+            { headers: { 'Idempotency-Key': expect.any(String) } },
         ]);
     });
 

@@ -80,7 +80,7 @@ export async function resolveBearerSession(): Promise<Session | null> {
     // person's own account pages remain reachable; the one person-scoped act
     // that reaches INTO a farm, adding a passkey, reads this list itself
     // (`assertNoSecondFactorOwed`).
-    const pending = await pendingFarmsForClaims(token, resolved.factors ?? NO_FACTORS);
+    const pending = await pendingFarmsForClaims(token, resolved.factors);
     if (pending === 'refuse') return null;
     token.mfaPendingTenantIds = pending;
 
@@ -127,10 +127,11 @@ export async function resolveBearerToken(): Promise<JWT | null> {
 
 /**
  * The validator itself, also reporting the second factors the session
- * presented. Undefined when the row could not be read (no lineage, or the
- * fail-open branch below), which `resolveBearerSession` reads as none.
+ * presented. A session with no row has presented none it can show; a row that
+ * could not be READ is `'unknown'`, which keeps the claim as minted rather than
+ * asking somebody for a code they have already given.
  */
-async function resolveBearer(): Promise<{ token: JWT; factors: SessionFactors | undefined } | null> {
+async function resolveBearer(): Promise<{ token: JWT; factors: SessionFactors | 'unknown' } | null> {
     const h = await headers();
     const authorization = h.get('authorization');
     if (!authorization || !authorization.startsWith('Bearer ')) return null;
@@ -172,13 +173,14 @@ async function resolveBearer(): Promise<{ token: JWT; factors: SessionFactors | 
     // note): failing closed would turn a database blip into a fleet-wide
     // sign-out. A definite "revoked" is honoured; an unknown answer is not
     // manufactured into one.
-    let factors: SessionFactors | undefined;
+    let factors: SessionFactors | 'unknown' = NO_FACTORS;
     if (typeof token.userSessionId === 'string' && token.userSessionId) {
         try {
             const result = await verifyAndTouchSession(token.userSessionId);
             if (result.revoked) return null;
-            factors = result.factors;
+            factors = result.unavailable ? 'unknown' : (result.factors ?? NO_FACTORS);
         } catch (err) {
+            factors = 'unknown';
             logger.warn('native-auth.session_check_failed', {
                 component: 'native-auth',
                 error: err instanceof Error ? err.message : String(err),

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { establishSsoSession } from '@/lib/auth/sso-session';
 import { cookies } from 'next/headers';
 import prisma from '@/lib/prisma';
+import { signInConfigOf } from '@/lib/security/sso-provider-config';
 import { SamlConfigSchema } from '@/app-layer/schemas/sso-config.schemas';
 import {
     buildSamlInstance,
@@ -17,7 +18,6 @@ import {
     openSsoFlow,
     safeReturnTo,
 } from '@/lib/security/sso-flow-binding';
-import jwt from 'jsonwebtoken';
 import { isTenantSsoEnabled } from '@/lib/auth/tenant-sso-availability';
 
 export const dynamic = 'force-dynamic';
@@ -67,7 +67,7 @@ export async function POST(req: NextRequest) {
     const jar = await cookies();
     const relayState = openSsoFlow<SamlRelayState>(jar.get(SSO_FLOW_COOKIE)?.value, relayStateRaw);
     jar.set(SSO_FLOW_COOKIE, '', SSO_FLOW_COOKIE_CLEAR);
-    if (!relayState || !relayState.tenantSlug || !relayState.providerId) {
+    if (!relayState || !relayState.tenantSlug || !relayState.providerId || !relayState.requestId) {
         return redirectToLogin(req, 'invalid_relay', 'Invalid RelayState');
     }
 
@@ -96,7 +96,7 @@ export async function POST(req: NextRequest) {
     }
 
     // ── Parse SAML config ──
-    const configResult = SamlConfigSchema.safeParse(provider.configJson);
+    const configResult = SamlConfigSchema.safeParse(signInConfigOf(provider));
     if (!configResult.success) {
         ssoLog('error', 'Invalid SAML config on callback', {
             requestId, tenantSlug: relayState.tenantSlug, providerType: 'SAML',
@@ -106,16 +106,18 @@ export async function POST(req: NextRequest) {
     }
     const samlConfig = configResult.data;
 
-    // ── Build SAML instance for validation ──
+    // ── Where the response must be addressed ──
     const baseUrl = env.APP_URL || req.nextUrl.origin;
     const callbackUrl = `${baseUrl}/api/auth/sso/saml/callback`;
     const spIssuer = `${baseUrl}/saml/metadata/${tenant.slug}`;
 
-    const saml = buildSamlInstance(samlConfig, callbackUrl, spIssuer);
-
     // ── Validate SAML response ──
     let validatedResponse;
     try {
+        const saml = buildSamlInstance(samlConfig, callbackUrl, spIssuer, {
+            providerId: provider.id,
+            requestId: relayState.requestId,
+        });
         validatedResponse = await validateSamlResponse(saml, samlResponse);
     } catch (err) {
         ssoLog('error', 'SAML response validation failed', {
@@ -135,7 +137,10 @@ export async function POST(req: NextRequest) {
         tenant.id,
         provider.id,
         validatedResponse.nameId,
-        validatedResponse.email
+        validatedResponse.email,
+        // SAML has no "verified" claim. The signed assertion is the provider's
+        // statement about its own directory.
+        { emailVerified: true },
     );
 
     if (linkResult.status === 'rejected') {
@@ -146,13 +151,15 @@ export async function POST(req: NextRequest) {
             no_membership: 'No matching account found. Contact your administrator.',
             subject_conflict: 'Identity conflict detected. Contact your administrator.',
             jit_disabled: 'No matching account found. Contact your administrator.',
+            domain_unverified: 'This email domain has not been confirmed for this SSO provider',
+            email_unverified: 'Identity provider has not verified this email address',
             no_email: 'Identity provider did not return an email',
             multi_tenant_account: 'This account belongs to more than one farm. Sign in with your usual method.',
         };
         ssoLog('warn', 'SAML identity linking rejected', {
             requestId, tenantSlug: relayState.tenantSlug, providerType: 'SAML',
             providerId: provider.id, stage: 'identity_linking',
-            meta: { reason: linkResult.reason, email: validatedResponse.email },
+            meta: { reason: linkResult.reason },
         });
         return redirectToLogin(
             req,
@@ -207,17 +214,23 @@ export async function POST(req: NextRequest) {
         provider: `sso-saml-${provider.id}`,
     });
     if (!established) {
-        return NextResponse.redirect(
-            new URL('/login?error=sso_session', req.url),
-        );
+        return seeOther(new URL('/login?error=sso_session', req.url));
     }
 
     // ── Redirect to app ──
     const returnTo = safeReturnTo(relayState.returnTo) ?? `/t/${tenant.slug}/dashboard`;
-    return NextResponse.redirect(new URL(returnTo, baseUrl));
+    return seeOther(new URL(returnTo, baseUrl));
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────
+
+/**
+ * 303, not the default 307. This route answers a POST whose body is the signed
+ * SAML response, and 307 makes the browser send that body on to the next page.
+ */
+function seeOther(url: URL): NextResponse {
+    return NextResponse.redirect(url, 303);
+}
 
 function redirectToLogin(
     req: NextRequest,
@@ -229,5 +242,5 @@ function redirectToLogin(
     if (errorMessage) {
         loginUrl.searchParams.set('error_description', errorMessage);
     }
-    return NextResponse.redirect(loginUrl);
+    return seeOther(loginUrl);
 }

@@ -14,6 +14,7 @@
 
 jest.mock('@/app-layer/policies/common', () => ({
     assertCanRead: jest.fn(),
+    assertNotWithheld: jest.fn(),
 }));
 jest.mock('@/app-layer/usecases/location', () => ({
     listLocations: jest.fn(),

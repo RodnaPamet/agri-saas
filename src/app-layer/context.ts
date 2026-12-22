@@ -127,6 +127,7 @@ export async function getTenantCtx(
         role: ctx.role,
         permissions: ctx.permissions,
         appPermissions: ctx.appPermissions,
+        userSessionId: session.userSessionId,
     };
 }
 

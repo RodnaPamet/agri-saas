@@ -108,6 +108,10 @@ model Contract {
   terms              String?
   /// ENCRYPTED (Epic B manifest) — pricing basis / premium rationale.
   pricingNotes       String?
+  /// The caller's `Idempotency-Key`: a re-send returns THIS row instead of
+  /// recording a second one. Null for a write without one. See
+  /// `CostEntry.clientMutationId`.
+  clientMutationId String?
   createdAt          DateTime       @default(now())
   updatedAt          DateTime       @updatedAt
   deletedAt          DateTime?
@@ -119,6 +123,7 @@ model Contract {
   deliveries GrainDelivery[]
 
   @@unique([id, tenantId])
+  @@unique([tenantId, clientMutationId])
   @@unique([tenantId, key])
   @@index([tenantId, status])
   @@index([tenantId, type])
@@ -162,6 +167,10 @@ model GrainDelivery {
   tonnes          Decimal   @db.Decimal(14, 3)
   /// Weighbridge ticket / delivery-note reference — plaintext.
   reference       String?
+  /// The caller's `Idempotency-Key`: a re-send returns THIS row instead of
+  /// recording a second one. Null for a write without one. See
+  /// `CostEntry.clientMutationId`.
+  clientMutationId String?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
   deletedAt       DateTime?
@@ -172,6 +181,7 @@ model GrainDelivery {
   contract Contract @relation(fields: [contractId, tenantId], references: [id, tenantId])
 
   @@unique([id, tenantId])
+  @@unique([tenantId, clientMutationId])
   @@index([tenantId, contractId])
   @@index([tenantId, deliveredAt])
 }

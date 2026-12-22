@@ -11,6 +11,7 @@ import { appendAuditEntry } from '@/lib/audit';
 import { shouldFailClosed } from '@/lib/audit/fail-closed-entities';
 import { reportLostAuditRow } from '@/lib/db/before-commit';
 import { validateAuditDetailsJson, type AuditDetailsJson } from '../schemas/json-columns.schemas';
+import { redactProtectedValues } from '@/lib/audit-redact';
 import { shadowParseAuditDetails } from './audit-details-shadow';
 
 export interface AuditEventPayload {
@@ -44,10 +45,12 @@ export interface AuditEventPayload {
  * Centralized audit event writer.
  * Routes through appendAuditEntry() for hash-chained, per-tenant audit logging.
  *
- * NOTE: The `db` parameter is accepted for API compatibility but the actual
- * insert uses the global prisma client via appendAuditEntry() to ensure
- * advisory lock isolation. This is safe because audit inserts are idempotent
- * side-effects that don't depend on the caller's transaction state.
+ * The row is written on the CALLER's transaction (`db`), so it commits or
+ * rolls back with the write it describes.
+ *
+ * Record WHICH fields changed, never the values of a field we store encrypted
+ * (`ENCRYPTED_FIELDS`, the PII map) and never an email address: this table is
+ * plaintext, immutable and survives an erasure.
  */
 export async function logEvent(db: PrismaTx, ctx: RequestContext, payload: AuditEventPayload): Promise<void> {
     // #1223 — `db` was `_db` and discarded: every one of the 222 call sites
@@ -58,8 +61,12 @@ export async function logEvent(db: PrismaTx, ctx: RequestContext, payload: Audit
     // best-effort behaviour, because on the caller's transaction a tolerated
     // failure would abort it — see `fail-closed-entities.ts`.
     const failClosed = shouldFailClosed(payload.entityType);
-    // Sanitize metadata to avoid accidental secret leak
-    const safeMetadata = payload.metadata ? JSON.parse(JSON.stringify(payload.metadata)) : undefined;
+    // A plain JSON copy, with the entity's encrypted fields redacted HERE as
+    // well as in the writer: the copy is also concatenated into `details`
+    // below, which the writer sees as one opaque string.
+    const safeMetadata = payload.metadata
+        ? redactProtectedValues(payload.entityType, JSON.parse(JSON.stringify(payload.metadata)))
+        : undefined;
 
     // Build combined details for backward compat
     const standardContext = { requestId: ctx.requestId, ...safeMetadata };

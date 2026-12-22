@@ -17,6 +17,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useTenantApiUrl, useTenantHref } from '@/lib/tenant-context-provider';
 import { apiPost, apiDelete } from '@/lib/api-client';
+import { useWriteKey } from '@/lib/hooks/use-write-key';
 import { useToastWithUndo } from '@/components/ui/hooks';
 import { Button } from '@/components/ui/button';
 import { FormField } from '@/components/ui/form-field';
@@ -50,6 +51,7 @@ export function LeasePaymentsPanel({
     const { formatDate } = useDateFormat();
     const t = useTranslations('ag.leasePayments');
     const triggerUndoToast = useToastWithUndo();
+    const writeKey = useWriteKey();
     const buildUrl = useTenantApiUrl();
     const tenantHref = useTenantHref();
     const [rows, setRows] = useState<LeasePaymentRow[]>([]);
@@ -120,11 +122,12 @@ export function LeasePaymentsPanel({
         setBusy(true);
         setError(null);
         try {
-            await apiPost(buildUrl(`/leases/${leaseId}/payments`), {
-                seasonYear: Number(season),
-                amountPaid: value,
-                unit: rentUnit,
+            const url = buildUrl(`/leases/${leaseId}/payments`);
+            const body = { seasonYear: Number(season), amountPaid: value, unit: rentUnit };
+            await apiPost(url, body, undefined, {
+                headers: { 'Idempotency-Key': writeKey.keyFor(url, body) },
             });
+            writeKey.done();
             setAmount('');
             await load();
             onChanged?.();

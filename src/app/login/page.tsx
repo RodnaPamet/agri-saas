@@ -48,7 +48,7 @@ function extractErrorMessage(value: unknown, fallback: string): string {
     return fallback;
 }
 
-type VerifyStatus = 'verified' | 'invalid' | 'expired';
+type VerifyStatus = 'verified' | 'invalid' | 'expired' | 'confirm';
 
 
 function LoginForm() {
@@ -68,7 +68,8 @@ function LoginForm() {
     const verifyStatus: VerifyStatus | null =
         verifyStatusParam === 'verified' ||
         verifyStatusParam === 'invalid' ||
-        verifyStatusParam === 'expired'
+        verifyStatusParam === 'expired' ||
+        verifyStatusParam === 'confirm'
             ? verifyStatusParam
             : null;
     const t = useTranslations('login');
@@ -125,6 +126,26 @@ function LoginForm() {
     // Bumped after any failed register submit. A Turnstile token is
     // single-use, so without a reset the person retries with a dead token and
     // is refused forever by `timeout-or-duplicate`.
+
+    // Opening the emailed link spends nothing (a mail scanner may be first), so
+    // an account without a password is confirmed by this press.
+    const [confirming, setConfirming] = useState(false);
+    const confirmEmail = async () => {
+        setConfirming(true);
+        try {
+            const res = await fetch('/api/auth/verify-email', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ token: searchParams?.get('verifyToken') ?? '' }),
+            });
+            if (!res.ok) throw new Error('verify_email_refused');
+            const { status } = (await res.json()) as { status: VerifyStatus };
+            window.location.href = new URL(`/login?verifyStatus=${status}`, window.location.origin).href;
+        } catch {
+            // Not answered: the link still works, so leave the button.
+            setConfirming(false);
+        }
+    };
 
     useEffect(() => {
         let cancelled = false;
@@ -323,6 +344,19 @@ function LoginForm() {
                         </div>
                     ) : null}
 
+                    {verifyStatus === 'confirm' && (
+                        <InlineNotice variant="info" className="mb-4" icon={null}>
+                            <p>{t('verifyConfirmBody')}</p>
+                            <Button
+                                variant="primary"
+                                className="mt-3"
+                                disabled={confirming}
+                                onClick={confirmEmail}
+                            >
+                                {t('verifyConfirm')}
+                            </Button>
+                        </InlineNotice>
+                    )}
                     {/* After the deletion screen signs the person out. */}
                     <DeletionRequestedNotice
                         deletion={searchParams?.get('deletion')}

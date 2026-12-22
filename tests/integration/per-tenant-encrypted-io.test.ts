@@ -242,8 +242,8 @@ describeFn('a pasted envelope is text, not a key to somebody else\'s plaintext (
     });
 });
 
-describeFn('the lease-expiry sweep names the lessor, not an envelope (#2728)', () => {
-    it('§5 the notification a farmer reads carries the plaintext name', async () => {
+describeFn('the lease-expiry sweep names the parcel, never the lessor', () => {
+    it('§5 the stored notification carries neither the name nor an envelope', async () => {
         await makeLease(FARM_A, 'Георги Димитров', 10);
 
         // Scoped to this farm, so the shared test DB's other rows cannot
@@ -257,10 +257,10 @@ describeFn('the lease-expiry sweep names the lessor, not an envelope (#2728)', (
         });
         expect(notices.length).toBeGreaterThan(0);
         const texts = notices.map((n) => n.message).join('\n');
-        // Before the fix this read `…с v2:fOuhsi1fSx3JjegTsaT97HErmOcN…изтича…`
-        // — the lessor's name replaced by a storage envelope, in a sentence an
-        // OWNER opens on their phone.
-        expect(texts).toContain('Георги Димитров');
+        // `Notification.message` is plaintext at rest and the lessor's name is
+        // encrypted on the lease, so the row identifies the contract by parcel.
+        expect(texts).toContain('Парцел 1');
+        expect(texts).not.toContain('Димитров');
         expect(texts).not.toMatch(/v[12]:/);
     });
 });

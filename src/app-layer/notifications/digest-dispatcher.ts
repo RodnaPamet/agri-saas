@@ -11,7 +11,8 @@
  * Grouping rules:
  *   1. Group by tenantId first (tenant isolation)
  *   2. Within tenant, group by ownerUserId
- *   3. Items without ownerUserId go to tenant admins
+ *   3. Items without ownerUserId, or whose owner is no longer an ACTIVE
+ *      member of that farm, go to the farm's OWNER/ADMIN members
  *   4. One digest email per owner per category per day
  *
  * Deduplication:
@@ -27,6 +28,7 @@ import type { Locale } from '@/lib/i18n/locales';
 import { logger } from '@/lib/observability/logger';
 import type { DueItem } from '../jobs/types';
 import { isNotificationsEnabled } from './settings';
+import { loadActiveRecipients, type ActiveRecipient } from './active-recipients';
 import {
     buildDeadlineDigestEmail,
     buildEvidenceExpiryDigestEmail,
@@ -82,32 +84,14 @@ export interface RecipientInfo {
 
 // ─── Recipient Resolution ───────────────────────────────────────────
 
-/**
- * Resolve user IDs to email addresses.
- * Uses batch query to avoid N+1. Returns a Map for O(1) lookup.
- */
-async function resolveRecipients(
-    userIds: string[],
-): Promise<Map<string, RecipientInfo>> {
-    if (userIds.length === 0) return new Map();
-
-    const users = await prisma.user.findMany({
-        where: { id: { in: userIds } },
-        select: { id: true, email: true, name: true, uiLanguage: true },
-    });
-
-    const result = new Map<string, RecipientInfo>();
-    for (const u of users) {
-        if (u.email) {
-            result.set(u.id, {
-                userId: u.id,
-                email: u.email,
-                name: u.name ?? u.email.split('@')[0],
-                locale: resolveRecipientLocale(u.uiLanguage),
-            });
-        }
-    }
-    return result;
+/** An active member in the shape a digest addresses. */
+function toRecipientInfo(user: ActiveRecipient): RecipientInfo {
+    return {
+        userId: user.id,
+        email: user.email,
+        name: user.name ?? user.email.split('@')[0],
+        locale: resolveRecipientLocale(user.uiLanguage),
+    };
 }
 
 /**
@@ -119,7 +103,9 @@ async function resolveTenantAdmins(
     const memberships = await prisma.tenantMembership.findMany({
         where: {
             tenantId,
-            role: 'ADMIN',
+            // OWNER as well: it is strictly superior to ADMIN, and on most
+            // farms it is the only one there is.
+            role: { in: ['OWNER', 'ADMIN'] },
             status: 'ACTIVE',
         },
         select: {
@@ -130,14 +116,7 @@ async function resolveTenantAdmins(
         take: 10, // Cap to avoid spamming large admin teams
     });
 
-    return memberships
-        .filter(m => m.user.email)
-        .map(m => ({
-            userId: m.user.id,
-            email: m.user.email,
-            name: m.user.name ?? m.user.email.split('@')[0],
-            locale: resolveRecipientLocale(m.user.uiLanguage),
-        }));
+    return memberships.filter(m => m.user.email).map(m => toRecipientInfo(m.user));
 }
 
 /**
@@ -254,21 +233,25 @@ export async function dispatchDigest(
         };
     }
 
-    const { byOwner, unowned } = groupItems(items);
+    // An item keeps naming a person after they leave the farm. Such an item
+    // is treated as UNOWNED, so the farm's admins hear about it instead: the
+    // work is still due, and only the person has gone.
+    const recipients = await loadActiveRecipients(
+        prisma,
+        items.map((i) => ({ tenantId: i.tenantId, userId: i.ownerUserId })),
+    );
+    const { byOwner, unowned } = groupItems(
+        items.map((i) =>
+            i.ownerUserId && !recipients.get(i.tenantId, i.ownerUserId)
+                ? { ...i, ownerUserId: undefined }
+                : i,
+        ),
+    );
     let enqueued = 0;
     let skipped = 0;
     let unroutable = 0;
     let suppressed = 0;
     const tenants: Record<string, { enqueued: number; skipped: number; suppressed?: boolean }> = {};
-
-    // Collect all unique user IDs for batch resolution
-    const allUserIds = new Set<string>();
-    for (const tenantMap of byOwner.values()) {
-        for (const userId of tenantMap.keys()) {
-            allUserIds.add(userId);
-        }
-    }
-    const recipients = await resolveRecipients(Array.from(allUserIds));
 
     // Collect all unique tenant IDs
     const allTenantIds = new Set<string>();
@@ -309,8 +292,8 @@ export async function dispatchDigest(
         const tenantSlug = slugs.get(tenantId) ?? tenantId;
 
         for (const [userId, userItems] of tenantMap) {
-            const recipient = recipients.get(userId);
-            if (!recipient) {
+            const user = recipients.get(tenantId, userId);
+            if (!user?.email) {
                 unroutable += userItems.length;
                 logger.warn('digest recipient not resolvable', {
                     component: 'digest-dispatcher',
@@ -323,7 +306,7 @@ export async function dispatchDigest(
             }
 
             const result = await enqueueDigest(
-                tenantId, category, recipient, tenantSlug, userItems, now,
+                tenantId, category, toRecipientInfo(user), tenantSlug, userItems, now,
             );
             if (result) {
                 enqueued++;

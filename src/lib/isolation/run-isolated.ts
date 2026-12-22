@@ -37,9 +37,16 @@ export const EXIT_UNREADABLE = 41;
  * Shared opening of every child program: `load` resolves from the app's
  * `node_modules`, and the console is silenced because the parsers write a line
  * per malformed object.
+ *
+ * It first volunteers to be the process the kernel kills when the container
+ * runs out of memory. Typed arrays sit outside V8's heap limit, so the child
+ * can still fill the container, and the kernel may then choose the larger
+ * process beside it: the one serving every farm. Raising the score needs no
+ * privilege, and where it is refused (no /proc, not Linux) nothing is lost.
  */
 const PRELUDE = `
 'use strict';
+try { process.getBuiltinModule('node:fs').writeFileSync('/proc/self/oom_score_adj', '1000'); } catch {}
 const load = process.getBuiltinModule('node:module').createRequire(process.argv[1] + '/package.json');
 const limits = JSON.parse(process.argv[2]);
 for (const k of ['log', 'info', 'warn', 'error', 'debug']) console[k] = () => {};

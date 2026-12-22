@@ -8,8 +8,9 @@
  *   - Permissions are computed from the tenant membership role
  */
 import prisma from './prisma';
-import { notFound, forbidden, codedNotFound } from '@/lib/errors/types';
+import { notFound, forbidden, codedForbidden, codedNotFound } from '@/lib/errors/types';
 import type { Role, Tenant, TenantMembership, TenantCustomRole } from '@prisma/client';
+import { farmsHeldByEntraGate } from '@/lib/auth/entra-gate';
 import { getPermissionsForRole, parsePermissionsJson, type PermissionSet } from '@/lib/permissions';
 
 // ─── Permission shape ───
@@ -33,7 +34,7 @@ export interface TenantContext {
 
 // ─── Permission calculator ───
 
-const ROLE_ORDER: Record<Role, number> = {
+export const ROLE_ORDER: Record<Role, number> = {
     OWNER: 5,
     ADMIN: 4,
     EDITOR: 3,
@@ -147,6 +148,14 @@ export async function resolveTenantContext(
     }
     if (memberStatus === 'REMOVED') {
         throw forbidden('You are no longer a member of this tenant.');
+    }
+
+    // The farm's Entra group gate, whichever way this person signed in.
+    if ((await farmsHeldByEntraGate([membership])).size > 0) {
+        throw codedForbidden(
+            'ENTRA_GROUP_REQUIRED',
+            'This farm admits only members of its Microsoft Entra groups',
+        );
     }
 
     // Resolve permissions: custom role overrides enum-based defaults when present
