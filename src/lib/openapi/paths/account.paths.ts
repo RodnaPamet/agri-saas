@@ -453,7 +453,7 @@ const AiConsentStateSchema = z
             })
             .openapi('AiExtraDataConsentState', {
                 description:
-                    'The SECOND switch (owner ruling 2026-12-22), «Агрент да вижда данните на '
+                    'The SECOND switch (owner ruling 2026-12-22), «Асистентът да вижда данните на '
                     + 'стопанството». Off until the person turns it on. While off, the assistant '
                     + 'is sent the question alone: no farm-record or past-conversation tools, no '
                     + 'remembered notes, no conversation window, no screen context.',
@@ -997,7 +997,8 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
         description:
             'From the next question the assistant is sent the question alone, and the '
             + 'background extraction of remembered points stops picking the caller up. The '
-            + 'first agreement is untouched. Never refused; idempotent.',
+            + 'first agreement is untouched. Never refused to a signed-in person who is not '
+            + 'suspended; idempotent.',
         tags: ['Account'],
         success: { status: 200, description: 'The consent state after the change.', schema: AiConsentStateSchema },
     });

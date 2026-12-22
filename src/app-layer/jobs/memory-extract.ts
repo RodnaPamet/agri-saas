@@ -62,7 +62,7 @@ import {
     AI_CONSENT_VERSION,
     hasCurrentAiConsent,
     hasCurrentExtraDataConsent,
-    readAiConsent,
+    AI_CONSENT_SELECT,
 } from '@/lib/legal/ai-consent';
 
 const COMPONENT = 'memory-extract';
@@ -129,6 +129,12 @@ export async function runMemoryExtract(
           -- are «extra data», sent to the provider only with it on.
           AND u."aiExtraDataConsentAt" IS NOT NULL
           AND u."aiExtraDataConsentVersion" = ${AI_CONSENT_VERSION}
+          -- Nobody suspended or leaving: a suspended account is locked out of
+          -- the assistant itself, and a person who asked to be deleted must
+          -- not have new notes learned about them during the 30 days. Left
+          -- unstamped, so a lifted suspension or a cancelled deletion resumes.
+          AND u."suspendedAt" IS NULL
+          AND u."deletionRequestedAt" IS NULL
         ORDER BY c."lastTurnAt" ASC
         LIMIT ${take}
     `;
@@ -241,8 +247,19 @@ export async function runMemoryExtract(
             // SQL checked them when the batch was read, and a person may have
             // turned either off since — a batch takes minutes. Skipped WITHOUT
             // a stamp, like the flag: turning the switches back on resumes.
-            const consent = await readAiConsent(conv.userId);
-            if (!hasCurrentAiConsent(consent) || !hasCurrentExtraDataConsent(consent)) {
+            // The account's state is re-read with them, for the same reason:
+            // a suspension or a deletion request can land mid-batch.
+            const consent = await prisma.user.findUnique({
+                where: { id: conv.userId },
+                select: { ...AI_CONSENT_SELECT, suspendedAt: true, deletionRequestedAt: true },
+            });
+            if (
+                !consent
+                || consent.suspendedAt !== null
+                || consent.deletionRequestedAt !== null
+                || !hasCurrentAiConsent(consent)
+                || !hasCurrentExtraDataConsent(consent)
+            ) {
                 skipped += 1;
                 continue;
             }

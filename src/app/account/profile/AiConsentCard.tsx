@@ -116,7 +116,9 @@ export function AiConsentCard({
             </Heading>
             <div className="space-y-1">
                 <div className="flex items-center justify-between gap-default">
-                    <span className="text-sm font-medium">{tDialog('aiSwitch')}</span>
+                    <label htmlFor="ai-consent-card-ai" className="text-sm font-medium cursor-pointer">
+                        {tDialog('aiSwitch')}
+                    </label>
                     <Switch
                         id="ai-consent-card-ai"
                         aria-label={tDialog('aiSwitch')}
@@ -135,7 +137,9 @@ export function AiConsentCard({
             </div>
             <div className="space-y-1">
                 <div className="flex items-center justify-between gap-default">
-                    <span className="text-sm font-medium">{tDialog('extraSwitch')}</span>
+                    <label htmlFor="ai-consent-card-extra" className="text-sm font-medium cursor-pointer">
+                        {tDialog('extraSwitch')}
+                    </label>
                     <Switch
                         id="ai-consent-card-extra"
                         aria-label={tDialog('extraSwitch')}

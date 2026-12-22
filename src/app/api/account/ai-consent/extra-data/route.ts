@@ -5,7 +5,7 @@
  *   POST   → on: `{ "agree": true, "version": "<currentVersion>" }`.
  *            403 `AI_CONSENT_REQUIRED` unless the first switch is current —
  *            the second means nothing without it.
- *   DELETE → off. Never refused.
+ *   DELETE → off. Never refused to a signed-in person who is not suspended.
  *
  * Both answer the full state, the same object as the parent route and
  * `/api/auth/me`'s `user.aiConsent`. The version check is the parent's, for

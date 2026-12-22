@@ -122,6 +122,7 @@ jest.mock('@/lib/billing/entitlements', () => ({
 }));
 
 import { makeRequestContext } from '../../helpers/make-context';
+import { readCatalogue } from '../../helpers/catalogue';
 import { isScopableFamily } from '@/lib/auth/api-key-scope';
 import {
     ASSISTANT_TOOLS,
@@ -790,6 +791,46 @@ describe('assistant tools (#2578)', () => {
         expect(res.content).toContain('"netWorth":89800');
         // The price's age travels with the money it produced.
         expect(res.content).toContain('2026-08-04');
+    });
+
+    it('every figure grain_calculator sends is named in the consent text, both languages', async () => {
+        // The second switch's text lists what the assistant may send. A field
+        // added to this projection without words here would be sent under a
+        // text that never named it — so the SET of fields is pinned, not one
+        // word. `commodity`/`priceCurrency`/`priceSource`/`priceObservedAt`
+        // ride with «използваните цени»; `netWorthUnavailable` is the reason
+        // a result is missing, part of «крайния резултат».
+        const res = await runTool(ctx, 'grain_calculator', '{}', FULL_TOOL_ACCESS);
+        const sent = JSON.parse(res.content) as { commodities: Array<Record<string, unknown>> };
+        expect(sent.commodities.length).toBeGreaterThan(0);
+        const FIELD_WORDS: Record<string, readonly [string, string]> = {
+            commodity: ['зърното', 'grain'],
+            netWorth: ['крайния резултат', 'net result'],
+            netWorthUnavailable: ['крайния резултат', 'net result'],
+            grainOnHandTonnes: ['количеството', 'quantity'],
+            grainOnHandValue: ['стойността на зърното на склад', 'value of grain in store'],
+            standingCropValue: ['стойността на посевите', 'value of standing crops'],
+            cashCostTotal: ['разходите', 'costs'],
+            breakEven: ['цената на равновесие', 'break-even price'],
+            priceCurrency: ['използваните цени', 'prices used'],
+            priceObservedAt: ['използваните цени', 'prices used'],
+            priceSource: ['използваните цени', 'prices used'],
+        };
+        expect(Object.keys(sent.commodities[0]!).sort()).toEqual(Object.keys(FIELD_WORDS).sort());
+        const extraBody = (locale: string) =>
+            (readCatalogue(locale) as unknown as { aiConsent: { dialog: { extraBody: string } } }).aiConsent
+                .dialog.extraBody;
+        const calc = (text: string, open: string) => {
+            const at = text.indexOf(open);
+            expect(at).toBeGreaterThanOrEqual(0);
+            return text.slice(at, text.indexOf(')', at) + 1);
+        };
+        const bg = calc(extraBody('bg'), 'сметката от „Калкулатор“ (');
+        const en = calc(extraBody('en'), 'the “Calculator” figures (');
+        for (const [field, [b, e]] of Object.entries(FIELD_WORDS)) {
+            expect({ field, bg: bg.includes(b) }).toEqual({ field, bg: true });
+            expect({ field, en: en.includes(e) }).toEqual({ field, en: true });
+        }
     });
 
     it('grain_calculator reports truncation SEPARATELY from exclusions', async () => {

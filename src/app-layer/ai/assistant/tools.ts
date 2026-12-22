@@ -290,7 +290,7 @@ interface AssistantTool {
     readonly keyScopes: readonly string[] | 'person';
     /**
      * Whether this tool sends the farm's or the person's own records to the
-     * provider — the SECOND AI switch (owner ruling 2026-12-22), «Агрент да
+     * provider — the SECOND AI switch (owner ruling 2026-12-22), «Асистентът да
      * вижда данните на стопанството». A tool marked true is not offered to the
      * model, and refused if asked for, unless that switch is on. REQUIRED, so
      * a new tool must answer; `false` only for a tool whose result is the

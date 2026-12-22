@@ -66,6 +66,8 @@ const BOTH_ON = {
     aiConsentVersion: AI_CONSENT_VERSION,
     aiExtraDataConsentAt: AGREED,
     aiExtraDataConsentVersion: AI_CONSENT_VERSION,
+    suspendedAt: null,
+    deletionRequestedAt: null,
 };
 
 /** Capture what the transaction callback did, in order. */
@@ -147,6 +149,16 @@ describe('the queue', () => {
         expect(sql).toMatch(/u\."aiExtraDataConsentAt" IS NOT NULL/);
         expect(sql).toMatch(/u\."aiExtraDataConsentVersion" =\s*,/);
         expect(mockQueryRaw.mock.calls[0].filter((v: unknown) => v === AI_CONSENT_VERSION)).toHaveLength(2);
+    });
+
+    it('skips a suspended person and one who asked to be deleted, in the queue itself', async () => {
+        // A suspended account is locked out of the assistant; a person leaving
+        // must not have new notes learned about them in the 30 days. In the
+        // WHERE, so `LIMIT` is not filled with rows the loop would throw away.
+        await runMemoryExtract();
+        const sql = String(mockQueryRaw.mock.calls[0][0]);
+        expect(sql).toMatch(/u\."suspendedAt" IS NULL/);
+        expect(sql).toMatch(/u\."deletionRequestedAt" IS NULL/);
     });
 
     it('is CROSS-tenant — no tenant filter, because the sweep must find every farm’s', async () => {
@@ -391,10 +403,17 @@ describe('consent re-read just before the words are sent', () => {
         ['the second switch went off', { ...BOTH_ON, aiExtraDataConsentAt: null, aiExtraDataConsentVersion: null }],
         ['the second switch is on an older text', { ...BOTH_ON, aiExtraDataConsentVersion: '2026-12-21' }],
         ['the person is gone', null],
+        ['the person was suspended meanwhile', { ...BOTH_ON, suspendedAt: new Date('2026-12-22T09:00:00Z') }],
+        ['the person asked to be deleted meanwhile', { ...BOTH_ON, deletionRequestedAt: new Date('2026-12-22T09:00:00Z') }],
     ])('%s → nothing is sent and the conversation stays unstamped', async (_label, row) => {
         mockUserFindUnique.mockResolvedValue(row);
         await runMemoryExtract();
-        expect(mockUserFindUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'u1' } }));
+        expect(mockUserFindUnique).toHaveBeenCalledWith(
+            expect.objectContaining({
+                where: { id: 'u1' },
+                select: expect.objectContaining({ suspendedAt: true, deletionRequestedAt: true }),
+            }),
+        );
         expect(mockExtract).not.toHaveBeenCalled();
         expect(mockConvUpdate).not.toHaveBeenCalled();
     });

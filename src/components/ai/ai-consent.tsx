@@ -43,8 +43,13 @@ import { ApiClientError, apiGet, apiPost } from '@/lib/api-client';
 /** The version of the consent WORDS this bundle shows — see above. */
 export const AI_CONSENT_TEXT_VERSION = '2026-12-22';
 
-/** The touch target for a consent switch: 44px tall around a 20px track. */
-export const CONSENT_SWITCH_TARGET = "after:absolute after:-inset-3 after:content-['']";
+/**
+ * The touch target for a consent switch: 14px each side of the 20×36px track,
+ * so 48×64px — clear of the 44px floor with room for the track's own border.
+ * The label beside it is a <label> for the same control, so a tap on the words
+ * toggles it too.
+ */
+export const CONSENT_SWITCH_TARGET = "after:absolute after:-inset-3.5 after:content-['']";
 
 export interface AiExtraDataStateView {
     enabled: boolean;
@@ -145,7 +150,9 @@ function ConsentSwitch({
     return (
         <div className="space-y-1">
             <div className="flex items-center justify-between gap-default">
-                <span className="font-medium">{label}</span>
+                <label htmlFor={id} className="font-medium cursor-pointer">
+                    {label}
+                </label>
                 <Switch
                     id={id}
                     aria-label={label}
@@ -307,22 +314,28 @@ export function AiExtraDataInvitation({
     const [saving, setSaving] = useState(false);
     const [failed, setFailed] = useState(false);
     const [stale, setStale] = useState(false);
+    // A failed READ is its own state: «your answer was not saved» would be
+    // false (nothing was asked), and the enable button cannot work without
+    // the state it would send. So: a neutral sentence and a retry.
+    const [loadFailed, setLoadFailed] = useState(false);
+    const [attempt, setAttempt] = useState(0);
 
     useEffect(() => {
         let live = true;
         apiGet<AiConsentStateView>(AI_CONSENT_URL)
             .then((next) => {
                 if (!live) return;
+                setLoadFailed(false);
                 setState(next);
                 if (next.currentVersion !== AI_CONSENT_TEXT_VERSION) setStale(true);
             })
             .catch(() => {
-                if (live) setFailed(true);
+                if (live) setLoadFailed(true);
             });
         return () => {
             live = false;
         };
-    }, []);
+    }, [attempt]);
 
     async function enable() {
         setSaving(true);
@@ -359,16 +372,31 @@ export function AiExtraDataInvitation({
                     {t('failed')}
                 </p>
             )}
-            <Button
-                variant="secondary"
-                id="ai-extra-data-invitation-enable"
-                onClick={() => void enable()}
-                loading={saving}
-                disabled={!state || stale}
-                aria-describedby="ai-extra-data-invitation-body"
-            >
-                {tp('enable')}
-            </Button>
+            {loadFailed && !state ? (
+                <>
+                    <p role="alert" className="text-content-muted" id="ai-extra-data-invitation-load-failed">
+                        {tp('loadFailed')}
+                    </p>
+                    <Button
+                        variant="secondary"
+                        id="ai-extra-data-invitation-retry"
+                        onClick={() => setAttempt((n) => n + 1)}
+                    >
+                        {tp('retry')}
+                    </Button>
+                </>
+            ) : (
+                <Button
+                    variant="secondary"
+                    id="ai-extra-data-invitation-enable"
+                    onClick={() => void enable()}
+                    loading={saving}
+                    disabled={!state || stale}
+                    aria-describedby="ai-extra-data-invitation-body"
+                >
+                    {tp('enable')}
+                </Button>
+            )}
         </div>
     );
 }

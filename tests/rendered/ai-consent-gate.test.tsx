@@ -263,7 +263,7 @@ describe.each(['mobile', 'desktop'] as const)('on %s', (viewport) => {
         expect(saveButton()).toBeDisabled();
     });
 
-    it('each switch is described by the sentence that says what it sends, with a 44px target', async () => {
+    it('each switch is described by the sentence that says what it sends, with a 44px target and a label that toggles it', async () => {
         apiGet.mockResolvedValue(REQUIRED);
         wrap(<Harness onResult={jest.fn()} />);
         fireEvent.click(screen.getByText('use AI'));
@@ -272,9 +272,15 @@ describe.each(['mobile', 'desktop'] as const)('on %s', (viewport) => {
             const ids = (sw.getAttribute('aria-describedby') ?? '').split(' ').filter(Boolean);
             expect(ids.length).toBeGreaterThan(0);
             for (const id of ids) expect(document.getElementById(id)?.textContent?.length).toBeGreaterThan(10);
-            expect(sw.className).toContain('after:-inset-3');
+            expect(sw.className).toContain('after:-inset-3.5');
         }
+        // A tap on the words toggles the switch: each label is FOR its control.
+        expect(aiSwitch().getAttribute('aria-checked')).toBe('false');
+        fireEvent.click(screen.getByText(D.aiSwitch, { selector: 'label' }));
+        expect(aiSwitch().getAttribute('aria-checked')).toBe('true');
+        fireEvent.click(screen.getByText(D.extraSwitch, { selector: 'label' }));
+        expect(extraSwitch().getAttribute('aria-checked')).toBe('true');
         expect(document.getElementById(extraSwitch().getAttribute('aria-describedby')!)?.textContent)
-            .toContain(D.extraBody.replace('{provider}', 'Anthropic'));
+            .toContain(D.extraBody.replaceAll('{provider}', 'Anthropic'));
     });
 });

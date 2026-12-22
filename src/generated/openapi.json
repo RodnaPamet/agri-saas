@@ -2601,7 +2601,7 @@
           "consentedAt",
           "version"
         ],
-        "description": "The SECOND switch (owner ruling 2026-12-22), «Агрент да вижда данните на стопанството». Off until the person turns it on. While off, the assistant is sent the question alone: no farm-record or past-conversation tools, no remembered notes, no conversation window, no screen context."
+        "description": "The SECOND switch (owner ruling 2026-12-22), «Асистентът да вижда данните на стопанството». Off until the person turns it on. While off, the assistant is sent the question alone: no farm-record or past-conversation tools, no remembered notes, no conversation window, no screen context."
       },
       "AntivirusScanResult": {
         "type": "object",
@@ -57041,7 +57041,7 @@
       "delete": {
         "operationId": "withdrawAiExtraDataConsent",
         "summary": "Turn off the second AI switch",
-        "description": "From the next question the assistant is sent the question alone, and the background extraction of remembered points stops picking the caller up. The first agreement is untouched. Never refused; idempotent.",
+        "description": "From the next question the assistant is sent the question alone, and the background extraction of remembered points stops picking the caller up. The first agreement is untouched. Never refused to a signed-in person who is not suspended; idempotent.",
         "tags": [
           "Account"
         ],

@@ -36,8 +36,11 @@
  * on, and the second counts only while the first is current. The assistant
  * route reads it from `assertAiConsent`'s answer and, while it is off, sends
  * the question alone (the stream route's `const { extraData: farmData } =
- * await assertAiConsent(...)`). The knowledge answer and the field briefing
- * read it too: without it they search the shared catalogue only.
+ * await assertAiConsent(...)`). The knowledge answer reads it too: without it
+ * it searches the shared catalogue only. The field briefing is made only with
+ * it — `assertAiExtraDataConsent` refuses with `AI_EXTRA_DATA_CONSENT_REQUIRED`
+ * otherwise, because the briefing IS the farm's data and has no question-only
+ * form.
  * Version 2026-12-21 said «Само това, което изпращате», which was not true of
  * the assistant; that is why the version moved and everybody is asked again.
  *
@@ -221,7 +224,7 @@ export async function recordExtraDataConsent(userId: string): Promise<AiConsentS
     return aiConsentState(await readAiConsent(userId));
 }
 
-/** Turn the second switch off. Never refused. */
+/** Turn the second switch off. Never refused to a signed-in person who is not suspended. */
 export async function withdrawExtraDataConsent(userId: string): Promise<AiConsentState> {
     await writeExtraDataOff(userId);
     return aiConsentState(await readAiConsent(userId));

@@ -110,7 +110,7 @@ describe.each(['mobile', 'desktop'] as const)('on %s', (viewport) => {
         );
         expect(await screen.findByText(messages.aiConsent.prompt.briefingExtra)).toBeTruthy();
         expect(
-            await screen.findByText(messages.aiConsent.dialog.extraBody.replace('{provider}', 'Anthropic')),
+            await screen.findByText(messages.aiConsent.dialog.extraBody.replaceAll('{provider}', 'Anthropic')),
         ).toBeTruthy();
         expect(apiPost).not.toHaveBeenCalled();
         await act(async () => {
@@ -118,5 +118,27 @@ describe.each(['mobile', 'desktop'] as const)('on %s', (viewport) => {
         });
         expect(apiPost).toHaveBeenCalledWith(AI_EXTRA_DATA_URL, { agree: true, version: AI_CONSENT_TEXT_VERSION });
         expect(mutate).toHaveBeenCalledTimes(1);
+    });
+
+    // A failed READ of the consent state is not «your answer was not saved»,
+    // and the enable button cannot work without it: a neutral line and a retry.
+    it('a failed load says so neutrally and offers a retry that reads again', async () => {
+        swrError = new ApiClientError('x', 'AI_EXTRA_DATA_CONSENT_REQUIRED', 403);
+        apiGet.mockRejectedValueOnce(new ApiClientError('down', 'UNKNOWN', 502));
+        render(
+            <NextIntlClientProvider locale="en" messages={messages}>
+                <FieldBriefingCard />
+            </NextIntlClientProvider>,
+        );
+        expect(await screen.findByText(messages.aiConsent.prompt.loadFailed)).toBeTruthy();
+        expect(screen.queryByText(messages.aiConsent.dialog.failed)).toBeNull();
+        expect(screen.queryByText(messages.aiConsent.prompt.enable)).toBeNull();
+        apiGet.mockResolvedValueOnce({ ...REQUIRED, required: false, consentedAt: '2026-12-22T08:00:00Z' });
+        await act(async () => {
+            fireEvent.click(screen.getByText(messages.aiConsent.prompt.retry));
+        });
+        expect(apiGet).toHaveBeenCalledTimes(2);
+        expect(await screen.findByText(messages.aiConsent.prompt.enable)).toBeTruthy();
+        expect(screen.queryByText(messages.aiConsent.prompt.loadFailed)).toBeNull();
     });
 });
