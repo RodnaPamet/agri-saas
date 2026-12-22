@@ -256,7 +256,10 @@ async function readFromDb(
     if (seriesIds.length > 0) {
         const grouped = await prisma.marketPricePoint.groupBy({
             by: ['seriesId'],
-            where: { seriesId: { in: seriesIds } },
+            // A cleared point is a WITHDRAWN typed price (#1587). The points
+            // relation above already drops it; without the same filter here a
+            // re-typed price showed the withdrawn one's date as its latest.
+            where: { seriesId: { in: seriesIds }, clearedAt: null },
             _max: { date: true },
         });
         for (const g of grouped) {
