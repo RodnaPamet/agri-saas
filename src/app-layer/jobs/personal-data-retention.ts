@@ -20,7 +20,10 @@
  *     is never earlier than the last attempt. A PENDING row is never deleted.
  *     Every type is covered, insurance-lead and other platform mail included:
  *     they are copies of mail already sent, and the lead itself lives on
- *     `InsuranceLead` under its own retention job.
+ *     `InsuranceLead` under its own retention job. Deleting a sent row does
+ *     not let it be sent again: both outbox writers (`enqueueEmail`, the
+ *     digest dispatcher) build `dedupeKey` with the UTC DAY in it, so the key
+ *     a producer would use 90 days later is a different key anyway.
  *   - **AI usage** — `AiUsageEvent.userId` set to NULL
  *     `AI_USAGE_PERSON_LINK_MONTHS` (calendar months) after `createdAt`. The
  *     row and its totals stay; the AI budget reads per farm and month and
