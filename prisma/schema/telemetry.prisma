@@ -40,3 +40,20 @@ model UsageEvent {
   /// WITHIN a farm.
   @@index([tenantId, userId])
 }
+
+/// DSA Art 24(3) (#3703) — one row per closed calendar month (Europe/Sofia):
+/// the number of distinct signed-in accounts with any recorded usage that
+/// month, the method the owner chose in ADR 0002 OD37.
+///
+/// RECORDED when the month closes because `UsageEvent` is deleted after 90
+/// days and a six-month average cannot be recomputed later
+/// (`jobs/dsa-recipient-count.ts`). A COUNT only — no ids, no person data, so
+/// nothing here is in the personal-data registry. Tenantless; bypass-only RLS,
+/// like `NoticeScore`: written by the job and read by the platform console,
+/// both on the privileged path.
+model DsaMonthlyRecipients {
+  /// `YYYY-MM`, the Sofia calendar month.
+  month            String   @id
+  activeRecipients Int
+  computedAt       DateTime @default(now())
+}

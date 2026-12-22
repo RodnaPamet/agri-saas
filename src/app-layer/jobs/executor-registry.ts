@@ -1214,6 +1214,31 @@ executorRegistry.register('account-erasure-sweep', async (payload) => {
     return result;
 });
 
+// ── dsa-record-retention ─────────────────────────────────────────────
+
+executorRegistry.register('dsa-record-retention', async (payload) => {
+    const startedAt = new Date().toISOString();
+    const startMs = performance.now();
+    const { runDsaRecordRetention } = await import('./dsa-record-retention');
+    const r = await runDsaRecordRetention({ dryRun: payload.dryRun });
+    const deleted = r.actions + r.statements + r.reports + r.snapshots + r.scores;
+    return makeResult('dsa-record-retention', startedAt, startMs, deleted, deleted, 0, { ...r });
+});
+
+// ── dsa-recipient-count ──────────────────────────────────────────────
+
+executorRegistry.register('dsa-recipient-count', async () => {
+    const startedAt = new Date().toISOString();
+    const startMs = performance.now();
+    const { runDsaRecipientCount } = await import('./dsa-recipient-count');
+    const r = await runDsaRecipientCount();
+    return makeResult(
+        'dsa-recipient-count', startedAt, startMs,
+        r.recorded.length + r.alreadyRecorded, r.recorded.length, 0,
+        { recorded: r.recorded, alreadyRecorded: r.alreadyRecorded, notMeasured: r.notMeasured },
+    );
+});
+
 // ── usage-event-retention ────────────────────────────────────────────
 
 executorRegistry.register('usage-event-retention', async (payload) => {

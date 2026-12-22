@@ -645,7 +645,6 @@ const UNDOCUMENTED_BASELINE: readonly string[] = [
     // happening: the journal operation now names the bare code, which is a
     // word-boundary match and the thing the rule is actually about.
     'FILE_VALIDATION_ERROR',
-    'IDEMPOTENCY_KEY_INVALID',
     'IDENTIFIERS_REQUIRED',
     'INSURANCE_PRODUCT_UNKNOWN',
     'INSURANCE_QUOTE_INVALID',

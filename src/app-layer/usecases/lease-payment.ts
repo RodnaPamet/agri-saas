@@ -9,6 +9,10 @@
  * The payment's `unit` defaults to the lease's canonical `rentUnit` — rent paid
  * in grain settles a grain obligation, never a money one, so the roll can keep
  * its per-unit books straight.
+ *
+ * A contract whose парцели and owners are in the «Аренда» register takes no
+ * payment here: its rent is paid out per person (`rent-payouts.ts`; owner,
+ * 2026-12-22). What was recorded before that stays, counts and can be removed.
  */
 import { Prisma } from '@prisma/client';
 import type { RequestContext } from '../types';
@@ -16,8 +20,9 @@ import { assertCanRead, assertCanWrite } from '../policies/common';
 import { runInTenantContext } from '@/lib/db-context';
 import { logEvent } from '../events/audit';
 import { sanitizePlainText } from '@/lib/security/sanitize';
-import { codedNotFound } from '@/lib/errors/types';
+import { codedBadRequest, codedNotFound } from '@/lib/errors/types';
 import { canonicalRentUnit } from '@/lib/agro/rent-units';
+import { leasePaidPerPerson, PAID_PER_PERSON_SELECT } from './land-rent';
 import { assertRecordableRentUnit } from './parcel-lease';
 
 export interface LeasePaymentInput {
@@ -78,9 +83,12 @@ export async function recordLeasePayment(
     return runInTenantContext(ctx, async (db) => {
         const lease = await db.parcelLease.findFirst({
             where: { id: leaseId, tenantId: ctx.tenantId, deletedAt: null },
-            select: { id: true, lessorName: true, rentUnit: true },
+            select: { id: true, lessorName: true, parcel: { select: { deletedAt: true } }, ...PAID_PER_PERSON_SELECT },
         });
         if (!lease) throw codedNotFound('LEASE_NOT_FOUND', 'Lease not found');
+        if (leasePaidPerPerson(lease)) {
+            throw codedBadRequest('LEASE_PAID_PER_PERSON', 'The rent on this contract is paid out per person.');
+        }
 
         // Default to the lease's own unit so a payment can't drift dimensionally.
         const supplied = input.unit ? canonicalRentUnit(sanitizePlainText(input.unit.trim())) : null;
