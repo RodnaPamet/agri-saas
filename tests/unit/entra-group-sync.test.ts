@@ -2,13 +2,16 @@
 /**
  * EI-3 — Entra group → role enforcement at sign-in.
  *
- * `syncEntraMembershipRole` is exercised with an injected mock DB; the pure
- * `applyEntraSyncToToken` is tested directly. Covers role sync, the gate, and —
- * critically — OWNER immunity (a mapping must never demote / lock out an owner).
+ * `syncEntraMembershipRole` is exercised with an injected mock DB; what the verdict
+ * does to a session is `tests/integration/entra-gate-per-farm.test.ts`. Covers
+ * role sync, the gate, and — critically — OWNER immunity (a mapping must never demote / lock out an owner).
  */
 const mockAppend = jest.fn();
 const mockMetric = jest.fn();
 jest.mock('@/lib/prisma', () => ({ __esModule: true, default: {} }));
+jest.mock('@/lib/tenant-context', () => ({
+    ROLE_ORDER: { OWNER: 5, ADMIN: 4, EDITOR: 3, AUDITOR: 2, READER: 1, MECHANISATOR: 1 },
+}));
 jest.mock('@/lib/audit', () => ({ __esModule: true, appendAuditEntry: (...a: unknown[]) => mockAppend(...a) }));
 jest.mock('@/lib/observability/metrics', () => ({
     __esModule: true,
@@ -21,7 +24,6 @@ jest.mock('@/lib/observability/edge-logger', () => ({
 
 import {
     syncEntraMembershipRole,
-    applyEntraSyncToToken,
     type EntraSyncDb,
 } from '@/lib/auth/entra-group-sync';
 
@@ -36,7 +38,7 @@ const validConfig = {
 
 function mockDb(over: {
     mappings?: Array<{ aadGroupId: string; role: any; priority: number }>;
-    membership?: { id: string; role: any } | null;
+    membership?: { id: string; role: any; customRoleId?: string; entraGateDeniedAt?: Date } | null;
     config?: unknown;
 }): { db: EntraSyncDb; update: jest.Mock } {
     const update = jest.fn().mockResolvedValue({});
@@ -50,7 +52,9 @@ function mockDb(over: {
             findMany: jest.fn().mockResolvedValue(over.mappings ?? []),
         },
         tenantMembership: {
-            findFirst: jest.fn().mockResolvedValue(over.membership ?? null),
+            findFirst: jest.fn().mockResolvedValue(
+                over.membership ? { customRoleId: null, entraGateDeniedAt: null, ...over.membership } : null,
+            ),
             update,
         },
     };
@@ -93,7 +97,10 @@ describe('syncEntraMembershipRole', () => {
         });
         const r = await syncEntraMembershipRole(base, { db });
         expect(r.gateDenied).toBe(true);
-        expect(update).not.toHaveBeenCalled();
+        expect(update).toHaveBeenCalledWith({
+            where: { id: 'm1' },
+            data: { entraGateDeniedAt: expect.any(Date) },
+        });
         expect(mockMetric).toHaveBeenCalledWith({ outcome: 'gate_denied' });
     });
 
@@ -156,57 +163,27 @@ describe('syncEntraMembershipRole', () => {
         expect(r.changed).toBe(true);
         expect(update).toHaveBeenCalled();
     });
-});
 
-describe('applyEntraSyncToToken', () => {
-    it('on role sync, updates role + the matching memberships entry', () => {
-        const token: any = {
-            tenantId: 't1',
-            tenantSlug: 'acme',
-            role: 'READER',
-            memberships: [{ slug: 'acme', role: 'READER', tenantId: 't1' }],
-        };
-        applyEntraSyncToToken(token, 't1', { effectiveRole: 'ADMIN', changed: true, gateDenied: false });
-        expect(token.role).toBe('ADMIN');
-        expect(token.memberships[0].role).toBe('ADMIN');
+    it('a match clears an earlier refusal', async () => {
+        const { db, update } = mockDb({
+            mappings: [{ aadGroupId: 'g-1', role: 'EDITOR', priority: 0 }],
+            membership: { id: 'm1', role: 'EDITOR', entraGateDeniedAt: new Date() },
+            config: { ...validConfig, enforceGroupGate: true },
+        });
+        await syncEntraMembershipRole(base, { db });
+        expect(update).toHaveBeenCalledWith({ where: { id: 'm1' }, data: { entraGateDeniedAt: null } });
     });
 
-    it('ignores a sync result for a tenant that is not the primary', () => {
-        const token: any = { tenantId: 't1', role: 'READER', memberships: [{ slug: 'a', role: 'READER', tenantId: 't1' }] };
-        applyEntraSyncToToken(token, 't2', { effectiveRole: 'ADMIN', changed: true, gateDenied: false });
-        expect(token.role).toBe('READER');
-    });
-
-    it('on gate denial, drops the tenant and falls back to the next membership', () => {
-        const token: any = {
-            tenantId: 't1',
-            tenantSlug: 'acme',
-            role: 'EDITOR',
-            memberships: [
-                { slug: 'acme', role: 'EDITOR', tenantId: 't1' },
-                { slug: 'beta', role: 'READER', tenantId: 't2' },
-            ],
+    it('raising the role leaves the custom role; lowering it clears it', async () => {
+        const run = async (from: string, to: string) => {
+            const { db, update } = mockDb({
+                mappings: [{ aadGroupId: 'g-1', role: to, priority: 0 }],
+                membership: { id: 'm1', role: from, customRoleId: 'cr1' },
+            });
+            await syncEntraMembershipRole(base, { db });
+            return update.mock.calls[0][0].data;
         };
-        applyEntraSyncToToken(token, 't1', { effectiveRole: null, changed: false, gateDenied: true });
-        expect(token.error).toBe('EntraGroupGateDenied');
-        expect(token.memberships).toHaveLength(1);
-        expect(token.tenantId).toBe('t2');
-        expect(token.tenantSlug).toBe('beta');
-        expect(token.role).toBe('READER');
-    });
-
-    it('on gate denial with no other tenant, clears to no-tenant / READER', () => {
-        const token: any = {
-            tenantId: 't1',
-            tenantSlug: 'acme',
-            role: 'EDITOR',
-            memberships: [{ slug: 'acme', role: 'EDITOR', tenantId: 't1' }],
-        };
-        applyEntraSyncToToken(token, 't1', { effectiveRole: null, changed: false, gateDenied: true });
-        expect(token.error).toBe('EntraGroupGateDenied');
-        expect(token.tenantId).toBeNull();
-        expect(token.tenantSlug).toBeNull();
-        expect(token.role).toBe('READER');
-        expect(token.memberships).toHaveLength(0);
+        expect(await run('READER', 'EDITOR')).toEqual({ role: 'EDITOR' });
+        expect(await run('EDITOR', 'READER')).toEqual({ role: 'READER', customRoleId: null });
     });
 });

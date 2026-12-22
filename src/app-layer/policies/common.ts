@@ -1,5 +1,43 @@
 import { RequestContext } from '../types';
 import { forbidden, codedForbidden } from '@/lib/errors/types';
+import { isSwitchedOff, type PermissionGridKey } from '@/lib/permissions';
+
+/**
+ * True when a CUSTOM role switched OFF something its base role has.
+ *
+ * The level checks below (`canRead` / `canWrite` / `canAdmin`) are resolved
+ * from the base role alone, so a switch on the custom-role screen reaches them
+ * only through this.
+ *
+ * It asks "was this WITHHELD", not "is this granted", and the difference is
+ * what keeps the six built-in roles exactly as they were: a built-in role's
+ * grid IS `getPermissionsForRole(role)`, so nothing in it can be withheld from
+ * itself. Asking "is it granted" would newly refuse a READER the PDF exports
+ * (`reports.export` is false for that role, and the route has always served
+ * them) — a product decision, not this function's.
+ *
+ * Two callers are answered `false` on purpose: an API key, whose grid is
+ * derived from its scopes and which `enforceApiKeyScope` already bounds per
+ * path family, and a job context built without a grid.
+ */
+export function isWithheld(ctx: RequestContext, key: PermissionGridKey): boolean {
+    if (ctx.apiKeyId) return false;
+    return isSwitchedOff(ctx.role, ctx.appPermissions, key);
+}
+
+/**
+ * Refuses an operation a custom role switched off. Called NEXT TO the level
+ * check, never instead of it: this one only ever narrows.
+ */
+export function assertNotWithheld(ctx: RequestContext, key: PermissionGridKey) {
+    if (isWithheld(ctx, key)) {
+        throw codedForbidden(
+            'ROLE_PERMISSION_WITHHELD',
+            'Your role in this farm has this turned off. An administrator can turn it on.',
+            { permission: key },
+        );
+    }
+}
 
 /**
  * Asserts the user has READ permission in their current context.

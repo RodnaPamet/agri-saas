@@ -18,6 +18,12 @@ import { env } from '@/env';
 import { CadastreOpenDataClient, CadastreOpenDataError } from '@/lib/cadastre/opendata-client';
 import { prismaFolderSource, queueFolderMapBuild } from '@/app-layer/jobs/cadastre-folder-map';
 import { extractOwnershipFromZip } from '@/lib/cadastre/ownership';
+import {
+    claimSettlementFetch,
+    recentlyFailedSettlements,
+    releaseSettlementFetch,
+} from '@/lib/cadastre/lookup-state';
+import { enqueue } from '@/app-layer/jobs/queue';
 import { runInTenantContext } from '@/lib/db-context';
 import { assertCanRead } from '../policies/common';
 import type { RequestContext } from '../types';
@@ -29,7 +35,7 @@ const OWNER_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 export type CadastreOwnersOutcome =
     | { status: 'disabled' }
     | { status: 'fresh' }
-    | { status: 'stored'; count: number };
+    | { status: 'stored'; count: number; privateParcels: number };
 
 /** True when the КАИС OpenData feature is configured (server-only URL present). */
 export function isCadastreOwnersEnabled(): boolean {
@@ -97,7 +103,7 @@ export async function fetchAndStoreCadastreOwners(
         ekatte,
         legalEntities: owners.length,
     });
-    return { status: 'stored', count: owners.length };
+    return { status: 'stored', count: owners.length, privateParcels: privateCounts.size };
 }
 
 /**
@@ -120,8 +126,59 @@ async function settlementOwnersFresh(ekatte: string): Promise<boolean> {
 /** How long a first look waits for its settlement's register before answering «pending». */
 export const OWNERS_FIRST_LOOK_WAIT_MS = 8_000;
 
-/** One fetch per settlement in flight on this process, however many people look. */
-const inFlight = new Map<string, Promise<unknown>>();
+/** How often a first look re-reads whether the register has arrived. */
+const OWNERS_POLL_MS = 1_000;
+
+/**
+ * The in-flight and negative-cache member of one settlement's REGISTER. It
+ * shares the lookup index's slots on purpose — three КАИС downloads at once
+ * across the deployment, whichever kind — while the prefix keeps the two
+ * kinds of one settlement apart.
+ */
+export function ownersFetchKey(ekatte: string): string {
+    return `owners:${ekatte}`;
+}
+
+/**
+ * Queue one settlement's register unless it is fresh, already on its way, or
+ * failed within the last ten minutes. Never downloads here: this is reached
+ * from requests, for any settlement code a caller cares to type.
+ */
+export async function requestCadastreOwners(ekatte: string): Promise<CadastreParcelOwners['state']> {
+    if (!isCadastreOwnersEnabled()) return 'unavailable';
+    if (await settlementOwnersFresh(ekatte)) return 'ready';
+    const key = ownersFetchKey(ekatte);
+    const claim = await claimSettlementFetch(key);
+    // `null`: Redis cannot say, so neither the bound nor the job would hold.
+    if (claim === null || claim === 'recently-failed') return 'unavailable';
+    if (claim !== 'claimed') return 'pending';
+    try {
+        await enqueue('cadastre-owners-fetch', { ekatte }, { deduplication: { id: `cadastre-owners-${ekatte}` } });
+        return 'pending';
+    } catch (err) {
+        await releaseSettlementFetch(key);
+        logger.warn('cadastre.owners_enqueue_failed', {
+            component: 'cadastre-owners',
+            ekatte,
+            error: err instanceof Error ? err.message : String(err),
+        });
+        return 'unavailable';
+    }
+}
+
+/** `requestCadastreOwners`, then a few seconds' patience before «pending». */
+async function awaitCadastreOwners(ekatte: string): Promise<CadastreParcelOwners['state']> {
+    const state = await requestCadastreOwners(ekatte);
+    if (state !== 'pending') return state;
+    const deadline = Date.now() + OWNERS_FIRST_LOOK_WAIT_MS;
+    while (Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, OWNERS_POLL_MS));
+        if (await settlementOwnersFresh(ekatte)) return 'ready';
+        const key = ownersFetchKey(ekatte);
+        if ((await recentlyFailedSettlements([key]))?.has(key)) return 'unavailable';
+    }
+    return 'pending';
+}
 
 export interface CadastreParcelOwners {
     cadastralId: string;
@@ -152,28 +209,14 @@ export function isCadastralParcelId(id: string): boolean {
  * The owners of one cadastral parcel (owner ruling 2026-12-09, #3474):
  * companies, municipalities and the state by name from КАИС open data, a
  * count of the private owners КАИС masks, and the farm's own lessor if it
- * leases this parcel. The first look in a settlement fetches its register,
+ * leases this parcel. The first look in a settlement QUEUES its register,
  * waiting a few seconds and otherwise answering `pending`.
  */
 export async function cadastreParcelOwners(ctx: RequestContext, cadastralId: string): Promise<CadastreParcelOwners> {
     assertCanRead(ctx);
     const ekatte = cadastralId.slice(0, 5);
 
-    let state: CadastreParcelOwners['state'] = 'ready';
-    if (!isCadastreOwnersEnabled()) {
-        state = 'unavailable';
-    } else if (!(await settlementOwnersFresh(ekatte))) {
-        let fetch = inFlight.get(ekatte);
-        if (!fetch) {
-            fetch = fetchAndStoreCadastreOwners(ekatte).finally(() => inFlight.delete(ekatte));
-            inFlight.set(ekatte, fetch);
-        }
-        const outcome = await Promise.race([
-            fetch.then(() => 'done' as const, () => 'failed' as const),
-            new Promise<'waiting'>((resolve) => setTimeout(() => resolve('waiting'), OWNERS_FIRST_LOOK_WAIT_MS)),
-        ]);
-        state = outcome === 'done' ? 'ready' : outcome === 'failed' ? 'unavailable' : 'pending';
-    }
+    const state = await awaitCadastreOwners(ekatte);
 
     const [companies, privately, lease] = await Promise.all([
         prisma.cadastreOwner.findMany({

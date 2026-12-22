@@ -16,6 +16,7 @@ import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import {
     UPLOAD_BODY_LIMIT_413,
     UPLOAD_LENGTH_REQUIRED_411,
+    UPLOAD_SERVER_BUSY_503,
     codedErrorResponses,
     op,
 } from './helpers';
@@ -107,7 +108,7 @@ export function registerPromotionsAdminPaths(registry: OpenAPIRegistry): void {
             schema: LeafletScanResultSchema,
         },
         extraResponses: {
-            ...codedErrorResponses({ 411: UPLOAD_LENGTH_REQUIRED_411, 413: UPLOAD_BODY_LIMIT_413 }),
+            ...codedErrorResponses({ 411: UPLOAD_LENGTH_REQUIRED_411, 413: UPLOAD_BODY_LIMIT_413, 503: UPLOAD_SERVER_BUSY_503 }),
             400: {
                 description:
                     '`LEAFLET_SCAN_INPUT_MISSING` — the request was not '

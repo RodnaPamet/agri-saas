@@ -212,11 +212,11 @@ describe('Soft-Delete CI Guardrails', () => {
         // Prisma 7 — the v5 registration-order check was replaced by an
         // outer/inner composition check. The chain in prisma.ts is:
         //   withSoftDeleteExtension( base.$extends(buildAuditExtension()) )
-        // so audit is innermost (closest to DB) and soft-delete is the
-        // wrapper around it. delete → update transform happens BEFORE
-        // audit sees the operation, so the audit row records the
-        // resulting `update` not the original `delete`. This is the
-        // load-bearing invariant.
+        // `$extends` runs the FIRST-declared extension first, so audit is
+        // outermost: it sees the caller's `delete`, and soft-delete turns
+        // that into an update further in. What this pins is that both stay
+        // in the chain in that order, so the audit row names what the caller
+        // asked for.
         const content = fs.readFileSync(PRISMA_FILE, 'utf-8');
         const softDeleteIdx = content.indexOf('withSoftDeleteExtension(');
         // Anchor on the call site inside buildExtended (`base.$extends(

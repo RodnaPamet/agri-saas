@@ -217,6 +217,9 @@ export type RlsBypassReason =
      * `deviceToken` equal to the one this caller just proved they hold (iOS
      * hands it only to the app on that device), and `userId` NOT the caller.
      * It deletes and returns nothing, so no row of another tenant is read out.
+     *
+     * The same step links the CALLER's own rows for that token, in every farm,
+     * to the session registering now; it writes one column and reads nothing.
      */
     | 'push-device-token-handover'
     /**
@@ -235,6 +238,10 @@ export type RlsBypassReason =
      * slug, membership or farm identity crosses the boundary, and nothing of
      * anybody else's is reachable: every query under this reason filters
      * `userId` to the one recipient.
+     *
+     * It also asks which of those devices' sessions are still live: a
+     * `UserSession` is scoped to the farm the person signed in against, so a
+     * send for another farm would not see it and would read "signed out".
      *
      * It also covers the PRUNE, and that half needs the bypass more than the
      * read does: a token APNs reported gone may be stored under a farm the
@@ -606,10 +613,10 @@ const PRISMA_WRITE_ACTIONS = new Set([
  * stacks two read-only handlers and the tripwire fires twice (a
  * harmless duplicate log line).
  *
- * Composition: callers in `src/lib/prisma.ts` apply this as the
- * OUTERMOST extension so the tripwire sees the original call shape
- * before soft-delete / PII rewrite the args. That way the logged
- * `model` / `action` match the caller's intent in the source.
+ * Composition: `src/lib/prisma.ts` declares this LAST, which makes it the
+ * INNERMOST extension — it sees the call after soft-delete and the
+ * encryption extensions have rewritten it. That costs nothing here: it
+ * reads the model and the operation, never a value.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function withRlsTripwireExtension<T extends { $extends: any }>(

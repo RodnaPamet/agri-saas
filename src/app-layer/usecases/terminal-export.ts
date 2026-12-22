@@ -19,7 +19,9 @@ import type { RequestContext } from '../types';
 import { assertCanRead } from '../policies/common';
 import { runInTenantContext } from '@/lib/db-context';
 import { seuExportPartsSql } from '@/lib/db/geo';
+import { codedBadRequest } from '@/lib/errors/types';
 import { abLineOf } from '@/lib/spatial/ab-line';
+import { MAX_TERMINAL_PACK_PARCELS } from '@/lib/spatial/limits';
 import { writeTaskData, type IsoPartfield } from '@/lib/spatial/isoxml';
 import { getParcelShutoffZones, shutoffLabel } from './shutoff-zones';
 import { getParcelContourLine } from './contour-line';
@@ -84,6 +86,14 @@ export async function buildTerminalExport(ctx: RequestContext, locationId: strin
     const rows = await runInTenantContext(ctx, (db) => db.$queryRaw<PartRow[]>(seuExportPartsSql(ctx.tenantId, locationId)));
     const byParcel = new Map<string, PartRow[]>();
     for (const r of rows) byParcel.set(r.parcelId, [...(byParcel.get(r.parcelId) ?? []), r]);
+    // Before the per-parcel reads below, which are what the cap bounds.
+    if (byParcel.size > MAX_TERMINAL_PACK_PARCELS) {
+        throw codedBadRequest(
+            'TERMINAL_EXPORT_TOO_MANY_PARCELS',
+            `A GPS pack holds at most ${MAX_TERMINAL_PACK_PARCELS} parcels. Download it for one block at a time.`,
+            { max: MAX_TERMINAL_PACK_PARCELS, count: byParcel.size },
+        );
+    }
 
     const boundaries: PolygonRecord[] = [];
     const lines: LineRecord[] = [];

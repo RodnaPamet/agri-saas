@@ -31,7 +31,7 @@
  */
 
 const mockDb = {
-    user: { findUnique: jest.fn() },
+    tenantMembership: { findFirst: jest.fn() },
     notification: { create: jest.fn() },
     evidence: { delete: jest.fn(), findMany: jest.fn() },
     practiceEvidenceLink: { create: jest.fn() },
@@ -267,7 +267,7 @@ describe('reviewEvidence — reviewer flow (APPROVED/REJECTED requires admin)', 
 
     it('sends an EVIDENCE_APPROVED notification to the owner when set', async () => {
         (EvidenceRepository.getById as jest.Mock).mockResolvedValue({ id: 'ev-1', status: 'SUBMITTED', title: 'X', ownerUserId: 'owner-1' });
-        (mockDb.user.findUnique as jest.Mock).mockResolvedValue({ id: 'owner-1', email: 'o@e' });
+        (mockDb.tenantMembership.findFirst as jest.Mock).mockResolvedValue({ user: { id: 'owner-1', email: 'o@e' } });
         await reviewEvidence(adminCtx, 'ev-1', { action: 'APPROVED', comment: 'Great' });
         expect(mockDb.notification.create).toHaveBeenCalledTimes(1);
         const notif = (mockDb.notification.create as jest.Mock).mock.calls[0][0].data;

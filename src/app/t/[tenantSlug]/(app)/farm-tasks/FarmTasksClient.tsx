@@ -25,12 +25,13 @@
 import { useMemo, useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
+import { useToast } from '@/components/ui/hooks';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useThresholdLoadMore, PullToRefresh } from '@/components/ui/hooks';
 import { ScrollToTop } from '@/components/ui/scroll-to-top';
 import { TableLoadMoreFooter } from '@/components/ui/table-load-more-footer';
 import { useTenantApiUrl, useTenantContext } from '@/lib/tenant-context-provider';
-import { apiPost, isOfflineError } from '@/lib/api-client';
+import { ApiClientError, apiPost, isOfflineError } from '@/lib/api-client';
 import { useOfflineSync } from '@/lib/offline/use-offline-sync';
 import { OfflineSyncBar } from '@/components/offline/OfflineSyncBar';
 import { Button } from '@/components/ui/button';
@@ -51,6 +52,7 @@ import { DatePicker } from '@/components/ui/date-picker';
 import { parseYMD, toYMD, startOfUtcDay, ymdToInstant } from '@/components/ui/date-picker/date-utils';
 import { StatusBadge, type StatusBadgeVariant } from '@/components/ui/status-badge';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
+import { isSwitchedOff } from '@/lib/permissions';
 import { TERMINAL_WORK_ITEM_STATUSES } from '@/app-layer/domain/work-item-status';
 import { FilterProvider, useFilterContext, useFilters } from '@/components/ui/filter';
 import { KpiFilterCard } from '@/components/ui/kpi-filter-card';
@@ -126,10 +128,17 @@ function FarmTasksInner({ tenantSlug, currentUserId }: { tenantSlug: string; cur
     const buildUrl = useTenantApiUrl();
     const tenantHref = (path: string) => `/t/${tenantSlug}${path}`;
     const router = useRouter();
-    const { permissions } = useTenantContext();
+    const { permissions, role, appPermissions } = useTenantContext();
+    // What the server will accept: writing at all, AND the role screen's own
+    // switch for that verb. An offered control that answers 403 is worse than
+    // an absent one.
     const canWrite = !!permissions.canWrite;
+    const canCreate = canWrite && !isSwitchedOff(role, appPermissions, 'tasks.create');
+    const canEditTasks = canWrite && !isSwitchedOff(role, appPermissions, 'tasks.edit');
+    const canAssign = canWrite && !isSwitchedOff(role, appPermissions, 'tasks.assign');
     const { online, pending, readable, queueGrowing, foreign, durability, submit: enqueueSubmit, flush } = useOfflineSync();
     const t = useTranslations('farmTasks');
+    const toast = useToast();
     const te = useTranslations('taskEnums');
     const statusLabel = (s: string) => (te.has(`status.${s}`) ? te(`status.${s}`) : s);
     const typeLabel = (ty: string) => (te.has(`type.${ty}`) ? te(`type.${ty}`) : ty.replace(/_/g, ' '));
@@ -329,9 +338,13 @@ function FarmTasksInner({ tenantSlug, currentUserId }: { tenantSlug: string; cur
     const [bulkValue, setBulkValue] = useState('');
     const [bulkBusy, setBulkBusy] = useState(false);
     const bulkActionOptions: ComboboxOption[] = [
-        { value: 'assign', label: te('ui.assign') },
-        { value: 'status', label: te('ui.changeStatus') },
-        { value: 'due', label: te('ui.setDueDate') },
+        ...(canAssign ? [{ value: 'assign', label: te('ui.assign') }] : []),
+        ...(canEditTasks
+            ? [
+                  { value: 'status', label: te('ui.changeStatus') },
+                  { value: 'due', label: te('ui.setDueDate') },
+              ]
+            : []),
     ];
     const bulkStatusOptions: ComboboxOption[] = BULK_STATUS_VALUES.map((v) => ({ value: v, label: statusLabel(v) }));
 
@@ -357,10 +370,15 @@ function FarmTasksInner({ tenantSlug, currentUserId }: { tenantSlug: string; cur
             } else if (bulkAction === 'due') {
                 await apiPost(buildUrl('/tasks/bulk/due'), { taskIds: ids, dueAt: ymdToInstant(bulkValue) });
             }
-        } finally {
-            setBulkBusy(false);
             setSelected(new Set());
             setBulkAction(''); setBulkValue('');
+        } catch (err) {
+            // The call is all-or-nothing, so the selection stays: the farmer
+            // unticks what was refused and tries again. The server's sentence
+            // is already in their language; a platform error is not.
+            toast.error(err instanceof ApiClientError ? err.message : t('bulkFailed'));
+        } finally {
+            setBulkBusy(false);
             await mutate();
         }
     };
@@ -421,7 +439,7 @@ function FarmTasksInner({ tenantSlug, currentUserId }: { tenantSlug: string; cur
                     header: '',
                     cell: ({ row }) => {
                         const r = row.original;
-                        const eligible = (canWrite || (!!currentUserId && r.assignee?.id === currentUserId)) && DONE_FROM_STATUSES.includes(r.status);
+                        const eligible = (canEditTasks || (!!currentUserId && r.assignee?.id === currentUserId)) && DONE_FROM_STATUSES.includes(r.status);
                         if (!eligible) return null;
                         return (
                             <Button
@@ -440,7 +458,7 @@ function FarmTasksInner({ tenantSlug, currentUserId }: { tenantSlug: string; cur
                 },
             ]),
         // eslint-disable-next-line react-hooks/exhaustive-deps -- read 2026-10-17 for #1730: `dueAt` and `title` appear in this body only as a column id, an `accessorKey` and `row.original.*`; the state variables of those names belong to the create form above and never enter the memo. No state value is omitted (#2033 is the sibling where one was)
-        [t, te, canWrite, currentUserId, markingId, markDone],
+        [t, te, canEditTasks, currentUserId, markingId, markDone],
     );
 
     // Roadmap-6 P3 — window the queue to a bounded first slice with a
@@ -457,7 +475,7 @@ function FarmTasksInner({ tenantSlug, currentUserId }: { tenantSlug: string; cur
                 ],
                 title: t('title'),
                 description: t('description'),
-                actions: canWrite ? (
+                actions: canCreate ? (
                     <Button
                         variant="primary"
                         icon={<Plus className="-ml-0.5 -mr-2.5" />}
@@ -499,7 +517,7 @@ function FarmTasksInner({ tenantSlug, currentUserId }: { tenantSlug: string; cur
                 mobileFallback: 'card',
                 onRowClick: (row) => router.push(tenantHref(`/farm-tasks/${row.original.id}`)),
                 onRowPrefetch: (row) => router.prefetch(tenantHref(`/farm-tasks/${row.original.id}`)),
-                ...(canWrite
+                ...(canEditTasks || canAssign
                     ? {
                           selectedRows,
                           onRowSelectionChange: (rowsSel) => setSelected(new Set(rowsSel.map((r) => r.original.id))),
@@ -562,15 +580,17 @@ function FarmTasksInner({ tenantSlug, currentUserId }: { tenantSlug: string; cur
                                   >
                                       {te('ui.apply')}
                                   </Button>
-                                  <Button
-                                      variant="destructive"
-                                      size="sm"
-                                      id="bulk-delete-btn"
-                                      disabled={selected.size === 0}
-                                      onClick={() => bulkDelete.triggerByIds([...selected])}
-                                  >
-                                      {t('bulkDelete')}
-                                  </Button>
+                                  {canEditTasks && (
+                                      <Button
+                                          variant="destructive"
+                                          size="sm"
+                                          id="bulk-delete-btn"
+                                          disabled={selected.size === 0}
+                                          onClick={() => bulkDelete.triggerByIds([...selected])}
+                                      >
+                                          {t('bulkDelete')}
+                                      </Button>
+                                  )}
                               </div>
                           ),
                       }
@@ -589,7 +609,7 @@ function FarmTasksInner({ tenantSlug, currentUserId }: { tenantSlug: string; cur
                         variant="no-records"
                         title={t('emptyTitle')}
                         description={t('emptyDescription')}
-                        primaryAction={canWrite ? { label: t('emptyAction'), onClick: openCreate } : undefined}
+                        primaryAction={canCreate ? { label: t('emptyAction'), onClick: openCreate } : undefined}
                     />
                 ),
                 resourceName: (p) => (p ? 'tasks' : 'task'),
@@ -669,9 +689,11 @@ function FarmTasksInner({ tenantSlug, currentUserId }: { tenantSlug: string; cur
                                 <FormField label={t('fieldDueDate')}>
                                     <DatePicker id="farm-task-due" className="w-full" value={dueAt} onChange={setDueAt} clearable placeholder={t('datePlaceholder')} aria-label={t('dueDateAria')} />
                                 </FormField>
-                                <FormField label={t('fieldAssignee')}>
-                                    <UserCombobox id="farm-task-assignee" tenantSlug={tenantSlug} selectedId={assigneeUserId} onChange={(userId) => setAssigneeUserId(userId)} placeholder={t('unassigned')} forceDropdown={false} />
-                                </FormField>
+                                {canAssign && (
+                                    <FormField label={t('fieldAssignee')}>
+                                        <UserCombobox id="farm-task-assignee" tenantSlug={tenantSlug} selectedId={assigneeUserId} onChange={(userId) => setAssigneeUserId(userId)} placeholder={t('unassigned')} forceDropdown={false} />
+                                    </FormField>
+                                )}
                             </div>
                             <FormField label={t('fieldLocations')}>
                                 <Combobox

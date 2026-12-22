@@ -35,6 +35,9 @@ const db = {
 };
 jest.mock('@/lib/db-context', () => ({
     runInTenantContext: (_ctx: unknown, fn: (d: unknown) => unknown) => fn(db),
+    // The row lookup before an unrecorded object is deleted: no row names it.
+    withTenantDb: (_t: string, fn: (d: unknown) => unknown) =>
+        fn({ $executeRaw: async () => 0, $queryRaw: async () => [] }),
 }));
 
 jest.mock('@/app-layer/policies/common', () => ({ assertCanWrite: jest.fn() }));
@@ -74,7 +77,9 @@ jest.mock('@/app-layer/usecases/cost-entry', () => ({ assertUsableInvoice: jest.
 
 /** What storage answers with. A real PDF, because its pages are counted. */
 let mockStoredBytes: Buffer = Buffer.from('not set');
+const mockDeleteObject = jest.fn();
 jest.mock('@/lib/storage', () => ({
+    getStorageProvider: () => ({ delete: mockDeleteObject }),
     getProviderByName: () => ({
         readStream: () => {
             const { Readable } = jest.requireActual('stream');
@@ -85,7 +90,15 @@ jest.mock('@/lib/storage', () => ({
 
 jest.mock('@/lib/soft-delete', () => ({ withDeleted: (a: unknown) => a }));
 
+const mockPageCount = jest.fn();
+jest.mock('@/lib/files/pdf-page-count', () => ({
+    pdfPageCount: (b: Buffer) => mockPageCount(b),
+}));
+
 import { PDFDocument } from 'pdf-lib';
+
+import { FileRepository } from '@/app-layer/repositories/FileRepository';
+import { ServerBusyError } from '@/lib/errors/types';
 
 import { MAX_INVOICE_PAGES, scanInvoice } from '@/app-layer/usecases/invoice-scan';
 
@@ -130,6 +143,7 @@ function okRead(lines: Record<string, unknown>[], unreadable = 0) {
 beforeEach(() => {
     jest.clearAllMocks();
     mockStoredBytes = onePagePdf;
+    mockPageCount.mockImplementation(jest.requireActual('@/lib/files/pdf-page-count').pdfPageCount);
     ingestMock.mockResolvedValue({
         pathKey: 'invoices/x.pdf',
         originalName: 'x.pdf',
@@ -296,6 +310,20 @@ describe('the proposal', () => {
                 expect(typeof v).toBe('number');
             }
         }
+    });
+});
+
+describe('a server too busy to count the pages', () => {
+    it('keeps no copy of an uploaded invoice, so sending it again stores it once', async () => {
+        mockPageCount.mockRejectedValueOnce(new ServerBusyError('busy', 15));
+        await expect(scanInvoice(ctx(), { file: aFile() })).rejects.toMatchObject({ code: 'SERVER_BUSY' });
+        expect(FileRepository.createPending).not.toHaveBeenCalled();
+        expect(mockDeleteObject.mock.calls).toEqual([['invoices/x.pdf']]);
+
+        // The control: the retry is recorded, and nothing of it is deleted.
+        expect((await scanInvoice(ctx(), { file: aFile() })).invoiceFileId).toBe('file-1');
+        expect(FileRepository.createPending).toHaveBeenCalledTimes(1);
+        expect(mockDeleteObject).toHaveBeenCalledTimes(1);
     });
 });
 

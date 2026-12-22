@@ -120,7 +120,8 @@ describe('updateEvidenceRetention', () => {
         });
         (mockDb.evidence.update as jest.Mock).mockResolvedValue({ id: 'ev-1' });
 
-        await updateEvidenceRetention(editorCtx, 'ev-1', {
+        // An admin: the derived date is already past, which only they may set.
+        await updateEvidenceRetention(adminCtx, 'ev-1', {
             retentionPolicy: 'DAYS_AFTER_UPLOAD',
             retentionDays: 30,
         });
@@ -139,7 +140,8 @@ describe('updateEvidenceRetention', () => {
         });
         (mockDb.evidence.update as jest.Mock).mockResolvedValue({ id: 'ev-1' });
 
-        await updateEvidenceRetention(editorCtx, 'ev-1', { retentionDays: 90 });
+        // An admin: the derived date is already past, which only they may set.
+        await updateEvidenceRetention(adminCtx, 'ev-1', { retentionDays: 90 });
 
         const data = (mockDb.evidence.update as jest.Mock).mock.calls[0][0].data;
         expect(data.retentionUntil).toEqual(new Date('2026-04-01T00:00:00Z'));
@@ -159,6 +161,13 @@ describe('updateEvidenceRetention', () => {
         expect(payload.detailsJson.category).toBe('data_lifecycle');
         expect(payload.detailsJson.operation).toBe('retention_updated');
     });
+});
+
+it('bounds both retention lists', async () => {
+    (mockDb.evidence.findMany as jest.Mock).mockResolvedValue([]);
+    await listExpiringEvidence(readerCtx);
+    await listExpiredEvidence(readerCtx);
+    for (const [args] of (mockDb.evidence.findMany as jest.Mock).mock.calls) expect(args.take).toBe(500);
 });
 
 // ─── listExpiringEvidence / listExpiredEvidence ────────────────────

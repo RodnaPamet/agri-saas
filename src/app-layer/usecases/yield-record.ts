@@ -285,11 +285,14 @@ export async function createYieldRecord(
  * arrives exactly where it is least likely to have been tested. The
  * typechecker caught this one: `tPerHa` is computed by `toDto` and was
  * missing from the replay.
+ *
+ * Deleted since or not: the deleted row still holds the key, so a new one could
+ * not be written under it, and a retry must not undo a deletion.
  */
 async function findByClientMutationId(ctx: RequestContext, clientMutationId: string) {
     const row = await runInTenantContext(ctx, (db) =>
         db.yieldRecord.findFirst({
-            where: { tenantId: ctx.tenantId, clientMutationId, deletedAt: null },
+            where: { tenantId: ctx.tenantId, clientMutationId },
             include: YIELD_INCLUDE,
         }),
     );

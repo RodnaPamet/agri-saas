@@ -13,10 +13,9 @@
  *      quietly lost: without the lock each writer reads the same predecessor
  *      and both chain off it, leaving two valid-looking histories.
  *
- * Claim 3 is also why the writer timestamps AFTER taking the lock. With the
- * timestamp first, two appends can share an `occurredAt`, and the
- * latest-entry query orders by `occurredAt DESC, id DESC` — so the tie is
- * broken by cuid, which is not insertion order.
+ * Claim 3 is also why the writer timestamps AFTER taking the lock, and past the
+ * last entry: two entries at one `occurredAt` have no order but their links
+ * (`audit-chain-same-millisecond.test.ts`).
  */
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';

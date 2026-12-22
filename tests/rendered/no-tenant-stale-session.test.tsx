@@ -24,9 +24,13 @@ import { render, screen } from '@testing-library/react';
 import { setViewport } from './viewport';
 
 const findMany = jest.fn();
+const gatedFarms = jest.fn();
 jest.mock('@/lib/prisma', () => ({
     __esModule: true,
-    default: { tenantMembership: { findMany: (args: unknown) => findMany(args) } },
+    default: {
+        tenantMembership: { findMany: (args: unknown) => findMany(args) },
+        tenantIdentityProvider: { findMany: (args: unknown) => gatedFarms(args) },
+    },
 }));
 
 const authMock = jest.fn();
@@ -70,12 +74,21 @@ function signedInAs(id = 'u-1', memberships: Array<{ slug: string }> = []) {
 
 /** Rows shaped as `accessGrantingTenantSlugs` selects them. */
 function dbGrants(...slugs: string[]) {
-    findMany.mockResolvedValue(slugs.map((slug) => ({ tenant: { slug } })));
+    findMany.mockResolvedValue(slugs.map((slug) => membership(slug)));
 }
+
+const membership = (slug: string, deniedAt: Date | null = null) => ({
+    tenantId: `t-${slug}`,
+    role: 'EDITOR',
+    entraGateDeniedAt: deniedAt,
+    tenant: { slug },
+});
 
 beforeEach(() => {
     authMock.mockReset();
     findMany.mockReset();
+    gatedFarms.mockReset();
+    gatedFarms.mockResolvedValue([]);
     flagOn.mockReset();
     flagOn.mockImplementation(async () => false);
     setViewport('mobile');
@@ -232,5 +245,34 @@ describe('P3.6 — a person with no farm can create one (no dead end)', () => {
         await renderPage();
 
         expect(screen.getByText(EN.otherAccountHint)).toBeInTheDocument();
+    });
+});
+
+describe.each(['mobile', 'desktop'] as const)('a member held out by an Entra group gate, on %s', (viewport) => {
+    const ID = '11111111-1111-4111-8111-111111111111';
+    /** `alpha` refused this person at their last Microsoft sign-in. */
+    function held(gateOn: boolean, ...open: string[]) {
+        signedInAs('u-11', open.map((slug) => ({ slug })));
+        findMany.mockResolvedValue([membership('alpha', new Date()), ...open.map((s) => membership(s))]);
+        gatedFarms.mockResolvedValue([{ tenantId: 't-alpha', configJson: { aadTenantId: ID, clientId: ID, enforceGroupGate: gateOn } }]);
+    }
+    beforeEach(() => {
+        setViewport(viewport);
+        flagOn.mockImplementation(async () => true);
+    });
+
+    it.each([[[]], [['beta']]])('is told about the group, not a stale session (other farms: %j)', async (open) => {
+        held(true, ...(open as string[]));
+        await renderPage();
+        expect(screen.getByTestId('no-tenant-body')).toHaveTextContent(EN.heldBody);
+        expect(screen.getByText(EN.heldTitle)).toBeInTheDocument();
+        // They have a farm; registering another is not the way in.
+        expect(screen.queryByRole('link', { name: EN.createFarm })).not.toBeInTheDocument();
+    });
+
+    it('is told to sign in again once the farm switches the gate off', async () => {
+        held(false);
+        await renderPage();
+        expect(screen.getByTestId('no-tenant-body')).toHaveTextContent(EN.staleBody);
     });
 });

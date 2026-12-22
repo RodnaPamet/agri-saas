@@ -16,7 +16,7 @@
  *
  * Decimal magnitudes (volumeTonnes / pricePerTonne) are captured as text
  * inputs and coerced to `number | null` for the wire (the schema's
- * `NonNegativeNumber`). Season options are fetched from the PLANNING
+ * `BoundedNumber`). Season options are fetched from the PLANNING
  * seasons API (a grain tenant always also has PLANNING) — the select is
  * optional/clearable.
  */
@@ -40,6 +40,7 @@ import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
+import { useWriteKey } from '@/lib/hooks/use-write-key';
 import { currencyOptions } from '@/lib/grain/currencies';
 import {
     contractStatusOptions,
@@ -187,6 +188,7 @@ export function ContractFormModal({
         [tAg],
     );
     const apiUrl = useTenantApiUrl();
+    const writeKey = useWriteKey();
     const queryClient = useQueryClient();
     const isEdit = Boolean(contract);
 
@@ -325,16 +327,17 @@ export function ContractFormModal({
                 terms: values.terms?.trim() || null,
                 pricingNotes: values.pricingNotes?.trim() || null,
             };
-            const res = await fetch(
-                isEdit
-                    ? apiUrl(`/grain/contracts/${contract!.id}`)
-                    : apiUrl('/grain/contracts'),
-                {
-                    method: isEdit ? 'PATCH' : 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(body),
+            const url = isEdit
+                ? apiUrl(`/grain/contracts/${contract!.id}`)
+                : apiUrl('/grain/contracts');
+            const res = await fetch(url, {
+                method: isEdit ? 'PATCH' : 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    ...(isEdit ? {} : { 'Idempotency-Key': writeKey.keyFor(url, body) }),
                 },
-            );
+                body: JSON.stringify(body),
+            });
             if (!res.ok) {
                 // The API error body is `{ error: { code, message,
                 // details? } }` (see `toApiErrorResponse`). Reading
@@ -346,6 +349,7 @@ export function ContractFormModal({
                 const data = await res.json().catch(() => ({}));
                 throw new Error(resolveApiError(data, isEdit));
             }
+            writeKey.done();
             queryClient.invalidateQueries({
                 queryKey: ['grain-contracts', tenantSlug],
             });

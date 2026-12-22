@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useTenantContext, useTenantHref, usePermissions } from '@/lib/tenant-context-provider';
+import { isSwitchedOff } from '@/lib/permissions';
 import { Tooltip } from '@/components/ui/tooltip';
 import { useKeyboardShortcut } from '@/lib/hooks/use-keyboard-shortcut';
 import { StartTourButton } from '@/components/ui/OnboardingTour';
@@ -356,7 +357,13 @@ export function useNavSections(): NavSectionDef[] {
                     icon: CalendarIcon,
                     badge: calendarBadge,
                 },
-                { href: tenantHref('/evidence'), label: t('docs'), icon: Paperclip },
+                {
+                    href: tenantHref('/evidence'),
+                    label: t('docs'),
+                    icon: Paperclip,
+                    // The page answers 404 for a role that has this off.
+                    visible: !isSwitchedOff(tenant.role, tenant.appPermissions, 'evidence.view'),
+                },
                 // R13-PR12 — Frameworks dropped from the sidebar.
                 // The page stays reachable via the Frameworks pill on
                 // the Audits page header (R13-PR9) and via the command

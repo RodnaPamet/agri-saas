@@ -526,7 +526,7 @@ export function registerPlanningPaths(registry: OpenAPIRegistry): void {
         summary: 'Generate the plan’s plantings',
         description:
             'Materialises the succession pattern into PLANTINGS — `successions` rows spaced `intervalDays` apart from `firstSowDate`. This is the only way plantings come into existence; there is no create-planting route. ' +
-            '\n\nRead `_count.plantings` on the plan before calling if you need to know whether it has already been generated.'
+            '\n\nRead `_count.plantings` on the plan before calling if you need to know whether it has already been generated. Safe to repeat: a second call, or two at once, creates no planting and no field task twice. Limited to 30 calls an hour per person.'
             + '\n\n**Refusal codes.**\n'
             + '- `CROP_PLAN_NOT_FOUND` (404).\n'
             + '- `CROP_PLAN_NOT_READY` — the plan has no variety, or its variety has no `daysToMaturity`, so a harvest date cannot be computed and there is nothing to materialise. Retrying cannot work: the fix is to set `daysToMaturity` on the variety or point the plan at one that has it, which is why this is a 400 and not a conflict.',

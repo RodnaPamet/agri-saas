@@ -1137,6 +1137,12 @@ export interface CadastreLookupIndexJobPayload {
     ekatte: string;
 }
 
+/** One settlement's КАИС ownership register — global open data, so no tenantId. */
+export interface CadastreOwnersFetchPayload {
+    /** 5-digit ЕКАТТЕ (leading zeros kept). */
+    ekatte: string;
+}
+
 /**
  * КАИС OpenData folder map (#3333) — walk the portal's directory tree, paced,
  * and record where each settlement's folder is (`CadastreSettlementFolder`),
@@ -1203,6 +1209,7 @@ export interface JobPayloadMap {
     'spatial-import': SpatialImportJobPayload;
     'cadastre-import': CadastreImportJobPayload;
     'cadastre-lookup-index': CadastreLookupIndexJobPayload;
+    'cadastre-owners-fetch': CadastreOwnersFetchPayload;
     'cadastre-folder-map': CadastreFolderMapPayload;
     'farm-record-pdf': FarmRecordPdfPayload;
     'channel-cards': ChannelCardsPayload;
@@ -1931,8 +1938,8 @@ export const JOB_DEFAULTS: Record<JobName, {
         // No auto-retry: a parse failure, a complexity-cap breach, a
         // self-intersecting polygon, or a blown 30s parse budget is a
         // HARD reject — re-running would just burn the same CPU on the
-        // same hostile file. A transient storage flake leaves the staged
-        // upload intact for the operator to re-trigger manually. Keep
+        // same hostile file. The staged upload is deleted on failure, so a
+        // failed import is uploaded again rather than re-enqueued. Keep
         // the failed job around (removeOnFail) so the GET status route
         // can surface `failedReason` to the upload modal.
         attempts: 1,
@@ -1962,6 +1969,14 @@ export const JOB_DEFAULTS: Record<JobName, {
         // completes or fails, so keeping them does not block the next one.
         attempts: 1,
         // Required by the shared options type and unreachable at attempts: 1.
+        backoff: { type: 'fixed', delay: 0 },
+        removeOnComplete: 100,
+        removeOnFail: 200,
+    },
+    'cadastre-owners-fetch': {
+        // One attempt, for the lookup index's reason above: a failure is
+        // remembered for ten minutes and retried by the next look.
+        attempts: 1,
         backoff: { type: 'fixed', delay: 0 },
         removeOnComplete: 100,
         removeOnFail: 200,
@@ -2097,6 +2112,8 @@ export const CADASTRE_LOOKUP_QUEUE_NAME = 'agrent-cadastre-lookup';
 /** Job names that run on the dedicated cadastre lookup queue. */
 export const CADASTRE_LOOKUP_QUEUE_JOBS: ReadonlySet<JobName> = new Set([
     'cadastre-lookup-index',
+    // The same portal and the same three slots; up to 64 MB each.
+    'cadastre-owners-fetch',
     // #3333: the paced walk takes ~10 minutes and holds one of this queue's
     // slots while it does, never the main worker's.
     'cadastre-folder-map',

@@ -41,6 +41,21 @@ jest.mock('@/lib/auth/tenant-sso-availability', () => ({
     assertScimEnabled: async () => undefined,
 }));
 
+// A self-hosted deployment (which the test env is) has unlimited seats, so the
+// full farm is stated here; everything else about the gate is the real module.
+let mockSeatsFull = false;
+jest.mock('@/lib/billing/entitlements', () => {
+    const actual = jest.requireActual('@/lib/billing/entitlements');
+    const { codedForbidden } = jest.requireActual('@/lib/errors/types');
+    return {
+        ...actual,
+        assertWithinLimit: async (...args: unknown[]) => {
+            if (mockSeatsFull) throw codedForbidden('PLAN_LIMIT_EXCEEDED', 'full');
+            return actual.assertWithinLimit(...args);
+        },
+    };
+});
+
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { randomUUID } from 'crypto';
@@ -58,6 +73,7 @@ import {
     scimGetUser,
     scimCreateUser,
     scimPatchUser,
+    scimPutUser,
     scimDeleteUser,
 } from '@/app-layer/usecases/scim-users';
 import {
@@ -436,6 +452,93 @@ describeFn('SCIM tenant isolation (DB-backed)', () => {
             const group = await scimGetGroup({ tenantId: tenantBId }, scimGroupBId);
             expect(group).not.toBeNull();
             expect(group?.id).toBe(scimGroupBId);
+        });
+    });
+
+    // ── What SCIM may do to a membership that already exists ──
+    describe('membership changes', () => {
+        async function member(role: string, status = 'ACTIVE') {
+            const tag = randomUUID().slice(0, 8);
+            const email = `scim-m-${tag}@a.example.com`;
+            const user = await globalPrisma.user.create({
+                data: { email, emailHash: hashForLookup(email), name: `M ${tag}` },
+            });
+            const row = await globalPrisma.tenantMembership.create({
+                data: { tenantId: tenantAId, userId: user.id, role: role as 'READER', status: status as 'ACTIVE' },
+            });
+            made.push(user.id);
+            return { userId: user.id, id: row.id, email };
+        }
+        const made: string[] = [];
+        const rowOf = (id: string) =>
+            globalPrisma.tenantMembership.findUniqueOrThrow({ where: { id }, select: { role: true, status: true } });
+
+        afterAll(async () => {
+            await globalPrisma.$transaction(async (tx) => {
+                // The last-OWNER trigger refuses to empty a farm of owners.
+                await tx.$executeRawUnsafe(`SET LOCAL session_replication_role = 'replica'`);
+                await tx.tenantMembership.deleteMany({ where: { userId: { in: made } } });
+            });
+            await globalPrisma.user.deleteMany({ where: { id: { in: made } } });
+        });
+
+        it('refuses every change to an OWNER with a SCIM 403, even in a farm with two', async () => {
+            const owner = await member('OWNER');
+            await member('OWNER');
+            const attempts = [
+                () => scimPatchUser(ctxA, owner.userId, [{ op: 'replace', path: 'roles', value: [{ value: 'reader' }] }], BASE_URL),
+                () => scimPatchUser(ctxA, owner.userId, [{ op: 'replace', path: 'active', value: false }], BASE_URL),
+                () => scimPutUser(ctxA, owner.userId, { userName: owner.email, roles: [{ value: 'reader' }] }, BASE_URL),
+                () => scimPutUser(ctxA, owner.userId, { userName: owner.email, active: false }, BASE_URL),
+                () => scimDeleteUser(ctxA, owner.userId),
+            ];
+            for (const attempt of attempts) {
+                await expect(attempt()).rejects.toMatchObject({ name: 'ScimAuthError', status: 403 });
+            }
+            expect(await rowOf(owner.id)).toEqual({ role: 'OWNER', status: 'ACTIVE' });
+            // Control: a PUT that changes nothing about the membership is served.
+            await expect(scimPutUser(ctxA, owner.userId, { userName: owner.email }, BASE_URL)).resolves.not.toBeNull();
+        });
+
+        it('moves only the roles it manages: a machine operator stays one, a reader is promoted', async () => {
+            const operator = await member('MECHANISATOR');
+            const reader = await member('READER');
+            for (const m of [operator, reader]) {
+                await scimPatchUser(ctxA, m.userId, [{ op: 'replace', path: 'roles', value: [{ value: 'editor' }] }], BASE_URL);
+            }
+            await scimPutUser(ctxA, operator.userId, { userName: operator.email, roles: [{ value: 'editor' }] }, BASE_URL);
+            expect((await rowOf(operator.id)).role).toBe('MECHANISATOR');
+            expect((await rowOf(reader.id)).role).toBe('EDITOR');
+        });
+
+        it('does not see a person who left, so DELETE cannot make them revivable', async () => {
+            const left = await member('READER', 'REMOVED');
+            expect(await scimDeleteUser(ctxA, left.userId)).toBe(false);
+            expect(await scimGetUser(ctxA, left.userId, BASE_URL)).toBeNull();
+            expect(await scimPatchUser(ctxA, left.userId, [{ op: 'replace', path: 'active', value: true }], BASE_URL)).toBeNull();
+            expect((await rowOf(left.id)).status).toBe('REMOVED');
+            // Control: a deactivated member is seen and comes back.
+            const off = await member('READER', 'DEACTIVATED');
+            expect(await scimGetUser(ctxA, off.userId, BASE_URL)).not.toBeNull();
+        });
+
+        it('counts the seat on every way back to ACTIVE', async () => {
+            const off = await member('READER', 'DEACTIVATED');
+            mockSeatsFull = true;
+            try {
+                for (const attempt of [
+                    () => scimPatchUser(ctxA, off.userId, [{ op: 'replace', path: 'active', value: true }], BASE_URL),
+                    () => scimPutUser(ctxA, off.userId, { userName: off.email }, BASE_URL),
+                    () => scimCreateUser(ctxA, { userName: off.email }, BASE_URL),
+                ]) {
+                    await expect(attempt()).rejects.toMatchObject({ name: 'ScimAuthError', status: 403 });
+                }
+                expect((await rowOf(off.id)).status).toBe('DEACTIVATED');
+            } finally {
+                mockSeatsFull = false;
+            }
+            await scimPatchUser(ctxA, off.userId, [{ op: 'replace', path: 'active', value: true }], BASE_URL);
+            expect((await rowOf(off.id)).status).toBe('ACTIVE');
         });
     });
 });

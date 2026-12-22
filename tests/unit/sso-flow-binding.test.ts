@@ -100,7 +100,7 @@ describe('route wiring', () => {
     it.each(['oidc', 'saml'])('%s start seals the flow and sets the cookie; callback opens it and clears it', (kind) => {
         const start = read(`src/app/api/auth/sso/${kind}/start/route.ts`);
         const callback = read(`src/app/api/auth/sso/${kind}/callback/route.ts`);
-        expect(start).toContain('sealSsoFlow(');
+        expect(start).toMatch(/sealSsoFlow(<\w+>)?\(/);
         expect(start).toContain('response.cookies.set(');
         expect(start).toContain('safeReturnTo(');
         expect(callback).toContain('openSsoFlow');

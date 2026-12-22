@@ -51,6 +51,7 @@ import { resolveRecipientLocale } from '@/lib/email/recipient-locale';
 import { translateFor } from '@/lib/i18n/server-messages';
 import type { Locale } from '@/lib/i18n/locales';
 import type { JobRunResult } from './types';
+import { RELATED_READ_CAP, scanPerFarm, warnIfReadCapped } from './per-farm-scan';
 
 export interface ContractDeliveryWindowSweepOptions {
     /** Restrict the sweep to a single tenant (default: all tenants). */
@@ -74,8 +75,8 @@ const DEFAULT_WITHIN_DAYS = CLOSING_SOON_DAYS;
  *  contract needs a human decision, not another notification. */
 const OVERDUE_LOOKBACK_DAYS = 90;
 
-/** Contracts scanned per run. Bounded like every other sweep. */
-const SCAN_TAKE = 10000;
+/** Contracts scanned per FARM per run, so one farm cannot use up the others'. */
+const FARM_SCAN_CAP = 500;
 
 type Phase = 'closing' | 'overdue';
 
@@ -110,22 +111,34 @@ export async function runContractDeliveryWindowSweep(
             // 1 — ACTIVE contracts whose window is closing or lapsed
             // (bounded). One range covers both phases; the phase is
             // decided per row below.
-            const contracts = await prisma.contract.findMany({
-                where: {
-                    deletedAt: null,
-                    status: 'ACTIVE',
-                    deliveryEnd: { gte: lookbackStart, lte: windowEnd },
-                    ...(options.tenantId ? { tenantId: options.tenantId } : {}),
+            const where: Prisma.ContractWhereInput = {
+                deletedAt: null,
+                status: 'ACTIVE',
+                deliveryEnd: { gte: lookbackStart, lte: windowEnd },
+                ...(options.tenantId ? { tenantId: options.tenantId } : {}),
+            };
+            const contracts = await scanPerFarm({
+                job: 'contract-delivery-window-sweep',
+                tenantId: options.tenantId,
+                cap: FARM_SCAN_CAP,
+                listFarms: async () => {
+                    const farms = await prisma.contract.groupBy({ by: ['tenantId'], where });
+                    return farms;
                 },
-                select: {
-                    id: true,
-                    tenantId: true,
-                    counterparty: true,
-                    commodity: true,
-                    volumeTonnes: true,
-                    deliveryEnd: true,
-                },
-                take: SCAN_TAKE,
+                readFarm: (farmId, take) =>
+                    prisma.contract.findMany({
+                        where: { ...where, tenantId: farmId },
+                        select: {
+                            id: true,
+                            tenantId: true,
+                            counterparty: true,
+                            commodity: true,
+                            volumeTonnes: true,
+                            deliveryEnd: true,
+                        },
+                        orderBy: { deliveryEnd: 'asc' },
+                        take,
+                    }),
             });
 
             let notified = 0;
@@ -169,8 +182,9 @@ export async function runContractDeliveryWindowSweep(
                         // `lease-expiry-sweep` resolves it here.
                         user: { select: { uiLanguage: true } },
                     },
-                    take: 5000,
+                    take: RELATED_READ_CAP,
                 });
+                warnIfReadCapped('contract-delivery-window-sweep', 'recipients', memberships.length);
                 const recipientsByTenant = new Map<
                     string,
                     { userId: string; slug: string; locale: Locale }[]

@@ -17,6 +17,8 @@
 // fires it at all. These tests assert the repository-call + audit shape.
 const mockDb = {
     logEntry: { findFirst: jest.fn().mockResolvedValue(null) },
+    // No task under the handle: an ordinary note, not a treatment's row.
+    task: { groupBy: jest.fn(async () => []) },
     frameworkRequirement: { findMany: jest.fn().mockResolvedValue([]) },
     practiceRequirementLink: { findMany: jest.fn().mockResolvedValue([]) },
     evidence: {
@@ -245,6 +247,29 @@ describe('getLogEntry', () => {
         (JournalRepository.getById as jest.Mock).mockResolvedValue({ id: 'log-1', title: 'a', quantities: [], locations: [], equipment: [], files: [] });
         const out = await getLogEntry(readerCtx, 'log-1');
         expect(out.id).toBe('log-1');
+    });
+
+    describe('says whether this caller may change the row', () => {
+        const read = async (ctx: typeof editorCtx, authors: string[]) => {
+            (JournalRepository.getById as jest.Mock).mockResolvedValue({ id: 'log-1', treatmentGroupId: 'g1' });
+            mockDb.task.groupBy.mockResolvedValueOnce(authors.map((createdByUserId) => ({ createdByUserId })));
+            const { mayEdit, mayDelete } = await getLogEntry(ctx, 'log-1');
+            return { mayEdit, mayDelete };
+        };
+        const yes = { mayEdit: true, mayDelete: true };
+        const no = { mayEdit: false, mayDelete: false };
+
+        it('an ordinary note is open to every writer and closed to a reader', async () => {
+            expect(await read(editorCtx, [])).toEqual(yes);
+            expect(await read(readerCtx, [])).toEqual(no);
+        });
+
+        it('a treatment row is open to its author and to an admin only', async () => {
+            expect(await read(editorCtx, [editorCtx.userId])).toEqual(yes);
+            expect(await read(editorCtx, ['somebody-else'])).toEqual(no);
+            expect(await read(editorCtx, [editorCtx.userId, 'somebody-else'])).toEqual(no);
+            expect(await read(adminCtx, ['somebody-else'])).toEqual(yes);
+        });
     });
 
     it('throws notFound for a missing entry', async () => {

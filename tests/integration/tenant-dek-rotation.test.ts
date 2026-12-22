@@ -39,6 +39,7 @@ import {
 } from '@/lib/security/encryption';
 import { runTenantDekRotation } from '@/app-layer/jobs/tenant-dek-rotation';
 import type { TenantDekRotationProgress } from '@/app-layer/jobs/tenant-dek-rotation';
+import { prisma as jobPrisma } from '@/lib/prisma';
 import { DB_AVAILABLE } from './db-helper';
 import { prismaTestClient } from '../helpers/db';
 import type { PrismaClient } from '@prisma/client';
@@ -444,5 +445,78 @@ describeFn('rotateTenantDek (integration — real DB)', () => {
         await prisma.user
             .delete({ where: { id: lifecycleUser.id } })
             .catch(() => undefined);
+    }, 30_000);
+
+    it.each([
+        // One save lands between the sweep's read and its write.
+        { saves: 1, errors: 0 },
+        // Another lands under the retry too, so the old DEK is still needed.
+        { saves: 2, errors: 1 },
+    ])('keeps every row readable when it is saved $saves time(s) mid-sweep', async ({ saves, errors }) => {
+        const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        const slug = `dek-rot-mid-${suffix}`;
+        slugs.push(slug);
+        const oldDek = generateDek();
+        const tenant = await prisma.tenant.create({
+            data: { name: slug, slug, encryptedDek: wrapDek(oldDek) },
+        });
+        const user = await prisma.user.create({
+            data: { email: `dek-mid-${suffix}@example.com`, name: 'Rotation tester' },
+        });
+        const [edited, untouched] = await Promise.all(
+            ['edited', 'untouched'].map((title) =>
+                prisma.task.create({
+                    data: {
+                        tenantId: tenant.id,
+                        createdByUserId: user.id,
+                        title,
+                        type: 'TASK',
+                        resolution: encryptWithKey(oldDek, 'first text'),
+                    },
+                }),
+            ),
+        );
+        await rotateTenantDek({ tenantId: tenant.id, initiatedByUserId: user.id });
+        const newDek = unwrapDek(
+            (await prisma.tenant.findUniqueOrThrow({ where: { id: tenant.id } })).encryptedDek!,
+        );
+
+        // A process that still holds the old DEK saves the row just before the
+        // sweep's own write to it reaches the database.
+        const realExecute = jobPrisma.$executeRawUnsafe.bind(jobPrisma);
+        let done = 0;
+        const spy = jest
+            .spyOn(jobPrisma, '$executeRawUnsafe')
+            .mockImplementation((async (sql: string, ...values: unknown[]) => {
+                if (sql.startsWith('UPDATE "Task" SET "resolution"') && values[1] === edited.id && done < saves) {
+                    done++;
+                    await prisma.$executeRawUnsafe(
+                        `UPDATE "Task" SET "resolution" = $1 WHERE id = $2`,
+                        encryptWithKey(oldDek, `edit ${done}`),
+                        edited.id,
+                    );
+                }
+                return realExecute(sql, ...values);
+            }) as unknown as typeof jobPrisma.$executeRawUnsafe);
+        let result: Awaited<ReturnType<typeof runTenantDekRotation>>;
+        try {
+            result = await runTenantDekRotation({ tenantId: tenant.id, initiatedByUserId: user.id });
+        } finally {
+            spy.mockRestore();
+        }
+        expect(done).toBe(saves);
+
+        const stored = async (id: string) =>
+            (await prisma.$queryRawUnsafe<Array<{ resolution: string }>>(
+                `SELECT "resolution" FROM "Task" WHERE id = $1`,
+                id,
+            ))[0].resolution;
+        const after = await prisma.tenant.findUniqueOrThrow({ where: { id: tenant.id } });
+        expect(result.totalErrors).toBe(errors);
+        expect(after.previousEncryptedDek === null).toBe(errors === 0);
+        // The latest edit survives, under a DEK the farm still has.
+        expect(decryptWithKey(errors === 0 ? newDek : oldDek, await stored(edited.id))).toBe(`edit ${saves}`);
+        // The control: a row nobody saved moved to the new DEK in the same run.
+        expect(decryptWithKey(newDek, await stored(untouched.id))).toBe('first text');
     }, 30_000);
 });

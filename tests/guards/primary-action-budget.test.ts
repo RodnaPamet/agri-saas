@@ -52,6 +52,9 @@ const EXEMPT_FILE_PATTERNS: RegExp[] = [
  * as a separate visual zone.
  */
 const PRIMARY_BUDGET: Record<string, number> = {
+    // The sign-in form, and the notice above it that asks somebody arriving
+    // from a confirmation mail to press once. Shown only on that arrival.
+    "src/app/login/page.tsx": 2,
     // #3664 map markers — two REGIONS, never open together: the marker's
     // sheet («Запази» for an edited note) and the new-marker form («Запази»
     // for the new marker). Opening a marker and holding the map are separate

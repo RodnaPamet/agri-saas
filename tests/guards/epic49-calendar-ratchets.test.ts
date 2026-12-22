@@ -85,13 +85,18 @@ describe('Epic 49 — calendar feature wiring', () => {
         const src = read('src/app-layer/usecases/calendar.ts');
         expect(src).not.toMatch(/CALENDAR_SOURCE_NAMES/);
         expect(src).toMatch(/const SOURCES:\s*ReadonlyArray</);
-        expect(src).toMatch(/source:\s*SOURCES\[i\]\.name/);
+        // `visible` is SOURCES minus the kinds the caller's role hides. The run
+        // and the logged name must index the SAME array, or a hidden source
+        // shifts every name after it.
+        expect(src).toMatch(/const visible = SOURCES\.filter\(/);
+        expect(src).toMatch(/visible\.map\(\(s\) => s\.run\(db\)\)/);
+        expect(src).toMatch(/source:\s*visible\[i\]\.name/);
         // Every loader referenced in the fan-out is paired with a name.
         const fanOut = src.slice(
             src.indexOf('const SOURCES:'),
             src.indexOf('const settled'),
         );
-        const named = fanOut.match(/\{\s*name:\s*'[a-zA-Z]+',\s*run:/g) ?? [];
+        const named = fanOut.match(/\{\s*name:\s*'[a-zA-Z]+',\s*(?:needs:\s*'[a-z.]+',\s*)?run:/g) ?? [];
         const runs = fanOut.match(/load[A-Za-z]+Events\(/g) ?? [];
         expect(named.length).toBe(runs.length);
     });

@@ -25,7 +25,9 @@
 import { createHash } from 'crypto';
 import { PrismaClient } from '@prisma/client';
 import * as prismaModule from '../prisma';
-import { computeEntryHash, toCanonicalTimestamp } from './canonical-hash';
+import { redactProtectedValues } from '../audit-redact';
+import { computeEntryHash } from './canonical-hash';
+import { inChainOrder, readChainTip } from './chain-order';
 
 /**
  * Lazy getter for the default PrismaClient singleton.
@@ -124,7 +126,7 @@ function generateCuid(): string {
  * Flow:
  *   1. Open transaction
  *   2. Acquire per-tenant advisory lock (blocks other appends for same tenant)
- *   3. Fetch the latest entryHash for this tenant
+ *   3. Fetch the last entry for this tenant, and a timestamp after it
  *   4. Compute entryHash = SHA-256(canonical(fields + previousHash))
  *   5. INSERT the row with previousHash + entryHash
  *   6. Commit (auto-releases advisory lock)
@@ -153,10 +155,20 @@ type AuditWriterClient = {
 let savepointSeq = 0;
 
 export async function appendAuditEntry(
-    input: AppendAuditInput,
+    rawInput: AppendAuditInput,
     client?: PrismaClient | AuditWriterClient,
     opts?: { onCallerTransaction?: boolean; isolateFailure?: boolean },
 ): Promise<AppendAuditResult> {
+    // Values of encrypted columns stop here, for every caller. BEFORE the hash
+    // is computed, so the chain covers exactly what is stored, and before the
+    // stream below, so a SIEM receives the same row. `details` is prose and is
+    // the caller's to keep clean — see `redactProtectedValues`.
+    const input: AppendAuditInput = {
+        ...rawInput,
+        detailsJson: redactProtectedValues(rawInput.entity, rawInput.detailsJson),
+        metadataJson: redactProtectedValues(rawInput.entity, rawInput.metadataJson),
+        diffJson: redactProtectedValues(rawInput.entity, rawInput.diffJson),
+    };
     const id = generateCuid();
     const actorType = input.actorType || 'USER';
     const version = input.version ?? 1;
@@ -192,23 +204,9 @@ export async function appendAuditEntry(
             input.tenantId,
         );
 
-        // Create timestamp AFTER lock acquisition so concurrent inserts
-        // get distinct, ordered timestamps (lock serializes them).
-        const now = new Date();
-        const occurredAt = toCanonicalTimestamp(now);
-
-        // 2. Fetch the latest entryHash for this tenant's chain
-        const lastRows: Array<{ entryHash: string | null }> = await tx.$queryRawUnsafe(
-            `SELECT "entryHash" FROM "AuditLog"
-             WHERE "tenantId" = $1 AND "entryHash" IS NOT NULL
-             ORDER BY "createdAt" DESC
-             LIMIT 1`,
-            input.tenantId,
-        );
-
-        const previousHash: string | null = lastRows.length > 0
-            ? lastRows[0].entryHash
-            : null;
+        // 2. The entry to link to, and a timestamp later than it. After the
+        //    lock, so concurrent appends each see the one before them.
+        const { previousHash, occurredAt } = await readChainTip(tx, 'tenant', input.tenantId);
 
         // 3. Compute entry hash
         const entryHash = computeEntryHash({
@@ -409,7 +407,7 @@ export async function verifyAuditChain(tenantId: string, client?: PrismaClient):
     );
 
     const totalEntries = rows.length;
-    const hashedRows = rows.filter(r => r.entryHash !== null);
+    const hashedRows = inChainOrder(rows.filter(r => r.entryHash !== null), (r) => r.createdAtIso);
     const hashedEntries = hashedRows.length;
     const unhashedEntries = totalEntries - hashedEntries;
 

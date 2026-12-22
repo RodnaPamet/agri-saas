@@ -23,6 +23,7 @@
  *     LIST (the existing per-row drawer opens from there).
  */
 
+import { isWithheld } from '../policies/common';
 import type { RequestContext } from '../types';
 import { runInTenantContext } from '@/lib/db-context';
 import { forbidden } from '@/lib/errors/types';
@@ -77,7 +78,8 @@ export async function getUnifiedSearch(
 
     await runInTenantContext(ctx, async (db) => {
         const [evidence, assets, tasks, knowledge] = await Promise.all([
-            db.evidence.findMany({
+            // A kind whose list a custom role has switched off is not searched.
+            isWithheld(ctx, 'evidence.view') ? [] : db.evidence.findMany({
                 where: {
                     tenantId,
                     title: { contains, mode: 'insensitive' },
@@ -112,7 +114,7 @@ export async function getUnifiedSearch(
             // optional public-facing task identifier like "TASK-42").
             // Description is often the most informative field; we
             // search it but cap result to keep ranking honest.
-            db.task.findMany({
+            isWithheld(ctx, 'tasks.view') ? [] : db.task.findMany({
                 where: {
                     tenantId,
                     OR: [
@@ -139,11 +141,13 @@ export async function getUnifiedSearch(
                 take: dbLimit,
             }),
             // Knowledge Base — SOPs + growing guides. Matches title +
-            // summary; not status-filtered (authors find their own drafts).
+            // summary. Writers find their own drafts; a reader is held to
+            // PUBLISHED, as `listArticles` holds them.
             db.knowledgeArticle.findMany({
                 where: {
                     tenantId,
                     deletedAt: null,
+                    ...(ctx.permissions.canWrite ? {} : { status: 'PUBLISHED' as const }),
                     OR: [
                         { title: { contains, mode: 'insensitive' } },
                         { summary: { contains, mode: 'insensitive' } },

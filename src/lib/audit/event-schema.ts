@@ -241,10 +241,9 @@ export const MembershipSchema = z.object({
 /**
  * Tenant creation — #2109.
  *
- * `ownerEmail` is declared because the call site sends it, not because an
- * audit payload is a good place for an address. Worth a separate look: this
- * row is readable by anybody who can read the trail, and the owner's identity
- * is already carried by `ownerUserId`.
+ * `ownerEmail` is declared because rows written before 2026-12-22 carry it and
+ * the chain does not allow rewriting them. Nothing writes it now: the owner's
+ * identity is `ownerUserId`.
  */
 export const TenantSchema = z.object({
     category: z.literal('tenant'),

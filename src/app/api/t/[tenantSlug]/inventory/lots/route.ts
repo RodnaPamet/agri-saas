@@ -5,6 +5,7 @@ import { assertModuleEnabled } from '@/app-layer/usecases/modules';
 import { withValidatedBody } from '@/lib/validation/route';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { jsonResponse } from '@/lib/api-response';
+import { readIdempotencyKey } from '@/lib/http/idempotency-key';
 import { z } from 'zod';
 import { LotQuerySchema, CreateLotSchema } from '@/app-layer/schemas/inventory.schemas';
 
@@ -34,7 +35,7 @@ export const POST = withApiErrorHandling(
             const params = await paramsPromise;
             const ctx = await getTenantCtx(params, req);
             await assertModuleEnabled(ctx, 'INVENTORY');
-            const lot = await createLot(ctx, body);
+            const lot = await createLot(ctx, body, readIdempotencyKey(req));
             return jsonResponse(lot, { status: 201 });
         },
     ),
