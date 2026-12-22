@@ -58,7 +58,12 @@ import { logger } from '@/lib/observability/logger';
 import { isAppError } from '@/lib/errors/types';
 import type { RequestContext } from '@/app-layer/types';
 import type { JobRunResult, MemoryExtractPayload } from './types';
-import { AI_CONSENT_VERSION } from '@/lib/legal/ai-consent';
+import {
+    AI_CONSENT_VERSION,
+    hasCurrentAiConsent,
+    hasCurrentExtraDataConsent,
+    AI_CONSENT_SELECT,
+} from '@/lib/legal/ai-consent';
 
 const COMPONENT = 'memory-extract';
 
@@ -137,6 +142,16 @@ export async function runMemoryExtract(
           AND c."lastTurnAt" < ${cutoff}
           AND u."aiConsentAt" IS NOT NULL
           AND u."aiConsentVersion" = ${AI_CONSENT_VERSION}
+          -- The second switch too (owner ruling 2026-12-22): remembered notes
+          -- are «extra data», sent to the provider only with it on.
+          AND u."aiExtraDataConsentAt" IS NOT NULL
+          AND u."aiExtraDataConsentVersion" = ${AI_CONSENT_VERSION}
+          -- Nobody suspended or leaving: a suspended account is locked out of
+          -- the assistant itself, and a person who asked to be deleted must
+          -- not have new notes learned about them during the 30 days. Left
+          -- unstamped, so a lifted suspension or a cancelled deletion resumes.
+          AND u."suspendedAt" IS NULL
+          AND u."deletionRequestedAt" IS NULL
         ) q
         ORDER BY q.turn ASC, q."lastTurnAt" ASC
         LIMIT ${take * QUEUE_LOOKAHEAD}
@@ -252,6 +267,30 @@ export async function runMemoryExtract(
             // The gate lives INSIDE `extractMemoryPoints`, beside the spend it
             // guards — see its docblock. The refusal still arrives here, which
             // is what drives the skip-without-stamping and the exhausted memo.
+            // Both switches RE-READ just before the words leave. The queue
+            // SQL checked them when the batch was read, and a person may have
+            // turned either off since — a batch takes minutes. Skipped WITHOUT
+            // a stamp, like the flag: turning the switches back on resumes.
+            // The account's state is re-read with them, for the same reason:
+            // a suspension or a deletion request can land mid-batch.
+            const consent = await prisma.user.findUnique({
+                where: { id: conv.userId },
+                select: { ...AI_CONSENT_SELECT, suspendedAt: true, deletionRequestedAt: true },
+            });
+            if (
+                !consent
+                || consent.suspendedAt !== null
+                || consent.deletionRequestedAt !== null
+                || !hasCurrentAiConsent(consent)
+                || !hasCurrentExtraDataConsent(consent)
+            ) {
+                skipped += 1;
+                // Nothing was sent, so the slot goes back: like a flag or
+                // budget skip, a row that stays queued must not use the batch.
+                attempted -= 1;
+                continue;
+            }
+
             const outcome = await extractMemoryPoints(ctx, turns, existing);
 
             const now = new Date();

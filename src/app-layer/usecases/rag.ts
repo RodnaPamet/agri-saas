@@ -20,6 +20,8 @@ import type { RequestContext } from '../types';
 export interface AskKnowledgeBaseOptions {
     /** Include the GLOBAL (NULL-tenant) licensed catalog. Default true. */
     includeGlobal?: boolean;
+    /** Include the farm's OWN articles — see `retrieve()`. Default true. */
+    includeOwn?: boolean;
     /** Max sources to ground on. Default uses retrieve()'s default. */
     topK?: number;
     /** Preferred language for ranking — see `retrieve()`'s doc comment.
@@ -56,6 +58,7 @@ export async function askKnowledgeBase(
     const sources = await retrieve(ctx, {
         query,
         includeGlobal: opts.includeGlobal,
+        includeOwn: opts.includeOwn,
         topK: opts.topK,
         language: opts.language,
         ...(opts.keywordPrefixLength === undefined ? {} : { keywordPrefixLength: opts.keywordPrefixLength }),

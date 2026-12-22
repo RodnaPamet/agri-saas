@@ -426,7 +426,11 @@ export function registerDashboardPaths(registry: OpenAPIRegistry): void {
             '`satelliteConfigured: false` it was "no satellite credentials" (always true since #3594); with ' +
             '`satelliteAvailable: false` it is "configured, but the imagery call did not ' +
             'return". Those are three different things to tell a farmer, and the null alone ' +
-            'says none of them.',
+            'says none of them.\n\n' +
+            '**Needs BOTH AI switches** (owner ruling 2026-12-22): it is made automatically ' +
+            'from the farm\'s records, so 403 `AI_CONSENT_REQUIRED` without the first and 403 ' +
+            '`AI_EXTRA_DATA_CONSENT_REQUIRED` without «Асистентът да вижда данните на ' +
+            'стопанството». Nothing is read or sent before both are on.',
         tags: ['Dashboard'],
         params: TenantParams,
         success: {

@@ -162,7 +162,15 @@ export const POST = withApiErrorHandling(
         // Before any work: this request would send the person's data to the
         // external AI provider (App Store 5.1.2(i)). 403 AI_CONSENT_REQUIRED until
         // they agree — the server-side gate an older client cannot bypass.
-        await assertAiConsent(ctx.userId);
+        //
+        // The answer also carries the SECOND switch (owner ruling 2026-12-22),
+        // «Асистентът да вижда данните на стопанството». While it is off this
+        // request sends the question alone: no farm-record or past-conversation
+        // tool is offered or run, and no remembered notes, conversation window
+        // or screen context is built. `farmData` is the one value every one of
+        // those reads below; `tests/unit/ai/assistant-stream-route.test.ts`
+        // asserts the outgoing payload both ways.
+        const { extraData: farmData } = await assertAiConsent(ctx.userId);
 
         const raw = await req.json().catch(() => ({}));
         const parsed = AskSchema.safeParse(raw);
@@ -217,7 +225,7 @@ export const POST = withApiErrorHandling(
         // recall (#2695) or a quote check against a stored turn cannot be
         // comparing against text the model never saw.
         const question = sanitizeUntrusted(sanitizePlainText(parsed.data.question));
-        const screen = renderPageContext(parsed.data.pageContext);
+        const screen = farmData ? renderPageContext(parsed.data.pageContext) : '';
 
         const controller = new AbortController();
         // For the disconnect log below: an operator asking "how often do
@@ -333,17 +341,24 @@ export const POST = withApiErrorHandling(
                         // Never for an API key: it acts as the person who
                         // created it, and their remembered points are theirs,
                         // not the key holder's.
-                        const profile = ctx.apiKeyId ? null : await buildProfileBlock(ctx);
+                        //
+                        // Neither is READ with the second switch off — not
+                        // read-and-dropped — so nothing farm-derived exists in
+                        // this request to leak.
+                        const profile =
+                            farmData && !ctx.apiKeyId ? await buildProfileBlock(ctx) : null;
 
-                        const windowTurns = await loadWindow(ctx, conversationId);
-                        const history = renderWindow(
-                            // The turn just recorded is THIS question; replaying
-                            // it would duplicate it beside the live one below.
-                            windowTurns.slice(0, -1),
-                        );
+                        const history = farmData
+                            ? renderWindow(
+                                  // The turn just recorded is THIS question; replaying
+                                  // it would duplicate it beside the live one below.
+                                  (await loadWindow(ctx, conversationId)).slice(0, -1),
+                              )
+                            : '';
                         const loop = await runToolLoop(
                             {
                                 ctx,
+                                access: { farmData },
                                 send,
                                 complete: (messages, tools) =>
                                     completeWithRouting(ctx, 'copilot-chat', {
@@ -390,7 +405,14 @@ export const POST = withApiErrorHandling(
                                  * so a picker can never answer.
                                  */
                             },
-                            buildAssistantMessages({ profile, history, screen, today: farmToday(), question: userTurn.content }),
+                            buildAssistantMessages({
+                                profile,
+                                history,
+                                screen,
+                                today: farmToday(),
+                                question: userTurn.content,
+                                farmData,
+                            }),
                         );
 
                         // Through the choke point, which scans before it sends

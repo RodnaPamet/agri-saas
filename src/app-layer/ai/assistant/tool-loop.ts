@@ -36,7 +36,7 @@ import { endingEvent } from './endings';
 import { mergeLinks, type AssistantLink } from './links';
 import type { AssistantProposal } from './propose';
 import type { DiaryDocumentOffer } from './documents';
-import { runTool, toolDefs, type AssistantPromotionBlock } from './tools';
+import { runTool, toolDefs, type AssistantPromotionBlock, type ToolAccess } from './tools';
 import { sseFormat, type AssistantStreamEvent } from './stream-events';
 import type { HaltCode } from '../safety/refusal-codes';
 import type { AiCompletion, AiMessage } from '../provider/types';
@@ -103,6 +103,13 @@ export interface ToolLoopResult {
 
 export interface ToolLoopDeps {
     readonly ctx: RequestContext;
+    /**
+     * What the person allows the assistant to read — the second AI switch
+     * (owner ruling 2026-12-22). REQUIRED, so no caller can forget it and
+     * default to sending the farm's records: it decides which tools the model
+     * is offered and which `runTool` will run.
+     */
+    readonly access: ToolAccess;
     readonly complete: (
         messages: AiMessage[],
         tools: ReturnType<typeof toolDefs> | undefined,
@@ -188,7 +195,7 @@ export async function runToolLoop(
         const callStarted = now();
         // The PICKER, not the answerer — see `completeForToolSelection`.
         const pick = deps.completeForToolSelection ?? deps.complete;
-        const completion = await pick(messages, toolDefs());
+        const completion = await pick(messages, toolDefs(deps.access));
         const pickMs = now() - callStarted;
         providerMs += pickMs;
         toolSelectMs += pickMs;
@@ -257,7 +264,7 @@ export async function runToolLoop(
 
         const roundStarted = now();
         const outcomes = await Promise.all(
-            admitted.map((call) => runTool(deps.ctx, call.name, call.arguments ?? '')),
+            admitted.map((call) => runTool(deps.ctx, call.name, call.arguments ?? '', deps.access)),
         );
         toolPhaseMs += now() - roundStarted;
 

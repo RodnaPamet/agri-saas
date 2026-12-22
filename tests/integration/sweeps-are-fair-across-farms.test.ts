@@ -47,7 +47,12 @@ describeFn('deployment-wide sweeps are fair across farms (integration)', () => {
         await createTenant(prisma, { id: farmB, slug: `fair-b-${farmB.slice(0, 8)}` });
         for (const id of [userA, userB, userOff]) {
             await createUser(prisma, { id, email: `${id}@test.local` });
-            await prisma.user.update({ where: { id }, data: { aiConsentAt: new Date(), aiConsentVersion: AI_CONSENT_VERSION } });
+            await prisma.user.update({ where: { id }, data: {
+                // Both switches: remembered notes are «extra data», so the
+                // memory-extract queue reads only people with the second one on.
+                aiConsentAt: new Date(), aiConsentVersion: AI_CONSENT_VERSION,
+                aiExtraDataConsentAt: new Date(), aiExtraDataConsentVersion: AI_CONSENT_VERSION,
+            } });
         }
     });
 
