@@ -230,9 +230,12 @@ Scenario 6 has no in-session slot; see the
   `capabilities.worker.state: "stale"`, and three failed 60 s healthchecks
   later Docker reports `health=unhealthy`. **Docker does NOT restart an
   unhealthy container** — there is no autoheal in the compose file — so
-  recovery is a human `docker restart`. **Nothing emails** (#2825: the uptime
-  check reads the app tier only). The exercise is meant to SEE that gap, not
-  to pass over it.
+  recovery is a human `docker restart`. **An email arrives only after
+  `stale` has held about 15 minutes from more than one region** — about
+  23–28 minutes after the wedge — through the worker-heartbeat uptime check
+  added on 2026-12-21 (`infra/alerts/worker-heartbeat.yml`; before that,
+  nothing emailed, #2825). Recovering sooner than that is correct, and no
+  email is then the expected result, not a missing one.
 
 **Blast radius.** Background jobs only: outbound mail, push, the
 notice-triage alert, the launch guard (the launch is closed), card and feed
@@ -295,7 +298,7 @@ watch -n 30 "sudo docker inspect -f 'health={{.State.Health.Status}} failing={{.
 | 0–8 min | everything green; container `running`; app `ready` — this is the #2825 blind spot |
 | ≤ 8 min | readyz `capabilities.worker.state: "stale"` (exact moment depends on the last completed job) |
 | ≤ ~11 min | `health=unhealthy` (FailingStreak 3) |
-| ever | **no email**. Confirm the inbox stays empty |
+| ~23–28 min | an email from `agrent background worker stopped completing jobs (#2825)`, but only if the worker is still wedged by then. Recovering earlier means no email, which is correct |
 
 **Recover** — the operator's real move for a wedged worker:
 
@@ -904,11 +907,13 @@ Copy into the results note and fill in. Times in UTC.
    snapshot retired on 2026-10-12 and says "There is no transaction-log
    archive". Point it at `docs/backup-restore.md` "Recovering to a point in
    time" (known before the exercise; fix regardless of results).
-4. **The wedged-worker gap (#2825).** Scenario 1b is expected to show that
-   an unhealthy worker emails nobody and is not restarted. Decide whether
-   `capabilities.worker.state` gets an uptime check of its own (same JSON-path
-   pattern as `social-slo.yml`, passing `beating` and `unknown`), and record
-   the ruling either way.
+4. **The wedged-worker gap (#2825) — DECIDED 2026-12-21.** The owner chose
+   the uptime check this item proposed: `capabilities.worker.state`, with the
+   same JSON-path pattern as `social-slo.yml`, passing `beating` and
+   `unknown`, emailing after 15 minutes failing from more than one region
+   (`infra/alerts/worker-heartbeat.yml`). Docker still does not restart an
+   unhealthy worker. Whether to add an autoheal is a separate decision; record
+   it if Scenario 1b argues for one.
 5. **File an issue for every surprise**, each with the scenario number, the
    measurement and the runbook line that was wrong or missing.
 6. **Schedule the next game day** after any change to the compose structure,
