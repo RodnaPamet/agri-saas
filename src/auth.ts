@@ -1226,7 +1226,23 @@ export const authOptions: NextAuthOptions = {
                         // no tenant to test. A factor owed anywhere holds
                         // somebody's own account pages, which is the session a
                         // stolen first factor produces.
-                        if (verdict.pendingTenantIds.length > 0) token.mfaPending = true;
+                        //
+                        // In BOTH directions (#3798). It used to be set here
+                        // and cleared only by the primary-farm block above, so
+                        // a person whose primary asks for no code — and so has
+                        // no enrolment to challenge — stayed held on every
+                        // person path after presenting the code the OTHER farm
+                        // asked for. The verdict covers every membership with
+                        // the sign-in rule (REQUIRED, or OPTIONAL and
+                        // enrolled), the primary included, so "nothing owed"
+                        // is the complete answer — except over a TRUNCATED
+                        // list, which does not see every farm; there the flag
+                        // is left as it was.
+                        if (verdict.pendingTenantIds.length > 0) {
+                            token.mfaPending = true;
+                        } else if (token.membershipsTruncated !== true) {
+                            token.mfaPending = false;
+                        }
                     }
                 } else {
                     token.mfaPendingTenantIds = [];

@@ -207,3 +207,59 @@ describe('the challenge page stays reachable', () => {
         expect([302, 307]).not.toContain(res.status);
     });
 });
+
+/**
+ * #3798 — a person PAGE goes to a farm that owes the code.
+ *
+ * It went to the primary farm, always. With the primary owing nothing, that
+ * page cleared the wrong farm (or offered to enrol a code nobody asked for),
+ * the session still owed the other farm, and `next` led back here: a loop
+ * that never offered the right page.
+ */
+describe('a person page is sent to the farm that owes the code', () => {
+    const location = (res: Response) => new URL(res.headers.get('location') ?? 'http://x/').pathname
+        + new URL(res.headers.get('location') ?? 'http://x/').search;
+
+    it('the owing farm, not the primary, keeping where they were going', async () => {
+        getToken.mockResolvedValue(twoFarmToken());
+        const res = await middleware(req('/account/security'), NO_EVENT);
+        expect(res.status).toBe(307);
+        expect(location(res)).toBe('/t/globex/auth/mfa?next=%2Faccount%2Fsecurity');
+    });
+
+    it('the first owing farm in membership order when several owe', async () => {
+        getToken.mockResolvedValue(twoFarmToken({
+            memberships: [
+                { tenantId: 'tnt_acme', slug: 'acme-corp', role: 'ADMIN' },
+                { tenantId: 'tnt_globex', slug: 'globex', role: 'EDITOR' },
+                { tenantId: 'tnt_initech', slug: 'initech', role: 'READER' },
+            ],
+            mfaPendingTenantIds: ['tnt_initech', 'tnt_globex'],
+        }));
+        const res = await middleware(req('/account/profile'), NO_EVENT);
+        expect(location(res)).toBe('/t/globex/auth/mfa?next=%2Faccount%2Fprofile');
+    });
+
+    it('the primary when the primary is the one that owes', async () => {
+        getToken.mockResolvedValue(twoFarmToken({ mfaPendingTenantIds: ['tnt_acme'] }));
+        const res = await middleware(req('/account/security'), NO_EVENT);
+        expect(location(res)).toBe('/t/acme-corp/auth/mfa?next=%2Faccount%2Fsecurity');
+    });
+
+    it.each([
+        ['a TRUNCATED membership list', { membershipsTruncated: true }],
+        ['a session minted before the claim existed', { mfaPendingTenantIds: undefined }],
+        ['a claimed id no membership maps', { mfaPendingTenantIds: ['tnt_gone'] }],
+    ])('falls back to the primary for %s', async (_l, over) => {
+        getToken.mockResolvedValue(twoFarmToken(over));
+        const res = await middleware(req('/account/security'), NO_EVENT);
+        expect(res.status).toBe(307);
+        expect(location(res)).toBe('/t/acme-corp/auth/mfa?next=%2Faccount%2Fsecurity');
+    });
+
+    it('a farm path still goes to ITS OWN code page', async () => {
+        getToken.mockResolvedValue(twoFarmToken());
+        const res = await middleware(req('/t/globex/dashboard'), NO_EVENT);
+        expect(location(res)).toBe('/t/globex/auth/mfa?next=%2Ft%2Fglobex%2Fdashboard');
+    });
+});

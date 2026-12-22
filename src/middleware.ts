@@ -399,10 +399,29 @@ async function authMiddleware(req: NextRequest): Promise<NextResponse> {
             // Extract tenant slug from path: /t/:slug/... or /api/t/:slug/...
             const segments = pathname.split('/');
             const tIndex = segments.indexOf('t');
-            // A person path carries no slug, so fall back to the session's
-            // primary tenant: the MFA challenge page is tenant-scoped
-            // (`/t/:slug/auth/mfa`) and has no person-scoped equivalent.
+            // A person path carries no slug, so send them to a farm that
+            // actually OWES the code (#3798): the first membership whose
+            // tenant is in `mfaPendingTenantIds`. The challenge page is
+            // tenant-scoped (`/t/:slug/auth/mfa`) and has no person-scoped
+            // equivalent.
+            //
+            // It used to be the PRIMARY farm, always. When the primary owed
+            // nothing and another farm did, that page cleared the primary —
+            // or offered to enrol a code it never asked for — the re-mint
+            // still listed the other farm, and `next` led straight back here:
+            // a loop that never offered the farm that owed the code.
+            //
+            // The primary stays the fallback where the owing farm cannot be
+            // named: a TRUNCATED membership list, a session minted before the
+            // claim existed, or a claimed id no membership maps.
+            const owingSlug = (() => {
+                if (token.membershipsTruncated === true) return null;
+                const owed = token.mfaPendingTenantIds;
+                if (!Array.isArray(owed) || owed.length === 0) return null;
+                return (token.memberships ?? []).find((m) => owed.includes(m.tenantId))?.slug ?? null;
+            })();
             const tenantSlug = (tIndex >= 0 ? segments[tIndex + 1] : null)
+                ?? owingSlug
                 ?? (token.tenantSlug as string | undefined)
                 ?? null;
 

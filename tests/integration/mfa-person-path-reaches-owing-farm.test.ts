@@ -1,0 +1,181 @@
+/**
+ * #3798 — the whole way through for a web person whose PRIMARY farm asks for
+ * no code and has no enrolment, while another farm REQUIRES one.
+ *
+ * Real pieces: the `jwt` callback (`authOptions.callbacks.jwt`, which
+ * recomputes `mfaPendingTenantIds` from the database), the middleware, and
+ * `verifyMfaChallenge` with a real TOTP code computed here by RFC 6238.
+ *
+ *   1. jwt: the session owes STRICT only.
+ *   2. middleware: `/account/security` → STRICT's code page, keeping `next`.
+ *      It was the PRIMARY's, where there is nothing to enter (no enrolment,
+ *      so the page offers to enrol a code the farm never asked for).
+ *   3. verify on STRICT, then jwt again: nothing owed, session flag clear.
+ *   4. middleware: `/account/security` goes through.
+ *
+ * A second case shows why the old target looped: a code presented on the
+ * PRIMARY (enrolled there for the purpose) leaves STRICT owed, so the person
+ * path is held again.
+ */
+import crypto, { randomUUID } from 'crypto';
+import { NextRequest } from 'next/server';
+
+import { DB_AVAILABLE } from './db-helper';
+
+jest.mock('@/lib/rate-limit/authRateLimit', () => ({
+    ...jest.requireActual<Record<string, unknown>>('@/lib/rate-limit/authRateLimit'),
+    authRateLimit: () => ({ allowed: true, remaining: 10, retryAfterSeconds: 0 }),
+}));
+jest.mock('@/lib/rate-limit/apiReadRateLimit', () => ({
+    ...jest.requireActual<Record<string, unknown>>('@/lib/rate-limit/apiReadRateLimit'),
+    checkApiReadRateLimit: async () => ({ allowed: true, remaining: 10, retryAfterSeconds: 0 }),
+}));
+
+const getToken = jest.fn();
+jest.mock('next-auth/jwt', () => ({ getToken: (...a: unknown[]) => getToken(...a) }));
+
+import { prisma } from '@/lib/prisma';
+import { env } from '@/env';
+import { authOptions } from '@/auth';
+import middleware from '@/middleware';
+import { verifyMfaChallenge } from '@/app-layer/usecases/mfa-challenge';
+import { encryptTotpSecret, generateTotpSecret } from '@/lib/security/totp-crypto';
+
+const describeFn = DB_AVAILABLE ? describe : describe.skip;
+
+type Callbacks = NonNullable<typeof authOptions.callbacks>;
+const jwtCallback = authOptions.callbacks!.jwt as NonNullable<Callbacks['jwt']>;
+const NO_EVENT = {} as unknown as Parameters<typeof middleware>[1];
+
+const TAG = `mppl-${randomUUID().slice(0, 8)}`;
+const OPEN = `${TAG}-open`; // primary; no policy, no enrolment
+const STRICT = `${TAG}-strict`; // REQUIRED
+let userId = '';
+let strictSecret = '';
+
+/** RFC 6238, written here rather than imported, so the server's own is checked. */
+function totpNow(base32: string): string {
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+    let bits = '';
+    for (const c of base32.replace(/=+$/, '').toUpperCase()) bits += alphabet.indexOf(c).toString(2).padStart(5, '0');
+    const key = Buffer.from((bits.match(/.{8}/g) ?? []).map((b) => parseInt(b, 2)));
+    const counter = Buffer.alloc(8);
+    counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 1000 / 30)));
+    const h = crypto.createHmac('sha1', key).update(counter).digest();
+    const o = h[h.length - 1] & 0x0f;
+    return (((h.readUInt32BE(o) & 0x7fffffff) % 1_000_000).toString()).padStart(6, '0');
+}
+
+function baseToken(): Record<string, unknown> {
+    return {
+        sub: userId,
+        userId,
+        email: `${TAG}@example.test`,
+        tenantId: OPEN,
+        tenantSlug: OPEN,
+        role: 'OWNER',
+        memberships: [
+            { tenantId: OPEN, slug: OPEN, role: 'OWNER' },
+            { tenantId: STRICT, slug: STRICT, role: 'EDITOR' },
+        ],
+        // Issued a little before the code is entered, as a real sign-in is.
+        iat: Math.floor(Date.now() / 1000) - 5,
+        mfaPending: true,
+    };
+}
+
+async function refresh(token: Record<string, unknown>) {
+    return (await jwtCallback({ token, trigger: undefined } as never)) as Record<string, unknown>;
+}
+
+async function personPage(token: Record<string, unknown>) {
+    getToken.mockResolvedValue(token);
+    return middleware(new NextRequest('http://localhost:3000/account/security'), NO_EVENT);
+}
+
+describeFn('a person page reaches the farm that owes the code (#3798)', () => {
+    beforeAll(async () => {
+        for (const id of [OPEN, STRICT]) {
+            await prisma.tenant.upsert({ where: { id }, update: {}, create: { id, name: id, slug: id } });
+        }
+        userId = (await prisma.user.create({ data: { email: `${TAG}@example.test`, name: 'Two farms' }, select: { id: true } })).id;
+        await prisma.tenantSecuritySettings.create({ data: { tenantId: STRICT, mfaPolicy: 'REQUIRED' } });
+        strictSecret = generateTotpSecret();
+        await prisma.userMfaEnrollment.create({
+            data: {
+                userId,
+                tenantId: STRICT,
+                type: 'TOTP',
+                secretEncrypted: encryptTotpSecret(strictSecret, env.AUTH_SECRET!),
+                isVerified: true,
+                verifiedAt: new Date(),
+            },
+        });
+    }, 60_000);
+
+    afterAll(async () => {
+        await prisma.userMfaEnrollment.deleteMany({ where: { userId } });
+        await prisma.tenantSecuritySettings.deleteMany({ where: { tenantId: { in: [OPEN, STRICT] } } });
+    });
+
+    beforeEach(async () => {
+        await prisma.userMfaEnrollment.updateMany({ where: { userId }, data: { lastChallengeAt: null } });
+        await prisma.userMfaEnrollment.deleteMany({ where: { userId, tenantId: OPEN } });
+    });
+
+    it('sends the person to STRICT, and its code releases the person page', async () => {
+        const owing = await refresh(baseToken());
+        expect(owing.mfaPendingTenantIds).toEqual([STRICT]);
+        expect(owing.mfaPending).toBe(true);
+
+        const held = await personPage(owing);
+        expect(held.status).toBe(307);
+        const to = new URL(held.headers.get('location')!);
+        expect(`${to.pathname}${to.search}`).toBe(`/t/${STRICT}/auth/mfa?next=%2Faccount%2Fsecurity`);
+
+        const result = await verifyMfaChallenge(userId, STRICT, totpNow(strictSecret), 4);
+        expect(result.success).toBe(true);
+
+        const cleared = await refresh(owing);
+        expect(cleared.mfaPendingTenantIds).toEqual([]);
+        expect(cleared.mfaPending).toBe(false);
+
+        const through = await personPage(cleared);
+        // Not held: no redirect to any code page.
+        expect(through.headers.get('location') ?? '').not.toContain('/auth/mfa');
+    });
+
+    it('over a TRUNCATED membership list the session flag is left as it was', async () => {
+        // That verdict does not see every farm, so "nothing owed" is not the
+        // whole answer: keep holding rather than release.
+        const owing = await refresh({ ...baseToken(), membershipsTruncated: true });
+        expect(await verifyMfaChallenge(userId, STRICT, totpNow(strictSecret), 4)).toMatchObject({ success: true });
+        const after = await refresh(owing);
+        expect(after.mfaPendingTenantIds).toEqual([]);
+        expect(after.mfaPending).toBe(true);
+    });
+
+    it('a code on the PRIMARY does not release it — which is why the old target looped', async () => {
+        // Enrolled on the primary only so the old page had something to accept.
+        const openSecret = generateTotpSecret();
+        await prisma.userMfaEnrollment.create({
+            data: {
+                userId,
+                tenantId: OPEN,
+                type: 'TOTP',
+                secretEncrypted: encryptTotpSecret(openSecret, env.AUTH_SECRET!),
+                isVerified: true,
+                verifiedAt: new Date(),
+            },
+        });
+        const owing = await refresh(baseToken());
+        expect(await verifyMfaChallenge(userId, OPEN, totpNow(openSecret), 4)).toMatchObject({ success: true });
+
+        const after = await refresh(owing);
+        expect(after.mfaPendingTenantIds).toEqual([STRICT]);
+        expect(after.mfaPending).toBe(true);
+        // And the redirect still names STRICT, not the farm just cleared.
+        const held = await personPage(after);
+        expect(new URL(held.headers.get('location')!).pathname).toBe(`/t/${STRICT}/auth/mfa`);
+    });
+});
