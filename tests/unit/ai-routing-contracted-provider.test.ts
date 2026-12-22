@@ -104,10 +104,10 @@ describe('providerForTarget refuses an external backend with no configuration of
         expect(constructed).toEqual([]);
     });
 
-    it('OpenRouter is usable only with its OWN key, never the shared AI_API_KEY', () => {
+    it('OpenRouter is refused even if a key of its own were present', () => {
         mockEnv.OPENROUTER_API_KEY = 'sk-or-explicit';
-        providerForTarget({ backend: 'openrouter', model: 'x' });
-        expect(constructed).toEqual(['openrouter']);
+        expect(() => providerForTarget({ backend: 'openrouter', model: 'x' })).toThrow(/no configuration of its own/);
+        expect(constructed).toEqual([]);
     });
 
     it('the local backend and Claude still construct', () => {

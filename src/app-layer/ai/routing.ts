@@ -345,9 +345,9 @@ export function routeTask(task: AiTask): AiRoute {
  * ClaudeProvider (ANTHROPIC_API_KEY); every OpenAI-compatible target
  * uses OpenAiCompatibleProvider configured for that backend.
  *
- * An external OpenAI-compatible backend is REFUSED, before any request, unless
- * it has its own explicit configuration: OpenRouter needs `OPENROUTER_API_KEY`,
- * and Groq and Together have none in this deployment. It used to fall through
+ * An external OpenAI-compatible backend — OpenRouter, Groq, Together — is
+ * REFUSED, before any request: none has a configuration in this deployment,
+ * and none is the provider the consent screen names. It used to fall through
  * to `AI_API_KEY`, which defaults to `'ollama'`, so a request was POSTed with a
  * placeholder key and the provider read the whole prompt before answering 401.
  * `ollama` / `openai-compatible` use the operator's own `AI_BASE_URL`.
@@ -383,14 +383,13 @@ export function providerForTarget(target: AiRouteTarget): AiProvider {
 }
 
 /**
- * The key an OpenAI-compatible backend may use, or null when it has no
- * configuration of its own — never the shared `AI_API_KEY` for a hosted
- * provider.
+ * The key an OpenAI-compatible backend may use, or null for a hosted provider,
+ * which is never sent anything — not even with a key of its own (#3787 removes
+ * `OPENROUTER_API_KEY` from the environment schema).
  */
 function apiKeyForBackend(backend: AiBackend): string | null {
     switch (backend) {
         case 'openrouter':
-            return env.OPENROUTER_API_KEY || null;
         case 'groq':
         case 'together':
             return null;
