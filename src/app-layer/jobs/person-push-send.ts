@@ -106,6 +106,10 @@ export interface PersonPushSendInput {
     subject?: PersonPushSubject;
     /** P11.2 — the write's commit instant, ISO. See `PersonPushSendPayload`. */
     occurredAt?: string;
+    /** A channel event held by the 30 s throttle. See `PersonPushSendPayload`. */
+    throttled?: true;
+    /** The end-of-window "there is more" push. See `PersonPushSendPayload`. */
+    trailing?: true;
 }
 
 export interface PersonPushSendResult {
@@ -205,6 +209,14 @@ export async function runPersonPushSend(
 
     const decision = await resolvePersonDelivery(recipientUserId, new Date());
 
+    if (decision.deferral !== null && input.trailing) {
+        // The end-of-window push says "there is more" about events that each
+        // wrote their OWN deferral row (they ran as `throttled` sends), so a
+        // row here would count the same activity twice in the 06:00 summary.
+        logger.info('person-push.trailing_quiet', { component: 'person-push', collapseKey });
+        return { attempted: 0, delivered: 0 };
+    }
+
     if (decision.deferral !== null) {
         // HELD, not suppressed — owner ruling 2026-11-14 (#3020). This was a
         // drop with a log line until then, and the log was the only record:
@@ -268,6 +280,16 @@ export async function runPersonPushSend(
             kind: input.subject?.kind ?? 'unknown',
             // No prose: the payload is displayed copy.
         });
+        return { attempted: 0, delivered: 0 };
+    }
+
+    // A channel event the 30 s throttle held back (owner ruling 2026-12-21).
+    // It reaches this job ONLY so quiet hours can record it above — one
+    // deferral row per event, so the 06:00 summary counts all of them. By day
+    // it sends nothing: the end-of-window `channel-push-trailing` push is what
+    // tells the person about it.
+    if (input.throttled) {
+        logger.info('person-push.throttled', { component: 'person-push', collapseKey });
         return { attempted: 0, delivered: 0 };
     }
 

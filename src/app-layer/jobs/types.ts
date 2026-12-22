@@ -303,6 +303,30 @@ export interface PersonPushSendPayload {
      * window: a payload from the previous image is simply not sampled.
      */
     occurredAt?: string;
+    /**
+     * A channel event the 30 s throttle HELD (owner ruling 2026-12-21). The
+     * job records it as a quiet-hours deferral like any other push — one row
+     * per event, so the 06:00 summary counts every held mention — and
+     * otherwise sends nothing, because `channel-push-trailing` tells the
+     * person about the window's held events in one push.
+     */
+    throttled?: true;
+    /**
+     * The end-of-window push itself. Never deferred: during quiet hours the
+     * events it summarises have each written their own row already.
+     */
+    trailing?: true;
+}
+
+/**
+ * The end of a channel push window that held at least one event — owner
+ * ruling 2026-12-21. Deduplicated by `jobId` per (person, channel, window).
+ */
+export interface ChannelPushTrailingPayload {
+    recipientUserId: string;
+    channelId: string;
+    /** The held window's id, which keys its held-post set in Redis. */
+    windowId: string;
 }
 
 /**
@@ -1133,6 +1157,7 @@ export interface JobPayloadMap {
     'push-send': PushSendPayload;
     'person-push-send': PersonPushSendPayload;
     'person-push-summary': PersonPushSummaryPayload;
+    'channel-push-trailing': ChannelPushTrailingPayload;
     'push-summary': PushSummaryPayload;
     'zero-success-route-check': ZeroSuccessRouteCheckPayload;
     'data-lifecycle': DataLifecyclePayload;
@@ -1298,6 +1323,16 @@ export const JOB_DEFAULTS: Record<JobName, {
         // That argues for retrying, not for retrying differently, which is why
         // the numbers match.
         attempts: 3,
+        backoff: { type: 'exponential', delay: 5000 },
+        removeOnComplete: 100,
+        removeOnFail: 500,
+    },
+    'channel-push-trailing': {
+        // ONE attempt: the run TAKES the window's held set before it decides
+        // anything, so a retry would find it empty and do nothing — a retry
+        // policy here would be a setting that cannot act. A failed run is
+        // reported as a final failure by the worker instead.
+        attempts: 1,
         backoff: { type: 'exponential', delay: 5000 },
         removeOnComplete: 100,
         removeOnFail: 500,
@@ -2083,4 +2118,7 @@ export const PUSH_QUEUE_JOBS: ReadonlySet<JobName> = new Set([
     // the same fan-out shape (one job per person) and the same reason to keep
     // it off the main worker's limiter budget.
     'person-push-summary',
+    // The end-of-window channel push (owner ruling 2026-12-21): one job per
+    // person per held window, the same fan-out shape as the sends it closes.
+    'channel-push-trailing',
 ]);

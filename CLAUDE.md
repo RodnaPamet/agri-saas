@@ -5254,6 +5254,24 @@ the claim fails OPEN (no Redis, an error, or >250 ms) — a missed throttle cost
 one extra push, a failed push costs the message. Banner replacement
 (`collapseKey`) and `CHANNEL_POST_LIMIT` were the only bounds before it.
 
+**A held event is HELD, never dropped.** The first version skipped it, so «A
+mentions you at 0 s, B answers your question at 8 s» never told you about B.
+Now three things happen to a held event:
+- It is noted in a per-window Redis set.
+- Its own `person-push-send` still runs, with `throttled: true`. At night that
+  writes its `PersonPushDeferral` row, so the 06:00 summary counts every held
+  mention. By day it sends nothing.
+- ONE `channel-push-trailing` per (person, channel, window), deduplicated by
+  `jobId`, runs just after the window closes. It re-checks mute, ban, block
+  (`blockedAmong`) and post visibility. It then claims the NEXT window, so it
+  stands down when a fresh event already pushed. Finally it sends «Има още за
+  Вас в {channel}», linking to «За Вас». It never writes a deferral row
+  (`trailing: true`), because each event wrote its own.
+
+A held event whose note cannot be written is SENT (fail open). A push that
+fails to enqueue releases its window, so it cannot hide the next one.
+`tests/integration/channel-push-throttle.test.ts` executes all of this.
+
 `tests/load/channel-feed.js` refuses a production `BASE_URL` in `setup()`.
 Measured p95 262.3ms over 13,935 trips against 2,000 members, on the load-test
 workflow's runner. Runbook: `tests/load/README.md`. Note:

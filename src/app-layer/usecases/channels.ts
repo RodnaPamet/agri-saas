@@ -62,7 +62,13 @@
  * being flooded can be slowed without a deploy.
  */
 import { prisma } from '@/lib/prisma';
-import { claimChannelPushSlot } from '@/lib/channels/push-throttle';
+import {
+    TRAILING_PUSH_GRACE_MS,
+    claimChannelPushSlot,
+    noteHeldChannelPush,
+    releaseChannelPushSlot,
+} from '@/lib/channels/push-throttle';
+import type { PersonPushSendPayload } from '@/app-layer/jobs/types';
 import { runInUserContext } from '@/lib/db-context';
 import { runWithoutRls } from '@/lib/db/rls-middleware';
 import { ExchangeRepository } from '@/app-layer/repositories/exchange';
@@ -2668,9 +2674,14 @@ async function reachableTargets(args: ChannelActivityTargets): Promise<ChannelTa
  *
  * Owner ruling 2026-12-21, the P9 standing rule. `claimChannelPushSlot`
  * (`@/lib/channels/push-throttle`) takes a 30 s Redis key per (recipient,
- * channel) before a `person-push-send` is enqueued; a later push in the window
- * is skipped, while its SSE frame still goes out. It fails OPEN, because a
- * missed throttle costs one extra push and a failed push costs the message.
+ * channel) before a `person-push-send` is enqueued. A later event in the
+ * window is HELD, never dropped: it is noted against the window, its own send
+ * runs `throttled` (so quiet hours still write one deferral row per event),
+ * and ONE `channel-push-trailing` per window tells the person at its end that
+ * there is more, after re-checking mute, ban, block and visibility. The SSE
+ * frame is never throttled. Every Redis step fails OPEN, because a missed
+ * throttle costs one extra push and a failed push costs the message — and a
+ * push that fails to enqueue gives its window back.
  */
 function queueChannelActivityNotify(args: ChannelActivityTargets): void {
     afterCommit('channel-activity-notify', async () => {
@@ -2714,20 +2725,18 @@ function queueChannelActivityNotify(args: ChannelActivityTargets): void {
         const claims = await Promise.all(
             targets.map((t) => claimChannelPushSlot(t.userId, args.channelId)),
         );
-        const throttled = claims.filter((ok) => !ok).length;
-        if (throttled > 0) {
+        const held = claims.filter((c) => !c.send).length;
+        if (held > 0) {
             logger.info('channel.push_throttled', {
                 component: 'channels',
                 channelId: args.channelId,
                 recipients: targets.length,
-                throttled,
+                throttled: held,
             });
         }
 
         for (const [i, t] of targets.entries()) {
-            // The SSE frame above already went out; only the interruption is
-            // held back.
-            if (!claims[i]) continue;
+            const claim = claims[i];
             // The RECIPIENT's language, never the author's. `translateFor`
             // with an explicit locale is the rule for anything addressed to
             // somebody else; `getTranslations()` would resolve the request
@@ -2747,10 +2756,12 @@ function queueChannelActivityNotify(args: ChannelActivityTargets): void {
             const pushBody = await translateFor(locale, `${key}.pushBody`, {
                 channel: channelName,
             });
-            await enqueue('person-push-send', {
+            // Everything but `body`, which each enqueue below sets inline:
+            // `push-payload-carries-no-free-text` reads the object literal at
+            // the call, and a payload passed by name would be invisible to it.
+            const payload: Omit<PersonPushSendPayload, 'body'> = {
                 recipientUserId: t.userId,
                 title: await translateFor(locale, `${key}.title`),
-                body: pushBody,
                 // Root-relative, which is the shape agrent-ios asked for: the
                 // server owns it, so correcting it never needs a client
                 // release. NOT tenant-prefixed — a channel has no farm.
@@ -2790,7 +2801,58 @@ function queueChannelActivityNotify(args: ChannelActivityTargets): void {
                 },
                 // P11.2 — the delivery SLO times commit → sent.
                 occurredAt: args.occurredAt.toISOString(),
-            });
+            };
+
+            if (!claim.send) {
+                // HELD by the window. The SSE frame above already went out;
+                // what is held is the interruption, and it is not dropped:
+                //   - the event is noted against the open window, and ONE
+                //     `channel-push-trailing` per window (the jobId dedupes)
+                //     tells the person at its end that there is more;
+                //   - its own send still runs, `throttled`, so quiet hours
+                //     record one deferral row per event for the 06:00 summary.
+                // A note that cannot be written means nothing would ever tell
+                // the person, so the event is sent instead — fail open.
+                const noted = await noteHeldChannelPush(
+                    t.userId, args.channelId, claim.windowId, args.postId,
+                );
+                if (noted) {
+                    await enqueue('person-push-send', {
+                        ...payload,
+                        body: pushBody,
+                        throttled: true,
+                    });
+                    await enqueue(
+                        'channel-push-trailing',
+                        {
+                            recipientUserId: t.userId,
+                            channelId: args.channelId,
+                            windowId: claim.windowId,
+                        },
+                        {
+                            jobId: `channel-push-trailing:${t.userId}:${args.channelId}:${claim.windowId}`,
+                            // A little past the close, so the next claim
+                            // finds the window gone rather than racing it.
+                            delay: claim.endsInMs + TRAILING_PUSH_GRACE_MS,
+                        },
+                    );
+                    continue;
+                }
+            }
+
+            try {
+                await enqueue('person-push-send', {
+                    ...payload,
+                    body: pushBody,
+                });
+            } catch (err) {
+                // A push that never got enqueued must not hide the next one
+                // for 30 s: give the window back, then fail as before.
+                if (claim.send && claim.windowId) {
+                    await releaseChannelPushSlot(t.userId, args.channelId, claim.windowId);
+                }
+                throw err;
+            }
         }
     });
 }
