@@ -11,6 +11,7 @@ import { USAGE_EVENT_RETENTION_DAYS } from '@/app-layer/telemetry/usage-events';
 import { RAW_POSITION_RETENTION_DAYS } from '@/lib/machines/fleet-view';
 import { INSURANCE_LEAD_RETENTION_DAYS } from '@/app-layer/jobs/insurance-lead-retention';
 import { REFERRAL_LEAD_RETENTION_DAYS } from '@/app-layer/jobs/referral-lead-retention';
+import { DSA_RECORD_RETENTION_YEARS } from '@/app-layer/jobs/dsa-record-retention';
 import {
     BACKUP_DUMP_RETENTION_DAYS,
     BACKUP_DUMP_SOFT_DELETE_DAYS,
@@ -106,7 +107,7 @@ export default async function PrivacyPage() {
             key: 'social',
             body: ['socialDm', 'socialDmOperator', 'socialChannels', 'socialProfile', 'socialReferrals'],
         },
-        { key: 'moderation', body: ['moderationNotices', 'moderationDecisions'] },
+        { key: 'moderation', body: ['moderationNotices', 'moderationDecisions', 'moderationRetention'] },
         // Every number comes from `@/lib/privacy/backup-retention`, each pinned
         // to the configuration that enforces it. `{restoreDays}` is how far
         // back we can RESTORE; `{backupMaxDays}` is how long a copy can EXIST
@@ -194,6 +195,7 @@ export default async function PrivacyPage() {
                                 literal `{graceDays}` after an edit. */}
                             {t(line, {
                                 graceDays: DELETION_GRACE_DAYS,
+                                dsaYears: DSA_RECORD_RETENTION_YEARS,
                                 backupDays: BACKUP_DUMP_RETENTION_DAYS,
                                 backupSoftDays: BACKUP_DUMP_SOFT_DELETE_DAYS,
                                 restoreDays: BACKUP_PITR_WINDOW_MAX_DAYS,

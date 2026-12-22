@@ -28,7 +28,7 @@ const page = blankNonCode(fs.readFileSync(path.join(ROOT, 'src/app/privacy/page.
 
 const KEYS = [
     'socialTitle', 'socialDm', 'socialDmOperator', 'socialChannels', 'socialProfile', 'socialReferrals',
-    'moderationTitle', 'moderationNotices', 'moderationDecisions',
+    'moderationTitle', 'moderationNotices', 'moderationDecisions', 'moderationRetention',
     'backupsTitle', 'backupsBody', 'backupsErasure',
     'deletePosts',
 ] as const;
@@ -105,6 +105,24 @@ describe('the load-bearing facts', () => {
         expect(en.socialDmOperator).toMatch(/voice note in it is not copied/i);
         expect(bg.moderationNotices).toMatch(/копира се само текст/i);
         expect(bg.socialDmOperator).toMatch(/гласово съобщение в него не се копира/i);
+    });
+
+    it('trust & safety records: the period is the job\'s constant, and the notice names what is held past it', () => {
+        // OD34: six years, enforced by `dsa-record-retention`. The number is a
+        // parameter so the notice cannot disagree with the job.
+        for (const cat of [en, bg]) {
+            expect(cat.moderationRetention).toContain('{dsaYears}');
+            expect(cat.moderationRetention).not.toMatch(/\b6\b|six|шест/i);
+        }
+        expect(page).toContain("import { DSA_RECORD_RETENTION_YEARS } from '@/app-layer/jobs/dsa-record-retention'");
+        expect(page).toContain('dsaYears: DSA_RECORD_RETENTION_YEARS');
+        // What the job keeps past the period (undecided, undelivered, in force).
+        expect(en.moderationRetention).toMatch(/not yet decided/);
+        expect(en.moderationRetention).toMatch(/not yet delivered/);
+        expect(en.moderationRetention).toMatch(/still in effect/);
+        expect(bg.moderationRetention).toMatch(/още няма решение/);
+        expect(bg.moderationRetention).toMatch(/още не е доставено/);
+        expect(bg.moderationRetention).toMatch(/още действа/);
     });
 
     it('backups: how far back we can RESTORE and how long a copy can EXIST are separate parameters', () => {
