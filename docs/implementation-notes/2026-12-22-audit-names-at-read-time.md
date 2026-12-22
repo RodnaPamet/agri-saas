@@ -22,10 +22,14 @@ extension's diffs, so none of that is repeated here.
   `hashForLog`, an HMAC under the lookup key over `auth-log:<address>`, so it
   never equals a stored `emailHash`. It never throws; a missing key yields a
   fixed marker, so a sign-in cannot fail on a log field.
-- **Diffs** redact a member's plant-protection certificates
-  (`applicatorCertNo`, `agronomistCertNo`, `agronomistName`), on the membership
-  and inside a spray entry's `conditionsJson` snapshot, through #3818's
-  `protectedFieldsOf`, the one function.
+- **Diffs** redact plaintext person data through #3818's `protectedFieldsOf`,
+  the one function: every `OTHER_PERSON_REFERENCES` column that holds a
+  contact, name or address (all but ids and `NOT_A_PERSON`; a price-only
+  listing edit used to copy the seller's phone into the chain), and a member's
+  plant-protection certificates (`applicatorCertNo`, `agronomistCertNo`,
+  `agronomistName`), on the membership and inside a spray entry's
+  `conditionsJson` snapshot. Derived from the registry, so a column classified
+  there is covered with no second list.
 - **Rent payments** name the lease by id.
 
 ## Decisions

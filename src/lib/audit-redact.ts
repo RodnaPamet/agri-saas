@@ -13,6 +13,7 @@ import { createHash } from 'crypto';
 
 import { ALL_ENCRYPTED_FIELD_NAMES, getEncryptedFields } from '@/lib/security/encrypted-fields';
 import { PII_MANAGED_MODELS, _getPiiFieldMap } from '@/lib/security/pii-middleware';
+import { OTHER_PERSON_REFERENCES } from '@/lib/privacy/personal-data-registry';
 
 // ─── Sensitive field patterns (case-insensitive match) ───
 const SENSITIVE_PATTERNS = [
@@ -143,15 +144,32 @@ const PROTECTED_BY_MODEL = new Map<string, ReadonlySet<string>>();
 
 /**
  * Plaintext columns that hold a PERSON's data and are not in either manifest
- * (2026-12-22). A member's plant-protection certificates sit on the membership
- * in clear, and a spray entry snapshots them into `conditionsJson` (as
- * `operatorCertNo`, `agronomistCertNo`, `agronomistName`), which a nested walk
- * reaches through `ANY_PROTECTED_FIELD`. Erasure clears the membership; an
- * audit diff could not be cleared after it, so the value never goes in.
+ * (2026-12-22). An audit diff is hash-chained and outlives an erasure, so the
+ * value never goes in; `changedFields` still says the column changed.
+ *
+ * - Every `OTHER_PERSON_REFERENCES` column that holds a contact, name or
+ *   address, i.e. all but an id (`…Id` / `…ById`, which names a row) and
+ *   `NOT_A_PERSON`. A listing edit sends every field, so a price-only change
+ *   used to copy the seller's phone (`ExchangeListing.sellerContact`) into the
+ *   chain. Derived, so a column classified there is covered here with no
+ *   second list.
+ * - A member's plant-protection certificates, on the membership in clear. A
+ *   spray entry snapshots them into `conditionsJson` (as `operatorCertNo`,
+ *   `agronomistCertNo`, `agronomistName`), which a nested walk reaches through
+ *   `ANY_PROTECTED_FIELD`.
  */
-const PERSON_DATA_FIELDS: Readonly<Record<string, readonly string[]>> = {
-    TenantMembership: ['applicatorCertNo', 'agronomistCertNo', 'agronomistName'],
-};
+const PERSON_DATA_FIELDS: ReadonlyMap<string, readonly string[]> = (() => {
+    const byModel = new Map<string, string[]>([
+        ['TenantMembership', ['applicatorCertNo', 'agronomistCertNo', 'agronomistName']],
+    ]);
+    for (const [key, entry] of Object.entries(OTHER_PERSON_REFERENCES)) {
+        if (entry.decision === 'NOT_A_PERSON') continue;
+        const [model, column] = key.split('.') as [string, string];
+        if (/(Id|ById)$/.test(column)) continue;
+        byModel.set(model, [...(byModel.get(model) ?? []), column]);
+    }
+    return byModel;
+})();
 const NESTED_PERSON_DATA_FIELDS = ['operatorCertNo', 'applicatorCertNo', 'agronomistCertNo', 'agronomistName'];
 
 function piiFields(model: string): string[] {
@@ -168,7 +186,7 @@ export function protectedFieldsOf(model: string): ReadonlySet<string> {
         fields = new Set([
             ...(getEncryptedFields(model) ?? []),
             ...piiFields(model),
-            ...(PERSON_DATA_FIELDS[model] ?? []),
+            ...(PERSON_DATA_FIELDS.get(model) ?? []),
         ]);
         PROTECTED_BY_MODEL.set(model, fields);
     }
