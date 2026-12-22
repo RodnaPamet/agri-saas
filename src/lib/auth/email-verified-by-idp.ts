@@ -22,7 +22,15 @@
  * somebody else may have made. The person is signed in through the provider
  * and can set a password again from the reset flow.
  *
- * Declarations are cleared only when there WAS a pre-proof password. A row
+ * ## A FARM's own provider does not count, and leaves something to retire
+ *
+ * Only Google, Entra and Apple are callers. A provider a farm runs says what
+ * its owner tells it to, so a farm's SAML or OIDC sign-in never writes
+ * `emailVerified`. An unproved row such a provider is linked to
+ * (`UserIdentityLink`) may have been used by whoever runs it, so the first real
+ * proof retires its access and declarations too.
+ *
+ * Declarations are cleared only when there WAS such a pre-proof way in. A row
  * without one was created by a provider (or by staff), so its declarations
  * were made by the person now signing in, and asking them again would be
  * noise.
@@ -46,7 +54,11 @@ export async function markEmailVerifiedByIdp(userId: string): Promise<void> {
     const now = new Date();
     const retired = await prisma.$transaction(async (tx) => {
         const reset = await tx.user.updateMany({
-            where: { id: userId, emailVerified: null, passwordHash: { not: null } },
+            where: {
+                id: userId,
+                emailVerified: null,
+                OR: [{ passwordHash: { not: null } }, { identityLinks: { some: {} } }],
+            },
             data: {
                 emailVerified: now,
                 passwordHash: null,

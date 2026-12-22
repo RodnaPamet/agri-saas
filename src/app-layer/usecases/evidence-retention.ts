@@ -8,15 +8,22 @@
  */
 import { Prisma, RetentionPolicy } from '@prisma/client';
 import { RequestContext } from '../types';
-import { assertCanRead, assertCanWrite, assertCanAdmin } from '../policies/common';
+import { assertCanRead, assertCanWrite, assertCanAdmin, assertNotWithheld } from '../policies/common';
 import { logEvent } from '../events/audit';
 import { runInTenantContext } from '@/lib/db-context';
-import { codedNotFound } from '@/lib/errors/types';
+import { codedForbidden, codedNotFound } from '@/lib/errors/types';
 import { runEvidenceRetentionSweep } from '../jobs/retention';
+
+/** Ceiling on the two lists below; each is ordered so the rows that matter come first. */
+const RETENTION_LIST_LIMIT = 500;
 
 /**
  * Update retention settings on an evidence record.
- * ADMIN/EDITOR only.
+ *
+ * ADMIN/EDITOR, except that only an ADMIN may bring the end CLOSER: a date
+ * already past, or one earlier than the record has. The sweep archives on that
+ * date, and deleting evidence outright is an admin act. Setting a first future
+ * date, extending one and clearing it stay open to a writer.
  */
 export async function updateEvidenceRetention(
     ctx: RequestContext,
@@ -28,6 +35,7 @@ export async function updateEvidenceRetention(
     },
 ) {
     assertCanWrite(ctx);
+    assertNotWithheld(ctx, 'evidence.edit');
 
     return runInTenantContext(ctx, async (db) => {
         const evidence = await db.evidence.findFirst({
@@ -54,6 +62,17 @@ export async function updateEvidenceRetention(
             const days = data.retentionDays ?? evidence.retentionDays ?? 0;
             const base = evidence.createdAt;
             updateData.retentionUntil = new Date(base.getTime() + days * 86_400_000);
+        }
+
+        const next = updateData.retentionUntil;
+        const currentEnd = evidence.retentionUntil?.getTime();
+        if (next instanceof Date && !ctx.permissions.canAdmin && next.getTime() !== currentEnd) {
+            if (next.getTime() < Date.now() || (currentEnd !== undefined && next.getTime() < currentEnd)) {
+                throw codedForbidden(
+                    'EVIDENCE_RETENTION_SHORTEN_NOT_PERMITTED',
+                    'Only a farm administrator can shorten how long evidence is kept.',
+                );
+            }
         }
 
         const updated = await db.evidence.update({
@@ -89,6 +108,7 @@ export async function updateEvidenceRetention(
  */
 export async function listExpiringEvidence(ctx: RequestContext, days: number = 30) {
     assertCanRead(ctx);
+    assertNotWithheld(ctx, 'evidence.view');
     const future = new Date(Date.now() + days * 86_400_000);
 
     return runInTenantContext(ctx, (db) =>
@@ -100,6 +120,7 @@ export async function listExpiringEvidence(ctx: RequestContext, days: number = 3
                 deletedAt: null,
             },
             orderBy: { retentionUntil: 'asc' },
+            take: RETENTION_LIST_LIMIT,
         }),
     );
 }
@@ -109,6 +130,7 @@ export async function listExpiringEvidence(ctx: RequestContext, days: number = 3
  */
 export async function listExpiredEvidence(ctx: RequestContext) {
     assertCanRead(ctx);
+    assertNotWithheld(ctx, 'evidence.view');
 
     return runInTenantContext(ctx, (db) =>
         db.evidence.findMany({
@@ -118,6 +140,7 @@ export async function listExpiredEvidence(ctx: RequestContext) {
                 deletedAt: null,
             },
             orderBy: { expiredAt: 'desc' },
+            take: RETENTION_LIST_LIMIT,
         }),
     );
 }
@@ -127,6 +150,7 @@ export async function listExpiredEvidence(ctx: RequestContext) {
  */
 export async function archiveEvidence(ctx: RequestContext, evidenceId: string) {
     assertCanWrite(ctx);
+    assertNotWithheld(ctx, 'evidence.edit');
 
     return runInTenantContext(ctx, async (db) => {
         const evidence = await db.evidence.findFirst({
@@ -162,6 +186,7 @@ export async function archiveEvidence(ctx: RequestContext, evidenceId: string) {
  */
 export async function unarchiveEvidence(ctx: RequestContext, evidenceId: string) {
     assertCanWrite(ctx);
+    assertNotWithheld(ctx, 'evidence.edit');
 
     return runInTenantContext(ctx, async (db) => {
         const evidence = await db.evidence.findFirst({
@@ -210,6 +235,7 @@ export async function runRetentionSweepUsecase(
  */
 export async function getRetentionMetrics(ctx: RequestContext) {
     assertCanRead(ctx);
+    assertNotWithheld(ctx, 'evidence.view');
     const now = new Date();
     const in30Days = new Date(Date.now() + 30 * 86_400_000);
 

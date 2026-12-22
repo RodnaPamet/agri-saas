@@ -472,7 +472,10 @@ describe('the typed bypass is actually USED — not a control that only exists',
         // already have a deferral row (see the file ceiling above). The WRITE
         // stays the one site in `person-push-send.ts`, now `holdPersonPushes`.
         // 36 -> 37: the deployment-wide AI token SUM (see the file count above).
-        expect(sites.length).toBeLessThanOrEqual(37);
+        // 37 -> 39: `apns.ts` asks whether the session that registered a phone
+        // is still live, and removes the row when it is not. Same reason and
+        // the same one-recipient bound as the reads beside them.
+        expect(sites.length).toBeLessThanOrEqual(39);
 
         // The floor, and it is an INVARIANT rather than a second hardcoded
         // number: every file that bypasses contains at least one call, so

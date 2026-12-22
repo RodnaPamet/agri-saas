@@ -181,6 +181,61 @@ describeFn('land rent — real database', () => {
         await setLeaseProperties(A, ids.leaseKg, { propertyIds: [ids.p2], rates: [{ propertyId: ids.p2, rentAmount: 40 }] });
     });
 
+    it('credits an owner with their part of a payment, whatever is filtered or unrecorded', async () => {
+        const parcel = await globalPrisma.parcel.findFirstOrThrow({ where: { tenantId: TENANT_A } });
+        const season = YEAR + 2;
+        const newLease = async (lessorName: string, rentUnit: string | null, propertyIds: string[]) => {
+            const { id } = await globalPrisma.parcelLease.create({
+                data: { tenantId: TENANT_A, parcelId: parcel.id, lessorName, rentAmount: 100, rentUnit, startDate: new Date(Date.UTC(season, 0, 1)) },
+            });
+            await setLeaseProperties(A, id, { propertyIds });
+            return id;
+        };
+        const pay = (leaseId: string, amountPaid: number, unit: string) =>
+            globalPrisma.leasePayment.create({ data: { tenantId: TENANT_A, leaseId, seasonYear: season, amountPaid, unit, paidAt: new Date() } });
+        const prop = async (n: number, locality: string) =>
+            (await createLandProperty(A, { cadastralId: `99872-1-${n}`, areaDca: 50, locality })).id;
+        const [north, south, half, foreign] = [await prop(1, 'СИНТ-С'), await prop(2, 'СИНТ-Ю'), await prop(3, 'СИНТ-П'), await prop(4, 'СИНТ-Д')];
+        const person = async (fullName: string, propertyId: string, denominator: number) => {
+            const { id } = await createLandOwner(A, { fullName });
+            await setLandOwnerShares(A, id, { shares: [{ propertyId, numerator: 1, denominator }] });
+            return id;
+        };
+        const n = await person('Синт Северов', north, 1);
+        const s = await person('Синт Южнов', south, 1);
+        const h = await person('Синт Половинов', half, 2);
+        await person('Синт Друг', foreign, 1);
+
+        // One contract over two localities, 5,000 EUR each, paid in full.
+        const both = await newLease('Синт Двама', '€/дка', [north, south]);
+        await pay(both, 10_000, '€/дка');
+        // Half of an имот recorded: 2,500 of 5,000 EUR owed to a known person.
+        const partial = await newLease('Синт Половин', '€/дка', [half]);
+        await pay(partial, 5_000, '€/дка');
+        // Paid in kilograms on a euro contract.
+        const other = await newLease('Синт Килограми', '€/дка', [foreign]);
+        await pay(other, 700, 'кг/дка');
+
+        const all = await getOwnerRentRoll(A, { seasonYear: season });
+        expect(owner(all, n)).toMatchObject({ rentEur: 5000, paidEur: 5000, dueEur: 0 });
+        expect(owner(all, s)).toMatchObject({ rentEur: 5000, paidEur: 5000, dueEur: 0 });
+        expect(owner(all, h)).toMatchObject({ rentEur: 2500, paidEur: 2500, dueEur: 0 });
+
+        // What nobody was credited with is said, with its amount.
+        const loose = all.unresolved
+            .filter((u) => u.reason === 'PAYMENT_NOT_SHARED')
+            .map((u) => [u.lessorName, u.amount, u.unit]);
+        expect(loose).toEqual([['Синт Килограми', 700, 'кг/дка']]);
+        const incomplete = all.unresolved.filter((u) => u.reason === 'SHARES_INCOMPLETE').map((u) => [u.lessorName, u.paidEur]);
+        expect(incomplete).toContainEqual(['Синт Половин', 2500]);
+
+        // Narrowing the page does not change what a person was paid.
+        const narrowed = await getOwnerRentRoll(A, { seasonYear: season, locality: 'СИНТ-С' });
+        expect(owner(narrowed, n)).toMatchObject({ paidEur: 5000, dueEur: 0 });
+        expect(owner(narrowed, s)).toBeUndefined();
+        expect(narrowed.unresolved).toEqual([]);
+    });
+
     it('shows another farm nothing', async () => {
         const other = await getOwnerRentRoll(B, { seasonYear: YEAR });
         expect(other.owners).toEqual([]);

@@ -203,7 +203,15 @@ export class DashboardRepository {
             where: { tenantId: ctx.tenantId },
             orderBy: { createdAt: 'desc' },
             take: 10,
-            include: { user: { select: { name: true } } },
+            // Never the JSON payload columns; see `AuditLogRepository.list`.
+            select: {
+                id: true,
+                createdAt: true,
+                entity: true,
+                entityId: true,
+                action: true,
+                user: { select: { name: true } },
+            },
         });
     }
 

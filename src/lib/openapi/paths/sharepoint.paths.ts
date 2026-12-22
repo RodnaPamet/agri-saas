@@ -571,10 +571,9 @@ export function registerSharePointPaths(registry: OpenAPIRegistry): void {
             + 'sniff, the AV scan and the metadata strip all apply. A file over '
             + '10 MB, or in a library outside the approved sites, fails on its own '
             + 'line in `errors` without being fetched.\n\n'
-            + '**Synchronous and uncapped.** Unlike the sync below, this does the work '
-            + 'in the request, and `items` has no maximum — so a large selection '
-            + 'holds the connection open for as long as every file takes to fetch and '
-            + 'scan.\n\n'
+            + '**Synchronous, at most 20 items.** Unlike the sync below, this does the '
+            + 'work in the request, so the connection stays open while each file is '
+            + 'fetched and scanned.\n\n'
             + '**A partial failure is still a 201.** `imported`, `failed` and `errors` '
             + 'carry the outcome per item; the status says only that the batch was '
             + 'processed. An empty `items` is refused by the schema, so '
@@ -590,7 +589,8 @@ export function registerSharePointPaths(registry: OpenAPIRegistry): void {
             schema: ImportResultSchema,
         },
         extraResponses: codedErrorResponses({
-            400: 'No items, or an item missing `driveId` or `itemId`.',
+            400: 'No items, an item missing `driveId` or `itemId`, or more than 20 items: '
+                + '`SHAREPOINT_TOO_MANY_ITEMS`, params `limit`.',
             403: UPLOAD_403,
             404: 'No such connection on this farm.',
         }),

@@ -74,6 +74,13 @@ export interface RequestContext {
         canExport: boolean;
     };
 
+    /**
+     * The `UserSession.sessionId` behind this request, when it has one. Absent
+     * for an API key, a job, or a session that predates session tracking, so a
+     * consumer must treat "unknown" as unknown.
+     */
+    userSessionId?: string;
+
     /** Granular UI permission set — custom role–aware when customRoleId is present */
     appPermissions: PermissionSet;
 

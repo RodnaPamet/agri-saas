@@ -257,13 +257,13 @@ describe('GET /api/t/:slug/sso — admin.manage', () => {
     it('lists providers for an ADMIN', async () => {
         mockGetTenantCtx.mockResolvedValue(makeCtx('ADMIN'));
         mockGetTenantSsoConfig.mockResolvedValue([
-            { id: 'p1', protocol: 'OIDC', configJson: { clientSecret: 'shh' } },
+            { id: 'p1', protocol: 'OIDC', configJson: { clientSecret: '••••••••' } },
         ]);
         const res = await ssoGET(makeReq('GET', path), params);
         expect(res.status).toBe(200);
         const body = (await res.json()) as Array<{ configJson: Record<string, unknown> }>;
-        // Secret-masking happens in the handler; verify the response
-        // doesn't echo the literal secret.
+        // The usecase returns a view with the secret already masked, for every
+        // verb; tests/integration/sso-provider-secret.test.ts runs that.
         expect(body[0].configJson.clientSecret).toBe('••••••••');
     });
 

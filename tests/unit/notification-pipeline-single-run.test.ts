@@ -49,8 +49,8 @@ beforeEach(() => {
         default: {
             practice: { findMany: jest.fn().mockResolvedValue([]) },
             policy: { findMany: jest.fn().mockResolvedValue([]) },
-            task: { findMany: jest.fn().mockResolvedValue([]) },
-            evidence: { findMany: jest.fn().mockResolvedValue([]) },
+            task: { groupBy: jest.fn(async () => [{ tenantId: 'tenant-1' }]), findMany: jest.fn().mockResolvedValue([]) },
+            evidence: { groupBy: jest.fn(async () => [{ tenantId: 'tenant-1' }]), findMany: jest.fn().mockResolvedValue([]) },
             user: { findMany: jest.fn().mockResolvedValue([]) },
             tenantMembership: { findMany: jest.fn().mockResolvedValue([]) },
             tenant: { findUnique: jest.fn().mockResolvedValue({ slug: 'test' }) },
@@ -60,8 +60,8 @@ beforeEach(() => {
         prisma: {
             practice: { findMany: jest.fn().mockResolvedValue([]) },
             policy: { findMany: jest.fn().mockResolvedValue([]) },
-            task: { findMany: jest.fn().mockResolvedValue([]) },
-            evidence: { findMany: jest.fn().mockResolvedValue([]) },
+            task: { groupBy: jest.fn(async () => [{ tenantId: 'tenant-1' }]), findMany: jest.fn().mockResolvedValue([]) },
+            evidence: { groupBy: jest.fn(async () => [{ tenantId: 'tenant-1' }]), findMany: jest.fn().mockResolvedValue([]) },
             user: { findMany: jest.fn().mockResolvedValue([]) },
             tenantMembership: { findMany: jest.fn().mockResolvedValue([]) },
             tenant: { findUnique: jest.fn().mockResolvedValue({ slug: 'test' }) },

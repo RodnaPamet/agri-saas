@@ -84,9 +84,14 @@ const EXCLUDED_MODELS = new Set([
  * 2. The record might already be changed by the time we read it
  * 3. For multi-tenant RLS contexts, a separate query might fail
  * Instead we capture changedFields + after snapshot.
+ *
+ * `after` never holds the value of a column that is stored encrypted: this
+ * handler sees PLAINTEXT (see `buildAuditExtension`), so those values are
+ * replaced from the encryption manifests while `changedFields` keeps the name.
  */
 function buildDiffJson(
     action: string,
+    model: string,
     data: Record<string, unknown> | null | undefined,
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- result is the raw Prisma return value; its shape is model-specific and unknown at the middleware layer
     result: any,
@@ -104,7 +109,7 @@ function buildDiffJson(
         }
     }
 
-    const after = redactSensitiveFields(afterRaw);
+    const after = redactSensitiveFields(afterRaw, 0, model);
 
     return {
         changedFields,
@@ -125,10 +130,14 @@ function buildDiffJson(
  * Prisma 7. The new shape composes via `client.$extends({ query })`
  * with per-action handlers.
  *
- * Composition order MATTERS: this extension runs INSIDE soft-delete
- * + PII encryption + field-level encryption. Audit sees the final
- * transformed args (delete → update from soft-delete; encrypted
- * values from PII / field encryption) and logs them post-write.
+ * This extension runs OUTSIDE soft-delete, field encryption and PII
+ * encryption. `$extends` makes the FIRST-declared query extension the
+ * outermost one, so audit is called with the caller's own args and gets the
+ * DECRYPTED result back. This said the opposite until 2026-12-22, and the
+ * conclusion drawn from it — "values are already encrypted by the time audit
+ * sees them" — was false. Two things follow: a delete is logged as the DELETE
+ * the caller asked for, and `buildDiffJson` has to redact encrypted columns
+ * itself.
  *
  * MUST only be wired in Node.js runtime (not Edge) — `appendAuditEntry`
  * pulls in heavy server deps. The wiring at module bottom guards
@@ -217,7 +226,7 @@ function buildAuditExtension() {
                 metadataJson.filterKeys = Object.keys(argsWhere);
             }
 
-            const diffJson = buildDiffJson(operation, updateData, result);
+            const diffJson = buildDiffJson(operation, model, updateData, result);
 
             const detailsJson: Record<string, unknown> = {
                 category: 'entity_lifecycle',
@@ -377,15 +386,17 @@ function buildAuditExtension() {
 //
 // Middleware moved from `prisma.$use(...)` (removed in Prisma 7) to
 // `client.$extends({ query: { ... } })`. Composition order is
-// preserved from the v5 layout — `$extends` chains apply in
-// reverse-call order: the LAST `.$extends(...)` is the OUTERMOST
-// wrapper (intercepts caller first). To match the v5 order
-// (PII outermost → soft-delete → audit innermost), the chain is:
+// CALL order: the FIRST `.$extends(...)` is the OUTERMOST wrapper
+// (intercepts the caller first) and the last is closest to the DB. This
+// comment claimed the reverse until 2026-12-22; it is measured by
+// `tests/integration/audit-rows-carry-no-protected-values.test.ts`.
 //
 //     baseClient
-//       .$extends(audit)        // innermost — closest to DB
-//       .$extends(softDelete)   // middle — delete → update transform
-//       .$extends(piiEncryption) // outermost — first to see args
+//       .$extends(audit)           // outermost — plaintext args + results
+//       .$extends(softDelete)      // delete → update transform
+//       .$extends(fieldEncryption)
+//       .$extends(piiEncryption)
+//       .$extends(rlsTripwire)     // innermost — closest to the DB
 //
 // The Epic A.1 RLS tripwire and Epic B field-level encryption work
 // on per-transaction clients inside `runInTenantContext` (in
@@ -459,21 +470,19 @@ function buildExtended() {
     // during Next 16's "Collecting page data" phase ("p is not a
     // function") which made the static form load-bearing.
     //
-    // Composition order — the tripwire is observation-only so its
-    // position in the chain is irrelevant; placing it outermost
-    // makes the logged model/action match the caller's intent
-    // before soft-delete / PII rewrite.
-    // Composition note: Epic B field-level encryption sits between
-    // soft-delete (which rewrites delete → update) and PII (GAP-21,
-    // which encrypts User/AuditorAccount email/name). Inner-to-outer:
+    // Composition order, outermost (sees the caller first) to innermost:
     //   audit → soft-delete → field-encryption → PII → RLS-tripwire
-    // Field-encryption needs to see the post-soft-delete write args
-    // (so encrypt happens on the rewritten update payload) but BEFORE
-    // PII rewrites where-clauses, since the two cover disjoint
-    // models. The Prisma 7 migration introduced field-encryption as a
-    // separate `withEncryptionExtension` but never wired it back into
-    // the chain — restoring it here restores Epic B's at-rest
-    // contract.
+    // The nesting below reads the other way round, and that is the trap:
+    // `$extends` runs the FIRST-declared query extension first. What each
+    // position buys:
+    //   • audit gets the caller's plaintext args and the decrypted result, so
+    //     it redacts encrypted columns itself (`buildDiffJson`);
+    //   • field-encryption runs after soft-delete, on whatever write is left;
+    //   • field-encryption and PII cover disjoint models, so their order
+    //     relative to each other does not matter;
+    //   • the tripwire only observes.
+    // Do not reverse the chain to "hide" plaintext from audit: audit would
+    // then store ciphertext snapshots, which are no use to a reader either.
     return withRlsTripwireExtension(
         withPiiEncryptionExtension(
             withEncryptionExtension(

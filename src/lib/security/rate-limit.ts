@@ -540,6 +540,27 @@ export const EVIDENCE_IMPORT_LIMIT: RateLimitConfig = {
 };
 
 /**
+ * Generating a crop plan's plantings and tasks: 30 per HOUR per person. One
+ * call can write over a thousand rows, so the default 60/min tier is far more
+ * than a person adjusting a plan and regenerating it needs.
+ */
+export const CROP_PLAN_GENERATE_LIMIT: RateLimitConfig = {
+    maxAttempts: 30,
+    windowMs: 60 * 60 * 1000,
+};
+
+/**
+ * Building a GPS-terminal pack: 30 per HOUR per person, farm-wide and
+ * per-block routes together. Elevation and water reads per parcel, so the read
+ * tier's 120/min is far too many; 30 still covers a farm taking it block by
+ * block.
+ */
+export const TERMINAL_EXPORT_LIMIT: RateLimitConfig = {
+    maxAttempts: 30,
+    windowMs: 60 * 60 * 1000,
+};
+
+/**
  * SCIM provisioning: 300/min per bearer, 600/min per IP.
  *
  * `/api/scim/` is in `PUBLIC_PATH_PREFIXES`, so these requests are NOT

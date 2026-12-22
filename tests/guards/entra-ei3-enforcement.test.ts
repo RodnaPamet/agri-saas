@@ -14,10 +14,10 @@ const exists = (p: string) => fs.existsSync(path.join(ROOT, p));
 describe('EI-3 Entra group → role enforcement', () => {
     const sync = () => read('src/lib/auth/entra-group-sync.ts');
 
-    it('the sync module exposes the enforcement + token-application functions', () => {
+    it('the sync module exposes the one-farm sync and the sign-in entry point', () => {
         expect(exists('src/lib/auth/entra-group-sync.ts')).toBe(true);
         expect(sync()).toMatch(/export async function syncEntraMembershipRole/);
-        expect(sync()).toMatch(/export function applyEntraSyncToToken/);
+        expect(sync()).toMatch(/export async function syncEntraMembershipsAtSignIn/);
     });
 
     it('OWNER is immune to sync + gate', () => {
@@ -43,8 +43,17 @@ describe('EI-3 Entra group → role enforcement', () => {
 
     it('the jwt callback delegates to the sync module', () => {
         const auth = read('src/auth.ts');
-        expect(auth).toMatch(/syncEntraMembershipRole/);
-        expect(auth).toMatch(/applyEntraSyncToToken/);
+        const sync = auth.indexOf('await syncEntraMembershipsAtSignIn(');
+        const claims = auth.indexOf('await applyMembershipClaims(token, user.id)');
+        // Before the claims, or the token names a farm that just refused them.
+        expect(sync).toBeGreaterThan(0);
+        expect(claims).toBeGreaterThan(sync);
+    });
+
+    it('both readers of the verdict ask the one helper', () => {
+        for (const f of ['src/auth.ts', 'src/lib/tenant-context.ts', 'src/lib/auth/api-key-auth.ts']) {
+            expect(read(f)).toMatch(/await farmsHeldByEntraGate\(/);
+        }
     });
 
     it('the role-sync metric recorder exists', () => {

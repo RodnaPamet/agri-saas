@@ -14,17 +14,20 @@
  *   5. Compute `entryHash` over the canonical payload INCLUDING `previousHash`,
  *      and INSERT
  *
- * Step 3 is the subtle one and is inherited deliberately. Timestamping before
- * the lock lets two appends take the same `occurredAt`, and the
- * "latest entry" query orders by `occurredAt DESC, id DESC` — so a tie is
- * broken by cuid, which is not insertion order. Two writers would then chain
- * off the same parent and produce a fork that verifies as two valid chains.
+ * Steps 3 and 4 are the subtle ones and live in `chain-order.ts`, shared by the
+ * three chains. Timestamping before the lock would let two appends take the
+ * same `occurredAt`, and a tie broken by a random id is not insertion order:
+ * the next writer could chain off the earlier of the two and fork the chain.
+ * The lock alone does not prevent it either, since two appends can follow each
+ * other inside one millisecond, so the timestamp is also bumped past the last
+ * entry's.
  */
 import { createHash } from 'crypto';
 import { PrismaClient, PlatformAuditAction } from '@prisma/client';
 import * as prismaModule from '../prisma';
 import { computePlatformEntryHash } from './platform-canonical-hash';
 import { toCanonicalTimestamp } from './canonical-hash';
+import { inChainOrder, readChainTip } from './chain-order';
 
 /**
  * Lazy getter for the default PrismaClient singleton.
@@ -140,18 +143,9 @@ export async function appendPlatformAuditEntry(
             'platform:' + input.scope,
         );
 
-        // 3. Timestamp AFTER the lock — see the module docblock.
-        const occurredAt = toCanonicalTimestamp(new Date());
-
-        // 4. Latest entry in THIS scope's chain.
-        const lastRows: Array<{ entryHash: string }> = await tx.$queryRawUnsafe(
-            `SELECT "entryHash" FROM "PlatformAuditLog"
-             WHERE "scope" = $1
-             ORDER BY "occurredAt" DESC, "id" DESC
-             LIMIT 1`,
-            input.scope,
-        );
-        const previousHash: string | null = lastRows.length > 0 ? lastRows[0].entryHash : null;
+        // 3-4. The last entry of THIS scope's chain, and a timestamp strictly
+        //      later than it. After the lock — see the module docblock.
+        const { previousHash, occurredAt } = await readChainTip(tx, 'platform', input.scope);
 
         // 5. Hash over the canonical payload, previousHash included.
         const entryHash = computePlatformEntryHash({
@@ -215,7 +209,7 @@ export async function verifyPlatformChain(
     client?: PrismaClient,
 ): Promise<PlatformChainVerdict> {
     const db = client || getDefaultPrisma();
-    const rows = await db.$queryRawUnsafe<
+    const stored = await db.$queryRawUnsafe<
         Array<{
             id: string;
             scope: string;
@@ -236,6 +230,7 @@ export async function verifyPlatformChain(
           ORDER BY "occurredAt" ASC, "id" ASC`,
         scope,
     );
+    const rows = inChainOrder(stored, (r) => toCanonicalTimestamp(r.occurredAt));
 
     let expectedPrevious: string | null = null;
     for (const row of rows) {

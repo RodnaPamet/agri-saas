@@ -29,6 +29,7 @@
  * @module auth/api-key-auth
  */
 import crypto from 'crypto';
+import { farmsHeldByEntraGate } from '@/lib/auth/entra-gate';
 import prisma from '@/lib/prisma';
 import { getPermissionsForRole, type PermissionSet } from '@/lib/permissions';
 import { computePermissions } from '@/lib/tenant-context';
@@ -374,7 +375,7 @@ export async function verifyApiKey(
                     deletionRequestedAt: true,
                     tenantMemberships: {
                         where: { status: 'ACTIVE' },
-                        select: { tenantId: true, role: true, customRole: { select: { baseRole: true } } },
+                        select: { tenantId: true, role: true, entraGateDeniedAt: true, customRole: { select: { baseRole: true } } },
                     },
                 },
             },
@@ -406,7 +407,8 @@ export async function verifyApiKey(
 
     // A key acts AS its creator — that is whose id every row it writes carries —
     // so it stands only while the farm exists and that person could still mint
-    // it: not suspended, and an ACTIVE admin of this farm. Computed here rather
+    // it: not suspended, and an ACTIVE admin of this farm whom its Entra group
+    // gate has not refused. Computed here rather
     // than by revoking on each of those events, so there is no path that can
     // forget to, and a reinstated person's integrations resume.
     //
@@ -418,7 +420,8 @@ export async function verifyApiKey(
         apiKey.tenant.deletedAt ||
         apiKey.createdBy.suspendedAt ||
         !creatorRole ||
-        !computePermissions(creatorRole).canAdmin
+        !computePermissions(creatorRole).canAdmin ||
+        (membership && (await farmsHeldByEntraGate([membership])).size > 0)
     ) {
         return { valid: false, reason: 'inactive' };
     }

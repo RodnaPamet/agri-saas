@@ -43,6 +43,30 @@ describe('isOperatorAllowedPath — allowed surfaces', () => {
         expect(isOperatorAllowedPath('/api/t/acme/map-markersx', slug)).toBe(false);
     });
 
+    it('allows the second factor, and nothing else under security', () => {
+        for (const p of [
+            '/t/acme/auth/mfa',
+            '/t/acme/security/mfa',
+            '/api/t/acme/security/mfa/enroll',
+            '/api/t/acme/security/mfa/enroll/start',
+            '/api/t/acme/security/mfa/enroll/verify',
+            '/api/t/acme/security/mfa/challenge/verify',
+        ]) {
+            expect([p, isOperatorAllowedPath(p, slug)]).toEqual([p, true]);
+        }
+        for (const p of [
+            '/t/acme/auth/mfa/other',
+            '/t/acme/security',
+            '/t/acme/security/mfa-policy',
+            '/t/other/auth/mfa',
+            '/api/t/acme/security/mfa',
+            '/api/t/acme/security/mfa/policy',
+            '/api/t/acme/security/mfa/enrollments',
+            '/api/t/acme/security/sessions',
+        ]) {
+            expect([p, isOperatorAllowedPath(p, slug)]).toEqual([p, false]);
+        }
+    });
 });
 
 describe('isOperatorAllowedPath — blocked surfaces', () => {

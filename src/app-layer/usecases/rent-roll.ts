@@ -12,7 +12,7 @@
  * SQL keeps it a single round-trip.
  */
 import type { RequestContext } from '../types';
-import { assertCanRead } from '../policies/common';
+import { assertCanRead, assertNotWithheld } from '../policies/common';
 import { runInTenantContext } from '@/lib/db-context';
 import { REPORT_DAYS } from '@/lib/agro/lease-expiry';
 import { RENT_UNIT_KG, canonicalRentUnit } from '@/lib/agro/rent-units';
@@ -35,6 +35,12 @@ export interface RentRollLessor {
     paid: number;
     /** rentTotal − paid. Negative means overpaid. */
     outstanding: number;
+    /**
+     * Paid this season in a unit that is NOT `rentUnit`, per unit: kilograms
+     * booked before the lease was changed to euro, say. Never part of `paid`,
+     * which settles this row's own obligation, and never dropped either.
+     */
+    paidOther: Array<{ unit: string; amount: number }>;
 }
 
 /** A season total for ONE unit — the roll never sums across units. */
@@ -87,6 +93,7 @@ export async function getRentRoll(
     opts: { expiringWithinDays?: number; locationId?: string; seasonYear?: number } = {},
 ): Promise<RentRoll> {
     assertCanRead(ctx);
+    assertNotWithheld(ctx, 'reports.view');
     const withinDays = opts.expiringWithinDays ?? DEFAULT_EXPIRING_WITHIN_DAYS;
     const seasonYear = opts.seasonYear ?? new Date().getUTCFullYear();
 
@@ -121,7 +128,7 @@ export async function getRentRoll(
                 parcel: { select: { areaHa: true, deletedAt: true } },
                 payments: {
                     where: { deletedAt: null, seasonYear },
-                    select: { amountPaid: true },
+                    select: { amountPaid: true, unit: true },
                 },
             },
             take: ROLL_LEASE_CAP + 1,
@@ -151,6 +158,7 @@ export async function getRentRoll(
             rentTotal: number;
             hasRent: boolean;
             paid: number;
+            paidOther: Map<string, number>;
         }
         const groups = new Map<string, Acc>();
         for (const l of leases) {
@@ -158,7 +166,6 @@ export async function getRentRoll(
             const amount = l.rentAmount != null ? Number(l.rentAmount) : null;
             // Not in the register's season (it ran in another year): the contract's own figures.
             const rent = (perPerson.has(l.id) ? season?.leaseRent.get(l.id) : undefined) ?? (amount != null ? amount * dca : null);
-            const paid = l.payments.reduce((s, p) => s + Number(p.amountPaid), 0) + (paidOut.get(l.id) ?? 0);
             const key = `${l.lessorName}\u0000${l.lessorEik ?? ''}\u0000${l.rentUnit ?? ''}`;
             const acc = groups.get(key) ?? {
                 lessorName: l.lessorName,
@@ -169,12 +176,25 @@ export async function getRentRoll(
                 rentTotal: 0,
                 hasRent: false,
                 paid: 0,
+                paidOther: new Map<string, number>(),
             };
             acc.leaseCount += 1;
             acc.leasedDca += dca;
             acc.rentTotal += rent ?? 0;
             acc.hasRent = acc.hasRent || rent != null;
-            acc.paid += paid;
+            // Paid out per person, which is always in the contract's own unit.
+            acc.paid += paidOut.get(l.id) ?? 0;
+            // A payment settles the lease only in the lease's own unit. The two
+            // can differ: editing a lease's unit leaves its payments as they
+            // were booked, and a payment may name another recordable unit. One
+            // with no unit was booked in whatever the lease said.
+            const leaseUnit = canonicalRentUnit(l.rentUnit);
+            for (const p of l.payments) {
+                const unit = canonicalRentUnit(p.unit) ?? leaseUnit;
+                const amountPaid = Number(p.amountPaid);
+                if (unit === null || unit === leaseUnit) acc.paid += amountPaid;
+                else acc.paidOther.set(unit, (acc.paidOther.get(unit) ?? 0) + amountPaid);
+            }
             groups.set(key, acc);
         }
 
@@ -191,6 +211,7 @@ export async function getRentRoll(
                     rentTotal,
                     paid: places(g.paid),
                     outstanding: places((rentTotal ?? 0) - g.paid),
+                    paidOther: [...g.paidOther].map(([unit, amount]) => ({ unit, amount: places(amount) })),
                 };
             })
             .sort(

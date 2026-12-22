@@ -163,7 +163,9 @@ async function processJob(job: Job) {
 
     const startTime = performance.now();
 
-    log.info({ jobName, jobId: job.id, payload: job.data }, 'processing job');
+    // Field NAMES only: a payload can carry a message body or an address, and
+    // this line is kept in the container log for every job.
+    log.info({ jobName, jobId: job.id, payloadKeys: Object.keys(job.data ?? {}) }, 'processing job');
 
     // GAP-22: forward the BullMQ Job's progress channel so
     // executors that report mid-run progress (currently

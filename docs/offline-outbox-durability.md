@@ -200,10 +200,13 @@ farmer knows did not go. The wizard disables Send while offline and says so.
   or (different tenant) earns a 403. So `enqueue` stamps `queuedByUserId`
   from `current-user.ts`, and `flushOutbox` skips a foreign item: never
   sent, never dropped, and SURFACED (`snapshot.foreign`) so held work is not
-  invisible. Since #761 a 403 no longer destroys anything either — the
-  401/403 arm in `sync.ts` (mirrored in `public/sw.js`) RETAINS the item,
-  marks `blocked: 'auth'` and BREAKS the pass, because the server refused the
-  SESSION, not the work. That is also why the skip still earns its keep: an
+  invisible. Since #761 a 403 no longer destroys anything either: a 401, or a
+  403 about the SESSION (`isSessionRefusal` in `sync.ts`, copied by hand in
+  `public/sw.js`), RETAINS the item, marks `blocked: 'auth'` and BREAKS the
+  pass. A 403 whose code is about that one write (`ROLE_PERMISSION_WITHHELD`,
+  `TREATMENT_EDIT_NOT_PERMITTED`) parks the item `refused` and the pass goes
+  on, or it would hold everything queued behind it. A 403 with no readable code
+  counts as the session, the safe side. That is also why the skip still earns its keep: an
   unskipped foreign item would park as auth-blocked and stop the drain for
   the operator who IS signed in, and nothing in the codebase ever clears a
   `blocked` flag, so the park is permanent rather than a deferral.

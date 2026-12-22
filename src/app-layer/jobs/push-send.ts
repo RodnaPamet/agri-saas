@@ -48,6 +48,7 @@ import type { RequestContext } from '../types';
 import { getPermissionsForRole } from '@/lib/permissions';
 import { runInTenantContext } from '@/lib/db-context';
 import { resolveDelivery } from '@/app-layer/notifications/resolve-delivery';
+import { findActiveRecipient } from '@/app-layer/notifications/active-recipients';
 import { enqueue } from './queue';
 import { jobIdFor } from './job-id';
 import { sendWebPushToUser } from '@/lib/notifications/web-push';
@@ -103,7 +104,8 @@ export async function runPushSend(payload: PushSendPayload): Promise<PushSendRes
     // and each returning quietly — and a log line of "attempted 2, delivered
     // 0" that means nothing was reachable reads exactly like one where both
     // calls failed.
-    const { preference, devices } = await runInTenantContext(ctx, async (db) => {
+    const { member, preference, devices } = await runInTenantContext(ctx, async (db) => {
+        const recipient = await findActiveRecipient(db, tenantId, recipientUserId);
         const pref = await db.userNotificationPreference.findUnique({
             where: { userId_tenantId: { userId: recipientUserId, tenantId } },
             select: { delivery: true },
@@ -116,10 +118,19 @@ export async function runPushSend(payload: PushSendPayload): Promise<PushSendRes
         const countOf = (p: 'WEB' | 'IOS') =>
             rows.find((r) => r.platform === p)?._count._all ?? 0;
         return {
+            member: recipient !== null,
             preference: pref?.delivery ?? null,
             devices: { web: countOf('WEB'), ios: countOf('IOS') },
         };
     });
+
+    // Asked again at SEND time, whoever enqueued this: a job can wait out a
+    // night or a backlog, and a person removed in between must not be sent the
+    // farm's content.
+    if (!member) {
+        logger.info('push.suppressed', { component: 'push', collapseKey, reason: 'not-a-member' });
+        return { attempted: 0, delivered: 0 };
+    }
 
     const decision = resolveDelivery({ preference, now: new Date(), devices });
 

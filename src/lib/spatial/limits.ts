@@ -123,6 +123,13 @@ export const MAX_TOTAL_VERTICES = 500_000;
 export const MAX_PARCEL_COUNT = 10_000;
 
 /**
+ * Max parcels in one GPS-terminal pack. Each parcel costs its own elevation
+ * and water-strip reads, so the work grows with the parcel count while one
+ * person waits; a bigger farm downloads block by block.
+ */
+export const MAX_TERMINAL_PACK_PARCELS = 1_000;
+
+/**
  * How long one file may take to read. For KML it is a real deadline: the parse
  * runs in a child process that is killed when it passes. For a shapefile it is
  * a timer beside an asynchronous reader, and `parseWithBudget` in the job says

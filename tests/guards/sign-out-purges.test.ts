@@ -73,7 +73,9 @@ describe('client sign-out purges cached tenant data', () => {
         /location\.(?:href\s*=|assign\(|replace\()\s*(?:new URL\(\s*)?['"`]\/login\b/;
 
     it('a screen that ends the session and navigates to /login purges first', () => {
-        const leaving = files.filter((rel) =>
+        // The sign-in page reloading itself with a status is not leaving a
+        // session: nobody is signed in there.
+        const leaving = files.filter((rel) => rel !== 'src/app/login/page.tsx' &&
             LEAVES_FOR_LOGIN.test(
                 blankNonCode(fs.readFileSync(path.join(ROOT, rel), 'utf8'), { strings: false }),
             ),

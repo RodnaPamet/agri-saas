@@ -56,7 +56,10 @@ of a farm's `FileRecord` bytes may not pass `TENANT_STORAGE_LIMIT_BYTES`
 (default 5 GiB, in both billing modes), and a refusal is `413
 STORAGE_QUOTA_EXCEEDED`. `FileRepository.createPending` enforces it under a
 per-farm lock. A file whose record is refused or rolled back has its bytes
-deleted. `tests/guards/uploads-are-bounded.test.ts` derives the routes and the
+deleted. Photos and recordings in messages and channels belong to a person and
+have no `FileRecord`; `src/lib/upload/person-media-quota.ts` holds them to 1 GiB
+per person (`413 CHAT_MEDIA_QUOTA_EXCEEDED`).
+`tests/guards/uploads-are-bounded.test.ts` derives the routes and the
 record creators, so a new upload surface fails until it is bounded.
 
 To see how much farms hold: `SELECT "tenantId", SUM("sizeBytes") FROM

@@ -81,6 +81,15 @@ describeFn('getTenantCtx — session holds', () => {
         await prisma.$disconnect();
     });
 
+    it('carries the session behind the request, and leaves it unset when unknown', async () => {
+        // Push registration links a phone to it, so a dropped value would
+        // leave every phone unlinked with nothing failing.
+        signedInAs(editorId, { userSessionId: 'session-1' });
+        await expect(ctx(api('/journal'))).resolves.toMatchObject({ userSessionId: 'session-1' });
+        signedInAs(editorId);
+        expect((await ctx(api('/journal'))).userSessionId).toBeUndefined();
+    });
+
     describe('machine operator', () => {
         it('is refused another screen\'s API although the claim says ADMIN', async () => {
             signedInAs(operatorId);
