@@ -872,7 +872,7 @@ function LocationDetailBody() {
             <SeuExportDialog open={showSeuExport} setOpen={setShowSeuExport} locationId={locationId} />
             {tab === 'overview' && (
                 <div className="space-y-default">
-                    <SmartDefaultsBanner data={smartQ.data} />
+                    <SmartDefaultsBanner data={smartQ.data} locationId={locationId} />
                     {/* Compact info row below the tabs — just the two headline
                         figures (parcel count + total area). */}
                     <dl className="grid grid-cols-2 gap-default text-sm">
@@ -979,7 +979,7 @@ function LocationDetailBody() {
 
             {tab === 'map' && (
                 <div className="space-y-default">
-                    <SmartDefaultsBanner data={smartQ.data} />
+                    <SmartDefaultsBanner data={smartQ.data} locationId={locationId} />
                     <div className="flex flex-wrap items-center gap-compact">
                         {/* Satellite index overlays (GEE) — the toggle row +
                             the shared inspection date sit together as one

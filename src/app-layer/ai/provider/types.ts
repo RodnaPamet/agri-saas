@@ -150,9 +150,8 @@ export interface AiCompleteOptions<T = unknown> {
      * replacement field to forward this to. `ClaudeProvider` therefore drops
      * it rather than sending a parameter the API would reject.
      *
-     * It is still honoured by `OpenAiCompatibleProvider` and by the
-     * OpenRouter call in `llm-client.ts`, which is why the option stays on
-     * this shared type instead of being deleted.
+     * It is still honoured by `OpenAiCompatibleProvider`, which is why the
+     * option stays on this shared type instead of being deleted.
      *
      * So a caller setting this gets different behaviour per provider. That is
      * stated here because the alternative — a field that looks universal and

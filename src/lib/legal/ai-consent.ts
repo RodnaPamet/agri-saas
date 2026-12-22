@@ -31,7 +31,7 @@
  *
  * Jobs that call the provider for the PLATFORM rather than for a person's
  * request — news extraction, МЗХ readers, support-scheme extraction, notice
- * scoring, the agronomy copilot's signal explanations, the supplier-leaflet
+ * scoring, the supplier-leaflet
  * reader run by the platform operator — are not gated here. They are listed in
  * `docs/implementation-notes/2026-12-21-ai-consent.md`. The ONE job that does
  * process a person's own words, `memory-extract`, skips anyone without current

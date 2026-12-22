@@ -2549,6 +2549,11 @@
       "documented": true
     },
     {
+      "path": "/api/t/{tenantSlug}/locations/{id}/warning-explanation",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/machines",
       "status": "live",
       "documented": true

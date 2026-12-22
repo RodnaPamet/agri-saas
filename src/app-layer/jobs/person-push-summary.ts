@@ -195,7 +195,18 @@ export async function runPersonPushSummary(
                         conversationId: true,
                     },
                 }),
-                db.personPushDeferral.count({ where }),
+                // DISTINCT posts, not rows: one held channel post can carry
+                // two rows (its own `throttled` send and the trailing job can
+                // both write one), and the copy names a real number. A row with
+                // no post (a direct message) is its own item. Prisma's
+                // `distinct` would fold every NULL `postId` into one, hence SQL.
+                db.$queryRaw<Array<{ total: bigint }>>`
+                    SELECT (COUNT(*) FILTER (WHERE "postId" IS NULL)
+                            + COUNT(DISTINCT "postId"))::bigint AS total
+                    FROM "PersonPushDeferral"
+                    WHERE "recipientUserId" = ${recipientUserId}
+                      AND "settledAt" IS NULL
+                `.then((r) => Number(r[0]?.total ?? 0)),
                 // Rows «За Вас» would not show. Counted in the DATABASE and
                 // bounded, because the destination rule is about EVERY
                 // unsettled row and `take: 2` cannot see past the second.

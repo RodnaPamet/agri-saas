@@ -10,8 +10,8 @@ import { type Locale } from '@/lib/i18n/locales';
  * agronomy explanations, photo recommendations, the safety advisor, risk
  * suggestions) appends this". Measured 2026-11-16, the importers are
  * `field-briefing.ts`, `news-event-extractor.ts`, `support-scheme-extractor.ts`
- * and `llm-client.ts` — and two of those three surfaces are EXTRACTORS whose
- * output is structured data rather than prose.
+ * and `warning-explainer.ts` (2026-12-22, #3773) — and two of those are
+ * EXTRACTORS whose output is structured data rather than prose.
  *
  * The **assistant** was not among them, and it is the most conversational
  * surface in the product. A coverage sentence that enumerates surfaces and

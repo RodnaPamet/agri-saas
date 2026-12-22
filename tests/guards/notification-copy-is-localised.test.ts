@@ -9,7 +9,7 @@
  *
  *   assignment.ts   TASK_ASSIGNED, ASSET_ASSIGNED
  *   task-due.ts     week / day / today
- *   agro.ts         spray window, disease risk, copilot
+ *   agro.ts         spray window, disease risk, copilot (removed 2026-12-22)
  *
  * Eight titles, in a product whose `User.uiLanguage` column defaults to `bg`.
  * Nothing failed, because a notification row stores RENDERED text: the write
