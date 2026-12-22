@@ -141,15 +141,35 @@ const REDACTED = '[REDACTED]';
 
 const PROTECTED_BY_MODEL = new Map<string, ReadonlySet<string>>();
 
+/**
+ * Plaintext columns that hold a PERSON's data and are not in either manifest
+ * (2026-12-22). A member's plant-protection certificates sit on the membership
+ * in clear, and a spray entry snapshots them into `conditionsJson` (as
+ * `operatorCertNo`, `agronomistCertNo`, `agronomistName`), which a nested walk
+ * reaches through `ANY_PROTECTED_FIELD`. Erasure clears the membership; an
+ * audit diff could not be cleared after it, so the value never goes in.
+ */
+const PERSON_DATA_FIELDS: Readonly<Record<string, readonly string[]>> = {
+    TenantMembership: ['applicatorCertNo', 'agronomistCertNo', 'agronomistName'],
+};
+const NESTED_PERSON_DATA_FIELDS = ['operatorCertNo', 'applicatorCertNo', 'agronomistCertNo', 'agronomistName'];
+
 function piiFields(model: string): string[] {
     return (_getPiiFieldMap(model) ?? []).map((spec) => spec.plain);
 }
 
-/** The fields of one model whose values must not leave the encrypted column. */
+/**
+ * The fields of one model whose values must not reach an audit row: those
+ * encrypted at rest, and the plaintext person data in `PERSON_DATA_FIELDS`.
+ */
 export function protectedFieldsOf(model: string): ReadonlySet<string> {
     let fields = PROTECTED_BY_MODEL.get(model);
     if (!fields) {
-        fields = new Set([...(getEncryptedFields(model) ?? []), ...piiFields(model)]);
+        fields = new Set([
+            ...(getEncryptedFields(model) ?? []),
+            ...piiFields(model),
+            ...(PERSON_DATA_FIELDS[model] ?? []),
+        ]);
         PROTECTED_BY_MODEL.set(model, fields);
     }
     return fields;
@@ -163,6 +183,7 @@ export function protectedFieldsOf(model: string): ReadonlySet<string> {
 const ANY_PROTECTED_FIELD: ReadonlySet<string> = new Set([
     ...ALL_ENCRYPTED_FIELD_NAMES,
     ...PII_MANAGED_MODELS.flatMap(piiFields),
+    ...NESTED_PERSON_DATA_FIELDS,
 ]);
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

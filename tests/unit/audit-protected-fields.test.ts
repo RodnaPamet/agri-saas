@@ -108,4 +108,30 @@ describe('audit rows and encrypted fields', () => {
             redactSensitiveFields({ assignee: { id: 'u1', email: MARKER, name: MARKER } }, 0, 'Asset'),
         ).toEqual({ assignee: { id: 'u1', email: '[REDACTED]', name: '[REDACTED]' } });
     });
+
+    it('a member\'s certificates are redacted on the membership and inside a spray snapshot', () => {
+        expect(
+            redactSensitiveFields(
+                { role: 'EDITOR', applicatorCertNo: MARKER, agronomistCertNo: MARKER, agronomistName: MARKER },
+                0,
+                'TenantMembership',
+            ),
+        ).toEqual({
+            role: 'EDITOR',
+            applicatorCertNo: '[REDACTED]',
+            agronomistCertNo: '[REDACTED]',
+            agronomistName: '[REDACTED]',
+        });
+        // A cleared certificate stays readable as cleared.
+        expect(redactSensitiveFields({ applicatorCertNo: null }, 0, 'TenantMembership')).toEqual({
+            applicatorCertNo: null,
+        });
+        expect(
+            redactSensitiveFields(
+                { conditionsJson: { windSpeed: 3, operatorCertNo: MARKER, agronomistName: MARKER } },
+                0,
+                'LogEntry',
+            ),
+        ).toEqual({ conditionsJson: { windSpeed: 3, operatorCertNo: '[REDACTED]', agronomistName: '[REDACTED]' } });
+    });
 });
