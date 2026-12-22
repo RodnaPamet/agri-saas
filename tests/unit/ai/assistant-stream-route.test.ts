@@ -618,6 +618,24 @@ describe('POST /api/t/{slug}/assistant/stream (#2578)', () => {
      * "getting this backwards would hide a real provider timeout, which is
      * worse than the current noise".
      */
+    it('never puts the key creator\'s remembered profile in an API key\'s prompt', async () => {
+        jest.mocked((await import('@/app-layer/context')).getTenantCtx).mockResolvedValueOnce({
+            userId: 'u1',
+            tenantId: 't1',
+            role: 'EDITOR',
+            permissions: {},
+            appPermissions: {},
+            apiKeyId: 'k1',
+            apiKeyScopes: ['assistant:write'],
+        } as never);
+        buildProfileBlock.mockClear();
+        completeWithRouting.mockResolvedValue({ text: 'Отговор.' });
+        const { POST } = await import('@/app/api/t/[tenantSlug]/assistant/stream/route');
+        const { events } = await drain(await POST(...ask({ question: 'какво' })));
+        expect(payload(events).text).toBe('Отговор.');
+        expect(buildProfileBlock).not.toHaveBeenCalled();
+    });
+
     describe('a client that went away vs a provider that timed out (#2681)', () => {
         /** The message BOTH causes produce — the reason text cannot discriminate. */
         const ABORT_MESSAGE = 'Request was aborted.';

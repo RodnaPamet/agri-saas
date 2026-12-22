@@ -96,8 +96,9 @@
     },
     {
       "path": "/api/account/nav-trial",
-      "status": "live",
-      "documented": true
+      "status": "retired",
+      "documented": true,
+      "reason": "Retired 2026-12-21. Owner ruling the same day: the bottom-bar hub trial (ADR 0003, flag `nav.hub-trial`) was not adopted and the bottom bar stays as it is, resolved from `User.bottomTabOrder`, which the trial never read or wrote. This PUT recorded which of the two trial layouts a cohort member saw; with the trial gone there is nothing to choose, and the four `/hubs/*` pages went in the same change. `/api/auth/me` keeps returning `user.navTrialLayout`, always null, so a shipped iOS build that still mirrors the trial decodes it as \"the normal bar\"; that field and the `User.navTrialLayout` column are removed in a later change, with an inverse script per deploy/rollback/README.md, once no shipped client reads them. The ledger is append-only and this entry is why: a client that still builds the path can see that it is gone and when (#1087)."
     },
     {
       "path": "/api/account/passkeys",

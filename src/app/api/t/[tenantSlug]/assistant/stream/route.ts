@@ -328,7 +328,11 @@ export const POST = withApiErrorHandling(
                         // flag is off for this person or they have no points,
                         // which keeps the system block byte-identical to the
                         // no-memory case — and so keeps its cache entry.
-                        const profile = await buildProfileBlock(ctx);
+                        //
+                        // Never for an API key: it acts as the person who
+                        // created it, and their remembered points are theirs,
+                        // not the key holder's.
+                        const profile = ctx.apiKeyId ? null : await buildProfileBlock(ctx);
 
                         const windowTurns = await loadWindow(ctx, conversationId);
                         const history = renderWindow(
