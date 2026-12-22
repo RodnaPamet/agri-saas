@@ -141,7 +141,11 @@ export const GET = withApiErrorHandling(async () => {
     // `findUnique` it already runs, where the gate would cost a second lookup.
     // Removing the check below therefore has to remove the allowlist entry too,
     // which is what keeps the exemption honest.
-    if (user?.suspendedAt) {
+    // An ERASED account is refused the same way (2026-12-22): its `User` row
+    // survives erasure on purpose, so a credential minted before it would
+    // otherwise resolve here. The same rule as `isAccountSuspended`. No
+    // `erasesAt` rides along — there is nothing left to stop.
+    if (user?.suspendedAt || user?.pseudonymisedAt) {
         // The 403 carries `erasesAt` ONLY when the pending erasure is one the
         // person may actually stop (#1671, owner ruling 2026-10-12).
         //
@@ -162,7 +166,7 @@ export const GET = withApiErrorHandling(async () => {
             'ACCOUNT_SUSPENDED',
             // #1677 — the fallback was the code itself.
             'Your account is suspended.',
-            cancellable && user.deletionRequestedAt
+            cancellable && !user.pseudonymisedAt && user.deletionRequestedAt
                 ? {
                       erasesAt: new Date(
                           user.deletionRequestedAt.getTime() +

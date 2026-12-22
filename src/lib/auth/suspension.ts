@@ -123,12 +123,18 @@ export async function isAccountSuspended(userId: string): Promise<boolean> {
     try {
         const row = await prisma.user.findUnique({
             where: { id: userId },
-            select: { suspendedAt: true },
+            select: { suspendedAt: true, pseudonymisedAt: true },
         });
         // A MISSING user is not suspended — it is not a user. Returning `true`
         // here would turn a deleted account into a confusing refusal rather
         // than the unauthenticated one the caller already handles.
-        suspended = row?.suspendedAt != null;
+        //
+        // An ERASED account (`pseudonymisedAt`, P5.6b) is refused here too.
+        // Its `User` row survives on purpose, so a credential minted before the
+        // erasure — a native bearer especially, whose session check never
+        // compares `sessionVersion` — would otherwise resolve to it. This is
+        // the one Node choke point cookie and bearer both pass through.
+        suspended = row?.suspendedAt != null || row?.pseudonymisedAt != null;
     } catch (err) {
         logger.error('suspension.lookup_failed', {
             component: 'suspension',

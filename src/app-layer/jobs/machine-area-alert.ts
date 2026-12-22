@@ -119,6 +119,8 @@ async function alertRecipients(tenantIds: string[]): Promise<Map<string, string[
             tenantId: { in: tenantIds },
             status: 'ACTIVE',
             role: { in: ['OWNER', 'ADMIN'] },
+            // Never an erased account (its sole-owner row stays ACTIVE).
+            user: { pseudonymisedAt: null },
         },
         select: { tenantId: true, userId: true },
     });

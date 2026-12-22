@@ -24,6 +24,8 @@ export async function platformStaff() {
             status: 'ACTIVE',
             role: { in: ['OWNER', 'ADMIN'] },
             tenant: { slug, deletedAt: null },
+            // Never an erased account (its sole-owner row stays ACTIVE).
+            user: { pseudonymisedAt: null },
         },
         take: MAX_PLATFORM_STAFF,
         select: { tenantId: true, userId: true, user: { select: { email: true, uiLanguage: true } } },

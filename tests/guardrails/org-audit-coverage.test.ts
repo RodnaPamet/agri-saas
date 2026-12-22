@@ -51,15 +51,11 @@ const APPEND_ORG_AUDIT_RE = /\bappendOrgAuditEntry\s*\(/;
  * emit org audit (e.g. read-only helpers, schema-management
  * scripts). Must include a `reason`.
  */
-const EXEMPT_FILES: ReadonlyArray<{ file: string; reason: string }> = [
-    {
-        file: 'src/app-layer/usecases/account-erasure.ts',
-        reason:
-            'Deletes the invitations addressed to a person whose account is being erased. ' +
-            'No privilege is granted or removed (an unredeemed invite gives none), and an ' +
-            'org audit row about it would record the very address the erasure removes.',
-    },
-];
+// Empty. `account-erasure.ts` was listed for its invitation delete, which is
+// now raw SQL on the lower-cased address (an ORM `mode: 'insensitive'` match
+// is an ILIKE, where `_` matches other addresses), so this scan no longer
+// selects that file at all.
+const EXEMPT_FILES: ReadonlyArray<{ file: string; reason: string }> = [];
 
 /**
  * Measured 2026-10-30. A hand-rolled walk here can be gutted to `return []`
@@ -162,9 +158,7 @@ describe('Epic B — org audit coverage guardrail', () => {
     it('control: the exemption mechanism selects, and the list is the known one', () => {
         // Pinned exactly: an exemption is a decision about compliance
         // evidence, so adding one has to change this line too.
-        expect(EXEMPT_FILES.map((e) => e.file)).toEqual([
-            'src/app-layer/usecases/account-erasure.ts',
-        ]);
+        expect(EXEMPT_FILES.map((e) => e.file)).toEqual([]);
         // It covers invitations only: an exempt file that touched memberships
         // would be a privilege change with no record.
         for (const { file } of EXEMPT_FILES) {

@@ -211,6 +211,11 @@
       "documented": true
     },
     {
+      "path": "/api/admin/moderation/notices/{noticeId}/snapshot",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/admin/moderation/restore",
       "status": "live",
       "documented": true
@@ -1129,6 +1134,11 @@
     },
     {
       "path": "/api/t/{tenantSlug}/admin/moderation/notices",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/t/{tenantSlug}/admin/moderation/notices/{noticeId}/snapshot",
       "status": "live",
       "documented": true
     },
