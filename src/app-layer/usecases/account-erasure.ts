@@ -210,7 +210,7 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
     // The storage keys of this person's channel and DM attachments, collected
     // inside the transaction and deleted after COMMIT — see `clearAuthoredMedia`.
     let attachmentKeys: string[] = [];
-    let diary: DiaryCopyOutcome = { entriesFilled: 0, linesWithoutEntry: 0 };
+    let diary: DiaryCopyOutcome = { entriesFilled: 0, linesFilled: 0 };
     let memberships: MembershipOutcome = { cleared: 0, ended: 0, soleOwnerKept: 0 };
     let apiKeysRevoked = 0;
     let farmsAudited = 0;
@@ -266,7 +266,7 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
             if (!perFarm.has(t)) {
                 perFarm.set(t, {
                     membershipEnded: false, certificatesCleared: false, apiKeysRevoked: 0,
-                    diaryEntriesFilled: 0, connectionsDisabled: 0,
+                    diaryEntriesFilled: 0, diaryLinesFilled: 0, connectionsDisabled: 0,
                 });
             }
             return perFarm.get(t)!;
@@ -278,8 +278,9 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
         // copy of their own, so the copy is written first (owner ruling
         // 2026-12-22). Then the membership is cleared and ended.
         const copied = await copyCertificatesIntoDiary(tx, userId);
-        diary = { entriesFilled: copied.entriesFilled, linesWithoutEntry: copied.linesWithoutEntry };
+        diary = { entriesFilled: copied.entriesFilled, linesFilled: copied.linesFilled };
         for (const [t, n] of copied.filledByTenant) farm(t).diaryEntriesFilled = n;
+        for (const [t, n] of copied.linesByTenant) farm(t).diaryLinesFilled = n;
         // Organisations this person is the only ORG_ADMIN of. Nothing stops
         // the deletion below from leaving them without one (no trigger exists
         // for organisations); the count goes in the log so it is seen.
@@ -680,13 +681,14 @@ interface FarmChange {
     certificatesCleared: boolean;
     apiKeysRevoked: number;
     diaryEntriesFilled: number;
+    diaryLinesFilled: number;
     connectionsDisabled: number;
     pageUnpublished?: boolean;
 }
 
 function farmChanged(f: FarmChange): boolean {
     return f.membershipEnded || f.certificatesCleared || f.apiKeysRevoked > 0
-        || f.diaryEntriesFilled > 0 || f.connectionsDisabled > 0
+        || f.diaryEntriesFilled > 0 || f.diaryLinesFilled > 0 || f.connectionsDisabled > 0
         || f.pageUnpublished === true;
 }
 
@@ -726,6 +728,7 @@ async function auditErasurePerFarm(
                         certificatesCleared: f.certificatesCleared,
                         apiKeysRevoked: f.apiKeysRevoked,
                         diaryEntriesFilled: f.diaryEntriesFilled,
+                        diaryLinesFilled: f.diaryLinesFilled,
                         connectionsDisabled: f.connectionsDisabled,
                         publicPageUnpublished: f.pageUnpublished === true,
                     },
@@ -796,19 +799,20 @@ export const ERASURE_TX_MAX_WAIT_MS = 10_000;
 interface DiaryCopyResult extends DiaryCopyOutcome {
     /** Entries filled, per farm — for the per-farm audit row. */
     readonly filledByTenant: Map<string, number>;
+    /** Per farm, the lines that received the certificates on the line. */
+    readonly linesByTenant: Map<string, number>;
 }
 
 interface DiaryCopyOutcome {
     /** Diary entries that received this person's certificates. */
     readonly entriesFilled: number;
     /**
-     * This person's DONE register lines with NO journal entry to write into.
-     * The ДНЕВНИК fell back to the live membership for these, and after
-     * erasure it prints a blank. Counted, never hidden. Creating an entry to
-     * hold the copy was measured and has visible effects elsewhere, so it is
-     * an owner decision (screening, 2026-12-22).
+     * This person's DONE register lines with NO journal entry, which received
+     * the certificates on the line itself (`OperationParcel.certificatesJson`).
+     * Creating an entry to hold them was measured and has visible effects
+     * elsewhere (a recap, a briefing count), so the line carries them instead.
      */
-    readonly linesWithoutEntry: number;
+    readonly linesFilled: number;
 }
 
 /**
@@ -846,6 +850,7 @@ interface DiaryCopyOutcome {
  */
 async function copyCertificatesIntoDiary(tx: TxClient, userId: string): Promise<DiaryCopyResult> {
     const filledByTenant = new Map<string, number>();
+    const linesByTenant = new Map<string, number>();
     const members = await tx.tenantMembership.findMany({
         where: { userId },
         select: { tenantId: true, applicatorCertNo: true, agronomistName: true, agronomistCertNo: true },
@@ -857,7 +862,7 @@ async function copyCertificatesIntoDiary(tx: TxClient, userId: string): Promise<
             .map((m) => [m.tenantId, m] as const),
     );
     if (memberByTenant.size === 0) {
-        return { entriesFilled: 0, linesWithoutEntry: 0, filledByTenant };
+        return { entriesFilled: 0, linesFilled: 0, filledByTenant, linesByTenant };
     }
     const tenantIds = [...memberByTenant.keys()];
 
@@ -872,7 +877,7 @@ async function copyCertificatesIntoDiary(tx: TxClient, userId: string): Promise<
     // next person to complete it snapshots their own certificates.
     const lineWhere = { tenantId: { in: tenantIds } };
     const lineSelect = {
-        id: true, tenantId: true, status: true,
+        id: true, tenantId: true, status: true, certificatesJson: true,
         task: { select: { operationType: true, title: true } },
     } as const;
     const assigned = await tx.operationParcel.findMany({
@@ -889,7 +894,7 @@ async function copyCertificatesIntoDiary(tx: TxClient, userId: string): Promise<
     for (const l of [...assigned, ...completed]) byId.set(l.id, l);
     const lines = [...byId.values()].filter((l) => isInBabhRegister(resolveOperationType(l.task)));
     if (lines.length === 0) {
-        return { entriesFilled: 0, linesWithoutEntry: 0, filledByTenant };
+        return { entriesFilled: 0, linesFilled: 0, filledByTenant, linesByTenant };
     }
     const tenantByLine = new Map(lines.map((l) => [l.id, l.tenantId]));
 
@@ -901,7 +906,7 @@ async function copyCertificatesIntoDiary(tx: TxClient, userId: string): Promise<
     const isSnapshot = (v: unknown): v is Record<string, unknown> =>
         v != null && typeof v === 'object' && !Array.isArray(v);
     const withEntry = new Set(entries.map((e) => e.operationParcelId));
-    const linesWithoutEntry = lines.filter((l) => l.status === 'DONE' && !withEntry.has(l.id)).length;
+    const withoutEntry = lines.filter((l) => l.status === 'DONE' && !withEntry.has(l.id));
     // The diary reads a snapshot object when the line has one; an entry
     // without one is then never read, so it is left alone.
     const snapshotted = new Set(
@@ -935,7 +940,31 @@ async function copyCertificatesIntoDiary(tx: TxClient, userId: string): Promise<
         filledByTenant.set(e.tenantId, (filledByTenant.get(e.tenantId) ?? 0) + 1);
     }
 
-    return { entriesFilled, linesWithoutEntry, filledByTenant };
+    // A done line with no entry: the ДНЕВНИК printed it from the membership,
+    // which is about to be cleared. Save what it printed on the line itself,
+    // read by the diary after an entry's snapshot and before the membership.
+    let linesFilled = 0;
+    for (const l of withoutEntry) {
+        const member = memberByTenant.get(l.tenantId);
+        if (!member) continue;
+        const saved = isSnapshot(l.certificatesJson) ? l.certificatesJson : null;
+        const printed = lineCertificates(saved ?? undefined, member);
+        if (
+            saved
+            && saved.operatorCertNo === printed.operatorCertNo
+            && saved.agronomistName === printed.agronomistName
+            && saved.agronomistCertNo === printed.agronomistCertNo
+        ) continue;
+        await tx.operationParcel.update({
+            where: { id: l.id },
+            data: { certificatesJson: printed as Prisma.InputJsonObject },
+            select: { id: true },
+        });
+        linesFilled += 1;
+        linesByTenant.set(l.tenantId, (linesByTenant.get(l.tenantId) ?? 0) + 1);
+    }
+
+    return { entriesFilled, linesFilled, filledByTenant, linesByTenant };
 }
 
 interface MembershipOutcome {

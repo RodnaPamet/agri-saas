@@ -206,7 +206,7 @@ describeFn('erasure copies certificates into the ДНЕВНИК, then removes th
 
         const outcome = await eraseDue(p);
         expect(outcome.applied).toBe(true);
-        expect(outcome.diary).toEqual({ entriesFilled: 7, linesWithoutEntry: 1 });
+        expect(outcome.diary).toEqual({ entriesFilled: 7, linesFilled: 1 });
         expect(outcome.memberships).toEqual({ cleared: 3, ended: 2, soleOwnerKept: 1 });
 
         // One audit row per farm the erasure changed, ids and counts only.
@@ -218,9 +218,9 @@ describeFn('erasure copies certificates into the ДНЕВНИК, then removes th
         const byFarm = Object.fromEntries(audits.map((a) => [a.tenantId, a]));
         expect(Object.keys(byFarm).sort()).toEqual([FARM, NULLS, SOLE].sort());
         const after = (t: string) => (byFarm[t]!.detailsJson as { after: unknown }).after;
-        expect(after(FARM)).toEqual({ membershipEnded: true, certificatesCleared: true, apiKeysRevoked: 0, diaryEntriesFilled: 5, connectionsDisabled: 0, publicPageUnpublished: false });
-        expect(after(SOLE)).toEqual({ membershipEnded: false, certificatesCleared: true, apiKeysRevoked: 0, diaryEntriesFilled: 1, connectionsDisabled: 0, publicPageUnpublished: false });
-        expect(after(NULLS)).toEqual({ membershipEnded: true, certificatesCleared: true, apiKeysRevoked: 0, diaryEntriesFilled: 1, connectionsDisabled: 0, publicPageUnpublished: false });
+        expect(after(FARM)).toEqual({ membershipEnded: true, certificatesCleared: true, apiKeysRevoked: 0, diaryEntriesFilled: 5, diaryLinesFilled: 1, connectionsDisabled: 0, publicPageUnpublished: false });
+        expect(after(SOLE)).toEqual({ membershipEnded: false, certificatesCleared: true, apiKeysRevoked: 0, diaryEntriesFilled: 1, diaryLinesFilled: 0, connectionsDisabled: 0, publicPageUnpublished: false });
+        expect(after(NULLS)).toEqual({ membershipEnded: true, certificatesCleared: true, apiKeysRevoked: 0, diaryEntriesFilled: 1, diaryLinesFilled: 0, connectionsDisabled: 0, publicPageUnpublished: false });
         for (const a of audits) {
             expect(a).toMatchObject({ actorType: 'SYSTEM', userId: null });
             expect(JSON.stringify(a)).not.toContain('@example.test');
@@ -234,13 +234,9 @@ describeFn('erasure copies certificates into the ДНЕВНИК, then removes th
         expect(await stored('p-partial')).toMatchObject({ operatorCertNo: 'OWN-OP' });
         expect(await stored('p-other-agronomist')).toMatchObject({ agronomistName: 'Друг агроном', agronomistCertNo: null });
 
-        // Every line prints what it printed before — except the one line with
-        // NO journal entry, which has nowhere to hold the copy: it prints
-        // blank afterwards, and the erasure counts it rather than hiding it.
-        const { ['p-no-entry']: lost, ...farmAfter } = await certColumns(FARM);
-        const { ['p-no-entry']: _was, ...farmBefore } = before.farm;
-        expect(farmAfter).toEqual(farmBefore);
-        expect(lost).toEqual([null, null, null]);
+        // Every line prints what it printed before — including the one with
+        // NO journal entry, whose certificates are saved on the line itself.
+        expect(await certColumns(FARM)).toEqual(before.farm);
         expect(await certColumns(SOLE)).toEqual(before.sole);
         expect(await certColumns(NULLS)).toEqual(before.nulls);
 

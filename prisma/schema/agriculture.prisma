@@ -1253,6 +1253,15 @@ model OperationParcel {
   status               ParcelOperationStatus @default(PENDING)
   completedAt          DateTime?
   completedByUserId    String?
+  /// The certificate columns the ДНЕВНИК printed for this line, saved here
+  /// by account ERASURE only, for a done line with no journal entry to hold
+  /// them (a farm with the journal off, or a line completed before entries
+  /// existed). Erasure clears the applicator's membership, so without this the
+  /// line would print blank afterwards. `{ operatorCertNo, agronomistName,
+  /// agronomistCertNo }`, values copied as they printed. The diary reads it
+  /// after the entry's own snapshot and before the membership. Nothing else
+  /// writes it.
+  certificatesJson     Json?
   /// Карантинен срок in days AS IT APPLIED ON THE DAY this line was marked
   /// done, captured per line rather than re-read from the product (#1775).
   ///

@@ -3242,11 +3242,13 @@ of the rule — then clears `agronomistName` and both certificate numbers and
 sets every membership REMOVED, except a farm's only ACTIVE OWNER, whose row
 stays ACTIVE (cleared), because the last-OWNER trigger would otherwise block
 the erasure for ever. What prints before the erasure prints after it. A
-treatment line with NO journal entry has nowhere to hold the copy and prints
-blank afterwards; the outcome counts it as `diary.linesWithoutEntry`. The copy
-is frozen: re-completing or correcting an erased person's line keeps the
-certificates of the prior (or a sibling) snapshot rather than writing nulls
-over them. The copy reaches lines of ANY status, so a reopened line completed
+done treatment line with NO journal entry (a farm with the journal off) gets
+the copy on the line itself — `OperationParcel.certificatesJson`, written by
+erasure only and read by the diary after an entry's snapshot and before the
+membership; the outcome counts it as `diary.linesFilled`. The copy is frozen:
+re-completing or correcting an erased person's line keeps the certificates of
+the prior snapshot, else the line's saved copy, else a sibling's, rather than
+writing nulls over them. The copy reaches lines of ANY status, so a reopened line completed
 again after the erasure keeps them too.
 
 **Erasure takes the `User` row lock first** (`lockUserRow`, `SELECT … FOR

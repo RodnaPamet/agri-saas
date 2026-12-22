@@ -1377,6 +1377,15 @@ export async function gatherFarmRecord(
                 condByLine.set(le.operationParcelId, le.conditionsJson as CertSnapshot);
             }
         }
+        // The entry's own snapshot first; then what an ERASURE saved on a line
+        // that had no entry to hold it (`OperationParcel.certificatesJson`);
+        // then, through `lineCertificates`, the live membership.
+        const condOf = (l: (typeof lines)[number]): CertSnapshot | undefined => {
+            const own = condByLine.get(l.id);
+            if (own) return own;
+            const saved = l.certificatesJson;
+            return saved && typeof saved === 'object' && !Array.isArray(saved) ? (saved as CertSnapshot) : undefined;
+        };
 
         // Live membership for EVERY line with a gap, so what a line prints does
         // not depend on which other lines are in the document (#3801). The person
@@ -1389,7 +1398,7 @@ export async function gatherFarmRecord(
             ...new Set(
                 lines
                     .filter((l) => {
-                        const c = condByLine.get(l.id);
+                        const c = condOf(l);
                         return !c?.operatorCertNo || !c.agronomistName || !c.agronomistCertNo;
                     })
                     .map(applicatorOf)
@@ -1439,7 +1448,7 @@ export async function gatherFarmRecord(
         const fertilizeLines: FertilizeLineData[] = [];
         for (const l of lines) {
             const opType = resolveOperationType(l.task);
-            const cond = condByLine.get(l.id);
+            const cond = condOf(l);
             const fb = memberByUser.get(applicatorOf(l) ?? '');
             const dose = `${Number(l.doseValue)} ${l.doseUnit?.symbol ?? ''}`.trim();
             const areaHa = l.parcel?.areaHa != null ? Number(l.parcel.areaHa) : null;

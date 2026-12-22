@@ -1257,14 +1257,21 @@ async function markOperationParcelImpl(
                 // copied their certificates into the diary and cleared it. So
                 // re-completing their line, or a parcel added to their
                 // treatment by a correction, takes the values the diary already
-                // holds — this entry's own snapshot, else a sibling line's of
-                // the same task — rather than writing nulls over them
-                // (screening, 2026-12-22).
+                // holds — this entry's own snapshot, else what erasure saved on
+                // the line (`certificatesJson`, a line that had no entry), else
+                // a sibling line's of the same task — rather than writing nulls
+                // over them (screening, 2026-12-22).
                 if (membership?.user.pseudonymisedAt) {
+                    const onLine = line.certificatesJson && typeof line.certificatesJson === 'object'
+                        && !Array.isArray(line.certificatesJson)
+                        ? (line.certificatesJson as Record<string, unknown>)
+                        : null;
                     certs = erasedApplicatorCerts(
                         hasCertSnapshot(priorConditions)
                             ? priorConditions
-                            : await siblingCertSnapshot(db, ctx.tenantId, line.taskId, application.journalEntryId),
+                            : hasCertSnapshot(onLine)
+                                ? onLine
+                                : await siblingCertSnapshot(db, ctx.tenantId, line.taskId, application.journalEntryId),
                     );
                 }
                 await db.logEntry.update({

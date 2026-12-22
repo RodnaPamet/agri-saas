@@ -109,14 +109,18 @@ an ordering and an exception:
   certificates when a line is completed again or a correction adds a parcel.
   For an erased applicator it now keeps the prior entry's values (or a
   sibling entry's on the same task) instead of writing nulls over them.
-- **A line with no journal entry has nowhere to hold the copy.** It prints
-  blank afterwards. Counted as `diary.linesWithoutEntry` in the outcome and the
-  `account-erasure.completed` log line, never hidden.
+- **A line with no journal entry keeps the copy on the line** (follow-up,
+  2026-12-22). `OperationParcel.certificatesJson`, a nullable column written by
+  erasure only, holds what the diary printed for a done line with no entry (a
+  farm with the journal off). The diary reads it after the entry's snapshot
+  and before the membership, and a re-completion of an erased person's line
+  takes it when the line has no entry of its own. Counted as
+  `diary.linesFilled` and per farm as `diaryLinesFilled`. The earlier text here
+  said such a line printed blank; it no longer does.
 - **Measured in production 2026-12-22 (read only, by the coordinator):** 17
   DONE treatment lines, 1 of them with no `INPUT_APPLICATION` entry, and 0
   memberships carrying any certificate number or agronomist name. So an
-  erasure today loses nothing from any ДНЕВНИК; the `diary.linesWithoutEntry`
-  counter stays in the `account-erasure.completed` log for when that changes.
+  erasure today loses nothing from any ДНЕВНИК.
 - **Then remove.** The three columns are cleared on every membership and each
   is set `REMOVED` — except a farm's only ACTIVE OWNER, whose row stays ACTIVE
   with the fields cleared, because the last-OWNER trigger would raise P0001 and
@@ -249,4 +253,4 @@ No migration.
   re-completion of that line finds the entry and records no stock
   consumption (`recordInputApplication` answers `already_applied`); and with
   a fresh treatment handle a withdrawal orphans it into the journal list. The
-  line stays counted in `linesWithoutEntry`; the decision went to the owner.
+  decision went to the owner, and the line-level column above replaced it.
