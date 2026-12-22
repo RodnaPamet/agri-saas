@@ -121,6 +121,10 @@ export function registerLeasePaths(registry: OpenAPIRegistry): void {
                             location: z.object({ id: z.string(), name: z.string() }).nullable(),
                         })
                         .optional(),
+                    paidPerPerson: z.boolean().openapi({
+                        description:
+                            'Its парцели and their owners are in the register, so its rent is paid out per person (`recordRentPayout`) and `recordLeasePayment` refuses it.',
+                    }),
                 }),
             ),
         },
@@ -223,7 +227,8 @@ export function registerLeasePaths(registry: OpenAPIRegistry): void {
         description:
             'OMIT `unit` to book against the lease’s own canonical rent unit, which is the safe default: rent settled in grain must never be recorded against a money obligation, and the two cannot be summed.\n\n'
             + '**Refusal codes.** `LEASE_NOT_FOUND` — no such lease in this farm, or one not visible to it. Coded in #1712: it carried an English sentence and no code, and the iOS client resolves display from `error.message` with no `NOT_FOUND` entry, so a Bulgarian farmer read "Lease not found" in English. It is reachable from THIS operation and not from the `GET` above, which answers an unknown lease with an empty list.\n\n'
-            + '`LEASE_RENT_UNIT_NOT_EUR` (400) — a SUPPLIED `unit` in a currency this product does not record (#2793), the same rule and the same code as the lease write path. The lease’s OWN unit is exempt, including when restated explicitly: a lease recorded in `лв/дка` before the peg was removed still owes rent, and refusing to record what was paid against it would lose a real settlement and report the lessor unpaid for ever. So omitting `unit` always works, which is the documented default anyway.',
+            + '`LEASE_RENT_UNIT_NOT_EUR` (400) — a SUPPLIED `unit` in a currency this product does not record (#2793), the same rule and the same code as the lease write path. The lease’s OWN unit is exempt, including when restated explicitly: a lease recorded in `лв/дка` before the peg was removed still owes rent, and refusing to record what was paid against it would lose a real settlement and report the lessor unpaid for ever. So omitting `unit` always works, which is the documented default anyway.\n\n'
+            + '`LEASE_PAID_PER_PERSON` (400) — the contract\'s парцели and their owners are in the register, so its rent is paid out per person: see `recordRentPayout` (#3636). Payments recorded on it before that stay and count.',
         tags: ['Leases'],
         params: LeaseParams,
         body: LeasePaymentSchema,
