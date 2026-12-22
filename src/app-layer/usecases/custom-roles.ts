@@ -475,8 +475,8 @@ export async function assignCustomRole(
             entityType: 'TenantMembership',
             entityId: updated.id,
             details: customRoleId
-                ? `Assigned custom role "${updated.customRole?.name}" to ${membership.user.email}`
-                : `Removed custom role from ${membership.user.email} (fallback to ${membership.role})`,
+                ? `Assigned custom role "${updated.customRole?.name}" to user ${membership.userId}`
+                : `Removed custom role from user ${membership.userId} (fallback to ${membership.role})`,
             detailsJson: {
                 category: 'status_change',
                 entityName: 'TenantMembership',

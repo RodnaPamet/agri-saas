@@ -13,7 +13,7 @@ import { DB_URL, DB_AVAILABLE } from './db-helper';
 import { hashForLookup } from '@/lib/security/encryption';
 import { makeRequestContext } from '../helpers/make-context';
 import { createParcel } from '@/app-layer/usecases/parcel';
-import { createParcelLease } from '@/app-layer/usecases/parcel-lease';
+import { createParcelLease, updateParcelLease } from '@/app-layer/usecases/parcel-lease';
 import { getRentRoll } from '@/app-layer/usecases/rent-roll';
 import { recordLeasePayment, listLeasePayments } from '@/app-layer/usecases/lease-payment';
 
@@ -110,6 +110,26 @@ describeFn('rent roll aggregation', () => {
         // The grain books are untouched by a money payment.
         const kgAfter = after.totals.find((t) => t.unit === 'кг/дка')!;
         expect(kgAfter.paid).toBe(0);
+    });
+
+    test('a payment in another unit is reported, not counted as this one', async () => {
+        const season = new Date().getUTCFullYear();
+        const base = await prisma.parcelLease.findFirstOrThrow({ where: { id: leaseIdMoney }, select: { parcelId: true } });
+        const kgLease = { lessorName: 'Смяна ООД', kind: 'ARENDA' as const, rentAmount: 50, rentUnit: 'кг/дка' };
+        const lease = await createParcelLease(ctx(), base.parcelId, kgLease);
+        await recordLeasePayment(ctx(), lease.id, { seasonYear: season, amountPaid: 500 });
+        const row = async () => (await getRentRoll(ctx(), { seasonYear: season })).byLessor.filter((l) => l.lessorName === 'Смяна ООД');
+
+        // Control: in the lease's own unit it settles the lease.
+        expect(await row()).toMatchObject([{ rentUnit: 'кг/дка', paid: 500, paidOther: [] }]);
+
+        // The contract changes to euro. The 500 kg stay 500 kg.
+        await updateParcelLease(ctx(), lease.id, { ...kgLease, rentUnit: '€/дка' });
+        const [after] = await row();
+        expect(after).toMatchObject({ rentUnit: '€/дка', paid: 0, paidOther: [{ unit: 'кг/дка', amount: 500 }] });
+        expect(after.outstanding).toBeCloseTo(after.rentTotal!, 6);
+
+        await prisma.parcelLease.update({ where: { id: lease.id }, data: { deletedAt: new Date() } });
     });
 
     test('lists contracts expiring within the window', async () => {

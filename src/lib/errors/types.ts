@@ -167,6 +167,24 @@ export class RateLimitedError extends AppError {
     }
 }
 
+/**
+ * 503 `SERVER_BUSY`: the server is at a bound it set itself, and the same
+ * request can succeed shortly. `withApiErrorHandling` turns
+ * `retryAfterSeconds` into the `Retry-After` header.
+ *
+ * Its own class so the metrics can tell a deliberate refusal from a fault: a
+ * person sending many files at once must not read as the service failing.
+ */
+export class ServerBusyError extends AppError {
+    constructor(
+        message: string,
+        public readonly retryAfterSeconds: number,
+    ) {
+        super(message, 'SERVER_BUSY', 503, true);
+        this.name = 'ServerBusyError';
+    }
+}
+
 export class GoneError extends AppError {
     /**
      * `code` is overridable, as `ConflictError`'s is — #3348.

@@ -43,6 +43,7 @@ export function PasskeyList() {
 
     const [passkeys, setPasskeys] = useState<Passkey[] | null>(null);
     const [failure, setFailure] = useState<'load' | 'add' | 'remove' | null>(null);
+    const [refusal, setRefusal] = useState<string | null>(null);
     const [pending, setPending] = useState<Passkey | null>(null);
     const [busy, setBusy] = useState(false);
     const [supported, setSupported] = useState(false);
@@ -66,9 +67,15 @@ export function PasskeyList() {
     const add = async () => {
         setBusy(true);
         setFailure(null);
+        setRefusal(null);
         try {
             const optionsRes = await fetch('/api/account/passkeys/options', { method: 'POST' });
-            if (!optionsRes.ok) throw new Error('options');
+            if (!optionsRes.ok) {
+                // A coded refusal says what to do instead, already localised.
+                const body = await optionsRes.json().catch(() => null);
+                if (typeof body?.error?.message === 'string') setRefusal(body.error.message);
+                throw new Error('options');
+            }
             const { challengeId, options } = await optionsRes.json();
             const response = await startRegistration({ optionsJSON: options });
             const saved = await fetch('/api/account/passkeys', {
@@ -100,7 +107,7 @@ export function PasskeyList() {
         }
     };
 
-    const failureText = failure === 'load' ? t('loadFailed') : failure === 'add' ? t('addFailed') : t('removeFailed');
+    const failureText = failure === 'load' ? t('loadFailed') : failure === 'add' ? (refusal ?? t('addFailed')) : t('removeFailed');
 
     return (
         <section className="space-y-default" aria-labelledby="account-passkeys">

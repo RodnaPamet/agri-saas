@@ -81,7 +81,8 @@
  *     breach value.
  *   - `AuditLog.*` — append-only hash-chained audit trail. Encrypting
  *     would break `entryHash` integrity; investigation needs
- *     plaintext anyway.
+ *     plaintext anyway. The other side of that: a value declared HERE
+ *     never enters the trail. `audit-redact.ts` reads this manifest.
  *
  * **Per-tenant keys (later Epic B phase):** the manifest shape is
  * stable across that change; only the envelope emitted by

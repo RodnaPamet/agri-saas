@@ -41,6 +41,8 @@ export interface RentRollData {
         rentTotal: number | null;
         paid: number;
         outstanding: number;
+        /** Paid in a unit the contract is not in; not part of `paid`. */
+        paidOther: Array<{ unit: string; amount: number }>;
     }>;
     expiringSoon: Array<{
         leaseId: string;
@@ -136,6 +138,21 @@ export function RentRollCard({
                     </dd>
                 </div>
             </dl>
+
+            {data.byLessor.some((l) => l.paidOther.length > 0) ? (
+                <ul className="space-y-tight text-sm text-content-warning" id="rent-roll-paid-other">
+                    {data.byLessor.flatMap((l) =>
+                        l.paidOther.map((o) => (
+                            <li key={`${l.lessorName}-${l.lessorEik ?? ''}-${l.rentUnit ?? ''}-${o.unit}`}>
+                                {t('paidOther', {
+                                    lessor: l.lessorName,
+                                    amount: `${num(o.amount)} ${rentTotalSuffix(o.unit)}`,
+                                })}
+                            </li>
+                        )),
+                    )}
+                </ul>
+            ) : null}
 
             {data.expiringSoon.length > 0 ? (
                 <div>

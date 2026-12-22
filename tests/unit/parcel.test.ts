@@ -32,7 +32,7 @@ jest.mock('@/lib/security/sanitize', () => ({ sanitizePlainText: jest.fn((s: str
 import { ParcelRepository } from '@/app-layer/repositories/ParcelRepository';
 import { logEvent } from '@/app-layer/events/audit';
 import { createParcel, updateParcel, deleteParcel } from '@/app-layer/usecases/parcel';
-import { CreateParcelSchema, UpdateParcelSchema, PolygonGeometrySchema } from '@/app-layer/schemas/geo.schemas';
+import { CreateParcelSchema, UpdateParcelSchema, PolygonGeometrySchema, LineStringGeometrySchema } from '@/app-layer/schemas/geo.schemas';
 import { makeRequestContext } from '../helpers/make-context';
 
 const editorCtx = makeRequestContext('EDITOR', { userId: 'u-1' });
@@ -47,6 +47,36 @@ beforeEach(() => {
     jest.clearAllMocks();
     (ParcelRepository.boundsForLocation as jest.Mock).mockResolvedValue([0, 0, 0.01, 0.01]);
     (ParcelRepository.isValidGeometry as jest.Mock).mockResolvedValue(true);
+});
+
+// ─── size limits ───────────────────────────────────────────────────
+
+describe('a shape past the importer ceiling', () => {
+    const ring = (n: number) => Array.from({ length: n }, (_, i) => [(i % 100) / 1000, i / 1_000_000]);
+    const huge = { type: 'Polygon' as const, coordinates: [ring(50_001)] };
+    const parts = { type: 'MultiPolygon' as const, coordinates: [[ring(30_000)], [ring(30_000)]] };
+    const refusal = { code: 'SPATIAL_PARCEL_TOO_COMPLEX' };
+
+    it('is refused on create and update before PostGIS is asked about it', async () => {
+        for (const geometry of [huge, parts]) {
+            await expect(createParcel(editorCtx, 'loc-1', { name: 'P', geometry })).rejects.toMatchObject(refusal);
+            await expect(updateParcel(editorCtx, 'p-1', { geometry })).rejects.toMatchObject(refusal);
+        }
+        expect(ParcelRepository.isValidGeometry).not.toHaveBeenCalled();
+    });
+
+    it('is not what a detailed but real outline is', async () => {
+        mockDb.location.findFirst.mockResolvedValue({ id: 'loc-1' });
+        (ParcelRepository.createOne as jest.Mock).mockResolvedValue({ id: 'p-1', areaHa: 1 });
+        await createParcel(editorCtx, 'loc-1', { name: 'P', geometry: { type: 'Polygon', coordinates: [ring(5_000)] } });
+        expect(ParcelRepository.createOne).toHaveBeenCalled();
+    });
+
+    it('bounds the line a parcel is cut with', () => {
+        const line = (n: number) => ({ type: 'LineString', coordinates: ring(n) });
+        expect(LineStringGeometrySchema.safeParse(line(1_000)).success).toBe(true);
+        expect(LineStringGeometrySchema.safeParse(line(1_001)).success).toBe(false);
+    });
 });
 
 // ─── geometry validation ───────────────────────────────────────────

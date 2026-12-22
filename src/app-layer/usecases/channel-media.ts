@@ -69,6 +69,7 @@ import { getStorageProvider, type ByteRange } from '@/lib/storage';
 import { SOCIAL_PHOTO_MAX_DIMENSION, stripImageMetadata } from '@/lib/images/strip-metadata';
 import { sniffMimeType } from '@/lib/storage/mime-sniff';
 import { scanOrRefuse } from '@/lib/upload/ingest';
+import { assertChatMediaRoom, recordingChatMedia, reserveChatMedia } from '@/lib/upload/person-media-quota';
 
 import type { UserContext } from '../types';
 import { assertMayPost, cleanCaption, replayOf, withReplayOnRace } from './channels';
@@ -251,6 +252,8 @@ export async function postChannelPhoto(
     // make the server decode an image, which is the cheap-work-for-an-outsider
     // shape the rate limiter cannot help with.
     await assertPostable(ctx, channelId);
+    // Early and lock-free; the insert decides.
+    await assertChatMediaRoom(ctx, input.bytes.byteLength);
 
     // SCAN FIRST, on the ORIGINAL bytes. `uploads-strip-image-metadata` gives
     // the reason: stripping DECODES caller bytes with libvips, so the scan must
@@ -323,6 +326,8 @@ export async function postChannelVoiceNote(
     refuseIfLocated(input.bytes);
 
     await assertPostable(ctx, channelId);
+    // Early and lock-free; the insert decides.
+    await assertChatMediaRoom(ctx, input.bytes.byteLength);
 
     // The scan, on bytes nothing has re-encoded. What it establishes for an
     // audio container is in this module's header: not a known-malicious
@@ -372,8 +377,8 @@ async function assertPostable(ctx: UserContext, channelId: string): Promise<void
  * `SECURITY DEFINER` trap P8.2 records, where the write crosses RLS on a role
  * attribute nobody declared.
  *
- * An orphaned object is the accepted failure: if the insert fails after the
- * write, the bytes sit unreferenced rather than a post existing with no media.
+ * If the insert fails, the bytes are deleted again (`recordingChatMedia`), and
+ * if THAT fails they sit unreferenced rather than a post existing with no media.
  * The other order — insert, then write — would leave a post whose attachment
  * 404s, which is visible to every reader instead of to nobody.
  */
@@ -403,13 +408,14 @@ async function writePost(
     const body = media.body;
 
     // Two sends with the same key that race past the replay check: the
-    // loser's unique violation is answered with the winner's post. Its stored
-    // object is then an orphan — the failure this function already accepts.
+    // loser's unique violation is answered with the winner's post, and its own
+    // stored object is deleted.
     return withReplayOnRace(
         ctx.userId,
         media.idempotencyKey,
         mediaTarget(channelId),
-        () => runInUserContext(ctx, async (tx) => {
+        () => recordingChatMedia(ctx, key, () => runInUserContext(ctx, async (tx) => {
+            await reserveChatMedia(tx, ctx.userId, written.sizeBytes);
             const post = await tx.channelPost.create({
                 data: {
                     channelId,
@@ -425,7 +431,7 @@ async function writePost(
                 select: { id: true, createdAt: true },
             });
             return { postId: post.id, createdAt: post.createdAt };
-        }),
+        })),
         (r) => ({ postId: r.id, createdAt: r.createdAt }),
     );
 }

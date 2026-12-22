@@ -9,9 +9,10 @@
  */
 import prisma from '@/lib/prisma';
 import type { RequestContext } from '@/app-layer/types';
-import { getPermissionsForRole } from '@/lib/permissions';
+import { getPermissionsForRole, parsePermissionsJson } from '@/lib/permissions';
 import { runSharePointDeltaSync } from '@/app-layer/integrations/providers/sharepoint/import';
 import { enqueue } from './queue';
+import { runJob } from '@/lib/observability/job-runner';
 import { logger } from '@/lib/observability/logger';
 import { computePermissions } from '@/lib/tenant-context';
 import type { SharePointDeltaSyncPayload, SharePointDeltaSyncDispatchPayload } from './types';
@@ -20,17 +21,22 @@ import type { SharePointDeltaSyncPayload, SharePointDeltaSyncDispatchPayload } f
 async function buildJobContext(tenantId: string, actorUserId: string): Promise<RequestContext> {
     const membership = await prisma.tenantMembership.findFirst({
         where: { userId: actorUserId, tenantId, status: 'ACTIVE' },
-        select: { role: true },
+        include: { customRole: true },
     });
     if (!membership) {
         throw new Error(`sharepoint-delta-sync: user ${actorUserId} is not an active member of tenant ${tenantId}`);
     }
-    const appPermissions = getPermissionsForRole(membership.role);
+    // A custom role's own flags, not its built-in role's: `evidence.upload`
+    // is one an administrator can switch off.
+    const role = membership.customRole?.baseRole ?? membership.role;
+    const appPermissions = membership.customRole
+        ? parsePermissionsJson(membership.customRole.permissionsJson, membership.customRole.baseRole)
+        : getPermissionsForRole(membership.role);
     return {
         requestId: `sharepoint-delta-sync-${tenantId}`,
         userId: actorUserId,
         tenantId,
-        role: membership.role,
+        role,
         // `computePermissions` is the canonical role→coarse-permission
         // helper (src/lib/tenant-context.ts). This literal used to derive
         // canAudit from `appPermissions.audits.view`, a GRC domain deleted
@@ -44,17 +50,23 @@ async function buildJobContext(tenantId: string, actorUserId: string): Promise<R
         // in this job's path reads ctx.permissions.canAudit (the only
         // assertCanAudit callers are policies/common.ts, which defines it,
         // and usecases/auditLog.ts, which this job never calls).
-        permissions: computePermissions(membership.role),
+        permissions: computePermissions(role),
         appPermissions,
     };
 }
 
 export async function runSharePointDeltaSyncJob(payload: SharePointDeltaSyncPayload) {
-    const ctx = await buildJobContext(payload.tenantId, payload.actorUserId);
-    if (!ctx.permissions.canWrite) {
-        throw new Error(`sharepoint-delta-sync: actor lacks evidence.upload on tenant ${payload.tenantId}`);
-    }
-    return runSharePointDeltaSync(ctx, payload.connectionId);
+    return runJob(
+        'sharepoint-delta-sync',
+        async () => {
+            const ctx = await buildJobContext(payload.tenantId, payload.actorUserId);
+            if (!ctx.permissions.canWrite || !ctx.appPermissions.evidence.upload) {
+                throw new Error(`sharepoint-delta-sync: actor lacks evidence.upload on tenant ${payload.tenantId}`);
+            }
+            return runSharePointDeltaSync(ctx, payload.connectionId);
+        },
+        { tenantId: payload.tenantId },
+    );
 }
 
 /**

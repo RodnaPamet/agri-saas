@@ -15,6 +15,7 @@
  */
 import { z } from 'zod';
 
+import { MAX_STOCK_QUANTITY, MAX_UNIT_COST } from '@/lib/schemas/column-limits';
 import { requestTimestamp } from '@/lib/schemas/timestamp';
 
 export const LotQuerySchema = z
@@ -47,9 +48,9 @@ export const CreateLotSchema = z
          */
         expiresAt: requestTimestamp().nullable().optional(),
         receivedAt: requestTimestamp().nullable().optional(),
-        unitCostAmount: z.number().nonnegative().nullable().optional(),
+        unitCostAmount: z.number().nonnegative().max(MAX_UNIT_COST).nullable().optional(),
         unitCostCurrency: z.string().max(8).nullable().optional(),
-        initialQuantity: z.number().nonnegative().nullable().optional(),
+        initialQuantity: z.number().nonnegative().max(MAX_STOCK_QUANTITY).nullable().optional(),
     })
     .strip();
 
@@ -59,10 +60,10 @@ export const UpdateLotSchema = z
     })
     .strip();
 
-export const ReceiveSchema = z.object({ quantity: z.number().positive() }).strip();
+export const ReceiveSchema = z.object({ quantity: z.number().positive().max(MAX_STOCK_QUANTITY) }).strip();
 
 export const AdjustSchema = z
-    .object({ delta: z.number().refine((n) => n !== 0, 'delta must be non-zero'), reason: z.string().min(1).max(500) })
+    .object({ delta: z.number().min(-MAX_STOCK_QUANTITY).max(MAX_STOCK_QUANTITY).refine((n) => n !== 0, 'delta must be non-zero'), reason: z.string().min(1).max(500) })
     .strip();
 
 export const LedgerQuerySchema = z

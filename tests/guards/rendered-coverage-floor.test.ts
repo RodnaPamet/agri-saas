@@ -469,12 +469,15 @@ const ROOT = path.resolve(__dirname, '../..');
 // потребителя» and attachments on channel posts, at both viewports.
 // 307 → 308: `referral-landing-open-registration` — `/r/{code}` leads to
 // `/start` once registration is open nationally, and back on a rollback.
+// 308 → 312 (P11.9): `use-write-key`, `role-switches-hide-controls` (a control a custom role
+// switched off is not drawn), `org-drilldown-needs-permission` and
+// `tenant-picker-entra-gate`, each at both viewports.
 // 308 → 309: `warning-explanation-errors` — «Обясни» says offline, timeout,
 // a rate limit and a bare 502 in Bulgarian, waits for the server's chain, and
 // sends one request on a double tap.
-// 309 → 310: `moderation-notice-evidence` — a moderator opens a notice's saved
+// 313 → 314: `moderation-notice-evidence` — a moderator opens a notice's saved
 // copy once, recorded first, and the queue shows a decision's action id.
-const RENDERED_TEST_FLOOR = 310;
+const RENDERED_TEST_FLOOR = 314;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,

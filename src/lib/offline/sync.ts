@@ -5,8 +5,11 @@
  * `Sender` (the real one POSTs/PATCHes via fetch). The retry policy is
  * the crux:
  *   - 2xx success            → remove (delivered).
- *   - 4xx (except 401/403/
- *     408/409/429)           → PARK as `refused`. A client error won't
+ *   - 401, or a 403 about
+ *     the SESSION            → PARK as `auth` and STOP the pass. See
+ *                              `isSessionRefusal`.
+ *   - other 4xx (except
+ *     408/409/426/429)       → PARK as `refused`, and carry on. A client error won't
  *                              succeed on retry, but destroying the write to
  *                              keep the queue moving made a refused write and
  *                              a delivered one indistinguishable — the same
@@ -67,6 +70,52 @@ export interface SendResult {
     retryAfter?: number;
     /** Parsed 409 body (the server's current state) for a STALE_DATA conflict. */
     conflict?: unknown;
+    /** `error.code` of a 403, when the body was readable and carried one. */
+    refusalCode?: string;
+}
+
+/**
+ * The 403 codes that are about WHO is asking rather than about one write.
+ * Every queued item would meet the same answer, and the work waits for the
+ * session, the account or the farm's access to come back.
+ *
+ * `FORBIDDEN` is here because the server says it, with no other code, to
+ * somebody whose membership of the farm is gone.
+ *
+ * `public/sw.js` holds a copy by hand, and
+ * `tests/guards/outbox-session-refusals-mirror-the-sw.test.ts` compares them.
+ */
+export const SESSION_REFUSAL_CODES: ReadonlySet<string> = new Set([
+    'MFA_REQUIRED',
+    'TERMS_ACCEPTANCE_REQUIRED',
+    'ACCESS_KEY_REQUIRED',
+    'AGE_CONFIRMATION_REQUIRED',
+    'ACCOUNT_SUSPENDED',
+    'ACCOUNT_DELETION_PENDING',
+    'PAST_DUE_RESTRICTED',
+    'ENTRA_GROUP_REQUIRED',
+    'CSRF_BLOCKED',
+    'FORBIDDEN',
+]);
+
+/**
+ * Did the server refuse the SESSION, rather than this one write?
+ *
+ * A 403 whose code names something else (a switch on the person's role, a
+ * treatment somebody else recorded) is about the item: stopping the pass for
+ * it would put everything queued behind it out of reach, since the next pass
+ * starts from the same item. A 403 with NO readable code counts as the
+ * session, because `auth` clears itself and `refused` needs a person.
+ */
+export function isSessionRefusal(status: number, code: string | undefined): boolean {
+    if (status === 401) return true;
+    return status === 403 && (code === undefined || SESSION_REFUSAL_CODES.has(code));
+}
+
+/** `{ error: { code } }`, or undefined for any other shape. */
+export function readRefusalCode(body: unknown): string | undefined {
+    const code = (body as { error?: { code?: unknown } | null } | null | undefined)?.error?.code;
+    return typeof code === 'string' && code !== '' ? code : undefined;
 }
 
 export type Sender = (item: OutboxItem) => Promise<SendResult>;
@@ -92,7 +141,7 @@ export interface FlushSummary {
     foreign: number;
     /**
      * Retained but undeliverable until something outside the queue changes —
-     * a refused session (401/403) or exhausted server-side retries. Never
+     * a refused session (see `isSessionRefusal`) or exhausted server-side retries. Never
      * sent, NEVER dropped. Counted separately from `failed` because only
      * these need an operator to do something.
      */
@@ -168,7 +217,7 @@ async function parkIfStillQueued(
 /**
  * Clear the `auth` park for items belonging to a VERIFIED operator (#930).
  *
- * A 401/403 parks an item `blocked: 'auth'` and stops the pass, because the
+ * A refused session parks an item `blocked: 'auth'` and stops the pass, because the
  * server refused the SESSION rather than the work. Nothing in the codebase then
  * cleared that flag — so signing back in did not resume the queue, and the only
  * exit was the operator noticing on a diagnostics page they have no reason to
@@ -271,9 +320,8 @@ export async function flushOutbox(
         // `blocked: 'auth'` a few arms below and stops the pass.
         //
         // This comment used to justify the skip by saying that 403 would reach
-        // the terminal-4xx branch and be REMOVED. Both halves stopped being
-        // true at #923: a 403 never reaches that branch, and the branch no
-        // longer removes anything — it parks. The skip is still right, and the
+        // the terminal-4xx branch and be REMOVED. That branch removes nothing
+        // since #923 — it parks. The skip is still right, and the
         // reason is the mis-attribution above, not a deletion that cannot
         // happen. Corrected rather than deleted because the removal story is
         // exactly the kind of thing a reader would act on.
@@ -378,7 +426,7 @@ export async function flushOutbox(
             // spent, nothing dropped. Eight passes with dead radio used to
             // exhaust MAX_ATTEMPTS and delete the item.
             failed++;
-        } else if (res.status === 401 || res.status === 403) {
+        } else if (isSessionRefusal(res.status, res.refusalCode)) {
             // The server refused the SESSION, not the work. Retain and block:
             // a revoked or expired session is a property of the session, and
             // deleting an operator's marks because their password changed on
@@ -465,11 +513,15 @@ export function fetchSender(): Sender {
         if (res.status === 409) {
             conflict = await res.json().catch(() => undefined);
         }
+        let refusalCode: string | undefined;
+        if (res.status === 403) {
+            refusalCode = readRefusalCode(await res.json().catch(() => undefined));
+        }
         // Only for an item that asked. See SendResult.completionBody.
         let completionBody: unknown;
         if (res.ok && !isPhotoItem(item) && item.completeWhen !== undefined) {
             completionBody = await res.json().catch(() => undefined);
         }
-        return { ok: res.ok, status: res.status, retryAfter, conflict, completionBody };
+        return { ok: res.ok, status: res.status, retryAfter, conflict, completionBody, refusalCode };
     };
 }

@@ -3300,7 +3300,8 @@ exports[`API contract — per-schema snapshots schema: AssetCreateRequest 1`] = 
         "number",
         "null"
       ],
-      "minimum": 0
+      "minimum": 0,
+      "maximum": 9999999999
     }
   },
   "required": [
@@ -3697,6 +3698,7 @@ exports[`API contract — per-schema snapshots schema: AssetMaintenanceCreateReq
         "null"
       ],
       "minimum": 0,
+      "maximum": 99999999999,
       "description": "A NUMBER on the way in; it comes back as a decimal STRING. Engine hours or odometer at the time of service, stored per record so \\"hours since last service\\" stays answerable after the meter has moved on."
     },
     "description": {
@@ -3712,7 +3714,8 @@ exports[`API contract — per-schema snapshots schema: AssetMaintenanceCreateReq
         "number",
         "null"
       ],
-      "minimum": 0
+      "minimum": 0,
+      "maximum": 9999999999
     },
     "nextDueAt": {
       "type": [
@@ -3726,7 +3729,8 @@ exports[`API contract — per-schema snapshots schema: AssetMaintenanceCreateReq
         "number",
         "null"
       ],
-      "minimum": 0
+      "minimum": 0,
+      "maximum": 99999999999
     }
   },
   "required": [
@@ -4055,7 +4059,8 @@ exports[`API contract — per-schema snapshots schema: AssetUpdateRequest 1`] = 
         "number",
         "null"
       ],
-      "minimum": 0
+      "minimum": 0,
+      "maximum": 9999999999
     }
   },
   "description": "Partial update for an agricultural asset. Every field is optional; only provided fields are persisted."
@@ -7307,6 +7312,7 @@ exports[`API contract — per-schema snapshots schema: CorrectFarmActivity 1`] =
         "minLength": 1
       },
       "minItems": 1,
+      "maxItems": 10000,
       "description": "The CORRECTED set of parcels — the whole set, not a delta. Absent means unchanged.\\n\\nParcels in this list that the activity does not have are ADDED; ones it has that are missing from this list are DROPPED. Sending the set the definition returned is therefore a no-op, which is what lets an editor submit the whole form back.\\n\\n**A parcel in a block the activity never covered IS accepted** (owner, 2026-10-26), unlike the treatment correction, which refuses it because the БАБХ register prints one table per block and a new block would appear as its own sheet. Activities are not in that register: the whole-farm «ДНЕВНИК» prints ONE row per activity summing its parcels’ areas, so a new block changes nothing about the document’s shape. The server mints that block’s task.\\n\\n**Dropping every parcel is refused** with \`ACTIVITY_CORRECTION_WOULD_EMPTY\`: that is a withdrawal, which has its own route, its own audit event and releases the handle so it stays resumable — none of which a correction does."
     },
     "parcels": {
@@ -7328,6 +7334,7 @@ exports[`API contract — per-schema snapshots schema: CorrectFarmActivity 1`] =
           "treatedAreaHa"
         ]
       },
+      "maxItems": 10000,
       "description": "Per-parcel worked area in HECTARES — a REFINEMENT of \`parcelIds\`, not a replacement, and every \`parcelId\` here must also appear there. Applies to retained parcels as well as added ones, so a mistyped area is correctable.\\n\\n**Send a whole parcel as its exact area, not as an omission**: a stored NULL means “the whole parcel” and the diary prints \`treatedAreaHa ?? parcel.areaHa\`, so omitting it to mean “all of it” and omitting it to mean “unchanged” would be the same request.\\n\\nRequires \`parcelIds\`; sent without it the areas would have no set to refine."
     }
   },
@@ -7906,7 +7913,8 @@ exports[`API contract — per-schema snapshots schema: CostInvoiceScanResult 1`]
               "number",
               "null"
             ],
-            "exclusiveMinimum": 0
+            "exclusiveMinimum": 0,
+            "maximum": 9999999999
           },
           "payrollHeadcount": {
             "type": [
@@ -7920,7 +7928,8 @@ exports[`API contract — per-schema snapshots schema: CostInvoiceScanResult 1`]
               "number",
               "null"
             ],
-            "exclusiveMinimum": 0
+            "exclusiveMinimum": 0,
+            "maximum": 999999999999
           },
           "allocationBasis": {
             "type": "string",
@@ -14294,7 +14303,8 @@ exports[`API contract — per-schema snapshots schema: FieldOperationCreateReque
         "type": "string",
         "minLength": 1
       },
-      "minItems": 1
+      "minItems": 1,
+      "maxItems": 10000
     },
     "productItemId": {
       "type": "string",
@@ -19590,7 +19600,9 @@ exports[`API contract — per-schema snapshots schema: LogEntryCreateRequest 1`]
             "type": [
               "number",
               "null"
-            ]
+            ],
+            "minimum": -999999999999,
+            "maximum": 999999999999
           },
           "unitId": {
             "type": "string",
@@ -19639,7 +19651,8 @@ exports[`API contract — per-schema snapshots schema: LogEntryCreateRequest 1`]
         "number",
         "null"
       ],
-      "minimum": 0
+      "minimum": 0,
+      "maximum": 999999999999
     },
     "costCurrency": {
       "type": [
@@ -19660,7 +19673,8 @@ exports[`API contract — per-schema snapshots schema: LogEntryCreateRequest 1`]
         },
         "quantity": {
           "type": "number",
-          "exclusiveMinimum": 0
+          "exclusiveMinimum": 0,
+          "maximum": 999999999999
         },
         "lotCode": {
           "type": [
@@ -19701,7 +19715,8 @@ exports[`API contract — per-schema snapshots schema: LogEntryCreateRequest 1`]
             "number",
             "null"
           ],
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 999999999999
         },
         "costCurrency": {
           "type": [
@@ -19753,6 +19768,55 @@ exports[`API contract — per-schema snapshots schema: LogEntryCreateRequest 1`]
     "title"
   ],
   "description": "Create a field-journal entry (LogEntry). title is sanitized as plain text; notes is sanitized as rich-text HTML (TipTap). quantities carry the farmOS measure+value+unit lines (an INPUT_APPLICATION entry records the applied amount); locationIds / equipmentIds link the entry to field blocks and equipment. occurredAt defaults to now. plantingLinks record plan-vs-actual: each links the entry to a Planting + lifecycle stage (SOW/TRANSPLANT/HARVEST), writing a LogPlanting row (the entry becomes the ACTUAL for that milestone) and advancing the Planting status. On a HARVEST entry, an optional harvest payload mints a HARVEST_IN inventory lot of the harvested item and records lot genealogy (the input lots consumed on parcelId become DERIVATION parents)."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: LogEntryDetail 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "type": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string"
+    },
+    "title": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "occurredAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "version": {
+      "type": "integer"
+    },
+    "mayEdit": {
+      "type": "boolean",
+      "description": "Whether THIS caller may correct the entry. An ordinary note is open to every writer; the row of a treatment or activity, to the person who recorded it and to a farm administrator. Advisory: the write re-checks and answers 403 \`TREATMENT_EDIT_NOT_PERMITTED\`."
+    },
+    "mayDelete": {
+      "type": "boolean",
+      "description": "The same question for removal, answered separately because the two rules may diverge. The delete re-checks and answers 403 \`TREATMENT_DELETE_NOT_PERMITTED\`."
+    }
+  },
+  "required": [
+    "id",
+    "type",
+    "status",
+    "mayEdit",
+    "mayDelete"
+  ],
+  "additionalProperties": {}
 }"
 `;
 
@@ -19845,7 +19909,9 @@ exports[`API contract — per-schema snapshots schema: LogEntryUpdateRequest 1`]
             "type": [
               "number",
               "null"
-            ]
+            ],
+            "minimum": -999999999999,
+            "maximum": 999999999999
           },
           "unitId": {
             "type": "string",
@@ -19894,7 +19960,8 @@ exports[`API contract — per-schema snapshots schema: LogEntryUpdateRequest 1`]
         "number",
         "null"
       ],
-      "minimum": 0
+      "minimum": 0,
+      "maximum": 999999999999
     },
     "costCurrency": {
       "type": [
@@ -23803,7 +23870,8 @@ exports[`API contract — per-schema snapshots schema: OwnerRentRoll 1`] = `
               "UNIT_NOT_PER_DCA",
               "NO_AREA",
               "SHARES_INCOMPLETE",
-              "NO_HEIRS"
+              "NO_HEIRS",
+              "PAYMENT_NOT_SHARED"
             ]
           },
           "leaseId": {
@@ -23854,6 +23922,20 @@ exports[`API contract — per-schema snapshots schema: OwnerRentRoll 1`] = `
               "number",
               "null"
             ]
+          },
+          "amount": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "PAYMENT_NOT_SHARED only: a payment on the contract in a unit its rent is not counted in, so it is in nobody's \`paid\`."
+          },
+          "unit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The unit of \`amount\`; null when the payment recorded none."
           }
         },
         "required": [
@@ -23865,7 +23947,9 @@ exports[`API contract — per-schema snapshots schema: OwnerRentRoll 1`] = `
           "ownerId",
           "fullName",
           "paidEur",
-          "paidKg"
+          "paidKg",
+          "amount",
+          "unit"
         ]
       },
       "description": "What could not be counted, never silently dropped."
@@ -26020,7 +26104,8 @@ exports[`API contract — per-schema snapshots schema: ParcelSplitRequest 1`] = 
             },
             "minItems": 2
           },
-          "minItems": 2
+          "minItems": 2,
+          "maxItems": 1000
         }
       },
       "required": [
@@ -30391,6 +30476,7 @@ exports[`API contract — per-schema snapshots schema: RecordDiaryTreatment 1`] 
         "minLength": 1
       },
       "minItems": 1,
+      "maxItems": 10000,
       "description": "The parcels treated, as one flat list that may span blocks. The server groups them and writes one field operation per block — the ДНЕВНИК resolves a treatment’s block through the task’s location link, so a single task spanning blocks would print a parcel under a block it was never on. Empty is refused with \`TREATMENT_NO_PARCELS\`; a parcel of another farm with \`REFERENCE_NOT_IN_TENANT\` and \`params.reference: parcels\`, as a 400 rather than a 404 so the refusal does not confirm the row exists somewhere."
     },
     "parcels": {
@@ -30413,6 +30499,7 @@ exports[`API contract — per-schema snapshots schema: RecordDiaryTreatment 1`] 
           "treatedAreaHa"
         ]
       },
+      "maxItems": 10000,
       "description": "Per-parcel TREATED area in hectares, for parcels only partly covered (#2072). A REFINEMENT of \`parcelIds\`, not a replacement: \`parcelIds\` still says which parcels were treated, and any parcel absent from this list means the WHOLE parcel — which is what the register printed before this field existed. Every \`parcelId\` here must appear in \`parcelIds\`, and none may repeat, or the request is refused as a validation error naming the index. Bounded server-side at the parcel’s own area with \`TREATMENT_AREA_EXCEEDS_PARCEL\`, because only the server holds the parcel row. A parcel whose own \`areaHa\` is unrecorded has nothing to bound against, so any positive value is accepted and printed for it."
     },
     "productItemId": {
@@ -30519,6 +30606,7 @@ exports[`API contract — per-schema snapshots schema: RecordFarmActivity 1`] = 
         "minLength": 1
       },
       "minItems": 1,
+      "maxItems": 10000,
       "description": "The parcels worked, as one flat list that may span blocks. The server groups them and writes one field operation per block, for the reason the treatments route documents: the ДНЕВНИК resolves a block through the task’s location link, so one task spanning blocks would print a parcel under a block it was never on."
     },
     "parcels": {
@@ -30540,6 +30628,7 @@ exports[`API contract — per-schema snapshots schema: RecordFarmActivity 1`] = 
           "treatedAreaHa"
         ]
       },
+      "maxItems": 10000,
       "description": "Per-parcel worked area in HECTARES, for parcels only partly covered. A REFINEMENT of \`parcelIds\`, not a replacement, and bounded server-side at the parcel’s own area with \`TREATMENT_AREA_EXCEEDS_PARCEL\` at the register’s own дка resolution.\\n\\n**Send a whole parcel as its exact area, not as an omission** — the same rule as treatments (#2308): a stored NULL means “the whole parcel” and therefore FOLLOWS the parcel’s current area, which is right for a parcel whose area is unknown and wrong for a historical record of one that is known. Omit a parcel here only when it has no recorded area."
     },
     "harvestKg": {
@@ -30956,7 +31045,7 @@ exports[`API contract — per-schema snapshots schema: ResetPasswordRequest 1`] 
     "token",
     "newPassword"
   ],
-  "description": "The token from the emailed link, single-use and 1-hour, plus the new password. Succeeding revokes every session for the account."
+  "description": "The token from the emailed link, plus the new password. A reset link is single-use and lasts an hour; an address-confirmation link, which leads here when the account already has a password, is single-use and lasts a day. Succeeding revokes every session for the account."
 }"
 `;
 
@@ -32047,7 +32136,7 @@ exports[`API contract — per-schema snapshots schema: SharePointImportRequest 1
         ]
       },
       "minItems": 1,
-      "description": "At least one item, each a \`(driveId, itemId)\` pair from the browse read. **Unbounded** — there is no cap here, and the import is synchronous, so a large selection holds the request open for as long as every file takes to fetch and scan."
+      "description": "At least one item, each a \`(driveId, itemId)\` pair from the browse read. **At most 20**; more is refused with \`SHAREPOINT_TOO_MANY_ITEMS\`, because the import is synchronous and holds the request open while each file is fetched and scanned."
     },
     "category": {
       "type": "string",
@@ -36706,6 +36795,42 @@ exports[`API contract — per-schema snapshots schema: UserRefShort 1`] = `
     "name"
   ],
   "description": "User identity reference without email — used in audit-log entries and other places where leaking the email would be inappropriate."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: VerifyEmailRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "token": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    }
+  },
+  "required": [
+    "token"
+  ],
+  "description": "The token from the emailed address-confirmation link. Single-use."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: VerifyEmailResponse 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "status": {
+      "type": "string",
+      "enum": [
+        "verified",
+        "invalid",
+        "expired"
+      ]
+    }
+  },
+  "required": [
+    "status"
+  ]
 }"
 `;
 

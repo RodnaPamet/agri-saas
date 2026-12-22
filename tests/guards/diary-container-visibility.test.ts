@@ -21,7 +21,8 @@
  *   2. **via `_buildWhere`** — passes the shared builder's result, which
  *      spreads it. Two reads, and they are the reason this guard cannot simply
  *      text-match the constant at every call site.
- *   3. **bounded by the caller** — `id: { in: … }`. The read enumerates
+ *   3. **bounded by the caller** — `id: { in: … }`, or `key: { in: … }` for the
+ *      `TSK-N` keys a bulk create has just minted. The read enumerates
  *      nothing; whoever chose the ids made the decision.
  *   4. **group-scoped** — the `where` names `treatmentGroupId`, so it is
  *      asking about one record ON PURPOSE. The register gatherer, the
@@ -102,7 +103,7 @@ export function classifyFile(relPath: string, source: string): Site[] {
         if (window.includes('EXCLUDE_DIARY_CONTAINERS')) verdict = 'excluded';
         else if (byReference && before.includes('EXCLUDE_DIARY_CONTAINERS')) verdict = 'excluded';
         else if (byReference && /_buildWhere\(/.test(before)) verdict = 'via-buildWhere';
-        else if (/id:\s*\{\s*in:/.test(window)) verdict = 'bounded-by-caller';
+        else if (/(?:id|key):\s*\{\s*in:/.test(window)) verdict = 'bounded-by-caller';
         else if (/treatmentGroupId/.test(window)) verdict = 'group-scoped';
 
         sites.push({ file: relPath, line: i + 1, verdict });
@@ -131,8 +132,10 @@ describe('#2696 — a diary record\'s container tasks stay out of the task lists
         );
 
         // A floor, so an extraction that stopped matching fails instead of
-        // passing over an empty population.
-        expect(sites.length).toBeGreaterThanOrEqual(20);
+        // passing over an empty population. 19 since the bulk task writes read
+        // their rows through `WorkItemRepository.listByIds` instead of each
+        // spelling a read of its own.
+        expect(sites.length).toBeGreaterThanOrEqual(19);
 
         const unclassified = sites
             .filter((s) => s.verdict === 'UNCLASSIFIED')

@@ -47,11 +47,14 @@ const APP_USER_ENTRY = /\b(runInTenantContext|withTenantDb)\s*\(/;
 /**
  * Files allowed to do both, each with the reason.
  *
- * Empty today, and that is the measurement. An entry here is a statement that
+ * An entry here is a statement that
  * someone read the file and confirmed the access is either not under
  * `app_user`, or is and correctly sets `app.user_id`.
  */
-const ALLOWED: Readonly<Record<string, string>> = {};
+const ALLOWED: Readonly<Record<string, string>> = {
+    'src/lib/notifications/apns.ts':
+        'The session read runs in `runWithoutRls`, bounded by the recipient’s own userId; only the device rows are read as app_user.',
+};
 
 /** Mask comments — `refresh-tokens.ts` MENTIONS runInTenantContext in prose to
  * say it deliberately runs outside it, and a naive grep counted that as a use. */

@@ -52,7 +52,7 @@
  * The bound is on pdf-lib's OWN decoding rather than on a scan of the bytes
  * beforehand: a scanner that reads the file differently (an indirect `Length`,
  * a filter chain, a second revision appended to the first) would count one
- * thing while the parser unpacks another. `PROGRAM` below meters the single
+ * thing while the parser unpacks another. `METERED_PDF_LIB` meters the single
  * method through which every pdf-lib decoder grows its output, and the child
  * exits there and then, because pdf-lib catches per-object errors and would
  * carry on past a throw. Heap, time and output size are bounded from outside
@@ -65,6 +65,7 @@
  * into a 400, not an internal 500: a corrupt PDF is the caller's file, not
  * our fault.
  */
+import { METERED_PDF_LIB, PDF_PARSE_BOUNDS } from '@/lib/files/metered-pdf-lib';
 import { runIsolated } from '@/lib/isolation/run-isolated';
 import { codedBadRequest } from '@/lib/errors/types';
 import { logger } from '@/lib/observability/logger';
@@ -89,20 +90,6 @@ export function isStrippablePdfType(mimeType: string): boolean {
     return mimeType === STRIPPABLE_PDF_MIME;
 }
 
-/**
- * Bytes pdf-lib may allocate for decoded streams, over the whole document.
- *
- * Only object and cross-reference streams are decoded here; page content,
- * images and fonts are copied through still compressed. So this is the size of
- * a document's STRUCTURE, which for an invoice or a scan is kilobytes. A
- * generated document with 100,000 separate objects still fits, with the heap
- * and time below.
- */
-const MAX_DECODED_BYTES = 128 * 1024 * 1024;
-/** Filters one stream may chain. Real files use one, rarely two. */
-const MAX_FILTERS = 8;
-const HEAP_MB = 384;
-const TIMEOUT_MS = 20_000;
 /** The rewrite unpacks object streams, so the output can outgrow the input. */
 const MAX_OUTPUT_BYTES = 128 * 1024 * 1024;
 
@@ -123,39 +110,10 @@ const MAX_OUTPUT_BYTES = 128 * 1024 * 1024;
  * `/Metadata` on the catalog is the XMP packet, which repeats most of `/Info`
  * and is what a metadata viewer usually shows. `catalog` is undefined for a
  * file that has none, which then fails in `save()`, inside the same refusal.
- *
- * `ensureBuffer` is charged BEFORE the allocation, and for the whole new
- * buffer: the old one is copied, not reused. Doubling makes the sum at most
- * twice the decoded size. Each stage of a filter chain costs tables of its own
- * even when it yields nothing, so the chain is bounded as well as its output.
  */
 const PROGRAM = `
     const input = await readInput();
-    const { PDFDocument, PDFName, PDFString, PDFArray } = load('pdf-lib');
-    const DecodeStream = load('pdf-lib/cjs/core/streams/DecodeStream').default;
-    const decode = load('pdf-lib/cjs/core/streams/decode');
-
-    let decoded = 0;
-    const charge = (bytes) => { decoded += bytes; if (decoded > limits.maxDecodedBytes) overLimit(); };
-    const grow = DecodeStream.prototype.ensureBuffer;
-    DecodeStream.prototype.ensureBuffer = function (requested) {
-        const have = this.buffer.byteLength;
-        if (requested > have) {
-            let size = this.minBufferLength;
-            while (size < requested) size *= 2;
-            charge(size);
-        }
-        return grow.call(this, requested);
-    };
-    const decodeRaw = decode.decodePDFRawStream;
-    decode.decodePDFRawStream = (stream) => {
-        const filter = stream.dict.lookup(PDFName.of('Filter'));
-        const stages = filter instanceof PDFArray ? filter.size() : 1;
-        if (stages > limits.maxFilters) overLimit();
-        charge(stages * 32768);
-        return decodeRaw(stream);
-    };
-
+    ${METERED_PDF_LIB}
     try {
         const doc = await PDFDocument.load(input, { updateMetadata: false });
         const info = doc.context.lookup(doc.context.trailerInfo.Info);
@@ -181,9 +139,7 @@ export async function stripPdfMetadata(
 
     const outcome = await runIsolated(bytes, {
         program: PROGRAM,
-        limits: { maxDecodedBytes: MAX_DECODED_BYTES, maxFilters: MAX_FILTERS },
-        heapMb: HEAP_MB,
-        timeoutMs: TIMEOUT_MS,
+        ...PDF_PARSE_BOUNDS,
         maxOutputBytes: MAX_OUTPUT_BYTES,
     });
 

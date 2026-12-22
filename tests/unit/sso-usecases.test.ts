@@ -33,12 +33,6 @@ jest.mock('@/lib/prisma', () => ({
             deleteMany: jest.fn(),
             findMany: jest.fn(),
         },
-        // `markEmailVerifiedByIdp` throws on a failed write, so a double that
-        // could not run it would read as a refused sign-in. Nothing to retire
-        // here; `idp-first-verification-retires-credentials` runs the rule.
-        $transaction: jest.fn(async (fn: (tx: unknown) => unknown) =>
-            fn({ user: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) } }),
-        ),
     },
 }));
 
@@ -95,7 +89,7 @@ describe('linkExternalIdentity', () => {
     it('returns existing user if identity link already exists for this tenant', async () => {
         // Provider with no domain restrictions
         mockPrisma.tenantIdentityProvider.findFirst.mockResolvedValueOnce({
-            id: PROVIDER_ID, tenantId: TENANT_ID, emailDomains: [], configJson: {},
+            id: PROVIDER_ID, tenantId: TENANT_ID, emailDomains: [], verifiedDomains: ['acme.com'], configJson: {},
         });
         mockPrisma.userIdentityLink.findUnique.mockResolvedValueOnce({
             id: 'link-1',
@@ -110,13 +104,13 @@ describe('linkExternalIdentity', () => {
         // updateLastLogin mock
         mockPrisma.userIdentityLink.update.mockResolvedValueOnce({});
 
-        const result = await linkExternalIdentity(TENANT_ID, PROVIDER_ID, SUBJECT, EMAIL);
+        const result = await linkExternalIdentity(TENANT_ID, PROVIDER_ID, SUBJECT, EMAIL, { emailVerified: true });
         expect(result).toEqual({ status: 'linked', userId: 'user-1', isNewLink: false });
     });
 
     it('rejects if existing link belongs to a different tenant (cross-tenant attack)', async () => {
         mockPrisma.tenantIdentityProvider.findFirst.mockResolvedValueOnce({
-            id: PROVIDER_ID, tenantId: TENANT_ID, emailDomains: [], configJson: {},
+            id: PROVIDER_ID, tenantId: TENANT_ID, emailDomains: [], verifiedDomains: ['acme.com'], configJson: {},
         });
         mockPrisma.userIdentityLink.findUnique.mockResolvedValueOnce({
             id: 'link-1',
@@ -126,13 +120,13 @@ describe('linkExternalIdentity', () => {
             externalSubject: SUBJECT,
         });
 
-        const result = await linkExternalIdentity(TENANT_ID, PROVIDER_ID, SUBJECT, EMAIL);
+        const result = await linkExternalIdentity(TENANT_ID, PROVIDER_ID, SUBJECT, EMAIL, { emailVerified: true });
         expect(result).toEqual({ status: 'rejected', reason: 'cross_tenant' });
     });
 
     it('creates a new link if user exists with membership but no prior link', async () => {
         mockPrisma.tenantIdentityProvider.findFirst.mockResolvedValueOnce({
-            id: PROVIDER_ID, tenantId: TENANT_ID, emailDomains: [], configJson: {},
+            id: PROVIDER_ID, tenantId: TENANT_ID, emailDomains: [], verifiedDomains: ['acme.com'], configJson: {},
         });
         // No existing link by subject
         mockPrisma.userIdentityLink.findUnique
@@ -156,7 +150,7 @@ describe('linkExternalIdentity', () => {
             userId: 'user-1',
         });
 
-        const result = await linkExternalIdentity(TENANT_ID, PROVIDER_ID, SUBJECT, EMAIL);
+        const result = await linkExternalIdentity(TENANT_ID, PROVIDER_ID, SUBJECT, EMAIL, { emailVerified: true });
         expect(result).toEqual({ status: 'linked', userId: 'user-1', isNewLink: true });
         expect(mockPrisma.userIdentityLink.create).toHaveBeenCalledWith({
             data: expect.objectContaining({
@@ -171,30 +165,30 @@ describe('linkExternalIdentity', () => {
 
     it('rejects if user has no membership in the target tenant', async () => {
         mockPrisma.tenantIdentityProvider.findFirst.mockResolvedValueOnce({
-            id: PROVIDER_ID, tenantId: TENANT_ID, emailDomains: [], configJson: {},
+            id: PROVIDER_ID, tenantId: TENANT_ID, emailDomains: [], verifiedDomains: ['acme.com'], configJson: {},
         });
         mockPrisma.userIdentityLink.findUnique.mockResolvedValueOnce(null);
         mockPrisma.user.findUnique.mockResolvedValueOnce({ id: 'user-1' });
         mockPrisma.tenantMembership.findUnique.mockResolvedValueOnce(null);
 
-        const result = await linkExternalIdentity(TENANT_ID, PROVIDER_ID, SUBJECT, EMAIL);
+        const result = await linkExternalIdentity(TENANT_ID, PROVIDER_ID, SUBJECT, EMAIL, { emailVerified: true });
         expect(result).toEqual({ status: 'rejected', reason: 'no_membership' });
     });
 
     it('rejects if no user matches the email (JIT disabled)', async () => {
         mockPrisma.tenantIdentityProvider.findFirst.mockResolvedValueOnce({
-            id: PROVIDER_ID, tenantId: TENANT_ID, emailDomains: [], configJson: {},
+            id: PROVIDER_ID, tenantId: TENANT_ID, emailDomains: [], verifiedDomains: ['acme.com'], configJson: {},
         });
         mockPrisma.userIdentityLink.findUnique.mockResolvedValueOnce(null);
         mockPrisma.user.findUnique.mockResolvedValueOnce(null);
 
-        const result = await linkExternalIdentity(TENANT_ID, PROVIDER_ID, SUBJECT, EMAIL);
+        const result = await linkExternalIdentity(TENANT_ID, PROVIDER_ID, SUBJECT, EMAIL, { emailVerified: true });
         expect(result).toEqual({ status: 'rejected', reason: 'jit_disabled' });
     });
 
     it('rejects if user already has a different subject linked for this provider', async () => {
         mockPrisma.tenantIdentityProvider.findFirst.mockResolvedValueOnce({
-            id: PROVIDER_ID, tenantId: TENANT_ID, emailDomains: [], configJson: {},
+            id: PROVIDER_ID, tenantId: TENANT_ID, emailDomains: [], verifiedDomains: ['acme.com'], configJson: {},
         });
         mockPrisma.userIdentityLink.findUnique
             .mockResolvedValueOnce(null)                        // No link by subject
@@ -207,7 +201,7 @@ describe('linkExternalIdentity', () => {
             status: 'ACTIVE',
         });
 
-        const result = await linkExternalIdentity(TENANT_ID, PROVIDER_ID, SUBJECT, EMAIL);
+        const result = await linkExternalIdentity(TENANT_ID, PROVIDER_ID, SUBJECT, EMAIL, { emailVerified: true });
         expect(result).toEqual({ status: 'rejected', reason: 'subject_conflict' });
     });
 
@@ -219,7 +213,7 @@ describe('linkExternalIdentity', () => {
         });
 
         // Try with wrong domain
-        const result = await linkExternalIdentity(TENANT_ID, PROVIDER_ID, SUBJECT, 'user@evil.com');
+        const result = await linkExternalIdentity(TENANT_ID, PROVIDER_ID, SUBJECT, 'user@evil.com', { emailVerified: true });
         expect(result).toEqual({ status: 'rejected', reason: 'domain_mismatch' });
     });
 });
@@ -232,7 +226,7 @@ describe('linkExternalIdentity — a tenant IdP may only sign in people wholly i
 
     function providerAllowingAnyDomain() {
         mockPrisma.tenantIdentityProvider.findFirst.mockResolvedValueOnce({
-            id: PROVIDER_ID, tenantId: TENANT_ID, emailDomains: [], configJson: {},
+            id: PROVIDER_ID, tenantId: TENANT_ID, emailDomains: [], verifiedDomains: ['example.bg'], configJson: {},
         });
     }
 
@@ -244,7 +238,7 @@ describe('linkExternalIdentity — a tenant IdP may only sign in people wholly i
             mockPrisma.user.findFirst.mockResolvedValueOnce({ id: 'user-1' });
             mockPrisma.tenantMembership.findUnique.mockResolvedValueOnce({ status });
 
-            const result = await linkExternalIdentity(TENANT_ID, PROVIDER_ID, SUBJECT, EMAIL);
+            const result = await linkExternalIdentity(TENANT_ID, PROVIDER_ID, SUBJECT, EMAIL, { emailVerified: true });
 
             expect(result).toEqual({ status: 'rejected', reason: 'no_membership' });
             expect(mockPrisma.userIdentityLink.create).not.toHaveBeenCalled();
@@ -258,7 +252,7 @@ describe('linkExternalIdentity — a tenant IdP may only sign in people wholly i
         mockPrisma.tenantMembership.findUnique.mockResolvedValueOnce({ status: 'ACTIVE' });
         mockPrisma.tenantMembership.count.mockResolvedValueOnce(1);
 
-        const result = await linkExternalIdentity(TENANT_ID, PROVIDER_ID, SUBJECT, EMAIL);
+        const result = await linkExternalIdentity(TENANT_ID, PROVIDER_ID, SUBJECT, EMAIL, { emailVerified: true });
 
         expect(result).toEqual({ status: 'rejected', reason: 'multi_tenant_account' });
         expect(mockPrisma.userIdentityLink.create).not.toHaveBeenCalled();
@@ -276,7 +270,7 @@ describe('linkExternalIdentity — a tenant IdP may only sign in people wholly i
         mockPrisma.tenantMembership.findUnique.mockResolvedValueOnce({ status: 'ACTIVE' });
         mockPrisma.orgMembership.count.mockResolvedValueOnce(1);
 
-        const result = await linkExternalIdentity(TENANT_ID, PROVIDER_ID, SUBJECT, EMAIL);
+        const result = await linkExternalIdentity(TENANT_ID, PROVIDER_ID, SUBJECT, EMAIL, { emailVerified: true });
 
         expect(result).toEqual({ status: 'rejected', reason: 'multi_tenant_account' });
     });
@@ -292,7 +286,7 @@ describe('linkExternalIdentity — a tenant IdP may only sign in people wholly i
         mockPrisma.tenantMembership.findUnique.mockResolvedValueOnce({ status: 'ACTIVE' });
         mockPrisma.tenantMembership.count.mockResolvedValueOnce(2);
 
-        const result = await linkExternalIdentity(TENANT_ID, PROVIDER_ID, SUBJECT, EMAIL);
+        const result = await linkExternalIdentity(TENANT_ID, PROVIDER_ID, SUBJECT, EMAIL, { emailVerified: true });
 
         expect(result).toEqual({ status: 'rejected', reason: 'multi_tenant_account' });
         expect(mockPrisma.userIdentityLink.update).not.toHaveBeenCalled();
@@ -308,7 +302,7 @@ describe('linkExternalIdentity — a tenant IdP may only sign in people wholly i
         mockPrisma.tenantMembership.findUnique.mockResolvedValueOnce({ status: 'ACTIVE' });
         mockPrisma.userIdentityLink.create.mockResolvedValueOnce({ id: 'link-new' });
 
-        const result = await linkExternalIdentity(TENANT_ID, PROVIDER_ID, SUBJECT, EMAIL);
+        const result = await linkExternalIdentity(TENANT_ID, PROVIDER_ID, SUBJECT, EMAIL, { emailVerified: true });
 
         expect(result).toEqual({ status: 'linked', userId: 'user-1', isNewLink: true });
     });
@@ -337,12 +331,12 @@ describe('isLocalLoginAllowed', () => {
         expect(result).toBe(false);
     });
 
-    it('allows local login for admin with password (break-glass)', async () => {
+    it.each(['ADMIN', 'OWNER'])('allows local login for %s with password (break-glass)', async (role) => {
         mockPrisma.tenantIdentityProvider.findMany.mockResolvedValueOnce([
             { id: 'p1', isEnabled: true, isEnforced: true },
         ]);
         mockPrisma.tenantMembership.findUnique.mockResolvedValueOnce({
-            role: 'ADMIN',
+            role,
         });
         mockPrisma.user.findUnique.mockResolvedValueOnce({
             passwordHash: '$2b$12$...',
