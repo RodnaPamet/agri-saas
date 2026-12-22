@@ -36,6 +36,7 @@ import {
     checkTenantAccess,
     checkOrgAccess,
     isOperatorAllowedPath,
+    isOperatorSecondFactorPath,
     isPersonPath,
     isPersonHoldPath,
     isOperatorBlockedPersonPath,
@@ -600,7 +601,13 @@ async function authMiddleware(req: NextRequest): Promise<NextResponse> {
         const membership = slug
             ? memberships?.find((m) => m.slug === slug)
             : undefined;
-        if (membership?.role === 'MECHANISATOR' && slug && !isOperatorAllowedPath(pathname, slug)) {
+        if (
+            membership?.role === 'MECHANISATOR' &&
+            slug &&
+            !isOperatorAllowedPath(pathname, slug) &&
+            // The farm's code steps, so an operator can present one (#3798).
+            !isOperatorSecondFactorPath(pathname, slug, req.method)
+        ) {
             if (isApiRoute(pathname)) {
                 return NextResponse.json({ error: 'operator_scope' }, { status: 403 });
             }

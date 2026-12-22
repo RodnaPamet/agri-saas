@@ -1229,6 +1229,37 @@ export function isOperatorAllowedPath(pathname: string, slug: string): boolean {
     );
 }
 
+/**
+ * The second-factor steps a MECHANISATOR may reach in their own farm (#3798).
+ *
+ * A farm that REQUIRES a code requires it of the operator too, so the
+ * operator must be able to reach the steps that present or set one up — and
+ * nothing else beyond the lockdown above. Without them the code page sent
+ * them to `/my-work` and `/my-work` sent them back to the code page: a loop
+ * with no way out. Exactly these, by method:
+ *
+ * - the code page and the enrolment page;
+ * - `POST …/security/mfa/challenge/verify`, `POST …/enroll/start`,
+ *   `POST …/enroll/verify`, and `GET …/enroll` (the code page reads it to know
+ *   whether a code is set up).
+ *
+ * NOT the farm's policy, and NOT removing an enrolment (`DELETE …/enroll`):
+ * neither is a step towards presenting a code. Exact matches, for the reason
+ * `/diagnostics/offline` is exact: a prefix grants routes nobody considered.
+ */
+export function isOperatorSecondFactorPath(pathname: string, slug: string, method: string): boolean {
+    const m = method.toUpperCase();
+    const page = (p: string) => pathname === p || pathname === `${p}/`;
+    if (m === 'GET' && (page(`/t/${slug}/auth/mfa`) || page(`/t/${slug}/security/mfa`))) return true;
+    const api = `/api/t/${slug}/security/mfa`;
+    if (m === 'POST') {
+        return pathname === `${api}/challenge/verify`
+            || pathname === `${api}/enroll/start`
+            || pathname === `${api}/enroll/verify`;
+    }
+    return m === 'GET' && pathname === `${api}/enroll`;
+}
+
 // ── Org-route gate (mirror of the tenant gate) ───────────────────────
 
 /**

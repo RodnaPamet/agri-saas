@@ -34,6 +34,7 @@ import {
     isAgeConfirmationAllowedPath,
     isApiRoute,
     isOperatorAllowedPath,
+    isOperatorSecondFactorPath,
     isTermsAllowedPath,
     REQUEST_PATHNAME_HEADER,
 } from './guard';
@@ -102,6 +103,9 @@ export async function assertOperatorMayReach(
 
     const path = await servedPathname(req);
     if (path !== null && isOperatorAllowedPath(path, ctx.tenant.slug)) return;
+    // The farm's code steps (#3798), by method. A server component has no
+    // request; it renders a page, which is a GET.
+    if (path !== null && isOperatorSecondFactorPath(path, ctx.tenant.slug, req?.method ?? 'GET')) return;
 
     // A page goes where the Edge sends it. An unknown path does not redirect:
     // the destination would be equally unknown, and that is a loop.
