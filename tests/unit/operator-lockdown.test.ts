@@ -48,6 +48,8 @@ describe('isOperatorAllowedPath — allowed surfaces', () => {
             ['GET', '/t/acme/auth/mfa'],
             ['GET', '/t/acme/security/mfa'],
             ['GET', '/api/t/acme/security/mfa/enroll'],
+            ['HEAD', '/api/t/acme/security/mfa/enroll'],
+            ['HEAD', '/t/acme/auth/mfa'],
             ['POST', '/api/t/acme/security/mfa/enroll/start'],
             ['POST', '/api/t/acme/security/mfa/enroll/verify'],
             ['POST', '/api/t/acme/security/mfa/challenge/verify'],
@@ -58,6 +60,7 @@ describe('isOperatorAllowedPath — allowed surfaces', () => {
         }
         for (const [method, p] of [
             ['DELETE', '/api/t/acme/security/mfa/enroll'],
+            ['HEAD', '/api/t/acme/security/mfa/enroll/start'],
             ['POST', '/api/t/acme/security/mfa/enroll'],
             ['GET', '/t/acme/auth/mfa/other'],
             ['GET', '/t/acme/security'],

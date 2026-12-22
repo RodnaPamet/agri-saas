@@ -2,7 +2,8 @@ import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
 import { buttonVariants } from '@/components/ui/button-variants';
 import { Heading } from '@/components/ui/typography';
-import { auth } from '@/auth';
+import { cookies } from 'next/headers';
+import { hasSessionCookie } from '@/lib/auth/session-cookie-present';
 import { SignOutButton } from '@/components/auth/SignOutButton';
 
 /**
@@ -15,10 +16,13 @@ import { SignOutButton } from '@/components/auth/SignOutButton';
  * left since their cookie was written — and «Return to Dashboard» leads back
  * to it. `SignOutButton`, as `/no-tenant` and `/suspended` use, so the
  * device's cached farm data is purged with the session.
+ *
+ * Next renders this element on every full page load, so whether to show the
+ * button is read from the cookie NAMES, never from a session pass.
  */
 export default async function NotFound() {
     const t = await getTranslations('notFound');
-    const session = await auth();
+    const signedIn = hasSessionCookie((await cookies()).getAll().map((c) => c.name));
     return (
         <div className="flex flex-col items-center justify-center min-h-screen bg-bg-page p-6">
             <div className="max-w-md w-full text-center space-y-section">
@@ -42,7 +46,7 @@ export default async function NotFound() {
                     >
                         {t('returnToDashboard')}
                     </Link>
-                    {session?.user ? (
+                    {signedIn ? (
                         <div className="mt-3">
                             <SignOutButton className={buttonVariants({ variant: 'secondary' })}>
                                 {t('signOut')}

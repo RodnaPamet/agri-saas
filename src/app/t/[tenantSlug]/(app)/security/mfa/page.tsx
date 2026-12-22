@@ -13,7 +13,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useTranslations } from 'next-intl';
 import { useSearchParams } from 'next/navigation';
 import { sanitizeRedirectPath } from '@/lib/auth/safe-redirect';
-import { useTenantApiUrl } from '@/lib/tenant-context-provider';
+import { useTenantApiUrl, useTenantContext } from '@/lib/tenant-context-provider';
 import { Button } from '@/components/ui/button';
 import { ShieldCheck, QrCode as QrCodeIcon, Copy, CheckCircle, XCircle, Trash2, AlertTriangle, X } from 'lucide-react';
 // The REAL one. Both modules export `QrCode`; importing the icon by that
@@ -47,6 +47,9 @@ export default function UserMfaPage() {
     const te = useTranslations('mfa.enroll');
     const searchParams = useSearchParams();
     const apiUrl = useTenantApiUrl();
+    // A machine operator may reach this page to present or set up a code, and
+    // nothing else: removing one is refused for them, so it is not offered.
+    const isOperator = useTenantContext().role === 'MECHANISATOR';
     const [status, setStatus] = useState<MfaStatus | null>(null);
     const [step, setStep] = useState<Step>('status');
     const [enrollment, setEnrollment] = useState<EnrollmentResult | null>(null);
@@ -146,9 +149,13 @@ export default function UserMfaPage() {
                 setSuccess(te('mfaRemoved'));
                 await fetchStatus();
                 setTimeout(() => setSuccess(null), 3000);
+            } else {
+                // Refused (a code still owed, an operator, a farm that requires
+                // one): say so, rather than closing the dialog on nothing.
+                setError(te('removeRefused'));
             }
         } catch {
-            setError('Failed to remove MFA');
+            setError(te('removeRefused'));
         } finally {
             setSubmitting(false);
         }
@@ -263,7 +270,7 @@ export default function UserMfaPage() {
                                 {submitting ? te('starting') : t('setUpMfa')}
                             </Button>
                         )}
-                        {status.isVerified && status.tenantMfaPolicy !== 'REQUIRED' && (
+                        {status.isVerified && status.tenantMfaPolicy !== 'REQUIRED' && !isOperator && (
                             <Button
                                 variant="destructive-outline"
                                 onClick={removeMfa}

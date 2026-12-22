@@ -8,12 +8,22 @@
  * the cookie is re-minted, sign-out is the way out, so this page must offer it.
  * An anonymous visitor gets no sign-out button, because they have nothing to
  * sign out of.
+ *
+ * Next renders this page on every full page load, so it must not run a
+ * session pass: `auth` is mocked to throw, and the answer comes from the
+ * cookie names alone.
  */
 import * as React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 
-const authMock = jest.fn();
-jest.mock('@/auth', () => ({ auth: () => authMock() }));
+const auth = jest.fn(() => {
+    throw new Error('the 404 page must not run a session pass');
+});
+jest.mock('@/auth', () => ({ auth: () => auth() }));
+let cookieNames: string[] = [];
+jest.mock('next/headers', () => ({
+    cookies: async () => ({ getAll: () => cookieNames.map((name) => ({ name, value: 'x' })) }),
+}));
 const signOutAndPurge = jest.fn(async () => undefined);
 jest.mock('@/lib/auth/sign-out', () => ({ signOutAndPurge: (...a: unknown[]) => signOutAndPurge(...(a as [])) }));
 
@@ -37,12 +47,12 @@ const EN = (
 ).notFound;
 
 beforeEach(() => {
-    authMock.mockReset();
+    cookieNames = [];
     signOutAndPurge.mockClear();
 });
 
 it('signed in: the page offers sign-out beside the way back', async () => {
-    authMock.mockResolvedValue({ user: { id: 'u-1' } });
+    cookieNames = ['NEXT_LOCALE', '__Secure-next-auth.session-token'];
     render(await NotFound());
 
     expect(screen.getByRole('link', { name: EN.returnToDashboard })).toBeInTheDocument();
@@ -52,9 +62,16 @@ it('signed in: the page offers sign-out beside the way back', async () => {
 });
 
 it('anonymous: no sign-out button', async () => {
-    authMock.mockResolvedValue(null);
+    cookieNames = ['NEXT_LOCALE', 'next-auth.csrf-token', 'next-auth.callback-url'];
     render(await NotFound());
 
     expect(screen.getByRole('link', { name: EN.returnToDashboard })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: EN.signOut })).toBeNull();
+});
+
+it('a chunked session cookie counts too, and no session pass runs either way', async () => {
+    cookieNames = ['__Secure-next-auth.session-token.0', '__Secure-next-auth.session-token.1'];
+    render(await NotFound());
+    expect(screen.getByRole('button', { name: EN.signOut })).toBeInTheDocument();
+    expect(auth).not.toHaveBeenCalled();
 });

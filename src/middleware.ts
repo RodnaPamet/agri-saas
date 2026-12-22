@@ -389,22 +389,27 @@ async function authMiddleware(req: NextRequest): Promise<NextResponse> {
             : null;
 
         const mfaPending = (() => {
-            // `memberships` is capped at MAX_JWT_MEMBERSHIPS, so an incomplete
-            // list must not read as "nothing owed" — and a slug we cannot map
-            // is the same situation. Both fall back to the session-wide
-            // boolean, which holds rather than releases.
-            if (token.membershipsTruncated === true) return token.mfaPending === true;
+            const perTenant = token.mfaPendingTenantIds;
+            // A session minted before this claim existed has no list; it falls
+            // back to the session-wide boolean, which holds rather than
+            // releases.
+            if (!Array.isArray(perTenant)) return token.mfaPending === true;
             // A PERSON path carries no slug, so there is no tenant to test: a
             // factor owed anywhere holds it. That is the session a stolen
             // first factor produces, and someone's own account is what it is
             // most useful against.
             if (!pathSlug) return token.mfaPending === true;
-            if (!pathTenantId) return token.mfaPending === true;
-            // A session minted before this claim existed has no list; it falls
-            // back to the primary-tenant boolean, exactly as before.
-            const perTenant = token.mfaPendingTenantIds;
-            if (!Array.isArray(perTenant)) return token.mfaPending === true;
-            return perTenant.includes(pathTenantId);
+            if (pathTenantId) return perTenant.includes(pathTenantId);
+            // `memberships` is capped at MAX_JWT_MEMBERSHIPS, so a farm past
+            // the cap has a slug this cookie cannot map. The owed LIST is read
+            // from the database for every farm, so it is complete: the one
+            // owing farm the cookie can name by slug is `mfaOwingSlug`, and
+            // any other farm's page and API check the list by id on the server
+            // (`redirectIfSecondFactorOwed`, `assertSecondFactorPresented`).
+            // Holding every farm on the session-wide boolean here would hold
+            // farms that owe nothing.
+            if (token.membershipsTruncated === true) return pathSlug === token.mfaOwingSlug;
+            return token.mfaPending === true;
         })();
 
         if (mfaPending) {

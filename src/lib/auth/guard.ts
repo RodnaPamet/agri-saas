@@ -1251,7 +1251,8 @@ export function isOperatorAllowedPath(pathname: string, slug: string): boolean {
  * `/diagnostics/offline` is exact: a prefix grants routes nobody considered.
  */
 export function isOperatorSecondFactorPath(pathname: string, slug: string, method: string): boolean {
-    const m = method.toUpperCase();
+    // HEAD is a GET without the body, and Next answers it by running GET.
+    const m = method.toUpperCase() === 'HEAD' ? 'GET' : method.toUpperCase();
     const page = (p: string) => pathname === p || pathname === `${p}/`;
     if (m === 'GET' && (page(`/t/${slug}/auth/mfa`) || page(`/t/${slug}/security/mfa`))) return true;
     const api = `/api/t/${slug}/security/mfa`;

@@ -62,11 +62,6 @@ const ALLOWLIST: Readonly<Record<string, string>> = {
         'rehydrate the first one\'s rows. It renders no farm or person data, and ' +
         'gating the ROOT layout would redirect every page in the app including ' +
         '/suspended itself.',
-    'src/app/not-found.tsx':
-        'The 404 page. It resolves a session only to decide whether to offer a ' +
-        'sign-out button, and renders nothing about the person or any farm. A ' +
-        'suspended account must be able to reach that button, because signing out ' +
-        'is the way off a page it cannot use.',
     'src/app/page.tsx':
         'The unauthenticated landing surface. It resolves a session only to ' +
         'decide where to send somebody who already has one, and renders nothing ' +

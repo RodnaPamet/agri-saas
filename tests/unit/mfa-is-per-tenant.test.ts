@@ -156,21 +156,49 @@ describe('a factor owed by one farm does not travel to another', () => {
 });
 
 describe('the gate holds when it cannot see the whole picture', () => {
-    it('falls back to the session-wide flag when memberships are TRUNCATED', async () => {
-        // `MAX_JWT_MEMBERSHIPS` is 50, so a user in more farms than that has
-        // an incomplete list — and a missing tenant must not read as "nothing
-        // owed". The conservative answer is to hold.
+    const loc = (res: Response) => {
+        const u = new URL(res.headers.get('location') ?? 'http://x/');
+        return `${u.pathname}${u.search}`;
+    };
+
+    // `MAX_JWT_MEMBERSHIPS` is 50, so a person in more farms than that has an
+    // incomplete `memberships` claim. The owed LIST is read from the database
+    // for every farm, so it is complete; only slugs past the cap are unknown.
+    it('past the cap, a listed farm that owes nothing is not held', async () => {
+        getToken.mockResolvedValue(twoFarmToken({ membershipsTruncated: true, mfaPendingTenantIds: [], mfaPending: true }));
+        const res = await middleware(req('/t/acme-corp/dashboard'), NO_EVENT);
+        expect(res.headers.get('location') ?? '').not.toContain('/auth/mfa');
+    });
+
+    it('past the cap, a listed farm that owes is held', async () => {
+        getToken.mockResolvedValue(twoFarmToken({ membershipsTruncated: true }));
+        const res = await middleware(req('/t/globex/dashboard'), NO_EVENT);
+        expect(loc(res)).toBe('/t/globex/auth/mfa?next=%2Ft%2Fglobex%2Fdashboard');
+    });
+
+    it('past the cap, the owing farm the claim cannot map is held by its slug', async () => {
         getToken.mockResolvedValue(
-            twoFarmToken({
-                membershipsTruncated: true,
-                // The list says this farm is fine; truncation says the list
-                // cannot be trusted to be complete.
-                mfaPendingTenantIds: [],
-                mfaPending: true,
-            }),
+            twoFarmToken({ membershipsTruncated: true, mfaPendingTenantIds: ['tnt_far'], mfaOwingSlug: 'far-farm' }),
+        );
+        const res = await middleware(req('/t/far-farm/dashboard'), NO_EVENT);
+        expect(loc(res)).toBe('/t/far-farm/auth/mfa?next=%2Ft%2Ffar-farm%2Fdashboard');
+    });
+
+    it('past the cap, another unmapped farm is left to the server check', async () => {
+        getToken.mockResolvedValue(
+            twoFarmToken({ membershipsTruncated: true, mfaPendingTenantIds: ['tnt_far'], mfaOwingSlug: 'far-farm' }),
+        );
+        const res = await middleware(req('/t/other-far-farm/dashboard'), NO_EVENT);
+        expect(res.headers.get('location') ?? '').not.toContain('/auth/mfa');
+    });
+
+    it('past the cap with NO list (an old cookie), the session-wide flag holds', async () => {
+        getToken.mockResolvedValue(
+            twoFarmToken({ membershipsTruncated: true, mfaPendingTenantIds: undefined, mfaPending: true }),
         );
         const res = await middleware(req('/t/acme-corp/dashboard'), NO_EVENT);
         expect([302, 307]).toContain(res.status);
+        expect(loc(res)).toContain('/auth/mfa');
     });
 
     it('falls back for a session minted before the claim existed', async () => {

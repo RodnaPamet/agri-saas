@@ -167,19 +167,27 @@ export async function resolveMfaRequirement(input: {
  * `owingSlug` is the slug of the first farm owed, for the code page a person
  * path is sent to. It is read only while something is owed.
  */
-export async function resolveMfaRequirementsForTenants(input: {
-    userId: string;
-    factors: SessionFactors;
-}): Promise<{
+export interface MfaRequirementsVerdict {
+    /** Farms whose code this session still owes, less farms the person is held out of. */
     pendingTenantIds: string[];
+    /** Every farm whose code this session still owes, held or not. */
+    owedTenantIds: string[];
     owingSlug: string | null;
     failClosed: boolean;
     dependencyFailure: boolean;
-}> {
-    if (input.factors.byPasskey) {
-        return { pendingTenantIds: [], owingSlug: null, failClosed: false, dependencyFailure: false };
-    }
+}
 
+export async function resolveMfaRequirementsForTenants(input: {
+    userId: string;
+    factors: SessionFactors;
+}): Promise<MfaRequirementsVerdict> {
+    const none = (failClosed: boolean): MfaRequirementsVerdict => ({
+        pendingTenantIds: [], owedTenantIds: [], owingSlug: null, failClosed, dependencyFailure: false,
+    });
+    if (input.factors.byPasskey) return none(false);
+
+    let owed: string[];
+    let failClosed: boolean;
     try {
         const settings = await prisma.tenantSecuritySettings.findMany({
             where: {
@@ -197,10 +205,8 @@ export async function resolveMfaRequirementsForTenants(input: {
         const governed = settings.filter(
             (s) => s.mfaPolicy === 'REQUIRED' || s.mfaPolicy === 'OPTIONAL',
         );
-        const failClosed = settings.some((s) => s.mfaFailClosed);
-        if (governed.length === 0) {
-            return { pendingTenantIds: [], owingSlug: null, failClosed, dependencyFailure: false };
-        }
+        failClosed = settings.some((s) => s.mfaFailClosed);
+        if (governed.length === 0) return none(failClosed);
 
         const enrollments = await prisma.userMfaEnrollment.findMany({
             where: {
@@ -212,7 +218,7 @@ export async function resolveMfaRequirementsForTenants(input: {
         });
         const byTenant = new Map(enrollments.map((e) => [e.tenantId, e]));
 
-        const owed: string[] = [];
+        owed = [];
         for (const s of governed) {
             const enrollment = byTenant.get(s.tenantId);
             const enrolled = enrollment?.isVerified === true;
@@ -231,31 +237,79 @@ export async function resolveMfaRequirementsForTenants(input: {
 
             if (!satisfied) owed.push(s.tenantId);
         }
-        if (owed.length === 0) {
-            return { pendingTenantIds: [], owingSlug: null, failClosed, dependencyFailure: false };
-        }
-
-        // A farm the Entra group gate holds this person out of is refused on
-        // every request already, and its code page is one they cannot reach.
-        // Owing a code there would only hold them off their own account
-        // pages, so it is left off. The list is rebuilt every pass, so a gate
-        // switched off counts again on the next one.
-        const denied = await prisma.tenantMembership.findMany({
-            where: { userId: input.userId, tenantId: { in: owed }, entraGateDeniedAt: { not: null } },
-            select: { tenantId: true, role: true, entraGateDeniedAt: true },
-        });
-        const held = denied.length > 0 ? await farmsHeldByEntraGate(denied) : new Set<string>();
-        const pendingTenantIds = owed.filter((id) => !held.has(id));
-
-        const owing = pendingTenantIds.length > 0
-            ? await prisma.tenant.findUnique({ where: { id: pendingTenantIds[0] }, select: { slug: true } })
-            : null;
-
-        return { pendingTenantIds, owingSlug: owing?.slug ?? null, failClosed, dependencyFailure: false };
     } catch {
         // The caller decides which way this falls, exactly as the single-tenant
         // resolver does: a settings read that fails is "we could not find out",
         // not "nothing is owed".
-        return { pendingTenantIds: [], owingSlug: null, failClosed: false, dependencyFailure: true };
+        return { ...none(false), dependencyFailure: true };
     }
+    if (owed.length === 0) return none(failClosed);
+
+    // From here the owed list is KNOWN, and nothing below may lose it: each
+    // read only refines it, and a failed one falls back to the plain list.
+
+    // A farm the Entra group gate holds this person out of: its pages and API
+    // refuse them, and its code page is one they cannot reach, so owing a code
+    // there would only hold them off their own account pages. It is left off
+    // `pendingTenantIds`, and stays on `owedTenantIds` for whatever counts in
+    // every farm at once (a passkey). The list is rebuilt every pass, so a gate
+    // switched off counts again on the next one. If the read fails, nobody is
+    // treated as held.
+    let held = new Set<string>();
+    try {
+        const denied = await prisma.tenantMembership.findMany({
+            where: { userId: input.userId, tenantId: { in: owed }, entraGateDeniedAt: { not: null } },
+            select: { tenantId: true, role: true, entraGateDeniedAt: true },
+        });
+        if (denied.length > 0) held = await farmsHeldByEntraGate(denied);
+    } catch {
+        held = new Set();
+    }
+    const pendingTenantIds = owed.filter((id) => !held.has(id));
+
+    // Only where the Edge sends a person page; without it the Edge falls back
+    // to the farms it knows from the claim.
+    let owingSlug: string | null = null;
+    if (pendingTenantIds.length > 0) {
+        try {
+            owingSlug = (await prisma.tenant.findUnique({
+                where: { id: pendingTenantIds[0] },
+                select: { slug: true },
+            }))?.slug ?? null;
+        } catch {
+            owingSlug = null;
+        }
+    }
+
+    return { pendingTenantIds, owedTenantIds: owed, owingSlug, failClosed, dependencyFailure: false };
+}
+
+/**
+ * What THIS session still owes, read from its own row and every farm's policy.
+ *
+ * For the two places that must not trust the cookie's list: adding a passkey
+ * (which counts in every farm, so it is judged on `owedTenantIds`), and the
+ * code page deciding whether a hold the cookie still carries has gone stale.
+ * A session with no row has presented nothing. A row that cannot be read is a
+ * check that did not complete (`dependencyFailure`).
+ */
+export async function owedForSession(input: {
+    userId: string;
+    userSessionId: string | undefined;
+}): Promise<MfaRequirementsVerdict> {
+    let factors = NO_FACTORS;
+    if (input.userSessionId) {
+        try {
+            const row = await prisma.userSession.findFirst({
+                where: { sessionId: input.userSessionId, userId: input.userId, revokedAt: null },
+                select: { mfaEnrollmentIds: true, mfaByPasskey: true },
+            });
+            if (row) factors = { enrollmentIds: row.mfaEnrollmentIds, byPasskey: row.mfaByPasskey };
+        } catch {
+            return {
+                pendingTenantIds: [], owedTenantIds: [], owingSlug: null, failClosed: false, dependencyFailure: true,
+            };
+        }
+    }
+    return resolveMfaRequirementsForTenants({ userId: input.userId, factors });
 }

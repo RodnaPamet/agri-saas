@@ -41,6 +41,7 @@ import middleware from '@/middleware';
 import { verifyMfaChallenge } from '@/app-layer/usecases/mfa-challenge';
 import { recordSecondFactor } from '@/lib/security/session-tracker';
 import { encryptTotpSecret, generateTotpSecret } from '@/lib/security/totp-crypto';
+import { assertNoSecondFactorOwed } from '@/app-layer/context';
 
 const describeFn = DB_AVAILABLE ? describe : describe.skip;
 
@@ -253,6 +254,15 @@ describeFn('a person page reaches the farm that owes the code (#3798)', () => {
             expect(held.mfaPendingTenantIds).toEqual([]);
             expect(held.mfaPending).toBe(false);
             expect((await personPage(held)).headers.get('location') ?? '').not.toContain('/auth/mfa');
+
+            // A passkey counts in every farm, STRICT included once the gate lets
+            // the person in, so adding one is still refused until STRICT's code
+            // is presented on this session.
+            const person = { requestId: 'r', userId, email: `${TAG}@example.test`, userSessionId: SESSION_ID, mfaPendingTenantIds: held.mfaPendingTenantIds as string[] };
+            await expect(assertNoSecondFactorOwed(person)).rejects.toMatchObject({ code: 'MFA_REQUIRED' });
+            await present(STRICT, strictSecret);
+            await expect(assertNoSecondFactorOwed(person)).resolves.toBeUndefined();
+            await prisma.userSession.updateMany({ where: { sessionId: SESSION_ID }, data: { mfaEnrollmentIds: [] } });
 
             // Control: the same stamp with the gate switched off holds nobody,
             // so STRICT asks for its code again on the next pass.

@@ -314,11 +314,20 @@ export async function getUserCtx(
  * counted as presented (#3478), so a session that has not presented one may
  * not create it. A bearer needs this said here, because its session-wide
  * `mfaPending` stays as minted (see `resolveBearerSession`).
+ *
+ * The session's list leaves out farms whose Entra group gate holds the person
+ * out, which is right for where a person page goes and wrong here: a passkey
+ * would count in such a farm too once the gate lets them in. So this reads the
+ * full owed list from the database, for what THIS session has presented. A
+ * read that fails refuses.
  */
-export function assertNoSecondFactorOwed(ctx: UserContext): void {
-    if ((ctx.mfaPendingTenantIds?.length ?? 0) > 0) {
-        throw codedForbidden('MFA_REQUIRED', 'MFA verification required.');
-    }
+export async function assertNoSecondFactorOwed(ctx: UserContext): Promise<void> {
+    const refuse = () => codedForbidden('MFA_REQUIRED', 'MFA verification required.');
+    if ((ctx.mfaPendingTenantIds?.length ?? 0) > 0) throw refuse();
+
+    const { owedForSession } = await import('@/lib/auth/mfa-requirement');
+    const verdict = await owedForSession({ userId: ctx.userId, userSessionId: ctx.userSessionId });
+    if (verdict.dependencyFailure || verdict.owedTenantIds.length > 0) throw refuse();
 }
 
 /**

@@ -115,6 +115,38 @@ describeFn('getTenantCtx — session holds', () => {
             await expect(ctx()).resolves.toMatchObject({ role: 'MECHANISATOR' });
         });
 
+        // The farm's code steps (#3798), by method, in the handler as at the Edge.
+        it.each([
+            ['POST', '/security/mfa/challenge/verify'],
+            ['POST', '/security/mfa/enroll/start'],
+            ['POST', '/security/mfa/enroll/verify'],
+            ['GET', '/security/mfa/enroll'],
+            ['HEAD', '/security/mfa/enroll'],
+        ])('reaches the code step %s %s', async (method, path) => {
+            signedInAs(operatorId);
+            const req = new NextRequest(`http://localhost:3000/api/t/${SLUG}${path}`, { method });
+            await expect(ctx(req)).resolves.toMatchObject({ role: 'MECHANISATOR' });
+        });
+
+        it.each([
+            ['DELETE', '/security/mfa/enroll'],
+            ['GET', '/security/mfa/policy'],
+            ['PUT', '/security/mfa/policy'],
+        ])('is refused %s %s, which is not a step towards presenting a code', async (method, path) => {
+            signedInAs(operatorId);
+            const req = new NextRequest(`http://localhost:3000/api/t/${SLUG}${path}`, { method });
+            await expect(ctx(req)).rejects.toMatchObject({ code: 'OPERATOR_SCOPE', status: 403 });
+        });
+
+        it('reaches the code page and the set-up page in the layout resolver', async () => {
+            signedInAs(operatorId);
+            const page = () => getTenantServerContext({ tenantSlug: SLUG, userId: operatorId });
+            for (const p of [`/t/${SLUG}/auth/mfa`, `/t/${SLUG}/security/mfa`]) {
+                requestHeaders.set(REQUEST_PATHNAME_HEADER, p);
+                await expect(page()).resolves.toMatchObject({ role: 'MECHANISATOR' });
+            }
+        });
+
         it('is refused when the path cannot be known', async () => {
             signedInAs(operatorId);
             await expect(ctx()).rejects.toMatchObject({ code: 'OPERATOR_SCOPE' });
