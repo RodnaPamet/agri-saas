@@ -4289,6 +4289,56 @@ user per device in localStorage, and NO record means a first install: the
 latest id is recorded silently and nothing is shown. So switching the flag on
 shows nobody the CURRENT entry; the next one you add is the first anybody sees.
 
+### A moderator can take a farm page down — and a takedown is an OVERRIDE, not `published: false`
+
+Owner ruling 2026-12-21, pre-launch. A `PROFILE` notice names a public farm page
+by its **HANDLE** (the only id `/f/{handle}` carries), filed anonymously from the
+page's own «Сигнализирай» link. `captureSnapshot` copies the PUBLISHED projection
+through `readPublicFarmProfile` — never `FarmBrand`, whose draft and eye-toggled
+fields a notifier never saw. `PROFILE` is in `REMOVABLE_SUBJECT_KINDS`;
+`CONTENT_REMOVED` sets `FarmBrand.removedByModerationAt` and withdraws the
+projection in the decision's transaction, and every ACTIVE OWNER gets their own
+Art 17 statement (`resolveContentRecipients`, plural — the singular is the oldest
+owner). Note: `docs/implementation-notes/2026-12-22-profile-takedown.md`.
+
+**The hold is a column BESIDE the owner's switch, never a write to it.** While it
+is set `projectFarmBrand` withdraws rather than projects — a content edit of a
+published farm reprojects, and must not bring the page back — and
+`setFarmBrandPublication(true)` refuses `FARM_BRAND_REMOVED_BY_MODERATION`. A
+restore clears it and reprojects ONLY if `published` is still true, so it never
+publishes a page the owner withdrew meanwhile. **Any read that gates on
+`FarmBrand.published: true` must also require `removedByModerationAt: null`** —
+`farm-brand-readers-respect-moderation` holds that, because those reads show a
+farm's public name to other farms.
+
+**Automatic withdrawal is `unpublish: true`** (`withdrawFarmPublicationOnTx`, on
+the caller's transaction): a farm soft-deleted (`deleteTenantUnderOrg`), and a
+farm left with NO unsuspended ACTIVE OWNER when one is suspended or terminated
+(`suspendAccountOnTx`). A co-owner in good standing keeps the page up; lifting a
+suspension does not republish.
+
+**A notice names a HANDLE; a decision acts on the FARM.** The handle is the
+owner's to change and, once freed, another farm's to claim, so capture pins the
+`FarmBrand.id` it named (`ReportSnapshot.resolvedSubjectId`) and
+`resolveNoticeTarget` hands THAT to removal, restore and the statement
+recipients — the `ModerationAction.subjectId` of a PROFILE decision is a
+FarmBrand id, never a handle. A notice whose page was not live at capture has no
+pin and refuses `MODERATION_SUBJECT_GONE` rather than resolving the handle now.
+`claimFarmBrandHandle` also refuses a rename during a hold, so the address
+cannot pass to another farm during an appeal. The moderation queue shows the
+pinned farm's CURRENT name and address (`QueuedNotice.farm`) and flags
+`handleChanged`, so a moderator does not judge whatever now answers at the
+reported address. `projectFarmBrand` takes the FarmBrand row `FOR UPDATE`
+before reading it: an owner's save overlapping a takedown otherwise re-created
+the public page after the takedown committed.
+
+**A `'use client'` module exports COMPONENTS to the server, nothing else.** The
+report form's reason list was first imported into `/f/[handle]/page.tsx` from
+that form, arrived as a client-reference proxy, and `.map` 500'd every public
+farm page — invisible to `tsc` and jest, caught only by the Lighthouse leg.
+`server-imports-no-client-values` holds the general rule for `src/app` and
+`src/app-layer`; it also found the journal page's `JOURNAL_PAGE_SIZE`.
+
 ### A shipped page nobody can FIND — `pages-are-reachable`
 
 `/admin/public-profile` shipped with P6: route resolving, flag on, robots

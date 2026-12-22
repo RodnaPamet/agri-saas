@@ -274,7 +274,7 @@ describeFn('P8.6 — conversation photographs (#2800)', () => {
             // The POSITIVE CONTROL first: without it the refusal below could
             // be any other cause, including a storage path that never worked.
             const byBoris = await readDirectPhoto(ctxFor(BORIS), sent.messageId);
-            const bytes = await drain(byBoris.stream);
+            const bytes = await drain(byBoris.open());
             expect(bytes.byteLength).toBeGreaterThan(0);
             expect(byBoris.mime).toBe('image/jpeg');
 

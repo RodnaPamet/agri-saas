@@ -72,6 +72,7 @@ interface NoticeWire {
     detail: string | null;
     snapshot: { capturedAt: string; captureError: string | null } | null;
     subjectNoticeCount: number;
+    farm: { displayName: string | null; handle: string | null; handleChanged: boolean } | null;
 }
 
 const STATUSES = ['RECEIVED', 'TRIAGED', 'ACTIONED', 'REJECTED'] as const;
@@ -257,6 +258,26 @@ export function ModerationQueueClient({ tenantSlug }: { tenantSlug: string }) {
                                             : t('evidenceCaptured')}
                                 </span>
                             </div>
+
+                            {/* A PROFILE notice names an ADDRESS; the decision acts on the
+                                farm that address named when it was filed. Show that farm,
+                                and say so loudly when the address has since moved. */}
+                            {n.farm ? (
+                                <p className="text-content-muted">
+                                    {t('profileFarm', {
+                                        name: n.farm.displayName ?? '—',
+                                        handle: n.farm.handle ?? '—',
+                                    })}
+                                </p>
+                            ) : null}
+                            {n.farm?.handleChanged ? (
+                                <InlineNotice variant="warning">
+                                    {t('profileHandleChanged', {
+                                        reported: n.subjectId,
+                                        current: n.farm.handle ?? '—',
+                                    })}
+                                </InlineNotice>
+                            ) : null}
 
                             {n.detail ? <p>{n.detail}</p> : null}
 
