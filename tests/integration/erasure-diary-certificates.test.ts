@@ -63,8 +63,10 @@ async function mkUser(label: string): Promise<string> {
 /** One DONE spray line, assigned to `assignee` (or nobody), optionally with a journal entry. */
 async function mkLine(opts: {
     tenantId: string; assignee: string | null; note: string;
-    /** Who marked the line (the entry's author); defaults to the assignee. */
-    markedBy?: string;
+    /** Who completed the line last (`completedByUserId`), and the entry's author by default. */
+    completedBy?: string;
+    /** The entry's author when it is not the completer (a reopened line keeps its entry). */
+    authoredBy?: string;
     /** `null` (the default) is an entry with no snapshot; 'none' is no entry at all. */
     entry?: Record<string, string | null> | null | 'none';
 }): Promise<string | null> {
@@ -90,6 +92,7 @@ async function mkLine(opts: {
         data: {
             tenantId: opts.tenantId, taskId: task.id, parcelId: parcel.id, productItemId: item.id,
             doseValue: 1, doseUnitId: unit.id, status: 'DONE', completedAt: DAY, targetNote: opts.note,
+            completedByUserId: opts.completedBy ?? opts.assignee ?? null,
         },
     });
     if (opts.entry === 'none') return null;
@@ -97,7 +100,7 @@ async function mkLine(opts: {
         const e = await db.logEntry.create({
             data: {
                 tenantId: opts.tenantId, type: 'INPUT_APPLICATION', occurredAt: DAY,
-                title: opts.note, createdByUserId: opts.markedBy ?? opts.assignee ?? q, operationParcelId: line.id,
+                title: opts.note, createdByUserId: opts.authoredBy ?? opts.completedBy ?? opts.assignee ?? q, operationParcelId: line.id,
                 conditionsJson: opts.entry ?? Prisma.DbNull,
             },
         });
@@ -156,7 +159,7 @@ describeFn('erasure copies certificates into the ДНЕВНИК, then removes th
             tenantId: FARM, assignee: p, note: 'p-other-agronomist',
             entry: { operatorCertNo: null, agronomistName: 'Друг агроном', agronomistCertNo: null },
         });
-        await mkLine({ tenantId: FARM, assignee: null, markedBy: p, note: 'p-unassigned' });
+        await mkLine({ tenantId: FARM, assignee: null, completedBy: p, note: 'p-unassigned' });
         await mkLine({ tenantId: FARM, assignee: p, note: 'p-no-entry', entry: 'none' });
         await mkLine({ tenantId: FARM, assignee: q, note: 'q-line', entry: 'none' });
         await mkLine({ tenantId: SOLE, assignee: p, note: 'sole-no-copy' });

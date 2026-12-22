@@ -95,8 +95,9 @@ an ordering and an exception:
   changes, and an absent or null one — null means "not in the app that day",
   not "had none" — comes from the applicator's CURRENT membership, the
   agronomist's name and number as one pair. The applicator is the task
-  assignee, else whoever marked the line. So erasure finds the person's DONE
-  register lines (assigned to them, or unassigned and marked by them) and
+  assignee, else whoever completed the line last (`completedByUserId`,
+  #3809). So erasure finds the person's register lines (assigned to them, or
+  unassigned and last completed by them) and
   rewrites each entry the diary can read to hold what `lineCertificates`
   prints for it now. Same function, so there is no second copy of the rule,
   and every line prints the same before and after. Production has 15 entries

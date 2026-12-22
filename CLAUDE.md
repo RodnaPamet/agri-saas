@@ -3189,7 +3189,8 @@ certificates with `lineCertificates` (`farm-record-diary.ts`, #3803) — a value
 saved with the treatment never changes, and an absent or null one (null means
 "not in the app that day", owner decision on #3801) is filled from the
 applicator's CURRENT membership, the agronomist's name and number as one pair;
-the applicator is the assignee, else whoever marked the line. So erasure first
+the applicator is the assignee, else whoever completed the line last
+(`completedByUserId`, #3809). So erasure first
 rewrites each of the person's register entries to hold what
 `lineCertificates` prints for it now — the same function, never a second copy
 of the rule — then clears `agronomistName` and both certificate numbers and

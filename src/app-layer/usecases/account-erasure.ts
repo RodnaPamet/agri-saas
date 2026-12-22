@@ -820,7 +820,7 @@ interface DiaryCopyOutcome {
  * (`farm-record-diary.ts`): what was saved with the treatment never changes,
  * and anything not saved — an absent key, an explicit `null`, an empty
  * string — is filled from the CURRENT membership of the line's applicator
- * (the task assignee, else whoever marked the line), the agronomist's name
+ * (the task assignee, else whoever completed the line last), the agronomist's name
  * and number as one pair. Erasure clears that membership, so each entry the
  * diary could read is rewritten to hold what `lineCertificates` gives for it
  * now. The same function decides both, so there is no second copy of the
@@ -861,10 +861,15 @@ async function copyCertificatesIntoDiary(tx: TxClient, userId: string): Promise<
     }
     const tenantIds = [...memberByTenant.keys()];
 
-    // The applicator is the assignee, else whoever marked the line. So: lines
-    // assigned to this person, plus unassigned lines this person marked.
-    // ANY status: a reopened line keeps its entry, and completing it again
-    // after the erasure keeps what that entry holds.
+    // The applicator is the assignee, else whoever completed the line LAST
+    // (`completedByUserId`) — the rule the diary prints by (#3809). So: lines
+    // assigned to this person, plus unassigned lines this person completed.
+    // The author of the journal entry is NOT the applicator: completing a
+    // reopened line keeps the entry, so its author can be somebody else.
+    // Assigned lines in ANY status: a reopened line keeps its entry, and
+    // completing it again after the erasure keeps what that entry holds. An
+    // unassigned line reopened before the erasure has no completer, and the
+    // next person to complete it snapshots their own certificates.
     const lineWhere = { tenantId: { in: tenantIds } };
     const lineSelect = {
         id: true, tenantId: true, status: true,
@@ -875,19 +880,13 @@ async function copyCertificatesIntoDiary(tx: TxClient, userId: string): Promise<
         select: lineSelect,
         // guardrail-allow: unbounded — one person's assigned lines, read once at erasure.
     });
-    const marked = await tx.logEntry.findMany({
-        where: {
-            tenantId: { in: tenantIds },
-            type: 'INPUT_APPLICATION',
-            createdByUserId: userId,
-            operationParcel: { ...lineWhere, task: { assigneeUserId: null, deletedAt: null } },
-        },
-        select: { operationParcel: { select: lineSelect } },
-        // guardrail-allow: unbounded — one person's own journal entries, read once at erasure.
+    const completed = await tx.operationParcel.findMany({
+        where: { ...lineWhere, completedByUserId: userId, task: { assigneeUserId: null, deletedAt: null } },
+        select: lineSelect,
+        // guardrail-allow: unbounded — the unassigned lines this person completed, read once at erasure.
     });
     const byId = new Map<string, (typeof assigned)[number]>();
-    for (const l of assigned) byId.set(l.id, l);
-    for (const m of marked) if (m.operationParcel) byId.set(m.operationParcel.id, m.operationParcel);
+    for (const l of [...assigned, ...completed]) byId.set(l.id, l);
     const lines = [...byId.values()].filter((l) => isInBabhRegister(resolveOperationType(l.task)));
     if (lines.length === 0) {
         return { entriesFilled: 0, linesWithoutEntry: 0, filledByTenant };
