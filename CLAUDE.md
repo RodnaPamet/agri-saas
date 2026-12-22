@@ -4123,7 +4123,7 @@ must never be confused. Note:
 | grants | **nothing** | a МЕХАНИЗАТОР membership of the inviter's farm |
 | link | `/r/{code}`, one per PERSON, safe to post in a Viber group | `/invite/{token}`, one per invitee, single-use, 7 days, email-bound |
 | mechanism | `ReferralCode` (new) | the EXISTING `TenantInvite` via `POST /admin/members` |
-| access key | still needed — the page collects a phone number for staff to call | not needed: redeeming a MECHANISATOR invite already stamps `accessGrantedAt` (#3463) |
+| access key | needed until `auth.open-registration` is on — then the page leads to `/start` (read per request, so a rollback restores the key page) and the call-back form is secondary | not needed: redeeming a MECHANISATOR invite already stamps `accessGrantedAt` (#3463) |
 | who may send | anybody with the flag | `admin.members` holders only |
 
 **The farm-owner invitation grants nothing**: no `TenantMembership`, no

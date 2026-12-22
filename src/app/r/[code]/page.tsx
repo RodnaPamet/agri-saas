@@ -6,6 +6,8 @@ import { getTranslations } from 'next-intl/server';
 import { readInviterPublicName, resolveLiveReferral } from '@/app-layer/usecases/referrals';
 import { Card } from '@/components/ui/card';
 import { Heading } from '@/components/ui/typography';
+import { OPEN_REGISTRATION_FLAG } from '@/lib/auth/access-pending';
+import { buttonVariants } from '@/components/ui/button-variants';
 import { isFeatureEnabled } from '@/lib/feature-flags';
 import { ReferralLeadForm } from './ReferralLeadForm';
 import { ReferralOpenBeacon } from './ReferralOpenBeacon';
@@ -27,6 +29,17 @@ import { ReferralOpenBeacon } from './ReferralOpenBeacon';
  * a name and a phone number with an explicit consent line
  * (`ReferralLeadForm`). The lead goes to the platform console, never to the
  * inviter. A person who already holds a key can still go straight to `/start`.
+ *
+ * ## Once registration is open nationally (owner ruling 2026-12-21)
+ *
+ * While `auth.open-registration` is ON nobody needs a key (`isAccessPending`
+ * stamps the grant), so this page leads with «Регистрирайте стопанство» →
+ * `/start` and keeps the call-back form as a SECONDARY option for somebody who
+ * would rather be phoned. The flag is read on EVERY request (the page is
+ * `force-dynamic` and the flag table's cache is 30 s), so a launch rollback
+ * restores the key-and-call-back page without a deploy. Open registration still
+ * needs `social.farm-registration`, because that is what `/start` asks — a
+ * primary button into a 404 would be worse than the closed page.
  *
  * Joining somebody's farm as a МЕХАНИЗАТОР is a different invitation — the
  * personal, single-use, email-bound `TenantInvite` at `/invite/{token}` —
@@ -58,7 +71,12 @@ export default async function ReferralLandingPage({ params }: PageProps) {
     const t = await getTranslations('referrals.landing');
     const inviterName = await readInviterPublicName(referral.userId);
     // The same global question `/start` asks, so the link never leads to a 404.
-    const canRegister = await isFeatureEnabled('social.farm-registration', null);
+    // Both are statements about the deployment, hence the NULL user.
+    const [canRegister, registrationOpen] = await Promise.all([
+        isFeatureEnabled('social.farm-registration', null),
+        isFeatureEnabled(OPEN_REGISTRATION_FLAG, null),
+    ]);
+    const open = canRegister && registrationOpen;
 
     return (
         <main className="min-h-screen bg-bg-page flex items-center justify-center p-4">
@@ -72,7 +90,23 @@ export default async function ReferralLandingPage({ params }: PageProps) {
                 ) : null}
                 <p className="text-content-muted">{t('body')}</p>
                 <p className="text-content-muted">{t('ownFarm')}</p>
-                <p id="referral-staff-will-call">{t('staffWillCall')}</p>
+                {open ? (
+                    <>
+                        <p id="referral-open">{t('openBody')}</p>
+                        <Link
+                            href="/start"
+                            id="referral-register"
+                            className={buttonVariants({ variant: 'primary', className: 'w-full' })}
+                        >
+                            {t('register')}
+                        </Link>
+                        <p className="text-content-muted" id="referral-call-back">
+                            {t('callBackInstead')}
+                        </p>
+                    </>
+                ) : (
+                    <p id="referral-staff-will-call">{t('staffWillCall')}</p>
+                )}
                 <ReferralLeadForm
                     code={referral.code}
                     labels={{
@@ -87,7 +121,7 @@ export default async function ReferralLandingPage({ params }: PageProps) {
                         failed: t('failed'),
                     }}
                 />
-                {canRegister ? (
+                {canRegister && !open ? (
                     <Link
                         href="/start"
                         id="referral-register"

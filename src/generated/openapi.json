@@ -34470,7 +34470,7 @@
           "factors",
           "confidence"
         ],
-        "description": "Written by AI, in the caller's language. Always show it as an AI suggestion. A sentence or factor stating an amount of product beside a volume or mass unit, a percentage solution, a waiting period, a product's name or a mix of products is removed before it is sent; this is a filter on what the model wrote, not a guarantee about every way an amount can be phrased."
+        "description": "Written by AI, in the caller's language. Always show it as an AI suggestion. A sentence or factor stating an amount of product beside a volume or mass unit or a rate per area, a percentage other than the humidity figures sent, a waiting period, a product name with a formulation code or a mix of products is removed before it is sent; this is a filter on what the model wrote, not a guarantee about every way an amount can be phrased."
       },
       "WarningExplanationRequest": {
         "type": "object",
