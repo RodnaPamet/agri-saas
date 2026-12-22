@@ -114,6 +114,10 @@ const DraftSchema = z
         hideAbout: z.boolean(),
         hideOblast: z.boolean(),
         hideCrops: z.boolean(),
+        removedByModeration: z.boolean().openapi({
+            description:
+                'True while a moderator has taken the public page down (DSA; owner ruling 2026-12-21). The page is out of public view and `PUT .../publication` with `published: true` refuses `FARM_BRAND_REMOVED_BY_MODERATION` until the decision is reversed. `published` keeps the owner\u2019s own switch, so it may read `true` here while nothing is public.',
+        }),
     })
     .nullable()
     .openapi('FarmBrandDraft');
@@ -171,8 +175,9 @@ export function registerFarmBrandPaths(registry: OpenAPIRegistry): void {
             + '- `FARM_BRAND_NOT_FOUND` (404) — this farm has no brand record to publish. A farm that has never opened the editor is in this state, so a client should offer to create one rather than reporting an error.\n'
             + '- `FARM_BRAND_HANDLE_REQUIRED` — no public address has been chosen. `/f/{handle}` has no other key, so there is nowhere to serve the page from.\n'
             + '- `FARM_BRAND_DISPLAY_NAME_REQUIRED` — no public name. Structural rather than editorial: the projection’s `displayName` is NOT NULL, so a farm without one cannot be represented at all.\n'
-            + '- `FARM_BRAND_CONSENT_REQUIRED` — no consent has been recorded. Publishing identifiable information about a real farm without a record that somebody agreed is refused, and the consent sheet that records it is P6.6’s.\n\n'
-            + 'All three publication refusals are fail-closed and apply only to `published: true`. A withdrawal never fails on them — a farm must always be able to take its page down, including one whose brand record has since become incomplete.',
+            + '- `FARM_BRAND_CONSENT_REQUIRED` — no consent has been recorded. Publishing identifiable information about a real farm without a record that somebody agreed is refused, and the consent sheet that records it is P6.6’s.\n'
+            + '- `FARM_BRAND_REMOVED_BY_MODERATION` (409) — a moderator took the page down (DSA Art 16 notice; the owners received an Art 17 statement of reasons). Publishing stays refused until the decision is reversed; the draft can still be edited, and `GET .../farm-brand` reports `removedByModeration: true`. A reversal brings the page back by itself if the owner had left it published.\n\n'
+            + 'All four publication refusals are fail-closed and apply only to `published: true`. A withdrawal never fails on them — a farm must always be able to take its page down, including one whose brand record has since become incomplete.',
         tags: ['Farm profile'],
         params: TenantParams,
         body: SetFarmBrandPublicationSchema,
@@ -199,7 +204,8 @@ export function registerFarmBrandPaths(registry: OpenAPIRegistry): void {
             + '- `FARM_HANDLE_RESERVED` — reserved against platform impersonation (`support`, `admin`, `agrent`…). Checked on the TRANSLITERATED form, so the Cyrillic spelling of a reserved word is refused too.\n'
             + '- `FARM_HANDLE_TOO_SHORT` — under three characters after normalisation. Note it is the normalised length: `я` is one character that becomes `ya`, and is still refused.\n'
             + '- `FARM_HANDLE_TOO_LONG` — over forty characters after normalisation. Refused rather than truncated, so nobody is handed a silently cut-off address.\n'
-            + '- `FARM_HANDLE_UNUSABLE` — nothing usable survives normalisation, e.g. punctuation only.\n\n'
+            + '- `FARM_HANDLE_UNUSABLE` — nothing usable survives normalisation, e.g. punctuation only.\n'
+            + '- `FARM_BRAND_REMOVED_BY_MODERATION` (409) — a moderator has taken the page down, and the address cannot change until the decision is reversed, so it cannot pass to another farm during an appeal. Re-submitting the address the farm already holds still succeeds.\n\n'
             + 'This operation does NOT publish the farm. `PUT .../farm-brand/publication` does, and it refuses with `FARM_BRAND_HANDLE_REQUIRED` until this call has succeeded.',
         tags: ['Farm profile'],
         params: TenantParams,

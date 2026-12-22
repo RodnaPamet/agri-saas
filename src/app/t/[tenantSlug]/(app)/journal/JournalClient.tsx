@@ -38,6 +38,7 @@ import {
     LOG_ENTRY_TYPE_LABELS,
 } from './filter-defs';
 import { TreatmentEntryModal, type TreatmentSaved } from './TreatmentEntryModal';
+import { JOURNAL_PAGE_SIZE } from './page-size';
 
 /** List-row shape returned by GET /journal (see JournalRepository.list). */
 interface JournalRow {
@@ -85,12 +86,6 @@ interface JournalRow {
     } | null;
 }
 
-/**
- * Roadmap-6 P3 — the bounded first-page size. Server-renders this many
- * rows and each "Load more" fetches another page over the cursor path,
- * replacing the old flat take:200 nested-row cold-start payload.
- */
-export const JOURNAL_PAGE_SIZE = 50;
 
 /** Paginated shape the `/journal?limit&cursor` route returns. */
 interface JournalPageResponse {

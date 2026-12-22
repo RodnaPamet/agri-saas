@@ -439,8 +439,11 @@ export function PublicProfileClient({ baseUrl }: { baseUrl: string }) {
         );
     }
 
+    // A moderator's takedown overrides the owner's switch (owner ruling
+    // 2026-12-21): nothing is public, so nothing is offered for sharing.
+    const removedByModeration = draft?.removedByModeration ?? false;
     const kit =
-        draft?.published && draft.handle
+        draft?.published && draft.handle && !removedByModeration
             ? shareKit(draft.handle, draft.displayName ?? draft.handle, baseUrl)
             : null;
 
@@ -664,8 +667,11 @@ export function PublicProfileClient({ baseUrl }: { baseUrl: string }) {
             {/* ── visibility, and the consent it raises ── */}
             <section className={cn(cardVariants(), 'flex flex-col gap-default')}>
                 <Heading level={2}>{t('visibilityHeading')}</Heading>
+                {removedByModeration && (
+                    <InlineNotice variant="warning">{t('removedByModeration')}</InlineNotice>
+                )}
                 <p className="text-content-muted">
-                    {draft?.published && draft.publishedAt
+                    {draft?.published && draft.publishedAt && !removedByModeration
                         ? t('publishedAt', {
                               date: formatDate(draft.publishedAt),
                           })
@@ -684,7 +690,11 @@ export function PublicProfileClient({ baseUrl }: { baseUrl: string }) {
                     <Switch
                         checked={(draft?.published ?? false) || consentPending}
                         onCheckedChange={setVisible}
-                        disabled={busy}
+                        // Under a moderator's hold only the way OFF stays
+                        // open, as the API allows: a farm may always withdraw
+                        // its own page, and withdrawing means a later restore
+                        // will not bring it back. Turning it ON is refused.
+                        disabled={busy || (removedByModeration && !draft?.published)}
                     />
                 </label>
 

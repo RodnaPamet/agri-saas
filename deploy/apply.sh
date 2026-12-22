@@ -198,7 +198,7 @@ ssh_vm "cd '${REMOTE_DIR}' && sudo docker compose -f '${COMPOSE_BASENAME}' up -d
 # with a different name. Run once readyz has answered, a 404 there is a REAL
 # 404, which is the case that strands offline-installed mobile clients and the
 # one worth failing on immediately.
-READY_GRACE="$(sed -n '/^  app:/,/^  [a-z]/p' "${LOCAL_COMPOSE}" | sed -n 's/^[[:space:]]*start_period:[[:space:]]*\([0-9]\+\)s[[:space:]]*$/\1/p' | head -1)"
+READY_GRACE="$(sed -n '/^  app:/,/^  [a-z]/p' "${LOCAL_COMPOSE}" | sed -n 's/^[[:space:]]*start_period:[[:space:]]*\([0-9]\{1,\}\)s[[:space:]]*$/\1/p' | head -1)"
 if [ -z "${READY_GRACE}" ]; then
     # Fail LOUD rather than silently substituting a default. An empty
     # substitution here would mean the deadline became `0 + 30`, which is

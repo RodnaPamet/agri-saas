@@ -31,12 +31,12 @@
  * bytes must not sit in a shared cache on a phone that may be lost, sold or
  * handed on. That also means no ETag — there is nothing to revalidate against.
  */
-import { Readable } from 'node:stream';
 import type { NextRequest } from 'next/server';
 
 import { getUserCtx } from '@/app-layer/context';
 import { readDirectPhoto } from '@/app-layer/usecases/direct-message-photos';
 import { withApiErrorHandling } from '@/lib/errors/api';
+import { rangedObjectResponse } from '@/lib/http/byte-range';
 import { assertFeatureEnabled } from '@/lib/feature-flags';
 
 export const GET = withApiErrorHandling(
@@ -50,9 +50,16 @@ export const GET = withApiErrorHandling(
         const { messageId } = await params;
         const object = await readDirectPhoto(ctx, messageId);
 
-        return new Response(Readable.toWeb(object.stream) as ReadableStream, {
-            status: 200,
-            headers: {
+        // One helper for both attachment routes, and it opens nothing until
+        // the access checks above have passed: a single `Range` is answered
+        // with a 206 (a player cannot seek, and iOS Safari will not play audio,
+        // without one), and HEAD — which Next answers by running this handler —
+        // gets the same headers with no body. The headers below are unchanged
+        // and ride every status, the 416 included.
+        return rangedObjectResponse(
+            req,
+            { size: object.sizeBytes, open: object.open },
+            {
                 'Content-Type': object.mime,
                 'Cache-Control': 'no-store',
                 // Belt and braces for a surface serving caller-supplied bytes.
@@ -65,6 +72,6 @@ export const GET = withApiErrorHandling(
                 // stored per message rather than assumed.
                 'X-Content-Type-Options': 'nosniff',
             },
-        });
+        );
     },
 );
