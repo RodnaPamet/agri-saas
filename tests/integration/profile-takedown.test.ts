@@ -42,6 +42,7 @@ import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 
 import {
+    claimFarmBrandHandle,
     projectFarmBrand,
     readFarmBrandDraft,
     readPublicFarmProfile,
@@ -320,6 +321,103 @@ describeFn('a moderator can take a public farm page down (2026-12-21)', () => {
             );
             expect(Number(rows[0].n)).toBe(0);
         });
+    });
+
+    describe('a handle that moves — decisions act on the FARM, not the address', () => {
+        function freshHandle(): string {
+            const h = `ptd-${SFX}-${randomUUID().slice(0, 6)}`;
+            handles.push(h);
+            return h;
+        }
+
+        it('a rename between notice and decision, with the old handle RE-CLAIMED, still takes down the right farm', async () => {
+            const reported = await aPublishedFarm({ owners: 2 });
+            const bystander = await aPublishedFarm({ owners: 1 });
+            const notice = await fileNotice(
+                { subjectKind: 'PROFILE', subjectId: reported.handle, reasonCode: 'SCAM_OR_FRAUD', detail: null },
+                null,
+            );
+
+            // The reported farm moves away, and the bystander takes the
+            // freed address — both before anybody decides.
+            const moved = freshHandle();
+            await claimFarmBrandHandle(reported.ownerCtx, moved);
+            await claimFarmBrandHandle(bystander.ownerCtx, reported.handle);
+            expect((await readPublicFarmProfile(moved))?.displayName).toBe('Стопанство Победа');
+            expect(await readPublicFarmProfile(reported.handle)).not.toBeNull();
+
+            const decision = await actOnNotice({
+                reportId: notice.id,
+                actionKind: 'CONTENT_REMOVED',
+                rationale: 'Страницата предлага несъществуваща стока.',
+                actor: ACTOR,
+            });
+
+            // The farm the notifier saw is down, at its NEW address…
+            expect(await readPublicFarmProfile(moved)).toBeNull();
+            expect((await brandState(reported.tenantId)).removedByModerationAt).not.toBeNull();
+            // …and the farm now holding the old address is untouched — the
+            // control that a by-handle resolution would fail.
+            expect((await brandState(bystander.tenantId)).removedByModerationAt).toBeNull();
+            expect(await readPublicFarmProfile(reported.handle)).not.toBeNull();
+            // The statements go to the reported farm's owners, not the bystander's.
+            expect(await statementRecipients(decision.actionId)).toEqual([...reported.owners].sort());
+
+            // And the restore finds the same farm again.
+            const restored = await restoreRemovedContent({
+                actionId: decision.actionId,
+                rationale: 'Обжалването е уважено.',
+                actor: ACTOR,
+            });
+            expect(restored.restored).toBe(true);
+            expect((await readPublicFarmProfile(moved))?.displayName).toBe('Стопанство Победа');
+            expect((await brandState(bystander.tenantId)).removedByModerationAt).toBeNull();
+        }, 90_000);
+
+        it('the address cannot change while the hold stands — and a restore after a forced rename still works', async () => {
+            const farm = await aPublishedFarm();
+            const { decision } = await takeDown(farm.handle);
+
+            const refused = await caught(() => claimFarmBrandHandle(farm.ownerCtx, freshHandle()));
+            expect(refused.code).toBe('FARM_BRAND_REMOVED_BY_MODERATION');
+            // Re-submitting the held address is still the idempotent success.
+            await expect(claimFarmBrandHandle(farm.ownerCtx, farm.handle)).resolves.toBeTruthy();
+
+            // A handle changed by any other path (here, directly) must not
+            // strand the decision: restore resolves by FarmBrand id.
+            const moved = freshHandle();
+            await db.farmBrand.update({ where: { tenantId: farm.tenantId }, data: { handle: moved } });
+            const restored = await restoreRemovedContent({
+                actionId: decision.actionId,
+                rationale: 'Обжалването е уважено.',
+                actor: ACTOR,
+            });
+            expect(restored.restored).toBe(true);
+            expect((await readPublicFarmProfile(moved))?.displayName).toBe('Стопанство Победа');
+        }, 60_000);
+
+        it('a notice about a page that was NOT live at capture never lands on whoever publishes that address later', async () => {
+            const later = freshHandle();
+            const notice = await fileNotice(
+                { subjectKind: 'PROFILE', subjectId: later, reasonCode: 'SPAM', detail: null },
+                null,
+            );
+            const farm = await aPublishedFarm();
+            await claimFarmBrandHandle(farm.ownerCtx, later);
+            expect(await readPublicFarmProfile(later)).not.toBeNull();
+
+            const refused = await caught(() =>
+                actOnNotice({
+                    reportId: notice.id,
+                    actionKind: 'CONTENT_REMOVED',
+                    rationale: 'Спам.',
+                    actor: ACTOR,
+                }),
+            );
+            expect(refused.code).toBe('MODERATION_SUBJECT_GONE');
+            expect(await readPublicFarmProfile(later)).not.toBeNull();
+            expect((await brandState(farm.tenantId)).removedByModerationAt).toBeNull();
+        }, 60_000);
     });
 
     describe('restore', () => {

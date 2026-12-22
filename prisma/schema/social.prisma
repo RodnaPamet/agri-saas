@@ -555,6 +555,16 @@ model ReportSnapshot {
   /// Art 16, and the answer differs by cause.
   captureError String?
 
+  /// The STABLE id the subject resolved to at capture, where `subjectId` is
+  /// not one. Set for `PROFILE` only: a page is named by its HANDLE, which the
+  /// owner can change and another farm can then claim, so this records the
+  /// `FarmBrand.id` the handle named when the notifier saw it. A decision on
+  /// the notice acts through this id (`resolveNoticeTarget`), never through
+  /// the handle — otherwise a rename turns a takedown into a no-op, and a
+  /// re-claimed handle turns it into a takedown of somebody else's farm.
+  /// NULL for every other kind, and for a page that was not live at capture.
+  resolvedSubjectId String?
+
   @@index([reportId])
   @@index([subjectKind, subjectId])
   @@index([capturedAt])

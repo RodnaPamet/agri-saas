@@ -77,8 +77,8 @@ beforeEach(() => {
     listingFindUnique.mockResolvedValue({ sellerUserId: 'u-seller' });
     messageFindUnique.mockResolvedValue({ senderUserId: 'u-sender' });
     channelPostFindUnique.mockResolvedValue({ authorUserId: 'u-author' });
-    brandFindFirst.mockResolvedValue({ id: 'fb-1', tenantId: 't-farm', removedByModerationAt: null });
-    brandFindUnique.mockResolvedValue(null);
+    brandFindFirst.mockResolvedValue(null);
+    brandFindUnique.mockResolvedValue({ tenantId: 't-farm' });
     membershipFindMany.mockResolvedValue([{ userId: 'u-owner-1' }, { userId: 'u-owner-2' }]);
 });
 
@@ -103,15 +103,18 @@ describe('the content statement goes to the poster (#1690)', () => {
     });
 
     it('PROFILE resolves to EVERY active owner of the farm (2026-12-21)', async () => {
-        await expect(resolveContentRecipients('PROFILE', 'Pobeda ')).resolves.toEqual([
+        await expect(resolveContentRecipients('PROFILE', 'fb-1')).resolves.toEqual([
             'u-owner-1',
             'u-owner-2',
         ]);
-        // The handle is normalised, resolved to the farm, and only OWNERs who
-        // are ACTIVE are asked for — never every member.
-        expect(brandFindFirst).toHaveBeenCalledWith(
-            expect.objectContaining({ where: { projectedHandle: 'pobeda' } }),
+        // By FarmBrand ID — the id the notice's capture pinned — and NEVER by
+        // handle: a handle can be re-claimed by another farm, which would
+        // route the statement to its owners.
+        expect(brandFindUnique).toHaveBeenCalledWith(
+            expect.objectContaining({ where: { id: 'fb-1' } }),
         );
+        expect(brandFindFirst).not.toHaveBeenCalled();
+        // Only OWNERs who are ACTIVE are asked for — never every member.
         expect(membershipFindMany).toHaveBeenCalledWith(
             expect.objectContaining({
                 where: { tenantId: 't-farm', role: 'OWNER', status: 'ACTIVE' },
@@ -119,11 +122,11 @@ describe('the content statement goes to the poster (#1690)', () => {
         );
         // The singular form is the oldest owner — the same answer the DM
         // resolution gives for "the person behind this farm".
-        await expect(resolveContentRecipient('PROFILE', 'pobeda')).resolves.toBe('u-owner-1');
+        await expect(resolveContentRecipient('PROFILE', 'fb-1')).resolves.toBe('u-owner-1');
     });
 
     it('PROFILE naming no farm resolves to nobody — and warns, like any supported kind', async () => {
-        brandFindFirst.mockResolvedValue(null);
+        brandFindUnique.mockResolvedValue(null);
         await expect(resolveContentRecipients('PROFILE', 'nobody')).resolves.toEqual([]);
         expect(warn).toHaveBeenCalledTimes(1);
         expect(membershipFindMany).not.toHaveBeenCalled();

@@ -51,7 +51,6 @@ import {
 } from './statement-queue';
 import { requestAccountDeletionOnTx } from './account-erasure';
 import {
-    findFarmBrandByPublicHandle,
     reprojectFarmBrandOnTx,
     withdrawFarmPublicationOnTx,
 } from './public-farm-profile';
@@ -244,7 +243,8 @@ export async function listNotices(opts: {
 // must be able to take a public farm page down in-product. Its removable
 // surface is the farm's `FarmBrand` — `removedByModerationAt` holds the page
 // down and the `PublicFarmProfile` projection is withdrawn — and its subject
-// id is the HANDLE the notifier saw (`findFarmBrandByPublicHandle`).
+// NOTICE names the HANDLE the notifier saw, while every decision acts on the
+// FarmBrand id that handle named at capture (`resolveNoticeTarget`).
 export const REMOVABLE_SUBJECT_KINDS = ['LISTING', 'MESSAGE', 'CHANNEL_POST', 'PROFILE'] as const;
 
 /**
@@ -408,7 +408,13 @@ async function removeSubjectOnTx(
             // `published` switch is deliberately left alone: publishing again
             // is refused while the column is set, and a restore needs to know
             // whether the owner still wants the page up.
-            const brand = await findFarmBrandByPublicHandle(tx, subjectId);
+            // By FarmBrand ID — `resolveNoticeTarget` turned the notice's
+            // handle into the farm it named at capture, so a rename or a
+            // re-claimed handle cannot redirect this.
+            const brand = await tx.farmBrand.findUnique({
+                where: { id: subjectId },
+                select: { id: true, tenantId: true, removedByModerationAt: true },
+            });
             if (brand) {
                 if (!brand.removedByModerationAt) {
                     await tx.farmBrand.update({
@@ -461,6 +467,36 @@ function noticeAlreadyDecided(status: string | null) {
     );
 }
 
+/**
+ * The id a decision on this notice acts on — owner ruling 2026-12-21.
+ *
+ * The notice's own `subjectId` for every kind but `PROFILE`, whose subject is
+ * a HANDLE: the only identifier `/f/{handle}` carries, and one the owner can
+ * change and another farm can claim once it is free. Acting through it would
+ * let a rename between notice and decision turn a takedown into
+ * `MODERATION_SUBJECT_GONE`, and a re-claimed handle turn it into a takedown
+ * of a different farm, with that farm's owners sent the statement.
+ *
+ * So it resolves through the FarmBrand id the capture recorded
+ * (`ReportSnapshot.resolvedSubjectId`) and NEVER re-resolves the handle now. A
+ * notice whose page was not live at capture has no recorded farm, and its
+ * handle is returned unchanged — which no PROFILE arm finds (they look up by
+ * id), so a removal refuses `MODERATION_SUBJECT_GONE` rather than guessing.
+ */
+async function resolveNoticeTarget(report: {
+    id: string;
+    subjectKind: string;
+    subjectId: string;
+}): Promise<string> {
+    if (report.subjectKind !== 'PROFILE') return report.subjectId;
+    const snapshot = await prisma.reportSnapshot.findFirst({
+        where: { reportId: report.id, resolvedSubjectId: { not: null } },
+        orderBy: { capturedAt: 'asc' },
+        select: { resolvedSubjectId: true },
+    });
+    return snapshot?.resolvedSubjectId ?? report.subjectId;
+}
+
 export async function actOnNotice(input: {
     reportId: string;
     actionKind: ModerationActionKind;
@@ -496,6 +532,11 @@ export async function actOnNotice(input: {
     // reasons asserting something untrue.
     assertPerformable(input.actionKind, report.subjectKind);
 
+    // WHAT the decision acts on. For every kind but `PROFILE` this is the
+    // notice's own subject id; a page's notice names a HANDLE, which is
+    // resolved to the farm it named at capture. See `resolveNoticeTarget`.
+    const subjectId = await resolveNoticeTarget(report);
+
     const actionId = `ma-${randomUUID()}`;
     const status: ReportStatus = input.actionKind === 'NONE' ? 'REJECTED' : 'ACTIONED';
 
@@ -521,7 +562,7 @@ export async function actOnNotice(input: {
                 // caller-supplied subject would let an action be recorded
                 // against content it was not about.
                 subjectKind: report.subjectKind,
-                subjectId: report.subjectId,
+                subjectId,
                 rationale: sanitizePlainText(input.rationale),
             },
         });
@@ -552,7 +593,7 @@ export async function actOnNotice(input: {
         // deliberately: a moderation decision that is merely logged is a
         // compliance artefact about an event that did not happen.
         if (input.actionKind === 'CONTENT_REMOVED') {
-            await removeSubjectOnTx(tx, report.subjectKind, report.subjectId);
+            await removeSubjectOnTx(tx, report.subjectKind, subjectId);
         }
 
         // ACCOUNT_TERMINATED withholds access too, so it suspends here as
@@ -701,7 +742,7 @@ export async function actOnNotice(input: {
                 actionKind: input.actionKind,
                 moderatorRef: moderatorRefFor(input.actor),
                 subjectKind: report.subjectKind,
-                subjectId: report.subjectId,
+                subjectId,
                 // The RATIONALE is not here. It is moderator free text and
                 // `detailsJson` is not an encrypted column; it lives on
                 // `ModerationAction.rationale`, which is.
@@ -751,7 +792,7 @@ export async function actOnNotice(input: {
         const recipientUserIds =
             (ACCOUNT_ACTION_KINDS as readonly string[]).includes(input.actionKind)
                 ? (input.suspendUserId ? [input.suspendUserId] : [])
-                : await resolveContentRecipients(report.subjectKind, report.subjectId);
+                : await resolveContentRecipients(report.subjectKind, subjectId);
 
         for (const recipientUserId of recipientUserIds) {
             await queueStatementForAction({
@@ -1346,7 +1387,10 @@ async function readRemovalState(
                         select: { removedByModerationAt: true },
                     })
                     : subjectKind === 'PROFILE'
-                        ? await findFarmBrandByPublicHandle(tx, subjectId)
+                        ? await tx.farmBrand.findUnique({
+                            where: { id: subjectId },
+                            select: { removedByModerationAt: true },
+                        })
                         : null;
     // A kind with no arm reads as GONE rather than throwing, and that is the
     // honest answer: `REMOVABLE_SUBJECT_KINDS` is what decides which kinds can
@@ -1407,7 +1451,10 @@ async function clearRemovalOnTx(
         // restore never publishes a page its owner withdrew in the meantime.
         // Same transaction, so "restored" in the Art 17 follow-up is true at
         // COMMIT.
-        const brand = await findFarmBrandByPublicHandle(tx, subjectId);
+        const brand = await tx.farmBrand.findUnique({
+            where: { id: subjectId },
+            select: { id: true, tenantId: true },
+        });
         if (!brand) return;
         const { count } = await tx.farmBrand.updateMany({
             where: { id: brand.id, removedByModerationAt: { not: null } },

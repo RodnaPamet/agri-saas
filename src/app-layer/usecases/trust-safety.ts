@@ -47,7 +47,7 @@ import { sanitizePlainText } from '@/lib/security/sanitize';
 import { logger } from '@/lib/observability/logger';
 import type { z } from 'zod';
 import type { FileReportSchema } from '@/lib/schemas';
-import { readPublicFarmProfile } from './public-farm-profile';
+import { findFarmBrandByPublicHandle, readPublicFarmProfile } from './public-farm-profile';
 
 type FileReportInput = z.infer<typeof FileReportSchema>;
 
@@ -93,6 +93,8 @@ async function captureSnapshot(
 ): Promise<void> {
     let body: string | null = null;
     let captureError: string | null = null;
+    // `PROFILE` only — see `ReportSnapshot.resolvedSubjectId`.
+    let resolvedSubjectId: string | null = null;
 
     try {
         switch (subjectKind) {
@@ -355,6 +357,12 @@ async function captureSnapshot(
                     captureError = 'SUBJECT_NOT_FOUND';
                     break;
                 }
+                // Pin the FARM, not the address. The handle is the owner's to
+                // change and, once freed, another farm's to claim; a decision
+                // taken days later must act on the farm the notifier saw. The
+                // projected handle is what was live, so it resolves here.
+                const brand = await findFarmBrandByPublicHandle(prisma, page.handle);
+                resolvedSubjectId = brand?.id ?? null;
                 // Media are recorded as their public URLs, not copied: the
                 // bytes stay where the page served them, and a takedown
                 // withdraws them with the projection.
@@ -406,6 +414,7 @@ async function captureSnapshot(
             // the same row.
             body: body ?? '',
             captureError,
+            resolvedSubjectId,
         },
     });
 }

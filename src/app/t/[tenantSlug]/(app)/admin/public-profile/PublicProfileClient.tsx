@@ -690,7 +690,11 @@ export function PublicProfileClient({ baseUrl }: { baseUrl: string }) {
                     <Switch
                         checked={(draft?.published ?? false) || consentPending}
                         onCheckedChange={setVisible}
-                        disabled={busy || removedByModeration}
+                        // Under a moderator's hold only the way OFF stays
+                        // open, as the API allows: a farm may always withdraw
+                        // its own page, and withdrawing means a later restore
+                        // will not bring it back. Turning it ON is refused.
+                        disabled={busy || (removedByModeration && !draft?.published)}
                     />
                 </label>
 

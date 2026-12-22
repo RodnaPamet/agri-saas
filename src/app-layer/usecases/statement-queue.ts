@@ -29,7 +29,6 @@ import { env } from '@/env';
 import { codedBadRequest } from '@/lib/errors/types';
 
 import { composeStatementBody } from './statement-body';
-import { findFarmBrandByPublicHandle } from './public-farm-profile';
 
 /**
  * Queue a DSA Art 17 statement of reasons.
@@ -423,7 +422,14 @@ export async function resolveContentRecipients(
             // about a decision on something they answer for. Resolved on the
             // privileged client: the moderator has no tenant context, and this
             // reads two ids and nothing else.
-            const brand = await findFarmBrandByPublicHandle(prisma, subjectId);
+            //
+            // `subjectId` is the FarmBrand ID here, never the handle: the
+            // action row carries what `resolveNoticeTarget` pinned at capture,
+            // so a re-claimed handle cannot route a statement to another farm.
+            const brand = await prisma.farmBrand.findUnique({
+                where: { id: subjectId },
+                select: { tenantId: true },
+            });
             if (!brand) return one(missingRow(subjectKind, subjectId));
             const owners = await prisma.tenantMembership.findMany({
                 where: { tenantId: brand.tenantId, role: 'OWNER', status: 'ACTIVE' },

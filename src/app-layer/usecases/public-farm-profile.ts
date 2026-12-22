@@ -281,10 +281,11 @@ async function writeProjectionOnTx(
  * because the two differ between an owner renaming the draft and the rename
  * being projected — the notice names what was LIVE.
  *
- * Known limit, stated rather than discovered: once a rename has been
- * projected, the old handle names nothing, so a notice filed against it
- * resolves to no farm (`MODERATION_SUBJECT_GONE`) — the same answer every
- * other kind gives for content that has since moved out from under a notice.
+ * Called ONCE per notice, at capture, and its answer is pinned as
+ * `ReportSnapshot.resolvedSubjectId`. Nothing later resolves a handle again:
+ * removal, restore and the statement recipients all act on that FarmBrand id,
+ * so a rename after the notice, or another farm claiming the freed address,
+ * cannot redirect a decision.
  */
 export async function findFarmBrandByPublicHandle(
     db: PrismaTx,
@@ -824,12 +825,30 @@ export async function claimFarmBrandHandle(
         const outcome = await runInTenantContext(ctx, async (db) => {
             const brand = await db.farmBrand.findFirst({
                 where: { tenantId: ctx.tenantId },
-                select: { id: true, handle: true, published: true },
+                select: {
+                    id: true,
+                    handle: true,
+                    published: true,
+                    removedByModerationAt: true,
+                },
             });
             if (!brand) {
                 throw codedNotFound(
                     'FARM_BRAND_NOT_FOUND',
                     'This farm has no brand record yet.',
+                );
+            }
+            // A page under a moderator's hold keeps its address. A rename
+            // would free the handle the takedown was decided against, and
+            // another farm could claim it while this one waits on an appeal.
+            // Decisions act on the FarmBrand id, so a rename could not
+            // redirect one anyway; this refusal stops the address changing
+            // hands during the hold. Re-submitting the held address is still
+            // an idempotent success below.
+            if (brand.removedByModerationAt && brand.handle !== handle) {
+                throw codedConflict(
+                    'FARM_BRAND_REMOVED_BY_MODERATION',
+                    'This page was taken down by a moderator, so its address cannot change until the decision is reversed.',
                 );
             }
             if (brand.handle === handle) {

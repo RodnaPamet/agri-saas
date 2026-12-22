@@ -4199,6 +4199,23 @@ farm left with NO unsuspended ACTIVE OWNER when one is suspended or terminated
 (`suspendAccountOnTx`). A co-owner in good standing keeps the page up; lifting a
 suspension does not republish.
 
+**A notice names a HANDLE; a decision acts on the FARM.** The handle is the
+owner's to change and, once freed, another farm's to claim, so capture pins the
+`FarmBrand.id` it named (`ReportSnapshot.resolvedSubjectId`) and
+`resolveNoticeTarget` hands THAT to removal, restore and the statement
+recipients — the `ModerationAction.subjectId` of a PROFILE decision is a
+FarmBrand id, never a handle. A notice whose page was not live at capture has no
+pin and refuses `MODERATION_SUBJECT_GONE` rather than resolving the handle now.
+`claimFarmBrandHandle` also refuses a rename during a hold, so the address
+cannot pass to another farm during an appeal.
+
+**A `'use client'` module exports COMPONENTS to the server, nothing else.** The
+report form's reason list was first imported into `/f/[handle]/page.tsx` from
+that form, arrived as a client-reference proxy, and `.map` 500'd every public
+farm page — invisible to `tsc` and jest, caught only by the Lighthouse leg.
+`server-imports-no-client-values` holds the general rule for `src/app` and
+`src/app-layer`; it also found the journal page's `JOURNAL_PAGE_SIZE`.
+
 ### A shipped page nobody can FIND — `pages-are-reachable`
 
 `/admin/public-profile` shipped with P6: route resolving, flag on, robots

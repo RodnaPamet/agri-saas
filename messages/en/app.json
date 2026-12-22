@@ -1741,7 +1741,7 @@
             "indexableLabel": "Allow search-engine indexing",
             "indexableHelp": "Separate from publishing. Off by default.",
             "visibilityHeading": "Page visibility",
-            "removedByModeration": "A moderator took the farm's public page down after a report. You received a message with the reasons and how to ask for a review. While the decision stands the page cannot be published again; you can keep editing the text.",
+            "removedByModeration": "A moderator took the farm's public page down after a report. You received a message with the reasons and how to ask for a review. While the decision stands the page cannot be published again and its address cannot change; you can keep editing the text.",
             "visibilityLabel": "The page is public",
             "visibilityHelp": "Off by default. Turning it on asks for your consent first.",
             "consentConfirm": "I agree — publish",

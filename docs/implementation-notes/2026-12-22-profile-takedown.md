@@ -50,11 +50,24 @@ refuses `FARM_BRAND_REMOVED_BY_MODERATION`.
   existing statement copy («Премахнахме съдържанието.») is true of a page, and
   a new kind would be a second spelling of the same act for every consumer
   (restore, the unexplained-decisions view, the Art 17 catalogue).
-- **The subject id is the HANDLE.** It is the only identifier the public page
-  carries; the projection holds no tenant id by design. Resolved against
-  `projectedHandle` first, then `handle`. Known limit: once a rename has been
-  projected the old handle names nothing, so a notice against it answers
-  `MODERATION_SUBJECT_GONE`.
+- **The NOTICE names the handle; the DECISION acts on the FarmBrand id.** The
+  handle is the only identifier the public page carries, so it is what a
+  notifier files. But acting through it was wrong in two directions (found in
+  screening): a rename after the notice turned a takedown into a no-op, and a
+  re-claimed handle turned it into a takedown of a different farm, with that
+  farm's owners sent the statement. Capture resolves the handle once
+  (`projectedHandle` first, then `handle`) and pins the FarmBrand id on
+  `ReportSnapshot.resolvedSubjectId`; `resolveNoticeTarget` uses that pin and
+  never re-resolves. A page that was not live at capture has no pin and
+  refuses `MODERATION_SUBJECT_GONE`. The pin is a snapshot column rather than a
+  `ContentReport` column because every column there is reporter-readable.
+- **A rename is refused during a hold**, so the address cannot pass to another
+  farm while an appeal is open. Turning the page OFF is still allowed, on the
+  API and in the editor: a farm may always withdraw its own page.
+- **Rollback.** Both migrations are additive. The previous image ignores
+  `removedByModerationAt`, so before rolling back, set `published = false` on
+  every row where it is set (recording which were true), or those pages
+  republish on the next content edit.
 - **An override, not a write to `published`.** A restore needs to know whether
   the owner still wants the page up, and the owner must not be able to clear a
   decision they did not make by publishing again.
