@@ -28424,12 +28424,13 @@
           },
           "extraData": {
             "type": "boolean",
-            "description": "The second switch, set in the same call: `true` on, `false` off, absent unchanged."
+            "description": "The second switch, set in the same call: `true` on, `false` off. Required — see the operation description."
           }
         },
         "required": [
           "agree",
-          "version"
+          "version",
+          "extraData"
         ]
       },
       "RecordAiExtraDataConsentRequest": {
@@ -56318,7 +56319,7 @@
       "post": {
         "operationId": "recordAiConsent",
         "summary": "Record the caller's AI-processing consent",
-        "description": "Send `{ \"agree\": true, \"version\": <currentVersion> }` after the person pressed Agree on the consent screen. `agree` must be the boolean `true` — anything else is a 400 `AI_CONSENT_NOT_GIVEN`, so \"Not now\" is simply not calling this. `version` must equal the server's `currentVersion`, else a 400 `AI_CONSENT_VERSION_MISMATCH` carrying `currentVersion`: the person agreed to the text the client showed, and a stale text is not consent to the current one. Idempotent — a repeat keeps the first timestamp.",
+        "description": "Send `{ \"agree\": true, \"version\": <currentVersion> }` after the person pressed Agree on the consent screen. `agree` must be the boolean `true` — anything else is a 400 `AI_CONSENT_NOT_GIVEN`, so \"Not now\" is simply not calling this. `version` must equal the server's `currentVersion`, else a 400 `AI_CONSENT_VERSION_MISMATCH` carrying `currentVersion`: the person agreed to the text the client showed, and a stale text is not consent to the current one. `extraData` is REQUIRED (the second switch, `true` on and anything else off): a body without a boolean `extraData` is the same 400 `AI_CONSENT_VERSION_MISMATCH`, because it comes from a client showing older words — a page left open across a deploy can echo the new `currentVersion`. Agreeing never revives a second switch from an earlier agreement. Idempotent — a repeat keeps the first timestamp.",
         "tags": [
           "Account"
         ],
@@ -56351,7 +56352,7 @@
             }
           },
           "400": {
-            "description": "`AI_CONSENT_NOT_GIVEN` — `agree` is not `true`; or `AI_CONSENT_VERSION_MISMATCH` — `version` is not the current one (`params.currentVersion` names it)."
+            "description": "`AI_CONSENT_NOT_GIVEN` — `agree` is not `true`; or `AI_CONSENT_VERSION_MISMATCH` — `version` is not the current one, or `extraData` is not a boolean (`params.currentVersion` names it)."
           },
           "401": {
             "description": "Not signed in, or the session was refused.",
@@ -81263,7 +81264,7 @@
             }
           },
           "400": {
-            "description": "`FILE_EMPTY`, `FILE_TOO_LARGE`, `FILE_TYPE_NOT_ALLOWED` (checked on what the bytes ARE), or `INVALID_BODY` when there is no `photo` file.",
+            "description": "`FILE_EMPTY`, `FILE_TOO_LARGE`, `FILE_TYPE_NOT_ALLOWED` (checked on what the bytes ARE), `IMAGE_ANIMATED_NOT_ALLOWED` (an animated or multi-page image — its metadata is not stripped frame by frame and would reach the AI provider), or `INVALID_BODY` when there is no `photo` file.",
             "content": {
               "application/json": {
                 "schema": {

@@ -177,3 +177,49 @@ describe('links to the screens', () => {
         expect((await runTool(ctx, 'agrent_services', '{"topic":"x"}', FULL_TOOL_ACCESS)).ok).toBe(false);
     });
 });
+
+/*
+ * Without «Асистентът да вижда данните на стопанството» the guide is STATIC:
+ * which modules THIS farm has switched on is farm configuration, so it is not
+ * read, nothing is reported as switched off here, and two farms with
+ * different modules get byte-identical content.
+ */
+describe('without the second switch the guide is the same for every farm', () => {
+    const asked = JSON.stringify({ names: ['Дневник', 'Борса', 'Склад'] });
+    const farmA = makeRequestContext('EDITOR', { tenantId: 'farm-a' });
+    const farmB = makeRequestContext('EDITOR', { tenantId: 'farm-b' });
+    // Farm A has every module; farm B has none.
+    const modulesFor = async (c: unknown) => (c as { tenantId: string }).tenantId === 'farm-a';
+
+    it('two farms with different modules get identical content, and no module is read', async () => {
+        isModuleAvailable.mockImplementation(modulesFor);
+        const a = await runTool(farmA, 'agrent_services', asked, { farmData: false });
+        const b = await runTool(farmB, 'agrent_services', asked, { farmData: false });
+        expect(a.ok).toBe(true);
+        expect(a.content).toBe(b.content);
+        expect(JSON.parse(a.content).unavailableHere).toEqual([]);
+        expect(isModuleAvailable).not.toHaveBeenCalled();
+    });
+
+    it('control: with the switch on, the same two farms differ', async () => {
+        isModuleAvailable.mockImplementation(modulesFor);
+        const a = await runTool(farmA, 'agrent_services', asked, FULL_TOOL_ACCESS);
+        const b = await runTool(farmB, 'agrent_services', asked, FULL_TOOL_ACCESS);
+        expect(a.content).not.toBe(b.content);
+        expect(JSON.parse(b.content).unavailableHere.length).toBeGreaterThan(0);
+    });
+
+    it('a basic tool that fails reports one fixed sentence, not the error', async () => {
+        // A failure inside the tool body: the argument JSON is valid, the run throws.
+        const spy = jest
+            .spyOn(await import('@/app-layer/ai/assistant/agrent-services'), 'answerAgrentServices')
+            .mockRejectedValueOnce(new Error('module GRAIN is off for farm-b'));
+        try {
+            const off = await runTool(farmB, 'agrent_services', '{}', { farmData: false });
+            expect(off.ok).toBe(false);
+            expect(off.content).toBe('This tool could not answer.');
+        } finally {
+            spy.mockRestore();
+        }
+    });
+});

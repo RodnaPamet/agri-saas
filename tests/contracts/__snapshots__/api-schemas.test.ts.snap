@@ -29997,12 +29997,13 @@ exports[`API contract — per-schema snapshots schema: RecordAiConsentRequest 1`
     },
     "extraData": {
       "type": "boolean",
-      "description": "The second switch, set in the same call: \`true\` on, \`false\` off, absent unchanged."
+      "description": "The second switch, set in the same call: \`true\` on, \`false\` off. Required — see the operation description."
     }
   },
   "required": [
     "agree",
-    "version"
+    "version",
+    "extraData"
   ]
 }"
 `;

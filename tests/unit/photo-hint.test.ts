@@ -129,7 +129,7 @@ describe('requestPhotoHint', () => {
         const hint = await requestPhotoHint(ctx, { bytes: JPEG });
 
         expect(scan).toHaveBeenCalledWith(JPEG, expect.objectContaining({ exposure: 'private' }));
-        expect(strip).toHaveBeenCalledWith(JPEG, 'image/jpeg', expect.objectContaining({ maxDimension: 1568 }));
+        expect(strip).toHaveBeenCalledWith(JPEG, 'image/jpeg', expect.objectContaining({ maxDimension: 1568, refuseMultiPage: true }));
         expect(reader).toHaveBeenCalledWith({ bytes: STRIPPED, mimeType: 'image/jpeg' }, { locale: 'bg' });
         expect(ledger).toHaveBeenCalledWith(
             ctx,

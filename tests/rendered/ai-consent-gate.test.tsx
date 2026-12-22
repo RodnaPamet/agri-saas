@@ -26,25 +26,29 @@ jest.mock('next/navigation', () => ({
 }));
 
 import {
+    AI_CONSENT_TEXT_VERSION,
     AI_CONSENT_URL,
     AI_EXTRA_DATA_URL,
     forgetAiConsentThisPage,
     useAiConsentGate,
 } from '@/components/ai/ai-consent';
 import { AiConsentCard } from '@/app/account/profile/AiConsentCard';
+import { ApiClientError } from '@/lib/api-client';
 import messages from '../../messages/en/app.json';
 import { restoreViewport, setViewport } from './viewport';
 
+/** The words this bundle carries — so the screen is not stale. */
+const V = AI_CONSENT_TEXT_VERSION;
 const NO_EXTRA = { enabled: false, consentedAt: null, version: null };
 const REQUIRED = {
     consentedAt: null,
     version: null,
-    currentVersion: 'v-test',
+    currentVersion: V,
     provider: 'Anthropic',
     required: true,
     extraData: NO_EXTRA,
 };
-const GIVEN = { ...REQUIRED, consentedAt: '2026-12-21T10:00:00.000Z', version: 'v-test', required: false };
+const GIVEN = { ...REQUIRED, consentedAt: '2026-12-21T10:00:00.000Z', version: V, required: false };
 const D = messages.aiConsent.dialog;
 const S = messages.aiConsent.settings;
 const aiSwitch = () => screen.getByRole('switch', { name: D.aiSwitch });
@@ -117,7 +121,7 @@ describe.each(['mobile', 'desktop'] as const)('on %s', (viewport) => {
         await waitFor(() => expect(onResult).toHaveBeenCalledWith(true));
         expect(apiPost).toHaveBeenCalledWith(AI_CONSENT_URL, {
             agree: true,
-            version: 'v-test',
+            version: V,
             extraData: false,
         });
 
@@ -150,7 +154,7 @@ describe.each(['mobile', 'desktop'] as const)('on %s', (viewport) => {
         await waitFor(() => expect(onResult).toHaveBeenCalledWith(true));
         expect(apiPost).toHaveBeenCalledWith(AI_CONSENT_URL, {
             agree: true,
-            version: 'v-test',
+            version: V,
             extraData: true,
         });
     });
@@ -187,7 +191,7 @@ describe.each(['mobile', 'desktop'] as const)('on %s', (viewport) => {
                     initialConsentedAt="2026-12-21T10:00:00.000Z"
                     initialExtraConsentedAt={null}
                     provider="Anthropic"
-                    currentVersion="v-test"
+                    currentVersion={V}
                 />
                 <Harness onResult={onResult} />
             </>,
@@ -199,12 +203,12 @@ describe.each(['mobile', 'desktop'] as const)('on %s', (viewport) => {
         expect(await screen.findByText(S.extraOff)).toBeTruthy();
         apiPost.mockResolvedValue({
             ...GIVEN,
-            extraData: { enabled: true, consentedAt: '2026-12-22T09:00:00.000Z', version: 'v-test' },
+            extraData: { enabled: true, consentedAt: '2026-12-22T09:00:00.000Z', version: V },
         });
         await act(async () => {
             fireEvent.click(extraSwitch());
         });
-        expect(apiPost).toHaveBeenCalledWith(AI_EXTRA_DATA_URL, { agree: true, version: 'v-test' });
+        expect(apiPost).toHaveBeenCalledWith(AI_EXTRA_DATA_URL, { agree: true, version: V });
         await waitFor(() => expect(extraSwitch().getAttribute('aria-checked')).toBe('true'));
 
         apiDelete.mockResolvedValue(undefined);
@@ -225,5 +229,52 @@ describe.each(['mobile', 'desktop'] as const)('on %s', (viewport) => {
         apiGet.mockResolvedValue(REQUIRED);
         fireEvent.click(screen.getByText('use AI'));
         expect(await screen.findByText(D.save)).toBeTruthy();
+    });
+
+    /*
+     * A page left open across a deploy shows OLDER words. It must ask for a
+     * reload, never record agreement to the new version over the old text.
+     */
+    it('the server asks about newer words: reload, and nothing is sent', async () => {
+        apiGet.mockResolvedValue({ ...REQUIRED, currentVersion: '2099-01-01' });
+        wrap(<Harness onResult={jest.fn()} />);
+        fireEvent.click(screen.getByText('use AI'));
+        expect(await screen.findByText(D.reload)).toBeTruthy();
+        fireEvent.click(aiSwitch());
+        expect(saveButton()).toBeDisabled();
+        fireEvent.click(saveButton());
+        expect(apiPost).not.toHaveBeenCalled();
+    });
+
+    it('a version refusal on save becomes the reload message, not «try again»', async () => {
+        apiGet.mockResolvedValue(REQUIRED);
+        apiPost.mockRejectedValue(
+            new ApiClientError('The consent text shown is not the current one.', 'AI_CONSENT_VERSION_MISMATCH', 400),
+        );
+        wrap(<Harness onResult={jest.fn()} />);
+        fireEvent.click(screen.getByText('use AI'));
+        await screen.findByText(D.save);
+        fireEvent.click(aiSwitch());
+        await act(async () => {
+            fireEvent.click(saveButton());
+        });
+        expect(await screen.findByText(D.reload)).toBeTruthy();
+        expect(screen.queryByText(D.failed)).toBeNull();
+        expect(saveButton()).toBeDisabled();
+    });
+
+    it('each switch is described by the sentence that says what it sends, with a 44px target', async () => {
+        apiGet.mockResolvedValue(REQUIRED);
+        wrap(<Harness onResult={jest.fn()} />);
+        fireEvent.click(screen.getByText('use AI'));
+        await screen.findByText(D.save);
+        for (const sw of [aiSwitch(), extraSwitch()]) {
+            const ids = (sw.getAttribute('aria-describedby') ?? '').split(' ').filter(Boolean);
+            expect(ids.length).toBeGreaterThan(0);
+            for (const id of ids) expect(document.getElementById(id)?.textContent?.length).toBeGreaterThan(10);
+            expect(sw.className).toContain('after:-inset-3');
+        }
+        expect(document.getElementById(extraSwitch().getAttribute('aria-describedby')!)?.textContent)
+            .toContain(D.extraBody.replace('{provider}', 'Anthropic'));
     });
 });

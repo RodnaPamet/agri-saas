@@ -27,8 +27,8 @@ export const GET = withApiErrorHandling(
         // Before any work: this request would send the person's data to the
         // external AI provider (App Store 5.1.2(i)). 403 AI_CONSENT_REQUIRED until
         // they agree — the server-side gate an older client cannot bypass.
-        await assertAiConsent(ctx.userId);
-        const payload = await getFieldBriefing(ctx);
+        const { extraData } = await assertAiConsent(ctx.userId);
+        const payload = await getFieldBriefing(ctx, { includeOwnArticles: extraData });
         return jsonResponse(payload);
     },
 );

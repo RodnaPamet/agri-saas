@@ -58,7 +58,12 @@ import { logger } from '@/lib/observability/logger';
 import { isAppError } from '@/lib/errors/types';
 import type { RequestContext } from '@/app-layer/types';
 import type { JobRunResult, MemoryExtractPayload } from './types';
-import { AI_CONSENT_VERSION } from '@/lib/legal/ai-consent';
+import {
+    AI_CONSENT_VERSION,
+    hasCurrentAiConsent,
+    hasCurrentExtraDataConsent,
+    readAiConsent,
+} from '@/lib/legal/ai-consent';
 
 const COMPONENT = 'memory-extract';
 const MEMORY_FLAG = 'assistant.memory';
@@ -232,6 +237,16 @@ export async function runMemoryExtract(
             // The gate lives INSIDE `extractMemoryPoints`, beside the spend it
             // guards — see its docblock. The refusal still arrives here, which
             // is what drives the skip-without-stamping and the exhausted memo.
+            // Both switches RE-READ just before the words leave. The queue
+            // SQL checked them when the batch was read, and a person may have
+            // turned either off since — a batch takes minutes. Skipped WITHOUT
+            // a stamp, like the flag: turning the switches back on resumes.
+            const consent = await readAiConsent(conv.userId);
+            if (!hasCurrentAiConsent(consent) || !hasCurrentExtraDataConsent(consent)) {
+                skipped += 1;
+                continue;
+            }
+
             const outcome = await extractMemoryPoints(ctx, turns, existing);
 
             const now = new Date();

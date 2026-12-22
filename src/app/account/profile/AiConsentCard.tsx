@@ -7,10 +7,13 @@ import { Heading } from '@/components/ui/typography';
 import { Switch } from '@/components/ui/switch';
 import { useToast } from '@/components/ui/hooks';
 import {
+    AI_CONSENT_TEXT_VERSION,
     AI_CONSENT_URL,
     AI_EXTRA_DATA_URL,
     AiConsentDialog,
+    CONSENT_SWITCH_TARGET,
     forgetAiConsentThisPage,
+    isStaleConsentText,
     type AiConsentStateView,
 } from '@/components/ai/ai-consent';
 import { apiDelete, apiPost } from '@/lib/api-client';
@@ -53,6 +56,8 @@ export function AiConsentCard({
     );
     const [saving, setSaving] = useState(false);
     const [asking, setAsking] = useState(false);
+    // This page carries older words than the server asks about.
+    const [stale, setStale] = useState(currentVersion !== AI_CONSENT_TEXT_VERSION);
 
     function adopt(next: AiConsentStateView) {
         setConsentedAt(next.consentedAt);
@@ -63,8 +68,9 @@ export function AiConsentCard({
         setSaving(true);
         try {
             await call();
-        } catch {
-            toast.error(t('failed'));
+        } catch (err) {
+            if (isStaleConsentText(err)) setStale(true);
+            else toast.error(t('failed'));
         } finally {
             setSaving(false);
         }
@@ -90,7 +96,7 @@ export function AiConsentCard({
                 adopt(
                     await apiPost<AiConsentStateView>(AI_EXTRA_DATA_URL, {
                         agree: true,
-                        version: currentVersion,
+                        version: AI_CONSENT_TEXT_VERSION,
                     }),
                 );
             } else {
@@ -114,9 +120,11 @@ export function AiConsentCard({
                     <Switch
                         id="ai-consent-card-ai"
                         aria-label={tDialog('aiSwitch')}
+                        aria-describedby="ai-consent-state"
                         checked={consentedAt !== null}
-                        disabled={saving}
+                        disabled={saving || (stale && consentedAt === null)}
                         onCheckedChange={setAi}
+                        className={CONSENT_SWITCH_TARGET}
                     />
                 </div>
                 <p className="text-xs text-content-muted" id="ai-consent-state">
@@ -131,12 +139,16 @@ export function AiConsentCard({
                     <Switch
                         id="ai-consent-card-extra"
                         aria-label={tDialog('extraSwitch')}
+                        aria-describedby="ai-consent-extra-body ai-consent-extra-state"
                         checked={extraAt !== null}
-                        disabled={saving || consentedAt === null}
+                        disabled={saving || consentedAt === null || (stale && extraAt === null)}
                         onCheckedChange={setExtra}
+                        className={CONSENT_SWITCH_TARGET}
                     />
                 </div>
-                <p className="text-xs text-content-muted">{tDialog('extraBody', { provider })}</p>
+                <p className="text-xs text-content-muted" id="ai-consent-extra-body">
+                    {tDialog('extraBody', { provider })}
+                </p>
                 <p className="text-xs text-content-muted" id="ai-consent-extra-state">
                     {consentedAt === null
                         ? t('extraNeedsAi')
@@ -145,6 +157,11 @@ export function AiConsentCard({
                           : t('extraOff')}
                 </p>
             </div>
+            {stale && (
+                <p role="alert" className="text-xs text-content-error" id="ai-consent-card-stale">
+                    {tDialog('reload')}
+                </p>
+            )}
             {asking && (
                 <AiConsentDialog
                     state={{

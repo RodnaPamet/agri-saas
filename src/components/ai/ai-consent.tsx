@@ -6,7 +6,7 @@ import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/button';
 import { Modal } from '@/components/ui/modal';
 import { Switch } from '@/components/ui/switch';
-import { apiGet, apiPost } from '@/lib/api-client';
+import { ApiClientError, apiGet, apiPost } from '@/lib/api-client';
 
 /**
  * The one-time AI consent screen (App Store 5.1.2(i); owner ruling
@@ -25,10 +25,26 @@ import { apiGet, apiPost } from '@/lib/api-client';
  * closed screen, in which case the caller simply does nothing.
  *
  * TWO switches since 2026-12-22 (owner ruling), both OFF when the screen
- * opens — consent is never pre-ticked. The second, «Агрент да вижда данните
- * на стопанството», can only be on with the first, and the SERVER enforces it:
- * the assistant route sends the question alone while it is off.
+ * opens — consent is never pre-ticked. The second, «Асистентът да вижда
+ * данните на стопанството», can only be on with the first, and the SERVER
+ * enforces it: the assistant route sends the question alone while it is off.
+ *
+ * ── the version travels WITH the text ──
+ *
+ * `AI_CONSENT_TEXT_VERSION` is the version of the words in THIS bundle, and it
+ * is what a save sends — never the server's `currentVersion`. A page left open
+ * across a deploy would otherwise echo the new version over the old words and
+ * record agreement to text the person never saw. When the two differ the
+ * screen asks for a reload instead of offering to save.
+ * `tests/unit/ai-consent-text-version.test.ts` holds it equal to the server's
+ * `AI_CONSENT_VERSION`, so a text change and a version bump ship together.
  */
+
+/** The version of the consent WORDS this bundle shows — see above. */
+export const AI_CONSENT_TEXT_VERSION = '2026-12-22';
+
+/** The touch target for a consent switch: 44px tall around a 20px track. */
+export const CONSENT_SWITCH_TARGET = "after:absolute after:-inset-3 after:content-['']";
 
 export interface AiExtraDataStateView {
     enabled: boolean;
@@ -59,6 +75,11 @@ let agreedThisPage = false;
  */
 export function forgetAiConsentThisPage(): void {
     agreedThisPage = false;
+}
+
+/** Whether a failed save means this page shows older words than the server's. */
+export function isStaleConsentText(err: unknown): boolean {
+    return err instanceof ApiClientError && err.code === 'AI_CONSENT_VERSION_MISMATCH';
 }
 
 export function useAiConsentGate(): { ensure: () => Promise<boolean>; dialog: ReactNode } {
@@ -125,9 +146,19 @@ function ConsentSwitch({
         <div className="space-y-1">
             <div className="flex items-center justify-between gap-default">
                 <span className="font-medium">{label}</span>
-                <Switch id={id} aria-label={label} checked={checked} disabled={disabled} onCheckedChange={onChange} />
+                <Switch
+                    id={id}
+                    aria-label={label}
+                    aria-describedby={`${id}-desc`}
+                    checked={checked}
+                    disabled={disabled}
+                    onCheckedChange={onChange}
+                    className={CONSENT_SWITCH_TARGET}
+                />
             </div>
-            <div className="text-content-muted">{children}</div>
+            <div className="text-content-muted" id={`${id}-desc`}>
+                {children}
+            </div>
         </div>
     );
 }
@@ -144,6 +175,8 @@ export function AiConsentDialog({
     const t = useTranslations('aiConsent.dialog');
     const [saving, setSaving] = useState(false);
     const [failed, setFailed] = useState(false);
+    // The server asks about words this page does not carry: reload, never save.
+    const [stale, setStale] = useState(state.currentVersion !== AI_CONSENT_TEXT_VERSION);
     // Both OFF on open, whatever was agreed before: the person turns each on.
     const [ai, setAi] = useState(false);
     const [extra, setExtra] = useState(false);
@@ -155,12 +188,13 @@ export function AiConsentDialog({
         try {
             const next = await apiPost<AiConsentStateView>(AI_CONSENT_URL, {
                 agree: true,
-                version: state.currentVersion,
+                version: AI_CONSENT_TEXT_VERSION,
                 extraData: extra,
             });
             onAgreed(next);
-        } catch {
-            setFailed(true);
+        } catch (err) {
+            if (isStaleConsentText(err)) setStale(true);
+            else setFailed(true);
         } finally {
             setSaving(false);
         }
@@ -216,6 +250,11 @@ export function AiConsentDialog({
                             {t('failed')}
                         </p>
                     )}
+                    {stale && (
+                        <p role="alert" className="text-content-error" id="ai-consent-stale">
+                            {t('reload')}
+                        </p>
+                    )}
                 </div>
             </Modal.Body>
             <Modal.Footer>
@@ -234,7 +273,7 @@ export function AiConsentDialog({
                         variant="primary"
                         onClick={() => void save()}
                         loading={saving}
-                        disabled={!ai}
+                        disabled={!ai || stale}
                         id="ai-consent-save"
                     >
                         {t('save')}

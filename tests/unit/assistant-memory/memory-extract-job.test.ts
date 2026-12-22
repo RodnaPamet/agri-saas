@@ -19,12 +19,14 @@ const mockFactCreate = jest.fn();
 const mockFactUpdate = jest.fn();
 const mockTurnFindMany = jest.fn();
 const mockTransaction = jest.fn();
+const mockUserFindUnique = jest.fn();
 
 jest.mock('@/lib/prisma', () => {
     const client = {
         $queryRaw: (...a: unknown[]) => mockQueryRaw(...a),
         $transaction: (...a: unknown[]) => mockTransaction(...a),
         assistantConversation: { update: (...a: unknown[]) => mockConvUpdate(...a) },
+        user: { findUnique: (...a: unknown[]) => mockUserFindUnique(...a) },
         assistantMemoryFact: {
             findMany: (...a: unknown[]) => mockFactFindMany(...a),
             create: (...a: unknown[]) => mockFactCreate(...a),
@@ -58,6 +60,13 @@ import { codedForbidden } from '@/lib/errors/types';
 import { AI_CONSENT_VERSION } from '@/lib/legal/ai-consent';
 
 const CONV = { id: 'c1', tenantId: 't1', userId: 'u1' };
+const AGREED = new Date('2026-12-22T08:00:00Z');
+const BOTH_ON = {
+    aiConsentAt: AGREED,
+    aiConsentVersion: AI_CONSENT_VERSION,
+    aiExtraDataConsentAt: AGREED,
+    aiExtraDataConsentVersion: AI_CONSENT_VERSION,
+};
 
 /** Capture what the transaction callback did, in order. */
 function captureTx(): string[] {
@@ -87,10 +96,11 @@ function captureTx(): string[] {
 
 beforeEach(() => {
     [mockQueryRaw, mockConvUpdate, mockFactFindMany, mockFactCreate, mockFactUpdate,
-     mockTurnFindMany, mockTransaction, mockIsFeatureEnabled, mockExtract]
+     mockTurnFindMany, mockTransaction, mockIsFeatureEnabled, mockExtract, mockUserFindUnique]
         .forEach((m) => m.mockReset());
 
     mockQueryRaw.mockResolvedValue([CONV]);
+    mockUserFindUnique.mockResolvedValue(BOTH_ON);
     mockIsFeatureEnabled.mockResolvedValue(true);
     mockFactFindMany.mockResolvedValue([]);
     mockTurnFindMany.mockResolvedValue([
@@ -367,5 +377,30 @@ describe('isolation', () => {
         const res = await runMemoryExtract();
         expect(res.result.success).toBe(true);
         expect(res.result.details).toMatchObject({ conversationsLeftQueued: 1 });
+    });
+});
+
+/*
+ * The queue SQL checks both switches when the batch is READ; a person may turn
+ * either off while the batch runs. So they are re-read just before each
+ * conversation is sent, and a switch that went off skips WITHOUT a stamp.
+ */
+describe('consent re-read just before the words are sent', () => {
+    it.each([
+        ['the first switch went off', { ...BOTH_ON, aiConsentAt: null, aiConsentVersion: null }],
+        ['the second switch went off', { ...BOTH_ON, aiExtraDataConsentAt: null, aiExtraDataConsentVersion: null }],
+        ['the second switch is on an older text', { ...BOTH_ON, aiExtraDataConsentVersion: '2026-12-21' }],
+        ['the person is gone', null],
+    ])('%s → nothing is sent and the conversation stays unstamped', async (_label, row) => {
+        mockUserFindUnique.mockResolvedValue(row);
+        await runMemoryExtract();
+        expect(mockUserFindUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'u1' } }));
+        expect(mockExtract).not.toHaveBeenCalled();
+        expect(mockConvUpdate).not.toHaveBeenCalled();
+    });
+
+    it('control: both still on → the conversation is sent', async () => {
+        await runMemoryExtract();
+        expect(mockExtract).toHaveBeenCalledTimes(1);
     });
 });

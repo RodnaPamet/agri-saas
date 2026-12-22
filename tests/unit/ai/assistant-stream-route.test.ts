@@ -871,7 +871,7 @@ describe('the second AI switch decides what reaches the provider (owner, 2026-12
     const FARM_TOOLS = ALL_TOOLS.filter((n) => ASSISTANT_TOOLS[n]!.farmData);
     const BASIC_TOOLS = ALL_TOOLS.filter((n) => !ASSISTANT_TOOLS[n]!.farmData);
     const REVIEWED_BASIC: Record<string, string> = {
-        agrent_services: "the product's own guide; filtered by which surfaces the farm has switched on, never by a record",
+        agrent_services: "the product's own guide; without the switch it is static — no module gate is read, so every farm gets the same answer",
         soil_guide: 'the «Почва» guide, the same text for every farm',
         list_promotions: 'the platform catalogue, narrowed only by a product word from the question',
         lunar_calendar: 'computed from the date alone',
@@ -951,7 +951,12 @@ describe('the second AI switch decides what reaches the provider (owner, 2026-12
         // And the model is told to say why, and where to turn it on.
         expect(out.text).toContain('has NOT allowed');
         expect(out.text).toContain('Асистентът да вижда данните на стопанството');
-        expect(out.text).toMatch(/do not see earlier messages/);
+        expect(out.text).toMatch(/do not see the earlier messages of this\s+conversation/);
+        // A follow-up question cannot work — ask for everything in one message.
+        expect(out.text).toMatch(/Do not ask a follow-up\s+question/);
+        expect(out.text).toContain('ONE message');
+        // And the English name, for an English answer.
+        expect(out.text).toContain("Let the assistant see the farm's data");
         expect(out.text).toContain('«Профил» → «Функции с изкуствен интелект»');
     });
 

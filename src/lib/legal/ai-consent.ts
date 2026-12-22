@@ -35,7 +35,9 @@
  * remembered notes and send those. Both are off until the person turns them
  * on, and the second counts only while the first is current. The assistant
  * route reads it from `assertAiConsent`'s answer and, while it is off, sends
- * the question alone (see `assistantSendsFarmData` in the stream route).
+ * the question alone (the stream route's `const { extraData: farmData } =
+ * await assertAiConsent(...)`). The knowledge answer and the field briefing
+ * read it too: without it they search the shared catalogue only.
  * Version 2026-12-21 said «Само това, което изпращате», which was not true of
  * the assistant; that is why the version moved and everybody is asked again.
  *
@@ -170,12 +172,13 @@ export async function assertAiConsent(userId: string): Promise<AiConsentGrant> {
  * SAME version keeps the first time, because the timestamp is the record of
  * when the person agreed, not of the latest click.
  *
- * `extraData`: true turns the second switch on, false turns it off, undefined
- * leaves it as it is.
+ * `extraData` is REQUIRED and is the whole answer about the second switch:
+ * true turns it on, anything else turns it off. Turning the first switch on
+ * again therefore never revives a second switch from an earlier agreement.
  */
 export async function recordAiConsent(
     userId: string,
-    opts: { extraData?: boolean } = {},
+    opts: { extraData: boolean },
 ): Promise<AiConsentState> {
     const now = new Date();
     await prisma.user.updateMany({
@@ -186,7 +189,7 @@ export async function recordAiConsent(
         data: { aiConsentAt: now, aiConsentVersion: AI_CONSENT_VERSION },
     });
     if (opts.extraData === true) await writeExtraDataOn(userId, now);
-    if (opts.extraData === false) await writeExtraDataOff(userId);
+    else await writeExtraDataOff(userId);
     return aiConsentState(await readAiConsent(userId));
 }
 
@@ -220,11 +223,17 @@ export async function withdrawAiConsent(userId: string): Promise<AiConsentState>
     return aiConsentState(null);
 }
 
-/** Idempotent like the first: the same version keeps its first time. */
+/**
+ * Idempotent like the first: the same version keeps its first time. Writes
+ * only while the FIRST switch is current, in the same statement, so a
+ * withdrawal racing this call cannot leave the second switch on alone.
+ */
 async function writeExtraDataOn(userId: string, now: Date): Promise<void> {
     await prisma.user.updateMany({
         where: {
             id: userId,
+            aiConsentAt: { not: null },
+            aiConsentVersion: AI_CONSENT_VERSION,
             OR: [
                 { aiExtraDataConsentAt: null },
                 { NOT: { aiExtraDataConsentVersion: AI_CONSENT_VERSION } },

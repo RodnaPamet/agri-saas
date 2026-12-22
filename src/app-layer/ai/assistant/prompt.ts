@@ -37,23 +37,34 @@ export interface AssistantMessageInputs {
 
 /** Where the person turns the second switch on — named for the model to repeat. */
 export const FARM_DATA_SETTING_NAME = 'Асистентът да вижда данните на стопанството';
+/** The same setting as the English profile screen names it, for an answer in English. */
+export const FARM_DATA_SETTING_NAME_EN = "Let the assistant see the farm's data";
 
 /**
  * Said to the model while the second switch is off. A context line rather
  * than part of the system prefix, so the prefix stays byte-stable and keeps
  * its one cache entry.
+ *
+ * It says the model does not see earlier messages of THIS conversation
+ * either, so its usual follow-up question («Кой блок?») cannot work — the
+ * answer would arrive without the question it answers. Hence: ask for
+ * everything in one message.
  */
 export function farmDataOffContext(): string {
     return 'Context (not from the person): this person has NOT allowed you to read '
         + 'the farm\'s records, earlier conversations or remembered notes, so you see none '
-        + 'of them, have no tools for them and do not see earlier messages of this '
-        + 'conversation either. If answering needs the farm\'s own records or something '
-        + 'said earlier (journal, tasks, costs, blocks, listings, field risks, earlier '
-        + 'messages), say plainly in one sentence that you cannot look at the farm\'s '
-        + 'records or remember earlier questions while '
+        + 'of them, have no tools for them, and you do not see the earlier messages of this '
+        + 'conversation either — every message reaches you alone. If answering needs the '
+        + 'farm\'s own records or something said earlier (journal, tasks, costs, blocks and '
+        + 'stores, grain stocks, Калкулатор figures, Exchange listings, field risks, earlier '
+        + 'messages), say plainly in one sentence that you cannot look at the farm\'s records '
+        + 'or remember earlier questions while '
         + `the setting «${FARM_DATA_SETTING_NAME}» is off, and that it can be turned on in `
-        + '«Профил» → «Функции с изкуствен интелект». Then answer what you can from the '
-        + 'question alone. Never guess the farm\'s records.';
+        + '«Профил» → «Функции с изкуствен интелект». In an English answer call it '
+        + `“${FARM_DATA_SETTING_NAME_EN}”, under “Profile” → “Artificial intelligence features”. `
+        + 'Then answer what you can from the question alone. Do not ask a follow-up '
+        + 'question: you would not see what it answers. If something is missing, ask the '
+        + 'person to send everything again in ONE message. Never guess the farm\'s records.';
 }
 
 /**

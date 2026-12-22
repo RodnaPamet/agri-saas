@@ -91,7 +91,21 @@ function ymd(d: Date): string {
     return d.toISOString().slice(0, 10);
 }
 
-export async function getFieldBriefing(ctx: RequestContext): Promise<FieldBriefingPayload> {
+export interface FieldBriefingOptions {
+    /**
+     * Ground the briefing in the farm's OWN articles as well as the shared
+     * catalogue. Only with «Асистентът да вижда данните на стопанството» on:
+     * without it the excerpts sent come from the shared catalogue alone. Part
+     * of the cache key, so a briefing grounded in the farm's articles is never
+     * served to a person who has not allowed it.
+     */
+    includeOwnArticles: boolean;
+}
+
+export async function getFieldBriefing(
+    ctx: RequestContext,
+    opts: FieldBriefingOptions,
+): Promise<FieldBriefingPayload> {
     assertCanRead(ctx);
 
     const now = new Date();
@@ -116,7 +130,8 @@ export async function getFieldBriefing(ctx: RequestContext): Promise<FieldBriefi
     }
 
     // Cache hit — one satellite + Haiku pass per tenant per day.
-    const cacheKey = `field-briefing:v1:${ctx.tenantId}:${date}`;
+    const scope = opts.includeOwnArticles ? 'own' : 'catalogue';
+    const cacheKey = `field-briefing:v2:${ctx.tenantId}:${date}:${scope}`;
     const redis = getCacheRedis();
     if (redis) {
         try {
@@ -218,6 +233,7 @@ export async function getFieldBriefing(ctx: RequestContext): Promise<FieldBriefi
             query: primaryCrop,
             topK: FIELD_BRIEFING_RAG_TOP_K,
             includeGlobal: true,
+            includeOwn: opts.includeOwnArticles,
         }).catch((err) => {
             logger.warn('field-briefing: KB retrieval failed', {
                 component: 'ag',

@@ -167,8 +167,8 @@ them) or for ever.
 | | |
 |---|---|
 | Subjects | users; persons named in invoices or documents |
-| Categories | prompts, farm context, assistant memory facts (`AssistantMemoryFact`, exported and erased), invoice images |
-| Basis | Art 6(1)(b) — **lawyer**. Every person-facing AI route, and memory extraction, waits for the one-time AI consent (`User.aiConsentAt`, versioned; withdrawable) |
+| Categories | the question and what the person hands a feature (photo without location data, invoice); excerpts of shared-catalogue articles; field-briefing summaries (block names, crops, areas, satellite readings, season figures, task and diary counts). **With the second switch only:** farm records the assistant reads through its tools (diary, tasks, costs, blocks and stores, grain stocks and «Калкулатор» figures, Exchange listings, field risks), earlier conversations, assistant memory facts (`AssistantMemoryFact`, exported and erased), the screen the person is on, and the farm's own knowledge-base articles |
+| Basis | Art 6(1)(b) — **lawyer**. Two per-person switches, both off until turned on and both withdrawable (owner ruling 2026-12-22): «Функции с ИИ» (`User.aiConsentAt` + `aiConsentVersion`) gates every person-facing AI route; «Асистентът да вижда данните на стопанството» (`User.aiExtraDataConsentAt` + `aiExtraDataConsentVersion`, valid only with the first) gates every category marked above, and memory extraction, which re-reads both just before each conversation is sent. Both count only under the current `AI_CONSENT_VERSION` |
 | Recipients | X2 (`AI_BACKEND=claude` in production) |
 | Retention | memory facts until erased; usage ledger **no automated deletion** |
 | Transfers | USA via X2 — mechanism **TO CONFIRM** |

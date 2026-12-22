@@ -95,7 +95,7 @@ export function registerPhotoHintPaths(registry: OpenAPIRegistry): void {
             schema: PhotoHintSchema,
         },
         extraResponses: codedErrorResponses({
-            400: '`FILE_EMPTY`, `FILE_TOO_LARGE`, `FILE_TYPE_NOT_ALLOWED` (checked on what the bytes ARE), or `INVALID_BODY` when there is no `photo` file.',
+            400: '`FILE_EMPTY`, `FILE_TOO_LARGE`, `FILE_TYPE_NOT_ALLOWED` (checked on what the bytes ARE), `IMAGE_ANIMATED_NOT_ALLOWED` (an animated or multi-page image — its metadata is not stripped frame by frame and would reach the AI provider), or `INVALID_BODY` when there is no `photo` file.',
             411: UPLOAD_LENGTH_REQUIRED_411,
             413: UPLOAD_BODY_LIMIT_413,
             503: 'PHOTO_HINT_UNAVAILABLE — no vision backend is configured on this installation. A statement about the deployment, not about the photo.',

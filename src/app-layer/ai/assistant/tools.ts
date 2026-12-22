@@ -273,7 +273,11 @@ interface CostRow {
 interface AssistantTool {
     readonly def: AiToolDef;
     readonly args: z.ZodType<unknown>;
-    readonly run: (ctx: RequestContext, args: unknown) => Promise<unknown>;
+    /**
+     * `access` is what the person allowed (see `ToolAccess`). Only a basic tool
+     * that would otherwise narrow its answer to THIS farm reads it.
+     */
+    readonly run: (ctx: RequestContext, args: unknown, access: ToolAccess) => Promise<unknown>;
     /**
      * What an API KEY must hold for this tool to answer it: `read` on every
      * family listed, the path families `api-key-scope.ts` names. The assistant
@@ -754,7 +758,10 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
         },
         args: AgrentServicesArgs,
         pageLinks: true,
-        run: async (ctx, args) => answerAgrentServices(ctx, (args as z.infer<typeof AgrentServicesArgs>).names),
+        run: async (ctx, args, access) =>
+            answerAgrentServices(ctx, (args as z.infer<typeof AgrentServicesArgs>).names, {
+                perFarm: access.farmData,
+            }),
     },
     /*
      * «Почва» — the soil section of the knowledge base (owner, 2026-11-26:
@@ -2132,6 +2139,9 @@ export function toolDefs(access: ToolAccess): AiToolDef[] {
  * ending a stream that has already sent a 200, and the model cannot learn
  * from a dead socket.
  */
+/** What a basic tool reports when it fails without the second switch. */
+export const BASIC_TOOL_FAILED = 'This tool could not answer.';
+
 export async function runTool(
     ctx: RequestContext,
     name: string,
@@ -2191,7 +2201,7 @@ export async function runTool(
         // the model as a FAILED TOOL, so it can say it cannot see that data,
         // rather than killing a stream that has already sent a 200.
         if (tool.module) await assertModuleEnabled(ctx, tool.module);
-        const result = await tool.run(ctx, check.data);
+        const result = await tool.run(ctx, check.data, access);
         // A propose tool's validated draft, lifted onto the outcome so the
         // loop can attach it to the answer. Re-validated rather than trusted
         // from `result`: one source of truth for what a draft may contain.
@@ -2281,9 +2291,17 @@ export async function runTool(
         // Includes the usecase's own policy refusal. Reported to the model as
         // a failed tool rather than raised, so it can say it cannot see that
         // data instead of the turn dying.
+        //
+        // Without the second switch the model gets ONE fixed sentence: an
+        // error message can name this farm's configuration (a module switched
+        // off, a plan), which is farm data the person has not allowed.
         return {
             ok: false,
-            content: err instanceof Error ? err.message.slice(0, 200) : 'Tool failed.',
+            content: !access.farmData
+                ? BASIC_TOOL_FAILED
+                : err instanceof Error
+                  ? err.message.slice(0, 200)
+                  : 'Tool failed.',
             truncated: false,
             links: [],
             proposal: null,

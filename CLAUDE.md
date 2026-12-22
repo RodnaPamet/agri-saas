@@ -4255,7 +4255,17 @@ false the assistant route sends the question alone: every tool marked
 `farmData: true` in `ASSISTANT_TOOLS` is neither offered nor run
 (`toolDefs(access)` / `runTool(…, access)`; the field is REQUIRED, so a new
 tool must answer), and no profile, window or screen context is READ, not merely
-dropped. `memory-extract` requires both switches. The 2026-12-21 text said
+dropped. `agrent_services` goes static (no module gate read) and a failing
+basic tool reports one fixed sentence, so nothing of the farm's configuration
+reaches the model either. The knowledge answer and the field briefing search
+the farm's OWN articles only with switch 2 (`retrieve`'s `includeOwn`; the
+briefing cache is keyed by scope). `memory-extract` requires both switches in
+its queue SQL AND re-reads them just before each conversation is sent. The
+`POST` REQUIRES a boolean `extraData` and the web sends `AI_CONSENT_TEXT_VERSION`
+— the version of the words in its own bundle, held equal to the server's by
+`tests/unit/ai-consent-text-version.test.ts` — so a page left open across a
+deploy cannot echo the new version over the old text; it shows «Презаредете
+страницата». The 2026-12-21 text said
 «Само това, което изпращате», which was false of the assistant — that is why
 the version moved and everybody is asked again. An installed iPhone build sends
 its OWN wording's version, so it gets `AI_CONSENT_VERSION_MISMATCH` and asks

@@ -921,17 +921,21 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
             + 'a 400 `AI_CONSENT_NOT_GIVEN`, so "Not now" is simply not calling this. `version` '
             + 'must equal the server\'s `currentVersion`, else a 400 `AI_CONSENT_VERSION_MISMATCH` '
             + 'carrying `currentVersion`: the person agreed to the text the client showed, and a '
-            + 'stale text is not consent to the current one. Idempotent — a repeat keeps the '
-            + 'first timestamp.',
+            + 'stale text is not consent to the current one. `extraData` is REQUIRED (the second '
+            + 'switch, `true` on and anything else off): a body without a boolean `extraData` is '
+            + 'the same 400 `AI_CONSENT_VERSION_MISMATCH`, because it comes from a client showing '
+            + 'older words — a page left open across a deploy can echo the new `currentVersion`. '
+            + 'Agreeing never revives a second switch from an earlier agreement. Idempotent — a '
+            + 'repeat keeps the first timestamp.',
         tags: ['Account'],
         body: z
             .object({
                 agree: z.literal(true),
                 version: z.string(),
-                extraData: z.boolean().optional().openapi({
+                extraData: z.boolean().openapi({
                     description:
-                        'The second switch, set in the same call: `true` on, `false` off, '
-                        + 'absent unchanged.',
+                        'The second switch, set in the same call: `true` on, `false` off. '
+                        + 'Required — see the operation description.',
                 }),
             })
             .openapi('RecordAiConsentRequest'),
@@ -941,8 +945,8 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
             400: {
                 description:
                     '`AI_CONSENT_NOT_GIVEN` — `agree` is not `true`; or '
-                    + '`AI_CONSENT_VERSION_MISMATCH` — `version` is not the current one '
-                    + '(`params.currentVersion` names it).',
+                    + '`AI_CONSENT_VERSION_MISMATCH` — `version` is not the current one, or '
+                    + '`extraData` is not a boolean (`params.currentVersion` names it).',
             },
         },
     });

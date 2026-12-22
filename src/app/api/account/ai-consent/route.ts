@@ -3,9 +3,9 @@
  * to the external provider (App Store 5.1.2(i); owner ruling 2026-12-21).
  *
  *   GET    → the current state (also on `/api/auth/me` as `user.aiConsent`)
- *   POST   → agree: `{ "agree": true, "version": "<currentVersion>", "extraData"?: boolean }`
- *            — `extraData` sets the second switch (owner ruling 2026-12-22):
- *            true on, false off, absent unchanged
+ *   POST   → agree: `{ "agree": true, "version": "<currentVersion>", "extraData": boolean }`
+ *            — `extraData` is REQUIRED and sets the second switch (owner ruling
+ *            2026-12-22): true on, false off
  *   DELETE → withdraw BOTH switches
  *
  * The second switch alone is `./extra-data` (POST on, DELETE off).
@@ -14,6 +14,12 @@
  * OLDER wording would otherwise record agreement to text the person never saw,
  * so a mismatch is refused (`AI_CONSENT_VERSION_MISMATCH`) and the client
  * re-reads the state and asks again.
+ *
+ * A body WITHOUT a boolean `extraData` is refused with the same code. Every
+ * client that shows the 2026-12-22 text sends it; one that does not is
+ * showing older text — a web page left open across the deploy echoes the
+ * server's `currentVersion` from a refusal, so the version alone cannot tell
+ * the two apart.
  *
  * Under `/api/account/`, so the deletion freeze's prefix exemption already
  * covers it, and resolved with `getUserCtx` (#1579): an `iflk_` key cannot
@@ -56,12 +62,14 @@ export const POST = withApiErrorHandling(async (req: NextRequest) => {
             { currentVersion: AI_CONSENT_VERSION },
         );
     }
-    if (body.extraData !== undefined && typeof body.extraData !== 'boolean') {
-        throw codedBadRequest('AI_CONSENT_NOT_GIVEN', 'extraData must be a boolean.');
+    if (typeof body.extraData !== 'boolean') {
+        throw codedBadRequest(
+            'AI_CONSENT_VERSION_MISMATCH',
+            'The consent text shown is not the current one.',
+            { currentVersion: AI_CONSENT_VERSION },
+        );
     }
-    const state = await recordAiConsent(ctx.userId, {
-        ...(typeof body.extraData === 'boolean' ? { extraData: body.extraData } : {}),
-    });
+    const state = await recordAiConsent(ctx.userId, { extraData: body.extraData });
     logger.info('ai-consent.recorded', {
         component: 'ai-consent',
         userId: ctx.userId,
