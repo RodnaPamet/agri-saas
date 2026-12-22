@@ -42,7 +42,10 @@ describe('awaitingAnswer', () => {
     it('keeps only DM requests awaiting the caller, from the DM half only', async () => {
         inbox.mockResolvedValue({
             items: [
-                { source: 'dm', id: 'c1', lastMessageAt: new Date('2026-12-20T10:00:00Z'), awaitingMyAnswer: true, title: 'Здравейте' },
+                {
+                    source: 'dm', id: 'c1', lastMessageAt: new Date('2026-12-20T10:00:00Z'), awaitingMyAnswer: true, title: 'Здравейте',
+                    counterparty: { userId: 'u-other', displayName: 'Иван Петров', farmName: 'ЗК Победа' },
+                },
                 { source: 'dm', id: 'c2', lastMessageAt: new Date('2026-12-20T09:00:00Z'), awaitingMyAnswer: false, title: 'x' },
             ],
             hasMore: true,
@@ -52,9 +55,32 @@ describe('awaitingAnswer', () => {
         expect(inbox).toHaveBeenCalledWith(expect.objectContaining({ userId: ctx.userId }), { sources: ['dm'], limit: 20 });
         expect(out.awaitingAnswer).toEqual({
             state: 'ok',
-            items: [{ conversationId: 'c1', lastMessageAt: '2026-12-20T10:00:00.000Z', preview: 'Здравейте' }],
+            items: [
+                {
+                    conversationId: 'c1',
+                    lastMessageAt: '2026-12-20T10:00:00.000Z',
+                    preview: 'Здравейте',
+                    // Who, by #3772's rules — and never their id.
+                    from: { displayName: 'Иван Петров', farmName: 'ЗК Победа' },
+                },
+            ],
             truncated: true,
         });
+        // Read with the page: one inbox call, no lookup per row.
+        expect(inbox).toHaveBeenCalledTimes(1);
+    });
+
+    it('names nobody when the inbox resolved no public identity', async () => {
+        inbox.mockResolvedValue({
+            items: [
+                { source: 'dm', id: 'c1', lastMessageAt: new Date('2026-12-20T10:00:00Z'), awaitingMyAnswer: true, title: null, counterparty: null },
+            ],
+            hasMore: false,
+            nextCursor: null,
+        });
+        const out = await getHomeBlocks(ctx, person(), NOW);
+        expect(out.awaitingAnswer.items[0].from).toEqual({ displayName: null, farmName: null });
+        expect(JSON.stringify(out)).not.toContain('userId');
     });
 
     it('is OFF with the flag off, and never reads the inbox', async () => {

@@ -46,6 +46,7 @@ import { codedForbidden } from '@/lib/errors/types';
 import { isFeatureEnabled } from '@/lib/feature-flags';
 import { logger } from '@/lib/observability/logger';
 import { listInbox, INBOX_PAGE_SIZE } from './inbox';
+import type { PersonIdentityView } from './direct-messages';
 import { readTopThreads, type TopThreadItem } from './channels';
 
 /** Rows per list block. A glance, not a list page. */
@@ -58,6 +59,13 @@ export interface AwaitingAnswerItem {
     lastMessageAt: string;
     /** The newest message's text, or null when it was deleted. */
     preview: string | null;
+    /**
+     * WHO is waiting: their published display name and the farm they speak as,
+     * by #3772's rules (`person-attribution`), read with the inbox page — no
+     * query per row. Never an id: the row links to the conversation, and a
+     * block target is taken from a message's sender there.
+     */
+    from: PersonIdentityView;
 }
 
 export interface AwaitingAnswerBlock {
@@ -121,6 +129,10 @@ async function awaitingAnswerBlock(person: UserContext | null): Promise<Awaiting
             conversationId: i.id,
             lastMessageAt: i.lastMessageAt.toISOString(),
             preview: i.title,
+            from: {
+                displayName: i.counterparty?.displayName ?? null,
+                farmName: i.counterparty?.farmName ?? null,
+            },
         }));
     return { state: 'ok', items, truncated: page.hasMore };
 }
