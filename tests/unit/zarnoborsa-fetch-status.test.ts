@@ -106,3 +106,38 @@ describe('sanitiseSiteMessage — markup cannot survive (CodeQL #561/#562)', () 
         expect(out).toContain('Грешка');
     });
 });
+
+describe('sanitiseSiteMessage — a secret is caught in every form it can be echoed in', () => {
+    const EMAIL = 'ivan@abv.bg';
+
+    it('catches the URL-encoded email', () => {
+        expect(sanitiseSiteMessage('Няма профил за ivan%40abv.bg', [EMAIL])).not.toContain('ivan');
+    });
+
+    it('catches a password with angle brackets BEFORE the tag stripper can split it', () => {
+        const pw = 'p<a>ss<w0rd>!';
+        const out = sanitiseSiteMessage(`<p>Грешна парола: ${pw}</p>`, [EMAIL, pw]) ?? '';
+        expect(out).not.toMatch(/ss|w0rd|p<a>/);
+        expect(out).toContain('Грешна парола');
+    });
+
+    it('catches the same password HTML-escaped, and again once decoded', () => {
+        const pw = 'p<a>ss<w0rd>!';
+        const out = sanitiseSiteMessage('Грешна парола: p&lt;a&gt;ss&lt;w0rd&gt;!', [EMAIL, pw]) ?? '';
+        expect(out).not.toMatch(/ss|w0rd/);
+    });
+
+    it('catches a password with a quote, raw, JSON-escaped and HTML-escaped', () => {
+        const pw = 'he said "hi" it\'s';
+        for (const echo of [
+            pw,
+            JSON.stringify(pw).slice(1, -1),
+            'he said &quot;hi&quot; it&#39;s',
+            'he said &quot;hi&quot; it&#x27;s',
+            encodeURIComponent(pw).replace(/%20/g, '+'),
+        ]) {
+            const out = sanitiseSiteMessage(`{"error":"bad password ${echo}"}`, [EMAIL, pw]) ?? '';
+            expect(out).not.toContain('said');
+        }
+    });
+});

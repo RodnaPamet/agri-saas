@@ -9,9 +9,13 @@
  * `reason: "stale"`, which sends an operator to the site's publishing schedule
  * rather than to the account.
  *
- * So the fetch also writes `fetch-status.json` on every run, and the pull
- * reads it when the handoff is stale or absent: a refusal newer than the
- * handoff becomes `reason: "login_refused"`.
+ * So the fetch also writes `fetch-status.json` — on a SUCCESS and on a
+ * REFUSED LOGIN, and on nothing else. A timeout, a failed navigation or a
+ * crash writes no status, so the file keeps whatever the last of those two
+ * outcomes said, and the pull keeps reporting `stale`: it does not know why,
+ * and says no more than that. The pull reads the file when the handoff is
+ * stale or absent: a refusal newer than the handoff becomes
+ * `reason: "login_refused"`.
  *
  * PURE and dependency-free on purpose: the fetch BUNDLE imports this, and its
  * image provides `playwright` and nothing else
@@ -37,6 +41,47 @@ export interface ZarnoBorsaFetchStatus {
     readonly siteMessage?: string | null;
 }
 
+/**
+ * Every form a submitted secret can be echoed back in: as typed, URL-encoded
+ * (both `%20` and the form-encoding `+` for a space), JSON-escaped (a quote
+ * becomes `\"`) and HTML-escaped (`<` becomes `&lt;`, a quote `&quot;` or
+ * `&#39;`). Longest first, so a longer form is replaced before a shorter one
+ * it contains can split it.
+ */
+function secretForms(secrets: readonly (string | null | undefined)[]): string[] {
+    const forms = new Set<string>();
+    for (const secret of secrets) {
+        if (!secret) continue;
+        const uri = encodeURIComponent(secret);
+        const html = secret
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+        for (const form of [
+            secret,
+            uri,
+            uri.replace(/%20/g, '+'),
+            JSON.stringify(secret).slice(1, -1),
+            html,
+            html.replace(/&#39;/g, '&#x27;'),
+        ]) {
+            if (form) forms.add(form);
+        }
+    }
+    return [...forms].sort((a, b) => b.length - a.length);
+}
+
+function redactForms(text: string, forms: readonly string[]): string {
+    let out = text;
+    for (const form of forms) {
+        const escaped = form.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        out = out.replace(new RegExp(escaped, 'gi'), '[redacted]');
+    }
+    return out;
+}
+
 /** The longest site message kept. Enough for a sentence, not a page. */
 export const SITE_MESSAGE_MAX = 160;
 
@@ -45,10 +90,15 @@ export const SITE_MESSAGE_MAX = 160;
  *
  * The input is UNTRUSTED (a third party's response) and may echo what was
  * submitted, so, in order:
- *   1. markup, scripts and styles are dropped and entities decoded once;
- *   2. every occurrence of each `secrets` value (the submitted email and
- *      password) is replaced, case-insensitively — a site that answers
- *      "no account for ivan@…" must not write the address into a log;
+ *   1. every `secrets` value (the submitted email and password) is replaced,
+ *      case-insensitively, in EVERY form a page could echo it in — as typed,
+ *      URL-encoded (`ivan%40abv.bg`, and `+` for a space), JSON-escaped and
+ *      HTML-escaped — BEFORE any markup is touched, because a password
+ *      containing `<…>` would otherwise be half-eaten by the tag stripper and
+ *      survive in pieces;
+ *   2. markup, scripts and styles are dropped and entities decoded once, and
+ *      the secrets are replaced AGAIN, for an echo that only became the
+ *      plain value once decoded;
  *   3. anything shaped like an email address is replaced, for a secret that
  *      arrived re-encoded;
  *   4. any run of 24+ token characters is replaced — a session id, a CSRF
@@ -72,7 +122,8 @@ export function sanitiseSiteMessage(
     secrets: readonly (string | null | undefined)[] = [],
 ): string | null {
     if (!raw) return null;
-    let text = raw
+    const forms = secretForms(secrets);
+    let text = redactForms(raw, forms)
         // `[^>]*` before the `>`: an end tag may carry whitespace or junk
         // (`</script >`), and missing it would keep the script's body.
         .replace(/<script\b[\s\S]*?<\/script[^>]*>/gi, ' ')
@@ -86,12 +137,7 @@ export function sanitiseSiteMessage(
         // back as markup. This text goes to a log, not a page, but the rule is
         // cheap and makes the output plain text whatever it is shown in.
         .replace(/[<>]/g, ' ');
-    for (const secret of secrets) {
-        if (!secret) continue;
-        const escaped = secret.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        text = text.replace(new RegExp(escaped, 'gi'), '[redacted]');
-    }
-    text = text
+    text = redactForms(text, forms)
         .replace(/[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+/g, '[redacted]')
         .replace(/[A-Za-z0-9_\-+/=%]{24,}/g, '[redacted]')
         .replace(/\s+/g, ' ')
