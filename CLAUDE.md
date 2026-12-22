@@ -3186,13 +3186,33 @@ derivation cannot see it: erasure deletes it by the e-mail read before the
 tombstone. `TenantMembership` is `END_MEMBERSHIP` (owner ruling 2026-12-22,
 "copy to the diary, then remove"): the ДНЕВНИК falls back to the line
 ASSIGNEE's live membership for certificates a journal entry lacks, so erasure
-first copies those values into the person's `INPUT_APPLICATION` entries (never
-overwriting one), then clears `agronomistName` and both certificate numbers
-and sets every membership REMOVED — except a farm's only ACTIVE OWNER, whose
-row stays ACTIVE (cleared), because the last-OWNER trigger would otherwise
-block the erasure for ever. A treatment line with NO journal entry has nowhere
-to hold the copy and prints blank afterwards; the outcome counts it as
-`diary.linesWithoutEntry`.
+first copies those values into the person's `INPUT_APPLICATION` entries, then
+clears `agronomistName` and both certificate numbers and sets every membership
+REMOVED — except a farm's only ACTIVE OWNER, whose row stays ACTIVE (cleared),
+because the last-OWNER trigger would otherwise block the erasure for ever. The
+copy goes only to a DONE register line none of whose entries holds a snapshot:
+an explicit `null` certificate in a snapshot is a fact about that day ("no
+certificate"), never a gap to fill. A treatment line with NO journal entry has
+nowhere to hold the copy and prints blank afterwards; the outcome counts it as
+`diary.linesWithoutEntry`. The ДНЕВНИК renderer itself is deliberately
+unchanged: its fallback is resolved per assignee and treats an explicit null
+as missing, so a snapshotted "no certificate" line can print a later live
+certificate when the same assignee has a snapshot-less line in the document —
+pre-existing, and changing it would change what prints for people nobody
+erased. Re-completing an erased person's line keeps the certificates of the
+prior (or a sibling) snapshot rather than writing nulls over them.
+
+**Erasure takes the `User` row lock first** (`lockUserRow`, `SELECT … FOR
+UPDATE`) and re-reads the request and the 30-day cutoff under it;
+`cancelAccountDeletion` and `liftSuspension` take the same lock first, so a
+cancel that lands during the sweep is never overwritten. Per affected farm it
+appends one `MEMBER_ACCOUNT_ERASED` audit row on the same transaction (ids and
+counts only), and a farm whose only active owner was erased has its public
+page withdrawn (`FarmBrand` unpublished, `PublicFarmProfile` deleted). An
+organisation left without an `ORG_ADMIN` is counted, not prevented — no
+trigger exists for organisations (#3797). Notifications and mail written TO
+OTHER PEOPLE that quote the erased person are not reached; the buyer's
+accept notification no longer copies the seller's contact for that reason.
 
 **The person column is matched by SUFFIX, not by a list of spellings.** The
 schema uses at least seven — `reporterUserId`, `blockerUserId`, `blockedUserId`,
@@ -3297,7 +3317,8 @@ session check reads a missing row as not revoked) and `END_MEMBERSHIP`
 verification tokens) are deleted by EXACT lower-cased equality in SQL — never
 `mode: 'insensitive'`, which compiles to ILIKE where `_` and `%` match other
 people's addresses. `address-matching-and-erased-recipients` holds that, and
-that no job picks an erased account as a recipient. Audit rows still carry
+that no recipient read — in a job, the notification code or a usecase picking
+OWNER/ADMIN members — returns an erased account. Audit rows still carry
 member and invitee addresses after an erasure; that is a known gap, fixed
 separately with read-time resolution. An erased account is refused by
 `isAccountSuspended` (cookie and bearer) and by `/api/auth/me`.

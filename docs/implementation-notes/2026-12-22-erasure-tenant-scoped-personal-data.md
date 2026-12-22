@@ -56,7 +56,6 @@ settings and in-app notifications; usage records.
 Deleted (`DELETE_ROW`):
 
 - `AssistantConversation`, with `AssistantTurn` going by the FK cascade;
-- `UserSession`;
 - `NativeRefreshToken` and `NativeAuthCode`;
 - `UserMfaEnrollment`;
 - `UserIdentityLink`, which was already deleted and is now listed;
@@ -94,15 +93,22 @@ an ordering and an exception:
 - **Copy first.** `farm-record-diary.ts` prints a spray line's certificates from
   its `INPUT_APPLICATION` entry's `conditionsJson`, falling back to the TASK
   ASSIGNEE's membership in that farm. So erasure reads the person's assigned
-  `OperationParcel`s and their entries (two queries, not per farm) and writes
-  the membership's values into each entry that lacks them. A value already on
-  an entry is never overwritten.
-- **The diary's fallback is per ASSIGNEE, not per line.** Once one of a
-  person's lines in the printed scope has no snapshot, their membership fills
-  the gaps in their OTHER snapshots too. Copying into partial snapshots
-  reproduces that for the filed register; in a scope that contains only the
-  partial line, it now shows the person's certificate where it showed a blank.
-  That is a fact about the diary, recorded here rather than changed.
+  DONE register lines and their entries (two queries, not per farm) and writes
+  the membership's values into the entries of each line NONE of whose entries
+  holds a snapshot. A line with any snapshot is skipped whole: a snapshot's
+  explicit `null` certificate means "no certificate that day" (production has
+  15 entries with an explicit null `operatorCertNo`), and filling it would
+  write a certificate the person did not hold.
+- **The diary renderer is unchanged, on purpose.** Its fallback is resolved
+  per ASSIGNEE and treats an explicit null as missing, so today a snapshotted
+  "no certificate" line prints the live certificate whenever the same assignee
+  has a snapshot-less line in the printed document. Making it use the
+  fallback only for a line with no snapshot would change printed values for
+  people nobody erased, so it was left alone and reported.
+- **Re-completion keeps the snapshot.** `markOperationParcel` re-snapshots
+  certificates when a line is completed again or a correction adds a parcel.
+  For an erased applicator it now keeps the prior entry's values (or a
+  sibling entry's on the same task) instead of writing nulls over them.
 - **A line with no journal entry has nowhere to hold the copy.** It prints
   blank afterwards. Counted as `diary.linesWithoutEntry` in the outcome and the
   `account-erasure.completed` log line, never hidden.
@@ -126,6 +132,37 @@ Retention for people who do NOT delete their account is out of scope (the
 owner is being asked separately).
 
 No migration.
+
+## Second screening (same PR)
+
+- **One lock.** `eraseAccount` takes `SELECT … FOR UPDATE` on the `User` row as
+  its first statement and re-reads `deletionRequestedAt`, the 30-day cutoff
+  and `pseudonymisedAt`; otherwise `applied: false`. `cancelAccountDeletion`
+  and `liftSuspension` take the same lock first, so neither order loses the
+  cancel. Tested both ways with a held lock.
+- **One audit row per affected farm**, on the erasure's transaction:
+  `MEMBER_ACCOUNT_ERASED` with the membership id, whether it ended, keys
+  revoked, diary entries filled and whether the public page was withdrawn.
+  No address, name or certificate text.
+- **A farm whose only active owner is erased loses its public page.**
+  `FarmBrand.published` false, `projectedHandle` null, the
+  `PublicFarmProfile` row deleted; the farm's draft stays.
+- **Recipients.** §3 of `address-matching-and-erased-recipients` now covers
+  `findFirst` as well as `findMany`, and usecases that pick OWNER/ADMIN
+  members, not only jobs. That found weather-pull's context, the ЕПОРД
+  reminder assignee, exchange's two admin fan-outs, exchange messaging, the DM
+  handle owner, assignable users, three job actors, and the seat count.
+- **The seller's contact is no longer copied into buyers' notifications.**
+  Rows written before this, and mail or bells quoting a person to other
+  people, are not reached by erasure; the registry and the record of
+  processing say so, with a proposed retention.
+- **Organisations.** There is no trigger for an organisation's last
+  `ORG_ADMIN` (the old comment said otherwise). The count goes in the outcome
+  and the log; the handover is #3797.
+- **Also cleared:** the AI consent columns, a compliance mailbox equal to the
+  person's address, and their pending sign-up codes (all candidate hashes).
+- **Column classification widened**: §8 now also derives names, postal
+  addresses, mailboxes, member lists and the e-mail lookup hash.
 
 ## Screening fixes (same PR)
 
