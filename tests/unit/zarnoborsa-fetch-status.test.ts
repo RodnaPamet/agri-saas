@@ -21,9 +21,27 @@ describe('classifyLoginRefusal', () => {
 
     it('prefers blocked_or_captcha, because a rate limit says nothing about the password', () => {
         expect(classifyLoginRefusal(200, ['Твърде много опити. Грешна парола.'])).toBe('blocked_or_captcha');
-        expect(classifyLoginRefusal(200, ['<div class="g-recaptcha"></div>'])).toBe('blocked_or_captcha');
+        expect(classifyLoginRefusal(200, ['Моля, потвърдете, че не сте робот (captcha)'])).toBe('blocked_or_captcha');
         expect(classifyLoginRefusal(429, [])).toBe('blocked_or_captcha');
         expect(classifyLoginRefusal(403, ['anything'])).toBe('blocked_or_captcha');
+    });
+
+    it('ignores a body that is the whole login PAGE: its labels and scripts say nothing about the refusal', () => {
+        const page = '<html><body><form id="loginForm"><label>Имейл</label><label>Парола</label>'
+            + '<input name="password"></form><script src="https://www.google.com/recaptcha/api.js"></script>'
+            + '</body></html>';
+        // A full page with no alert: nothing to go on.
+        expect(classifyLoginRefusal(200, [null, page])).toBe('unknown');
+        // The same page beside an alert: the alert decides.
+        expect(classifyLoginRefusal(200, ['Абонаментът Ви е изтекъл', page])).toBe('account_or_subscription');
+        expect(classifyLoginRefusal(200, ['Грешен имейл или парола', page])).toBe('credentials_rejected');
+        // Any text past the size of a message is a page too.
+        expect(classifyLoginRefusal(200, [`грешна ${'x'.repeat(3000)}`])).toBe('unknown');
+    });
+
+    it('does not read a bare «Парола» / "password" label as a rejected password', () => {
+        expect(classifyLoginRefusal(200, ['Парола'])).toBe('unknown');
+        expect(classifyLoginRefusal(200, ['Password'])).toBe('unknown');
     });
 
     it('is unknown when nothing matches, or nothing was said', () => {

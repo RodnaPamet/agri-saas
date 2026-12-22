@@ -76,9 +76,12 @@ const PHRASES: ReadonlyArray<readonly [LoginRefusalCategory, readonly string[]]>
         'абонамент', 'изтекъл', 'изтече', 'неактивен', 'деактивиран', 'не е активиран',
         'потвърдете', 'subscription', 'expired', 'inactive', 'not activated', 'verify your',
     ]],
+    // NOT the bare words «парола» / "password": every login FORM carries them
+    // as a label, whatever the refusal was. A real message says what was
+    // wrong with it, which these words catch.
     ['credentials_rejected', [
-        'парола', 'грешн', 'невалид', 'не съвпада', 'не съществува', 'няма потребител',
-        'password', 'incorrect', 'invalid', 'wrong', 'does not exist', 'not found',
+        'грешен', 'грешна', 'грешно', 'грешни', 'невалид', 'не съвпада', 'не съществува', 'няма потребител',
+        'incorrect', 'invalid', 'wrong', 'does not exist', 'not found',
     ]],
 ];
 
@@ -93,7 +96,7 @@ export function classifyLoginRefusal(
 ): LoginRefusalCategory {
     if (loginStatus === 403 || loginStatus === 429) return 'blocked_or_captcha';
     const text = pageTexts
-        .filter((t): t is string => typeof t === 'string')
+        .filter((t): t is string => typeof t === 'string' && !isWholePage(t))
         .join(' ')
         .toLowerCase();
     if (!text) return 'unknown';
@@ -101,6 +104,21 @@ export function classifyLoginRefusal(
         if (phrases.some((p) => text.includes(p))) return category;
     }
     return 'unknown';
+}
+
+/** Largest text still read as a MESSAGE rather than a page. */
+export const MAX_MESSAGE_TEXT_LENGTH = 2048;
+
+/**
+ * Whether a text is a whole PAGE rather than a message. A SiteLogin body
+ * that is the login page again says «Парола» in its form and may carry a
+ * captcha script whatever the refusal was, so matching phrases in it labels
+ * nearly every refusal the same. Such a text is ignored; the alert text, when
+ * the page shows one, is what is classified.
+ */
+function isWholePage(text: string): boolean {
+    if (text.length > MAX_MESSAGE_TEXT_LENGTH) return true;
+    return /<\s*(form|html|script)\b/i.test(text);
 }
 
 /**
