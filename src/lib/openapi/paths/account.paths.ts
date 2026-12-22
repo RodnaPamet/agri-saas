@@ -1328,6 +1328,10 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
             + '\n\nRevoked sessions are NOT restored: reinstatement returns the ability to sign '
             + 'in, not credentials that may since have been shared. Same one-way rule as lifting '
             + 'a suspension.'
+            + '\n\nA farm\u2019s public page is NOT brought back either. Asking to be deleted took '
+            + 'down the page of every farm this person was the last accountable owner of; '
+            + 'cancelling leaves it unpublished, and an owner publishes it again from the profile '
+            + 'editor. Their marketplace listings, by contrast, ARE restored.'
             + '\n\n404 `ACCOUNT_ALREADY_ERASED` once pseudonymisation has run \u2014 past that point '
             + 'there is nothing to cancel, and saying so beats pretending it worked.',
         tags: ['Account'],

@@ -101,6 +101,30 @@ describeIfDb('public-profile images and the consent text that names them', () =>
         return { ctx, hashes };
     }
 
+    /** A stored, scanned THUMBNAIL derived from `original`, as the upload path writes one. */
+    async function aThumbnailFor(ctx: ReturnType<typeof makeRequestContext>, original: string) {
+        const bytes = Buffer.from(`thumb-of-${original}`);
+        const sha256 = createHash('sha256').update(bytes).digest('hex');
+        const pathKey = buildTenantObjectKey(ctx.tenantId, 'farm-media', `thumb-${original.slice(0, 8)}.webp`);
+        await getStorageProvider().write(pathKey, bytes, { mimeType: 'image/webp' });
+        await prisma.fileRecord.create({
+            data: {
+                tenantId: ctx.tenantId,
+                pathKey,
+                originalName: 'thumb.webp',
+                mimeType: 'image/webp',
+                sizeBytes: bytes.length,
+                sha256,
+                status: 'STORED',
+                scanStatus: 'CLEAN',
+                uploadedByUserId: ctx.userId,
+                domain: 'farm-media',
+                derivedFromSha256: original,
+            },
+        });
+        return sha256;
+    }
+
     /** Publish through the product's own operations under `version`. */
     async function publishUnder(ctx: ReturnType<typeof makeRequestContext>, version: string) {
         const handle = `i${randomUUID().slice(0, 8).replace(/-/g, '')}`;
@@ -160,6 +184,24 @@ describeIfDb('public-profile images and the consent text that names them', () =>
         expect(served).not.toBeNull();
         served?.stream.destroy();
         expect((await readFarmBrandDraft(ctx))?.logoWithheld).toBe(false);
+    });
+
+    it("the editor's logoUrl is the THUMBNAIL the live page serves, not the original", async () => {
+        const { ctx, hashes } = await aFarm(1);
+        const thumb = await aThumbnailFor(ctx, hashes[0]);
+        const handle = await publishUnder(ctx, 'v3');
+        await updateFarmBrand(ctx, { logoMediaHash: hashes[0] });
+
+        const page = await readPublicFarmProfile(handle);
+        expect(page?.logoUrl).toBe(publicMediaUrl(thumb)); // the control: the page publishes the thumbnail
+        const draft = await readFarmBrandDraft(ctx);
+        expect(draft?.logoMediaHash).toBe(hashes[0]); // the hash a save echoes back is still the original
+        expect(draft?.logoUrl).toBe(page?.logoUrl);
+        // ...and it answers: the original's URL is the one that would 404.
+        expect(await resolvePublicMedia(hashes[0])).toBeNull();
+        const served = await resolvePublicMedia(thumb);
+        expect(served).not.toBeNull();
+        served?.stream.destroy();
     });
 
     it('a farm with STORED photo hashes shows none of them, under the current text', async () => {
@@ -443,6 +485,86 @@ describeIfDb('public-profile images and the consent text that names them', () =>
             const { ctx, hashes } = await aLiveFarmWithImages();
             await suspendAccount({ userId: ctx.userId, actor: ACTOR, reason: 'измама' });
             await expectUnservable(hashes);
+        }, 60_000);
+
+        async function withdrawalRows(tenantId: string) {
+            return prisma.auditLog.findMany({
+                where: { tenantId, action: 'FARM_PUBLIC_PAGE_WITHDRAWN' },
+                select: { entity: true, entityId: true, userId: true, details: true, detailsJson: true },
+            });
+        }
+
+        it.each([
+            ['a deletion request', 'owner_deletion_requested'],
+            ['a suspension', 'owner_suspended'],
+        ] as const)('%s writes ONE audit row in the farm trail, naming no person', async (_label, reason) => {
+            const { ctx } = await aLiveFarmWithImages();
+            if (reason === 'owner_suspended') {
+                await suspendAccount({ userId: ctx.userId, actor: ACTOR, reason: 'измама' });
+            } else {
+                await requestAccountDeletion(ctx.userId);
+            }
+            const rows = await withdrawalRows(ctx.tenantId);
+            expect(rows).toHaveLength(1);
+            const brand = await prisma.farmBrand.findUniqueOrThrow({ where: { tenantId: ctx.tenantId } });
+            expect(rows[0]).toMatchObject({ entity: 'FarmBrand', entityId: brand.id, userId: null });
+            expect(rows[0].detailsJson).toMatchObject({ category: 'custom', reason, unpublished: true });
+            expect(JSON.stringify(rows[0])).not.toContain(ctx.userId);
+        }, 60_000);
+
+        it('CONTROL: no row when a co-owner keeps the page up, and none for a farm with no page', async () => {
+            const kept = await aLiveFarmWithImages();
+            const other = `u-${randomUUID()}`;
+            const email = `${other}@example.test`;
+            await prisma.user.create({ data: { id: other, email, emailHash: hashForLookup(email) } });
+            await prisma.tenantMembership.create({
+                data: { tenantId: kept.ctx.tenantId, userId: other, role: 'OWNER', status: 'ACTIVE' },
+            });
+            await requestAccountDeletion(kept.ctx.userId);
+            expect(await withdrawalRows(kept.ctx.tenantId)).toHaveLength(0);
+
+            const { ctx: bare } = await aFarm(0);
+            await prisma.tenantMembership.create({
+                data: { tenantId: bare.tenantId, userId: bare.userId, role: 'OWNER', status: 'ACTIVE' },
+            });
+            await suspendAccount({ userId: bare.userId, actor: ACTOR, reason: 'измама' });
+            expect(await withdrawalRows(bare.tenantId)).toHaveLength(0);
+        }, 60_000);
+
+        it('a withdrawal racing a publish under a NEW address leaves no public row behind', async () => {
+            // A publish that moves the page from A to B holds the FarmBrand
+            // row lock while it writes (`projectFarmBrand`). Played here by
+            // hand so the interleaving is certain: lock, re-address the public
+            // row and `projectedHandle`, then hold the commit while the
+            // suspension starts. Without the withdrawal taking the same lock it
+            // reads the committed A, finds nothing under A once the publish
+            // commits, and leaves B public with `projectedHandle` cleared —
+            // a page no later withdrawal can find.
+            const { ctx, handle } = await aLiveFarmWithImages();
+            const moved = `m${randomUUID().slice(0, 8).replace(/-/g, '')}`;
+            handles.push(moved);
+
+            let locked!: () => void;
+            const lockHeld = new Promise<void>((r) => { locked = r; });
+            const publish = prisma.$transaction(async (tx) => {
+                await tx.$queryRaw`SELECT 1 FROM "FarmBrand" WHERE "tenantId" = ${ctx.tenantId} FOR UPDATE`;
+                await tx.publicFarmProfile.update({ where: { handle }, data: { handle: moved } });
+                await tx.farmBrand.update({
+                    where: { tenantId: ctx.tenantId },
+                    data: { handle: moved, projectedHandle: moved },
+                });
+                locked();
+                await new Promise((r) => setTimeout(r, 1_500));
+            }, { timeout: 20_000 });
+
+            await lockHeld;
+            const suspension = suspendAccount({ userId: ctx.userId, actor: ACTOR, reason: 'измама' });
+            await Promise.all([publish, suspension]);
+
+            expect(await prisma.publicFarmProfile.findUnique({ where: { handle: moved } })).toBeNull();
+            expect(await readPublicFarmProfile(moved)).toBeNull();
+            const brand = await prisma.farmBrand.findUniqueOrThrow({ where: { tenantId: ctx.tenantId } });
+            expect(brand).toMatchObject({ published: false, projectedHandle: null });
         }, 60_000);
     });
 });

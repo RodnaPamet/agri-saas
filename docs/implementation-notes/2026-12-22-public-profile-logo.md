@@ -108,8 +108,8 @@ editor preview ── GET /farm-brand/media/{hash} (owner, by ownership)
   the same mapping photographs use.
 - **An erased co-owner is not accountable** for a farm page, beside a
   suspended or leaving one.
-- **The upload route has its own rate limit**, `SOCIAL_MEDIA_UPLOAD_LIMIT` in
-  scope `farm-media-upload`.
+- **The upload route has its own rate limit**, `UPLOAD_LIMIT` (120/hour) in
+  scope `farm-brand-media-upload` — main's choice from #3818, kept at the merge.
 - **The logo leaves public view with the page, in every case.** A moderator
   takedown, a farm soft-delete, the suspension of the farm's last accountable
   owner, and that owner's own deletion request all remove the projection. The
@@ -119,6 +119,22 @@ editor preview ── GET /farm-brand/media/{hash} (owner, by ownership)
   `withdrawPagesWithoutAccountableOwnerOnTx`). Before this, a sole owner's farm
   page stayed public for the 30-day grace period. The bytes stay in the farm's
   storage, because they are farm data and the farm may outlive the person.
+- **A takedown with nobody left to answer for the page is audited, in the
+  farm's trail.** `FARM_PUBLIC_PAGE_WITHDRAWN`, with `reason`
+  (`owner_suspended` / `owner_deletion_requested`) and no person: a co-owner
+  reading the farm's record is not told why a colleague left. In a savepoint
+  on the caller's transaction, so an audit failure neither undoes the
+  suspension nor takes a second connection. Without it the erasure row 30 days
+  later (`publicPageUnpublished: false`, true of that run) was the only trace.
+- **The withdrawal locks the `FarmBrand` row first**, as `projectFarmBrand`
+  does. Unlocked, a publish under a new address committing at the same moment
+  left the new public row up with `projectedHandle` cleared, out of reach of
+  every later withdrawal. Older than this change; it adds a caller.
+- **The draft's `logoUrl` is the thumbnail's URL**, as the page publishes. The
+  original's was a 404 on a live page.
+- **Cancelling a deletion does not bring the page back**, deliberately; the
+  cancel route's spec now says so, and a live page's consent panel says the
+  page STAYS public rather than "before it becomes public".
 - **Production has 0 published pages**, so nobody needs re-asking today.
 
 ## Rollback

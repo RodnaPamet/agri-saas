@@ -777,10 +777,19 @@ export function PublicProfileClient({ baseUrl }: { baseUrl: string }) {
                 {consentPending && (
                     <div className="flex flex-col gap-default border-t border-border-subtle pt-default">
                         <Heading level={3}>{t('consentHeading')}</Heading>
+                        {/* A LIVE page reaches this panel only from the
+                            «logo withheld» notice: it is already public and
+                            stays so, and the new text is what brings the logo
+                            onto it. «before the page becomes public» would be
+                            false there. */}
                         {draft?.consentedAt && (
-                            <InlineNotice variant="warning">{t('consentStale')}</InlineNotice>
+                            <InlineNotice variant="warning">
+                                {t(draft.published ? 'consentStaleLive' : 'consentStale')}
+                            </InlineNotice>
                         )}
-                        <p className="text-content-muted">{t('consentIntro')}</p>
+                        <p className="text-content-muted">
+                            {t(draft?.published ? 'consentIntroLive' : 'consentIntro')}
+                        </p>
                         {/* `whitespace-pre-line`, because the text has
                             paragraphs and a consent record should describe what
                             was actually on screen — collapsing it would change

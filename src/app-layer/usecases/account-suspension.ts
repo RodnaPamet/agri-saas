@@ -140,7 +140,7 @@ export async function suspendAccountOnTx(
         //
         // The farm-page withdrawal still runs: it is idempotent too, and it
         // covers an account suspended before that withdrawal existed.
-        await withdrawPagesWithoutAccountableOwnerOnTx(tx, input.userId);
+        await withdrawPagesWithoutAccountableOwnerOnTx(tx, input.userId, 'owner_suspended');
         return { applied: true, sessionsRevoked: 0, alreadySuspended: true };
     }
 
@@ -160,7 +160,7 @@ export async function suspendAccountOnTx(
 
     // Same transaction: a suspension that rolls back must not leave a farm
     // page withdrawn, and one that commits must not leave it up.
-    await withdrawPagesWithoutAccountableOwnerOnTx(tx, input.userId);
+    await withdrawPagesWithoutAccountableOwnerOnTx(tx, input.userId, 'owner_suspended');
 
     const result: SuspendAccountResult = {
         applied: true,

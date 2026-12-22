@@ -54,6 +54,7 @@ import { runWithoutRls } from '@/lib/db/rls-middleware';
 import { canonicaliseRegionName } from '@/lib/geo/bulgaria-regions';
 import { assertCanAdmin } from '../policies/common';
 import { logEvent } from '../events/audit';
+import { appendAuditEntry } from '@/lib/audit/audit-writer';
 import { codedBadRequest, codedConflict, codedNotFound } from '@/lib/errors/types';
 import { sanitizePlainText, stripInvisibleControls } from '@/lib/security/sanitize';
 import { projectionPayload, HIDEABLE_FIELDS } from '../projections/public-farm-profile.allowlist';
@@ -338,6 +339,7 @@ export async function findFarmBrandByPublicHandle(
 export async function withdrawPagesWithoutAccountableOwnerOnTx(
     tx: PrismaTx,
     userId: string,
+    reason: PageWithdrawalReason,
 ): Promise<void> {
     const owned = await tx.tenantMembership.findMany({
         where: { userId, role: 'OWNER', status: 'ACTIVE' },
@@ -353,8 +355,53 @@ export async function withdrawPagesWithoutAccountableOwnerOnTx(
     for (const tenantId of orphaned) {
         // guardrail-allow: n+1 — bounded by the farms ONE person owns, and
         // each is a write that must land in this transaction.
-        await withdrawFarmPublicationOnTx(tx, tenantId, { unpublish: true });
+        const { changed } = await withdrawFarmPublicationOnTx(tx, tenantId, { unpublish: true });
+        if (changed) await auditPageWithdrawnOnTx(tx, tenantId, reason);
     }
+}
+
+/** Why a farm's page went down with nobody left to answer for it. */
+export type PageWithdrawalReason = 'owner_suspended' | 'owner_deletion_requested';
+
+/**
+ * One audit row in the FARM's trail when its page goes down because its last
+ * accountable owner was suspended or asked to be deleted. Without it the page
+ * simply vanished from the farm's record, and the erasure row 30 days later
+ * says `publicPageUnpublished: false` — true of that run, and the only trace.
+ *
+ * No personal detail: the row says what happened to the farm's page and why,
+ * not who. The person is named in their own account's records; a co-owner
+ * reading this farm's trail is not told that a colleague was suspended.
+ *
+ * On the caller's transaction (no second connection, #1191), inside a
+ * SAVEPOINT (`isolateFailure`): an audit failure must not undo a suspension
+ * or a deletion request, and the takedown itself still commits.
+ */
+async function auditPageWithdrawnOnTx(
+    tx: PrismaTx,
+    tenantId: string,
+    reason: PageWithdrawalReason,
+): Promise<void> {
+    const brand = await tx.farmBrand.findUnique({ where: { tenantId }, select: { id: true } });
+    await appendAuditEntry(
+        {
+            tenantId,
+            userId: null,
+            actorType: 'SYSTEM',
+            entity: 'FarmBrand',
+            entityId: brand?.id ?? tenantId,
+            action: 'FARM_PUBLIC_PAGE_WITHDRAWN',
+            details: 'The farm\'s public page was withdrawn: no owner is left to answer for it.',
+            detailsJson: {
+                category: 'custom',
+                summary: 'Public page withdrawn',
+                reason,
+                unpublished: true,
+            },
+        },
+        tx as unknown as Parameters<typeof appendAuditEntry>[1],
+        { onCallerTransaction: true, isolateFailure: true },
+    );
 }
 
 /**
@@ -421,18 +468,26 @@ export async function withdrawFarmPublicationOnTx(
     tx: PrismaTx,
     tenantId: string,
     opts: { unpublish: boolean },
-): Promise<{ withdrawnHandle: string | null }> {
+): Promise<{ withdrawnHandle: string | null; changed: boolean }> {
+    // LOCK THE ROW before reading it — the lock `projectFarmBrand` takes.
+    // Without it an owner's publish or rename committing at the same moment
+    // writes a `projectedHandle` this read never saw, and the page it projects
+    // survives the withdrawal with nothing pointing at it for the next one to
+    // find. With it the two serialise, and whichever runs second sees the
+    // other's result.
+    await tx.$queryRaw`SELECT 1 FROM "FarmBrand" WHERE "tenantId" = ${tenantId} FOR UPDATE`;
     const brand = await tx.farmBrand.findUnique({
         where: { tenantId },
         select: { id: true, published: true, projectedHandle: true },
     });
-    if (!brand) return { withdrawnHandle: null };
+    if (!brand) return { withdrawnHandle: null, changed: false };
 
     const removed = brand.projectedHandle;
     if (removed) {
         await tx.publicFarmProfile.deleteMany({ where: { handle: removed } });
     }
-    if (removed || (opts.unpublish && brand.published)) {
+    const changed = Boolean(removed) || (opts.unpublish && brand.published);
+    if (changed) {
         await tx.farmBrand.update({
             where: { id: brand.id },
             data: {
@@ -441,7 +496,7 @@ export async function withdrawFarmPublicationOnTx(
             },
         });
     }
-    return { withdrawnHandle: removed };
+    return { withdrawnHandle: removed, changed };
 }
 
 /**
@@ -1367,8 +1422,8 @@ export async function readFarmBrandDraft(ctx: RequestContext): Promise<{
     // member see a draft they cannot edit.
     assertCanAdmin(ctx);
 
-    const row = await runInTenantContext(ctx, (db) =>
-        db.farmBrand.findFirst({
+    const found = await runInTenantContext(ctx, async (db) => {
+        const brand = await db.farmBrand.findFirst({
             where: { tenantId: ctx.tenantId },
             select: {
                 handle: true,
@@ -1401,9 +1456,18 @@ export async function readFarmBrandDraft(ctx: RequestContext): Promise<{
                 // nothing to an editor; the second is the coupling the
                 // handle ruling exists to avoid putting in front of anyone.
             },
-        }),
-    );
-    if (!row) return null;
+        });
+        // `logoUrl` names the hash the PUBLIC page serves, and the projection
+        // publishes the logo's THUMBNAIL (falling back to the original for an
+        // upload that has none). The original's URL would 404 on a live page,
+        // because the public route answers only for a projected hash.
+        const thumbFor = brand?.logoMediaHash
+            ? await thumbnailsForOriginals(db, [brand.logoMediaHash], ctx.tenantId)
+            : new Map<string, string>();
+        return brand ? { brand, thumbFor } : null;
+    });
+    if (!found) return null;
+    const { brand: row, thumbFor } = found;
 
     // The URLs are mapped for the preview, which renders the SHARED
     // `PublicFarmBody` and so receives what the page receives. The hashes
@@ -1426,7 +1490,7 @@ export async function readFarmBrandDraft(ctx: RequestContext): Promise<{
             && logoMediaHash !== null
             && !consentCoversLogo(row.consentTextVersion),
         removedByModeration: removedByModerationAt !== null,
-        logoUrl: logoMediaHash ? publicMediaUrl(logoMediaHash) : null,
+        logoUrl: logoMediaHash ? publicMediaUrl(thumbFor.get(logoMediaHash) ?? logoMediaHash) : null,
         photoUrls: photosAvailable() ? photoMediaHashes.map(publicMediaUrl) : [],
     };
 }

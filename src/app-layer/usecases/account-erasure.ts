@@ -1262,7 +1262,7 @@ export async function requestAccountDeletionOnTx(
     // The other half of "stops being visible to other farms straight away"
     // (2026-12-22): a farm page this person alone answers for — its text, its
     // logo and its photos — leaves public view in the same transaction.
-    await withdrawPagesWithoutAccountableOwnerOnTx(tx, userId);
+    await withdrawPagesWithoutAccountableOwnerOnTx(tx, userId, 'owner_deletion_requested');
 
     return {
         applied: true,

@@ -334,6 +334,7 @@ export function registerFarmBrandPaths(registry: OpenAPIRegistry): void {
             + '- `IMAGE_UNREADABLE` \u2014 the magic number said image and the decoder disagreed. A different photo, not the same one re-exported.\n'
             + '- `IMAGE_ANIMATED_NOT_ALLOWED` \u2014 an animated or multi-page image. Its metadata is not stripped frame by frame, so it is refused rather than published with its EXIF/GPS (#3802).\n'
             + '- `UPLOAD_INFECTED` \u2014 the malware scanner identified something. Nothing is stored.\n'
+            + '- `UPLOAD_UNSCANNED_ON_PUBLIC_SURFACE` \u2014 nothing scanned the bytes (the deployment runs without a scanner). A public page never serves unscanned bytes, so nothing is stored.\n'
             + '- `UPLOAD_SCANNER_UNAVAILABLE` \u2014 the scan verdict is one the download gate would not serve (a strict deployment whose scanner failed). Nothing is stored; retry later. Refused at upload rather than answered 201 and then shown broken (#3802).\n'
             + '- `FILE_TYPE_NOT_ALLOWED` \u2014 not a JPEG, PNG or WebP, checked on the bytes rather than the declared type.\n'
             + '- `FILE_TOO_LARGE`, `FILE_EMPTY` \u2014 the shared upload bounds.',
