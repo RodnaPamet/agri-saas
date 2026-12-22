@@ -744,7 +744,9 @@ const ImportJobStatus = z
                     'was not. Before #3309 every one of these arrived with a NULL ' +
                     'code. Then, for a file it read: ' +
                     '`SPATIAL_PARSE_TIMEOUT` (`params.seconds`) when the parse outran its ' +
-                    'budget; `SPATIAL_TOO_MANY_PARCELS`, `SPATIAL_PARCEL_TOO_COMPLEX` and ' +
+                    'budget; `SPATIAL_FILE_TOO_COMPLEX` (no params) when a KML or KMZ holds ' +
+                    'more elements than one import may read, whatever they are, so export ' +
+                    'only the parcel layer; `SPATIAL_TOO_MANY_PARCELS`, `SPATIAL_PARCEL_TOO_COMPLEX` and ' +
                     '`SPATIAL_IMPORT_TOO_COMPLEX` (each `params.limit`, plus `params.count` ' +
                     'or `params.vertices`) for the complexity caps; ' +
                     '`SPATIAL_GEOMETRY_UNPARSEABLE` and `SPATIAL_GEOMETRY_INVALID` ' +

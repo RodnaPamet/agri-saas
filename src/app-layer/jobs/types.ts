@@ -1875,9 +1875,8 @@ export const JOB_DEFAULTS: Record<JobName, {
         // No auto-retry: an import that hits a safety-bound (zip-bomb,
         // path-traversal, oversize) is a hard reject — auto-retrying
         // would just hammer the same archive against the same checks.
-        // Transient failures (storage flakes) leave the staged ZIP
-        // intact for the operator to re-enqueue manually after
-        // investigating.
+        // The staged ZIP is deleted whatever the outcome, so a failed
+        // import is uploaded again rather than re-enqueued.
         attempts: 1,
         backoff: { type: 'fixed', delay: 0 },
         removeOnComplete: 200,

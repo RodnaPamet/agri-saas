@@ -486,6 +486,35 @@ export const INTEGRATION_WEBHOOK_LIMIT: RateLimitConfig = {
 };
 
 /**
+ * Files a farm keeps: 120 per HOUR per person, on every route that stores an
+ * uploaded file of the farm's own.
+ *
+ * Each upload is bytes on disk, a malware scan and usually a decode, so the
+ * default 60/min tier allowed 3,600 of those an hour from one account. 120 is
+ * sized for a farmer sending a day's photographs in one sitting, or a phone
+ * draining its offline queue in the evening; the queue keeps what a 429
+ * refuses. An hour rather than a minute because storage accrues over hours.
+ *
+ * Give each route its own `scope`, so attaching journal photos does not spend
+ * the budget for invoices. What bounds the total is the per-farm storage
+ * ceiling in `src/lib/upload/storage-quota.ts`, not the sum of these.
+ */
+export const UPLOAD_LIMIT: RateLimitConfig = {
+    maxAttempts: 120,
+    windowMs: 60 * 60 * 1000,
+};
+
+/**
+ * Evidence ZIP imports: 5 per HOUR per person. One is up to 100 MB staged and
+ * a thousand files unpacked, scanned and rewritten by the worker, so it is
+ * counted apart from single files. Five leaves room to retry a bad archive.
+ */
+export const EVIDENCE_IMPORT_LIMIT: RateLimitConfig = {
+    maxAttempts: 5,
+    windowMs: 60 * 60 * 1000,
+};
+
+/**
  * SCIM provisioning: 300/min per bearer, 600/min per IP.
  *
  * `/api/scim/` is in `PUBLIC_PATH_PREFIXES`, so these requests are NOT

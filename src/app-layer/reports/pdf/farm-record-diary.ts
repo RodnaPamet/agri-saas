@@ -20,6 +20,7 @@
  * helpers in this file (`drawRuledTable`, cover primitives).
  */
 import type { RequestContext } from '@/app-layer/types';
+import { recordingStoredObjects, reserveTenantStorage } from '@/lib/upload/storage-quota';
 import { assertCanRead } from '@/app-layer/policies/common';
 import { codedNotFound } from '@/lib/errors/types';
 import { runInTenantContext } from '@/lib/db-context';
@@ -1945,8 +1946,11 @@ export async function saveFarmRecordDiary(
     const writeResult = await storage.write(pathKey, pdfBuffer, {
         mimeType: 'application/pdf',
     });
-    const fileRecord = (await runInTenantContext(ctx, (db) =>
-        db.fileRecord.create({
+    const fileRecord = (await recordingStoredObjects(ctx.tenantId, [pathKey], () => runInTenantContext(ctx, async (db) => {
+        // Not through `createPending` (this row is born STORED), so the farm's
+        // storage ceiling is asked for by name.
+        await reserveTenantStorage(db, ctx.tenantId, writeResult.sizeBytes);
+        return db.fileRecord.create({
             data: {
                 tenantId: ctx.tenantId,
                 pathKey,
@@ -1961,8 +1965,8 @@ export async function saveFarmRecordDiary(
                 domain: 'reports',
                 scanStatus: 'SKIPPED',
             },
-        }),
-    )) as { id: string };
+        });
+    }))) as { id: string };
 
     return { fileRecordId: fileRecord.id, fileName };
 }

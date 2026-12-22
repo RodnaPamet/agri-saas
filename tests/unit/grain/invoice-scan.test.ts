@@ -42,7 +42,7 @@ jest.mock('@/app-layer/policies/common', () => ({ assertCanWrite: jest.fn() }));
 const readInvoiceMock = jest.fn();
 jest.mock('@/app-layer/ai/invoice-reader', () => ({
     readInvoice: (...a: unknown[]) => readInvoiceMock(...a),
-    isReadableInvoiceMedia: () => true,
+    isReadableInvoiceMedia: (mime: string) => mime === 'application/pdf' || mime.startsWith('image/'),
     invoiceReaderAvailable: () => true,
 }));
 
@@ -352,6 +352,15 @@ describe('the AI budget is both ASSERTED and RECORDED', () => {
 });
 
 describe('the fileId path', () => {
+    it('refuses a type it cannot read from inside the ingest, so nothing is stored for it', async () => {
+        await scanInvoice(ctx(), { file: new File([new Uint8Array([1])], 'f.pdf', { type: 'application/pdf' }) });
+        const { extraCheck } = ingestMock.mock.calls[0][2];
+        expect(extraCheck({ mimeType: 'application/pdf', originalName: 'f.pdf' })).toBeNull();
+        expect(() => extraCheck({ mimeType: 'text/csv', originalName: 'f.csv' })).toThrow(
+            expect.objectContaining({ code: 'INVOICE_SCAN_MEDIA_UNSUPPORTED', status: 415 }),
+        );
+    });
+
     it('reads an already-stored invoice without ingesting again', async () => {
         db.fileRecord.findFirst.mockResolvedValue({
             id: 'f-7',

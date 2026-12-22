@@ -20,6 +20,7 @@
  * and the cheapest place to learn that is the first call.
  */
 import type { RequestContext } from '@/app-layer/types';
+import { recordingStoredObjects } from '@/lib/upload/storage-quota';
 import { assertCanWrite } from '@/app-layer/policies/common';
 import { assertAiBudget } from '@/app-layer/ai/budget';
 import { recordAiUsage } from '@/app-layer/ai/usage';
@@ -293,18 +294,20 @@ export async function scanInvoice(
             domain: INVOICE_DOMAIN,
             fallbackName: 'invoice',
             component: 'invoice-scan',
+            // The RESOLVED type, never the client's claim. The shared
+            // allowlist is wider than what the Messages API can read. Refused
+            // from inside the ingest so that nothing is stored for a file this
+            // surface cannot use.
+            extraCheck: ({ mimeType: resolved }) => {
+                if (isReadableInvoiceMedia(resolved)) return null;
+                throw codedUnsupportedMediaType(
+                    'INVOICE_SCAN_MEDIA_UNSUPPORTED',
+                    'An invoice must be a photo (JPEG, PNG, GIF or WebP) or a PDF.',
+                );
+            },
         });
 
-        if (!isReadableInvoiceMedia(ingested.mimeType)) {
-            // The RESOLVED type, never the client's claim. The shared
-            // allowlist is wider than what the Messages API can read.
-            throw codedUnsupportedMediaType(
-                'INVOICE_SCAN_MEDIA_UNSUPPORTED',
-                'An invoice must be a photo (JPEG, PNG, GIF or WebP) or a PDF.',
-            );
-        }
-
-        const stored = await runInTenantContext(ctx, async (db) => {
+        const stored = await recordingStoredObjects(ctx.tenantId, [ingested.pathKey], () => runInTenantContext(ctx, async (db) => {
             const record = await FileRepository.createPending(db, ctx, {
                 pathKey: ingested.pathKey,
                 originalName: ingested.originalName,
@@ -317,7 +320,7 @@ export async function scanInvoice(
             });
             await FileRepository.markStored(db, ctx, record.id, ingested.scanStatus);
             return record;
-        });
+        }));
 
         invoiceFileId = stored.id;
         mimeType = ingested.mimeType;

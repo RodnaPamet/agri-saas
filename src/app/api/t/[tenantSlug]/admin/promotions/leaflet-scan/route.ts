@@ -1,4 +1,5 @@
 import { NextRequest } from 'next/server';
+import { UPLOAD_LIMIT } from '@/lib/security/rate-limit';
 
 import { requirePermission } from '@/lib/security/permission-middleware';
 import { withApiErrorHandling } from '@/lib/errors/api';
@@ -74,6 +75,7 @@ export const POST = withApiErrorHandling(
         // does not exist yet.
         return jsonResponse(result);
     }),
+    { rateLimit: { config: UPLOAD_LIMIT, scope: 'promotion-leaflet-upload' } },
 );
 
 export const runtime = 'nodejs';

@@ -38,6 +38,7 @@
  * read would be indistinguishable from a leaflet with no offers on it.
  */
 import { isPlatformAiSpendAllowed } from '@/app-layer/ai/platform-budget';
+import { recordingStoredObjects } from '@/lib/upload/storage-quota';
 import {
     isReadableLeafletMedia,
     leafletReaderAvailable,
@@ -119,7 +120,7 @@ export async function scanPromotionLeaflet(
         component: 'promotion-leaflet-scan',
     });
 
-    const stored = await runInTenantContext(ctx, async (db) => {
+    const stored = await recordingStoredObjects(ctx.tenantId, [ingested.pathKey], () => runInTenantContext(ctx, async (db) => {
         const record = await FileRepository.createPending(db, ctx, {
             pathKey: ingested.pathKey,
             originalName: ingested.originalName,
@@ -132,7 +133,7 @@ export async function scanPromotionLeaflet(
         });
         await FileRepository.markStored(db, ctx, record.id, ingested.scanStatus);
         return record;
-    });
+    }));
 
     // The RESOLVED type, never the client's claim. The shared allowlist is
     // wider than what the Messages API can read — a workbook lands here.

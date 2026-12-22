@@ -1,4 +1,5 @@
 import { Readable } from 'stream';
+import { recordingStoredObjects } from '@/lib/upload/storage-quota';
 import { RequestContext } from '../types';
 import {
     JournalRepository,
@@ -601,6 +602,17 @@ export async function uploadLogEntryPhoto(
         );
     }
 
+    // The entry first: bytes for an entry that does not exist are never
+    // written. Asked again inside the write below.
+    //
+    // No early storage check here, unlike the other upload paths: a photo
+    // replayed from the offline queue may already be attached, needs no room,
+    // and must be answered with its existing link even on a full farm.
+    await runInTenantContext(ctx, async (db) => {
+        const entry = await JournalRepository.getById(db, ctx, logEntryId);
+        if (!entry) throw codedNotFound('JOURNAL_ENTRY_NOT_FOUND', 'Journal entry not found');
+    });
+
     const storage = getStorageProvider();
     const originalName = file.name || 'photo';
     const pathKey = buildTenantObjectKey(ctx.tenantId, 'general', originalName);
@@ -662,7 +674,7 @@ export async function uploadLogEntryPhoto(
 
     const cleanCaption = caption != null ? sanitizePlainText(caption) || null : null;
 
-    const attached = await runInTenantContext(ctx, async (db) => {
+    const attached = await recordingStoredObjects(ctx.tenantId, [pathKey], () => runInTenantContext(ctx, async (db) => {
         const entry = await JournalRepository.getById(db, ctx, logEntryId);
         if (!entry) throw codedNotFound('JOURNAL_ENTRY_NOT_FOUND', 'Journal entry not found');
 
@@ -746,7 +758,7 @@ export async function uploadLogEntryPhoto(
         });
 
         return link;
-    });
+    }));
 
     return attached;
 }

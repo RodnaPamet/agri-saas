@@ -66,7 +66,7 @@ import type { Readable } from 'node:stream';
 import { codedBadRequest, codedForbidden, codedNotFound } from '@/lib/errors/types';
 import { runInUserContext } from '@/lib/db-context';
 import { getStorageProvider } from '@/lib/storage';
-import { stripImageMetadata } from '@/lib/images/strip-metadata';
+import { SOCIAL_PHOTO_MAX_DIMENSION, stripImageMetadata } from '@/lib/images/strip-metadata';
 import { sniffMimeType } from '@/lib/storage/mime-sniff';
 import { scanOrRefuse } from '@/lib/upload/ingest';
 
@@ -274,6 +274,7 @@ export async function postChannelPhoto(
     const stripped = await stripImageMetadata(input.bytes, sniffed, {
         component: 'channel-media',
         refuseMultiPage: true,
+        maxDimension: SOCIAL_PHOTO_MAX_DIMENSION,
     });
 
     return writePost(ctx, channelId, {
