@@ -2775,10 +2775,15 @@ function queueChannelActivityNotify(args: ChannelActivityTargets): void {
         // One push per person per channel per 30 s (owner ruling 2026-12-21).
         // Claimed together, so the post's response waits on Redis once rather
         // than once per recipient; each claim fails OPEN on its own.
+        // Each claim records WHEN it returned: a window's deadline is measured
+        // from its own claim, not from when the slowest of them came back.
         const claims = await Promise.all(
-            targets.map((t) => claimChannelPushSlot(t.userId, args.channelId)),
+            targets.map(async (t) => {
+                const claim = await claimChannelPushSlot(t.userId, args.channelId);
+                return { claim, claimedAt: Date.now() };
+            }),
         );
-        const held = claims.filter((c) => !c.send).length;
+        const held = claims.filter((c) => !c.claim.send).length;
         if (held > 0) {
             logger.info('channel.push_throttled', {
                 component: 'channels',
@@ -2788,17 +2793,12 @@ function queueChannelActivityNotify(args: ChannelActivityTargets): void {
             });
         }
 
-        // The deadline of each held window, taken the moment its claim
-        // returned: a note written after the window closed is in a set whose
-        // trailing job may already have run, so it is not relied on.
-        const claimedAt = Date.now();
-
         let failed = 0;
         // In PARALLEL, each recipient caught on its own. A sequential loop
         // made a Redis outage cost every recipient's command timeout in turn
         // (5 s each) before the post's response came back.
         await Promise.all(targets.map(async (t, i) => {
-            const claim = claims[i]!;
+            const { claim, claimedAt } = claims[i]!;
             try {
                 // The RECIPIENT's language, never the author's. `translateFor`
                 // with an explicit locale is the rule for anything addressed to
@@ -2886,6 +2886,8 @@ function queueChannelActivityNotify(args: ChannelActivityTargets): void {
                         { postId: args.postId, reason: t.reason },
                     );
                     let scheduled = false;
+                    // A note written after its window closed is in a set whose
+                    // trailing job may already have run: not relied on.
                     if (noted && Date.now() < claimedAt + claim.endsInMs) {
                         try {
                             await enqueue(

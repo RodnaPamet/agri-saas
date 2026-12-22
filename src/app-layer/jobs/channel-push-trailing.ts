@@ -34,27 +34,35 @@
  * ## It takes the NEXT window
  *
  * By day the trailing push is itself a push from this channel, so it claims
- * the slot like any other — under an id DERIVED from the window it drains
- * (`trailingWindowIdFor`). If a NEW event already claimed it, that event's
+ * the slot like any other — under an id unique to this ATTEMPT and
+ * recognisable as this window's (`trailingWindowIdFor`). If a NEW event
+ * already claimed it, that event's
  * push told the person about ITS post, not about these: so these are noted
  * against the open window and its trailing job is scheduled, and only then is
  * the old set cleared. A note or an enqueue that fails throws, keeping the
  * set. Dropping them instead (as this did until 2026-12-22) lost a reply held
  * between two mentions, which main had announced with its own push.
  *
- * If the window it lost to carries its OWN derived id, this run already sent
- * and only its clear failed: it stands down and carries nothing.
+ * The carry is one SADD, and it throws if the target window closed before it
+ * was written (its job may have run already). If the open window is the one
+ * being drained, the job ran early: it throws rather than carry posts into
+ * the set it is about to clear. If the open window is an EARLIER attempt of
+ * this job (its release was lost) and no sent marker exists, nobody was told,
+ * so it sends.
  *
  * ## Retry-safe: read, act, THEN clear
  *
  * The held set is read without clearing it and cleared only once the run has
  * acted. An unreadable set THROWS (never "nothing held"), so the job retries.
- *   - A send that throws gives its claimed window back before rethrowing, so
- *     the retry can claim it again rather than find its own claim and stand
- *     down. The locale lookup runs BEFORE the claim, so only the send is
- *     inside that window.
- *   - A send that succeeded holds the next window, so a retry after it (say
- *     the clear failed) stands down rather than sending twice.
+ *   - A successful send writes a SENT marker for the drained window (2 h).
+ *     A retry checks it first and stands down. The window id is NOT proof of
+ *     a send: a failed send gives its window back, and a retry more than 30 s
+ *     later finds no window at all. A marker that cannot be written costs at
+ *     most one repeated «Има още» under the same collapse key.
+ *   - A send that throws gives its window back before rethrowing. The locale
+ *     lookup runs BEFORE the claim, so only the send is inside that window.
+ *   - Worker-side Redis calls wait up to 5 s, not the request path's 250 ms:
+ *     a timed-out release or clear here costs a lost window or a retry.
  *   - A send that finds quiet hours began in the meantime (the 22:00
  *     instant) sent nothing and recorded nothing, so it THROWS; the retry
  *     takes the night branch and writes the rows.
@@ -85,12 +93,16 @@ import { jobIdFor } from '@/app-layer/jobs/job-id';
 import { enqueue } from '@/app-layer/jobs/queue';
 import {
     TRAILING_PUSH_GRACE_MS,
+    WORKER_TIMEOUT_MS,
     claimChannelPushSlot,
     clearHeldChannelPushes,
-    noteHeldChannelPush,
+    isTrailingAttemptOf,
+    markChannelPushSent,
+    noteHeldChannelPushes,
     readHeldChannelPushes,
     releaseChannelPushSlot,
     trailingWindowIdFor,
+    wasChannelPushSent,
 } from '@/lib/channels/push-throttle';
 import { runWithoutRls } from '@/lib/db/rls-middleware';
 import { resolveRecipientLocale } from '@/lib/email/recipient-locale';
@@ -149,6 +161,14 @@ async function decide(
     held: ReadonlyArray<{ postId: string; reason: 'mention' | 'reply' }>,
 ): Promise<{ delivered: number; outcome: ChannelPushTrailingOutcome }> {
     if (held.length === 0) return { delivered: 0, outcome: 'nothing_held' };
+
+    // A previous attempt already SENT for this window (only its clear, or
+    // its result, was lost). The marker is the only proof of that: a window
+    // id is not, because a failed send gives its window back. Asked before
+    // anything else — before the night branch, the claim and any carry.
+    if (await wasChannelPushSent(recipientUserId, channelId, windowId)) {
+        return { delivered: 0, outcome: 'superseded' };
+    }
 
     const [membership, posts] = await Promise.all([
         prisma.channelMembership.findFirst({
@@ -238,27 +258,61 @@ async function decide(
     const locale = resolveRecipientLocale(user?.uiLanguage);
     const channelName = locale === 'bg' ? membership.channel.nameBg : membership.channel.nameEn;
     const title = await translateFor(locale, 'notifications.social.channelMore.title');
-    const body = await translateFor(locale, 'notifications.social.channelMore.pushBody', {
+    const pushBody = await translateFor(locale, 'notifications.social.channelMore.pushBody', {
         channel: channelName,
     });
+    const send = async () => {
+        const r = await runPersonPushSend({
+            recipientUserId,
+            title,
+            body: pushBody,
+            farmRelativePath: '/channels/for-you',
+            collapseKey: `channel-${channelId}-more`,
+            trailing: true,
+        });
+        if (r.quietHoursBegan) {
+            // 22:00 fell between this run's check and the send: nothing was
+            // sent and nothing recorded. Throwing keeps the set, and the
+            // retry takes the night branch above.
+            throw new Error('channel push trailing: quiet hours began before the send');
+        }
+        if (r.delivered > 0) {
+            // Best-effort: without it a retry may repeat «Има още» once, under
+            // the same collapse key.
+            await markChannelPushSent(recipientUserId, channelId, windowId);
+            return { delivered: 1, outcome: 'sent' as const };
+        }
+        return { delivered: 0, outcome: 'not_delivered' as const };
+    };
 
-    // Claimed under an id DERIVED from the window being drained, so a retry
-    // can recognise the window it loses to as its own.
-    const ownWindowId = trailingWindowIdFor(windowId);
-    const claim = await claimChannelPushSlot(recipientUserId, channelId, undefined, ownWindowId);
+    // One attempt, one window id — unique, recognisably this window's.
+    const attemptWindowId = trailingWindowIdFor(windowId);
+    const claimedAt = Date.now();
+    const claim = await claimChannelPushSlot(recipientUserId, channelId, undefined, {
+        windowId: attemptWindowId,
+        timeoutMs: WORKER_TIMEOUT_MS,
+    });
     if (!claim.send) {
-        // This run's own earlier attempt sent, and only the clear failed: the
-        // person was told. Nothing to carry.
-        if (claim.windowId === ownWindowId) return { delivered: 0, outcome: 'superseded' };
+        // The window this job drains is STILL open: it ran early. Carrying
+        // into its own set and clearing it would lose the posts. Retry.
+        if (claim.windowId === windowId) {
+            throw new Error('channel push trailing: the drained window is still open');
+        }
+        // An EARLIER attempt of this job holds the window and the marker says
+        // it did not send (its release was lost). Nobody was told: send now.
+        if (isTrailingAttemptOf(claim.windowId, windowId)) return send();
         // A NEW event pushed and opened the next window. That push told the
         // person about ITS post, not about these — so these are carried into
         // the open window, and its trailing job announces them. Dropping them
         // here was a regression against main, where each got a push.
         // Any failure throws: the set is not cleared, and the job retries.
         const carry = held.filter((h) => surviving.has(h.postId) && !recorded.has(h.postId));
-        for (const h of carry) {
-            const noted = await noteHeldChannelPush(recipientUserId, channelId, claim.windowId, h);
-            if (!noted) throw new Error('channel push trailing: could not carry a held post forward');
+        const noted = await noteHeldChannelPushes(recipientUserId, channelId, claim.windowId, carry);
+        if (!noted) throw new Error('channel push trailing: could not carry the held posts forward');
+        // Written after its window closed, the carry may sit in a set whose
+        // own trailing job has already run. Retry rather than trust it.
+        if (Date.now() >= claimedAt + claim.endsInMs) {
+            throw new Error('channel push trailing: the window closed before the carry was written');
         }
         await enqueue(
             'channel-push-trailing',
@@ -272,29 +326,14 @@ async function decide(
     }
 
     try {
-        const r = await runPersonPushSend({
-            recipientUserId,
-            title,
-            body,
-            farmRelativePath: '/channels/for-you',
-            collapseKey: `channel-${channelId}-more`,
-            trailing: true,
-        });
-        if (r.quietHoursBegan) {
-            // 22:00 fell between this run's check and the send: nothing was
-            // sent and nothing recorded. Throwing keeps the set, gives the
-            // window back, and the retry takes the night branch above.
-            throw new Error('channel push trailing: quiet hours began before the send');
-        }
-        return r.delivered > 0
-            ? { delivered: 1, outcome: 'sent' }
-            : { delivered: 0, outcome: 'not_delivered' };
+        return await send();
     } catch (err) {
-        // Give the window back before the retry: otherwise the retry finds
-        // this run's own claim, answers 'superseded', and the held set is
-        // cleared with nobody told.
+        // Give the window back before the retry, so the next event is not
+        // held behind a push that never went. If the release is lost the
+        // retry still sends: it recognises this attempt's id and finds no
+        // sent marker.
         if (claim.windowId) {
-            await releaseChannelPushSlot(recipientUserId, channelId, claim.windowId);
+            await releaseChannelPushSlot(recipientUserId, channelId, claim.windowId, undefined, WORKER_TIMEOUT_MS);
         }
         throw err;
     }

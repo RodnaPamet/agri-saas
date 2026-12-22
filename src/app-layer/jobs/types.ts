@@ -304,16 +304,19 @@ export interface PersonPushSendPayload {
      */
     occurredAt?: string;
     /**
-     * A channel event the 30 s throttle HELD (owner ruling 2026-12-21). The
-     * job records it as a quiet-hours deferral like any other push — one row
-     * per event, so the 06:00 summary counts every held mention — and
-     * otherwise sends nothing, because `channel-push-trailing` tells the
-     * person about the window's held events in one push.
+     * A channel event the 30 s throttle HELD (owner ruling 2026-12-21). In
+     * quiet hours the job records it as a deferral like any other push; by day
+     * it sends nothing, because `channel-push-trailing` tells the person about
+     * the window's held events in one push. The 06:00 summary counts DISTINCT
+     * posts, since a post can also get a row from the trailing job.
      */
     throttled?: true;
     /**
-     * The end-of-window push itself. Never deferred: during quiet hours the
-     * events it summarises have each written their own row already.
+     * The end-of-window push itself. Never deferred and never writes a row:
+     * the trailing job writes the rows for what it drains in its own night
+     * branch. If quiet hours begin between that job's check and this send,
+     * the result carries `quietHoursBegan` and the job throws, so its retry
+     * takes the night branch.
      */
     trailing?: true;
 }
@@ -1335,8 +1338,8 @@ export const JOB_DEFAULTS: Record<JobName, {
     'channel-push-trailing': {
         // THREE attempts. The run reads the window's held set, acts, and only
         // then clears it, and an unreadable set throws, so a retry finds the
-        // same posts. A retry cannot send twice: a send that succeeded holds
-        // the next window, so the retry's claim stands down, and a night run
+        // same posts. A retry does not send twice: a send that succeeded
+        // writes a sent marker, which the retry checks first; and a night run
         // writes rows only for posts that have none.
         attempts: 3,
         backoff: { type: 'exponential', delay: 5000 },

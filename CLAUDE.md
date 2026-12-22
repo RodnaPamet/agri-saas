@@ -5398,10 +5398,16 @@ closes. Its id comes from `jobIdFor`, and the id is what dedupes it. The job:
 It clears only the members it READ (SREM, never DEL), and only after acting.
 An unreadable set throws and the job retries (3 attempts); the set lives 24
 hours, because an expired one reads as "nothing held" and the job would
-succeed having told nobody. A send that throws gives its window back first,
-so the retry can send. A retry after a successful send finds its OWN derived
-id on the window and stands down without carrying. A send that meets quiet
-hours at the 22:00 instant throws, so the retry writes the deferral rows. At
+succeed having told nobody. **A window id is never proof of a send**: a
+failed send gives its window back, so a successful send writes a SENT
+marker (2 h) for the drained window, and every run checks it before
+anything else. Each attempt claims under its own id (`<drained>.t.<hex>`):
+an open window that is an earlier attempt without a marker means "nobody was
+told, send"; the drained window itself still open means the job ran early,
+and it throws. The carry is one SADD and throws if its target window closed
+before it was written. Worker-side Redis calls wait 5 s, not 250 ms. A send
+that meets quiet hours at the 22:00 instant throws, so the retry writes the
+deferral rows. At
 night the summary is enqueued even when every row exists (the id dedupes it).
 One post can carry two rows (its own throttled send and the trailing job), so
 the summary counts DISTINCT posts.

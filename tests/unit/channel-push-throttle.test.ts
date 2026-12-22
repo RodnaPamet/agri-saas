@@ -24,6 +24,12 @@ import {
     readHeldChannelPushes,
     releaseChannelPushSlot,
     trailingWindowIdFor,
+    isTrailingAttemptOf,
+    markChannelPushSent,
+    wasChannelPushSent,
+    channelPushSentKey,
+    noteHeldChannelPushes,
+    WORKER_TIMEOUT_MS,
 } from '@/lib/channels/push-throttle';
 
 describe('claimChannelPushSlot', () => {
@@ -175,10 +181,45 @@ describe('the held set', () => {
 
     it('a claim can be opened under a caller-chosen id, which a later loser reads back', async () => {
         const own = trailingWindowIdFor('w1');
-        expect(await claimChannelPushSlot('u-1', 'ch-1', redis, own)).toEqual({ send: true, windowId: own });
-        const lost = await claimChannelPushSlot('u-1', 'ch-1', redis, own);
+        expect(await claimChannelPushSlot('u-1', 'ch-1', redis, { windowId: own })).toEqual({ send: true, windowId: own });
+        const lost = await claimChannelPushSlot('u-1', 'ch-1', redis, { windowId: own });
         expect(lost.send).toBe(false);
         expect(lost.windowId).toBe(own);
+    });
+
+    it('each attempt gets its own id, recognisable as the drained window\'s and no other\'s', () => {
+        const a = trailingWindowIdFor('w1');
+        const b = trailingWindowIdFor('w1');
+        expect(a).not.toBe(b);
+        expect(isTrailingAttemptOf(a, 'w1')).toBe(true);
+        expect(isTrailingAttemptOf('w1', 'w1')).toBe(false);
+        expect(isTrailingAttemptOf(trailingWindowIdFor('w2'), 'w1')).toBe(false);
+        // An attempt OF an attempt belongs to that attempt's job, not to w1's.
+        expect(isTrailingAttemptOf(trailingWindowIdFor(a), 'w1')).toBe(false);
+    });
+
+    it('the sent marker is written, read back, and an unreadable one THROWS', async () => {
+        expect(await wasChannelPushSent('u-1', 'ch-1', 'w1', redis)).toBe(false);
+        expect(await markChannelPushSent('u-1', 'ch-1', 'w1', redis)).toBe(true);
+        expect(await wasChannelPushSent('u-1', 'ch-1', 'w1', redis)).toBe(true);
+        expect(await wasChannelPushSent('u-1', 'ch-1', 'w2', redis)).toBe(false);
+        expect(await redis.pttl(channelPushSentKey('u-1', 'ch-1', 'w1'))).toBeGreaterThan(60 * 60 * 1000);
+        const broken = { exists: jest.fn().mockRejectedValue(new Error('ECONNRESET')) };
+        await expect(wasChannelPushSent('u-1', 'ch-1', 'w1', broken as never)).rejects.toThrow('ECONNRESET');
+        await expect(wasChannelPushSent('u-1', 'ch-1', 'w1', null)).rejects.toThrow();
+    });
+
+    it('a carry notes every post in ONE command', async () => {
+        const multi = redis.multi.bind(redis);
+        const spy = jest.spyOn(redis, 'multi').mockImplementation(() => multi());
+        expect(await noteHeldChannelPushes('u-1', 'ch-1', 'w9', [held('p-1'), held('p-2', 'reply')], redis)).toBe(true);
+        expect(spy).toHaveBeenCalledTimes(1);
+        spy.mockRestore();
+        expect(await readHeldChannelPushes('u-1', 'ch-1', 'w9', redis)).toHaveLength(2);
+    });
+
+    it('worker-side calls wait longer than the request path', () => {
+        expect(WORKER_TIMEOUT_MS).toBeGreaterThan(CLAIM_TIMEOUT_MS * 4);
     });
 
     it('a note that cannot be written answers false, so the caller SENDS', async () => {

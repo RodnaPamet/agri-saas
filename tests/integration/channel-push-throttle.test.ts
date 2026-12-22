@@ -28,16 +28,32 @@ jest.mock('@/app-layer/jobs/queue', () => ({
 
 const mockThrottleRedis = new RedisMock();
 const mockClearFails = { next: false };
+const mockReleaseLost = { next: false };
 /** Runs before each note is written — a test advances the clock here. */
 const mockBeforeNote: { fn: (() => void) | null } = { fn: null };
 jest.mock('@/lib/channels/push-throttle', () => {
     const actual = jest.requireActual('@/lib/channels/push-throttle');
     return {
         ...actual,
-        claimChannelPushSlot: (u: string, c: string, _client: unknown, id?: string) =>
-            actual.claimChannelPushSlot(u, c, mockThrottleRedis, id),
-        releaseChannelPushSlot: (u: string, c: string, w: string) =>
-            actual.releaseChannelPushSlot(u, c, w, mockThrottleRedis),
+        claimChannelPushSlot: (u: string, c: string, _client: unknown, opts?: object) =>
+            actual.claimChannelPushSlot(u, c, mockThrottleRedis, opts),
+        releaseChannelPushSlot: (u: string, c: string, w: string, _client: unknown, ms?: number) => {
+            if (mockReleaseLost.next) {
+                // The release timed out: the window stays open.
+                mockReleaseLost.next = false;
+                return Promise.resolve();
+            }
+            return actual.releaseChannelPushSlot(u, c, w, mockThrottleRedis, ms);
+        },
+        noteHeldChannelPushes: async (u: string, c: string, w: string, h: unknown) => {
+            const ok = await actual.noteHeldChannelPushes(u, c, w, h, mockThrottleRedis);
+            mockBeforeNote.fn?.();
+            return ok;
+        },
+        markChannelPushSent: (u: string, c: string, w: string) =>
+            actual.markChannelPushSent(u, c, w, mockThrottleRedis),
+        wasChannelPushSent: (u: string, c: string, w: string) =>
+            actual.wasChannelPushSent(u, c, w, mockThrottleRedis),
         noteHeldChannelPush: async (u: string, c: string, w: string, h: unknown) => {
             const ok = await actual.noteHeldChannelPush(u, c, w, h, mockThrottleRedis);
             mockBeforeNote.fn?.();
@@ -192,6 +208,7 @@ describeFn('channel pushes: at most one per person per channel per 30 s', () => 
         enqueueMock.mockResolvedValue(undefined);
         sentWeb.mockClear();
         mockClearFails.next = false;
+        mockReleaseLost.next = false;
         mockBeforeNote.fn = null;
         await mockThrottleRedis.flushall();
         await prisma.personPushDeferral.deleteMany({ where: { recipientUserId: DEVICE_READER } });
@@ -628,6 +645,104 @@ describeFn('channel pushes: at most one per person per channel per 30 s', () => 
             // The retry, now at night, records the post for the 06:00 summary.
             expect((await runChannelPushTrailing(t!.payload)).outcome).toBe('held_for_quiet_hours');
             expect(await prisma.personPushDeferral.count({ where: { recipientUserId: DEVICE_READER } })).toBe(1);
+        }, 60_000);
+    });
+
+    describe('the coordinator\'s third screening (2026-12-22): a window id is not proof of a send', () => {
+        const windowKey = () => `channel-push:${DEVICE_READER}:${channelA}`;
+
+        async function holdTwo(): Promise<ChannelPushTrailingPayload> {
+            await postToChannel(ctxFor(AUTHOR), channelA, { body: 'А', mentionUserIds: [DEVICE_READER] });
+            await postToChannel(ctxFor(SECOND_AUTHOR), channelA, { body: 'Б', mentionUserIds: [DEVICE_READER] });
+            const [w] = trailingFor(DEVICE_READER);
+            await mockThrottleRedis.del(windowKey());
+            return w!.payload;
+        }
+
+        it('(a) a send that fails after an event was held against its attempt window loses nothing', async () => {
+            fakeNow(DAY);
+            const w = await holdTwo();
+            const spy = jest.spyOn(pushSendModule, 'runPersonPushSend').mockImplementationOnce(async () => {
+                // While attempt 1 holds the window, C mentions the person: C is
+                // held against attempt 1's window.
+                await postToChannel(ctxFor(AUTHOR), channelA, { body: 'В', mentionUserIds: [DEVICE_READER] });
+                throw new Error('send blew up');
+            });
+            try {
+                await expect(runChannelPushTrailing(w)).rejects.toThrow('send blew up');
+            } finally {
+                spy.mockRestore();
+            }
+            // The retry opens a NEW attempt window and sends about B.
+            expect((await runChannelPushTrailing(w)).outcome).toBe('sent');
+            expect(sentWeb).toHaveBeenCalledTimes(1);
+            // Attempt 1's window has its own job, about C. It runs while the
+            // retry's window is open: C is carried there, not lost.
+            const attempt1 = trailingFor(DEVICE_READER).filter((t) => t.payload.windowId.startsWith(`${w.windowId}.t.`));
+            expect(attempt1).toHaveLength(1);
+            expect((await runChannelPushTrailing(attempt1[0]!.payload)).outcome).toBe('carried_forward');
+            const next = trailingFor(DEVICE_READER).filter((t) =>
+                t.payload.windowId !== w.windowId && t.payload.windowId !== attempt1[0]!.payload.windowId);
+            expect(next).toHaveLength(1);
+            // The ids differ, so the carry's job is not deduplicated against a finished one.
+            expect(next[0]!.options.jobId).not.toBe(attempt1[0]!.options.jobId);
+            await mockThrottleRedis.del(windowKey());
+            expect((await runChannelPushTrailing(next[0]!.payload)).outcome).toBe('sent');
+            expect(sentWeb).toHaveBeenCalledTimes(2);
+        }, 60_000);
+
+        it('(b) a release that is lost after a failed send does not make the retry stand down', async () => {
+            fakeNow(DAY);
+            const w = await holdTwo();
+            mockReleaseLost.next = true;
+            const spy = jest.spyOn(pushSendModule, 'runPersonPushSend')
+                .mockRejectedValueOnce(new Error('send blew up'));
+            try {
+                await expect(runChannelPushTrailing(w)).rejects.toThrow('send blew up');
+            } finally {
+                spy.mockRestore();
+            }
+            // Attempt 1 still holds the window; nobody was told.
+            expect(await mockThrottleRedis.get(windowKey())).toMatch(new RegExp(`^${w.windowId}\\.t\\.`));
+            expect((await runChannelPushTrailing(w)).outcome).toBe('sent');
+            expect(sentWeb).toHaveBeenCalledTimes(1);
+        }, 60_000);
+
+        it('(c) a retry more than 30 s after a successful send finds the marker and does not send again', async () => {
+            fakeNow(DAY);
+            const w = await holdTwo();
+            mockClearFails.next = true;
+            await expect(runChannelPushTrailing(w)).rejects.toThrow('redis went away');
+            expect(sentWeb).toHaveBeenCalledTimes(1);
+            // 30 s later: the attempt window has expired, so only the marker remembers.
+            await mockThrottleRedis.del(windowKey());
+            expect((await runChannelPushTrailing(w)).outcome).toBe('superseded');
+            expect(sentWeb).toHaveBeenCalledTimes(1);
+            expect(trailingFor(DEVICE_READER).filter((t) => t.payload.windowId !== w.windowId)).toHaveLength(0);
+        }, 60_000);
+
+        it('(e) a carry written after the target window closed THROWS and keeps the set', async () => {
+            fakeNow(DAY);
+            const w = await holdTwo();
+            // C opens the next window.
+            await postToChannel(ctxFor(AUTHOR), channelA, { body: 'В', mentionUserIds: [DEVICE_READER] });
+            const realNow = Date.now();
+            mockBeforeNote.fn = () => jest.setSystemTime(realNow + 31_000);
+            await expect(runChannelPushTrailing(w)).rejects.toThrow('window closed before the carry');
+            const key = `channel-push-held:${DEVICE_READER}:${channelA}:${w.windowId}`;
+            expect(await mockThrottleRedis.scard(key)).toBe(1);
+            expect(trailingFor(DEVICE_READER).filter((t) => t.payload.windowId !== w.windowId)).toHaveLength(0);
+        }, 60_000);
+
+        it('(d) a job that runs while its own window is still open throws and keeps the set', async () => {
+            fakeNow(DAY);
+            await postToChannel(ctxFor(AUTHOR), channelA, { body: 'А', mentionUserIds: [DEVICE_READER] });
+            await postToChannel(ctxFor(SECOND_AUTHOR), channelA, { body: 'Б', mentionUserIds: [DEVICE_READER] });
+            const [w] = trailingFor(DEVICE_READER);
+            await expect(runChannelPushTrailing(w!.payload)).rejects.toThrow('still open');
+            const key = `channel-push-held:${DEVICE_READER}:${channelA}:${w!.payload.windowId}`;
+            expect(await mockThrottleRedis.scard(key)).toBe(1);
+            expect(sentWeb).not.toHaveBeenCalled();
         }, 60_000);
     });
 });

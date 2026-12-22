@@ -61,6 +61,20 @@ export const CHANNEL_PUSH_THROTTLE_SECONDS = 30;
 export const CLAIM_TIMEOUT_MS = 250;
 
 /**
+ * How long a WORKER-side call (the trailing job's read, clear, carry, claim
+ * and marker) may wait. The request path's 250 ms exists so a post's
+ * response never waits on a slow Redis; the worker has no such caller, and a
+ * timed-out clear or release there costs a retry or a lost window.
+ */
+export const WORKER_TIMEOUT_MS = 5_000;
+
+/**
+ * How long a "this window's trailing push was SENT" marker lives. Well past
+ * the job's own retry backoff, so a retry minutes later still finds it.
+ */
+export const SENT_MARKER_TTL_MS = 2 * 60 * 60 * 1000;
+
+/**
  * How long a window's held set survives: 24 hours. An expired set reads as
  * "nothing held" and the trailing job then SUCCEEDS having told nobody, so the
  * TTL must outlast any realistic worker or Redis outage, not merely a busy
@@ -79,6 +93,14 @@ export function channelPushThrottleKey(recipientUserId: string, channelId: strin
     return `channel-push:${recipientUserId}:${channelId}`;
 }
 
+export function channelPushSentKey(
+    recipientUserId: string,
+    channelId: string,
+    drainedWindowId: string,
+): string {
+    return `channel-push-sent:${recipientUserId}:${channelId}:${drainedWindowId}`;
+}
+
 export function channelPushHeldKey(
     recipientUserId: string,
     channelId: string,
@@ -87,7 +109,7 @@ export function channelPushHeldKey(
     return `channel-push-held:${recipientUserId}:${channelId}:${windowId}`;
 }
 
-type ThrottleClient = Pick<Redis, 'set' | 'get' | 'del' | 'multi' | 'smembers' | 'srem'>;
+type ThrottleClient = Pick<Redis, 'set' | 'get' | 'del' | 'multi' | 'smembers' | 'srem' | 'exists'>;
 
 /**
  * The answer to "may this push go out now".
@@ -102,12 +124,12 @@ export type ChannelPushClaim =
 
 const SEND_UNTHROTTLED: ChannelPushClaim = { send: true, windowId: null };
 
-/** Race `p` against `CLAIM_TIMEOUT_MS`; a late rejection is swallowed. */
-async function bounded<T>(p: Promise<T>): Promise<T | 'timeout'> {
+/** Race `p` against `ms`; a late rejection is swallowed. */
+async function bounded<T>(p: Promise<T>, ms: number = CLAIM_TIMEOUT_MS): Promise<T | 'timeout'> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
         const timeout = new Promise<'timeout'>((resolve) => {
-            timer = setTimeout(() => resolve('timeout'), CLAIM_TIMEOUT_MS);
+            timer = setTimeout(() => resolve('timeout'), ms);
         });
         const result = await Promise.race([p, timeout]);
         // The late answer is dropped; an unhandled rejection must not be.
@@ -145,21 +167,26 @@ export async function claimChannelPushSlot(
     recipientUserId: string,
     channelId: string,
     client: ThrottleClient | null = getRedis(),
-    /**
-     * The id to open the window under. Omitted, a fresh one. The trailing
-     * job passes one DERIVED from the window it drains, so that a retry after
-     * its own successful send recognises the window it lost to as its own
-     * (`trailingWindowIdFor`) rather than as a new event's.
-     */
-    requestedWindowId?: string,
+    opts: {
+        /**
+         * The id to open the window under. Omitted, a fresh one. The trailing
+         * job passes `trailingWindowIdFor(drained)` — unique per ATTEMPT, and
+         * recognisable as belonging to the window it drains.
+         */
+        windowId?: string;
+        /** Omitted, the request path's limit. */
+        timeoutMs?: number;
+    } = {},
 ): Promise<ChannelPushClaim> {
     if (!client) return SEND_UNTHROTTLED;
     const key = channelPushThrottleKey(recipientUserId, channelId);
+    const ms = opts.timeoutMs ?? CLAIM_TIMEOUT_MS;
     try {
         for (let attempt = 0; attempt < 2; attempt += 1) {
-            const windowId = requestedWindowId ?? newWindowId();
+            const windowId = opts.windowId ?? newWindowId();
             const won = await bounded(
                 client.set(key, windowId, 'EX', CHANNEL_PUSH_THROTTLE_SECONDS, 'NX'),
+                ms,
             );
             if (won === 'timeout') {
                 unavailable('claim', 'timeout');
@@ -167,7 +194,7 @@ export async function claimChannelPushSlot(
             }
             if (won === 'OK') return { send: true, windowId };
 
-            const open = await bounded(client.multi().get(key).pttl(key).exec());
+            const open = await bounded(client.multi().get(key).pttl(key).exec(), ms);
             if (open === 'timeout') {
                 unavailable('read-window', 'timeout');
                 return SEND_UNTHROTTLED;
@@ -187,12 +214,68 @@ export async function claimChannelPushSlot(
 }
 
 /**
- * The window id a trailing job claims under, derived from the window it
- * drains. Deterministic, so the job's own retry can tell "I already sent for
- * this window" from "a new event pushed and opened the next one".
+ * The window id ONE ATTEMPT of a trailing job claims under: `<drained>.t.<hex>`.
+ *
+ * Unique per attempt, so a window reopened by a retry never reuses an id —
+ * an id names a held set and a trailing jobId, and a reused one would make a
+ * new window's job collide with a finished one. It is NOT proof that the push
+ * was sent (a failed send gives the window back); the sent marker is.
  */
 export function trailingWindowIdFor(drainedWindowId: string): string {
-    return `${drainedWindowId}.t`;
+    return `${drainedWindowId}.t.${randomBytes(6).toString('hex')}`;
+}
+
+/** Whether `openWindowId` is an attempt of the trailing job for `drained`. */
+export function isTrailingAttemptOf(openWindowId: string, drainedWindowId: string): boolean {
+    const prefix = `${drainedWindowId}.t.`;
+    return openWindowId.startsWith(prefix) && /^[0-9a-f]+$/.test(openWindowId.slice(prefix.length));
+}
+
+/**
+ * Record that the trailing push for `drainedWindowId` was SENT. Best-effort:
+ * a marker that cannot be written costs at most one repeated «Има още» under
+ * the same collapse key, which replaces the first on the phone.
+ */
+export async function markChannelPushSent(
+    recipientUserId: string,
+    channelId: string,
+    drainedWindowId: string,
+    client: ThrottleClient | null = getRedis(),
+): Promise<boolean> {
+    if (!client) return false;
+    try {
+        const r = await bounded(
+            client.set(channelPushSentKey(recipientUserId, channelId, drainedWindowId), '1', 'PX', SENT_MARKER_TTL_MS),
+            WORKER_TIMEOUT_MS,
+        );
+        if (r === 'timeout') {
+            unavailable('mark-sent', 'timeout');
+            return false;
+        }
+        return r === 'OK';
+    } catch (err) {
+        unavailable('mark-sent', 'error', err);
+        return false;
+    }
+}
+
+/**
+ * Whether the trailing push for `drainedWindowId` was already sent. THROWS
+ * when Redis cannot answer: "no" would send twice, and the job retries.
+ */
+export async function wasChannelPushSent(
+    recipientUserId: string,
+    channelId: string,
+    drainedWindowId: string,
+    client: ThrottleClient | null = getRedis(),
+): Promise<boolean> {
+    if (!client) throw new Error('channel push sent marker: no Redis');
+    const r = await bounded(
+        client.exists(channelPushSentKey(recipientUserId, channelId, drainedWindowId)),
+        WORKER_TIMEOUT_MS,
+    );
+    if (r === 'timeout') throw new Error('channel push sent marker: Redis timed out');
+    return r > 0;
 }
 
 /**
@@ -205,13 +288,14 @@ export async function releaseChannelPushSlot(
     channelId: string,
     windowId: string,
     client: ThrottleClient | null = getRedis(),
+    timeoutMs: number = CLAIM_TIMEOUT_MS,
 ): Promise<void> {
     if (!client) return;
     const key = channelPushThrottleKey(recipientUserId, channelId);
     try {
-        const current = await bounded(client.get(key));
+        const current = await bounded(client.get(key), timeoutMs);
         if (current === 'timeout') return unavailable('release', 'timeout');
-        if (current === windowId) await bounded(client.del(key));
+        if (current === windowId) await bounded(client.del(key), timeoutMs);
     } catch (err) {
         unavailable('release', 'error', err);
     }
@@ -265,6 +349,37 @@ export async function noteHeldChannelPush(
 }
 
 /**
+ * Record SEVERAL held posts against a window in one SADD — the trailing job's
+ * carry, which must land all or nothing. Worker-side limit. False when it
+ * could not be recorded; the caller throws.
+ */
+export async function noteHeldChannelPushes(
+    recipientUserId: string,
+    channelId: string,
+    windowId: string,
+    held: ReadonlyArray<HeldChannelPush>,
+    client: ThrottleClient | null = getRedis(),
+): Promise<boolean> {
+    if (held.length === 0) return true;
+    if (!client) return false;
+    const key = channelPushHeldKey(recipientUserId, channelId, windowId);
+    try {
+        const r = await bounded(
+            client.multi().sadd(key, ...held.map(encodeHeld)).pexpire(key, HELD_SET_TTL_MS).exec(),
+            WORKER_TIMEOUT_MS,
+        );
+        if (r === 'timeout') {
+            unavailable('carry-held', 'timeout');
+            return false;
+        }
+        return Array.isArray(r) && r.every(([err]) => err === null);
+    } catch (err) {
+        unavailable('carry-held', 'error', err);
+        return false;
+    }
+}
+
+/**
  * Read a window's held posts WITHOUT clearing them, so a run that fails
  * part-way can be retried and still find them. THROWS when Redis cannot
  * answer: an empty answer would read as "nothing was held" and the job would
@@ -278,7 +393,7 @@ export async function readHeldChannelPushes(
 ): Promise<HeldChannelPush[]> {
     if (!client) throw new Error('channel push held set: no Redis');
     const key = channelPushHeldKey(recipientUserId, channelId, windowId);
-    const r = await bounded(client.smembers(key));
+    const r = await bounded(client.smembers(key), WORKER_TIMEOUT_MS);
     if (r === 'timeout') throw new Error('channel push held set: Redis timed out');
     return r.map(decodeHeld).filter((h): h is HeldChannelPush => h !== null);
 }
@@ -299,6 +414,7 @@ export async function clearHeldChannelPushes(
     if (!client) throw new Error('channel push held set: no Redis');
     const r = await bounded(
         client.srem(channelPushHeldKey(recipientUserId, channelId, windowId), ...read.map(encodeHeld)),
+        WORKER_TIMEOUT_MS,
     );
     if (r === 'timeout') throw new Error('channel push held set: Redis timed out');
 }
