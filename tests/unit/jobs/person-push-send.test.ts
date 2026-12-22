@@ -375,7 +375,7 @@ describe('the suppressions', () => {
         const summaries = enqueued.filter((c) => c.name === 'person-push-summary');
         expect(summaries).toHaveLength(1);
         expect(summaries[0]!.options?.jobId)
-            .toBe(`person-push-summary:${INPUT.recipientUserId}:${deferralsWritten[0]!.nightKey}`);
+            .toBe(`person-push-summary/${INPUT.recipientUserId}/${deferralsWritten[0]!.nightKey}`);
 
         expect(info).toHaveBeenCalledWith(
             'person-push.deferred',

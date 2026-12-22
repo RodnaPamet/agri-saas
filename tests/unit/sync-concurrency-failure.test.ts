@@ -868,8 +868,8 @@ describe('concurrency — duplicate webhook events for same mapping', () => {
         const firstCallJobId = (enqueue as jest.Mock).mock.calls[0][2].jobId;
         const secondCallJobId = (enqueue as jest.Mock).mock.calls[1][2].jobId;
         
-        expect(firstCallJobId).toBe('sync-pull:tenant-1:stub:issue:ISSUE-1');
-        expect(secondCallJobId).toBe('sync-pull:tenant-1:stub:issue:ISSUE-1');
+        expect(firstCallJobId).toBe('sync-pull/tenant-1/stub/issue/ISSUE-1');
+        expect(secondCallJobId).toBe('sync-pull/tenant-1/stub/issue/ISSUE-1');
     });
 
     test('webhook event queues pull job with correct payload structure', async () => {
