@@ -47,4 +47,6 @@ assert_social_tables() {
         summary="${summary} ${table}=${n}"
     done
     say "✓ social tables: all ${#SOCIAL_TABLES[@]} present and countable —${summary}"
+    # Counts, never rows. `record` is the caller's, when it has one.
+    if declare -F record >/dev/null; then record social_tables "${summary# }"; fi
 }
