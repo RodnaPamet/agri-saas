@@ -49,7 +49,8 @@ A pending deletion is also visible outside that screen:
 | `src/app-layer/context.ts`, `types.ts` | `UserContext.secondFactor` carries the session's claims |
 | `src/app/api/account/deletion/{farms,handover}/route.ts` | the two routes |
 | `src/app-layer/usecases/account-erasure.ts` | `getAccountDeletionState`, with `cancellable` |
-| `src/app/account/security/DeleteAccountSection.tsx` | the web flow |
+| `src/app/account/security/DeleteAccountSection.tsx` | the web flow's stages |
+| `src/components/account/SoleOwnerFarms.tsx` | the farm rows: handover, skip, the code-page link, the re-read |
 | `src/app/suspended/CancelErasure.tsx`, `src/app/login/DeletionRequestedNotice.tsx`, `src/components/account/DeletionPendingBanner.tsx` | the pending deletion outside the screen |
 
 ## Decisions
@@ -96,8 +97,24 @@ A pending deletion is also visible outside that screen:
   on without it. Deletion never depends on it.
 - **The request and the sign-out are separate outcomes.**
   - A 2xx is recorded whatever the sign-out does.
-  - A 401 or a lost answer is UNKNOWN: the request may have landed and
-    revoked this session. The person is told to sign in and check.
+  - A 401, a 5xx or a lost answer is UNKNOWN: the request may have landed
+    and revoked this session. The person is told to sign in and check.
+- **A lost handover answer is UNKNOWN, and the list settles it.** A thrown
+  fetch, a 401, a 5xx or `FARM_NOT_OWNED` (another tab may have handed it
+  over first) may follow a committed handover. The row says it does not know
+  and re-reads `/deletion/farms`: a farm no longer listed was handed over,
+  one still listed was not, and a failed re-read offers to check again.
+- **The new owner's email does not hold the answer.** It is sent after the
+  commit and awaited for at most `NEW_OWNER_MAIL_WAIT_MS` (3 s); past that
+  it goes on in the background, and its failure is logged as before.
+- **The farm rows live outside `src/app/account`.** They name a farm by its
+  slug (the handover body, the code page), and the account subtree is held
+  to needing no farm context (`account-sections-are-reachable`).
+- **A cancel refreshes the page**, so the server-rendered banner goes with
+  the pending box. The section is a client island, so its state and focus
+  survive the refresh.
+- **Copy:** the farm and its records stay, but its public page is taken down
+  at erasure (#3784).
 - **A handover is permanent.** It is confirmed in a dialog naming the person
   and the farm, because it isn't reversed if the deletion is cancelled. The
   API description says the same.
