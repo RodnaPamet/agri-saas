@@ -440,6 +440,7 @@ describe('Payload Type Contract — tenantId field audit', () => {
         'PromotionLeadRetentionPayload',
         'InsuranceLeadRetentionPayload',
         'ReferralLeadRetentionPayload',
+        'DsaRecordRetentionPayload',
         // Drains the whole outbox; each ROW carries the tenantId, so a
         // payload-level tenantId would be a narrower claim than the job makes.
         'ProcessOutboxPayload',

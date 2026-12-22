@@ -84,6 +84,10 @@ export async function runDsaRecordRetention(
             actions: 0, statements: 0, reports: 0, snapshots: 0, scores: 0, dryRun,
         };
 
+        // A dry run deletes nothing, so step 2 must treat the actions step 1
+        // WOULD delete as gone, or its counts would understate a real run.
+        const wouldDelete = new Set<string>();
+
         // ── 1. actions whose every statement is also past the window ──
         // `lt`, never `lte`: a record exactly at the boundary is still inside it.
         for (let batch = 0; batch < MAX_BATCHES; batch++) {
@@ -105,6 +109,7 @@ export async function runDsaRecordRetention(
             const doomed = ids.filter((id) => !held.has(id));
 
             if (dryRun) {
+                for (const id of doomed) wouldDelete.add(id);
                 result.actions += doomed.length;
                 result.statements += await db.statementOfReasons.count({ where: { actionId: { in: doomed } } });
             } else if (doomed.length > 0) {
@@ -133,10 +138,10 @@ export async function runDsaRecordRetention(
             const ids = reports.map((r) => r.id);
             const acted = await db.moderationAction.findMany({
                 where: { reportId: { in: ids } },
-                select: { reportId: true },
+                select: { id: true, reportId: true },
                 take: ids.length * 10,
             });
-            const held = new Set(acted.map((a) => a.reportId));
+            const held = new Set(acted.filter((a) => !wouldDelete.has(a.id)).map((a) => a.reportId));
             const doomed = ids.filter((id) => !held.has(id));
 
             if (dryRun) {
