@@ -34,6 +34,7 @@
  * on `app.user_id`, which a tenant context does not set (#1664).
  */
 import Link from 'next/link';
+import * as React from 'react';
 import { useTranslations } from 'next-intl';
 import useSWR from 'swr';
 
@@ -48,6 +49,7 @@ import { apiGet } from '@/lib/api-client';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { useTenantHref } from '@/lib/tenant-context-provider';
+import { makeAuthorLabel } from '@/lib/channels/author-label';
 
 import { ExchangeNav } from '../ExchangeNav';
 
@@ -74,6 +76,8 @@ interface InboxItemWire {
     unread: boolean;
     awaitingMyAnswer: boolean | null;
     title: string | null;
+    /** Who a DM row is with (2026-12-22); optional so an older payload still renders. */
+    counterparty?: { userId: string | null; displayName: string | null; farmName: string | null } | null;
 }
 
 /**
@@ -130,6 +134,12 @@ export function ThreadsClient({ exchange, directMessages }: ThreadsClientProps) 
     const { formatDateTime } = useDateFormat();
     const t = useTranslations('exchange.messaging');
     const tDm = useTranslations('chat');
+    // «name, farm» is the channel author's spelling, shared on purpose.
+    const tChannels = useTranslations('channels');
+    const personLabel = React.useMemo(
+        () => makeAuthorLabel((vars) => tChannels('authorNameAndFarm', vars)),
+        [tChannels],
+    );
     const tenantHref = useTenantHref();
 
     // `null` as the key is SWR's documented way to skip a fetch. A disabled
@@ -262,16 +272,27 @@ export function ThreadsClient({ exchange, directMessages }: ThreadsClientProps) 
                                     href={tenantHref(`/exchange/threads/dm/${row.item.id}`)}
                                     className="flex items-center gap-default rounded-lg border border-border-subtle p-4 hover:bg-bg-muted/50"
                                 >
-                                    <span className="font-medium text-content-emphasis">
-                                        {/*
-                                          * `title` is the counterparty's farm name when
-                                          * one is published. A null title is a real
-                                          * state — the other party has no public
-                                          * profile — so it falls back to a neutral
-                                          * label rather than rendering an empty row
-                                          * that looks like a loading failure.
-                                          */}
-                                        {row.item.title ?? tDm('directConversation')}
+                                    {/*
+                                      * WHO, then WHAT (2026-12-22). The person is
+                                      * their published name and the farm they
+                                      * speak as, by the channel author's rules,
+                                      * else the neutral label. `title` is the
+                                      * newest message's PREVIEW — this comment
+                                      * used to call it the counterparty's farm
+                                      * name, which it never was — so it sits
+                                      * under the name, muted, and an absent one
+                                      * (a deleted newest message) renders nothing.
+                                      */}
+                                    <span className="min-w-0">
+                                        <span className="block font-medium text-content-emphasis">
+                                            {personLabel(row.item.counterparty ?? null)
+                                                ?? tDm('personUnknown')}
+                                        </span>
+                                        {row.item.title ? (
+                                            <span className="block truncate text-sm text-content-muted">
+                                                {row.item.title}
+                                            </span>
+                                        ) : null}
                                     </span>
                                     {/*
                                       * ONE badge per row, strongest first.

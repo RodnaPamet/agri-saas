@@ -99,6 +99,13 @@ success. Verify step 4 actually arrives before believing step 3.
   nothing at all — so notices filed before you configure it are still alerted
   afterwards, rather than silently skipped.
 
+## A threat to life or safety
+
+A notice suggesting a threat to someone's life or safety is not only a
+moderation decision: DSA Art 18 requires notifying the police or prosecutor
+promptly. Follow [`dsa-art-18-criminal-offence.md`](dsa-art-18-criminal-offence.md)
+— and if a person may be harmed in the next hours, call 112 first.
+
 ## Reading the queue
 
 `GET /api/admin/moderation/notices` with `x-platform-admin-key`. Oldest first

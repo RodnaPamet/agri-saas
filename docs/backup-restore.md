@@ -51,6 +51,7 @@ the daily probe exists.
 | Destination | `gs://agrent-db-backups-hazel/agrent/YYYY/MM/DD/agrent-<UTC>.dump` **and** `…<UTC>.globals.sql` — see [why two](#why-two-objects-pg_dump-does-not-dump-roles) |
 | Format | `pg_dump -Fc` (custom — `pg_restore` takes it directly) |
 | Retention | **30 days**, by bucket lifecycle rule. Nothing else deletes. |
+| Soft-delete | soft-delete 7 days (604800 s, effective 2026-10-25, read from GCP 2026-12-22): a dump the lifecycle deletes stays recoverable for 7 more days, so a dump exists for at most **37 days**. Nothing in this repository sets or checks it; re-read it with `gcloud storage buckets describe` before quoting it |
 | Location | `eu` multi-region — survives the loss of `europe-west1-b` |
 | Size | ~2.3 MB + ~900 B per night (54 MB database) |
 | Identity | `agrent-db-backup@…` — `objectCreator` + `objectViewer` on this ONE bucket, **nothing at project level** |
@@ -304,7 +305,7 @@ approved and required before the national launch (#1202).
 |---|---|
 | Tool | **pgBackRest**, from PGDG, installed in `deploy/postgres/Dockerfile`, so the archiver, production and the drill run one version |
 | Config | `deploy/postgres/pgbackrest.conf`, mounted read-only at `/etc/pgbackrest/pgbackrest.conf` in `agrent-db`. It holds no secret |
-| Repository | `gs://agrent-wal-hazel/agrent`, `eu` multi-region, uniform access, public access prevention enforced, soft-delete 30 days |
+| Repository | `gs://agrent-wal-hazel/agrent`, `eu` multi-region, uniform access, public access prevention enforced, soft-delete 30 days (2592000 s, read from GCP 2026-12-22) |
 | WAL push | `archive_command = pgbackrest --stanza=agrent archive-push %p`, `archive_timeout = 300`, both on the db service's command line |
 | Base backups | `agrent-pgbackrest-backup.timer`, 02:45 UTC daily: **full on Sunday, differential otherwise**. Tracked in `deploy/backup/`, drift-checked by `deploy/check-drift.sh` |
 | Retention | `repo1-retention-full=2`, so two fulls and the WAL to replay from the older: a **7 to 14 day** point-in-time window |
@@ -387,6 +388,12 @@ sudo docker run --rm -u postgres \
 
 The monthly drill performs exactly this restore (to the newest point rather
 than a time), so a passing drill is the rehearsal.
+
+**Before step 2 starts `app`: [re-apply deletions made after the recovery
+point](#re-apply-deletions-made-after-the-recovery-point).** A restore to a
+time is the case that step exists for — and the old cluster is still on
+`agrent-pgdata` because this procedure never restores over it, which is what
+makes the list readable.
 
 ---
 
@@ -630,6 +637,70 @@ serving unreadable columns.
 against a clean Postgres, so the half of this procedure that can be rehearsed
 is rehearsed. Step 0 is not covered by that drill — the drill restores schema
 and rows, which need no key.
+
+**Then, before `app` and `worker` serve anybody: [re-apply deletions made after
+the recovery point](#re-apply-deletions-made-after-the-recovery-point).** In
+step 1's salvage case there is nothing to re-apply — the salvage IS the
+newest state. Every other path restores to an older point.
+
+### Re-apply deletions made after the recovery point
+
+**Required after ANY restore into production, before `app` and `worker` are
+started.** Owner ruling 2026-12-22 (ADR 0002 OD64): if the service is restored
+from a copy, everything deleted after the moment restored to is deleted again
+before the service reopens. The privacy notice will say so (draft in PR #3757).
+`tests/guards/backup-restore-reapply-deletions.test.ts` requires this heading
+and the links to it from both restore procedures.
+
+A restored database does not know about those deletions. It holds the state at
+the recovery point, so an account erased afterwards is back with its name and
+email, a deletion REQUEST made afterwards has vanished (and so has its 30-day
+clock), and a message or post the author retracted afterwards is readable
+again. Nothing reopens until the list below has been worked.
+
+**Where the list comes from: the OLD cluster, and only the old cluster.** There
+is no record of a deletion anywhere outside the database (measured 2026-12-22):
+
+| candidate | why it is not a record |
+|---|---|
+| `PlatformAuditLog`, `AuditLog` | inside the database, so restored to the same point |
+| container logs (`account-erasure.completed` carries the user id) | `json-file`, 10 MB × 3 per container, on the same disk: a few days at best, gone with the disk |
+| the audit stream (Epic C.4) | per-TENANT SIEM delivery, configured by a farm; an erasure is tenantless and is not streamed |
+| Sentry | errors only |
+
+So the list exists only while the cluster being replaced still exists. Both
+procedures above leave it in place (`agrent-pgdata`, never overwritten) — keep
+it that way, and do not delete that volume until this step is done. Against the
+OLD cluster, with `T` the recovery point (for a dump, the dump's timestamp):
+
+```sql
+-- Accounts erased after T: re-run the erasure for each (eraseAccount(userId)).
+SELECT id FROM "User" WHERE "pseudonymisedAt" > :T;
+-- Deletion requests made after T and still pending: re-apply the request with
+-- its ORIGINAL timestamp, so the 30-day clock is not restarted.
+SELECT id, "deletionRequestedAt" FROM "User"
+ WHERE "deletionRequestedAt" > :T AND "pseudonymisedAt" IS NULL;
+-- Requests that existed at T and were CANCELLED after it: clear them, or the
+-- sweep erases a person who asked to stay.
+-- (compare: pending in the RESTORED cluster, NULL in the old one)
+-- Content retracted by its author after T: set deletedAt again (and the body
+-- to '' / attachment columns to NULL, as the delete usecases do).
+SELECT id FROM "DirectMessage" WHERE "deletedAt" > :T;
+SELECT id FROM "ChannelPost"   WHERE "deletedAt" > :T;
+```
+
+Rows the retention sweeps deleted after `T` need nothing by hand: each sweep
+selects by age, so its next run deletes them again. Run each once before
+reopening (`account-erasure-sweep` and the other retention sweeps in `schedules.ts`).
+
+**When the old cluster is gone, so is the list.** That is the disk-loss case.
+With WAL archiving healthy the restore replays to within about 5 minutes of the
+loss, so the gap is the deletions of those minutes. With the archive broken and
+only the dump left it is up to 24 hours, and there is no way to find them. Say
+so in the incident record rather than reopening as if the promise held. The
+owner accepted this gap for launch (2026-12-22, OD69), and the notice states
+it as an exception. Closing it needs a record of deletions kept outside the
+database (opaque user ids and timestamps only); that is #3762, post-launch.
 
 ### The key is stored, and what that does and does not protect
 
