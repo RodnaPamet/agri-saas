@@ -551,6 +551,14 @@ async function clearAuthoredMedia(tx: TxClient, userId: string): Promise<string[
         where: { authorUserId: userId, authorTenantId: { not: null } },
         data: { authorTenantId: null },
     });
+    // The DM half of the same reasoning (owner ruling 2026-12-22): the farm
+    // this person spoke AS in each conversation renders beside their messages
+    // for the counterparty, so it goes with the name. Before the registry
+    // overwrites `userId`, which is the column this selects by.
+    await tx.conversationParticipant.updateMany({
+        where: { userId, farmTenantId: { not: null } },
+        data: { farmTenantId: null },
+    });
 
     await tx.directMessage.updateMany({
         where: {

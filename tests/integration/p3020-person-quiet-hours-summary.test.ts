@@ -195,7 +195,7 @@ describeFn('#3020 — a held person push becomes one 06:00 summary', () => {
 
             const opts = optionsOf('person-push-summary');
             expect(opts).toHaveLength(1);
-            expect(opts[0]!.jobId).toBe(`person-push-summary:${HELD}:${nightKey}`);
+            expect(opts[0]!.jobId).toBe(`person-push-summary/${HELD}/${nightKey}`);
             // Scheduled forward to 06:00, not immediately.
             expect(opts[0]!.delay as number).toBeGreaterThan(0);
         }, 60_000);
@@ -217,7 +217,7 @@ describeFn('#3020 — a held person push becomes one 06:00 summary', () => {
             const ids = optionsOf('person-push-summary').map((o) => o.jobId);
             expect(ids).toHaveLength(2);
             expect(new Set(ids).size).toBe(1);
-            expect(ids[0]).toBe(`person-push-summary:${HELD}:${nightKey}`);
+            expect(ids[0]).toBe(`person-push-summary/${HELD}/${nightKey}`);
         }, 60_000);
 
         it('still holds a push whose payload predates the subject field', async () => {

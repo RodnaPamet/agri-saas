@@ -95,6 +95,13 @@ import { sanitizePlainText } from '@/lib/security/sanitize';
 
 import { personBlockExists, amIBlockedByAnyOf } from './person-blocks';
 import { fetchLinkCard } from './direct-message-link-cards';
+import {
+    farmLabel,
+    resolveActingFarmId,
+    resolveFarmNames,
+    resolvePublishedFarmNames,
+    resolvePublishedNames,
+} from './person-attribution';
 
 /**
  * The same bound `ExchangeMessage` uses. Not a new number: a farmer writing to
@@ -177,9 +184,46 @@ export interface MessageReplyView {
     readonly deleted: boolean;
 }
 
+/**
+ * Who a person is, as shown beside what they wrote — owner ruling 2026-12-22.
+ *
+ * `displayName` is their PUBLISHED `PersonProfile.displayName`, never
+ * `User.name`; `farmName` is the farm recorded on their participant row for
+ * THIS conversation. Either may be null and both may be: a client then shows a
+ * neutral label, never an id and never an empty header. The rules are
+ * `person-attribution`'s, shared with channels.
+ */
+export interface PersonIdentityView {
+    readonly displayName: string | null;
+    readonly farmName: string | null;
+}
+
+/**
+ * The OTHER participant, as the caller is shown them. `userId` is null while
+ * the caller opened the conversation and the other person has not written —
+ * see {@link counterpartyOf}.
+ */
+export interface CounterpartyView extends PersonIdentityView {
+    readonly userId: string | null;
+}
+
+const NO_IDENTITY: PersonIdentityView = Object.freeze({ displayName: null, farmName: null });
+
+/** The public part of a participant's identity — `hasWritten` stays server-side. */
+function identityOf(p: ParticipantIdentity | undefined): PersonIdentityView {
+    return p ? { displayName: p.displayName, farmName: p.farmName } : NO_IDENTITY;
+}
+
 export interface DirectMessageView {
     readonly id: string;
     readonly senderUserId: string;
+    /**
+     * Who sent it (2026-12-22). KEPT on a deleted message: the sender is
+     * already named in the conversation header, so withholding it here would
+     * hide nothing — unlike a channel, where a hidden post's author is shown
+     * nowhere else.
+     */
+    readonly sender: PersonIdentityView;
     readonly body: string | null;
     readonly createdAt: Date;
     readonly editedAt: Date | null;
@@ -207,6 +251,13 @@ export interface ConversationView {
     readonly id: string;
     readonly state: 'REQUEST' | 'ACCEPTED' | 'DECLINED';
     readonly initiatedByUserId: string;
+    /**
+     * The other person, for the header — including on a REQUEST, which is
+     * where a recipient most needs to know who is writing. Null only if the
+     * other participant row cannot be found, which a 1:1 conversation does
+     * not produce.
+     */
+    readonly counterparty: CounterpartyView | null;
     readonly lastMessageAt: Date | null;
     readonly lastReadAt: Date | null;
     /**
@@ -226,6 +277,110 @@ export interface ConversationView {
      */
     readonly olderCursor: string | null;
     readonly hasOlder: boolean;
+}
+
+/** One participant's identity, plus whether they have written in that conversation. */
+export interface ParticipantIdentity extends PersonIdentityView {
+    readonly hasWritten: boolean;
+}
+
+/**
+ * Every participant's identity, for a SET of conversations — in a FIXED number
+ * of statements however many conversations or rows: the participant rows, who
+ * has written, the published person names, the registered and the published
+ * farm names. Never one per row (the inbox calls this for a whole page).
+ *
+ * THE FARM is shown by `farmLabel`'s rule (`person-attribution.ts`): the
+ * farm's PUBLISHED public name whenever its page is live; otherwise its
+ * registered name only for a person who has WRITTEN in this conversation;
+ * otherwise null. A recipient reached through a handle who has not answered is
+ * therefore named by the public page that led to them, or not at all — never
+ * by a registered name that, for a sole trader, is the person's own.
+ *
+ * PRIVILEGED, like `conversationMembers`: `conversation_participant_select`
+ * admits the caller's own row only, so a user-context read could not see the
+ * other person's recorded farm. That is why every caller must have passed the
+ * participation and block checks for these conversations FIRST — the inbox
+ * only asks about conversations its own user-context query returned, and
+ * `readConversation` only after `assertMaySeeConversation`. A blocked person
+ * therefore never reaches here and learns nothing new.
+ *
+ * Read OUTSIDE any user-context transaction, for #1191.
+ */
+export async function resolveConversationIdentities(
+    conversationIds: readonly string[],
+): Promise<Map<string, Map<string, ParticipantIdentity>>> {
+    const ids = [...new Set(conversationIds)];
+    const out = new Map<string, Map<string, ParticipantIdentity>>();
+    if (ids.length === 0) return out;
+
+    const [rows, writers] = await Promise.all([
+        prisma.conversationParticipant.findMany({
+            where: { conversationId: { in: ids } },
+            select: { conversationId: true, userId: true, farmTenantId: true },
+            // 1:1 today (`p8-9-hardening`); the bound allows the same ten per
+            // conversation `conversationMembers` does.
+            take: ids.length * 10,
+        }),
+        // Who has written, one row per (conversation, sender) — a deleted
+        // message still counts: the person did write there.
+        prisma.directMessage.groupBy({
+            by: ['conversationId', 'senderUserId'],
+            where: { conversationId: { in: ids } },
+        }),
+    ]);
+    const wrote = new Set(writers.map((w) => `${w.conversationId}:${w.senderUserId}`));
+    const farmIds = rows.map((r) => r.farmTenantId);
+    const [names, registered, published] = await Promise.all([
+        resolvePublishedNames(prisma, rows.map((r) => r.userId)),
+        resolveFarmNames(prisma, farmIds),
+        // `FarmBrand` is tenant-scoped and these farms are not the caller's.
+        runWithoutRls({ reason: 'dm-farm-attribution' }, (db) =>
+            resolvePublishedFarmNames(db, farmIds)),
+    ]);
+    for (const r of rows) {
+        let people = out.get(r.conversationId);
+        if (!people) {
+            people = new Map();
+            out.set(r.conversationId, people);
+        }
+        const hasWritten = wrote.has(`${r.conversationId}:${r.userId}`);
+        people.set(r.userId, {
+            displayName: names.get(r.userId) ?? null,
+            farmName: r.farmTenantId
+                ? farmLabel(published.get(r.farmTenantId), registered.get(r.farmTenantId), hasWritten)
+                : null,
+            hasWritten,
+        });
+    }
+    return out;
+}
+
+/**
+ * The participant who is not `me`, as `me` is shown them, or null.
+ *
+ * `userId` is WITHHELD — null — while `me` opened the conversation and the
+ * other person has not written in it. Otherwise opening a conversation from a
+ * farm handle would hand a stranger the owner's id, and with it their photo
+ * (`/api/account/avatar/{userId}`), before that owner had said anything. Once
+ * they write, their id is on their messages anyway.
+ */
+export function counterpartyOf(
+    people: ReadonlyMap<string, ParticipantIdentity> | undefined,
+    me: string,
+    initiatedByUserId: string,
+): CounterpartyView | null {
+    if (!people) return null;
+    for (const [userId, identity] of people) {
+        if (userId === me) continue;
+        const withheld = initiatedByUserId === me && !identity.hasWritten;
+        return {
+            userId: withheld ? null : userId,
+            displayName: identity.displayName,
+            farmName: identity.farmName,
+        };
+    }
+    return null;
 }
 
 /** The one not-found every refusal in this module collapses to. */
@@ -450,6 +605,19 @@ function cleanBody(raw: string): string {
  * the projection to avoid. Only a `userId` is returned.
  */
 export async function resolveHandleRecipient(handle: string): Promise<string | null> {
+    return (await resolveHandleRecipientAndFarm(handle))?.userId ?? null;
+}
+
+/**
+ * {@link resolveHandleRecipient}, also naming the FARM the handle belongs to —
+ * which is the farm the recipient is reached AS, and so the one recorded on
+ * their participant row when a conversation is opened (2026-12-22). The farm
+ * id never leaves the server: only its NAME is ever shown, and only to a
+ * participant.
+ */
+async function resolveHandleRecipientAndFarm(
+    handle: string,
+): Promise<{ userId: string; tenantId: string } | null> {
     const normalised = handle.trim().toLowerCase();
     if (!normalised) return null;
 
@@ -474,7 +642,30 @@ export async function resolveHandleRecipient(handle: string): Promise<string | n
             orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
             select: { userId: true },
         });
-        return owner?.userId ?? null;
+        return owner ? { userId: owner.userId, tenantId: brand.tenantId } : null;
+    });
+}
+
+/**
+ * Record the farm `userId` speaks AS in `conversationId` — ONLY if their row
+ * has none yet (owner ruling 2026-12-22).
+ *
+ * First write wins, and the `farmTenantId: null` in the WHERE is what makes it
+ * so: a recorded farm is never overwritten, by a later send under another
+ * farm, by a reopen through another handle, or by anybody else. Only the
+ * caller's OWN row is addressed. `farmTenantId` must already have passed
+ * {@link resolveActingFarmId}; a null one writes nothing.
+ */
+export async function recordActingFarmOnce(
+    tx: Pick<typeof prisma, 'conversationParticipant'>,
+    conversationId: string,
+    userId: string,
+    farmTenantId: string | null,
+): Promise<void> {
+    if (!farmTenantId) return;
+    await tx.conversationParticipant.updateMany({
+        where: { conversationId, userId, farmTenantId: null },
+        data: { farmTenantId },
     });
 }
 
@@ -490,8 +681,16 @@ export async function resolveHandleRecipient(handle: string): Promise<string | n
 export async function openConversationFromHandle(
     ctx: UserContext,
     handle: string,
+    /**
+     * The farm the OPENER speaks as, by slug (2026-12-22). Optional — an older
+     * client sends none and the opener's farm stays NULL until their own
+     * first send names one. Refused, before anything is written, when the
+     * caller is not an ACTIVE member of it.
+     */
+    tenantSlug?: string,
 ): Promise<{ conversationId: string; state: 'REQUEST' | 'ACCEPTED' | 'DECLINED' }> {
-    const recipientUserId = await resolveHandleRecipient(handle);
+    const recipient = await resolveHandleRecipientAndFarm(handle);
+    const recipientUserId = recipient?.userId ?? null;
     // A handle that resolves to nobody and a handle that does not exist are
     // the same answer. Telling them apart would say whether a farm has an
     // active owner, which is nobody's business from outside.
@@ -506,6 +705,10 @@ export async function openConversationFromHandle(
         personBlockExists(db, { aUserId: ctx.userId, bUserId: recipientUserId }),
     );
     if (blocked) notThere();
+
+    // After the block check, so a blocked caller learns nothing new from a
+    // membership refusal; before the transaction, for #1191.
+    const openerFarmId = await resolveActingFarmId(ctx.userId, tenantSlug);
 
     return prisma.$transaction(async (tx) => {
         // SERIALISE opens for this PAIR, then look. Without the lock this was
@@ -530,6 +733,12 @@ export async function openConversationFromHandle(
             select: { conversation: { select: { id: true, state: true } } },
         });
         if (existing) {
+            // REOPENING CHANGES NO RECORDED FARM — the opener's own row is
+            // filled only if it is still NULL (first write wins), and the
+            // recipient's row is never touched here: opening the same person
+            // through a different farm's handle must not relabel what they
+            // already said.
+            await recordActingFarmOnce(tx, existing.conversation.id, ctx.userId, openerFarmId);
             return {
                 conversationId: existing.conversation.id,
                 state: existing.conversation.state,
@@ -541,7 +750,12 @@ export async function openConversationFromHandle(
                 state: 'REQUEST',
                 initiatedByUserId: ctx.userId,
                 participants: {
-                    create: [{ userId: ctx.userId }, { userId: recipientUserId }],
+                    create: [
+                        { userId: ctx.userId, farmTenantId: openerFarmId },
+                        // The farm whose handle was used: that farm's owner is
+                        // who this reaches, so it is the farm they answer AS.
+                        { userId: recipientUserId, farmTenantId: recipient?.tenantId ?? null },
+                    ],
                 },
             },
             select: { id: true, state: true },
@@ -585,6 +799,11 @@ export async function sendDirectMessage(
          * verified here as well as by the trigger.
          */
         replyToMessageId?: string;
+        /**
+         * The farm the sender speaks as, by slug — fills their participant
+         * row's farm ONCE if it is still NULL (2026-12-22). Never overwrites.
+         */
+        tenantSlug?: string;
     },
 ): Promise<{ messageId: string; createdAt: Date; deduplicated: boolean }> {
     const body = cleanBody(input.body);
@@ -636,6 +855,10 @@ export async function sendDirectMessage(
         await assertMayWriteToConversation(ctx, input.conversationId, notThere);
     }
     const card = input.linkUrl ? await fetchLinkCard(input.linkUrl) : null;
+    // Outside the transaction (#1191). A slug the caller is not an ACTIVE
+    // member of refuses the send, the channel rule: a message must never be
+    // attributed to a farm its sender could not speak for.
+    const actingFarmId = await resolveActingFarmId(ctx.userId, input.tenantSlug);
     // THE ONE sanitising pass over the card's text (#2874). `fetchLinkCard`
     // trims and caps and deliberately does not sanitise — two passes decode
     // an entity-encoded payload one step closer to markup rather than further
@@ -721,6 +944,9 @@ export async function sendDirectMessage(
         // renders «изтрито» from `MessageReplyView.deleted` — refusing instead
         // would make a reply fail because the other party retracted something
         // moments earlier, which reads as a broken composer.
+        // AFTER every refusal above, so a refused send records nothing.
+        await recordActingFarmOnce(tx, conversation.id, ctx.userId, actingFarmId);
+
         if (input.replyToMessageId !== undefined) {
             const target = await tx.directMessage.findFirst({
                 where: { id: input.replyToMessageId, conversationId: conversation.id },
@@ -1030,6 +1256,9 @@ export async function readConversation(
     // the blocker keeps their history. Outside the user-context transaction,
     // because the participant read is privileged (#1191).
     await assertMaySeeConversation(ctx, conversationId, notThere);
+    // AFTER the visibility check and outside the transaction — see
+    // `resolveConversationIdentities`.
+    const people = (await resolveConversationIdentities([conversationId])).get(conversationId);
     return runInUserContext(ctx, async (db) => {
         const conversation = await db.conversation.findUnique({
             where: { id: conversationId },
@@ -1118,6 +1347,7 @@ export async function readConversation(
             id: conversation.id,
             state: conversation.state,
             initiatedByUserId: conversation.initiatedByUserId,
+            counterparty: counterpartyOf(people, ctx.userId, conversation.initiatedByUserId),
             lastMessageAt: conversation.lastMessageAt,
             lastReadAt: mine?.lastReadAt ?? null,
             olderCursor:
@@ -1128,6 +1358,7 @@ export async function readConversation(
             messages: messages.map((m) => ({
                 id: m.id,
                 senderUserId: m.senderUserId,
+                sender: identityOf(people?.get(m.senderUserId)),
                 body: m.deletedAt ? null : m.body,
                 createdAt: m.createdAt,
                 editedAt: m.editedAt,

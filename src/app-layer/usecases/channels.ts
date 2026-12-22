@@ -62,6 +62,11 @@
  * being flooded can be slowed without a deploy.
  */
 import { prisma } from '@/lib/prisma';
+import {
+    resolveActingFarmId,
+    resolveFarmNames,
+    resolvePublishedNames,
+} from './person-attribution';
 import { runInUserContext } from '@/lib/db-context';
 import { runWithoutRls } from '@/lib/db/rls-middleware';
 import { ExchangeRepository } from '@/app-layer/repositories/exchange';
@@ -971,36 +976,12 @@ async function resolveAuthors(
     tx: Pick<typeof prisma, 'personProfile' | 'tenant'>,
     rows: readonly { authorUserId: string; authorTenantId: string | null }[],
 ): Promise<AuthorBook> {
-    const userIds = [...new Set(rows.map((r) => r.authorUserId))];
-    const tenantIds = [
-        ...new Set(rows.map((r) => r.authorTenantId).filter((id): id is string => id != null)),
-    ];
-
-    const [profiles, tenants] = await Promise.all([
-        userIds.length
-            ? tx.personProfile.findMany({
-                  where: { userId: { in: userIds }, published: true },
-                  select: { userId: true, displayName: true },
-              })
-            : Promise.resolve([]),
-        tenantIds.length
-            ? tx.tenant.findMany({
-                  where: { id: { in: tenantIds } },
-                  select: { id: true, name: true },
-              })
-            : Promise.resolve([]),
+    // The rules are `person-attribution`'s, shared with direct messages, so
+    // the two surfaces cannot disagree about whose name may be shown.
+    const [names, farms] = await Promise.all([
+        resolvePublishedNames(tx, rows.map((r) => r.authorUserId)),
+        resolveFarmNames(tx, rows.map((r) => r.authorTenantId)),
     ]);
-
-    const names = new Map<string, string>();
-    for (const p of profiles) {
-        // A published row with a null or blank name is the same as no name:
-        // rendering an empty string would print «, ЗК Победа» with a comma
-        // and nothing before it.
-        const name = p.displayName?.trim();
-        if (name) names.set(p.userId, name);
-    }
-    const farms = new Map<string, string>();
-    for (const t of tenants) farms.set(t.id, t.name);
     return { names, farms, handles: new Map() };
 }
 
@@ -2436,22 +2417,7 @@ async function resolveAuthorTenantId(
     userId: string,
     tenantSlug: string | undefined,
 ): Promise<string | null> {
-    if (!tenantSlug) return null;
-    const membership = await prisma.tenantMembership.findFirst({
-        where: {
-            userId,
-            status: 'ACTIVE',
-            tenant: { slug: tenantSlug, deletedAt: null },
-        },
-        select: { tenantId: true },
-    });
-    if (!membership) {
-        throw codedForbidden(
-            'NOT_A_MEMBER_OF_THAT_FARM',
-            'You are not a member of that farm.',
-        );
-    }
-    return membership.tenantId;
+    return resolveActingFarmId(userId, tenantSlug);
 }
 
 async function resolveMentionable(

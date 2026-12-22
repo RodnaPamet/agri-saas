@@ -1380,6 +1380,19 @@ So do NOT reach for `getServerSession(authOptions)` on anything a native client 
 
 Job definitions are in `src/app-layer/jobs/`. The BullMQ worker dispatches through `executorRegistry.execute(name, payload, ctx)` from `src/app-layer/jobs/executor-registry.ts`, which gives fault isolation and `recordJobMetrics` but **no context and no span** — instrumentation is the executor's own responsibility, as that registry's docblock says. Most executors (**29 of the 67 registered executors**, measured 2026-11-17) therefore wrap their body in `runJob(name, fn, { tenantId })` from `@/lib/observability/job-runner`, which mints a fresh `jobRunId`, opens a NEW observability context (`runWithRequestContext({ requestId: jobRunId, route: 'job:<name>', … })` — `asyncLocalStorage.run` REPLACES the store, it never merges) and wraps the body in a `traceOperation('job.<name>')` span with metrics and Sentry capture. Nothing is inherited from the enqueuing request — in a worker process there is no such context to inherit — and the app-layer `RequestContext` that usecases and repositories take is likewise SYNTHESIZED per job, from the payload's `tenantId` plus an ACTIVE membership (`buildJobContext` / `buildCtx`) or as an explicit system context (`makeSystemCtx`). A new job wraps itself in `runJob` and builds its own context; no job calls `traceUsecase`. **That ratio is a TIMESTAMP, not a spec** — it read "26 of the 45 job modules" until 2026-11-17, when the real figures were 29 and 67, so the drift had gone unnoticed for long enough that the denominator was out by half. `grep -c 'executorRegistry.register(' src/app-layer/jobs/executor-registry.ts` and `grep -l 'runJob(' src/app-layer/jobs/*.ts` are the authority; do not re-derive either number from this sentence. Note the stale "45" was close to the SCHEDULED job count, which is a different population — a job module needs no schedule and several are enqueued on demand.
 
+**A custom BullMQ `jobId` is built with `jobIdFor(kind, ...parts)`** from
+`@/app-layer/jobs/job-id` (re-exported by `queue.ts`), never a template.
+BullMQ 6 throws `Custom Id cannot contain :` for a colon id that does not split
+into exactly three parts. Until 2026-12-22, `push-summary`'s four-part id threw
+for every quiet-hours farm notification, so there was no push and no 06:00
+summary. `sync-pull`'s five-part id meant no webhook-triggered pull was ever
+queued. Both stayed green because the unit suites mock the queue.
+
+`jobIdFor` joins its parts with `/` and hashes any part that is not a plain
+token. `enqueue` refuses any colon id, naming the job.
+`bullmq-job-ids-built-by-helper` derives the call sites, and
+`bullmq-real-api.test.ts` adds each real id twice to a real Queue.
+
 ### Knowledge-base / RAG seeding
 
 `scripts/import-knowledge.ts`, `scripts/rag/ingest-satellite-guide.ts`,
@@ -3652,6 +3665,64 @@ the reversible direction; widening later is additive.
 opened — waiting for an answer is not owing one — and `null` on an exchange
 row, because the exchange has no request state and `false` there would read as
 "already answered".
+
+### Who a DM is from — one attribution rule for channels and DMs (2026-12-22)
+
+Owner ruling 2026-12-22: a direct message, its header and its inbox row show
+the sender's PUBLISHED `PersonProfile.displayName` plus the farm they speak AS
+in that conversation, or the farm alone, or a neutral «Потребител» / "Member".
+**Never `User.name`**, never an id and never an empty header. The DM push stays
+neutral, so it needs no rule.
+
+**There is one spelling, `usecases/person-attribution.ts`.** It holds the
+published-name read, the farm-name reads (registered and published), the
+`farmLabel` rule and the acting-farm check (ACTIVE
+membership of a live tenant, else `NOT_A_MEMBER_OF_THAT_FARM`). Channels'
+author line delegates to it. A third surface that names a person calls it; it
+does not copy it. `PersonProfile` has RLS DISABLED, so `published: true` is the
+only thing withholding a name.
+
+**A farm is NAMED by its PUBLISHED public name, not `Tenant.name`.** The
+registered name of a sole trader is often the person's own (OD2), and the
+public page withholds it on purpose. So `farmLabel` in the shared module takes
+an explicit `writerSpokeAsFarm`: the published name whenever the page is live
+(`FarmBrand.published` AND a `PublicFarmProfile` row), else the registered name
+only for a person who has WRITTEN in that conversation, else null. A recipient
+reached through a handle who has not answered is never shown by the registered
+name, including after the page is withdrawn. Channels keep showing the
+registered name; their author always wrote as that farm.
+
+**`counterparty.userId` is null while you opened the conversation and the
+other person has not written.** Otherwise a handle gives a stranger the
+owner's id, and with it their avatar. A block takes its target from a message.
+
+**A person awaiting deletion has no published name.** `resolvePublishedNames`
+filters on `deletionRequestedAt: null`, which covers channels and DMs alike. The
+#1655 notice says they stop being visible at once, and cancelling restores the
+name.
+
+**The farm is `ConversationParticipant.farmTenantId`, and the first write wins.**
+- At open, the opener's farm comes from the optional `tenantSlug`. The
+  recipient's farm is the farm whose handle was used.
+- On a send (text or photo), the caller's OWN row is filled only while it is
+  NULL. `recordActingFarmOnce` writes with `farmTenantId: null` in the `where`,
+  and that is the whole rule.
+- Reopening the pair through another handle, or as another farm, changes
+  neither row. Nothing overwrites a recorded farm, so a person who leaves a
+  farm is not relabelled.
+
+**The identities are read PRIVILEGED, after visibility.**
+`conversation_participant_select` admits the caller's own row only, so the
+other person's farm needs the global client. `resolveConversationIdentities`
+therefore runs only on conversations the caller is already allowed to see:
+after `assertMaySeeConversation`, or the inbox's own block-filtered query. A
+blocked person's responses are unchanged. It takes a FIXED three statements
+per inbox page, never one per row, and
+`tests/integration/dm-sender-identity.test.ts` counts that at the driver.
+
+**A deleted DM keeps `sender`**, unlike a hidden channel post's `author`. The
+header already names the other person, so withholding it would hide nothing.
+Erasure NULLs `farmTenantId` (`clearAuthoredMedia`), and the export carries it.
 
 ### P8.3 — the chat primitives, and the row list that makes windowing possible
 
