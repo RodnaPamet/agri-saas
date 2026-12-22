@@ -364,6 +364,7 @@ export function ChannelFeedClient({
             void mutate();
         },
     });
+    const { isBlockable } = safety;
     const channelKnown = Boolean(channel);
     const joined = channel?.joined === true;
     const banned = channel?.banned === true;
@@ -398,9 +399,9 @@ export function ChannelFeedClient({
                 // rather than an override of one.
                 ...cardOrAuthor(p),
                 attachment: channelAttachmentView(p, membership, attachmentLabels),
-                blockable: safety.isBlockable(p),
+                blockable: isBlockable(p),
             }));
-    }, [allPosts, cardOrAuthor, membership, attachmentLabels, safety.isBlockable]);
+    }, [allPosts, cardOrAuthor, membership, attachmentLabels, isBlockable]);
 
 
     const canPost = channel?.joined === true && channel?.banned !== true;

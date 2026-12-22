@@ -165,6 +165,7 @@ export function PostPermalinkClient({
             void mutateThread();
         },
     });
+    const { isBlockable } = safety;
 
     const messages: TimelineMessage[] = React.useMemo(() => {
         // NO reversal — see the header. The post, then its answers in the
@@ -181,9 +182,9 @@ export function PostPermalinkClient({
             deleted: p.deleted,
             senderLabel: authorLabel(p.author),
             attachment: channelAttachmentView(p, membership, attachmentLabels),
-            blockable: safety.isBlockable(p),
+            blockable: isBlockable(p),
         }));
-    }, [posts, authorLabel, membership, attachmentLabels, safety.isBlockable]);
+    }, [posts, authorLabel, membership, attachmentLabels, isBlockable]);
 
     return (
         <div className="flex h-full min-h-0 flex-col">
