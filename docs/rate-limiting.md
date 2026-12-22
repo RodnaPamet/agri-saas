@@ -132,6 +132,17 @@ The read tier matches **only**:
   routes (`/api/auth/*`) have their own Upstash limiter; admin / org
   routes are not currently throttled at this layer.
 
+### Tighter limits inside a GET
+
+`withApiErrorHandling`'s `rateLimit` option covers mutations only. A GET that
+costs far more than an ordinary read calls `enforceRateLimit` itself, after
+authentication:
+
+| Route | Preset | Keyed by |
+|---|---|---|
+| `/api/account/export` | `EMAIL_DISPATCH_LIMIT` | caller |
+| `/api/t/{tenantSlug}/audit-log/verify` | `AUDIT_VERIFY_LIMIT` (6/min) | farm |
+
 ### Exclusions
 
 The following paths are **never** read-throttled, even when they would

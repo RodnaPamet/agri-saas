@@ -591,10 +591,11 @@ export async function reactivateTenantMember(
     input: { membershipId: string },
 ) {
     assertCanManageMembers(ctx);
-    // Reactivating consumes a seat — enforce the plan limit up front.
-    await assertWithinLimit(ctx, 'user');
-
     return runInTenantContext(ctx, async (db) => {
+        // Reactivating consumes a seat — enforce the plan limit first, in the
+        // transaction that fills it.
+        await assertWithinLimit(ctx, 'user', db);
+
         const membership = await db.tenantMembership.findFirst({
             where: {
                 id: input.membershipId,

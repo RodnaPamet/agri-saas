@@ -70,6 +70,9 @@ die() { echo "::error::$1"; exit 1; }
 # P11.3 — the social tables' count assertion, shared with the PITR drill.
 # shellcheck source=infra/scripts/restore-battery-social.sh
 . "$(dirname "$0")/restore-battery-social.sh"
+# What this script may print when a restore fails: the log is public.
+# shellcheck source=infra/scripts/restore-log-safe.sh
+. "$(dirname "$0")/restore-log-safe.sh"
 
 echo "── locating the newest dump in gs://${BUCKET}/${PREFIX} ──"
 
@@ -163,7 +166,7 @@ docker exec -i "$CONTAINER" psql -U postgres -d postgres -q -f - \
 UNEXPECTED="$(grep -E '^(psql:.*)?ERROR:' "$WORK/globals.err" 2>/dev/null \
     | grep -vE 'already exists' || true)"
 if [ -n "$UNEXPECTED" ]; then
-    echo "$UNEXPECTED" | head -5
+    printf '%s\n' "$UNEXPECTED" | safe_restore_log | head -5
     die "the globals did not restore cleanly — see the ERROR line(s) above. Only 'already exists' is tolerated here, because the target cluster has its own postgres role."
 fi
 say "✓ globals applied (already-exists on pre-initialised roles is expected)"
@@ -174,7 +177,14 @@ docker exec -i "$CONTAINER" psql -U postgres -d postgres -q -v ON_ERROR_STOP=1 -
 # that failed 142 GRANTs would still "succeed". Counting stderr lines is the
 # weaker version of this check and it is what I used by hand before writing
 # the drill; the flag is what makes the shell's own exit status mean something.
-docker exec -i "$CONTAINER" pg_restore -U postgres -d restored --no-owner --exit-on-error < "$WORK/db.dump"
+#
+# Its stderr goes to a file first. A failing COPY or constraint quotes the row
+# it failed on, and this log is public (see restore-log-safe.sh).
+if ! docker exec -i "$CONTAINER" pg_restore -U postgres -d restored --no-owner --exit-on-error \
+    < "$WORK/db.dump" 2>"$WORK/restore.err"; then
+    safe_restore_log < "$WORK/restore.err" | tail -20
+    die "pg_restore failed: see the line(s) above. Row values are withheld from this public log; run the drill by hand for the full text."
+fi
 
 echo "── validation battery ──"
 

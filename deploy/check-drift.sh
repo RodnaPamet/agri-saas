@@ -213,6 +213,40 @@ else
     ok "compared ${BACKUP_CHECKED} of ${BACKUP_EXPECTED} backup file(s)"
 fi
 
+# ── The metadata guard, once it is installed ─────────────────────────────────
+#
+# A host rule that keeps containers away from the VM's own identity
+# (deploy/metadata-guard/). NOT installed is a NOTICE and not drift: installing
+# it is an operator step with checks of its own, and a permanently red check is
+# one people stop reading. Installed and different, or installed with the rule
+# gone, IS drift, because that is a control somebody believes is there.
+GUARD_DRIFT=0
+GUARD_STATE="$(gcloud compute ssh "$VM_NAME" --zone "$VM_ZONE" --command \
+    "if [ -f /usr/local/sbin/agrent-metadata-guard ]; then \
+       sudo sha256sum /usr/local/sbin/agrent-metadata-guard /etc/systemd/system/agrent-metadata-guard.service | cut -c1-64 | sed 's/^/sha=/'; \
+       if sudo /usr/local/sbin/agrent-metadata-guard check >/dev/null 2>&1; then echo rule=present; else echo rule=missing; fi; \
+     else echo guard=absent; fi" < /dev/null)" || GUARD_STATE=""
+if grep -q '^guard=absent' <<<"$GUARD_STATE"; then
+    printf '[drift] NOTICE — the metadata guard is not installed. See docs/runbooks/production-vm.md, section 1d.\n'
+elif ! grep -q '^rule=' <<<"$GUARD_STATE"; then
+    err "could not read the metadata guard's state on ${VM_NAME}."
+    GUARD_DRIFT=1
+else
+    for f in agrent-metadata-guard agrent-metadata-guard.service; do
+        g_sha="$(sha256sum "${SCRIPT_DIR}/metadata-guard/${f}" | awk '{print $1}')"
+        if ! grep -q "^sha=${g_sha}" <<<"$GUARD_STATE"; then
+            err "DRIFT — the installed ${f} is not deploy/metadata-guard/${f}."
+            GUARD_DRIFT=1
+        fi
+    done
+    if ! grep -q '^rule=present' <<<"$GUARD_STATE"; then
+        err "the metadata guard is installed and its rule is NOT in place:"
+        err "  sudo systemctl restart agrent-metadata-guard"
+        GUARD_DRIFT=1
+    fi
+    [ "$GUARD_DRIFT" -eq 0 ] && ok "in sync — the metadata guard is installed and its rule is in place"
+fi
+
 # ── The encryption key's durable copy still matches the live key ─────────────
 #
 # `DATA_ENCRYPTION_KEY` is NOT in the nightly dump and cannot be — a pg_dump
@@ -449,6 +483,7 @@ if [ "$LOCAL_SHA" = "$REMOTE_SHA" ]; then
     [ "$DF_DRIFT" -ne 0 ] && FAILED="${FAILED} a build context or mounted file;"
     [ "$RUNNING_DRIFT" -ne 0 ] && FAILED="${FAILED} a container's running state;"
     [ "$BACKUP_DRIFT" -ne 0 ] && FAILED="${FAILED} the database backup mechanism;"
+    [ "$GUARD_DRIFT" -ne 0 ] && FAILED="${FAILED} the metadata guard;"
     [ "$KEY_DRIFT" -ne 0 ] && FAILED="${FAILED} the encryption key's durable copy;"
     if [ -n "$FAILED" ]; then
         err "compose file is in sync but NOT:${FAILED%;}"

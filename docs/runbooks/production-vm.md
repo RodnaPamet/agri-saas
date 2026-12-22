@@ -337,6 +337,68 @@ backend, model, width and query prefix, so it needs no clearing.
 services (or the `tei` service) and run `deploy/apply.sh`. Stored vectors can
 stay; nothing reads them without a query embedding.
 
+### 1e. Container privileges and the metadata guard
+
+**What the compose file declares.** `app` and `worker` carry
+`no-new-privileges`. `zarnoborsa`, which runs a browser over a third party's
+pages, also runs as uid 1000 with every capability dropped, on a network of its
+own. All of it is read when a container is CREATED, so it takes effect with
+`deploy/apply.sh` and not with a Watchtower update.
+
+The fetch container writes to the `agrent-zarnoborsa` volume, which must belong
+to that uid. `deploy/apply.sh` sets the owner before it recreates anything and
+only warns if it cannot; `deploy/verify-chain.sh` Q4 reports the result. By
+hand:
+
+```bash
+sudo docker run --rm --network none --user 0:0 --entrypoint chown \
+  -v agrent-zarnoborsa:/handoff agrent-zarnoborsa:local -R 1000:1000 /handoff
+```
+
+After the first apply, run one fetch and check that the file is new. Until that
+has been done, the unprivileged browser is reviewed and not proved:
+
+```bash
+sudo docker exec agrent-zarnoborsa sh -c 'cd /opt/zarnoborsa && node dist/zarnoborsa-fetch.mjs --out /var/lib/agrent/zarnoborsa/latest.json; id -u; ls -l /var/lib/agrent/zarnoborsa'
+```
+
+**The metadata guard is tracked here and NOT installed.** The VM's metadata
+server hands out the machine's own identity, and no container needs it. The
+guard is one host rule (`deploy/metadata-guard/agrent-metadata-guard`) and the
+unit that restores it after a boot or a Docker restart. It covers every
+container on the host, playerz included, so check these first and stop if any
+fails:
+
+1. **playerz does not use the metadata server.** Ask its owner, or look for
+   Google client libraries running without a key file. agrent does not: Earth
+   Engine and pgBackRest use key files.
+2. **Docker filters with iptables:** `sudo iptables -n -L DOCKER-USER` answers.
+3. **Names resolve in a container now**, so a later failure is attributable:
+   `sudo docker exec agrent-app node -e "require('dns').resolve4('example.com', console.log)"`
+
+Install, then test the rule from inside a container:
+
+```bash
+sudo install -m 0755 -o root -g root deploy/metadata-guard/agrent-metadata-guard /usr/local/sbin/
+sudo install -m 0644 -o root -g root deploy/metadata-guard/agrent-metadata-guard.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now agrent-metadata-guard
+
+# The first must print "refused"; the second is the control and must print a status.
+sudo docker exec agrent-app node -e "fetch('http://169.254.169.254/',{signal:AbortSignal.timeout(5000)}).then(r=>console.log('REACHED',r.status),()=>console.log('refused'))"
+sudo docker exec agrent-app node -e "fetch('https://example.com').then(r=>console.log(r.status),e=>console.log('NO EGRESS',e.message))"
+# And the host still has it: the ops agent and the backups depend on that.
+curl -s -o /dev/null -w '%{http_code}\n' -H 'Metadata-Flavor: Google' http://169.254.169.254/computeMetadata/v1/instance/id
+```
+
+Repeat check 3 afterwards and check that playerz answers. The rule leaves port
+53 open on purpose: the same address is the VM's DNS resolver. To undo:
+`sudo systemctl disable --now agrent-metadata-guard`, which removes the rule.
+`deploy/check-drift.sh` prints a notice until it is installed, and reports
+drift if it is installed and the rule or a file has changed.
+
+The rule narrows who can ask. Narrowing what the identity may READ is a
+separate step: `deploy/backup/README.md`.
+
 ---
 
 ## 2. Rollback
@@ -635,4 +697,5 @@ banner says otherwise.
 
 | Date | Change |
 |---|---|
+| 2026-12-21 | §1d: container privileges, and the metadata guard with its pre-checks. Tracked, not installed. |
 | 2026-09-10 | Initial VM runbook (#842). Four axes with the actual commands, rollback split into image-only vs schema-affecting vs snapshot, and an explicit inventory of what is not deployed. Values verified against the running VM and the repo, not copied from the EKS runbook this replaces. |

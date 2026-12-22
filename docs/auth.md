@@ -189,6 +189,8 @@ exclusively through NextAuth. `AuthLoginSchema` is gone from
 - Token entropy: **256 bits** (32 bytes / 64 hex chars)
 - Storage: **SHA-256 hash only**; raw lives in the email body, never in the DB
 - Single-use: consume deletes the row as it accepts it
+- The lookup and the mail run after the response (`runAfterResponse`), so the
+  answer takes the same time for every address; `forgot-password` does the same.
 - Maintenance: `issueEmailVerification` opportunistically prunes all
   expired rows on every write. `pruneExpiredVerificationTokens()` is
   also exported for cron/job wiring if issuance ever becomes infrequent
