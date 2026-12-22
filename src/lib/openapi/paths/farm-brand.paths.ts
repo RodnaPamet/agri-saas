@@ -124,6 +124,24 @@ const DraftSchema = z
 
 export function registerFarmBrandPaths(registry: OpenAPIRegistry): void {
     op(registry, {
+        method: 'get',
+        path: '/api/t/{tenantSlug}/farm-brand/prompt',
+        operationId: 'getPublicProfilePrompt',
+        summary: 'Whether to ask this caller to publish the farm',
+        description:
+            'Owner ruling 2026-12-20 (#2782): every new farm is asked ONCE whether to publish its public page. This answers whether the CALLER should see that question now, by the same rule the web dashboard uses, so a native client and the web cannot disagree.\n\n'
+            + '`prompt` is `true` only when ALL hold: the caller is an owner or admin of this farm (publishing is an admin act, so a member is never asked), the `social.public-profile` flag is on for them, the farm has not declined (`PUT` on this path), and the farm\u2019s page is not already published.\n\n'
+            + '**Never a refusal for those reasons.** A member, a farm that declined and a flag that is off all answer `200 { "prompt": false }` — "do not ask" is the true answer in each case, and a 404 for the flag would let a client tell a dark-launched surface from a declined one. Declining is the `PUT`; publishing goes through the editor\u2019s own operations.',
+        tags: ['Farm profile'],
+        params: TenantParams,
+        success: {
+            status: 200,
+            description: 'Whether to show the prompt.',
+            schema: z.object({ prompt: z.boolean() }).openapi('PublicProfilePromptState'),
+        },
+    });
+
+    op(registry, {
         method: 'put',
         path: '/api/t/{tenantSlug}/farm-brand/prompt',
         operationId: 'dismissPublicProfilePrompt',

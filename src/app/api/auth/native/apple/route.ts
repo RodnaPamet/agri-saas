@@ -493,7 +493,7 @@ async function assertMfaNotOwed(
     // and is documented in the error helpers, so this adds no vocabulary.
     throw codedForbidden(
         'MFA_REQUIRED',
-        'This farm requires a second factor, which Apple sign-in cannot yet collect. Sign in with Google or Microsoft, or from the web.',
+        'This farm requires a second factor, which Apple sign-in cannot yet collect. Sign in with Google, or from the web.',
     );
 }
 

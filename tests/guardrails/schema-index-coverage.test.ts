@@ -494,6 +494,9 @@ const LIST_MODELS_TENANT_INDEX_SUFFICIENT: Record<string, string> = {
     // A lease contract's имоти and their own rates (#3636, rent by owner).
     LeaseProperty:
         'setLeaseProperties reads the overrides of ONE lease — findMany by (tenantId, leaseId, rentAmount not null), take:5000 — covered by @@unique([leaseId, propertyId]), whose leading column is leaseId; a contract lists tens of имоти.',
+    // Rent paid out per person (#3636).
+    OwnerRentPayout:
+        'listRentPayouts / loadRentSeason findMany by (tenantId, seasonYear, deletedAt), one person\'s when asked, ordered by paidAt desc, take:1000 / take:10000 — covered by @@index([tenantId, seasonYear]) and @@index([tenantId, ownerId]); a season is a few payouts per person over hundreds of people.',
     // A farm's map markers (#3661).
     FarmMarker:
         'listFarmMarkers findMany by tenantId, ordered by createdAt desc, take:1000 — covered by @@index([tenantId, createdAt]); a farm keeps tens of pins.',

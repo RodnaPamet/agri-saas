@@ -10090,6 +10090,64 @@ exports[`API contract — per-schema snapshots schema: DisputeFarmClaimRequest 1
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: DmCounterparty 1`] = `
+"{
+  "allOf": [
+    {
+      "$ref": "#/components/schemas/DmPersonIdentity"
+    },
+    {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "userId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "NULL while the caller opened the conversation and the other person has not written in it — so opening a conversation from a farm’s page does not hand a stranger the owner’s id (and with it their photo). Once they write, their id is on their messages anyway. Take a block target from a message’s \`senderUserId\`, not from here."
+        }
+      },
+      "required": [
+        "userId"
+      ]
+    }
+  ],
+  "description": "Who a DM row is with: the other person’s published name and the farm they speak as there. NULL on an exchange row, whose counterpart is a listing rather than a person."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: DmPersonIdentity 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "displayName": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The person’s PUBLISHED display name, or null when they have not published one, or while they await deletion (they were told they stop being visible at once). Never their account name.",
+      "example": "Иван Петров"
+    },
+    "farmName": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The farm they speak AS in this conversation, or null. The farm is recorded once per conversation and never changed afterwards, so a person who leaves a farm is not relabelled. It is NAMED by its PUBLISHED public name whenever its page is live; otherwise by its registered name only once this person has written in the conversation; otherwise null. A recipient reached through a farm’s page who has not answered is therefore never shown by the registered name, which for a sole trader is often a person’s own.",
+      "example": "ЗК Победа"
+    }
+  },
+  "required": [
+    "displayName",
+    "farmName"
+  ],
+  "description": "Render «{displayName}, {farmName}» when both are present, the one that is present otherwise, and a NEUTRAL label («Потребител» / \\"Member\\") when both are null. Never an id, never an empty header. The same rules as a channel post’s author."
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: EditDirectMessage 1`] = `
 "{
   "type": "object",
@@ -15542,6 +15600,152 @@ exports[`API contract — per-schema snapshots schema: GrainSeasonCostRow 1`] = 
   ],
   "additionalProperties": {},
   "description": "Grain cost rolled up to a season, with cost per harvested hectare and per tonne. Per-unit figures are null when the yield register has no area/tonnage for the season, or when the costs span multiple currencies."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: HomeAwaitingAnswerBlock 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "state": {
+      "type": "string",
+      "enum": [
+        "ok",
+        "off",
+        "unavailable"
+      ],
+      "description": "\`ok\` — read; an empty list then means \\"nothing to show\\". \`off\` — a flag says this block does not exist for the caller: render NOTHING, not an empty card. \`unavailable\` — the server could not read this block; the other block is unaffected. Treat an unrecognised value as \`unavailable\`."
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "conversationId": {
+            "type": "string",
+            "description": "A direct conversation id; open it at the DM thread."
+          },
+          "lastMessageAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "preview": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The newest message text, or null when it was deleted."
+          }
+        },
+        "required": [
+          "conversationId",
+          "lastMessageAt",
+          "preview"
+        ]
+      }
+    },
+    "truncated": {
+      "type": "boolean",
+      "description": "True when only the caller's newest 20 conversations were checked and more exist."
+    }
+  },
+  "required": [
+    "state",
+    "items",
+    "truncated"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: HomeBlocks 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "generatedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "awaitingAnswer": {
+      "$ref": "#/components/schemas/HomeAwaitingAnswerBlock"
+    },
+    "topThreads": {
+      "$ref": "#/components/schemas/HomeTopThreadsBlock"
+    }
+  },
+  "required": [
+    "generatedAt",
+    "awaitingAnswer",
+    "topThreads"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: HomeTopThreadsBlock 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "state": {
+      "type": "string",
+      "enum": [
+        "ok",
+        "off",
+        "unavailable"
+      ],
+      "description": "\`ok\` — read; an empty list then means \\"nothing to show\\". \`off\` — a flag says this block does not exist for the caller: render NOTHING, not an empty card. \`unavailable\` — the server could not read this block; the other block is unaffected. Treat an unrecognised value as \`unavailable\`."
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "postId": {
+            "type": "string"
+          },
+          "channelId": {
+            "type": "string"
+          },
+          "channelNameBg": {
+            "type": "string"
+          },
+          "channelNameEn": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string",
+            "description": "Empty for a photo-only post."
+          },
+          "replyCount": {
+            "type": "integer"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "resolved": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "postId",
+          "channelId",
+          "channelNameBg",
+          "channelNameEn",
+          "kind",
+          "body",
+          "replyCount",
+          "createdAt",
+          "resolved"
+        ]
+      }
+    }
+  },
+  "required": [
+    "state",
+    "items"
+  ]
 }"
 `;
 
@@ -22182,6 +22386,11 @@ exports[`API contract — per-schema snapshots schema: OpenConversation 1`] = `
       "type": "string",
       "minLength": 1,
       "maxLength": 100
+    },
+    "tenantSlug": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100
     }
   },
   "required": [
@@ -23371,6 +23580,33 @@ exports[`API contract — per-schema snapshots schema: OwnerRent 1`] = `
     },
     "dueKg": {
       "type": "number"
+    },
+    "paidToDeceased": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "ownerId": {
+            "type": "string"
+          },
+          "fullName": {
+            "type": "string"
+          },
+          "eur": {
+            "type": "number"
+          },
+          "kg": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "ownerId",
+          "fullName",
+          "eur",
+          "kg"
+        ]
+      },
+      "description": "The part of \`paid\` handed to a deceased owner this person inherits from."
     }
   },
   "required": [
@@ -23385,7 +23621,8 @@ exports[`API contract — per-schema snapshots schema: OwnerRent 1`] = `
     "paidEur",
     "paidKg",
     "dueEur",
-    "dueKg"
+    "dueKg",
+    "paidToDeceased"
   ]
 }"
 `;
@@ -23501,6 +23738,19 @@ exports[`API contract — per-schema snapshots schema: OwnerRentRoll 1`] = `
               "string",
               "null"
             ]
+          },
+          "paidEur": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "What the contract already paid for the part not counted."
+          },
+          "paidKg": {
+            "type": [
+              "number",
+              "null"
+            ]
           }
         },
         "required": [
@@ -23510,7 +23760,9 @@ exports[`API contract — per-schema snapshots schema: OwnerRentRoll 1`] = `
           "propertyId",
           "cadastralId",
           "ownerId",
-          "fullName"
+          "fullName",
+          "paidEur",
+          "paidKg"
         ]
       },
       "description": "What could not be counted, never silently dropped."
@@ -28829,6 +29081,20 @@ exports[`API contract — per-schema snapshots schema: PublicProfilePromptDismis
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: PublicProfilePromptState 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "prompt": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "prompt"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: QueueStatement 1`] = `
 "{
   "type": "object",
@@ -30209,6 +30475,100 @@ exports[`API contract — per-schema snapshots schema: RememberedPointList 1`] =
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: RentPayout 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "number": {
+      "type": "integer",
+      "description": "The receipt number: continuous per farm, never reused."
+    },
+    "ownerId": {
+      "type": "string"
+    },
+    "seasonYear": {
+      "type": "integer"
+    },
+    "amountEur": {
+      "type": "number",
+      "description": "Rent in money."
+    },
+    "amountKg": {
+      "type": "number",
+      "description": "Produce handed over."
+    },
+    "convertedKg": {
+      "type": "number",
+      "description": "Produce paid in money instead of handed over."
+    },
+    "convertedEur": {
+      "type": "number",
+      "description": "What was paid for \`convertedKg\`, worked out by the server."
+    },
+    "pricePerTonneEur": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "description": "The season's price on the day it was recorded."
+    },
+    "method": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "CASH",
+        "BANK",
+        null
+      ]
+    },
+    "cadastralIds": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "paidAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "receivedBy": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Who took it, when that was not the owner."
+    },
+    "note": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "id",
+    "number",
+    "ownerId",
+    "seasonYear",
+    "amountEur",
+    "amountKg",
+    "convertedKg",
+    "convertedEur",
+    "pricePerTonneEur",
+    "method",
+    "cadastralIds",
+    "paidAt",
+    "receivedBy",
+    "note"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: RentRoll 1`] = `
 "{
   "type": "object",
@@ -30793,6 +31153,11 @@ exports[`API contract — per-schema snapshots schema: SendDirectMessage 1`] = `
       "type": "string",
       "minLength": 1,
       "maxLength": 200
+    },
+    "tenantSlug": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100
     }
   },
   "required": [

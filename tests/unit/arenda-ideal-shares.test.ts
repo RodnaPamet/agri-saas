@@ -47,6 +47,26 @@ describe('holdingsByProperty', () => {
         expect(formatFraction(r.holdings[0].share)).toBe('1/1');
     });
 
+    it('says how much came through each deceased person, and what each passed on', () => {
+        // A 1/2 → B 1/1; B died → C 1/3, D 2/3. C also holds 1/2 by deed.
+        const r = holdingsByProperty(
+            [{ id: 'a', deceased: true }, { id: 'b', deceased: true }, { id: 'c', deceased: false }, { id: 'd', deceased: false }],
+            [{ ownerId: 'a', propertyId: P, n: 1, d: 2 }, { ownerId: 'c', propertyId: P, n: 1, d: 2 }],
+            [
+                { deceasedId: 'a', heirId: 'b', n: 1, d: 1 },
+                { deceasedId: 'b', heirId: 'c', n: 1, d: 3 },
+                { deceasedId: 'b', heirId: 'd', n: 2, d: 3 },
+            ],
+        ).get(P)!;
+        const read = (m: Map<string, { n: number; d: number }>) => Object.fromEntries([...m].map(([id, f]) => [id, formatFraction(f)]));
+        const parts = (h: (typeof r.holdings)[number]) => h.parts.map((p) => `${formatFraction(p.share)} via ${p.via.join()}`).sort();
+        expect(r.holdings.map((h) => [h.ownerId, formatFraction(h.share), parts(h)]).sort()).toEqual([
+            ['c', '2/3', ['1/2 via ', '1/6 via b,a']],
+            ['d', '1/3', ['1/3 via b,a']],
+        ]);
+        expect(read(r.passedOn)).toEqual({ a: '1/2', b: '1/2' });
+    });
+
     it('names a deceased owner with no heirs recorded, and keeps the share with them', () => {
         const r = holdingsByProperty([{ id: 'a', deceased: true }], [{ ownerId: 'a', propertyId: P, n: 1, d: 4 }], []).get(P)!;
         expect(r.unresolved).toEqual(['a']);
