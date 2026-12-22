@@ -320,7 +320,7 @@ export const REFERENCED_FLAG_KEYS = [
  *
  * It also keeps the check's teeth for every other key — a genuinely
  * forgotten launch still turns `state` to `incomplete` and still fails the
- * workflow. The list is three entries and should stay tiny; an entry here is a
+ * workflow. The list is four entries and should stay tiny; an entry here is a
  * claim that somebody ruled, with the date.
  *
  * ## When a flag here goes live
@@ -332,6 +332,14 @@ export const REFERENCED_FLAG_KEYS = [
  * that outlives the thing it allowed.
  */
 export const DELIBERATELY_ROWLESS_FLAG_KEYS = [
+    // P11.8 (owner ruling 2026-12-21): the national registration switch. No
+    // row until launch is the decided state — the LAUNCH CONSOLE
+    // (`POST /api/admin/launch`) writes it, through `upsertFeatureFlag`, and
+    // a hand-inserted row would be a launch nobody recorded in the `launch`
+    // chain. Once launch has run the row exists for good (a rollback writes it
+    // back to its snapshot rather than deleting it), so this entry then shows
+    // under `staleDormantEntries` and is deleted in a follow-up.
+    'auth.open-registration',
     'auth.scim',
     'auth.tenant-sso',
     // OD32 (owner ruling 2026-12-21): notice scoring stays off until the

@@ -1547,6 +1547,92 @@ export async function readMyActivity(
     };
 }
 
+/** How far back «активна» reaches for the home block's top threads (P10.4). */
+export const TOP_THREADS_WINDOW_DAYS = 7;
+/** How many threads the home block shows. A glance, not a feed. */
+export const TOP_THREADS_LIMIT = 3;
+
+export interface TopThreadItem {
+    readonly post: ChannelPostView;
+    readonly channelId: string;
+    readonly channelNameBg: string;
+    readonly channelNameEn: string;
+}
+
+/**
+ * The home block's «активни теми» (P10.4, owner ruling 2026-12-21): the
+ * busiest threads in channels the caller has ALREADY JOINED.
+ *
+ * A READ over the caller's own memberships and nothing else. It never
+ * suggests a channel and never joins one — P9.2's rule
+ * (`channels-are-never-auto-joined`): a person who joined nothing gets an
+ * empty list, not a recommendation.
+ *
+ * - **Joined** is a `ChannelMembership` row of the caller's that is NOT
+ *   banned, in a channel that is not archived. Under `runInUserContext` the
+ *   membership policy admits the caller's OWN row only, which is exactly the
+ *   row this asks about, so the policy and the question agree.
+ * - **Active** is a top-level post with at least one reply written in the
+ *   last `TOP_THREADS_WINDOW_DAYS` days; the busiest by reply count comes
+ *   first, newest as the tie-break.
+ * - **Visible only.** A post the author retracted, a moderator removed or the
+ *   threshold hid is left out rather than collapsed: the feed keeps a hidden
+ *   parent so its replies have context, but a home block that promoted a
+ *   hidden post as a "top thread" would advertise it. Cards are out too — a
+ *   machine-written card is not a conversation.
+ * - People the caller blocked are left out IN the query, the feed's rule.
+ */
+export async function readTopThreads(
+    ctx: UserContext,
+    opts?: { now?: Date; limit?: number },
+): Promise<TopThreadItem[]> {
+    const now = opts?.now ?? new Date();
+    const since = new Date(now.getTime() - TOP_THREADS_WINDOW_DAYS * 86_400_000);
+    const limit = Math.min(Math.max(opts?.limit ?? TOP_THREADS_LIMIT, 1), 10);
+
+    const inner = await runInUserContext(ctx, async (tx) => {
+        const hidden = await blockedByMe(tx, ctx.userId);
+        const rows = await tx.channelPost.findMany({
+            where: {
+                parentPostId: null,
+                kind: { not: 'CARD' },
+                deletedAt: null,
+                removedByModerationAt: null,
+                autoHiddenAt: null,
+                ...(hidden.length > 0 ? { authorUserId: { notIn: hidden } } : {}),
+                channel: {
+                    archivedAt: null,
+                    memberships: { some: { userId: ctx.userId, bannedAt: null } },
+                },
+                replies: {
+                    some: {
+                        createdAt: { gte: since },
+                        deletedAt: null,
+                        removedByModerationAt: null,
+                        autoHiddenAt: null,
+                    },
+                },
+            },
+            orderBy: [{ replies: { _count: 'desc' } }, { createdAt: 'desc' }, { id: 'desc' }],
+            take: limit,
+            select: {
+                ...POST_VIEW_SELECT,
+                channel: { select: { id: true, nameBg: true, nameEn: true } },
+            },
+        });
+        const authors = await resolveAuthors(tx, rows);
+        return { rows, authors };
+    });
+
+    const authors = await completeBook(inner.authors, inner.rows);
+    return inner.rows.map((r) => ({
+        post: toPostView(r, authors),
+        channelId: r.channel.id,
+        channelNameBg: r.channel.nameBg,
+        channelNameEn: r.channel.nameEn,
+    }));
+}
+
 export async function readChannelFeed(
     ctx: UserContext,
     channelId: string,

@@ -3986,10 +3986,18 @@ because a prompt toward a dark surface advertises it. Funnel counters:
 `profile_prompt_shown`, `profile_published` — no ids.
 ### #2772 — the share kit, and why a listing shares its FARM's page
 
-Owner ruling 2026-12-20: **share kit only**. There is no `/go` resolver, and
-`/f/*` stays withdrawn from the AASA file — the iOS app has no farm screen, so a
-claimed path would hijack a link that works in every browser. Do not add either
-back on the strength of this section.
+Owner ruling 2026-12-20: **share kit only**. There is no `/go` resolver; do not
+add one on the strength of this section.
+
+**`/f/*` IS claimed in the AASA file**, and this paragraph said the opposite
+until 2026-12-21. The claim returned on 2026-11-12 (owner ruling, once
+agrent-ios#538 shipped `PublicFarmView` and its `onOpenURL` route), with
+`/f/*/opengraph-image` excluded first so crawlers still get the image. The live
+document at `https://app.agrent.bg/.well-known/apple-app-site-association`
+lists `/f/*/opengraph-image` (exclude), `/m/*` and `/f/*`, matching
+`APPLINK_COMPONENTS` in `src/lib/ios/app-site-association.ts`, whose docblock
+carries the history. Read that constant, not this sentence, for the current
+claim.
 
 **ONE panel, `src/components/share/ShareKitPanel.tsx`, on three surfaces**: the
 public page `/f/[handle]`, the profile editor once published, and an exchange
@@ -4082,6 +4090,40 @@ sets the cookie for any well-formed code, like the beacon; liveness and one's
 own code are refused at attribution. Staff-facing copy says «Заявки за
 обаждане», not «за достъп»: once registration is open a lead may want a call,
 not a key.
+
+### P10.4 — two person blocks on «Табло», and why prices and today's work are NOT among them
+
+«Чакат отговор» and «Активни теми» sit at the top of the existing dashboard,
+served by ONE read, `GET /api/t/{slug}/dashboard/home` (`getHomeBlocks`), for
+the web and iOS. They are not a nav destination; «Табло» is the screen's name
+(«Начало» was only the roadmap's working name). No "followed farms". Note:
+`docs/implementation-notes/2026-12-21-p10-4-home-blocks.md`.
+
+**A price block and a «Днес в стопанството» block were built and REMOVED
+before merge** (owner ruling 2026-12-22). «Табло» already shows prices in
+`MarketTrendsWidget` and today's work in `MyFarmTasksCard` /
+`RecentJournalCard`. The copies read from different sources, so a farmer could
+see two different wheat prices, or "3 tasks today" under a greeting saying
+there are none. They were also taken out of the PAYLOAD, not only the page:
+removing a field after iOS decodes it is a breaking change. Extend the
+existing card; do not add a second.
+
+**Every block carries a `state`, and a failing block never fails the read.**
+`off` (a flag says the block does not exist for this person — render NOTHING),
+`unavailable` (could not read; logged) and `ok`. Only an `ok` with an empty
+list may render as "nothing here".
+
+**Two contexts.** DMs and channels are person-scoped (`app.user_id`, #1664), so
+the route resolves a `UserContext` beside the tenant one; an API key is not a
+person and gets both blocks `off` rather than a refused read. The DM block
+depends on NO module (P8.4) — only `social.direct-messages`. Top threads gates
+on `social.channels` and reads ONLY channels the person has joined (unbanned,
+not archived): it never suggests one, which is P9.2's rule.
+
+**Not persisted, `no-store`.** The DM block carries another person's words, so
+`/dashboard/home` is not in `PERSISTABLE_PATHS`. The MECHANISATOR persona never
+reaches it: `/dashboard/` is outside `isOperatorAllowedPath`, and the usecase
+refuses the role too.
 
 ### P10.8 — «Предположение на ИИ», and why the photo is never stored
 
@@ -4808,12 +4850,13 @@ Two things about that which are easy to get wrong. The farm is **supplied by
 the client** as `tenantSlug` and checked against an ACTIVE membership — #2989
 assumed a slug in the path, and there is none, because channel routes are
 person-scoped; an absent slug records NULL rather than guessing. And
-`PersonProfile` has RLS **disabled** (measured, `relrowsecurity` false), so the
-`published: true` clause in `resolveAuthors` is the ONLY thing withholding an
-unpublished name — the inverted posture P5.6a names, which is why the test
-asserts an unpublished profile is not rendered rather than only that a
-published one is. #3007 proposes the policy that would make the database the
-backstop again.
+`PersonProfile` has had RLS **since #3007** (`20261113030000_person_profile_rls`):
+a published row is readable by any signed-in person, your own row by you, and
+only your own row is insertable or updatable; there is no DELETE arm because
+erasure runs privileged. Until then RLS was disabled and the
+`published: true` clause in `resolveAuthors` was the only thing withholding an
+unpublished name. That clause stays — the test still asserts an unpublished
+profile is not rendered — but the database is the backstop again.
 
 **The entry point is part of the feature, not a nicety.** Production held
 **zero** `PersonProfile` rows because nothing ever wrote one, so without a way

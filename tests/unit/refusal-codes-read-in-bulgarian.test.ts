@@ -1674,6 +1674,30 @@ describe('#1918 batch 13 — the last fourteen, and the backlog reaches zero', (
         },
     );
 
+    // Rent paid out per person (#3636).
+    const BATCH_3636: ReadonlyArray<[code: string, english: string]> = [
+        ['LEASE_PAID_PER_PERSON', 'The rent on this contract is paid out per person.'],
+        ['RENT_PAYOUT_NOT_FOUND', 'This payout was not found.'],
+        ['RENT_PAYOUT_NO_MONEY_RENT', 'This person has no rent in money for this season.'],
+        ['RENT_PAYOUT_NO_RENT_IN_KIND', 'This person has no rent in kind for this season.'],
+        ['RENT_PRICE_NOT_SET', "Set the season's price per tonne first."],
+        ['RENT_PRICE_CHANGED', 'The price for rent in kind has changed. Check the sum and record it again.'],
+        ['LAND_OWNER_HAS_PAYOUTS', 'Rent paid to this person is on record. If they were entered twice, remove the other record.'],
+    ];
+
+    it('ranges over the #3636 batch — the denominator', () => {
+        expect(BATCH_3636.length).toBe(7);
+    });
+
+    it.each(BATCH_3636.map(([c, e]) => [c, e] as const))('#3636: %s is replaced with Bulgarian', async (code, english) => {
+        getRequestContext.mockReturnValue({ requestId: 'r1', startTime: 0, uiLanguage: 'bg' });
+        const p = payload(code, english);
+        await localizeErrorPayload(p);
+        expect(`${code}: ${p.error.message}`).toMatch(/[А-Яа-я]/);
+        expect(p.error.message).not.toBe(english);
+        expect(p.error.message).not.toBe(code);
+    });
+
     it('ACCOUNT_ALREADY_ERASED no longer passes its own code as the message', () => {
         const src = readFileSync(`${REPO_ROOT}/src/app/api/account/deletion/route.ts`, 'utf8');
         // Both sites. A count, not a boolean: the first fix I wrote asserted

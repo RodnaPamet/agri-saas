@@ -1491,7 +1491,27 @@
       "documented": true
     },
     {
+      "path": "/api/t/{tenantSlug}/arenda/rent/payouts",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/t/{tenantSlug}/arenda/rent/payouts/{payoutId}",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/t/{tenantSlug}/arenda/rent/payouts/{payoutId}/receipt",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/arenda/rent/price",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/t/{tenantSlug}/arenda/rent/statement",
       "status": "live",
       "documented": true
     },
@@ -1701,6 +1721,11 @@
     },
     {
       "path": "/api/t/{tenantSlug}/dashboard/ag",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/t/{tenantSlug}/dashboard/home",
       "status": "live",
       "documented": true
     },

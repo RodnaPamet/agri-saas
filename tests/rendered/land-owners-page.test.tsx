@@ -8,7 +8,7 @@
  */
 import { readCatalogue } from '../helpers/catalogue';
 import * as React from 'react';
-import { render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 
 jest.mock('next/navigation', () => ({
     useRouter: () => ({ push: jest.fn(), replace: jest.fn(), refresh: jest.fn(), prefetch: jest.fn() }),
@@ -24,6 +24,13 @@ jest.mock('@/lib/tenant-context-provider', () => ({
 }));
 
 jest.mock('@/lib/api-client', () => ({ apiPost: jest.fn(), apiPatch: jest.fn(), apiPut: jest.fn(), apiDelete: jest.fn() }));
+
+// The undo window is the hook's own; here only what the page does with its outcome.
+let undoable: { onError?: (e: unknown) => void } = {};
+jest.mock('@/components/ui/hooks', () => ({
+    ...jest.requireActual('@/components/ui/hooks'),
+    useToastWithUndo: () => (o: typeof undoable) => { undoable = o; },
+}));
 
 const OWNERS = [
     {
@@ -91,6 +98,21 @@ describe('the owners and heirs register', () => {
         mount(true);
         expect(within(document.getElementById('land-owner-o1')!).getByRole('button', { name: COPY.heirs })).toBeInTheDocument();
         expect(within(document.getElementById('land-owner-o2')!).queryByRole('button', { name: COPY.heirs })).toBeNull();
+    });
+
+    it('says why a person was not removed, and puts them back', () => {
+        mount(true);
+        const press = () => fireEvent.click(within(document.getElementById('land-owner-o1')!).getByRole('button', { name: COPY.remove }));
+        press();
+        expect(document.getElementById('land-owner-o1')).toBeNull();
+        act(() => undoable.onError?.({ code: 'LAND_OWNER_HAS_PAYOUTS', status: 400, message: 'paid before' }));
+        expect(document.getElementById('land-owner-o1')).not.toBeNull();
+        expect(screen.getByRole('alert')).toHaveTextContent('paid before');
+        // A new try starts clean, and a lost connection is not quoted in English.
+        press();
+        expect(screen.queryByRole('alert')).toBeNull();
+        act(() => undoable.onError?.(new TypeError('Failed to fetch')));
+        expect(screen.getByRole('alert')).toHaveTextContent(COPY.saveFailed);
     });
 
     it('lists the имоти by КИ, with their местност, and offers to add one to a writer', () => {
