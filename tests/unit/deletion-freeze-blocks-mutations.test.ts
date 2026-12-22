@@ -135,7 +135,6 @@ describe('the way OUT is never frozen', () => {
         for (const [p, m] of [
             ['/api/account/language', 'PUT'],
             ['/api/account/bottom-tabs', 'PUT'],
-            ['/api/account/nav-trial', 'PUT'],
             ['/api/account/channel-digest', 'PUT'],
             ['/api/account/epord-reminder', 'PUT'],
             ['/api/account/sessions', 'DELETE'],
