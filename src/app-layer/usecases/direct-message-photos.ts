@@ -40,7 +40,6 @@
  * media rather than a copy of it.
  */
 import { randomUUID } from 'crypto';
-import type { Readable } from 'node:stream';
 
 import prisma from '@/lib/prisma';
 import { codedBadRequest, codedNotFound } from '@/lib/errors/types';
@@ -53,6 +52,7 @@ import { runInUserContext } from '@/lib/db-context';
 import { publishPersonEvent } from '@/lib/notifications/notification-bus';
 import type { UserContext } from '@/app-layer/types';
 import { assertMaySeeMessage, assertMayWriteToConversation, cleanCaption } from './direct-messages';
+import { storedAttachment, type StoredAttachment } from './channel-media';
 
 /**
  * Cap on what a caller may upload, mirroring `AVATAR_UPLOAD_MAX_BYTES`.
@@ -272,7 +272,7 @@ export async function sendDirectPhoto(
 export async function readDirectPhoto(
     ctx: UserContext,
     messageId: string,
-): Promise<{ stream: Readable; mime: string; sha256: string | null }> {
+): Promise<StoredAttachment> {
     await assertMaySeeMessage(ctx, messageId, notThere);
     const row = await runInUserContext(ctx, async (db) =>
         db.directMessage.findUnique({
@@ -281,6 +281,7 @@ export async function readDirectPhoto(
                 attachmentKey: true,
                 attachmentMime: true,
                 attachmentSha256: true,
+                attachmentBytes: true,
                 deletedAt: true,
             },
         }),
@@ -290,15 +291,12 @@ export async function readDirectPhoto(
     // photograph on it, or retracted. Telling them apart would disclose which.
     if (!row || !row.attachmentKey || row.deletedAt) notThere();
 
-    return {
-        stream: getStorageProvider().readStream(row.attachmentKey),
-        // Stored per message rather than assumed, because the stripper
-        // preserves the input format — a conversation can hold a JPEG and a
-        // PNG, and serving both as one type is how `nosniff` turns into a
-        // broken image.
-        mime: row.attachmentMime ?? 'application/octet-stream',
-        sha256: row.attachmentSha256,
-    };
+    return storedAttachment(
+        row.attachmentKey,
+        row.attachmentMime ?? 'application/octet-stream',
+        row.attachmentSha256,
+        row.attachmentBytes,
+    );
 }
 
 /**

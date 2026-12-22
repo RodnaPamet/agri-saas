@@ -62,6 +62,8 @@ import {
     MessageReactionSchema,
 } from '@/lib/schemas';
 import {
+    BYTE_RANGE_DESCRIPTION,
+    BYTE_RANGE_RESPONSES,
     UPLOAD_BODY_LIMIT_413,
     UPLOAD_LENGTH_REQUIRED_411,
     codedErrorResponses,
@@ -417,11 +419,15 @@ export function registerDirectMessagePaths(registry: OpenAPIRegistry): void {
         description:
             'Streams the stored image, as the type recorded at upload. **The gate is RLS, not a check in the route**: the storage key is resolved under a person context where `direct_message_select` admits a participant\'s rows and nobody else\'s, so a non-participant\'s lookup returns nothing and the empty result becomes the not-found. That is also what makes an orphaned object unreachable — the bytes are written before the row, and a key is only ever reached through a row.\n\n'
             + '`no-store` and no ETag, unlike the avatar route: an avatar is low-sensitivity and shown across member lists, while a photograph sent privately must not sit in a shared cache on a phone that may be lost, sold or handed on.\n\n'
-            + 'A RETRACTED message serves nothing. Deleting clears the attachment columns and removes the object, in that order, so the key stops resolving before the bytes go.',
+            + 'A RETRACTED message serves nothing. Deleting clears the attachment columns and removes the object, in that order, so the key stops resolving before the bytes go.'
+            + '\n\n' + BYTE_RANGE_DESCRIPTION,
         tags: TAGS,
-        extraResponses: codedErrorResponses({
-            404: 'CONVERSATION_NOT_FOUND. Five causes, one answer: no such message, not a participant, blocked by the other participant, no photograph on it, or retracted.',
-        }),
+        extraResponses: {
+            ...BYTE_RANGE_RESPONSES,
+            ...codedErrorResponses({
+                404: 'CONVERSATION_NOT_FOUND. Five causes, one answer: no such message, not a participant, blocked by the other participant, no photograph on it, or retracted.',
+            }),
+        },
         success: {
             status: 200,
             description: 'The image bytes, as `image/jpeg`, `image/png` or `image/webp` — whichever the upload sniffed.',

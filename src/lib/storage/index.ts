@@ -27,6 +27,7 @@ export type {
     DownloadUrlOptions,
     UploadUrlOptions,
     SignedUploadTarget,
+    ByteRange,
 } from './types';
 
 // ─── Provider Singleton ───
