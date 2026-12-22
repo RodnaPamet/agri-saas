@@ -15,6 +15,15 @@
  * re-reads the list; a farm no longer listed was handed over. Only a re-read
  * that still lists it says the handover did not happen.
  *
+ * A farm that is gone names the person this tab SENT, never whoever the
+ * picker shows now: the picker can move while an answer is unknown. And it
+ * names nobody when it cannot know — after `FARM_NOT_OWNED` (another tab, or
+ * an earlier attempt, may have handed it to someone else), or when a second
+ * attempt went to a different person before the first was settled. Then it
+ * says «Стопанството вече има друг собственик или не изисква действие.», the
+ * phone's sentence. A 401 means this session is over, so the row offers
+ * signing in again rather than checking again.
+ *
  * State holds discriminants and codes, never rendered copy (see `DeviceList`).
  */
 import { useEffect, useRef, useState } from 'react';
@@ -48,16 +57,25 @@ export type FarmsState =
     | { status: 'loading' }
     | { status: 'ready'; farms: FarmLeftWithoutOwner[] }
     | { status: 'failed' }
+    /** The check answered 401: this session is over. */
+    | { status: 'signedOut' }
     /** The person chose to go on after a failed check. */
     | { status: 'skipped' };
 
-/** Per farm: handed to someone (their display label), or left. */
-type Resolution = { kind: 'handedOver'; name: string } | { kind: 'skipped' };
+/**
+ * Per farm: handed to a named person, gone to an owner this tab cannot name,
+ * or left.
+ */
+type Resolution = { kind: 'handedOver'; name: string } | { kind: 'ownerUnknown' } | { kind: 'skipped' };
+
+/** Where «Влезте отново» goes: back to the deletion section. */
+export const SIGN_IN_AGAIN_HREF = `/login?next=${encodeURIComponent('/account/security')}`;
 
 /** The farms check, as the state it leads to — never throws. */
 export async function fetchSoleOwnerFarms(): Promise<FarmsState> {
     try {
         const res = await fetch('/api/account/deletion/farms', { cache: 'no-store' });
+        if (res.status === 401) return { status: 'signedOut' };
         if (!res.ok) return { status: 'failed' };
         const data = (await res.json()) as { farms: FarmLeftWithoutOwner[] };
         return { status: 'ready', farms: data.farms };
@@ -135,7 +153,10 @@ export function SoleOwnerFarmList({
                         locked={locked}
                         allowSkip={allowSkip}
                         onHandedOver={(name) =>
-                            setResolved((r) => ({ ...r, [farm.tenantSlug]: { kind: 'handedOver', name } }))
+                            setResolved((r) => ({
+                                ...r,
+                                [farm.tenantSlug]: name === null ? { kind: 'ownerUnknown' } : { kind: 'handedOver', name },
+                            }))
                         }
                         onSkip={() => setResolved((r) => ({ ...r, [farm.tenantSlug]: { kind: 'skipped' } }))}
                     />
@@ -145,8 +166,17 @@ export function SoleOwnerFarmList({
     );
 }
 
-/** 'unknown' while re-reading, 'unknownStill' if the re-read failed too. */
-type Failure = null | 'generic' | 'notHandedOver' | 'unknown' | 'unknownStill' | string;
+/**
+ * 'unknown' while re-reading, 'unknownStill' if the re-read failed too,
+ * 'signedOut' if it answered 401.
+ */
+type Failure = null | 'generic' | 'notHandedOver' | 'unknown' | 'unknownStill' | 'signedOut' | string;
+
+/**
+ * An attempt whose outcome is not known: who it was SENT to, or null when
+ * more than one person may have been sent.
+ */
+type Unsettled = { name: string | null } | null;
 
 function FarmRow({
     farm,
@@ -160,10 +190,12 @@ function FarmRow({
     resolution: Resolution | undefined;
     locked: boolean;
     allowSkip: boolean;
-    onHandedOver: (name: string) => void;
+    /** Null: the farm is gone, to an owner this tab cannot name. */
+    onHandedOver: (name: string | null) => void;
     onSkip: () => void;
 }) {
     const t = useTranslations('account.security.deletion.farms');
+    const section = useTranslations('account.security.deletion');
     const roles = useTranslations('authEnums.role');
     const errors = useTranslations('errors');
 
@@ -172,6 +204,7 @@ function FarmRow({
     const [busy, setBusy] = useState(false);
     /** A refusal code, or one of the row's own outcomes — the copy is chosen at render. */
     const [failure, setFailure] = useState<Failure>(null);
+    const [unsettled, setUnsettled] = useState<Unsettled>(null);
 
     // Focus follows the decision: the row's own status once it is resolved, so
     // a keyboard or screen-reader user is not left on a control that is gone.
@@ -188,25 +221,38 @@ function FarmRow({
     const picked = farm.candidates.find((c) => c.userId === pickedId) ?? null;
     const pickedName = picked ? (names.get(picked.userId) ?? picked.email) : '';
 
-    /** Did it happen? The list is the answer: a farm no longer listed was handed over. */
-    const settleUnknown = async (name: string) => {
+    /**
+     * Did it happen? The list is the answer: a farm no longer listed was
+     * handed over — to `who`, or to somebody this tab cannot name (null).
+     */
+    const settleUnknown = async (who: string | null) => {
+        setUnsettled({ name: who });
         setFailure('unknown');
         const next = await fetchSoleOwnerFarms();
+        if (next.status === 'signedOut') {
+            setFailure('signedOut');
+            return;
+        }
         if (next.status !== 'ready') {
             setFailure('unknownStill');
             return;
         }
+        // Still listed: still this person's, so no attempt took effect.
+        setUnsettled(null);
         if (next.farms.some((f) => f.tenantSlug === farm.tenantSlug)) {
             setFailure('notHandedOver');
             return;
         }
         setFailure(null);
-        onHandedOver(name);
+        onHandedOver(who);
     };
 
     const handOver = async () => {
         if (!picked) return;
         const name = picked.name ?? picked.email;
+        // If an earlier attempt to somebody else is still unsettled, a lost
+        // answer now could mean either of them.
+        const who = unsettled && unsettled.name !== name ? null : name;
         setBusy(true);
         setFailure(null);
         try {
@@ -218,16 +264,24 @@ function FarmRow({
                     body: JSON.stringify({ tenantSlug: farm.tenantSlug, newOwnerUserId: picked.userId }),
                 });
             } catch {
-                await settleUnknown(name);
+                await settleUnknown(who);
                 return;
             }
             if (res.ok) {
+                // This request made them the owner; nothing earlier did, or
+                // this one would have been refused.
+                setUnsettled(null);
                 onHandedOver(name);
                 return;
             }
             const code = await errorCodeOf(res);
-            if (res.status === 401 || res.status >= 500 || code === 'FARM_NOT_OWNED') {
-                await settleUnknown(name);
+            if (code === 'FARM_NOT_OWNED') {
+                // Not this person's any more — but to whom, this tab cannot say.
+                await settleUnknown(null);
+                return;
+            }
+            if (res.status === 401 || res.status >= 500) {
+                await settleUnknown(who);
                 return;
             }
             setFailure(code ?? 'generic');
@@ -246,6 +300,8 @@ function FarmRow({
                 return t('handoverUnknown', { farm: farm.farmName });
             case 'unknownStill':
                 return t('handoverUnknownStill', { farm: farm.farmName });
+            case 'signedOut':
+                return t('handoverSignedOut', { farm: farm.farmName });
             case 'notHandedOver':
             case 'generic':
                 return t('handoverFailed');
@@ -265,6 +321,10 @@ function FarmRow({
             ) : resolution?.kind === 'handedOver' ? (
                 <p ref={outcomeRef} tabIndex={-1} role="status" className="text-xs text-content-success outline-none">
                     {t('done', { name: resolution.name, farm: farm.farmName })}
+                </p>
+            ) : resolution?.kind === 'ownerUnknown' ? (
+                <p ref={outcomeRef} tabIndex={-1} role="status" className="text-xs text-content-muted outline-none">
+                    {t('ownerUnknown')}
                 </p>
             ) : resolution?.kind === 'skipped' ? (
                 <p ref={outcomeRef} tabIndex={-1} role="status" className="text-xs text-content-warning outline-none">
@@ -301,7 +361,7 @@ function FarmRow({
                             <Button
                                 variant="secondary"
                                 onClick={() => setConfirming(true)}
-                                disabled={locked || busy || !picked || failure === 'unknown'}
+                                disabled={locked || busy || !picked || failure === 'unknown' || failure === 'signedOut'}
                             >
                                 {t('handOver')}
                             </Button>
@@ -311,16 +371,24 @@ function FarmRow({
                         <p
                             role="status"
                             className={
-                                failure === 'unknown' || failure === 'unknownStill'
+                                failure === 'unknown' || failure === 'unknownStill' || failure === 'signedOut'
                                     ? 'text-xs text-content-warning'
                                     : 'text-xs text-content-error'
                             }
                         >
                             {failureText}
+                            {failure === 'signedOut' ? (
+                                <>
+                                    {' '}
+                                    <a href={SIGN_IN_AGAIN_HREF} className="underline underline-offset-2">
+                                        {section('signInAgain')}
+                                    </a>
+                                </>
+                            ) : null}
                         </p>
                     ) : null}
-                    {failure === 'unknownStill' && picked ? (
-                        <Button variant="ghost" onClick={() => void settleUnknown(picked.name ?? picked.email)}>
+                    {failure === 'unknownStill' && unsettled ? (
+                        <Button variant="ghost" onClick={() => void settleUnknown(unsettled.name)}>
                             {t('checkAgain')}
                         </Button>
                     ) : null}
@@ -331,7 +399,7 @@ function FarmRow({
                         <Button
                             variant="ghost"
                             onClick={onSkip}
-                            disabled={locked || busy || failure === 'unknown'}
+                            disabled={locked || busy || failure === 'unknown' || failure === 'signedOut'}
                         >
                             {t('skip')}
                         </Button>

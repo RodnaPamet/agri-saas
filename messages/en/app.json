@@ -6035,12 +6035,15 @@
                     },
                     "failed": {
                         "load": "We could not check your farms. Please try again.",
-                        "cancel": "The deletion was not cancelled. Please try again."
+                        "cancel": "The deletion was not cancelled. Please try again.",
+                        "signedOut": "Your session has ended."
                     },
                     "farms": {
                         "loading": "Checking your farms…",
                         "handoverUnknown": "We do not know whether “{farm}” was handed over — checking.",
                         "handoverUnknownStill": "We could not check whether “{farm}” was handed over. Check again before you try again.",
+                        "ownerUnknown": "The farm already has another owner or needs no action.",
+                        "handoverSignedOut": "We could not check whether “{farm}” was handed over, because your session has ended.",
                         "checkAgain": "Check again",
                         "handoverFailed": "Ownership was not handed over. Try again or choose someone else.",
                         "confirmBody": "The change takes effect at once. If you later cancel the deletion of your account, it will not be undone.",
@@ -7520,7 +7523,9 @@
             "pending": "Your account will be deleted on {date}. You can cancel even while access is suspended.",
             "cancel": "Cancel deletion",
             "cancelled": "The deletion is cancelled. Access to the account stays suspended.",
-            "failed": "The deletion was not cancelled. Please try again."
+            "failed": "The deletion was not cancelled. Please try again.",
+            "signedOut": "Your session has ended.",
+            "signInAgain": "Sign in again"
         },
         "title": "Your account is suspended",
         "body": "You cannot open your farm while the suspension is in force. Everything already recorded is kept.",

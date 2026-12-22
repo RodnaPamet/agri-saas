@@ -21,7 +21,7 @@ import { useDateFormat } from '@/lib/i18n/use-date-format';
 export function CancelErasure({ erasesAt }: { erasesAt: string }) {
     const t = useTranslations('suspended.erasure');
     const { formatDate } = useDateFormat();
-    const [state, setState] = useState<'idle' | 'busy' | 'cancelled' | 'failed'>('idle');
+    const [state, setState] = useState<'idle' | 'busy' | 'cancelled' | 'failed' | 'signedOut'>('idle');
 
     if (state === 'cancelled') {
         return (
@@ -35,7 +35,8 @@ export function CancelErasure({ erasesAt }: { erasesAt: string }) {
         setState('busy');
         try {
             const res = await fetch('/api/account/deletion', { method: 'DELETE' });
-            setState(res.ok ? 'cancelled' : 'failed');
+            // A 401 is a session that is over: signing in again, not retrying.
+            setState(res.ok ? 'cancelled' : res.status === 401 ? 'signedOut' : 'failed');
         } catch {
             setState('failed');
         }
@@ -50,6 +51,13 @@ export function CancelErasure({ erasesAt }: { erasesAt: string }) {
             {state === 'failed' ? (
                 <p role="status" className="text-xs text-content-error">
                     {t('failed')}
+                </p>
+            ) : state === 'signedOut' ? (
+                <p role="status" className="text-xs text-content-error">
+                    {t('signedOut')}{' '}
+                    <a href={`/login?next=${encodeURIComponent('/suspended')}`} className="underline underline-offset-2">
+                        {t('signInAgain')}
+                    </a>
                 </p>
             ) : null}
         </div>

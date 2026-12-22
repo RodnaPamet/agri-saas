@@ -47,6 +47,7 @@ import { Input } from '@/components/ui/input';
 import { Heading } from '@/components/ui/typography';
 import {
     fetchSoleOwnerFarms,
+    SIGN_IN_AGAIN_HREF,
     SoleOwnerFarmList,
     type FarmsState,
 } from '@/components/account/SoleOwnerFarms';
@@ -86,7 +87,7 @@ export function DeleteAccountSection({
     const [word, setWord] = useState('');
     const [busy, setBusy] = useState(false);
     const [requestOutcome, setRequestOutcome] = useState<RequestOutcome>(null);
-    const [cancelState, setCancelState] = useState<'idle' | 'failed' | 'done'>('idle');
+    const [cancelState, setCancelState] = useState<'idle' | 'failed' | 'signedOut' | 'done'>('idle');
 
     // Focus follows the step, so a keyboard or screen-reader user is taken to
     // what just appeared rather than left on a button that is gone.
@@ -188,6 +189,10 @@ export function DeleteAccountSection({
         setBusy(true);
         try {
             const res = await fetch('/api/account/deletion', { method: 'DELETE' });
+            if (res.status === 401) {
+                setCancelState('signedOut');
+                return;
+            }
             if (!res.ok) throw new Error('cancel');
             setDeletion(null);
             setStage('idle');
@@ -214,7 +219,10 @@ export function DeleteAccountSection({
     const allResolved = farms.status === 'skipped' || (farms.status === 'ready' && rowsResolved);
     const wordMatches = word.trim().toLocaleUpperCase() === t('confirmWord').toLocaleUpperCase();
 
-    const farmRows = (allowSkip: boolean) => (
+    // Mounted only once the list is READY: an empty list reports "every farm
+    // decided", which while it is still loading would be a lie.
+    const farmRows = (allowSkip: boolean) =>
+        farms.status !== 'ready' ? null : (
         <SoleOwnerFarmList
             key={runId}
             farms={listed}
@@ -224,8 +232,18 @@ export function DeleteAccountSection({
         />
     );
 
+    const signInAgain = (
+        <a href={SIGN_IN_AGAIN_HREF} className="underline underline-offset-2">
+            {t('signInAgain')}
+        </a>
+    );
+
     const farmsFailure =
-        farms.status === 'failed' ? (
+        farms.status === 'signedOut' ? (
+            <p role="status" className="text-xs text-content-error">
+                {t('failed.signedOut')} {signInAgain}
+            </p>
+        ) : farms.status === 'failed' ? (
             <div className="space-y-compact">
                 <p role="status" className="text-xs text-content-error">
                     {t('failed.load')}
@@ -264,6 +282,10 @@ export function DeleteAccountSection({
                             {cancelState === 'failed' ? (
                                 <p role="status" className="text-xs text-content-error">
                                     {t('failed.cancel')}
+                                </p>
+                            ) : cancelState === 'signedOut' ? (
+                                <p role="status" className="text-xs text-content-error">
+                                    {t('failed.signedOut')} {signInAgain}
                                 </p>
                             ) : null}
                         </div>
@@ -354,7 +376,7 @@ export function DeleteAccountSection({
                                 <Button
                                     variant="destructive"
                                     onClick={request}
-                                    disabled={busy || !wordMatches}
+                                    disabled={busy || !wordMatches || !allResolved}
                                     id="confirm-account-deletion"
                                 >
                                     {t('confirmAction')}
@@ -381,9 +403,7 @@ export function DeleteAccountSection({
                                 >
                                     {t(`requestOutcome.${requestOutcome}`)}{' '}
                                     {requestOutcome !== 'failed' ? (
-                                        <a href="/login?next=/account/security" className="underline underline-offset-2">
-                                            {t('signInAgain')}
-                                        </a>
+                                        signInAgain
                                     ) : null}
                                 </p>
                             ) : null}

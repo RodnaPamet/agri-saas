@@ -310,6 +310,47 @@ describe('DeleteAccountSection', () => {
         expect(await screen.findByText(`${FARMS}.row:Изгрев|2`)).toBeInTheDocument();
     });
 
+    it('a 401 on the farms check offers signing in again, not a retry', async () => {
+        const user = userEvent.setup();
+        serve([], { 'GET /api/account/deletion/farms': () => respond(401) });
+        renderIdle();
+        await user.click(screen.getByRole('button', { name: `${D}.start` }));
+        expect(await screen.findByText(new RegExp(`${D}.failed.signedOut`))).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: `${D}.signInAgain` })).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: `${D}.retry` })).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: `${D}.continue` })).toBeDisabled();
+    });
+
+    it('the continue button is never enabled, even for one render, while a farm is undecided', async () => {
+        // An empty list reports "every farm decided"; mounted while the check
+        // was failing or loading, it left that verdict behind for the first
+        // render of the real list.
+        const user = userEvent.setup();
+        let attempts = 0;
+        serve([], {
+            'GET /api/account/deletion/farms': () => (++attempts === 1 ? respond(503) : respond(200, { farms: [IZGREV] })),
+        });
+        renderIdle();
+        await user.click(screen.getByRole('button', { name: `${D}.start` }));
+        await screen.findByText(`${D}.failed.load`);
+        const button = screen.getByRole('button', { name: `${D}.continue` });
+        expect(button).toBeDisabled();
+
+        const enabledAt: string[] = [];
+        const observer = new MutationObserver((records) => {
+            for (const r of records) if (r.attributeName === 'disabled' && !(r.target as HTMLButtonElement).disabled) enabledAt.push('x');
+            for (const r of records) if (r.attributeName === 'disabled' && r.oldValue !== null) enabledAt.push('was-disabled');
+        });
+        observer.observe(button, { attributes: true, attributeOldValue: true });
+        await user.click(screen.getByRole('button', { name: `${D}.retry` }));
+        await screen.findByText(`${FARMS}.row:Изгрев|2`);
+        await new Promise((r) => setTimeout(r, 0));
+        observer.disconnect();
+
+        expect(enabledAt).toEqual([]);
+        expect(button).toBeDisabled();
+    });
+
     it('going on without the check opens the confirm step and says the farms were not checked', async () => {
         const user = userEvent.setup();
         serve([], { 'GET /api/account/deletion/farms': () => respond(503) });
@@ -344,6 +385,8 @@ describe('DeleteAccountSection', () => {
             ['a 5xx', () => respond(502)],
             ['FARM_NOT_OWNED', () => respond(404, { error: { code: 'FARM_NOT_OWNED' } })],
         ];
+        /** After these the farm went to the person sent; after FARM_NOT_OWNED, to nobody this tab can name. */
+        const namesSent = (label: string) => label !== 'FARM_NOT_OWNED';
 
         async function handOverIzgrev(user: ReturnType<typeof userEvent.setup>) {
             await user.click(screen.getByRole('button', { name: `${D}.start` }));
@@ -363,7 +406,12 @@ describe('DeleteAccountSection', () => {
             renderIdle();
             await handOverIzgrev(user);
 
-            expect(await screen.findByText(`${FARMS}.done:Мария|Изгрев`)).toBeInTheDocument();
+            if (namesSent(_l)) {
+                expect(await screen.findByText(`${FARMS}.done:Мария|Изгрев`)).toBeInTheDocument();
+            } else {
+                expect(await screen.findByText(`${FARMS}.ownerUnknown`)).toBeInTheDocument();
+                expect(screen.queryByText(/\.done:/)).not.toBeInTheDocument();
+            }
             expect(farmsReads).toBe(2);
             expect(screen.queryByText(`${FARMS}.handoverFailed`)).not.toBeInTheDocument();
             expect(screen.getByRole('button', { name: `${D}.continue` })).toBeEnabled();
@@ -399,6 +447,118 @@ describe('DeleteAccountSection', () => {
             expect(screen.queryByText(`${FARMS}.handoverFailed`)).not.toBeInTheDocument();
             await user.click(screen.getByRole('button', { name: `${FARMS}.checkAgain` }));
             expect(await screen.findByText(`${FARMS}.done:Мария|Изгрев`)).toBeInTheDocument();
+        });
+
+        const TWO: Farm = {
+            ...IZGREV,
+            candidates: [
+                { userId: 'u-2', name: 'Мария', email: 'maria@example.com', role: 'EDITOR' },
+                { userId: 'u-3', name: 'Иван', email: 'ivan@example.com', role: 'ADMIN' },
+            ],
+        };
+        async function pick(user: ReturnType<typeof userEvent.setup>, label: string) {
+            await user.click(await screen.findByRole('combobox', { name: `${FARMS}.picker` }));
+            await user.click(await screen.findByRole('option', { name: label }));
+        }
+
+        it('(A) the row names the person SENT, not whoever the picker shows when it settles', async () => {
+            const user = userEvent.setup();
+            let farmsReads = 0;
+            serve([TWO], {
+                // The hand-over to Мария commits, but its answer is lost …
+                'POST /api/account/deletion/handover': () => respond(503),
+                'GET /api/account/deletion/farms': () => {
+                    farmsReads += 1;
+                    if (farmsReads === 1) return respond(200, { farms: [TWO] });
+                    if (farmsReads === 2) return respond(500); // … and so is the re-read.
+                    return respond(200, { farms: [] });
+                },
+            });
+            renderIdle();
+            await user.click(screen.getByRole('button', { name: `${D}.start` }));
+            await pick(user, `Мария — ${ROLE('EDITOR')}`);
+            await user.click(screen.getByRole('button', { name: `${FARMS}.handOver` }));
+            await confirmInDialog(user, `${FARMS}.handOver`);
+            expect(await screen.findByText(`${FARMS}.handoverUnknownStill:Изгрев`)).toBeInTheDocument();
+
+            // The person moves the picker before checking again.
+            await pick(user, `Иван — ${ROLE('ADMIN')}`);
+            await user.click(screen.getByRole('button', { name: `${FARMS}.checkAgain` }));
+
+            expect(await screen.findByText(`${FARMS}.done:Мария|Изгрев`)).toBeInTheDocument();
+            expect(screen.queryByText(`${FARMS}.done:Иван|Изгрев`)).not.toBeInTheDocument();
+        });
+
+        it('(A2) a second attempt for someone else before the first settled names nobody', async () => {
+            const user = userEvent.setup();
+            let farmsReads = 0;
+            const sent: string[] = [];
+            fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+                const key = `${init?.method ?? 'GET'} ${url}`;
+                if (key === 'POST /api/account/deletion/handover') {
+                    sent.push(JSON.parse(String(init?.body)).newOwnerUserId);
+                    return Promise.reject(new TypeError('network'));
+                }
+                if (key === 'GET /api/account/deletion/farms') {
+                    farmsReads += 1;
+                    if (farmsReads === 1) return respond(200, { farms: [TWO] });
+                    if (farmsReads === 2) return respond(500);
+                    return respond(200, { farms: [] });
+                }
+                throw new Error(`unexpected ${key}`);
+            });
+            renderIdle();
+            await user.click(screen.getByRole('button', { name: `${D}.start` }));
+            await pick(user, `Мария — ${ROLE('EDITOR')}`);
+            await user.click(screen.getByRole('button', { name: `${FARMS}.handOver` }));
+            await confirmInDialog(user, `${FARMS}.handOver`);
+            expect(await screen.findByText(`${FARMS}.handoverUnknownStill:Изгрев`)).toBeInTheDocument();
+
+            await pick(user, `Иван — ${ROLE('ADMIN')}`);
+            await user.click(screen.getByRole('button', { name: `${FARMS}.handOver` }));
+            await confirmInDialog(user, `${FARMS}.handOver`);
+
+            expect(sent).toEqual(['u-2', 'u-3']);
+            expect(await screen.findByText(`${FARMS}.ownerUnknown`)).toBeInTheDocument();
+            expect(screen.queryByText(/\.done:/)).not.toBeInTheDocument();
+        });
+
+        it('(B) already handed over elsewhere: FARM_NOT_OWNED for Иван names nobody', async () => {
+            const user = userEvent.setup();
+            let farmsReads = 0;
+            serve([TWO], {
+                'POST /api/account/deletion/handover': () => respond(404, { error: { code: 'FARM_NOT_OWNED' } }),
+                'GET /api/account/deletion/farms': () => respond(200, { farms: farmsReads++ === 0 ? [TWO] : [] }),
+            });
+            renderIdle();
+            await user.click(screen.getByRole('button', { name: `${D}.start` }));
+            await pick(user, `Иван — ${ROLE('ADMIN')}`);
+            await user.click(screen.getByRole('button', { name: `${FARMS}.handOver` }));
+            await confirmInDialog(user, `${FARMS}.handOver`);
+
+            expect(await screen.findByText(`${FARMS}.ownerUnknown`)).toBeInTheDocument();
+            expect(screen.queryByText(`${FARMS}.done:Иван|Изгрев`)).not.toBeInTheDocument();
+            expect(screen.getByRole('button', { name: `${D}.continue` })).toBeEnabled();
+        });
+
+        it('a 401 on the re-check offers signing in again, not checking again', async () => {
+            const user = userEvent.setup();
+            let farmsReads = 0;
+            serve([IZGREV], {
+                'POST /api/account/deletion/handover': () => respond(401),
+                'GET /api/account/deletion/farms': () =>
+                    farmsReads++ === 0 ? respond(200, { farms: [IZGREV] }) : respond(401),
+            });
+            renderIdle();
+            await handOverIzgrev(user);
+
+            expect(await screen.findByText(new RegExp(`${FARMS}.handoverSignedOut:Изгрев`))).toBeInTheDocument();
+            expect(screen.getByRole('link', { name: `${D}.signInAgain` })).toHaveAttribute(
+                'href',
+                '/login?next=%2Faccount%2Fsecurity',
+            );
+            expect(screen.queryByRole('button', { name: `${FARMS}.checkAgain` })).not.toBeInTheDocument();
+            expect(screen.getByRole('button', { name: `${FARMS}.handOver` })).toBeDisabled();
         });
 
         it('a definite refusal is still a refusal, with no re-read', async () => {
@@ -547,6 +707,17 @@ describe('DeleteAccountSection', () => {
         expect(screen.getByRole('button', { name: `${D}.cancel` })).toBeInTheDocument();
     });
 
+    it('a 401 on the cancel offers signing in again', async () => {
+        const user = userEvent.setup();
+        serve([], { 'DELETE /api/account/deletion': () => respond(401) });
+        render(<DeleteAccountSection graceDays={30} initialDeletion={PENDING} />);
+        await user.click(screen.getByRole('button', { name: `${D}.cancel` }));
+        expect(await screen.findByText(new RegExp(`${D}.failed.signedOut`))).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: `${D}.signInAgain` })).toBeInTheDocument();
+        expect(screen.queryByText(`${D}.failed.cancel`)).not.toBeInTheDocument();
+        expect(mockRefresh).not.toHaveBeenCalled();
+    });
+
     it('offers no cancel the server would refuse', () => {
         serve([]);
         render(<DeleteAccountSection graceDays={30} initialDeletion={{ ...PENDING, cancellable: false }} />);
@@ -572,6 +743,19 @@ describe('CancelErasure on /suspended', () => {
         await user.click(screen.getByRole('button', { name: 'suspended.erasure.cancel' }));
         expect(await screen.findByText('suspended.erasure.failed')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'suspended.erasure.cancel' })).toBeInTheDocument();
+    });
+
+    it('a 401 offers signing in again, back to /suspended', async () => {
+        const user = userEvent.setup();
+        serve([], { 'DELETE /api/account/deletion': () => respond(401) });
+        render(<CancelErasure erasesAt="2026-12-31T10:00:00Z" />);
+        await user.click(screen.getByRole('button', { name: 'suspended.erasure.cancel' }));
+        expect(await screen.findByText(/suspended\.erasure\.signedOut/)).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: 'suspended.erasure.signInAgain' })).toHaveAttribute(
+            'href',
+            '/login?next=%2Fsuspended',
+        );
+        expect(screen.queryByText('suspended.erasure.failed')).not.toBeInTheDocument();
     });
 });
 
