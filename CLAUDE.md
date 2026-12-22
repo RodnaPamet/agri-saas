@@ -5271,20 +5271,31 @@ one extra push, a failed push costs the message. Banner replacement
 
 **A held event is HELD, never dropped.** The first version skipped it, so «A
 mentions you at 0 s, B answers your question at 8 s» never told you about B.
-Now three things happen to a held event:
-- It is noted in a per-window Redis set.
-- Its own `person-push-send` still runs, with `throttled: true`. At night that
-  writes its `PersonPushDeferral` row, so the 06:00 summary counts every held
-  mention. By day it sends nothing.
-- ONE `channel-push-trailing` per (person, channel, window), deduplicated by
-  `jobId`, runs just after the window closes. It re-checks mute, ban, block
-  (`blockedAmong`) and post visibility. It then claims the NEXT window, so it
-  stands down when a fresh event already pushed. Finally it sends «Има още за
-  Вас в {channel}», linking to «За Вас». It never writes a deferral row
-  (`trailing: true`), because each event wrote its own.
+A held event is noted in a per-window Redis set, with its reason. Its own
+`person-push-send` runs `throttled: true`: at night it writes its
+`PersonPushDeferral` row; by day it sends nothing.
 
-A held event whose note cannot be written is SENT (fail open). A push that
-fails to enqueue releases its window, so it cannot hide the next one.
+ONE `channel-push-trailing` per (person, channel, window) runs after the window
+closes. Its id comes from `jobIdFor`, and the id is what dedupes it. The job:
+- reads the set without clearing it;
+- re-checks mute, ban, block (`blockedAmong`), post visibility and the read
+  cursor (`lastReadAt`), so a post already read is not pushed about;
+- in quiet hours, writes the deferral rows still missing, through
+  `holdPersonPushes` (the one writer). This covers a window held before 22:00
+  that closes after it;
+- otherwise claims the NEXT window, standing down when a fresh event already
+  pushed, and sends «Има още за Вас в {channel}» linking to «За Вас».
+
+It clears the set only after acting. An unreadable set throws and the job
+retries (3 attempts). A retry after a successful send finds the next window
+held and stands down.
+
+Each recipient is enqueued in its own try/catch:
+- one failure costs nobody else their push;
+- a recipient whose push was not enqueued gives its window back;
+- a held event whose note or trailing job cannot be written is sent as an
+  ordinary push instead (fail open).
+
 `tests/integration/channel-push-throttle.test.ts` executes all of this.
 
 `tests/load/channel-feed.js` refuses a production `BASE_URL` in `setup()`.

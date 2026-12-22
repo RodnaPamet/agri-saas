@@ -25,12 +25,13 @@
  * A mentions you at 0 s, B answers your question at 8 s, and you were never
  * told about B — while the unread badge's own docblock (and iOS's
  * `ChannelUnreadStore`) assume the push covers replies. So a held event is
- * recorded in a per-window set (`noteHeldChannelPush`), and the producer
- * schedules ONE trailing push for the end of the window, deduplicated by the
- * window's id. `channel-push-trailing` drains the set, re-checks mute, ban,
- * block and visibility, takes the NEXT window's slot and says "there is more
- * in {channel}". Quiet hours still get one `PersonPushDeferral` row per event,
- * because the held event's own `person-push-send` runs with `throttled: true`.
+ * recorded in a per-window set (`noteHeldChannelPush`), with its reason, and
+ * the producer schedules ONE trailing push for the end of the window,
+ * deduplicated by the window's id. `channel-push-trailing` reads the set,
+ * re-checks mute, ban, block, visibility and the read cursor, and then either
+ * takes the NEXT window's slot and says "there is more in {channel}", or — in
+ * quiet hours — writes the deferral rows a held event does not have yet. It
+ * clears the set only after acting, so a failed run is retried.
  *
  * ## It fails OPEN
  *
@@ -84,7 +85,7 @@ export function channelPushHeldKey(
     return `channel-push-held:${recipientUserId}:${channelId}:${windowId}`;
 }
 
-type ThrottleClient = Pick<Redis, 'set' | 'get' | 'del' | 'multi'>;
+type ThrottleClient = Pick<Redis, 'set' | 'get' | 'del' | 'multi' | 'smembers'>;
 
 /**
  * The answer to "may this push go out now".
@@ -198,6 +199,24 @@ export async function releaseChannelPushSlot(
     }
 }
 
+/** Why a held post concerns the person — the deferral row's kind needs it. */
+export type HeldChannelPushReason = 'mention' | 'reply';
+
+export interface HeldChannelPush {
+    postId: string;
+    reason: HeldChannelPushReason;
+}
+
+function encodeHeld(h: HeldChannelPush): string {
+    return `${h.reason}|${h.postId}`;
+}
+
+function decodeHeld(member: string): HeldChannelPush | null {
+    const [reason, postId] = member.split('|');
+    if ((reason === 'mention' || reason === 'reply') && postId) return { reason, postId };
+    return null;
+}
+
 /**
  * Record a held event against its window. False when it could not be
  * recorded — the caller then SENDS, because an unrecorded hold is a lost
@@ -207,13 +226,15 @@ export async function noteHeldChannelPush(
     recipientUserId: string,
     channelId: string,
     windowId: string,
-    postId: string,
+    held: HeldChannelPush,
     client: ThrottleClient | null = getRedis(),
 ): Promise<boolean> {
     if (!client) return false;
     const key = channelPushHeldKey(recipientUserId, channelId, windowId);
     try {
-        const r = await bounded(client.multi().sadd(key, postId).pexpire(key, HELD_SET_TTL_MS).exec());
+        const r = await bounded(
+            client.multi().sadd(key, encodeHeld(held)).pexpire(key, HELD_SET_TTL_MS).exec(),
+        );
         if (r === 'timeout') {
             unavailable('note-held', 'timeout');
             return false;
@@ -226,27 +247,32 @@ export async function noteHeldChannelPush(
 }
 
 /**
- * Read AND clear a window's held posts, in one transaction, so two runs of the
- * trailing job cannot both send. Null when Redis could not answer.
+ * Read a window's held posts WITHOUT clearing them, so a run that fails
+ * part-way can be retried and still find them. THROWS when Redis cannot
+ * answer: an empty answer would read as "nothing was held" and the job would
+ * succeed having told nobody, while a throw is retried.
  */
-export async function takeHeldChannelPushes(
+export async function readHeldChannelPushes(
     recipientUserId: string,
     channelId: string,
     windowId: string,
     client: ThrottleClient | null = getRedis(),
-): Promise<string[] | null> {
-    if (!client) return null;
+): Promise<HeldChannelPush[]> {
+    if (!client) throw new Error('channel push held set: no Redis');
     const key = channelPushHeldKey(recipientUserId, channelId, windowId);
-    try {
-        const r = await bounded(client.multi().smembers(key).del(key).exec());
-        if (r === 'timeout') {
-            unavailable('take-held', 'timeout');
-            return null;
-        }
-        const members = r?.[0]?.[1];
-        return Array.isArray(members) ? members.map(String) : null;
-    } catch (err) {
-        unavailable('take-held', 'error', err);
-        return null;
-    }
+    const r = await bounded(client.smembers(key));
+    if (r === 'timeout') throw new Error('channel push held set: Redis timed out');
+    return r.map(decodeHeld).filter((h): h is HeldChannelPush => h !== null);
+}
+
+/** Clear a window's held set once the run has acted on it. Throws on failure. */
+export async function clearHeldChannelPushes(
+    recipientUserId: string,
+    channelId: string,
+    windowId: string,
+    client: ThrottleClient | null = getRedis(),
+): Promise<void> {
+    if (!client) throw new Error('channel push held set: no Redis');
+    const r = await bounded(client.del(channelPushHeldKey(recipientUserId, channelId, windowId)));
+    if (r === 'timeout') throw new Error('channel push held set: Redis timed out');
 }

@@ -15,20 +15,36 @@
  *
  *   - the person is still a member, and not muted or banned;
  *   - each held post is still visible (not retracted, removed or auto-hidden);
+ *   - the person has not already READ it (the membership's `lastReadAt`) —
+ *     telling somebody about a post they have open is noise;
  *   - its author is not in a block relationship with the person, in either
  *     direction — `blockedAmong`, the same bidirectional predicate the
  *     producer uses, because a push is CONTACT (#3065).
  *
- * If nothing survives, nothing is sent. Quiet hours are decided by
- * `runPersonPushSend` (`trailing: true` never writes a deferral row: each held
- * event wrote its own when it ran as a `throttled` send).
+ * If nothing survives, nothing is sent.
+ *
+ * ## Quiet hours
+ *
+ * A window that closes after 22:00 may hold events from before it, when the
+ * held event's own `throttled` send found no quiet hours and recorded nothing.
+ * So in quiet hours this job writes a `PersonPushDeferral` row for every
+ * surviving held post that does not have one yet — through `holdPersonPushes`,
+ * the same writer `person-push-send` uses — and nothing is sent.
  *
  * ## It takes the NEXT window
  *
- * The trailing push is itself a push from this channel, so it claims the slot
- * like any other. If a new event already claimed it, that event's push has
- * told the person about this channel, and this one stands down rather than
- * buzzing the phone twice in a few seconds.
+ * By day the trailing push is itself a push from this channel, so it claims
+ * the slot like any other. If a new event already claimed it, that event's
+ * push has told the person about this channel, and this one stands down
+ * rather than buzzing the phone twice in a few seconds.
+ *
+ * ## Retry-safe: read, act, THEN clear
+ *
+ * The held set is read without clearing it and cleared only once the run has
+ * acted. An unreadable set THROWS (never "nothing held"), so the job retries.
+ * A retry after a send that succeeded finds the next window claimed by that
+ * send and stands down; a retry after the night rows were written finds them
+ * and writes none again.
  *
  * ## What it says
  *
@@ -36,12 +52,16 @@
  * mentions and replies themselves, rather than one post: it covers several.
  * Catalogue copy only, per `push-payload-carries-no-free-text`.
  */
-import { runPersonPushSend } from '@/app-layer/jobs/person-push-send';
+import { holdPersonPushes, runPersonPushSend } from '@/app-layer/jobs/person-push-send';
+import type { PersonPushSubject } from '@/app-layer/jobs/types';
+import { resolvePersonDelivery } from '@/app-layer/notifications/person-delivery';
 import { blockedAmong } from '@/app-layer/usecases/person-blocks';
 import {
     claimChannelPushSlot,
-    takeHeldChannelPushes,
+    clearHeldChannelPushes,
+    readHeldChannelPushes,
 } from '@/lib/channels/push-throttle';
+import { runWithoutRls } from '@/lib/db/rls-middleware';
 import { resolveRecipientLocale } from '@/lib/email/recipient-locale';
 import { translateFor } from '@/lib/i18n/server-messages';
 import { logger } from '@/lib/observability/logger';
@@ -56,8 +76,8 @@ export interface ChannelPushTrailingInput {
 export type ChannelPushTrailingOutcome =
     | 'sent'
     | 'not_delivered'
+    | 'held_for_quiet_hours'
     | 'nothing_held'
-    | 'held_unreadable'
     | 'not_reachable'
     | 'nothing_left'
     | 'superseded';
@@ -76,18 +96,26 @@ export async function runChannelPushTrailing(
 ): Promise<ChannelPushTrailingResult> {
     const { recipientUserId, channelId, windowId } = input;
 
-    const held = await takeHeldChannelPushes(recipientUserId, channelId, windowId);
-    const done = (outcome: ChannelPushTrailingOutcome, delivered = 0): ChannelPushTrailingResult => {
-        logger.info('channel.push_trailing', {
-            component: 'channels',
-            channelId,
-            held: held?.length ?? 0,
-            outcome,
-        });
-        return { held: held?.length ?? 0, delivered, outcome };
-    };
-    if (held === null) return done('held_unreadable');
-    if (held.length === 0) return done('nothing_held');
+    // Throws when Redis cannot answer, so the job is retried.
+    const held = (await readHeldChannelPushes(recipientUserId, channelId, windowId))
+        .slice(0, MAX_HELD_POSTS);
+    const outcome = await decide(input, held);
+    await clearHeldChannelPushes(recipientUserId, channelId, windowId);
+
+    logger.info('channel.push_trailing', {
+        component: 'channels',
+        channelId,
+        held: held.length,
+        outcome: outcome.outcome,
+    });
+    return { held: held.length, ...outcome };
+}
+
+async function decide(
+    { recipientUserId, channelId }: ChannelPushTrailingInput,
+    held: ReadonlyArray<{ postId: string; reason: 'mention' | 'reply' }>,
+): Promise<{ delivered: number; outcome: ChannelPushTrailingOutcome }> {
+    if (held.length === 0) return { delivered: 0, outcome: 'nothing_held' };
 
     const [membership, posts] = await Promise.all([
         prisma.channelMembership.findFirst({
@@ -97,30 +125,66 @@ export async function runChannelPushTrailing(
                 mutedAt: null,
                 bannedAt: null,
             },
-            select: { channel: { select: { nameBg: true, nameEn: true } } },
+            select: {
+                lastReadAt: true,
+                channel: { select: { nameBg: true, nameEn: true } },
+            },
         }),
         prisma.channelPost.findMany({
             where: {
-                id: { in: held.slice(0, MAX_HELD_POSTS) },
+                id: { in: held.map((h) => h.postId) },
                 channelId,
                 deletedAt: null,
                 removedByModerationAt: null,
                 autoHiddenAt: null,
             },
-            select: { authorUserId: true },
+            select: { id: true, authorUserId: true, createdAt: true },
             take: MAX_HELD_POSTS,
         }),
     ]);
-    if (!membership) return done('not_reachable');
+    if (!membership) return { delivered: 0, outcome: 'not_reachable' };
 
-    const authors = [...new Set(posts.map((p) => p.authorUserId))];
-    const blocked = await blockedAmong(prisma, recipientUserId, authors);
-    if (!authors.some((a) => a !== recipientUserId && !blocked.has(a))) {
-        return done('nothing_left');
+    const lastReadAt = membership.lastReadAt;
+    const unread = posts.filter((p) => !lastReadAt || p.createdAt > lastReadAt);
+    const blocked = await blockedAmong(
+        prisma,
+        recipientUserId,
+        [...new Set(unread.map((p) => p.authorUserId))],
+    );
+    const surviving = new Set(
+        unread
+            .filter((p) => p.authorUserId !== recipientUserId && !blocked.has(p.authorUserId))
+            .map((p) => p.id),
+    );
+    if (surviving.size === 0) return { delivered: 0, outcome: 'nothing_left' };
+
+    const decision = await resolvePersonDelivery(recipientUserId, new Date());
+    if (decision.deferral !== null) {
+        // Rows only for posts that have none yet: an event held after 22:00
+        // wrote its own when its `throttled` send ran, one held before 22:00
+        // did not.
+        const ids = [...surviving];
+        const existing = await runWithoutRls({ reason: 'person-push-deferral' }, (db) =>
+            db.personPushDeferral.findMany({
+                where: { recipientUserId, postId: { in: ids } },
+                select: { postId: true },
+                take: MAX_HELD_POSTS,
+            }),
+        );
+        const recorded = new Set(existing.map((r) => r.postId));
+        const subjects: PersonPushSubject[] = held
+            .filter((h) => surviving.has(h.postId) && !recorded.has(h.postId))
+            .map((h) => ({
+                kind: h.reason === 'mention' ? 'CHANNEL_MENTION' : 'CHANNEL_REPLY',
+                channelId,
+                postId: h.postId,
+            }));
+        await holdPersonPushes(recipientUserId, subjects, decision.deferral);
+        return { delivered: 0, outcome: 'held_for_quiet_hours' };
     }
 
     const claim = await claimChannelPushSlot(recipientUserId, channelId);
-    if (!claim.send) return done('superseded');
+    if (!claim.send) return { delivered: 0, outcome: 'superseded' };
 
     const user = await prisma.user.findUnique({
         where: { id: recipientUserId },
@@ -138,5 +202,7 @@ export async function runChannelPushTrailing(
         collapseKey: `channel-${channelId}-more`,
         trailing: true,
     });
-    return done(r.delivered > 0 ? 'sent' : 'not_delivered', r.delivered > 0 ? 1 : 0);
+    return r.delivered > 0
+        ? { delivered: 1, outcome: 'sent' }
+        : { delivered: 0, outcome: 'not_delivered' };
 }

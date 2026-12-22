@@ -18,9 +18,10 @@ import {
     channelPushHeldKey,
     channelPushThrottleKey,
     claimChannelPushSlot,
+    clearHeldChannelPushes,
     noteHeldChannelPush,
+    readHeldChannelPushes,
     releaseChannelPushSlot,
-    takeHeldChannelPushes,
 } from '@/lib/channels/push-throttle';
 
 describe('claimChannelPushSlot', () => {
@@ -140,29 +141,36 @@ describe('the held set', () => {
         await redis.flushall();
     });
 
-    it('notes held posts per window, and TAKING them clears the set', async () => {
-        expect(await noteHeldChannelPush('u-1', 'ch-1', 'w1', 'p-1', redis)).toBe(true);
-        expect(await noteHeldChannelPush('u-1', 'ch-1', 'w1', 'p-2', redis)).toBe(true);
-        expect(await noteHeldChannelPush('u-1', 'ch-1', 'w2', 'p-3', redis)).toBe(true);
+    const held = (postId: string, reason: 'mention' | 'reply' = 'mention') => ({ postId, reason });
+
+    it('notes held posts per window WITH their reason, and reading does not clear them', async () => {
+        expect(await noteHeldChannelPush('u-1', 'ch-1', 'w1', held('p-1'), redis)).toBe(true);
+        expect(await noteHeldChannelPush('u-1', 'ch-1', 'w1', held('p-2', 'reply'), redis)).toBe(true);
+        expect(await noteHeldChannelPush('u-1', 'ch-1', 'w2', held('p-3'), redis)).toBe(true);
         expect(await redis.pttl(channelPushHeldKey('u-1', 'ch-1', 'w1'))).toBeGreaterThan(0);
 
-        expect((await takeHeldChannelPushes('u-1', 'ch-1', 'w1', redis))?.sort()).toEqual(['p-1', 'p-2']);
-        // A second run of the trailing job finds nothing to send twice.
-        expect(await takeHeldChannelPushes('u-1', 'ch-1', 'w1', redis)).toEqual([]);
+        const byId = (a: { postId: string }, b: { postId: string }) => a.postId.localeCompare(b.postId);
+        const first = (await readHeldChannelPushes('u-1', 'ch-1', 'w1', redis)).sort(byId);
+        expect(first).toEqual([held('p-1'), held('p-2', 'reply')]);
+        // READ, not taken: a run that fails after this still finds them.
+        expect((await readHeldChannelPushes('u-1', 'ch-1', 'w1', redis)).sort(byId)).toEqual(first);
+
+        await clearHeldChannelPushes('u-1', 'ch-1', 'w1', redis);
+        expect(await readHeldChannelPushes('u-1', 'ch-1', 'w1', redis)).toEqual([]);
         // Another window is untouched.
-        expect(await takeHeldChannelPushes('u-1', 'ch-1', 'w2', redis)).toEqual(['p-3']);
+        expect(await readHeldChannelPushes('u-1', 'ch-1', 'w2', redis)).toEqual([held('p-3')]);
     });
 
     it('a note that cannot be written answers false, so the caller SENDS', async () => {
-        expect(await noteHeldChannelPush('u-1', 'ch-1', 'w1', 'p-1', null)).toBe(false);
+        expect(await noteHeldChannelPush('u-1', 'ch-1', 'w1', held('p-1'), null)).toBe(false);
         const broken = { multi: () => { throw new Error('ECONNRESET'); } };
-        expect(await noteHeldChannelPush('u-1', 'ch-1', 'w1', 'p-1', broken as never)).toBe(false);
+        expect(await noteHeldChannelPush('u-1', 'ch-1', 'w1', held('p-1'), broken as never)).toBe(false);
     });
 
-    it('an unreadable set is null, never an empty list', async () => {
-        expect(await takeHeldChannelPushes('u-1', 'ch-1', 'w1', null)).toBeNull();
-        const broken = { multi: () => { throw new Error('ECONNRESET'); } };
-        expect(await takeHeldChannelPushes('u-1', 'ch-1', 'w1', broken as never)).toBeNull();
+    it('an unreadable set THROWS — never an empty list, which would read as "nothing held"', async () => {
+        await expect(readHeldChannelPushes('u-1', 'ch-1', 'w1', null)).rejects.toThrow();
+        const broken = { smembers: jest.fn().mockRejectedValue(new Error('ECONNRESET')) };
+        await expect(readHeldChannelPushes('u-1', 'ch-1', 'w1', broken as never)).rejects.toThrow('ECONNRESET');
     });
 });
 

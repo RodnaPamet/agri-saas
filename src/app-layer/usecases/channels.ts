@@ -77,6 +77,7 @@ import { afterCommit } from '@/lib/db/after-commit';
 import { codedBadRequest, codedConflict, codedForbidden, codedNotFound } from '@/lib/errors/types';
 import { publishChannelActivityEvent } from '@/lib/notifications/notification-bus';
 import { enqueue } from '@/app-layer/jobs/queue';
+import { jobIdFor } from '@/app-layer/jobs/job-id';
 import { resolveRecipientLocale } from '@/lib/email/recipient-locale';
 import { translateFor } from '@/lib/i18n/server-messages';
 import { blockedAmong, blockedByMe } from '@/app-layer/usecases/person-blocks';
@@ -2735,124 +2736,166 @@ function queueChannelActivityNotify(args: ChannelActivityTargets): void {
             });
         }
 
+        let failed = 0;
         for (const [i, t] of targets.entries()) {
-            const claim = claims[i];
-            // The RECIPIENT's language, never the author's. `translateFor`
-            // with an explicit locale is the rule for anything addressed to
-            // somebody else; `getTranslations()` would resolve the request
-            // cookie, which here belongs to the person who posted.
-            const locale = resolveRecipientLocale(languageOf.get(t.userId));
-            const key = t.reason === 'mention'
-                ? 'notifications.social.channelMention'
-                : 'notifications.social.channelReply';
-            // The channel NAME is the entity, and naming it is the 2026-11-01
-            // ruling ("keep the KEY, drop the free text") applied here: it is
-            // platform-seeded reference data carried in both locales by
-            // `Channel.nameBg`/`nameEn`, not a farmer's prose. The POST's body
-            // is what must never travel — and `ChannelPost.body` is plaintext
-            // at rest (P9.1, so P9.7 can search it), so nothing but this rule
-            // stops it.
-            const channelName = locale === 'bg' ? channel.nameBg : channel.nameEn;
-            const pushBody = await translateFor(locale, `${key}.pushBody`, {
-                channel: channelName,
-            });
-            // Everything but `body`, which each enqueue below sets inline:
-            // `push-payload-carries-no-free-text` reads the object literal at
-            // the call, and a payload passed by name would be invisible to it.
-            const payload: Omit<PersonPushSendPayload, 'body'> = {
-                recipientUserId: t.userId,
-                title: await translateFor(locale, `${key}.title`),
-                // Root-relative, which is the shape agrent-ios asked for: the
-                // server owns it, so correcting it never needs a client
-                // release. NOT tenant-prefixed — a channel has no farm.
-                // The path WITHOUT `/t/{slug}`: a channel has no farm, so
-                // `person-push-send` resolves one for the RECIPIENT and
-                // composes the link. A bare path is what #2932 cost.
-                //
-                // THE FIVE-SEGMENT PERMALINK, since #3030 built the page it
-                // needs. Of the three shapes agrent-ios honours, this is the
-                // only one that is a DESTINATION on both clients: the
-                // four-segment `/channels/{id}` loses the post, and the
-                // `?post={postId}` query form this carried until now resolved
-                // on the web to the top of a channel feed that ignored the
-                // parameter — so a farmer tapping a notification about their
-                // own mention arrived at a search rather than an answer.
-                //
-                // The ORDER was the safe part and is worth keeping in mind
-                // for the next one of these: the page landed first, because
-                // `person-push-link-resolves` grades every notification
-                // destination against the real `(app)` page routes and
-                // refuses a path that resolves to nothing. Emitting the
-                // longer path first would have been #2932 again — a link in
-                // somebody's notification tray pointing at a 404.
-                farmRelativePath: `/channels/${args.channelId}/posts/${args.postId}`,
-                // Per CHANNEL rather than per post, deliberately: a busy
-                // channel should supersede its own banner rather than stack a
-                // column of them. The reason is in the key so a mention does
-                // not silently replace a reply notification and vice versa.
-                collapseKey: `channel-${args.channelId}-${t.reason}`,
-                // The subject in PIECES, so quiet hours can hold this push and
-                // #3020's 06:00 summary can rebuild the permalink rather than
-                // replaying a path stored last night.
-                subject: {
-                    kind: t.reason === 'mention' ? 'CHANNEL_MENTION' : 'CHANNEL_REPLY',
-                    channelId: args.channelId,
-                    postId: args.postId,
-                },
-                // P11.2 — the delivery SLO times commit → sent.
-                occurredAt: args.occurredAt.toISOString(),
-            };
-
-            if (!claim.send) {
-                // HELD by the window. The SSE frame above already went out;
-                // what is held is the interruption, and it is not dropped:
-                //   - the event is noted against the open window, and ONE
-                //     `channel-push-trailing` per window (the jobId dedupes)
-                //     tells the person at its end that there is more;
-                //   - its own send still runs, `throttled`, so quiet hours
-                //     record one deferral row per event for the 06:00 summary.
-                // A note that cannot be written means nothing would ever tell
-                // the person, so the event is sent instead — fail open.
-                const noted = await noteHeldChannelPush(
-                    t.userId, args.channelId, claim.windowId, args.postId,
-                );
-                if (noted) {
-                    await enqueue('person-push-send', {
-                        ...payload,
-                        body: pushBody,
-                        throttled: true,
-                    });
-                    await enqueue(
-                        'channel-push-trailing',
-                        {
-                            recipientUserId: t.userId,
-                            channelId: args.channelId,
-                            windowId: claim.windowId,
-                        },
-                        {
-                            jobId: `channel-push-trailing:${t.userId}:${args.channelId}:${claim.windowId}`,
-                            // A little past the close, so the next claim
-                            // finds the window gone rather than racing it.
-                            delay: claim.endsInMs + TRAILING_PUSH_GRACE_MS,
-                        },
-                    );
-                    continue;
-                }
-            }
-
+            const claim = claims[i]!;
             try {
+                // The RECIPIENT's language, never the author's. `translateFor`
+                // with an explicit locale is the rule for anything addressed to
+                // somebody else; `getTranslations()` would resolve the request
+                // cookie, which here belongs to the person who posted.
+                const locale = resolveRecipientLocale(languageOf.get(t.userId));
+                const key = t.reason === 'mention'
+                    ? 'notifications.social.channelMention'
+                    : 'notifications.social.channelReply';
+                // The channel NAME is the entity, and naming it is the 2026-11-01
+                // ruling ("keep the KEY, drop the free text") applied here: it is
+                // platform-seeded reference data carried in both locales by
+                // `Channel.nameBg`/`nameEn`, not a farmer's prose. The POST's body
+                // is what must never travel — and `ChannelPost.body` is plaintext
+                // at rest (P9.1, so P9.7 can search it), so nothing but this rule
+                // stops it.
+                const channelName = locale === 'bg' ? channel.nameBg : channel.nameEn;
+                const pushBody = await translateFor(locale, `${key}.pushBody`, {
+                    channel: channelName,
+                });
+                // Everything but `body`, which each enqueue below sets inline:
+                // `push-payload-carries-no-free-text` reads the object literal at
+                // the call, and a payload passed by name would be invisible to it.
+                const payload: Omit<PersonPushSendPayload, 'body'> = {
+                    recipientUserId: t.userId,
+                    title: await translateFor(locale, `${key}.title`),
+                    // Root-relative, which is the shape agrent-ios asked for: the
+                    // server owns it, so correcting it never needs a client
+                    // release. NOT tenant-prefixed — a channel has no farm.
+                    // The path WITHOUT `/t/{slug}`: a channel has no farm, so
+                    // `person-push-send` resolves one for the RECIPIENT and
+                    // composes the link. A bare path is what #2932 cost.
+                    //
+                    // THE FIVE-SEGMENT PERMALINK, since #3030 built the page it
+                    // needs. Of the three shapes agrent-ios honours, this is the
+                    // only one that is a DESTINATION on both clients: the
+                    // four-segment `/channels/{id}` loses the post, and the
+                    // `?post={postId}` query form this carried until now resolved
+                    // on the web to the top of a channel feed that ignored the
+                    // parameter — so a farmer tapping a notification about their
+                    // own mention arrived at a search rather than an answer.
+                    //
+                    // The ORDER was the safe part and is worth keeping in mind
+                    // for the next one of these: the page landed first, because
+                    // `person-push-link-resolves` grades every notification
+                    // destination against the real `(app)` page routes and
+                    // refuses a path that resolves to nothing. Emitting the
+                    // longer path first would have been #2932 again — a link in
+                    // somebody's notification tray pointing at a 404.
+                    farmRelativePath: `/channels/${args.channelId}/posts/${args.postId}`,
+                    // Per CHANNEL rather than per post, deliberately: a busy
+                    // channel should supersede its own banner rather than stack a
+                    // column of them. The reason is in the key so a mention does
+                    // not silently replace a reply notification and vice versa.
+                    collapseKey: `channel-${args.channelId}-${t.reason}`,
+                    // The subject in PIECES, so quiet hours can hold this push and
+                    // #3020's 06:00 summary can rebuild the permalink rather than
+                    // replaying a path stored last night.
+                    subject: {
+                        kind: t.reason === 'mention' ? 'CHANNEL_MENTION' : 'CHANNEL_REPLY',
+                        channelId: args.channelId,
+                        postId: args.postId,
+                    },
+                    // P11.2 — the delivery SLO times commit → sent.
+                    occurredAt: args.occurredAt.toISOString(),
+                };
+
+                if (!claim.send) {
+                    // HELD by the window. The SSE frame above already went
+                    // out; what is held is the interruption, and it is not
+                    // dropped:
+                    //   - the event is noted (with its reason) against the
+                    //     open window, and ONE `channel-push-trailing` per
+                    //     window (the jobId dedupes) tells the person at its
+                    //     end that there is more — or, in quiet hours, writes
+                    //     the deferral rows still missing;
+                    //   - its own send still runs, `throttled`, so an event
+                    //     held during quiet hours is recorded at once.
+                    // A note that cannot be written, or a trailing job that
+                    // cannot be scheduled, means nothing would ever tell the
+                    // person — so the event is sent as an ordinary push
+                    // instead. Fail open: one extra push beats a lost one.
+                    const noted = await noteHeldChannelPush(
+                        t.userId, args.channelId, claim.windowId,
+                        { postId: args.postId, reason: t.reason },
+                    );
+                    let scheduled = false;
+                    if (noted) {
+                        try {
+                            await enqueue(
+                                'channel-push-trailing',
+                                {
+                                    recipientUserId: t.userId,
+                                    channelId: args.channelId,
+                                    windowId: claim.windowId,
+                                },
+                                {
+                                    jobId: jobIdFor(
+                                        'channel-push-trailing',
+                                        t.userId,
+                                        args.channelId,
+                                        claim.windowId,
+                                    ),
+                                    // A little past the close, so the next
+                                    // claim finds the window gone rather than
+                                    // racing it.
+                                    delay: claim.endsInMs + TRAILING_PUSH_GRACE_MS,
+                                },
+                            );
+                            scheduled = true;
+                        } catch (err) {
+                            logger.warn('channel.push_trailing_unscheduled', {
+                                component: 'channels',
+                                channelId: args.channelId,
+                                error: err instanceof Error ? err.message : String(err),
+                            });
+                        }
+                    }
+                    if (scheduled) {
+                        await enqueue('person-push-send', {
+                            ...payload,
+                            body: pushBody,
+                            throttled: true,
+                        });
+                        continue;
+                    }
+                }
+
                 await enqueue('person-push-send', {
                     ...payload,
                     body: pushBody,
                 });
             } catch (err) {
-                // A push that never got enqueued must not hide the next one
-                // for 30 s: give the window back, then fail as before.
+                // ONE recipient's failure. Without this catch a throw here
+                // dropped the pushes of everyone after them in the loop and
+                // left their windows claimed. A window this recipient opened
+                // and never used is given back, so it cannot hide their next
+                // push for 30 s.
+                failed += 1;
                 if (claim.send && claim.windowId) {
                     await releaseChannelPushSlot(t.userId, args.channelId, claim.windowId);
                 }
-                throw err;
+                logger.error('channel.push_enqueue_failed', {
+                    component: 'channels',
+                    channelId: args.channelId,
+                    error: err instanceof Error ? err.message : String(err),
+                });
             }
+        }
+        if (failed > 0) {
+            // Each failure was logged above; this is the run's total.
+            logger.error('channel.push_enqueue_incomplete', {
+                component: 'channels',
+                channelId: args.channelId,
+                failed,
+                recipients: targets.length,
+            });
         }
     });
 }

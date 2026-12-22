@@ -1328,11 +1328,12 @@ export const JOB_DEFAULTS: Record<JobName, {
         removeOnFail: 500,
     },
     'channel-push-trailing': {
-        // ONE attempt: the run TAKES the window's held set before it decides
-        // anything, so a retry would find it empty and do nothing — a retry
-        // policy here would be a setting that cannot act. A failed run is
-        // reported as a final failure by the worker instead.
-        attempts: 1,
+        // THREE attempts. The run reads the window's held set, acts, and only
+        // then clears it, and an unreadable set throws, so a retry finds the
+        // same posts. A retry cannot send twice: a send that succeeded holds
+        // the next window, so the retry's claim stands down, and a night run
+        // writes rows only for posts that have none.
+        attempts: 3,
         backoff: { type: 'exponential', delay: 5000 },
         removeOnComplete: 100,
         removeOnFail: 500,

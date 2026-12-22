@@ -203,6 +203,61 @@ async function resolveLink(
     return `/t/${slug}${farmRelativePath}`;
 }
 
+/**
+ * Hold pushes for quiet hours: one `PersonPushDeferral` row per subject, then
+ * the person's one 06:00 summary (#3020).
+ *
+ * The ONE writer of held rows, used by `runPersonPushSend` for a single push
+ * and by `channel-push-trailing` for the posts a throttle window held. A
+ * second copy of this is how a deferral row and its summary come to be
+ * written two ways.
+ *
+ * A ROW first, because the row is what the summary counts and what makes
+ * "exactly one item" answerable for the link rule. A log line cannot be
+ * counted after a deploy: Watchtower prunes the old container, so #2987's
+ * evidence vanished mid-night.
+ *
+ * ONE summary per person per night. `jobId` is what achieves that: BullMQ
+ * refuses a duplicate id, so the fifth mention of a night cannot schedule a
+ * fifth summary, and it is a single `add` rather than a read-modify-write two
+ * workers could interleave. The DELAY, not a cron: `quietWindowEnd` resolves
+ * 06:00 in `Europe/Sofia`, so the boundary is DST-correct.
+ */
+export async function holdPersonPushes(
+    recipientUserId: string,
+    subjects: ReadonlyArray<PersonPushSubject | undefined>,
+    deferral: { at: Date; nightKey: string },
+): Promise<void> {
+    const { at, nightKey } = deferral;
+    if (subjects.length === 0) return;
+    await runWithoutRls({ reason: 'person-push-deferral' }, (db) =>
+        db.personPushDeferral.createMany({
+            data: subjects.map((subject) => ({
+                recipientUserId,
+                nightKey,
+                // An ABSENT subject is a payload from the previous image,
+                // mid-deploy. It still gets a row — being counted and
+                // linkless is the several-items behaviour, and strictly
+                // better than the drop this replaces.
+                kind: subject?.kind ?? 'DIRECT_MESSAGE',
+                channelId: subject && 'channelId' in subject ? subject.channelId : null,
+                postId: subject && 'postId' in subject ? subject.postId : null,
+                conversationId: subject && 'conversationId' in subject
+                    ? subject.conversationId
+                    : null,
+            })),
+        }),
+    );
+    await enqueue(
+        'person-push-summary',
+        { recipientUserId, nightKey },
+        {
+            jobId: jobIdFor('person-push-summary', recipientUserId, nightKey),
+            delay: Math.max(0, at.getTime() - Date.now()),
+        },
+    );
+}
+
 export async function runPersonPushSend(
     input: PersonPushSendInput,
 ): Promise<PersonPushSendResult> {
@@ -225,53 +280,8 @@ export async function runPersonPushSend(
         // farm notification at 23:00 produced one at 06:00. Two recipients of
         // two kinds of message got different treatment for a reason neither
         // could see.
-        const { at, nightKey } = decision.deferral;
-
-        // A ROW first, because the row is what the summary counts and what
-        // makes "exactly one item" answerable for the link rule. A log line
-        // cannot be counted after a deploy: Watchtower prunes the old
-        // container, so #2987's evidence vanished mid-night.
-        await runWithoutRls({ reason: 'person-push-deferral' }, (db) =>
-            db.personPushDeferral.create({
-                data: {
-                    recipientUserId,
-                    nightKey,
-                    // An ABSENT subject is a payload from the previous image,
-                    // mid-deploy. It still gets a row — being counted and
-                    // linkless is the several-items behaviour, and strictly
-                    // better than the drop this replaces.
-                    kind: input.subject?.kind ?? 'DIRECT_MESSAGE',
-                    channelId: input.subject && 'channelId' in input.subject
-                        ? input.subject.channelId
-                        : null,
-                    postId: input.subject && 'postId' in input.subject
-                        ? input.subject.postId
-                        : null,
-                    conversationId: input.subject && 'conversationId' in input.subject
-                        ? input.subject.conversationId
-                        : null,
-                },
-                select: { id: true },
-            }),
-        );
-
-        // ONE summary per person per night. `jobId` is what achieves that —
-        // BullMQ refuses a duplicate id, so the fifth mention of a night
-        // cannot schedule a fifth summary, and it is a single `add` rather
-        // than a read-modify-write two workers could interleave. Copied from
-        // `push-send`'s farm deferral, which solved the identical problem.
-        //
-        // The DELAY, not a cron: `quietWindowEnd` resolves 06:00 in
-        // `Europe/Sofia`, so the boundary is DST-correct. A UTC cron at a
-        // fixed hour would be an hour wrong for half the year.
-        await enqueue(
-            'person-push-summary',
-            { recipientUserId, nightKey },
-            {
-                jobId: jobIdFor('person-push-summary', recipientUserId, nightKey),
-                delay: Math.max(0, at.getTime() - Date.now()),
-            },
-        );
+        const { nightKey } = decision.deferral;
+        await holdPersonPushes(recipientUserId, [input.subject], decision.deferral);
 
         logger.info('person-push.deferred', {
             component: 'person-push',

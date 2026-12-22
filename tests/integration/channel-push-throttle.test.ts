@@ -27,6 +27,7 @@ jest.mock('@/app-layer/jobs/queue', () => ({
 }));
 
 const mockThrottleRedis = new RedisMock();
+const mockClearFails = { next: false };
 jest.mock('@/lib/channels/push-throttle', () => {
     const actual = jest.requireActual('@/lib/channels/push-throttle');
     return {
@@ -35,10 +36,17 @@ jest.mock('@/lib/channels/push-throttle', () => {
             actual.claimChannelPushSlot(u, c, mockThrottleRedis),
         releaseChannelPushSlot: (u: string, c: string, w: string) =>
             actual.releaseChannelPushSlot(u, c, w, mockThrottleRedis),
-        noteHeldChannelPush: (u: string, c: string, w: string, p: string) =>
-            actual.noteHeldChannelPush(u, c, w, p, mockThrottleRedis),
-        takeHeldChannelPushes: (u: string, c: string, w: string) =>
-            actual.takeHeldChannelPushes(u, c, w, mockThrottleRedis),
+        noteHeldChannelPush: (u: string, c: string, w: string, h: unknown) =>
+            actual.noteHeldChannelPush(u, c, w, h, mockThrottleRedis),
+        readHeldChannelPushes: (u: string, c: string, w: string) =>
+            actual.readHeldChannelPushes(u, c, w, mockThrottleRedis),
+        clearHeldChannelPushes: (u: string, c: string, w: string) => {
+            if (mockClearFails.next) {
+                mockClearFails.next = false;
+                return Promise.reject(new Error('redis went away'));
+            }
+            return actual.clearHeldChannelPushes(u, c, w, mockThrottleRedis);
+        },
     };
 });
 
@@ -176,12 +184,13 @@ describeFn('channel pushes: at most one per person per channel per 30 s', () => 
         enqueueMock.mockReset();
         enqueueMock.mockResolvedValue(undefined);
         sentWeb.mockClear();
+        mockClearFails.next = false;
         await mockThrottleRedis.flushall();
         await prisma.personPushDeferral.deleteMany({ where: { recipientUserId: DEVICE_READER } });
         await prisma.userBlock.deleteMany({ where: { blockerUserId: DEVICE_READER } });
         await prisma.channelMembership.updateMany({
             where: { userId: DEVICE_READER },
-            data: { mutedAt: null },
+            data: { mutedAt: null, lastReadAt: null },
         });
     });
 
@@ -335,5 +344,91 @@ describeFn('channel pushes: at most one per person per channel per 30 s', () => 
         // The first push went out; the held one did not.
         expect(sentWeb).toHaveBeenCalledTimes(1);
         expect(await prisma.personPushDeferral.count({ where: { recipientUserId: DEVICE_READER } })).toBe(0);
+    }, 60_000);
+    it('one recipient whose push cannot be enqueued costs nobody else theirs, and gets its window back', async () => {
+        enqueueMock.mockRejectedValueOnce(new Error('queue down'));
+        await postToChannel(ctxFor(AUTHOR), channelA, { body: 'Двама', mentionUserIds: [READER, OTHER_READER] });
+        const calls = enqueueMock.mock.calls.filter((c) => c[0] === 'person-push-send');
+        // Both were attempted: the throw for the first did not end the loop.
+        expect(calls).toHaveLength(2);
+        const failedFor = (calls[0]![1] as PersonPushSendPayload).recipientUserId;
+        const okFor = failedFor === READER ? OTHER_READER : READER;
+
+        enqueueMock.mockClear();
+        await postToChannel(ctxFor(AUTHOR), channelA, { body: 'Пак', mentionUserIds: [READER, OTHER_READER] });
+        // The failed recipient's window was released, so they are pushed now…
+        expect(pushesFor(failedFor)).toHaveLength(1);
+        // …while the one who WAS pushed is inside their window and held.
+        expect(pushesFor(okFor)).toHaveLength(0);
+        expect(trailingFor(okFor)).toHaveLength(1);
+    }, 60_000);
+
+    it('a held event whose trailing push cannot be scheduled is sent as an ordinary push', async () => {
+        enqueueMock.mockImplementation(async (name: string) => {
+            if (name === 'channel-push-trailing') throw new Error('queue down');
+        });
+        await postToChannel(ctxFor(AUTHOR), channelA, { body: 'Едно', mentionUserIds: [READER] });
+        await postToChannel(ctxFor(SECOND_AUTHOR), channelA, { body: 'Две', mentionUserIds: [READER] });
+        expect(pushesFor(READER)).toHaveLength(2);
+        expect(sendsFor(READER).filter((p) => p.throttled)).toHaveLength(0);
+    }, 60_000);
+
+    it('a window held before 22:00 that closes after it writes the rows the day sends did not', async () => {
+        // 21:59:50 Sofia (EET, UTC+2).
+        fakeNow(new Date('2026-11-14T19:59:50Z'));
+        await postToChannel(ctxFor(AUTHOR), channelA, { body: 'Преди', mentionUserIds: [DEVICE_READER] });
+        await postToChannel(ctxFor(SECOND_AUTHOR), channelA, { body: 'Задържано', mentionUserIds: [DEVICE_READER] });
+        for (const p of sendsFor(DEVICE_READER)) await runPersonPushSend(p);
+        // By day: one push went out, the held one recorded nothing.
+        expect(sentWeb).toHaveBeenCalledTimes(1);
+        expect(await prisma.personPushDeferral.count({ where: { recipientUserId: DEVICE_READER } })).toBe(0);
+        const held = sendsFor(DEVICE_READER).find((p) => p.throttled)!;
+
+        // The window closes 30 s later, at 22:00:20 — inside quiet hours.
+        fakeNow(new Date('2026-11-14T20:00:20Z'));
+        const [trailing] = trailingFor(DEVICE_READER);
+        await mockThrottleRedis.del(`channel-push:${DEVICE_READER}:${channelA}`);
+        enqueueMock.mockClear();
+        const r = await runChannelPushTrailing(trailing!.payload);
+        expect(r.outcome).toBe('held_for_quiet_hours');
+        const rows = await prisma.personPushDeferral.findMany({
+            where: { recipientUserId: DEVICE_READER },
+            select: { postId: true, kind: true },
+        });
+        expect(rows).toEqual([{ postId: held.subject && 'postId' in held.subject ? held.subject.postId : null, kind: 'CHANNEL_MENTION' }]);
+        // …and the 06:00 summary is scheduled for them.
+        expect(enqueueMock.mock.calls.filter((c) => c[0] === 'person-push-summary')).toHaveLength(1);
+        expect(sentWeb).toHaveBeenCalledTimes(1);
+    }, 60_000);
+
+    it('a held post the person has already read is not pushed about', async () => {
+        fakeNow(DAY);
+        await postToChannel(ctxFor(AUTHOR), channelA, { body: 'Първо', mentionUserIds: [DEVICE_READER] });
+        await postToChannel(ctxFor(SECOND_AUTHOR), channelA, { body: 'Второ', mentionUserIds: [DEVICE_READER] });
+        await prisma.channelMembership.updateMany({
+            where: { userId: DEVICE_READER, channelId: channelA },
+            data: { lastReadAt: new Date(Date.now() + 1000) },
+        });
+        await mockThrottleRedis.del(`channel-push:${DEVICE_READER}:${channelA}`);
+        const [trailing] = trailingFor(DEVICE_READER);
+        expect((await runChannelPushTrailing(trailing!.payload)).outcome).toBe('nothing_left');
+        expect(sentWeb).not.toHaveBeenCalled();
+    }, 60_000);
+
+    it('a run that fails after sending is retried without sending twice', async () => {
+        fakeNow(DAY);
+        await postToChannel(ctxFor(AUTHOR), channelA, { body: 'Първо', mentionUserIds: [DEVICE_READER] });
+        await postToChannel(ctxFor(SECOND_AUTHOR), channelA, { body: 'Второ', mentionUserIds: [DEVICE_READER] });
+        await mockThrottleRedis.del(`channel-push:${DEVICE_READER}:${channelA}`);
+        const [trailing] = trailingFor(DEVICE_READER);
+
+        mockClearFails.next = true;
+        await expect(runChannelPushTrailing(trailing!.payload)).rejects.toThrow('redis went away');
+        expect(sentWeb).toHaveBeenCalledTimes(1);
+        // The retry still finds the held post (it was read, not taken)…
+        const retry = await runChannelPushTrailing(trailing!.payload);
+        // …and stands down, because the first run's push holds the window.
+        expect(retry.outcome).toBe('superseded');
+        expect(sentWeb).toHaveBeenCalledTimes(1);
     }, 60_000);
 });
