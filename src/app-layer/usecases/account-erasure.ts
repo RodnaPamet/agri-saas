@@ -609,6 +609,25 @@ export async function requestAccountDeletionOnTx(
     };
 }
 
+/**
+ * Whether the person has a deletion pending, and when it runs — for the web
+ * deletion screen. The same arithmetic `/api/auth/me` returns as `deletion`,
+ * from the same constant, so the two cannot name different dates.
+ */
+export async function getAccountDeletionState(
+    userId: string,
+): Promise<{ requestedAt: string; erasesAt: string } | null> {
+    const row = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { deletionRequestedAt: true },
+    });
+    if (!row?.deletionRequestedAt) return null;
+    return {
+        requestedAt: row.deletionRequestedAt.toISOString(),
+        erasesAt: new Date(row.deletionRequestedAt.getTime() + DELETION_GRACE_DAYS * DAY_MS).toISOString(),
+    };
+}
+
 export async function requestAccountDeletion(userId: string): Promise<DeletionRequestResult> {
     // DELEGATES rather than repeating the body, and that is a fix as much as a
     // tidy-up. This function was a near-verbatim copy of

@@ -5947,6 +5947,7 @@
     },
     "account": {
         "profile": {
+            "deleteAccountLink": "Delete your account",
             "pageTitle": "Your profile",
             "avatarNote": "Upload a square image — it is resized to 256×256 and stored as WebP. Photo metadata, including location, is stripped in your browser before upload.",
             "working": "Working…",
@@ -6007,6 +6008,37 @@
             "deleteAllConfirm": "Delete all"
         },
         "security": {
+                "deletion": {
+                    "start": "Delete account",
+                    "continue": "Continue",
+                    "back": "Back",
+                    "confirmWord": "DELETE",
+                    "confirmLabel": "Type “{word}” to confirm",
+                    "confirmHint": "You will be signed out on every device. Within {graceDays} days you can sign in again and cancel.",
+                    "confirmAction": "Delete my account",
+                    "pendingTitle": "Your account will be deleted on {date}.",
+                    "pendingBody": "Until then other farms cannot see your account and you cannot add new records. If you have changed your mind, cancel.",
+                    "cancel": "Cancel deletion",
+                    "failed": {
+                        "load": "We could not check your farms. Please try again.",
+                        "handover": "Ownership was not handed over. Try again or choose someone else.",
+                        "request": "The deletion request was not recorded. Please try again.",
+                        "cancel": "The deletion was not cancelled. Please try again."
+                    },
+                    "farms": {
+                        "title": "Farms that will be left without an owner",
+                        "explanation": "After the deletion nobody will be able to manage the farm: invite people, change roles or delete it.",
+                        "row": "“{farm}” — other people on the farm: {count}",
+                        "picker": "New owner",
+                        "handOver": "Hand over ownership",
+                        "skip": "Continue without handing over",
+                        "skipWarning": "If you continue, nobody will be able to manage “{farm}”.",
+                        "alone": "Only you are on “{farm}”. It will be left without an owner, but there is nobody else on it.",
+                        "mechanisatorNote": "A machine operator cannot become the owner. Give them another role in “Members” first.",
+                        "done": "{name} is now the owner of “{farm}”. You are an administrator until your account is deleted.",
+                        "unnamedMember": "Unnamed member"
+                    }
+                },
             "title": "Account security",
             "passkeys": {
                 "title": "Passkeys",
