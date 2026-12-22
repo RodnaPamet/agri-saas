@@ -94,11 +94,21 @@ export function pushEnqueueSites(): Array<{ file: string; body: string }> {
          * nothing.
          */
         const src = blankNonCode(readFileSync(file, 'utf8'));
-        if (!PUSH_JOBS.some((j) => src.includes(`enqueue('${j}'`))) continue;
-        for (const job of PUSH_JOBS) {
+        const rel = file.slice(REPO_ROOT.length + 1);
+        // A DIRECT `runPersonPushSend({ … })` is a push too, and skips the
+        // queue (#3774's trailing push). The registry's call only forwards a
+        // payload that one of the enqueue sites below already built.
+        const direct = rel !== 'src/app-layer/jobs/executor-registry.ts'
+            && src.includes('runPersonPushSend(');
+        if (!direct && !PUSH_JOBS.some((j) => src.includes(`enqueue('${j}'`))) continue;
+        const callers = [
+            ...PUSH_JOBS.map((job) => `enqueue\\(\\s*'${job}'\\s*,\\s*`),
+            ...(direct ? ['runPersonPushSend\\(\\s*'] : []),
+        ];
+        for (const caller of callers) {
             // The object literal of each call, up to its closing brace.
             const re = new RegExp(
-                `enqueue\\(\\s*'${job}'\\s*,\\s*\\{([\\s\\S]*?)\\n\\s*\\}\\s*\\)`,
+                `${caller}\\{([\\s\\S]*?)\\n\\s*\\}\\s*\\)`,
                 'g',
             );
             let m: RegExpExecArray | null;

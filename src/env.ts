@@ -404,8 +404,6 @@ export const env = createEnv({
         APP_URL: z.string().url().optional(),
 
         // AI Risk Assessment
-        OPENROUTER_API_KEY: z.string().optional(),
-        OPENROUTER_MODEL: z.string().optional(),
 
         // ── Soil integration (#37) ──
         // Per-parcel soil comes from ISRIC SoilGrids (open, CC-BY 4.0).
@@ -995,8 +993,6 @@ export const env = createEnv({
         STRIPE_PRICE_ID_ENTERPRISE: process.env.STRIPE_PRICE_ID_ENTERPRISE,
         APP_URL: process.env.APP_URL,
 
-        OPENROUTER_API_KEY: process.env.OPENROUTER_API_KEY,
-        OPENROUTER_MODEL: process.env.OPENROUTER_MODEL,
         SOIL_PROVIDER: process.env.SOIL_PROVIDER,
         SOIL_BASE_URL: process.env.SOIL_BASE_URL,
         EC_AGRIFOOD_BASE_URL: process.env.EC_AGRIFOOD_BASE_URL,

@@ -706,12 +706,6 @@
                 "bodyWithDetail": "Очаква се слана в {label} — {detail}",
                 "pushBody": "Очаква се слана. Отворете за блока и датата.",
                 "detailOn": "за {date}: {reason}"
-            },
-            "copilot": {
-                "title": "Агрономско обяснение",
-                "body": "Готово е агрономско обяснение за {label}.",
-                "bodyWithDetail": "Готово е агрономско обяснение за {label} — {detail}",
-                "pushBody": "Готово е агрономско обяснение. Отворете за подробности."
             }
         }
         ,"social": {
@@ -722,6 +716,10 @@
             "channelReply": {
                 "title": "Нов отговор",
                 "pushBody": "Някой отговори на Вашата публикация в {channel}."
+            },
+            "channelMore": {
+                "title": "Още активност",
+                "pushBody": "Има още за Вас в {channel}."
             },
             "directMessage": {
                 "title": "Ново съобщение",
@@ -2835,7 +2833,6 @@
         },
         "ai": {
             "disclaimer": "Предложение от ИИ — потвърдете с агроном.",
-            "copilotTitle": "Агрономски асистент",
             "photoIdTitle": "Разпознаване по снимка",
             "analyzing": "Анализиране…",
             "confidence": {
@@ -5642,6 +5639,12 @@
             "sprayWindowRange": "{from}–{to}",
             "sprayNoWindowToday": "Няма подходящ прозорец днес",
             "nextCropPlanTask": "Следваща задача от плана",
+            "diseaseRiskToday": "Риск от болести",
+            "diseaseHigh": "Висок",
+            "explain": "Обясни",
+            "explainLabel": "Обясни: {warning}",
+            "explainTitle": "{warning} — обяснение",
+            "explainFailed": "Обяснението не можа да се зареди. Опитайте отново.",
             "sprayReason": {
                 "windUnsuitable": "Вятър {wind} км/ч надвишава границата за отнасяне от {limit} км/ч",
                 "windCaution": "Вятър {wind} км/ч — внимание за отнасяне над {limit} км/ч",
@@ -8035,6 +8038,8 @@
         "INVOICE_SCAN_TOO_LARGE": "Тази фактура е прекалено голяма, за да бъде разчетена.",
         "INVOICE_SCAN_UNAVAILABLE": "Сканирането на фактури не е настроено в тази инсталация.",
         "PHOTO_HINT_UNAVAILABLE": "Подсказките по снимка не са настроени в тази инсталация.",
+        "WARNING_EXPLANATION_UNAVAILABLE": "Обяснението не можа да бъде написано. Опитайте отново след малко.",
+        "WARNING_NOT_ACTIVE": "Блокът вече няма това предупреждение. Обновете страницата.",
         "ITEM_NAME_ALREADY_EXISTS": "Вече има продукт с това име. Отворете него, вместо да създавате втори — два записа с едно име разделят историята на продукта.",
         "JOURNAL_ENTRY_NOT_DELETED": "Записът в дневника не е изтрит.",
         "JOURNAL_ENTRY_NOT_FOUND": "Записът в дневника не беше намерен.",

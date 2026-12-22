@@ -8,7 +8,7 @@
  * Messages API directly with `env.ANTHROPIC_API_KEY` rather than routing
  * through `getAiProvider()` — the dashboard briefing is a small,
  * independent surface and shouldn't force the app-wide `AI_BACKEND` onto
- * Claude. Like `llm-client.ts`, every entry point returns `null` (never
+ * Claude. Every entry point returns `null` (never
  * throws) when the key is absent or the call fails: the briefing is an
  * enrichment, so the dashboard degrades to hiding the card, not erroring.
  *

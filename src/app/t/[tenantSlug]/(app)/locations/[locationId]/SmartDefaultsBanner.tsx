@@ -4,15 +4,18 @@ import { useTranslations } from 'next-intl';
 import { Card } from '@/components/ui/card';
 import { cn } from '@/lib/cn';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
+import { useWarningExplanation } from './useWarningExplanation';
 import type { LocationSmartDefaults } from '@/app-layer/usecases/smart-defaults';
 
 /**
- * SmartDefaultsBanner — surfaces today's spray-window suitability and the
- * next crop-plan milestone for THIS field, so the operator sees "is it a
- * good day to spray, and what's coming up" without leaving the location.
+ * SmartDefaultsBanner — surfaces today's spray-window suitability, a high
+ * disease risk and the next crop-plan milestone for THIS field, so the
+ * operator sees "is it a good day to spray, and what's coming up" without
+ * leaving the location.
  *
- * Both are read from the recall payload (derived from existing weather +
- * planting rows — no ML); the banner renders nothing when neither signal is
+ * All are read from the recall payload (derived from existing weather +
+ * planting rows — no ML); a warning can be explained by AI on request. The
+ * banner renders nothing when no signal is
  * available, so an unconfigured tenant never sees empty chrome.
  */
 
@@ -39,15 +42,23 @@ function formatHour(hour: number): string {
     return `${String(hour).padStart(2, '0')}:00`;
 }
 
-export function SmartDefaultsBanner({ data }: { data?: LocationSmartDefaults | null }) {
+export function SmartDefaultsBanner({ data, locationId }: { data?: LocationSmartDefaults | null; locationId: string }) {
     const { formatDate } = useDateFormat();
     const t = useTranslations('locations.smart');
+    const explanation = useWarningExplanation(locationId);
     const sprayWindow = data?.sprayWindow ?? null;
     const nextPlanting = data?.nextPlanting ?? null;
-    if (!sprayWindow && !nextPlanting) return null;
+    // Only HIGH is a warning, as in the notification.
+    const diseaseRisk = data?.diseaseRisk?.level === 'HIGH' ? data.diseaseRisk : null;
+    if (!sprayWindow && !diseaseRisk && !nextPlanting) return null;
 
-    return (
-        <Card density="compact" className="flex flex-wrap items-center gap-x-section gap-y-tight">
+    const warnings = {
+        ...(sprayWindow?.status === 'UNSUITABLE' ? { SPRAY_WINDOW: t('sprayWindowToday') } : {}),
+        ...(diseaseRisk ? { DISEASE_RISK: t('diseaseRiskToday') } : {}),
+    };
+
+    const items = (
+        <Card density="compact" className="flex flex-wrap items-start gap-x-section gap-y-tight">
             {sprayWindow && (
                 <div className="min-w-0">
                     <p className="text-xs text-content-muted">{t('sprayWindowToday')}</p>
@@ -71,6 +82,17 @@ export function SmartDefaultsBanner({ data }: { data?: LocationSmartDefaults | n
                                 .join(' · ')}
                         </p>
                     )}
+                    {warnings.SPRAY_WINDOW && explanation.button('SPRAY_WINDOW', warnings.SPRAY_WINDOW)}
+                </div>
+            )}
+            {diseaseRisk && warnings.DISEASE_RISK && (
+                <div className="min-w-0">
+                    <p className="text-xs text-content-muted">{warnings.DISEASE_RISK}</p>
+                    <p className="text-sm font-medium text-content-error">{t('diseaseHigh')}</p>
+                    <p className="text-xs text-content-muted">
+                        {diseaseRisk.reasonCodes.map((r) => t(`diseaseReason.${r.code}`, r.params)).join(' · ')}
+                    </p>
+                    {explanation.button('DISEASE_RISK', warnings.DISEASE_RISK)}
                 </div>
             )}
             {nextPlanting && (
@@ -83,6 +105,13 @@ export function SmartDefaultsBanner({ data }: { data?: LocationSmartDefaults | n
                 </div>
             )}
         </Card>
+    );
+    if (Object.keys(warnings).length === 0) return items;
+    return (
+        <div className="space-y-tight">
+            {items}
+            {explanation.result(warnings)}
+        </div>
     );
 }
 

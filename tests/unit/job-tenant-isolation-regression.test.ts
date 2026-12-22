@@ -313,6 +313,9 @@ describe('Executor Registry — structural tenant-scope guards', () => {
         // no tenant column, so there is no tenantId to propagate and a
         // resolved one would be invented.
         'person-push-summary',
+        // The end of a channel push window (owner ruling 2026-12-21). A
+        // channel has no farm, so there is no tenant axis to scope.
+        'channel-push-trailing',
         // #2938 — P9.4's daily card generation. A channel is tenantless by
         // design, so this job ranges over every farm's shared surfaces and
         // has no tenant axis to scope.
@@ -517,6 +520,9 @@ describe('Payload Type Contract — tenantId field audit', () => {
         // reads every unsettled row for the person, so a night whose send
         // failed is recovered by the next one.
         'PersonPushSummaryPayload',
+        // The end of a channel push window: a person, a channel and the
+        // window's id. A channel has no farm, so a tenantId would be invented.
+        'ChannelPushTrailingPayload',
         // #2987 — see `person-push-send` in EXEMPT_JOBS above. The payload
         // carries a recipient and composed copy and nothing else; a tenantId
         // on it would have to be invented, because a channel post and a direct

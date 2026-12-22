@@ -7,8 +7,8 @@ import { StatusBadge } from '@/components/ui/status-badge';
 import { cn } from '@/lib/cn';
 
 /**
- * Shared shell for an AI-generated suggestion (agronomy copilot
- * explanation, photo pest/disease ID). Every AI surface MUST render
+ * Shared shell for an AI-generated suggestion (the explanation of
+ * a weather warning). Every AI surface MUST render
  * through this so two invariants always hold:
  *   1. a CONFIDENCE badge (icon + text, never colour-only), and
  *   2. a "verify with an agronomist" human-review disclaimer.
