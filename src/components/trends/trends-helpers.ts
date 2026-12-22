@@ -32,6 +32,17 @@ export const SOURCE_MANUAL = 'manual';
 export const SOURCE_OIL_BULLETIN = 'oil-bulletin';
 /** World Bank Pink Sheet — urea + DAP. */
 export const SOURCE_WORLD_BANK = 'world-bank';
+/** The Bulgarian grain exchange feed (#3081). */
+export const SOURCE_ZARNOBORSA = 'zarnoborsa';
+/** The Ministry of Agriculture's weekly САПИ prices (#3136). */
+export const SOURCE_MZH = 'mzh';
+/**
+ * A price the platform team set by hand over a feed
+ * (`PLATFORM_OVERRIDE_SOURCE` in `usecases/market-price-overrides.ts`, which a
+ * client component cannot import — it reaches the database). The unit test
+ * holds the two spellings equal.
+ */
+export const SOURCE_PLATFORM = 'platform';
 
 /** Commodities that actually have a price series to open on. */
 const TREND_COMMODITIES = TrendCommodity.options;
@@ -49,6 +60,9 @@ export type SourceLabelKey =
     | 'manual'
     | 'oilBulletin'
     | 'worldBank'
+    | 'zarnoborsa'
+    | 'mzh'
+    | 'platform'
     | 'other';
 
 export function sourceLabelKey(source: string): SourceLabelKey {
@@ -67,6 +81,17 @@ export function sourceLabelKey(source: string): SourceLabelKey {
             return 'oilBulletin';
         case SOURCE_WORLD_BANK:
             return 'worldBank';
+        // The two Bulgarian crop feeds (#3081, #3136). Both fell to `other`
+        // until the «Цени днес» strip, which quotes МЗХ whenever ZarnoBorsa
+        // is stale — a fallback labelled "another source" names nothing.
+        case SOURCE_ZARNOBORSA:
+            return 'zarnoborsa';
+        case SOURCE_MZH:
+            return 'mzh';
+        // An override the team typed. «Друг източник» would hide that a person
+        // set this figure, which is the one thing a farmer reading it should know.
+        case SOURCE_PLATFORM:
+            return 'platform';
         default:
             return 'other';
     }

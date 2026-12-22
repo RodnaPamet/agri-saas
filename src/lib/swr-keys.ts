@@ -160,6 +160,9 @@ export const CACHE_KEYS = {
         // fixed buckets or 'all' (default), so like `prices` the query axis is a
         // small closed set, not an open-ended filter.
         news: (category: string) => `/trends/news?category=${category}` as const,
+        // `/trends/today?commodity=` — the «Цени днес» strip above a channel
+        // feed. One axis, the nine chartable commodities.
+        today: (commodity: string) => `/trends/today?commodity=${commodity}` as const,
     },
 
     // ─── Self-service per-user data ───

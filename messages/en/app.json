@@ -6560,7 +6560,10 @@
             "futures": "Futures (delayed)",
             "manual": "Entered by hand",
             "oilBulletin": "EU Oil Bulletin",
-            "worldBank": "World Bank"
+            "worldBank": "World Bank",
+            "zarnoborsa": "ZarnoBorsa grain exchange",
+            "mzh": "Ministry of Agriculture (SAPI)",
+            "platform": "Set by the Agrent team"
         },
         "chartAria": "{commodity} price trend ({unit})",
         "empty": {
@@ -7516,7 +7519,14 @@
         "displayNameSaved": "Your name has been saved.",
         "displayNameError": "Your name could not be saved.",
         "displayNameSkipped": "Your posts will be signed with your farm's name only.",
-        "authorNameAndFarm": "{name}, {farm}"
+        "authorNameAndFarm": "{name}, {farm}",
+        "pricesToday": {
+            "title": "Prices today",
+            "allPrices": "All prices",
+            "asOf": "as of {date}",
+            "notCurrent": "not current",
+            "noPrices": "No prices yet"
+        }
     },
     "referralLeadsConsole": {
         "breadcrumbAdmin": "Administration",

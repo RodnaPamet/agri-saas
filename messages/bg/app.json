@@ -6560,7 +6560,10 @@
             "futures": "Фючърси (със закъснение)",
             "manual": "Въведено ръчно",
             "oilBulletin": "Петролен бюлетин на ЕС",
-            "worldBank": "Световна банка"
+            "worldBank": "Световна банка",
+            "zarnoborsa": "Зърнена борса ZarnoBorsa",
+            "mzh": "МЗХ (САПИ)",
+            "platform": "Въведена от екипа на Agrent"
         },
         "chartAria": "Ценова тенденция за {commodity} ({unit})",
         "empty": {
@@ -7516,7 +7519,14 @@
         "displayNameSaved": "Името е запазено.",
         "displayNameError": "Името не можа да бъде запазено.",
         "displayNameSkipped": "Публикациите Ви ще се подписват само с името на стопанството.",
-        "authorNameAndFarm": "{name}, {farm}"
+        "authorNameAndFarm": "{name}, {farm}",
+        "pricesToday": {
+            "title": "Цени днес",
+            "allPrices": "Всички цени",
+            "asOf": "към {date}",
+            "notCurrent": "не е актуална",
+            "noPrices": "Все още няма цени"
+        }
     },
     "referralLeadsConsole": {
         "breadcrumbAdmin": "Администрация",

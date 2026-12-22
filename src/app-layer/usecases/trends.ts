@@ -793,6 +793,25 @@ function isFresh(source: string, observedAt: Date, now: Date): boolean {
     return now.getTime() - observedAt.getTime() <= days * 86_400_000;
 }
 
+/**
+ * Is a reference returned by {@link getMarketReferences} past its source's
+ * freshness window?
+ *
+ * Exported so a SURFACE that quotes a reference (the «Цени днес» strip, the
+ * Home price block) asks the SAME rule the ranking used to pick it. A second
+ * spelling of the window is how a price gets ranked as fresh and displayed as
+ * stale, or the reverse. An unparseable date is stale: a price with no
+ * readable date must never read as current.
+ */
+export function isMarketReferenceStale(
+    ref: { readonly source: string; readonly observedAt: string },
+    now: Date = new Date(),
+): boolean {
+    const observed = new Date(`${ref.observedAt}T00:00:00Z`);
+    if (Number.isNaN(observed.getTime())) return true;
+    return !isFresh(ref.source, observed, now);
+}
+
 function isBetter(
     candidate: { source: number; stage: number; observedAt: Date; fresh: boolean },
     incumbent: { source: number; stage: number; observedAt: Date; fresh: boolean },

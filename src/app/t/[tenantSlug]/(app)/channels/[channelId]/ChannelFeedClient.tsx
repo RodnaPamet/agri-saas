@@ -74,6 +74,7 @@ import { formatDate } from '@/lib/format-date';
 import { cardOpenHref, composeCardText, type CardCopy } from '@/lib/channels/card-text';
 
 import { DisplayNamePrompt } from './DisplayNamePrompt';
+import { PricesTodayStrip } from './PricesTodayStrip';
 
 interface PostWire {
     id: string;
@@ -394,6 +395,7 @@ export function ChannelFeedClient({
                     ]}
                 />
                 <Heading level={1}>{name || t('title')}</Heading>
+                <PricesTodayStrip tenantSlug={tenantSlug} channelKey={channel?.key} />
             </div>
 
             {error ? (

@@ -155,6 +155,17 @@ export const TrendPricesQuerySchema = z.object({
 });
 export type TrendPricesQuery = z.infer<typeof TrendPricesQuerySchema>;
 
+/**
+ * `GET /trends/today?commodity=` — the «Цени днес» strip. One commodity, no
+ * range: which range each half reads is the usecase's decision, because a
+ * client choosing it could ask for a window too short to hold a monthly price
+ * and be told there is none.
+ */
+export const TrendTodayQuerySchema = z.object({
+    commodity: TrendCommodity,
+});
+export type TrendTodayQuery = z.infer<typeof TrendTodayQuerySchema>;
+
 /** Number of days each range window looks back (`all` → null = unbounded). */
 export const RANGE_LOOKBACK_DAYS: Record<TrendRange, number | null> = {
     '1m': 31,

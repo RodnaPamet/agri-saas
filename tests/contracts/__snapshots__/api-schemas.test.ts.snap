@@ -28447,6 +28447,107 @@ exports[`API contract — per-schema snapshots schema: PriceOverrideWriteResult 
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: PriceTodayRow 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "source": {
+      "type": "string",
+      "description": "Backend source slug (\`zarnoborsa\`, \`mzh\`, \`ec-agrifood\`, \`oil-bulletin\`, \`world-bank\`, \`manual\`, …). Name it; treat an unknown slug as \\"another source\\", never as an error.",
+      "example": "mzh"
+    },
+    "sourceUrl": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Where the figure was published, when the series carries one."
+    },
+    "label": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The series’ own localised label, or null. Diesel carries TWO rows (with and without duties), told apart by this."
+    },
+    "region": {
+      "type": "string",
+      "example": "BG"
+    },
+    "unit": {
+      "type": "string",
+      "description": "The MEASURE alone — \`t\`, \`1000l\`, \`mt\` — never the currency, which is \`currency\`. Render \`{price} {currency}/{unit}\`. Never converted: a crop row is always \`t\` (per tonne); an input row carries its series’ own measure, with the currency prefix the stored series unit carries (\`EUR/1000l\`) removed.",
+      "example": "t"
+    },
+    "currency": {
+      "type": "string",
+      "example": "EUR"
+    },
+    "price": {
+      "type": "number",
+      "example": 188
+    },
+    "observedOn": {
+      "type": "string",
+      "description": "yyyy-mm-dd of the observation. ALWAYS show it.",
+      "example": "2026-12-16"
+    },
+    "stale": {
+      "type": "boolean",
+      "description": "Past its source’s freshness window. A stale row is still SHOWN, with its date and a \\"not current\\" mark — never hidden and never labelled as today’s."
+    }
+  },
+  "required": [
+    "source",
+    "sourceUrl",
+    "label",
+    "region",
+    "unit",
+    "currency",
+    "price",
+    "observedOn",
+    "stale"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: PricesToday 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "commodity": {
+      "type": "string",
+      "enum": [
+        "wheat",
+        "maize",
+        "barley",
+        "sunflower",
+        "diesel",
+        "urea",
+        "dap",
+        "map",
+        "ammonium-nitrate"
+      ]
+    },
+    "day": {
+      "type": "string",
+      "example": "2026-12-22"
+    },
+    "prices": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/PriceTodayRow"
+      }
+    }
+  },
+  "required": [
+    "commodity",
+    "day",
+    "prices"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: ProbeCheckResult 1`] = `
 "{
   "type": "object",
