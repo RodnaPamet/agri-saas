@@ -1,11 +1,12 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { AiSuggestionCard } from '@/components/ag/ai-suggestion-card';
 import { useAiConsentGate } from '@/components/ai/ai-consent';
 import { Button } from '@/components/ui/button';
-import { ApiClientError, apiPost } from '@/lib/api-client';
+import { API_TIMEOUT_CODE, ApiClientError, apiPost, isOfflineError } from '@/lib/api-client';
+import { WARNING_EXPLANATION_CLIENT_TIMEOUT_MS } from '@/lib/ai/warning-explanation-timing';
 import { usePermissions, useTenantApiUrl } from '@/lib/tenant-context-provider';
 import type { WarningExplanation } from '@/app-layer/usecases/warning-explanation';
 
@@ -25,17 +26,44 @@ export function useWarningExplanation(locationId: string) {
     const [asking, setAsking] = useState<Kind | null>(null);
     const [answer, setAnswer] = useState<WarningExplanation | null>(null);
     const [error, setError] = useState<string | null>(null);
+    // A ref, not the state: two taps in one frame both read the old state.
+    const busy = useRef(false);
 
     const ask = async (kind: Kind) => {
-        setError(null);
-        if (!(await ensure())) return;
+        // Busy BEFORE the consent check: a second tap while the check is
+        // awaited would otherwise send a second request.
+        if (busy.current) return;
+        busy.current = true;
         setAsking(kind);
-        setAnswer(null);
+        setError(null);
         try {
-            setAnswer(await apiPost<WarningExplanation>(buildUrl(`/locations/${locationId}/warning-explanation`), { kind }));
+            if (!(await ensure())) return;
+            setAnswer(null);
+            setAnswer(
+                await apiPost<WarningExplanation>(
+                    buildUrl(`/locations/${locationId}/warning-explanation`),
+                    { kind },
+                    undefined,
+                    // The server may try two answers on two models; the
+                    // default 20 s gave up first. See the timing module.
+                    { signal: AbortSignal.timeout(WARNING_EXPLANATION_CLIENT_TIMEOUT_MS) },
+                ),
+            );
         } catch (err) {
-            setError(err instanceof ApiClientError ? err.message : t('explainFailed'));
+            // A failure that never reached the server, or one it did not answer
+            // in time, carries English text from the client; say it in the
+            // reader's language.
+            setError(
+                isOfflineError(err)
+                    ? t('explainOffline')
+                    : err instanceof ApiClientError && err.code === API_TIMEOUT_CODE
+                      ? t('explainTimeout')
+                      : err instanceof ApiClientError
+                        ? err.message
+                        : t('explainFailed'),
+            );
         } finally {
+            busy.current = false;
             setAsking(null);
         }
     };

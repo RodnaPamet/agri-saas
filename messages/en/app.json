@@ -5640,6 +5640,8 @@
             "explainLabel": "Explain: {warning}",
             "explainTitle": "{warning} — explanation",
             "explainFailed": "The explanation could not be loaded. Try again.",
+            "explainOffline": "No connection. The explanation was not requested — try again when you have signal.",
+            "explainTimeout": "The explanation took too long. Try again in a little while.",
             "sprayReason": {
                 "windUnsuitable": "Wind {wind} km/h exceeds the {limit} km/h drift limit",
                 "windCaution": "Wind {wind} km/h — drift caution above {limit} km/h",

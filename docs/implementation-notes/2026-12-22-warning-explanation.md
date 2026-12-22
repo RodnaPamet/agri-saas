@@ -17,9 +17,11 @@ block page → SmartDefaultsBanner
         ▼
 POST /locations/{id}/warning-explanation  { kind }
    assertAiConsent → loadTodaysWarnings (the verdict the page shows)
-        → crop + ≤10 days of weather + the warning
-        → completeWithRouting('warning-explanation')
-        → no dose, no Russian; one corrected retry, else 503
+        → crop (quoted as data) + the days the verdict was judged on
+          (tomorrow's forecast labelled) + the suitable spray hours + the warning
+        → completeWithRouting('warning-explanation', { cacheIf: accepted })
+        → statesPrescription drops amounts / waiting periods / products;
+          no Russian; spray hours named; one corrected retry, else 503
 ```
 
 ## Decisions
@@ -29,9 +31,29 @@ POST /locations/{id}/warning-explanation  { kind }
 - **What leaves the server** is the crop, the weather and the warning. Not the
   block's name, place or any person. `tests/unit/warning-explanation.test.ts`
   pins the prompt. The consent text is unchanged (owner's ruling).
-- **Nothing is stored.** A second press within the hour is answered from the
-  router's cache. The retry changes its message, or the cache would return the
-  refused answer.
+- **Nothing is written to the farm's records.** An ACCEPTED answer stays in the
+  router's response cache for up to an hour. `completeWithRouting` used to
+  cache before the caller checked the answer, so two refusals answered every
+  press for an hour from the cache; `cacheIf` (new on `AiCompleteOptions`)
+  keeps refused answers out and ignores one already there.
+- **Doses are matched by unit, not vocabulary** (screening of #3787). The
+  question classifier missed «200 мл на 100 л вода», «0,3% разтвор», «80
+  см3/дка» and dropped «Дозата няма да стигне до листата». Weather needs мм,
+  л/м², km/h, °C and % humidity, none a volume or mass, so a number beside a
+  volume or mass unit is refused, as are a percentage solution, waiting periods
+  and product names with a formulation code. The photo hint keeps the
+  classifier as well, so it is never less strict.
+- **The days sent are the days judged.** The disease verdict counts tomorrow's
+  forecast when it is stored; the first version dropped that day and told the
+  model no forecast was given, so a HIGH resting on tomorrow was explained from
+  days that did not support it.
+- **Spray hours.** The card shows a suitable stretch beside «неподходящ», so
+  the hours left today are sent, the verdict is called a day-as-a-whole one,
+  and an answer that does not name the hours is refused once.
+- **The page waits 75 s**, and the route's per-attempt timeout is 15 s with no
+  same-target retry, so two answers × two models fit inside it
+  (`warning-explanation-timing.test.ts` derives it). Offline and timeout are
+  said from the catalogue, not in the client's English.
 - **Frost is not included**: it is not on this banner, and was not asked for.
 
 ## Files

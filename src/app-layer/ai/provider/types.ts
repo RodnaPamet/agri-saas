@@ -170,6 +170,17 @@ export interface AiCompleteOptions<T = unknown> {
      * timeout). Provider-agnostic — honoured by both backends.
      */
     signal?: AbortSignal;
+    /**
+     * Is this answer fit to keep in the response cache? Read by
+     * `completeWithRouting` and ignored by the providers.
+     *
+     * A caller that checks an answer AFTER the call and refuses some must say
+     * so here, or a refused answer is cached and every press for the next hour
+     * is answered with it without reaching the model (#3787: two refusals
+     * blocked «Обясни» for an hour while the screen said «опитайте след
+     * малко»). A cached answer this refuses is ignored on the way out too.
+     */
+    cacheIf?: (completion: AiCompletion<T>) => boolean;
 
     // ── Guardrail hints (feat/ai-guardrails) ─────────────────────────
     // Consumed by `completeWithRouting`, ignored by the providers. All
