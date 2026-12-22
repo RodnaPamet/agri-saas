@@ -588,8 +588,11 @@ export const PERSONAL_DATA_REGISTRY: readonly PersonalDataEntry[] = [
  *   column is nullable and nothing needs to know who it was.
  * - `KEEP` — a farm record. The id stays and, once the `User` row is emptied,
  *   names nobody.
+ * - `END_MEMBERSHIP` — `TenantMembership` alone: done beside the loop by
+ *   `eraseAccount`, because it needs the diary copy first and the last-OWNER
+ *   exception (owner ruling 2026-12-22).
  */
-export type TenantScopedAction = 'DELETE_ROW' | 'NULL_COLUMN' | 'KEEP';
+export type TenantScopedAction = 'DELETE_ROW' | 'NULL_COLUMN' | 'KEEP' | 'END_MEMBERSHIP';
 
 export interface TenantScopedEntry {
     readonly model: string;
@@ -777,13 +780,17 @@ export const TENANT_SCOPED_PERSONAL_DATA: readonly TenantScopedEntry[] = [
     {
         model: 'TenantMembership',
         columns: ['userId', 'invitedByUserId'],
-        action: 'KEEP',
+        action: 'END_MEMBERSHIP',
         exported: false,
         reason:
-            'OPEN, raised with the owner 2026-12-22: the membership survives erasure, '
-            + 'including agronomistName and the certificate numbers on it, because '
-            + 'deleting or deactivating a sole OWNER trips the last-OWNER trigger and '
-            + 'would block the erasure for ever. Until ruled, the farm keeps the row.',
+            'Owner ruling 2026-12-22, "copy to the diary, then remove". The ДНЕВНИК '
+            + 'falls back to the assignee\'s membership for certificates an entry '
+            + 'lacks, so those values are first copied into the person\'s diary '
+            + 'entries (never overwriting one already there). Then agronomistName '
+            + 'and both certificate numbers are cleared and the membership ended — '
+            + 'except a farm\'s only ACTIVE OWNER, whose row stays (cleared) because '
+            + 'the last-OWNER trigger would block the erasure. invitedByUserId is '
+            + 'attribution on SOMEBODY ELSE\'s membership and stays.',
     },
     {
         model: 'FarmIdentityClaim',

@@ -134,6 +134,10 @@ export interface ErasureOutcome {
      * row.
      */
     readonly blocked: Readonly<Record<string, string>>;
+    /** Certificates copied into the ДНЕВНИК before the membership was cleared. */
+    readonly diary: DiaryCopyOutcome;
+    /** The person's farm memberships: cleared, ended, and sole-owner rows kept. */
+    readonly memberships: MembershipOutcome;
 }
 
 /**
@@ -172,6 +176,8 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
     // The storage keys of this person's channel and DM attachments, collected
     // inside the transaction and deleted after COMMIT — see `clearAuthoredMedia`.
     let attachmentKeys: string[] = [];
+    let diary: DiaryCopyOutcome = { entriesFilled: 0, linesWithoutEntry: 0 };
+    let memberships: MembershipOutcome = { cleared: 0, ended: 0, soleOwnerKept: 0 };
 
     const applied = await prisma.$transaction(async (tx) => {
         const existing = await tx.user.findUnique({
@@ -185,6 +191,13 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
         // BEFORE the registry loop, which overwrites the very authorship
         // columns these reads select by.
         attachmentKeys = await clearAuthoredMedia(tx, userId);
+
+        // BEFORE the membership is touched: the ДНЕВНИК reads this person's
+        // certificates from the live membership for entries that carry no
+        // copy of their own, so the copy is written first (owner ruling
+        // 2026-12-22). Then the membership is cleared and ended.
+        diary = await copyCertificatesIntoDiary(tx, userId);
+        memberships = await clearAndEndMemberships(tx, userId);
 
         for (const entry of PERSONAL_DATA_REGISTRY) {
             if (!entry.action) continue;  // RETAIN — see the docblock.
@@ -248,7 +261,8 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
         // person column. Keyed on `userId`, which nothing above overwrites.
         // `KEEP` entries are farm records and are not touched.
         for (const entry of TENANT_SCOPED_PERSONAL_DATA) {
-            if (entry.action === 'KEEP') continue;
+            // KEEP is a farm record; END_MEMBERSHIP is done above.
+            if (entry.action === 'KEEP' || entry.action === 'END_MEMBERSHIP') continue;
             const delegate = delegateFor(tx, entry.model);
             for (const column of entry.columns) {
                 if (entry.action === 'DELETE_ROW') {
@@ -339,9 +353,145 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
         deleted,
         pseudonymised,
         blockedCount: Object.keys(blocked).length,
+        diary,
+        memberships,
     });
 
-    return { userId, applied, deleted, pseudonymised, blocked };
+    return { userId, applied, deleted, pseudonymised, blocked, diary, memberships };
+}
+
+interface DiaryCopyOutcome {
+    /** Diary entries that received a certificate value they lacked. */
+    readonly entriesFilled: number;
+    /**
+     * This person's treatment lines with NO journal entry to write into. The
+     * ДНЕВНИК fell back to the live membership for these, and after erasure it
+     * prints a blank: there is no row to hold the copy. Counted, never hidden.
+     */
+    readonly linesWithoutEntry: number;
+}
+
+/** The ДНЕВНИК's fallback: snapshot key ← membership column. */
+const DIARY_CERT_FALLBACK = [
+    ['operatorCertNo', 'applicatorCertNo'],
+    ['agronomistName', 'agronomistName'],
+    ['agronomistCertNo', 'agronomistCertNo'],
+] as const;
+
+/**
+ * Copy this person's certificates from each farm membership into the diary
+ * entries that relied on the membership for them (owner ruling 2026-12-22).
+ *
+ * The rule mirrors `farm-record-diary.ts`: a spray line's certificates come
+ * from the `conditionsJson` of its `INPUT_APPLICATION` log entry, and where
+ * that is missing they fall back to the membership of the line's TASK
+ * ASSIGNEE in that farm. So the lines are this person's assigned
+ * `OperationParcel`s, the entries are their `INPUT_APPLICATION` log entries,
+ * and a value already on an entry is NEVER overwritten.
+ *
+ * Neither `conditionsJson` nor the three membership columns are in
+ * `ENCRYPTED_FIELDS`, so reading and writing them on this transaction needs
+ * no farm key.
+ */
+async function copyCertificatesIntoDiary(tx: TxClient, userId: string): Promise<DiaryCopyOutcome> {
+    const members = await tx.tenantMembership.findMany({
+        where: { userId },
+        select: { tenantId: true, applicatorCertNo: true, agronomistName: true, agronomistCertNo: true },
+        // guardrail-allow: unbounded — one person's memberships, read once at erasure.
+    });
+    const valuesByTenant = new Map<string, Record<string, string>>();
+    for (const m of members) {
+        const values: Record<string, string> = {};
+        for (const [key, column] of DIARY_CERT_FALLBACK) {
+            const v = m[column];
+            if (v) values[key] = v;
+        }
+        if (Object.keys(values).length > 0) valuesByTenant.set(m.tenantId, values);
+    }
+    if (valuesByTenant.size === 0) return { entriesFilled: 0, linesWithoutEntry: 0 };
+
+    // The fallback is per FARM: a line's assignee membership in the line's own
+    // tenant. So both reads are keyed by tenant, and each line takes the values
+    // of the membership in its own farm.
+    const lines = await tx.operationParcel.findMany({
+        where: { tenantId: { in: [...valuesByTenant.keys()] }, task: { assigneeUserId: userId } },
+        select: { id: true, tenantId: true },
+        // guardrail-allow: unbounded — one person's assigned lines, read once at erasure.
+    });
+    if (lines.length === 0) return { entriesFilled: 0, linesWithoutEntry: 0 };
+    const tenantByLine = new Map(lines.map((l) => [l.id, l.tenantId]));
+    const entries = await tx.logEntry.findMany({
+        where: { type: 'INPUT_APPLICATION', operationParcelId: { in: lines.map((l) => l.id) } },
+        select: { id: true, tenantId: true, operationParcelId: true, conditionsJson: true },
+        // guardrail-allow: unbounded — bounded by the lines above.
+    });
+    const withEntry = new Set(entries.map((e) => e.operationParcelId));
+    const linesWithoutEntry = lines.filter((l) => !withEntry.has(l.id)).length;
+
+    let entriesFilled = 0;
+    for (const e of entries) {
+        // Same farm as its line: the diary reads both under one tenant.
+        const lineTenant = e.operationParcelId ? tenantByLine.get(e.operationParcelId) : undefined;
+        if (!lineTenant || lineTenant !== e.tenantId) continue;
+        const values = valuesByTenant.get(e.tenantId);
+        if (!values) continue;
+        const current =
+            e.conditionsJson && typeof e.conditionsJson === 'object' && !Array.isArray(e.conditionsJson)
+                ? (e.conditionsJson as Record<string, unknown>)
+                : {};
+        const missing: Record<string, string> = {};
+        for (const [key, value] of Object.entries(values)) {
+            if (current[key] == null) missing[key] = value;
+        }
+        if (Object.keys(missing).length === 0) continue;
+        // A JSON merge per row cannot be one updateMany; this is a write, and
+        // the rows are already bounded by the person's own lines.
+        await tx.logEntry.update({
+            where: { id: e.id },
+            data: { conditionsJson: { ...current, ...missing } as Prisma.InputJsonObject },
+        });
+        entriesFilled += 1;
+    }
+    return { entriesFilled, linesWithoutEntry };
+}
+
+interface MembershipOutcome {
+    readonly cleared: number;
+    readonly ended: number;
+    /** Memberships kept because this person is the farm's only ACTIVE OWNER. */
+    readonly soleOwnerKept: number;
+}
+
+/**
+ * Clear the person's certificate fields on every farm membership, and end
+ * every membership except one that is a farm's only ACTIVE OWNER (owner
+ * ruling 2026-12-22).
+ *
+ * The exception is the last-OWNER trigger: ending that membership would raise
+ * P0001, abort the transaction and make the erasure a retry for ever. The row
+ * stays ACTIVE with its three fields cleared, and names an emptied User row.
+ * (A sole owner of a farm with other members is warned and offered a handover
+ * before asking to delete; erasure never waits for it.)
+ */
+async function clearAndEndMemberships(tx: TxClient, userId: string): Promise<MembershipOutcome> {
+    const cleared = await tx.tenantMembership.updateMany({
+        where: { userId },
+        data: { applicatorCertNo: null, agronomistName: null, agronomistCertNo: null },
+    });
+    const ended = await tx.$executeRaw`
+        UPDATE "TenantMembership" tm
+        SET "status" = 'REMOVED', "deactivatedAt" = COALESCE(tm."deactivatedAt", NOW()), "updatedAt" = NOW()
+        WHERE tm."userId" = ${userId}
+          AND tm."status" <> 'REMOVED'
+          AND NOT (
+              tm."role" = 'OWNER' AND tm."status" = 'ACTIVE'
+              AND (SELECT count(*) FROM "TenantMembership" o
+                   WHERE o."tenantId" = tm."tenantId" AND o."role" = 'OWNER' AND o."status" = 'ACTIVE') = 1
+          )`;
+    const soleOwnerKept = await tx.tenantMembership.count({
+        where: { userId, role: 'OWNER', status: 'ACTIVE' },
+    });
+    return { cleared: cleared.count, ended, soleOwnerKept };
 }
 
 /**

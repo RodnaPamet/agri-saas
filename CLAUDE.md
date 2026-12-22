@@ -3170,9 +3170,16 @@ same file now classifies every tenant-scoped person column as `DELETE_ROW`,
 iterates it, and §7 of the guard derives that population from the DMMF in both
 directions. `NotificationOutbox` holds an ADDRESS, not a person id, so the
 derivation cannot see it: erasure deletes it by the e-mail read before the
-tombstone. `TenantMembership` (with `agronomistName` and certificate numbers)
-is `KEEP` pending an owner ruling, because deleting a sole OWNER's membership
-trips the last-OWNER trigger and would block the erasure for ever.
+tombstone. `TenantMembership` is `END_MEMBERSHIP` (owner ruling 2026-12-22,
+"copy to the diary, then remove"): the ДНЕВНИК falls back to the line
+ASSIGNEE's live membership for certificates a journal entry lacks, so erasure
+first copies those values into the person's `INPUT_APPLICATION` entries (never
+overwriting one), then clears `agronomistName` and both certificate numbers
+and sets every membership REMOVED — except a farm's only ACTIVE OWNER, whose
+row stays ACTIVE (cleared), because the last-OWNER trigger would otherwise
+block the erasure for ever. A treatment line with NO journal entry has nowhere
+to hold the copy and prints blank afterwards; the outcome counts it as
+`diary.linesWithoutEntry`.
 
 **The person column is matched by SUFFIX, not by a list of spellings.** The
 schema uses at least seven — `reporterUserId`, `blockerUserId`, `blockedUserId`,

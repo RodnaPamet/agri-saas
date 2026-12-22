@@ -425,7 +425,8 @@ describe('§7 every TENANT-SCOPED person column is classified too', () => {
         const by = (a: string) => TENANT_SCOPED_PERSONAL_DATA.filter((e) => e.action === a).length;
         console.log(
             `[personal-data-tenant] ${tenantScoped.length} tenant-scoped models with a person column: `
-            + `${by('DELETE_ROW')} deleted, ${by('NULL_COLUMN')} cleared, ${by('KEEP')} kept`,
+            + `${by('DELETE_ROW')} deleted, ${by('NULL_COLUMN')} cleared, `
+            + `${by('END_MEMBERSHIP')} ended, ${by('KEEP')} kept`,
         );
         expect(tenantScoped.length).toBeGreaterThan(40);
         // Positive control: the three the audit found must be in the population.
@@ -488,7 +489,13 @@ describe('§7 every TENANT-SCOPED person column is classified too', () => {
 
     it('erasure iterates this list, so an entry cannot be classified and not run', () => {
         expect(erasure).toMatch(/for \(const entry of TENANT_SCOPED_PERSONAL_DATA\)/);
-        expect(erasure).toMatch(/entry\.action === 'KEEP'\) continue/);
+        expect(erasure).toMatch(/entry\.action === 'KEEP' \|\| entry\.action === 'END_MEMBERSHIP'\) continue/);
+        // The one model handled beside the loop is handled.
+        expect(TENANT_SCOPED_BY_MODEL.get('TenantMembership')?.action).toBe('END_MEMBERSHIP');
+        expect(erasure).toMatch(/await copyCertificatesIntoDiary\(tx, userId\)/);
+        expect(erasure).toMatch(/await clearAndEndMemberships\(tx, userId\)/);
+        expect(TENANT_SCOPED_PERSONAL_DATA.filter((e) => e.action === 'END_MEMBERSHIP').map((e) => e.model))
+            .toEqual(['TenantMembership']);
     });
 
     it('an exported entry is read by the export', () => {

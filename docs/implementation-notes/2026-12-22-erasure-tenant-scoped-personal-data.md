@@ -87,13 +87,35 @@ Kept (`KEEP`):
   `reviewer` / `actor` / `uploadedBy` / `completedBy` / `correctedBy` /
   `purgedBy`). These are the standing ruling.
 
-Open question for the owner: `TenantMembership`, `KEEP` for now.
+`TenantMembership` — owner ruling 2026-12-22, "copy to the diary, then
+remove". It is the one entry the loop skips (`END_MEMBERSHIP`), because it has
+an ordering and an exception:
 
-- **What survives:** erasure leaves the membership in place, including
-  `agronomistName` and the certificate numbers.
-- **Why it is not deleted here:** deleting or deactivating a sole OWNER's
-  membership trips the last-OWNER trigger, which would turn the erasure into a
-  retry for ever.
+- **Copy first.** `farm-record-diary.ts` prints a spray line's certificates from
+  its `INPUT_APPLICATION` entry's `conditionsJson`, falling back to the TASK
+  ASSIGNEE's membership in that farm. So erasure reads the person's assigned
+  `OperationParcel`s and their entries (two queries, not per farm) and writes
+  the membership's values into each entry that lacks them. A value already on
+  an entry is never overwritten.
+- **The diary's fallback is per ASSIGNEE, not per line.** Once one of a
+  person's lines in the printed scope has no snapshot, their membership fills
+  the gaps in their OTHER snapshots too. Copying into partial snapshots
+  reproduces that for the filed register; in a scope that contains only the
+  partial line, it now shows the person's certificate where it showed a blank.
+  That is a fact about the diary, recorded here rather than changed.
+- **A line with no journal entry has nowhere to hold the copy.** It prints
+  blank afterwards. Counted as `diary.linesWithoutEntry` in the outcome and the
+  `account-erasure.completed` log line, never hidden.
+- **Then remove.** The three columns are cleared on every membership and each
+  is set `REMOVED` — except a farm's only ACTIVE OWNER, whose row stays ACTIVE
+  with the fields cleared, because the last-OWNER trigger would raise P0001 and
+  make the erasure a retry for ever. (A sole owner of a farm with other members
+  is warned and offered a handover before asking to delete; that is built
+  elsewhere, and erasure never waits for it.)
+- **The register's completeness nudge** (`farm-record-register.ts`, and the
+  PDF job's gap check) looks for an ACTIVE member with a certificate. After the
+  only certified person has left it reports «сертификат на оператора» as
+  missing, which is true.
 
 Retention for people who do NOT delete their account is out of scope (the
 owner is being asked separately).
