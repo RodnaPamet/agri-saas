@@ -3,7 +3,11 @@
 import { useTranslations } from 'next-intl';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { forgetAiConsentThisPage, useAiConsentGate } from '@/components/ai/ai-consent';
+import {
+    AiExtraDataInvitation,
+    forgetAiConsentThisPage,
+    useAiConsentGate,
+} from '@/components/ai/ai-consent';
 import { ApiClientError } from '@/lib/api-client';
 import { Heading } from '@/components/ui/typography';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
@@ -60,6 +64,25 @@ export function FieldBriefingCard() {
                     </Button>
                 </div>
                 {dialog}
+            </Card>
+        );
+    }
+
+    // AI features are on, the second switch is not (owner ruling 2026-12-22):
+    // the briefing is made from the farm's data, so it needs «Асистентът да
+    // вижда данните на стопанството». Invite, with that switch's own words.
+    if (error instanceof ApiClientError && error.code === 'AI_EXTRA_DATA_CONSENT_REQUIRED') {
+        return (
+            <Card>
+                <div className="space-y-default" id="field-briefing-extra-consent">
+                    <Heading level={3}>{t('title')}</Heading>
+                    <AiExtraDataInvitation
+                        lead={tc('briefingExtra')}
+                        onEnabled={async () => {
+                            await mutate();
+                        }}
+                    />
+                </div>
             </Card>
         );
     }

@@ -62,7 +62,6 @@ import { getSeasonRecap } from '@/app-layer/usecases/season-recap';
 import { generateFieldBriefing, isFieldBriefingConfigured } from '@/app-layer/ai/field-briefing';
 import { readBlockIndexMeans } from '@/app-layer/usecases/block-imagery';
 import { retrieve } from '@/app-layer/ai/rag/retrieve';
-import { getCacheRedis } from '@/lib/redis';
 
 const mocks = {
     listLocations: jest.mocked(listLocations),
@@ -101,7 +100,7 @@ describe('getFieldBriefing', () => {
     it('returns aiConfigured:false and skips the LLM when no Claude key is set', async () => {
         mocks.isFieldBriefingConfigured.mockReturnValue(false);
 
-        const res = await getFieldBriefing(ctx, { includeOwnArticles: true });
+        const res = await getFieldBriefing(ctx);
 
         expect(res.aiConfigured).toBe(false);
         expect(res.briefing).toBeNull();
@@ -133,7 +132,7 @@ describe('getFieldBriefing', () => {
             headline: 'Water stress in River Paddock', summary: 'x', actions: [],
         });
 
-        const res = await getFieldBriefing(ctx, { includeOwnArticles: true });
+        const res = await getFieldBriefing(ctx);
 
         expect(mocks.readBlockIndexMeans).toHaveBeenCalledTimes(1);
         expect(mocks.readBlockIndexMeans.mock.calls[0]![1]).toBe('loc1');
@@ -172,7 +171,7 @@ describe('getFieldBriefing', () => {
         } as never);
         mocks.generateFieldBriefing.mockResolvedValue({ headline: 'H3', summary: 'S3', actions: [] });
 
-        const res = await getFieldBriefing(ctx, { includeOwnArticles: true });
+        const res = await getFieldBriefing(ctx);
 
         expect(mocks.retrieve).not.toHaveBeenCalled();
         expect(res.sources).toEqual([]);
@@ -189,7 +188,7 @@ describe('getFieldBriefing', () => {
         } as never);
         mocks.generateFieldBriefing.mockResolvedValue({ headline: 'H2', summary: 'S2', actions: [] });
 
-        const res = await getFieldBriefing(ctx, { includeOwnArticles: true });
+        const res = await getFieldBriefing(ctx);
 
         expect(mocks.readBlockIndexMeans).not.toHaveBeenCalled();
         // The public archive needs no credentials (#3594).
@@ -198,60 +197,5 @@ describe('getFieldBriefing', () => {
         expect(res.briefing).not.toBeNull();
         expect(mocks.generateFieldBriefing).toHaveBeenCalledTimes(1);
         expect(mocks.generateFieldBriefing.mock.calls[0][0].satelliteAvailable).toBe(false);
-    });
-
-    /*
-     * The farm's OWN articles are farm data: without «Асистентът да вижда
-     * данните на стопанството» the briefing is grounded in the shared
-     * catalogue alone, and the per-farm-per-day cache cannot hand a colleague's
-     * own-articles briefing to somebody who has not allowed it.
-     */
-    describe('own articles follow the second switch', () => {
-        function wheatFarm() {
-            mocks.isFieldBriefingConfigured.mockReturnValue(true);
-            mocks.listLocations.mockResolvedValue([fieldLocation()]);
-            mocks.listLocationParcels.mockResolvedValue({
-                locationId: 'loc1',
-                bounds: null,
-                parcels: [{ cropType: 'wheat', areaHa: 40 }],
-            } as never);
-        }
-
-        it.each([
-            [true, true],
-            [false, false],
-        ])('includeOwnArticles %s → retrieve includeOwn %s', async (own, expected) => {
-            wheatFarm();
-            await getFieldBriefing(ctx, { includeOwnArticles: own });
-            expect(mocks.retrieve).toHaveBeenCalledWith(
-                ctx,
-                expect.objectContaining({ includeGlobal: true, includeOwn: expected }),
-            );
-        });
-
-        it('caches the two scopes under different keys', async () => {
-            wheatFarm();
-            const store = new Map<string, string>();
-            const redis = {
-                get: jest.fn(async (k: string) => store.get(k) ?? null),
-                set: jest.fn(async (k: string, v: string) => {
-                    store.set(k, v);
-                    return 'OK';
-                }),
-            };
-            jest.mocked(getCacheRedis).mockReturnValue(redis as never);
-            try {
-                await getFieldBriefing(ctx, { includeOwnArticles: true });
-                await getFieldBriefing(ctx, { includeOwnArticles: false });
-                const keys = [...store.keys()];
-                expect(keys).toHaveLength(2);
-                expect(keys.some((k) => k.endsWith(':own'))).toBe(true);
-                expect(keys.some((k) => k.endsWith(':catalogue'))).toBe(true);
-                // Two generations, not one served from the other's cache.
-                expect(mocks.generateFieldBriefing).toHaveBeenCalledTimes(2);
-            } finally {
-                jest.mocked(getCacheRedis).mockReturnValue(null);
-            }
-        });
     });
 });

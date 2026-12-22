@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
 
 import { Button } from '@/components/ui/button';
@@ -226,7 +226,7 @@ export function AiConsentDialog({
                             <li>{t('sentAssistant')}</li>
                             <li>{t('sentPhotoHint')}</li>
                             <li>{t('sentInvoice')}</li>
-                            <li>{t('sentBriefing')}</li>
+                            <li>{t('sentWarning')}</li>
                             <li>{t('sentKnowledge')}</li>
                         </ul>
                     </ConsentSwitch>
@@ -281,5 +281,94 @@ export function AiConsentDialog({
                 </Modal.Actions>
             </Modal.Footer>
         </Modal>
+    );
+}
+
+/**
+ * The invitation a surface shows on `AI_EXTRA_DATA_CONSENT_REQUIRED` — the
+ * person agreed to AI features but not to «Асистентът да вижда данните на
+ * стопанството», and this feature exists to send the farm's data (the field
+ * briefing, owner ruling 2026-12-22). It shows the second switch's own words
+ * before the person can turn it on, because agreeing needs the words; the
+ * provider comes from the consent state, which the refusal's client does not
+ * carry.
+ */
+export function AiExtraDataInvitation({
+    lead,
+    onEnabled,
+}: {
+    /** The surface's own sentence, e.g. why the briefing needs it. */
+    lead: string;
+    onEnabled: () => void | Promise<void>;
+}) {
+    const t = useTranslations('aiConsent.dialog');
+    const tp = useTranslations('aiConsent.prompt');
+    const [state, setState] = useState<AiConsentStateView | null>(null);
+    const [saving, setSaving] = useState(false);
+    const [failed, setFailed] = useState(false);
+    const [stale, setStale] = useState(false);
+
+    useEffect(() => {
+        let live = true;
+        apiGet<AiConsentStateView>(AI_CONSENT_URL)
+            .then((next) => {
+                if (!live) return;
+                setState(next);
+                if (next.currentVersion !== AI_CONSENT_TEXT_VERSION) setStale(true);
+            })
+            .catch(() => {
+                if (live) setFailed(true);
+            });
+        return () => {
+            live = false;
+        };
+    }, []);
+
+    async function enable() {
+        setSaving(true);
+        setFailed(false);
+        try {
+            await apiPost<AiConsentStateView>(AI_EXTRA_DATA_URL, { agree: true, version: AI_CONSENT_TEXT_VERSION });
+            await onEnabled();
+        } catch (err) {
+            if (isStaleConsentText(err)) setStale(true);
+            else setFailed(true);
+        } finally {
+            setSaving(false);
+        }
+    }
+
+    return (
+        <div className="space-y-default text-sm" id="ai-extra-data-invitation">
+            <p className="text-content-muted">{lead}</p>
+            {state && (
+                <>
+                    <p className="font-medium">{t('extraSwitch')}</p>
+                    <p className="text-content-muted" id="ai-extra-data-invitation-body">
+                        {t('extraBody', { provider: state.provider })}
+                    </p>
+                </>
+            )}
+            {stale && (
+                <p role="alert" className="text-content-error" id="ai-extra-data-invitation-stale">
+                    {t('reload')}
+                </p>
+            )}
+            {failed && !stale && (
+                <p role="alert" className="text-content-error" id="ai-extra-data-invitation-error">
+                    {t('failed')}
+                </p>
+            )}
+            <Button
+                variant="secondary"
+                id="ai-extra-data-invitation-enable"
+                onClick={() => void enable()}
+                loading={saving}
+                disabled={!state || stale}
+                aria-describedby="ai-extra-data-invitation-body"
+            >
+                {tp('enable')}
+            </Button>
+        </div>
     );
 }

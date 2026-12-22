@@ -333,9 +333,16 @@ export function commonErrorResponses(): RouteConfig['responses'] {
                 '`knowledge/ask`, `grain/costs/invoice-scan`, `reports/field-briefing` and ' +
                 '`POST photo-hint`. It is a QUESTION, not a failure: show the one-time consent ' +
                 'screen naming `params.provider`, and on Agree call `POST /api/account/ai-consent` ' +
-                'with `{ "agree": true, "version": params.currentVersion }`, then retry. ' +
-                '`GET /api/auth/me` carries the same state as `user.aiConsent`, so a client ' +
-                'can ask before the first request rather than after a refusal.\n\n' +
+                'with `{ "agree": true, "version": <the version of the words the client showed>, ' +
+                '"extraData": <the second switch> }`, then retry. A client whose words are older ' +
+                'than `params.currentVersion` must not send that version: it asks the person to ' +
+                'update or reload. `GET /api/auth/me` carries the same state as `user.aiConsent`, ' +
+                'so a client can ask before the first request rather than after a refusal.\n\n' +
+                '- `AI_EXTRA_DATA_CONSENT_REQUIRED` — the caller agreed to AI features but has ' +
+                'not turned on the second switch, «Асистентът да вижда данните на стопанството» ' +
+                '(owner ruling 2026-12-22). Reachable ONLY on `reports/field-briefing`, which ' +
+                'exists to send the farm\'s data. Also a question: show the second switch with ' +
+                'its text, and on yes call `POST /api/account/ai-consent/extra-data`, then retry.\n\n' +
                 '- `PAST_DUE_RESTRICTED` — a payment on this tenant failed and the 14-day ' +
                 'grace period has elapsed. It is NOT a quota or a plan ceiling: the plan is ' +
                 'untouched and nothing was exceeded. The withheld capabilities are exactly ' +

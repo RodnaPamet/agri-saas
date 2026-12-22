@@ -4257,9 +4257,12 @@ false the assistant route sends the question alone: every tool marked
 tool must answer), and no profile, window or screen context is READ, not merely
 dropped. `agrent_services` goes static (no module gate read) and a failing
 basic tool reports one fixed sentence, so nothing of the farm's configuration
-reaches the model either. The knowledge answer and the field briefing search
-the farm's OWN articles only with switch 2 (`retrieve`'s `includeOwn`; the
-briefing cache is keyed by scope). `memory-extract` requires both switches in
+reaches the model either. The knowledge answer searches the farm's OWN
+articles only with switch 2 (`retrieve`'s `includeOwn`). The FIELD BRIEFING
+needs both switches — it is made automatically from the farm's records when
+«Табло» opens — and refuses `403 AI_EXTRA_DATA_CONSENT_REQUIRED` (a code of its
+own, via `assertAiExtraDataConsent`) when only the first is on; the card
+invites the second switch with its own words. `memory-extract` requires both switches in
 its queue SQL AND re-reads them just before each conversation is sent. The
 `POST` REQUIRES a boolean `extraData` and the web sends `AI_CONSENT_TEXT_VERSION`
 — the version of the words in its own bundle, held equal to the server's by

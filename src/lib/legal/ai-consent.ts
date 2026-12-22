@@ -168,6 +168,24 @@ export async function assertAiConsent(userId: string): Promise<AiConsentGrant> {
 }
 
 /**
+ * Refuse unless BOTH switches are on, for a feature that exists only to send
+ * farm data — the field briefing (owner ruling 2026-12-22). Without the first
+ * it is the same `AI_CONSENT_REQUIRED`; with the first and not the second it is
+ * `AI_EXTRA_DATA_CONSENT_REQUIRED`, a code of its own because the remedy is a
+ * different question: the person has already agreed to AI features.
+ */
+export async function assertAiExtraDataConsent(userId: string): Promise<void> {
+    const { extraData } = await assertAiConsent(userId);
+    if (!extraData) {
+        throw codedForbidden(
+            'AI_EXTRA_DATA_CONSENT_REQUIRED',
+            "Allow the assistant to see the farm's data before using this feature.",
+            { provider: AI_PROVIDER_NAME, currentVersion: AI_CONSENT_VERSION },
+        );
+    }
+}
+
+/**
  * Record agreement to the current wording. Idempotent: agreeing again to the
  * SAME version keeps the first time, because the timestamp is the record of
  * when the person agreed, not of the latest click.

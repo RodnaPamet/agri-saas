@@ -105,7 +105,10 @@ for (const r of routes) {
     if (chain) aiRoutes.set(rel(r), chain);
 }
 
-const CONSENT_CALL = /\bassertAiConsent\(\s*ctx\.userId\s*\)/;
+// `assertAiExtraDataConsent` calls `assertAiConsent` first, so it is the
+// stricter gate (the field briefing needs both switches, owner ruling
+// 2026-12-22) and counts as calling it.
+const CONSENT_CALL = /\bassertAi(?:ExtraData)?Consent\(\s*ctx\.userId\s*\)/;
 
 describe('AI routes require the person\'s consent', () => {
     it('reports its denominator', () => {
@@ -127,6 +130,13 @@ describe('AI routes require the person\'s consent', () => {
         expect(isSdkSeed("import Anthropic from '@anthropic-ai/sdk';")).toBe(true);
         expect(isSdkSeed("import OpenAI from 'openai';")).toBe(true);
         expect(isSdkSeed("import { z } from 'zod';")).toBe(false);
+    });
+
+    it('the gate detector accepts either gate and nothing looser', () => {
+        expect(CONSENT_CALL.test('await assertAiConsent(ctx.userId);')).toBe(true);
+        expect(CONSENT_CALL.test('await assertAiExtraDataConsent(ctx.userId);')).toBe(true);
+        expect(CONSENT_CALL.test('await assertAiBudget(ctx);')).toBe(false);
+        expect(CONSENT_CALL.test('await assertAiConsent(otherId);')).toBe(false);
     });
 
     it.each([...aiRoutes.keys()].filter((r) => !(r in EXEMPT)))(

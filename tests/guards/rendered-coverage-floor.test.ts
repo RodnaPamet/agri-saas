@@ -467,7 +467,7 @@ const ROOT = path.resolve(__dirname, '../..');
 // rendered, which nothing mounts any more.
 // 306 → 307: `channel-post-safety-and-media` — «Сигнализирай», «Блокирай
 // потребителя» and attachments on channel posts, at both viewports.
-const RENDERED_TEST_FLOOR = 307;
+const RENDERED_TEST_FLOOR = 308;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,

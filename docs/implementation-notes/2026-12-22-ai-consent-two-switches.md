@@ -29,8 +29,9 @@ assistant/stream, extraData = false:
   prompt         + a context line: no records, no earlier messages even in this
                  conversation, so no follow-up questions — ask for everything in one
                  message; where to turn it on, in Bulgarian and English
-knowledge/ask,   retrieve(includeOwn: extraData) — the farm's OWN articles only with
-field-briefing   switch 2; the briefing's per-farm-per-day cache key carries the scope
+knowledge/ask    retrieve(includeOwn: extraData) — the farm's OWN articles only with switch 2
+field-briefing   needs BOTH switches: 403 AI_EXTRA_DATA_CONSENT_REQUIRED with the first
+                 alone (assertAiExtraDataConsent); the «Табло» card invites switch 2
 memory-extract   queue SQL requires both switches, and both are RE-READ just before
                  each conversation is sent (skipped unstamped if either went off)
 ```
@@ -83,11 +84,20 @@ like an unknown tool, so a hallucinated or replayed call reads nothing.
   a reload when the server's differs; the server refuses any `POST` without a
   boolean `extraData`, which no old bundle sends. Acknowledged as a breaking
   request change in `tests/contracts/acknowledged-breaking-changes.ts`.
-- **The farm's own articles are farm data.** Knowledge answers and the field
-  briefing used to search `tenantId = farm OR NULL` on switch 1. Without switch
-  2 they search the shared catalogue only (`retrieve`'s `includeOwn`), and the
-  briefing's cache key carries the scope so a colleague's own-articles briefing
-  is never served to somebody who has not allowed it.
+- **The farm's own articles are farm data.** Knowledge answers used to search
+  `tenantId = farm OR NULL` on switch 1. Without switch 2 they search the shared
+  catalogue only (`retrieve`'s `includeOwn`).
+- **The field briefing moved under switch 2** (owner ruling 2026-12-22). It is
+  made automatically when «Табло» opens, from block names, crops, areas,
+  satellite readings, yields, task and diary counts and matching articles —
+  nothing the person handed it — so «само това, което дадете» is now true of
+  switch 1. It refuses with its own code, `AI_EXTRA_DATA_CONSENT_REQUIRED`,
+  because `AI_CONSENT_REQUIRED` would send a person who already agreed to AI
+  features back to a question they answered. Its line moved from the switch 1
+  list to `extraBody`, and from `privacy.aiSent` to `aiExtra`.
+- **«Обясни» (#3787) is under switch 1**: the person presses it, and it sends
+  the block's crops, recent weather and the warning with its reasons — no names
+  or places. One line in the dialog and in `privacy.aiSent`.
 - **`agrent_services` without switch 2** no longer reads module gates (it is the
   same guide for every farm, `unavailableHere` empty), and a basic tool that
   fails reports `This tool could not answer.` instead of `err.message`, which

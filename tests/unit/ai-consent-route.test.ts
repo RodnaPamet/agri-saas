@@ -73,7 +73,7 @@ import {
     DELETE as DELETE_EXTRA,
     POST as POST_EXTRA,
 } from '@/app/api/account/ai-consent/extra-data/route';
-import { AI_CONSENT_VERSION, assertAiConsent } from '@/lib/legal/ai-consent';
+import { AI_CONSENT_VERSION, assertAiConsent, assertAiExtraDataConsent } from '@/lib/legal/ai-consent';
 
 const URL = 'http://localhost/api/account/ai-consent';
 const ctx = { params: Promise.resolve({}) };
@@ -312,3 +312,30 @@ it('a second switch left over from an older version, or without the first, count
     await expect(res.json()).resolves.toMatchObject({ required: true, extraData: { enabled: false } });
 });
 
+
+// ── The field briefing needs BOTH switches (owner ruling 2026-12-22) ────
+
+describe('assertAiExtraDataConsent', () => {
+    const code = async () => {
+        try {
+            await assertAiExtraDataConsent('u1');
+            return null;
+        } catch (err) {
+            return (err as { code?: string }).code ?? 'UNKNOWN';
+        }
+    };
+
+    it('no consent at all → AI_CONSENT_REQUIRED', async () => {
+        expect(await code()).toBe('AI_CONSENT_REQUIRED');
+    });
+
+    it('first switch only → its OWN code, because the remedy is a different question', async () => {
+        await post({ agree: true, version: AI_CONSENT_VERSION, extraData: false });
+        expect(await code()).toBe('AI_EXTRA_DATA_CONSENT_REQUIRED');
+    });
+
+    it('both → through', async () => {
+        await post({ agree: true, version: AI_CONSENT_VERSION, extraData: true });
+        expect(await code()).toBeNull();
+    });
+});

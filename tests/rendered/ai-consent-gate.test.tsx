@@ -107,7 +107,7 @@ describe.each(['mobile', 'desktop'] as const)('on %s', (viewport) => {
         await screen.findByText(D.save);
         // The screen names the provider and what each feature sends.
         expect(document.body.textContent).toContain('Anthropic');
-        expect(document.body.textContent).toContain(D.sentBriefing);
+        expect(document.body.textContent).toContain(D.sentWarning);
         // Never pre-ticked, and the second cannot be on without the first.
         expect(aiSwitch().getAttribute('aria-checked')).toBe('false');
         expect(extraSwitch().getAttribute('aria-checked')).toBe('false');

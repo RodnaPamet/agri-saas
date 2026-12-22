@@ -15,7 +15,7 @@ import { getTenantCtx } from '@/app-layer/context';
 import { getFieldBriefing } from '@/app-layer/usecases/satellite-briefing';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { jsonResponse } from '@/lib/api-response';
-import { assertAiConsent } from '@/lib/legal/ai-consent';
+import { assertAiExtraDataConsent } from '@/lib/legal/ai-consent';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -24,11 +24,13 @@ export const GET = withApiErrorHandling(
     async (req: NextRequest, { params: paramsPromise }: { params: Promise<{ tenantSlug: string }> }) => {
         const params = await paramsPromise;
         const ctx = await getTenantCtx(params, req);
-        // Before any work: this request would send the person's data to the
-        // external AI provider (App Store 5.1.2(i)). 403 AI_CONSENT_REQUIRED until
-        // they agree — the server-side gate an older client cannot bypass.
-        const { extraData } = await assertAiConsent(ctx.userId);
-        const payload = await getFieldBriefing(ctx, { includeOwnArticles: extraData });
+        // Before any work. The briefing is made automatically when «Табло»
+        // opens, from the farm's records, so it needs BOTH switches (owner
+        // ruling 2026-12-22): 403 AI_CONSENT_REQUIRED without the first, 403
+        // AI_EXTRA_DATA_CONSENT_REQUIRED without «Асистентът да вижда данните
+        // на стопанството». Nothing is read or sent until both are on.
+        await assertAiExtraDataConsent(ctx.userId);
+        const payload = await getFieldBriefing(ctx);
         return jsonResponse(payload);
     },
 );
