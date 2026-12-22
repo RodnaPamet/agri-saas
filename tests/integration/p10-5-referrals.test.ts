@@ -40,7 +40,7 @@ import {
     REFERRAL_LEAD_CONSENT_VERSION,
     submitReferralLead,
 } from '@/app-layer/usecases/referral-leads';
-import { eraseAccount } from '@/app-layer/usecases/account-erasure';
+import { eraseDue } from '../helpers/erase-due';
 import { exportPersonalData } from '@/app-layer/usecases/personal-data-export';
 import { encryptField, hashForLookup } from '@/lib/security/encryption';
 import { makeRequestContext } from '../helpers/make-context';
@@ -201,13 +201,13 @@ describeIfDb('P10.5 referrals', () => {
         const { code } = await ensureOwnReferral({ userId: inviter });
         await attributeReferral({ inviteeUserId: invitee, rawCode: code, hadFarmBefore: false, farmTenantId: null });
 
-        await eraseAccount(invitee);
+        await eraseDue(invitee);
         expect(await db.referralAttribution.count({ where: { inviteeUserId: invitee } })).toBe(0);
         // The control: the inviter's code survives the INVITEE's erasure.
         expect((await readOwnReferral({ userId: inviter })).registered).toBe(0);
         expect(await resolveLiveReferral(code)).not.toBeNull();
 
-        await eraseAccount(inviter);
+        await eraseDue(inviter);
         expect(await db.referralCode.count({ where: { userId: inviter } })).toBe(0);
         expect(await resolveLiveReferral(code)).toBeNull();
     });

@@ -92,7 +92,9 @@ async function resolveRecipients(
     if (userIds.length === 0) return new Map();
 
     const users = await prisma.user.findMany({
-        where: { id: { in: userIds } },
+        // An erased account is never a recipient (its tombstone address is
+        // unroutable anyway; this keeps the digest from being composed).
+        where: { id: { in: userIds }, pseudonymisedAt: null },
         select: { id: true, email: true, name: true, uiLanguage: true },
     });
 
@@ -121,6 +123,7 @@ async function resolveTenantAdmins(
             tenantId,
             role: 'ADMIN',
             status: 'ACTIVE',
+            user: { pseudonymisedAt: null },
         },
         select: {
             user: {

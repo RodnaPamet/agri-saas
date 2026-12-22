@@ -24,14 +24,18 @@
  * registry the erasure reads. One list, because a column exported but not
  * erased is a promise broken one way and a column erased but not exported is
  * data destroyed without ever being shown. `personal-data-registry-complete`
- * derives the population from the DMMF, so a new model carrying a person id
- * cannot slip past unclassified.
+ * derives the population from the DMMF, so a new tenantless model carrying a
+ * person id cannot slip past unclassified. The tenant-scoped half
+ * (`TENANT_SCOPED_PERSONAL_DATA`, 2026-12-22) is classified the same way, and
+ * its `exported` entries are read here: the assistant conversations, with
+ * their turns decrypted per farm, the keywords followed and the notification
+ * settings.
  *
  * ## What is deliberately NOT here
  *
- *   - **Farm records** (`FARM_RECORD_MODELS`) — a journal entry, a task
- *     someone closed. The person's name there
- *     is authorship; the record belongs to a farm with its own retention duty
+ *   - **Farm records.** Most tenant-scoped person columns are authorship — a
+ *     journal entry, a task someone closed. The person's name there is
+ *     authorship; the record belongs to a farm with its own retention duty
  *     (БАБХ ДНЕВНИК), and a farmer's own compliance diary is not theirs to take
  *     away from the farm. The privacy notice states this boundary rather than
  *     leaving it implicit.
@@ -47,6 +51,7 @@ import { readContentPerTenant, readableOrNull } from '@/lib/db/per-tenant-conten
 import prisma from '@/lib/prisma';
 import { logger } from '@/lib/observability/logger';
 import { RAW_POSITION_RETENTION_DAYS } from '@/lib/machines/fleet-view';
+import { USAGE_EVENT_RETENTION_DAYS } from '@/app-layer/telemetry/usage-events';
 import { EXPORTED_MODELS } from '@/lib/privacy/personal-data-registry';
 
 /** How many rows per collection. Bounded — see `takeNote` below. */
@@ -182,15 +187,29 @@ const NOT_INCLUDED: readonly string[] = [
     + 'the farm, which has its own retention duties, and are available from the farm '
     + 'rather than from your own account.',
     'Credentials and sessions (sign-in links, password reset tokens, OAuth tokens, '
-    + 'two-factor secrets, registered devices). '
+    + 'two-factor secrets). '
     + 'These are deleted when you delete your account and are never exported, '
     + 'because a copy of a credential in a file is a risk to you.',
-    'The notifications in your bell, your read markers and the tasks you follow. '
-    + 'They repeat events recorded elsewhere, and are deleted with your account.',
     'Blocks that other people have made against you. Social blocks are silent by '
     + 'design, in both directions.',
     'Platform and organisation audit trails. These record actions by and about '
     + 'several people, so a copy would disclose other people\'s activity.',
+    // 2026-12-22 — tenant-scoped rows that exist because of the person and are
+    // deleted with the account, but are not copied here.
+    'Your sessions and devices: sign-in sessions (IP address, browser, last '
+    + 'activity) and the push tokens of your devices. You can see and end them '
+    + 'under «Моите устройства». When you delete your account the push tokens are '
+    + 'deleted, and each session is ended and its IP address and browser removed; '
+    + 'the ended session row itself is kept.',
+    'The notifications in your bell, your read markers and the tasks you follow, '
+    + 'inside each farm. They repeat events recorded elsewhere, are shown in the '
+    + 'app, and are deleted when you delete your account.',
+    `Product usage events: which screens and actions were used. They are `
+    + `deleted ${USAGE_EVENT_RETENTION_DAYS} days after they were recorded, `
+    + `whether or not you delete your account.`,
+    'AI usage accounting: which AI feature was used and how many tokens it '
+    + 'cost, kept for the farm\'s AI budget. Your name is removed from these '
+    + 'records when you delete your account; the totals stay.',
     // #2840, owner ruling 2026-11-08: metadata plus this line, rather than the
     // bytes or a signed URL per attachment. The response is ONE JSON document
     // and `PER_COLLECTION_LIMIT` bounds rows rather than megabytes, so bytes

@@ -389,6 +389,20 @@ describe('respondToInquiry (seller-only)', () => {
         );
     });
 
+    it('the buyer\'s accept notification carries NO seller contact — it links to the listing', async () => {
+        // The contact used to be copied into every buyer admin's bell, where
+        // the seller's erasure cannot reach it (screening, 2026-12-22).
+        membershipFindMany.mockResolvedValue([{ userId: 'buyer-admin', tenant: { slug: 'buyer' } }]);
+        repo.getInquiry.mockResolvedValue(inq() as never);
+        repo.updateInquiryStatus.mockResolvedValue({ id: 'inq-1', status: 'ACCEPTED' } as never);
+        await respondToInquiry(meCtx, 'inq-1', 'ACCEPTED');
+        expect(notificationCreateMany).toHaveBeenCalledTimes(1);
+        const rows = (notificationCreateMany.mock.calls[0][0] as { data: Array<{ message: string; linkUrl: string }> }).data;
+        expect(rows).toHaveLength(1);
+        expect(rows[0]!.message).not.toContain('+359 88 000 0000');
+        expect(rows[0]!.linkUrl).toContain('listing-lst-1');
+    });
+
     it('a DECLINE writes a NULL consent stamp — a refusal never shares anything', async () => {
         repo.getInquiry.mockResolvedValue(inq() as never);
         repo.updateInquiryStatus.mockResolvedValue({ id: 'inq-1', status: 'DECLINED' } as never);
@@ -454,7 +468,7 @@ describe('respondToInquiry (seller-only)', () => {
         expect(repo.updateInquiryStatus).toHaveBeenCalledWith(mockDb, 'inq-1', 'DECLINED', null);
     });
 
-    it('notifies the BUYER on accept — in the BUYER’s tenant context, contact in the body', async () => {
+    it('notifies the BUYER on accept — in the BUYER’s tenant context, pointing at the listing for the contact', async () => {
         repo.getInquiry.mockResolvedValue(inq() as never);
         repo.updateInquiryStatus.mockResolvedValue({ id: 'inq-1', status: 'ACCEPTED' } as never);
         membershipFindMany.mockResolvedValue([{ userId: 'buyer-admin', tenant: { slug: 'buyer' } }]);
@@ -464,7 +478,7 @@ describe('respondToInquiry (seller-only)', () => {
         expect(withTenantDbCalls).toEqual(['tenant-7']);
         const notif = notificationCreateMany.mock.calls[0][0] as { data: Array<Record<string, unknown>> };
         expect(notif.data[0]).toMatchObject({ tenantId: 'tenant-7', userId: 'buyer-admin' });
-        expect(String(notif.data[0].message)).toContain('+359 88 000 0000');
+        expect(String(notif.data[0].message)).toMatch(/Open the listing/);
     });
 
     it('notifies the BUYER on decline too — WITHOUT any contact', async () => {

@@ -45,7 +45,7 @@ import {
     deleteDirectMessage,
 } from '@/app-layer/usecases/direct-messages';
 import { listInbox } from '@/app-layer/usecases/inbox';
-import { eraseAccount } from '@/app-layer/usecases/account-erasure';
+import { eraseDue } from '../helpers/erase-due';
 import { exportPersonalData } from '@/app-layer/usecases/personal-data-export';
 
 import { DB_AVAILABLE } from './db-helper';
@@ -460,7 +460,7 @@ describeFn('DM sender identity (owner ruling 2026-12-22)', () => {
             const id = await makeDm(OWNER, ERASED, new Date(), { a: TENANT_A, b: TENANT_B });
             await prisma.$executeRawUnsafe(
                 `UPDATE "User" SET "deletionRequestedAt" = NOW() - INTERVAL '40 days' WHERE "id" = $1`, ERASED);
-            await eraseAccount(ERASED);
+            await eraseDue(ERASED);
 
             const rows = await prisma.conversationParticipant.findMany({
                 where: { conversationId: id },
