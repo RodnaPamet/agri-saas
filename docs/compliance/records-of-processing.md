@@ -207,7 +207,7 @@ Not running: gated on the runtime flag `moderation.notice-score`, default OFF, u
 | Registry models | `PersonPushDeferral` (ERASE_ONLY) |
 | Basis | Art 6(1)(b) |
 | Recipients | X3/X4, X7, X9 |
-| Retention | deferrals until the 06:00 summary; outbox **TO CONFIRM**. At erasure: push subscriptions, in-app notifications and settings are deleted, and every outbox row to the person's address (exact match, platform-audience mail excluded) |
+| Retention | deferrals until the 06:00 summary; outbox **TO CONFIRM**. At erasure: push subscriptions, in-app notifications and settings are deleted, and every outbox row to the person's address (exact match, platform-audience mail excluded). **Not reached by erasure:** copies of the person's words in OTHER people's notifications and mail — a seller's bell and e-mail quote a buyer's enquiry text, and bells written before 2026-12-22 to a buyer's admins quote the seller's contact (no longer written). Those rows have no retention yet; proposed: in-app notifications deleted 12 months after creation, e-mail copies per the outbox period **TO CONFIRM** |
 | Transfers | X7/X9 |
 
 ### P12 — Usage telemetry

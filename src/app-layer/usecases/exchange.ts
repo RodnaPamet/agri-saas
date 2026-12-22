@@ -695,7 +695,7 @@ export async function fulfillListing(ctx: RequestContext, id: string) {
         // decline arrives as information rather than silence.
         const stranded = await ExchangeRepository.declinePendingInquiries(db, id);
         for (const s of stranded) {
-            await notifyBuyerOfResponse(listing, s.inquirerTenantId, 'DECLINED', null);
+            await notifyBuyerOfResponse(listing, s.inquirerTenantId, 'DECLINED');
         }
         await logEvent(db, ctx, {
             action: 'UPDATE',
@@ -1026,12 +1026,7 @@ export async function respondToInquiry(
     }).then(async ({ updated, inquiry }) => {
         // Best-effort, fail-open, OUTSIDE the transaction — the response is
         // already committed, exactly as createInquiry treats the seller's.
-        await notifyBuyerOfResponse(
-            inquiry.listing,
-            inquiry.inquirerTenantId,
-            action,
-            action === 'ACCEPTED' ? inquiry.listing.sellerContact ?? null : null,
-        );
+        await notifyBuyerOfResponse(inquiry.listing, inquiry.inquirerTenantId, action);
         return updated;
     });
 }
@@ -1052,7 +1047,6 @@ async function notifyBuyerOfResponse(
     listing: { id: string; commodity: string; side: string },
     buyerTenantId: string,
     action: 'ACCEPTED' | 'DECLINED',
-    sellerContact: string | null,
 ) {
     try {
         await withTenantDb(buyerTenantId, async (buyerDb) => {
@@ -1083,15 +1077,13 @@ async function notifyBuyerOfResponse(
                     title: accepted
                         ? `Your interest in ${listing.commodity} was accepted`
                         : `Your interest in ${listing.commodity} was declined`,
-                    // The contact goes in the notification body on accept so the
-                    // buyer can act without a round trip. It is only ever
-                    // reached when `contactSharedAt` was just written, and the
-                    // notification lives in the BUYER's tenant — no third party
-                    // can read it.
+                    // NEVER the seller's contact text (screening, 2026-12-22).
+                    // It used to go in the body, which copied a person's phone
+                    // or address into every buyer admin's notification, where
+                    // the seller's erasure cannot reach it. The link opens the
+                    // listing, which shows the contact while it is shared.
                     message: accepted
-                        ? sellerContact
-                            ? `The seller accepted. Contact them on ${sellerContact}.`
-                            : 'The seller accepted. Open the listing to see their contact.'
+                        ? 'The seller accepted. Open the listing to see their contact.'
                         : 'The seller declined this time. Your other interests are unaffected.',
                     linkUrl: interestsUrl,
                 })),

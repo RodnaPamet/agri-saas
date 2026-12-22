@@ -715,7 +715,12 @@ export const TENANT_SCOPED_PERSONAL_DATA: readonly TenantScopedEntry[] = [
         reason:
             'An in-app notification addressed to this person. Its only reader is '
             + 'them, so it goes with them. Not exported: the export names in-app '
-            + 'notifications as a category.',
+            + 'notifications as a category. NOT reached: notifications to OTHER people '
+            + 'that quote this person — a seller\'s bell carries a buyer\'s enquiry '
+            + 'text, and bells written before 2026-12-22 to a buyer\'s admins carry the '
+            + 'seller\'s contact. They are keyed to the recipient, so erasure cannot find '
+            + 'them; no retention applies to them yet (a period is proposed in the '
+            + '2026-12-22 implementation note).',
     },
     {
         model: 'UserNotificationPreference',
