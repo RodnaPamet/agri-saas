@@ -4,10 +4,10 @@ import { z } from 'zod';
 
 import { suspendAccount, liftSuspension } from '@/app-layer/usecases/account-suspension';
 import { jsonResponse } from '@/lib/api-response';
-import { assertPlatformSupport } from '@/lib/auth/platform-support';
+import { assertModerationConsolePerson } from '@/lib/auth/moderation-console-gate';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { codedBadRequest, codedNotFound } from '@/lib/errors/types';
-import { MODERATION_RATIONALE_MAX } from '@/lib/schemas';
+import { LiftSuspensionSchema, SuspendAccountSchema } from '@/lib/schemas';
 import { requirePermission } from '@/lib/security/permission-middleware';
 
 /**
@@ -58,14 +58,9 @@ import { requirePermission } from '@/lib/security/permission-middleware';
  * an ADMIN of any one farm could suspend anybody on the platform.
  */
 
-const SuspendBody = z.object({
-    userId: z.string().min(1).max(200),
-    reason: z.string().min(1).max(MODERATION_RATIONALE_MAX),
-}).strip();
-
-const LiftBody = z.object({
-    userId: z.string().min(1).max(200),
-}).strip();
+// Shared with the other suspension door: `@/lib/schemas` (one spelling).
+const SuspendBody = SuspendAccountSchema;
+const LiftBody = LiftSuspensionSchema;
 
 /** Shared by both methods: parse, or refuse with a code the console can read. */
 async function body<T>(req: NextRequest, schema: z.ZodType<T>): Promise<T> {
@@ -86,7 +81,7 @@ export const POST = withApiErrorHandling(
     requirePermission<{ tenantSlug: string }>(
         'admin.manage',
         async (req: NextRequest, _routeArgs, ctx) => {
-            assertPlatformSupport(ctx);
+            assertModerationConsolePerson(ctx);
             const input = await body(req, SuspendBody);
 
             const result = await suspendAccount({
@@ -123,7 +118,7 @@ export const DELETE = withApiErrorHandling(
     requirePermission<{ tenantSlug: string }>(
         'admin.manage',
         async (req: NextRequest, _routeArgs, ctx) => {
-            assertPlatformSupport(ctx);
+            assertModerationConsolePerson(ctx);
             // A BODY rather than a path or query parameter, matching the keyed
             // sibling and P5.2b's rule: iOS logs the full URL unsuppressably,
             // and a third party's user id in a device log is a disclosure.

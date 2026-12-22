@@ -63,6 +63,8 @@ jest.mock('@/lib/prisma', () => ({
         // what makes the effects observable here at all.
         $transaction: (fn: (tx: unknown) => unknown) =>
             fn({
+                // `lockUserRow` — the User row lock lift and erasure share.
+                $queryRaw: async () => [],
                 user: {
                     findUnique: (...a: unknown[]) => userFindUnique(...a),
                     update: (...a: unknown[]) => userUpdate(...a),

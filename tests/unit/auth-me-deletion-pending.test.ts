@@ -225,6 +225,32 @@ describe('it does not disturb the rest of the payload', () => {
  * Throwing is also the better answer on its own terms: a client needs ONE
  * decoder path for suspension rather than a special case for `/me`.
  */
+describe('an ERASED account is refused like a suspended one (2026-12-22)', () => {
+    // The `User` row survives erasure on purpose, so a credential minted
+    // before it would otherwise resolve to a 200 with the tombstone address.
+    it('answers 403 ACCOUNT_SUSPENDED and offers no erasure date', async () => {
+        findUnique.mockResolvedValue(userRow({
+            pseudonymisedAt: new Date('2026-12-22T04:15:00.000Z'),
+            email: 'x@erased.invalid',
+            name: null,
+        }));
+
+        const res = await GET(req(), { params: Promise.resolve({}) });
+
+        expect(res.status).toBe(403);
+        const body = (await res.json()) as { error?: { code?: string; details?: unknown } };
+        expect(body.error?.code).toBe('ACCOUNT_SUSPENDED');
+        expect(JSON.stringify(body)).not.toContain('erasesAt');
+    });
+
+    it('reads the column off the findUnique it already runs', async () => {
+        findUnique.mockResolvedValue(userRow());
+        await GET(req(), { params: Promise.resolve({}) });
+        const select = (findUnique.mock.calls[0]![0] as { select: Record<string, unknown> }).select;
+        expect(select.pseudonymisedAt).toBe(true);
+    });
+});
+
 describe('a suspended account is refused (#1652)', () => {
     it('answers 403 ACCOUNT_SUSPENDED, not 200', async () => {
         findUnique.mockResolvedValue(userRow({ suspendedAt: new Date() }));
