@@ -282,6 +282,16 @@ export function redactSensitiveFields(
             continue;
         }
 
+        // A Prisma Decimal (decimal.js) → its exact string. Recursing into one
+        // stored its internals instead (`{"d":"[Array len=1]","e":1,"s":1}`
+        // for 40), which says nothing about the value (A5, 2026-12-22).
+        // Recognised by its `Symbol.toStringTag` (decimal.js sets 'Decimal'),
+        // so this module needs no Prisma import.
+        if (Object.prototype.toString.call(value) === '[object Decimal]') {
+            result[key] = String(value);
+            continue;
+        }
+
         // Arrays → summarize, don't expand (could be huge)
         if (Array.isArray(value)) {
             result[key] = `[Array len=${value.length}]`;
