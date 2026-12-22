@@ -352,6 +352,17 @@ const ROUTES: Record<AiTask, AiRoute> = {
     },
 };
 
+/**
+ * Every task's route, for the guard that holds the table to the contracted
+ * provider (`tests/unit/ai-routing-contracted-provider.test.ts`): every target
+ * is native Claude — the provider the AI consent screen names — or the
+ * operator's own host, which `providerForTarget` refuses unless `AI_BASE_URL`
+ * is local.
+ */
+export function routeTable(): Readonly<Record<AiTask, AiRoute>> {
+    return ROUTES;
+}
+
 /** Resolve the routing policy for a task. */
 export function routeTask(task: AiTask): AiRoute {
     const route = ROUTES[task];
