@@ -3444,6 +3444,23 @@
         "typeImage": "Image",
         "typeFile": "File"
     },
+    "homeBlocks": {
+        "unavailable": "Could not load this right now.",
+        "awaiting": {
+            "title": "Awaiting your answer",
+            "all": "All messages",
+            "empty": "No one is waiting for your answer.",
+            "noPreview": "Message deleted",
+            "truncated": "Only your 20 most recent conversations are checked."
+        },
+        "threads": {
+            "title": "Active threads",
+            "all": "Channels",
+            "empty": "No active threads in your channels this week.",
+            "noText": "Photo",
+            "replies": "Replies: {count}"
+        }
+    },
     "bottomTabBar": {
         "primary": "Primary"
     },

@@ -268,6 +268,8 @@ describe('Executor Registry — structural tenant-scope guards', () => {
         'insurance-lead-retention',
         // ReferralLead has no tenant at all (#3653): one global pass.
         'referral-lead-retention',
+        // DSA trust & safety tables are tenantless (#3676): one global pass.
+        'dsa-record-retention',
         // DSA Art 24(3) (#3703): a platform-wide count of accounts, written to
         // a tenantless table. Per-tenant runs would double-count a person
         // active in two farms.
@@ -442,6 +444,7 @@ describe('Payload Type Contract — tenantId field audit', () => {
         'PromotionLeadRetentionPayload',
         'InsuranceLeadRetentionPayload',
         'ReferralLeadRetentionPayload',
+        'DsaRecordRetentionPayload',
         'DsaRecipientCountPayload',
         // Drains the whole outbox; each ROW carries the tenantId, so a
         // payload-level tenantId would be a narrower claim than the job makes.
