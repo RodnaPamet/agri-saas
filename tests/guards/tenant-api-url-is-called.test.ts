@@ -16,6 +16,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 
+import { blankNonCode } from '../helpers/blank-non-code';
 import { collectSourceFiles } from '../helpers/collect-files';
 
 const ROOT = path.resolve(__dirname, '../../src');
@@ -30,7 +31,9 @@ function interpolations(src: string, name: string): number {
 
 const bindings: Array<{ file: string; name: string; src: string }> = [];
 for (const file of collectSourceFiles({ roots: ['src'], extensions: ['.ts', '.tsx'], floor: 500 })) {
-    const src = fs.readFileSync(file, 'utf8');
+    // Comments blanked, string/template TEXT kept: a docblock quoting the
+    // bad form must not count, and the template literal IS the subject.
+    const src = blankNonCode(fs.readFileSync(file, 'utf8'));
     for (const m of src.matchAll(BIND)) bindings.push({ file, name: m[1], src });
 }
 

@@ -53,6 +53,8 @@ import { Heading } from '@/components/ui/typography';
 import { apiDelete, apiPost } from '@/lib/api-client';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
 
+import { refusalReason } from './refusal-reason';
+
 type Outcome =
     | { kind: 'ok'; message: string }
     | { kind: 'warn'; message: string }
@@ -99,7 +101,7 @@ export function AccountActionsClient() {
                 kind: 'error',
                 message: codeOf(err) === 'MODERATION_ACTION_NOT_FOUND'
                     ? t('restore.notFound')
-                    : t('restore.failed'),
+                    : refusalReason(err) ?? t('restore.failed'),
             });
         } finally {
             setRestoreBusy(false);
@@ -125,7 +127,7 @@ export function AccountActionsClient() {
                 kind: 'error',
                 message: codeOf(err) === 'ACCOUNT_NOT_FOUND'
                     ? t('suspend.notFound')
-                    : t('suspend.failed'),
+                    : refusalReason(err) ?? t('suspend.failed'),
             });
         } finally {
             setAcctBusy(false);
@@ -162,7 +164,7 @@ export function AccountActionsClient() {
                 kind: 'error',
                 message: codeOf(err) === 'ACCOUNT_NOT_FOUND'
                     ? t('suspend.notFound')
-                    : t('lift.failed'),
+                    : refusalReason(err) ?? t('lift.failed'),
             });
         } finally {
             setAcctBusy(false);

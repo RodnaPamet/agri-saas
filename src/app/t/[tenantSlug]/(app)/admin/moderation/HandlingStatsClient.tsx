@@ -50,6 +50,8 @@ import { formatDate } from '@/lib/format-date';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
 
+import { refusalReason } from './refusal-reason';
+
 interface Clock {
     n: number;
     medianSeconds: number | null;
@@ -93,10 +95,13 @@ export function HandlingStatsClient() {
     const [body, setBody] = React.useState('');
     const [busy, setBusy] = React.useState(false);
     const [sent, setSent] = React.useState<'ok' | 'failed' | null>(null);
+    /** The server's sentence for a refused statement (an action or recipient that names nothing). */
+    const [refusal, setRefusal] = React.useState<string | null>(null);
 
     async function queueOne() {
         setBusy(true);
         setSent(null);
+        setRefusal(null);
         try {
             await apiPost(apiUrl('/admin/moderation/statements'), {
                 actionId: actionId.trim(),
@@ -109,7 +114,8 @@ export function HandlingStatsClient() {
             setBody('');
             await queue.mutate();
             await stats.mutate();
-        } catch {
+        } catch (err) {
+            setRefusal(refusalReason(err));
             setSent('failed');
         } finally {
             setBusy(false);
@@ -240,7 +246,7 @@ export function HandlingStatsClient() {
                     <InlineNotice variant="success">{t('statements.queued')}</InlineNotice>
                 ) : null}
                 {sent === 'failed' ? (
-                    <InlineNotice variant="error">{t('statements.queueFailed')}</InlineNotice>
+                    <InlineNotice variant="error">{refusal ?? t('statements.queueFailed')}</InlineNotice>
                 ) : null}
                 <Button variant="primary" disabled={busy || !canQueue} onClick={queueOne}>
                     {t('statements.queueSubmit')}
