@@ -8,6 +8,7 @@ import { ApiErrorResponseSchema } from '@/lib/dto/common';
 import {
     UPLOAD_BODY_LIMIT_413,
     UPLOAD_LENGTH_REQUIRED_411,
+    UPLOAD_SERVER_BUSY_503,
     codedErrorResponses,
     op,
 } from './helpers';
@@ -89,6 +90,7 @@ export function registerFarmLogoPaths(registry: OpenAPIRegistry): void {
         extraResponses: codedErrorResponses({
             411: UPLOAD_LENGTH_REQUIRED_411,
             413: UPLOAD_BODY_LIMIT_413,
+            503: UPLOAD_SERVER_BUSY_503,
         }),
     });
 

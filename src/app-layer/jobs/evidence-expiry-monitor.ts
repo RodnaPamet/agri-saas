@@ -26,6 +26,7 @@ import { prisma } from '@/lib/prisma';
 import { runJob } from '@/lib/observability/job-runner';
 import { logger } from '@/lib/observability/logger';
 import type { DueItem, DueItemReason, DueItemUrgency, JobRunResult } from './types';
+import { scanPerFarm } from './per-farm-scan';
 import { resolveDueItemOwner } from '../domain/due-item-ownership';
 
 // ─── Configuration ──────────────────────────────────────────────────
@@ -72,18 +73,27 @@ async function scanExpiringEvidence(
     };
     if (tenantId) expiringWhere.tenantId = tenantId;
 
-    const expiring = await prisma.evidence.findMany({
-        where: expiringWhere,
-        select: {
-            id: true,
-            tenantId: true,
-            title: true,
-            retentionUntil: true,
-            owner: true,
-            ownerUserId: true,
+    const expiring = await scanPerFarm({
+        job: 'evidence-expiry-monitor',
+        tenantId,
+        listFarms: async () => {
+            const farms = await prisma.evidence.groupBy({ by: ['tenantId'], where: expiringWhere });
+            return farms;
         },
-        orderBy: { retentionUntil: 'asc' },
-        take: 1000,
+        readFarm: (farmId, take) =>
+            prisma.evidence.findMany({
+                where: { ...expiringWhere, tenantId: farmId },
+                select: {
+                    id: true,
+                    tenantId: true,
+                    title: true,
+                    retentionUntil: true,
+                    owner: true,
+                    ownerUserId: true,
+                },
+                orderBy: { retentionUntil: 'asc' },
+                take,
+            }),
     });
 
     // 2. Evidence already expired (expiredAt set, not archived yet)
@@ -95,18 +105,27 @@ async function scanExpiringEvidence(
     };
     if (tenantId) expiredWhere.tenantId = tenantId;
 
-    const expired = await prisma.evidence.findMany({
-        where: expiredWhere,
-        select: {
-            id: true,
-            tenantId: true,
-            title: true,
-            expiredAt: true,
-            owner: true,
-            ownerUserId: true,
+    const expired = await scanPerFarm({
+        job: 'evidence-expiry-monitor',
+        tenantId,
+        listFarms: async () => {
+            const farms = await prisma.evidence.groupBy({ by: ['tenantId'], where: expiredWhere });
+            return farms;
         },
-        orderBy: { expiredAt: 'asc' },
-        take: 1000,
+        readFarm: (farmId, take) =>
+            prisma.evidence.findMany({
+                where: { ...expiredWhere, tenantId: farmId },
+                select: {
+                    id: true,
+                    tenantId: true,
+                    title: true,
+                    expiredAt: true,
+                    owner: true,
+                    ownerUserId: true,
+                },
+                orderBy: { expiredAt: 'asc' },
+                take,
+            }),
     });
 
     const items: DueItem[] = [];
@@ -209,18 +228,27 @@ async function scanEvidenceDueForReview(
     };
     if (tenantId) where.tenantId = tenantId;
 
-    const due = await prisma.evidence.findMany({
-        where,
-        select: {
-            id: true,
-            tenantId: true,
-            title: true,
-            nextReviewDate: true,
-            owner: true,
-            ownerUserId: true,
+    const due = await scanPerFarm({
+        job: 'evidence-expiry-monitor',
+        tenantId,
+        listFarms: async () => {
+            const farms = await prisma.evidence.groupBy({ by: ['tenantId'], where });
+            return farms;
         },
-        orderBy: { nextReviewDate: 'asc' },
-        take: 1000,
+        readFarm: (farmId, take) =>
+            prisma.evidence.findMany({
+                where: { ...where, tenantId: farmId },
+                select: {
+                    id: true,
+                    tenantId: true,
+                    title: true,
+                    nextReviewDate: true,
+                    owner: true,
+                    ownerUserId: true,
+                },
+                orderBy: { nextReviewDate: 'asc' },
+                take,
+            }),
     });
 
     // The where-clause guarantees a non-null date; the filter is a seatbelt.

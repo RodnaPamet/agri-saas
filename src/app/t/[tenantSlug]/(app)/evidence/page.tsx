@@ -1,5 +1,7 @@
+import { notFound } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 import { getTenantCtx } from '@/app-layer/context';
+import { isWithheld } from '@/app-layer/policies/common';
 import { listEvidence } from '@/app-layer/usecases/evidence';
 import { EvidenceClient } from './EvidenceClient';
 
@@ -29,6 +31,10 @@ export default async function EvidencePage({
         getTenantCtx({ tenantSlug }),
     ]);
 
+    // A custom role can have evidence switched off; the read below would throw
+    // into the error boundary, which reads as a fault rather than a setting.
+    if (isWithheld(ctx, 'evidence.view')) notFound();
+
     const evidence = await listEvidence(ctx, undefined, { take: SSR_PAGE_LIMIT });
 
     return (
@@ -36,6 +42,11 @@ export default async function EvidencePage({
             initialEvidence={JSON.parse(JSON.stringify(evidence))}
             tenantSlug={tenantSlug}
             permissions={ctx.permissions}
+            switchedOff={{
+                upload: isWithheld(ctx, 'evidence.upload'),
+                edit: isWithheld(ctx, 'evidence.edit'),
+                download: isWithheld(ctx, 'evidence.download'),
+            }}
             translations={{
                 title: t('title'),
                 listDescription: t('listDescription'),

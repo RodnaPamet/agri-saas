@@ -182,7 +182,7 @@ export async function runEvidenceRetentionNotifications(
             return created;
         });
 
-        // Enqueue EVIDENCE_EXPIRING email to tenant admins/editors
+        // Enqueue EVIDENCE_EXPIRING email to the farm's active owners/admins/editors
         // Tenant notification eligibility — skip if notifications are disabled.
         // Uses the same isNotificationsEnabled check as enqueue.ts and digest-dispatcher.
         try {
@@ -195,7 +195,13 @@ export async function runEvidenceRetentionNotifications(
                 });
             } else {
                 const members = await prisma.tenantMembership.findMany({
-                    where: { tenantId: ev.tenantId, role: { in: ['ADMIN', 'EDITOR'] } },
+                    // ACTIVE only: a removed or deactivated member keeps their
+                    // row, and must not keep receiving the farm's content.
+                    where: {
+                        tenantId: ev.tenantId,
+                        status: 'ACTIVE',
+                        role: { in: ['OWNER', 'ADMIN', 'EDITOR'] },
+                    },
                     // `uiLanguage` — the expiry notice is written in each
                     // RECIPIENT's language (#694).
                     include: { user: { select: { email: true, name: true, uiLanguage: true } } },

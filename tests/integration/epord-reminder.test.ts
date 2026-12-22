@@ -11,6 +11,7 @@ import type { PrismaClient } from '@prisma/client';
 
 import { DB_AVAILABLE } from './db-helper';
 import { prismaTestClient } from '../helpers/db';
+import { logger } from '@/lib/observability/logger';
 import { createTenant, createUser } from '../helpers/factories';
 
 const mockEnqueue = jest.fn().mockResolvedValue(undefined);
@@ -131,5 +132,27 @@ describeFn('epord-reminder (integration)', () => {
         expect(again.created).toBe(0);
         expect(again.skippedDuplicate).toBe(4);
         expect(mockEnqueue).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        { rows: 5000, reads: ['notices', 'recipients'] },
+        { rows: 4999, reads: [] },
+    ])('says which read was full: $rows rows', async ({ rows, reads }) => {
+        const fill = <T,>(row: T) => ({ findMany: async () => Array.from({ length: rows }, () => row) });
+        const db = new Proxy(prisma, {
+            get: (target, name) => {
+                if (name === 'epordNotice') return fill({ tenantId: 'other', startAt: NOW });
+                if (name === 'tenantMembership') return fill({ tenantId: 'other', userId: 'other', user: null });
+                return Reflect.get(target, name);
+            },
+        });
+        const warn = jest.spyOn(logger, 'warn');
+        try {
+            await processEpordReminders(db, { tenantId, now: NOW });
+            const capped = warn.mock.calls.filter(([message]) => message === 'job.related_read_capped');
+            expect(capped.map(([, fields]) => fields?.read)).toEqual(reads);
+        } finally {
+            warn.mockRestore();
+        }
     });
 });

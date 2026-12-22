@@ -69,7 +69,7 @@
  * token actually cleared those five gates — without them a middleware that
  * refused everything would satisfy the refusal assertions.
  */
-import { NextRequest } from 'next/server';
+import { NextRequest, type NextFetchEvent } from 'next/server';
 import { Role } from '@prisma/client';
 
 // Stub ONLY the async budget checks. `isApiReadRateLimited` and
@@ -179,7 +179,7 @@ describe('an out-of-scope request from a MECHANISATOR is refused', () => {
         // means "we stopped you because you are a machine operator", and it
         // exists nowhere else in `src/`.
         getToken.mockResolvedValue(operatorToken());
-        const res = await middleware(req(`/api/t/${SLUG}/journal`), {} as any);
+        const res = await middleware(req(`/api/t/${SLUG}/journal`), {} as NextFetchEvent);
 
         expect(res.status).toBe(403);
         expect(await reason(res)).toBe('operator_scope');
@@ -191,7 +191,7 @@ describe('an out-of-scope request from a MECHANISATOR is refused', () => {
         // origin. And 307 by itself is meaningless — `/login`,
         // `/t/:slug/auth/mfa` and `/no-tenant` are all 307 from earlier gates.
         getToken.mockResolvedValue(operatorToken());
-        const res = await middleware(req(`/t/${SLUG}/dashboard`), {} as any);
+        const res = await middleware(req(`/t/${SLUG}/dashboard`), {} as NextFetchEvent);
 
         expect(res.status).toBe(307);
         expect(new URL(loc(res)).pathname).toBe(MY_WORK);
@@ -202,7 +202,7 @@ describe('an out-of-scope request from a MECHANISATOR is refused', () => {
         // sits after the lockdown and only ever sees GETs. An operator who
         // can POST to the journal can write the БАБХ record.
         getToken.mockResolvedValue(operatorToken());
-        const res = await middleware(req(`/api/t/${SLUG}/journal`, 'POST'), {} as any);
+        const res = await middleware(req(`/api/t/${SLUG}/journal`, 'POST'), {} as NextFetchEvent);
 
         expect(res.status).toBe(403);
         expect(await reason(res)).toBe('operator_scope');
@@ -215,12 +215,12 @@ describe('an out-of-scope request from a MECHANISATOR is refused', () => {
         getToken.mockResolvedValue(operatorToken());
 
         for (const spoof of [`/api/t/${SLUG}/farm-tasks-evil`, `/api/t/${SLUG}/tasksomething`]) {
-            const res = await middleware(req(spoof), {} as any);
+            const res = await middleware(req(spoof), {} as NextFetchEvent);
             expect(res.status).toBe(403);
             expect(await reason(res)).toBe('operator_scope');
         }
 
-        const page = await middleware(req(`/t/${SLUG}/my-workshop`), {} as any);
+        const page = await middleware(req(`/t/${SLUG}/my-workshop`), {} as NextFetchEvent);
         expect(page.status).toBe(307);
         expect(new URL(loc(page)).pathname).toBe(MY_WORK);
     });
@@ -274,7 +274,7 @@ describe('the lockdown is precise — it must not stop the operator doing the jo
         ];
 
         for (const [method, path] of allowed) {
-            const res = await middleware(req(path, method), {} as any);
+            const res = await middleware(req(path, method), {} as NextFetchEvent);
             expect([method, path, res.status]).toEqual([method, path, 200]);
         }
     });
@@ -297,10 +297,27 @@ describe('the lockdown is precise — it must not stop the operator doing the jo
             `/t/${SLUG}/locations`,
             `/t/${SLUG}/diagnostics/offline`,
         ]) {
-            const res = await middleware(req(path), {} as any);
+            const res = await middleware(req(path), {} as NextFetchEvent);
             expect([path, res.status]).toEqual([path, 200]);
             expect([path, loc(res)]).toEqual([path, '']);
         }
+    });
+
+    it('an operator who owes a second factor reaches the page the MFA gate sends them to', async () => {
+        getToken.mockResolvedValue(
+            operatorToken({ mfaPending: true, mfaPendingTenantIds: ['tnt_1'] }),
+        );
+        const sent = await middleware(req(`/t/${SLUG}/my-work`), {} as NextFetchEvent);
+        const target = new URL(loc(sent)).pathname;
+        expect(target).toBe(`/t/${SLUG}/auth/mfa`);
+
+        const landed = await middleware(req(target), {} as NextFetchEvent);
+        expect([landed.status, loc(landed)]).toEqual([200, '']);
+        const verify = await middleware(
+            req(`/api/t/${SLUG}/security/mfa/challenge/verify`, 'POST'),
+            {} as NextFetchEvent,
+        );
+        expect(verify.status).toBe(200);
     });
 
     it('the role match is EXACT — a lowercase role is not a MECHANISATOR', async () => {
@@ -310,7 +327,7 @@ describe('the lockdown is precise — it must not stop the operator doing the jo
         getToken.mockResolvedValue(
             tokenWithRole('mechanisator' as Role),
         );
-        const res = await middleware(req(`/api/t/${SLUG}/journal`), {} as any);
+        const res = await middleware(req(`/api/t/${SLUG}/journal`), {} as NextFetchEvent);
 
         expect(res.status).toBe(200);
     });
@@ -326,7 +343,7 @@ describe('positive controls — proof the earlier gates were actually cleared', 
         // token whose `memberships` used the wrong key — would satisfy every
         // refusal assertion above.
         getToken.mockResolvedValue(editorToken());
-        const res = await middleware(req(`/api/t/${SLUG}/journal`), {} as any);
+        const res = await middleware(req(`/api/t/${SLUG}/journal`), {} as NextFetchEvent);
 
         expect(res.status).toBe(200);
         // "When you mock a module, assert the mock was CALLED": the read-tier
@@ -341,7 +358,7 @@ describe('positive controls — proof the earlier gates were actually cleared', 
         // coincidence of the harness. This operator has no globex membership
         // at all, so the tenant gate stops them one stage earlier.
         getToken.mockResolvedValue(operatorToken());
-        const res = await middleware(req(`/api/t/${OTHER_SLUG}/journal`), {} as any);
+        const res = await middleware(req(`/api/t/${OTHER_SLUG}/journal`), {} as NextFetchEvent);
 
         expect(res.status).toBe(403);
         expect(await reason(res)).toBe('cross_tenant_access_denied');
@@ -365,10 +382,10 @@ describe('positive controls — proof the earlier gates were actually cleared', 
             }),
         );
 
-        const asAdmin = await middleware(req(`/api/t/${OTHER_SLUG}/journal`), {} as any);
+        const asAdmin = await middleware(req(`/api/t/${OTHER_SLUG}/journal`), {} as NextFetchEvent);
         expect(asAdmin.status).toBe(200);
 
-        const asOperator = await middleware(req(`/api/t/${SLUG}/journal`), {} as any);
+        const asOperator = await middleware(req(`/api/t/${SLUG}/journal`), {} as NextFetchEvent);
         expect(asOperator.status).toBe(403);
         expect(await reason(asOperator)).toBe('operator_scope');
     });
@@ -382,10 +399,10 @@ describe('regression proof — the lockdown is load-bearing', () => {
         // directly, as tests/unit/operator-lockdown.test.ts does, stays green
         // through the deletion and through all three narrower mutants.
         getToken.mockResolvedValue(editorToken());
-        const allowed = await middleware(req(`/api/t/${SLUG}/journal`), {} as any);
+        const allowed = await middleware(req(`/api/t/${SLUG}/journal`), {} as NextFetchEvent);
 
         getToken.mockResolvedValue(operatorToken());
-        const refused = await middleware(req(`/api/t/${SLUG}/journal`), {} as any);
+        const refused = await middleware(req(`/api/t/${SLUG}/journal`), {} as NextFetchEvent);
 
         expect(allowed.status).toBe(200);
         expect(refused.status).toBe(403);

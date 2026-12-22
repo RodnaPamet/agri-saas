@@ -53,6 +53,8 @@ import { Heading } from '@/components/ui/typography';
 import { apiDelete, apiPost } from '@/lib/api-client';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
 
+import { refusalReason } from './refusal-reason';
+
 type Outcome =
     | { kind: 'ok'; message: string }
     | { kind: 'warn'; message: string }
@@ -82,7 +84,7 @@ export function AccountActionsClient() {
         setRestoreOut(null);
         try {
             const res = await apiPost<{ restored: boolean }>(
-                `${apiUrl}/admin/moderation/restore`,
+                apiUrl('/admin/moderation/restore'),
                 { actionId: actionId.trim(), rationale: restoreReason.trim() },
             );
             // `restored: false` is a SUCCESS — the content was already visible.
@@ -99,7 +101,7 @@ export function AccountActionsClient() {
                 kind: 'error',
                 message: codeOf(err) === 'MODERATION_ACTION_NOT_FOUND'
                     ? t('restore.notFound')
-                    : t('restore.failed'),
+                    : refusalReason(err) ?? t('restore.failed'),
             });
         } finally {
             setRestoreBusy(false);
@@ -111,7 +113,7 @@ export function AccountActionsClient() {
         setAcctOut(null);
         try {
             const res = await apiPost<{ alreadySuspended: boolean }>(
-                `${apiUrl}/admin/moderation/suspensions`,
+                apiUrl('/admin/moderation/suspensions'),
                 { userId: userId.trim(), reason: suspendReason.trim() },
             );
             setAcctOut(
@@ -125,7 +127,7 @@ export function AccountActionsClient() {
                 kind: 'error',
                 message: codeOf(err) === 'ACCOUNT_NOT_FOUND'
                     ? t('suspend.notFound')
-                    : t('suspend.failed'),
+                    : refusalReason(err) ?? t('suspend.failed'),
             });
         } finally {
             setAcctBusy(false);
@@ -152,7 +154,7 @@ export function AccountActionsClient() {
             // asserting a distinction this call cannot observe. The audit chain
             // carries it. An account that does not exist is a 404 and is
             // reported separately below.
-            await apiDelete(`${apiUrl}/admin/moderation/suspensions`, {
+            await apiDelete(apiUrl('/admin/moderation/suspensions'), {
                 body: JSON.stringify({ userId: userId.trim() }),
                 headers: { 'content-type': 'application/json' },
             });
@@ -162,7 +164,7 @@ export function AccountActionsClient() {
                 kind: 'error',
                 message: codeOf(err) === 'ACCOUNT_NOT_FOUND'
                     ? t('suspend.notFound')
-                    : t('lift.failed'),
+                    : refusalReason(err) ?? t('lift.failed'),
             });
         } finally {
             setAcctBusy(false);

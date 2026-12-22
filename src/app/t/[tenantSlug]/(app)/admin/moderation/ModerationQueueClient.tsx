@@ -61,6 +61,8 @@ import { formatDate } from '@/lib/format-date';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
 
+import { refusalReason } from './refusal-reason';
+
 interface NoticeWire {
     id: string;
     createdAt: string;
@@ -91,6 +93,7 @@ type Outcome =
     | 'NOT_PERFORMABLE'
     | 'SUSPEND_TARGET_REQUIRED'
     | 'ALREADY_DECIDED'
+    | 'REFUSED'
     | 'FAILED';
 
 export function ModerationQueueClient({ tenantSlug }: { tenantSlug: string }) {
@@ -109,6 +112,8 @@ export function ModerationQueueClient({ tenantSlug }: { tenantSlug: string }) {
     const [suspendUserId, setSuspendUserId] = React.useState('');
     const [busy, setBusy] = React.useState(false);
     const [outcome, setOutcome] = React.useState<Outcome | null>(null);
+    /** The server's own sentence for a refusal this console has no arm for. */
+    const [refusal, setRefusal] = React.useState<string | null>(null);
 
     const { data, error, isLoading, mutate } = useTenantSWR<{ notices: NoticeWire[] }>(
         `/admin/moderation/notices?status=${status}`,
@@ -135,7 +140,7 @@ export function ModerationQueueClient({ tenantSlug }: { tenantSlug: string }) {
         setBusy(true);
         setOutcome(null);
         try {
-            await apiPost(`${apiUrl}/admin/moderation/notices`, {
+            await apiPost(apiUrl('/admin/moderation/notices'), {
                 reportId,
                 actionKind: kind,
                 rationale: rationale.trim(),
@@ -164,7 +169,14 @@ export function ModerationQueueClient({ tenantSlug }: { tenantSlug: string }) {
                 setOpenId(null);
                 await mutate();
             }
-            else setOutcome('FAILED');
+            else {
+                // Any other coded refusal (MODERATION_SUBJECT_GONE,
+                // SUSPEND_TARGET_NOT_FOUND, …) says WHY in the moderator's
+                // language; only a failure with no reason is "try again".
+                const reason = refusalReason(err);
+                setRefusal(reason);
+                setOutcome(reason ? 'REFUSED' : 'FAILED');
+            }
         } finally {
             setBusy(false);
         }
@@ -349,6 +361,9 @@ export function ModerationQueueClient({ tenantSlug }: { tenantSlug: string }) {
                                         <InlineNotice variant="warning">
                                             {t('outcome.NOT_FOUND')}
                                         </InlineNotice>
+                                    ) : null}
+                                    {outcome === 'REFUSED' && refusal ? (
+                                        <InlineNotice variant="warning">{refusal}</InlineNotice>
                                     ) : null}
                                     {outcome === 'FAILED' ? (
                                         <InlineNotice variant="error">

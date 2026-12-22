@@ -17,10 +17,18 @@ import { httpsUrl } from '@/lib/schemas/url';
 import { normaliseTechnique } from '@/lib/agro/application-techniques';
 import { REGULATORY } from '@/app-layer/schemas/catalog.schemas';
 import { instantTimestamp, clearableTimestamp, requestTimestamp } from './timestamp';
+import { MAX_ASSET_MONEY, MAX_JOURNAL_QUANTITY, MAX_METER, MAX_MONEY, MAX_STOCK_QUANTITY } from './column-limits';
 import { FARM_NAME_MAX } from './farm-limits';
 import { REMEMBERED_POINT_MAX_CHARS } from './assistant-memory-limits';
 import { DISPLAY_NAME_MAX } from './profile-limits';
 import { LOCALES } from '@/lib/i18n/locales';
+
+/**
+ * Parcels one record may name. The same number as the largest import
+ * (`MAX_PARCEL_COUNT`), so no farm's whole-farm record is ever refused: this
+ * bounds a list that is not a farm at all.
+ */
+export const MAX_PARCELS_PER_RECORD = 10_000;
 
 export const EmptyBodySchema = z.object({}).strip().openapi('EmptyBody', {
     description: 'Empty request body. Used by mutation endpoints whose semantics live entirely in the URL (e.g. POST /restore on a soft-deleted resource).',
@@ -92,8 +100,17 @@ export const ResetPasswordSchema = z
     .strip()
     .openapi('ResetPasswordRequest', {
         description:
-            'The token from the emailed link, single-use and 1-hour, plus the new password. '
+            'The token from the emailed link, plus the new password. A reset link is single-use '
+            + 'and lasts an hour; an address-confirmation link, which leads here when the account '
+            + 'already has a password, is single-use and lasts a day. '
             + 'Succeeding revokes every session for the account.',
+    });
+
+export const VerifyEmailSchema = z
+    .object({ token: z.string().min(1).max(256) })
+    .strip()
+    .openapi('VerifyEmailRequest', {
+        description: 'The token from the emailed address-confirmation link. Single-use.',
     });
 
 // ─── Assets ───
@@ -142,7 +159,7 @@ export const CreateAssetSchema = z.object({
     serialNumber: z.string().optional().nullable(),
     year: z.coerce.number().int().min(1900).max(2100).optional().nullable(),
     purchaseDate: clearableTimestamp().optional().nullable(),
-    purchaseCost: z.coerce.number().min(0).optional().nullable(),
+    purchaseCost: z.coerce.number().min(0).max(MAX_ASSET_MONEY).optional().nullable(),
 }).strip().openapi('AssetCreateRequest', {
     description: 'Payload for creating a tenant agricultural asset (machine, building, equipment). Manufacturer / model / serial / location are free-text; criticality is LOW/MEDIUM/HIGH.',
 });
@@ -171,7 +188,7 @@ export const UpdateAssetSchema = z.object({
     serialNumber: z.string().optional().nullable(),
     year: z.coerce.number().int().min(1900).max(2100).optional().nullable(),
     purchaseDate: clearableTimestamp().optional().nullable(),
-    purchaseCost: z.coerce.number().min(0).optional().nullable(),
+    purchaseCost: z.coerce.number().min(0).max(MAX_ASSET_MONEY).optional().nullable(),
 }).strip().openapi('AssetUpdateRequest', {
     description: 'Partial update for an agricultural asset. Every field is optional; only provided fields are persisted.',
 });
@@ -565,7 +582,7 @@ export const CreateAssetMaintenanceSchema = z.object({
             'Present ⇒ the record is created already closed. Omitted or null ⇒ the work is '
             + 'open, which is what makes `suggestStatus` non-null on an ACTIVE asset.',
     }),
-    meterAtService: z.coerce.number().min(0).nullable().optional().openapi({
+    meterAtService: z.coerce.number().min(0).max(MAX_METER).nullable().optional().openapi({
         description:
             'A NUMBER on the way in; it comes back as a decimal STRING. Engine hours or '
             + 'odometer at the time of service, stored per record so "hours since last '
@@ -574,9 +591,9 @@ export const CreateAssetMaintenanceSchema = z.object({
     description: z.string().max(5000).nullable().optional().openapi({
         description: 'Free text, sanitised at the usecase layer before storage.',
     }),
-    cost: z.coerce.number().min(0).nullable().optional(),
+    cost: z.coerce.number().min(0).max(MAX_ASSET_MONEY).nullable().optional(),
     nextDueAt: z.string().datetime().nullable().optional(),
-    nextDueMeter: z.coerce.number().min(0).nullable().optional(),
+    nextDueMeter: z.coerce.number().min(0).max(MAX_METER).nullable().optional(),
 }).openapi('AssetMaintenanceCreateRequest', {
     description:
         'Open a maintenance record, or log work already completed by sending `closedAt`.',
@@ -1209,7 +1226,7 @@ export const CreateFieldOperationSchema = z.object({
      */
     operationType: z.enum(['SPRAY', 'FERTILIZE', 'SEED', 'OTHER']).optional(),
     assigneeUserId: z.string().min(1, 'An operator must be assigned'),
-    parcelIds: z.array(z.string().min(1)).min(1, 'Select at least one parcel'),
+    parcelIds: z.array(z.string().min(1)).min(1, 'Select at least one parcel').max(MAX_PARCELS_PER_RECORD),
     // A field operation applies EXACTLY ONE input — a product OR a fertilizer,
     // never both and never neither (#3, the exclusive on-screen selector).
     // Each kind's fields are individually optional; the superRefine below
@@ -1396,7 +1413,7 @@ const QUANTITY_MEASURE_VALUES = [
 /** One measure+value+unit line on a LogEntry (farmOS Quantity). */
 const LogQuantitySchema = z.object({
     measure: z.enum(QUANTITY_MEASURE_VALUES),
-    value: z.coerce.number().finite(),
+    value: z.coerce.number().finite().min(-MAX_JOURNAL_QUANTITY).max(MAX_JOURNAL_QUANTITY),
     unitId: z.string().min(1, 'A unit is required'),
     label: z.string().max(255).nullable().optional(),
 }).strip();
@@ -1416,13 +1433,13 @@ const LogPlantingLinkSchema = z.object({
  *  server-side; silently no-ops when inventory is off). */
 const HarvestLotPayloadSchema = z.object({
     itemId: z.string().min(1, 'A harvested item is required'),
-    quantity: z.coerce.number().positive('Harvest quantity must be positive'),
+    quantity: z.coerce.number().positive('Harvest quantity must be positive').max(MAX_STOCK_QUANTITY),
     lotCode: z.string().max(120).optional().nullable(),
     locationId: z.string().optional().nullable(),
     expiresAt: instantTimestamp().optional().nullable(),
     parcelId: z.string().optional().nullable(),
     sourceLotIds: z.array(z.string().min(1)).max(100).optional(),
-    costAmount: z.coerce.number().nonnegative().optional().nullable(),
+    costAmount: z.coerce.number().nonnegative().max(MAX_MONEY).optional().nullable(),
     costCurrency: z.string().max(8).optional().nullable(),
     /**
      * Also record this harvest as PRODUCTION — a YieldRecord linked to the
@@ -1515,7 +1532,7 @@ export const RecordDiaryTreatmentSchema = z
                 description:
                     'The calendar DAY the treatment happened — a day, not an instant, because that is what the register records and what a farmer knows. It dates both the journal entries and the completed lines. **A future day is refused** (`TREATMENT_DATE_IN_FUTURE`), and a day that does not exist, such as 2026-02-31, is refused rather than rolled forward (`TREATMENT_DATE_INVALID`).',
             }),
-        parcelIds: z.array(z.string().min(1)).min(1).openapi({
+        parcelIds: z.array(z.string().min(1)).min(1).max(MAX_PARCELS_PER_RECORD).openapi({
             description:
                 'The parcels treated, as one flat list that may span blocks. The server groups them and writes one field operation per block — the ДНЕВНИК resolves a treatment\u2019s block through the task\u2019s location link, so a single task spanning blocks would print a parcel under a block it was never on. Empty is refused with `TREATMENT_NO_PARCELS`; a parcel of another farm with `REFERENCE_NOT_IN_TENANT` and `params.reference: parcels`, as a 400 rather than a 404 so the refusal does not confirm the row exists somewhere.',
         }),
@@ -1544,6 +1561,7 @@ export const RecordDiaryTreatmentSchema = z
                     }),
                 }),
             )
+            .max(MAX_PARCELS_PER_RECORD)
             .optional()
             .openapi({
                 description:
@@ -1642,7 +1660,7 @@ export const RecordFarmActivitySchema = z
                     + 'is historical \u2014 the codes describe the DATE, and renaming them would make '
                     + 'a client handle two codes for one condition.',
             }),
-        parcelIds: z.array(z.string().min(1)).min(1).openapi({
+        parcelIds: z.array(z.string().min(1)).min(1).max(MAX_PARCELS_PER_RECORD).openapi({
             description:
                 'The parcels worked, as one flat list that may span blocks. The server groups them '
                 + 'and writes one field operation per block, for the reason the treatments route '
@@ -1656,6 +1674,7 @@ export const RecordFarmActivitySchema = z
                     treatedAreaHa: z.number().positive(),
                 }),
             )
+            .max(MAX_PARCELS_PER_RECORD)
             .optional()
             .openapi({
                 description:
@@ -1771,6 +1790,7 @@ export const CorrectFarmActivitySchema = z
         parcelIds: z
             .array(z.string().min(1))
             .min(1)
+            .max(MAX_PARCELS_PER_RECORD)
             .optional()
             .openapi({
                 description:
@@ -1799,6 +1819,7 @@ export const CorrectFarmActivitySchema = z
                     treatedAreaHa: z.number().positive(),
                 }),
             )
+            .max(MAX_PARCELS_PER_RECORD)
             .optional()
             .openapi({
                 description:
@@ -1916,7 +1937,7 @@ export const CreateLogEntrySchema = z.object({
     locationIds: z.array(z.string().min(1)).max(100).optional(),
     equipmentIds: z.array(z.string().min(1)).max(100).optional(),
     operationParcelId: z.string().optional().nullable(),
-    costAmount: z.coerce.number().nonnegative().optional().nullable(),
+    costAmount: z.coerce.number().nonnegative().max(MAX_MONEY).optional().nullable(),
     costCurrency: z.string().max(8).optional().nullable(),
     harvest: HarvestLotPayloadSchema.optional().nullable(),
     plantingLinks: z.array(LogPlantingLinkSchema).max(100).optional(),
@@ -1934,7 +1955,7 @@ export const UpdateLogEntrySchema = z.object({
     locationIds: z.array(z.string().min(1)).max(100).optional(),
     equipmentIds: z.array(z.string().min(1)).max(100).optional(),
     operationParcelId: z.string().optional().nullable(),
-    costAmount: z.coerce.number().nonnegative().optional().nullable(),
+    costAmount: z.coerce.number().nonnegative().max(MAX_MONEY).optional().nullable(),
     costCurrency: z.string().max(8).optional().nullable(),
 }).strip().openapi('LogEntryUpdateRequest', {
     description: 'Partial update for a field-journal entry. Every field optional. When quantities / locationIds / equipmentIds are supplied they fully REPLACE the existing set (full-replace semantics, matching the create shape).',
@@ -2463,6 +2484,25 @@ export const ActOnNoticeSchema = z.object({
             + 'notice names CONTENT, a reported listing belongs to a farm, and '
             + 'which member to lock out is a judgement rather than a lookup.',
     });
+
+/**
+ * Suspend an account — the body BOTH suspension doors parse (keyed
+ * `/api/admin/moderation/suspensions` and the console's session twin). One
+ * spelling, so the console's payload is checked against what the route reads.
+ *
+ * `reason` is REQUIRED since #1667: it is the `rationale` of the
+ * `ModerationAction` the route records, encrypted at rest and what the Art 17
+ * statement is composed from. It used to be optional and was discarded.
+ */
+export const SuspendAccountSchema = z.object({
+    userId: z.string().min(1).max(200),
+    reason: z.string().min(1).max(MODERATION_RATIONALE_MAX),
+}).strip();
+
+/** Lift a suspension. A BODY rather than a path parameter, so a third party's id stays out of URLs. */
+export const LiftSuspensionSchema = z.object({
+    userId: z.string().min(1).max(200),
+}).strip();
 
 export const QueueStatementSchema = z.object({
     actionId: z.string().min(1).max(200),

@@ -138,7 +138,7 @@ const OwnerRentRoll = z
         unresolved: z
             .array(
                 z.object({
-                    reason: z.enum(['NO_RATE', 'UNIT_NOT_PER_DCA', 'NO_AREA', 'SHARES_INCOMPLETE', 'NO_HEIRS']),
+                    reason: z.enum(['NO_RATE', 'UNIT_NOT_PER_DCA', 'NO_AREA', 'SHARES_INCOMPLETE', 'NO_HEIRS', 'PAYMENT_NOT_SHARED']),
                     leaseId: z.string().nullable(),
                     lessorName: z.string().nullable(),
                     propertyId: z.string().nullable(),
@@ -147,6 +147,11 @@ const OwnerRentRoll = z
                     fullName: z.string().nullable(),
                     paidEur: z.number().nullable().openapi({ description: 'What the contract already paid for the part not counted.' }),
                     paidKg: z.number().nullable(),
+                    amount: z.number().nullable().openapi({
+                        description:
+                            'PAYMENT_NOT_SHARED only: a payment on the contract in a unit its rent is not counted in, so it is in nobody\'s `paid`.',
+                    }),
+                    unit: z.string().nullable().openapi({ description: 'The unit of `amount`; null when the payment recorded none.' }),
                 }),
             )
             .openapi({ description: 'What could not be counted, never silently dropped.' }),

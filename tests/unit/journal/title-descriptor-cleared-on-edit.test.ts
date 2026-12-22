@@ -16,6 +16,8 @@
  */
 const mockDb = {
     logEntry: { updateMany: jest.fn(), findFirst: jest.fn(), update: jest.fn() },
+    // No task under the handle: an ordinary note, not a treatment's row.
+    task: { groupBy: async () => [] },
 };
 jest.mock('@/lib/db-context', () => ({
     runInTenantContext: (_c: unknown, fn: (db: unknown) => unknown) => fn(mockDb),

@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { RequestContext } from '../types';
-import { runInTenantContext } from '@/lib/db-context';
+import { runInTenantContext, type PrismaTx } from '@/lib/db-context';
+import { lockReplayKey } from '@/lib/db/replay-lock';
 import { assertCanWrite } from '../policies/common';
 import { logEvent } from '../events/audit';
 import { badRequest, codedNotFound } from '@/lib/errors/types';
@@ -82,7 +83,37 @@ export interface BlendLotsResult {
     attributes: Record<string, number>;
 }
 
-export async function blendLots(ctx: RequestContext, input: BlendLotsInput): Promise<BlendLotsResult> {
+/** What a blend already recorded under this key answered, or null. */
+async function findBlend(db: PrismaTx, tenantId: string, key: string): Promise<BlendLotsResult | null> {
+    const lot = await db.inventoryLot.findFirst({
+        where: { tenantId, clientMutationId: key },
+        select: { id: true, lotCode: true, attributesJson: true },
+    });
+    const stored = lot?.attributesJson as (Record<string, unknown> & { blendedFrom?: unknown }) | null | undefined;
+    if (!lot || !stored || !Array.isArray(stored.blendedFrom)) return null;
+    const { blendedFrom, ...attributes } = stored;
+    // The lot's FIRST movement is the blend; its balance may have moved since.
+    const receipt = await db.stockTransaction.findFirst({
+        where: { tenantId, lotId: lot.id, type: 'RECEIPT' },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        select: { quantityDelta: true },
+    });
+    const mergeLinks = await db.lotLink.count({ where: { tenantId, childLotId: lot.id, type: 'MERGE' } });
+    return {
+        outputLotId: lot.id,
+        outputLotCode: lot.lotCode,
+        blendedQuantity: Number(receipt?.quantityDelta ?? 0),
+        sourceCount: (blendedFrom as unknown[]).length,
+        mergeLinks,
+        attributes: attributes as Record<string, number>,
+    };
+}
+
+export async function blendLots(
+    ctx: RequestContext,
+    input: BlendLotsInput,
+    idempotencyKey?: string | null,
+): Promise<BlendLotsResult> {
     assertCanWrite(ctx);
 
     if (!input.sourceLots.length) throw badRequest('At least one source lot is required');
@@ -96,6 +127,13 @@ export async function blendLots(ctx: RequestContext, input: BlendLotsInput): Pro
     const overrides: Record<string, number> | undefined = input.qualityAttributes;
 
     return runInTenantContext(ctx, async (db) => {
+        if (idempotencyKey) {
+            // Before every check: the first send consumed the sources, so a
+            // re-send would be refused for the stock it took itself.
+            await lockReplayKey(db, ctx.tenantId, idempotencyKey);
+            const recorded = await findBlend(db, ctx.tenantId, idempotencyKey);
+            if (recorded) return recorded;
+        }
         // Validate the output item belongs to the tenant.
         const outputItem = await InventoryRepository.getItem(db, ctx, input.outputItemId);
         if (!outputItem) throw badRequest('Output item not found or belongs to a different tenant');
@@ -244,6 +282,7 @@ export async function blendLots(ctx: RequestContext, input: BlendLotsInput): Pro
             locationId: input.outputLocationId ?? null,
             receivedAt: new Date(),
             attributesJson: { ...attributes, blendedFrom: ids } as Prisma.InputJsonValue,
+            clientMutationId: idempotencyKey ?? null,
         });
 
         // 3 — receipt the blended quantity into the output lot (positive delta).

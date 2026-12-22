@@ -3,7 +3,7 @@
  */
 import { z } from '@/lib/openapi/zod';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
-import { UPLOAD_BODY_LIMIT_413, UPLOAD_LENGTH_REQUIRED_411, codedErrorResponses, op } from './helpers';
+import { UPLOAD_BODY_LIMIT_413, UPLOAD_LENGTH_REQUIRED_411, UPLOAD_SERVER_BUSY_503, codedErrorResponses, op } from './helpers';
 import { FarmMarkerCreateSchema, FarmMarkerUpdateSchema } from '@/app-layer/schemas/farm-marker.schemas';
 
 const TenantParams = z.object({
@@ -98,6 +98,7 @@ export function registerMapMarkerPaths(registry: OpenAPIRegistry): void {
             404: 'MARKER_NOT_FOUND.',
             411: UPLOAD_LENGTH_REQUIRED_411,
             413: UPLOAD_BODY_LIMIT_413,
+            503: UPLOAD_SERVER_BUSY_503,
         }),
         success: { status: 201, description: 'Attached.', schema: Marker },
     });

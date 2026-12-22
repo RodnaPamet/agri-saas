@@ -108,6 +108,7 @@ const lessor = (over: Record<string, unknown> = {}) => ({
     rentUnit: 'BGN_PER_DCA',
     paid: 200,
     outstanding: 140.25,
+    paidOther: [],
     ...over,
 });
 
@@ -338,6 +339,20 @@ describe('generateRentRollPdf — the expiring-contracts table', () => {
         await generateRentRollPdf(ctx);
 
         expect(allText()).toContain('Няма изтичащи договори в следващите 90 дни.');
+    });
+});
+
+describe('generateRentRollPdf — payments in another unit', () => {
+    it('lists them under the table, and prints nothing when there are none', async () => {
+        await generateRentRollPdf(ctx);
+        expect(allText()).not.toContain('платено и');
+
+        mockGetRentRoll.mockResolvedValue({
+            ...rentRoll(),
+            byLessor: [lessor({ paidOther: [{ unit: 'кг/дка', amount: 500 }] })],
+        });
+        await generateRentRollPdf(ctx);
+        expect(allText()).toContain('Иван Петров: платено и 500 кг');
     });
 });
 

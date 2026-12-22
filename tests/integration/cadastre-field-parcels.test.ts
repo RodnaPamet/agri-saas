@@ -180,6 +180,19 @@ describeFn('cadastre field parcels — real PostGIS', () => {
         expect((await searchCadastreByPrefix(CTX_A, `${EK}.2`)).features).toEqual([]);
     });
 
+    it('cuts a long answer after the first fifty in numeric order', async () => {
+        await globalPrisma.cadastreLookupParcel.createMany({
+            // Inserted backwards, and one stored as two rows.
+            data: [...Array.from({ length: 60 }, (_, i) => 60 - i), 7].map((n) => imot(`${EK}.30.${n}`, LON + 0.2, LAT + 0.2, D, D)),
+        });
+        const out = await searchCadastreByPrefix(CTX_A, `${EK}.30`);
+        expect(out.truncated).toBe(true);
+        expect([...new Set(out.features.map((f) => f.properties.upi))]).toEqual(
+            Array.from({ length: 50 }, (_, i) => `${EK}.30.${i + 1}`),
+        );
+        await globalPrisma.cadastreLookupParcel.deleteMany({ where: { cadastralId: { startsWith: `${EK}.30.` } } });
+    });
+
     // #3459 — any ФБ on the orthophoto map, the farm's or a neighbour's.
     const fb = {
         type: 'Polygon' as const,

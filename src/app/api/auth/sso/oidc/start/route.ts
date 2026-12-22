@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
+import { signInConfigOf } from '@/lib/security/sso-provider-config';
 import { OidcConfigSchema } from '@/app-layer/schemas/sso-config.schemas';
 import {
     discoverOidc,
@@ -89,7 +90,7 @@ export const GET = withApiErrorHandling(async (req: NextRequest) => {
     }
 
     // ── Parse OIDC config ──
-    const configResult = OidcConfigSchema.safeParse(provider.configJson);
+    const configResult = OidcConfigSchema.safeParse(signInConfigOf(provider));
     if (!configResult.success) {
         ssoLog('error', 'Invalid OIDC configuration', {
             ...logCtx, stage: 'config_load',

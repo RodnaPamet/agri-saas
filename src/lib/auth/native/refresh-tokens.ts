@@ -20,6 +20,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { prisma } from '@/lib/prisma';
 import { logger } from '@/lib/observability/logger';
 import { runWithAuditContext } from '@/lib/audit-context';
+import { endedAsOutOfReach } from '@/lib/auth/sso-session-origin';
 import { SESSION_IDLE_MAX_AGE_MINUTES } from '@/lib/auth/session-lifetime';
 
 /**
@@ -243,7 +244,7 @@ export async function rotateRefreshToken(rawToken: string): Promise<RotateResult
             id: true, familyId: true, userSessionId: true, userId: true,
             tenantId: true, expiresAt: true, consumedAt: true, revokedAt: true,
             replacedById: true,
-            session: { select: { revokedAt: true, expiresAt: true } },
+            session: { select: { id: true, userId: true, ssoTenantId: true, revokedAt: true, expiresAt: true } },
         },
     });
 
@@ -275,7 +276,9 @@ export async function rotateRefreshToken(rawToken: string): Promise<RotateResult
     if (
         !row.session ||
         row.session.revokedAt !== null ||
-        row.session.expiresAt.getTime() <= Date.now()
+        row.session.expiresAt.getTime() <= Date.now() ||
+        // Unreadable throws, and the refresh fails: closed, like the rest here.
+        (await endedAsOutOfReach(row.session))
     ) {
         await revokeFamily(row.familyId, 'session:invalid');
         return { ok: false, reason: 'session_invalid' };
@@ -411,7 +414,7 @@ async function reissueWithinGrace(row: {
         select: {
             id: true, familyId: true, userSessionId: true, userId: true,
             tenantId: true, expiresAt: true, consumedAt: true, revokedAt: true,
-            session: { select: { revokedAt: true, expiresAt: true } },
+            session: { select: { id: true, userId: true, ssoTenantId: true, revokedAt: true, expiresAt: true } },
         },
     });
 
@@ -424,6 +427,7 @@ async function reissueWithinGrace(row: {
     if (successor.expiresAt.getTime() <= Date.now()) return null;
     if (!successor.session || successor.session.revokedAt !== null) return null;
     if (successor.session.expiresAt.getTime() <= Date.now()) return null;
+    if (await endedAsOutOfReach(successor.session)) return null;
 
     const result = await claimAndMint(successor, successor.session.expiresAt);
     if (result.ok) {

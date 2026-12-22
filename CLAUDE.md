@@ -850,6 +850,10 @@ evict. The rules, each of which has cost something to learn:
   by `res.ok` alone. Park through `parkIfStillQueued`, because `store.update`
   is an upsert and the page and service worker drain the same queue. A
   `refused` park MUST be surfaced with a per-item discard.
+  A 403 stops the pass only for a code in `SESSION_REFUSAL_CODES` or when no
+  code can be read; any other coded 403 is `refused` and the pass goes on. A new
+  403 about the session or account joins that list and its copy in
+  `public/sw.js` (`outbox-session-refusals-mirror-the-sw`).
 - **A 2xx is delivery for every write but one.** `POST /journal/treatments` is
   RESUMABLE rather than atomic — the per-parcel mark writes each ДНЕВНИК entry
   — so it can answer 201 having recorded fewer parcels than were sent. An item
@@ -1344,7 +1348,11 @@ NextAuth v4.24.15 (stable) is configured in `src/auth.ts`. Providers: Google OAu
 
 **The web does NOT offer «Вход с Microsoft» (owner ruling 2026-12-21).** Production's Entra app admits a single directory (#2140), so most farmers who tapped it failed. Only the BUTTON is gone: the provider is still registered and the Entra provider rows and group mappings are kept. **But nothing starts a Microsoft sign-in while the button is hidden**: the native handoff (`/api/auth/native/start`) redirects to `/login`, which no longer offers it. Reverting the change brings it back. `oauth-buttons-match-registered-providers` records it as deliberately hidden and fails if the button returns without a ruling.
 
+<<<<<<< HEAD
+**Tenant SAML / OIDC SSO and SCIM are TURNED OFF — dormant, not removed (owner ruling 2026-11-18).** The code is still there (`src/app/api/auth/sso/{saml,oidc}/{start,callback}`, `/admin/sso`, `/admin/scim`, `/api/scim/v2/**`) and so is every row (`TenantIdentityProvider`, `UserIdentityLink`, `ScimGroup`, SCIM tokens), but each entry point answers 404 while its runtime flag is off: `auth.tenant-sso` and `auth.scim`, both resolved with NO user by `src/lib/auth/tenant-sso-availability.ts`. No row exists in production, so both are off; turning one back on is `enabled = true` with NO cohorts from the flag console — a cohort-gated row answers off for every request, because none of these requests carries a user. SCIM's single choke point is `authenticateScimRequest`, which refuses before it looks at the token so a dormant surface does not confirm a token is live. **A farm's own provider is trusted only inside that farm**, which is what has to stay true before the flag goes on: it links or creates people only in an email domain the farm proved by DNS (`verifiedDomains`), it never writes `User.emailVerified`, and its session (`UserSession.ssoTenantId`) ends once the person reaches beyond that farm and cannot add a passkey or change the password (`src/lib/auth/sso-session-origin.ts`). **Entra is NOT behind either flag** — an `ENTRA_ID` provider row, its group mappings and its sign-in role sync keep working — but SCIM was Entra's push channel, so a person removed in Entra is no longer removed here until somebody does it by hand. People the SSO or SCIM paths created have no password and no OAuth link; while `auth.tenant-sso` is off, `issuePasswordReset` sends such an account (no `passwordHash` AND no `Account` row) a reset link to set a first password. An account with any linked OAuth account stays a no-op — for Entra, the group gate's verdict (`TenantMembership.entraGateDeniedAt`, enforced per farm by `lib/auth/entra-gate.ts` on every request) is refreshed only at an Entra sign-in, so a password would let the last one go stale. The E2E specs that exercise the dormant UI turn the flag on for their own duration with `tests/e2e/feature-flag-fixtures.ts`; the off state is asserted in `admin-sso.spec.ts`, `scim-provisioning.spec.ts` and `tests/unit/tenant-sso-turned-off.test.ts`. The JWT carries `tenantId`, `role`, `mfaPending`, `memberships[]`, and the Epic C.3 `userSessionId`. Token refresh logic lives in `src/lib/auth/refresh.ts`.
+=======
 **Tenant SAML / OIDC SSO and SCIM are TURNED OFF — dormant, not removed (owner ruling 2026-11-18).** The code is still there (`src/app/api/auth/sso/{saml,oidc}/{start,callback}`, `/admin/sso`, `/admin/scim`, `/api/scim/v2/**`) and so is every row (`TenantIdentityProvider`, `UserIdentityLink`, `ScimGroup`, SCIM tokens), but each entry point answers 404 while its runtime flag is off: `auth.tenant-sso` and `auth.scim`, both resolved with NO user by `src/lib/auth/tenant-sso-availability.ts`. No row exists in production, so both are off; turning one back on is `enabled = true` with NO cohorts from the flag console — a cohort-gated row answers off for every request, because none of these requests carries a user. SCIM's single choke point is `authenticateScimRequest`, which refuses before it looks at the token so a dormant surface does not confirm a token is live. **Entra is NOT behind either flag** — an `ENTRA_ID` provider row, its group mappings and its sign-in role sync are kept (though since 2026-12-21 the web offers no Microsoft sign-in to reach them, see above) — but SCIM was Entra's push channel, so a person removed in Entra is no longer removed here until somebody does it by hand. People the SSO or SCIM paths created have no password and no OAuth link; while `auth.tenant-sso` is off, `issuePasswordReset` sends such an account (no `passwordHash` AND no `Account` row) a reset link to set a first password. An account with any linked OAuth account stays a no-op — for Entra, a password would bypass the group gate, which is checked only at an Entra sign-in. The E2E specs that exercise the dormant UI turn the flag on for their own duration with `tests/e2e/feature-flag-fixtures.ts`; the off state is asserted in `admin-sso.spec.ts`, `scim-provisioning.spec.ts` and `tests/unit/tenant-sso-turned-off.test.ts`. The JWT carries `tenantId`, `role`, `mfaPending`, `memberships[]`, and the Epic C.3 `userSessionId`. Token refresh logic lives in `src/lib/auth/refresh.ts`.
+>>>>>>> origin/main
 
 **Bounded JWT membership payload.** The JWT is a fixed-size cookie credential — `memberships[]` / `orgMemberships[]` are capped at `MAX_JWT_MEMBERSHIPS` (50) in the `jwt` callback. Over the cap, `membershipsTruncated` / `orgMembershipsTruncated` is set and the middleware's `checkTenantAccess` / `checkOrgAccess` defers a slug-miss to the authoritative DB-backed server gate (`TenantLayout` / `getTenantCtx`) instead of denying. UI that needs the COMPLETE list (the `/tenants` picker) does its own server-side DB lookup — the JWT list is a bounded fast-path, not the source of truth. Old sessions (pre-cap, no flag) degrade gracefully: an absent flag reads as `false`, so they behave exactly as before until natural re-mint. Locked by `tests/guardrails/jwt-membership-bound.test.ts`.
 
@@ -1496,7 +1504,7 @@ The codebase has two billing modes, decided by a single env var:
     MODEL-CALL boundary instead — `assertAiBudget(ctx)` in
     `src/app-layer/ai/budget.ts`, reached through `withAiBudget`
     (`budget-reservation.ts`), which every completion path uses:
-    `completeWithRouting`, invoice scan and photo hint. The wrapper reserves
+    `completeWithRouting`, invoice scan, photo hint and the agronomy copilot. The wrapper reserves
     an estimate in Redis for the length of the call, so calls started together
     count each other (`AI_BUDGET_IN_USE`, 409; a lost reservation expires in 5
     minutes; no Redis means the ledger check alone). The same gate also holds
@@ -2818,6 +2826,20 @@ route, never a second decision.
 would have been unreachable while looking perfectly implemented — the seventh
 instance of that shape in this repo. Every `admin/*` platform route is
 enumerated there individually for the same reason.
+
+**The console's SESSION door admits a PERSON, never a farm API key.** Every
+`/api/t/{slug}/admin/moderation/*` handler calls `assertModerationConsolePerson`
+(`@/lib/auth/moderation-console-gate`): `assertPlatformSupport`, then a 403
+`API_KEY_FAMILY_NOT_ENABLED` for any `ctx.apiKeyId`. An `iflk_` key on the
+platform farm with `*` resolves to `admin.manage`, and would otherwise record
+its decisions as `user:<the key's creator>`. Machine access is the keyed door.
+`moderation-console-api-key-refused` derives every handler in that directory.
+
+**And the console calls `useTenantApiUrl()`'s builder; it never interpolates
+it.** All five action buttons once requested `` `${apiUrl}/…` ``, which
+stringifies the function's source, so none reached a route while the queue
+(an SWR read) looked fine. `tenant-api-url-is-called` refuses that for every
+binding of the hook.
 
 ### P5.4b — statement dispatch, where the recipient's language is only knowable at send time
 
@@ -4680,6 +4702,12 @@ security screen. State holds a discriminant (`'load' | 'revoke' | null`); the
 render holds the copy. Found by the rendered test, where fetch was called three
 times before a single click.
 
+**Ending a phone's session stops its push too.** An APNs `PushSubscription`
+names the session that registered it (`userSessionId`, re-linked on every
+launch), and the sender skips and removes a row whose session is revoked or
+gone. NULL (a row older than the column) keeps receiving, and so does a session
+merely past its idle date. Web Push rows carry no link.
+
 **Still open: `revoke-user`'s `targetUserId` is optional**, so omitting it
 revokes the CALLER and reports success — #3419, which is a contract narrowing
 to fix and therefore a decision rather than an edit.
@@ -4758,7 +4786,9 @@ three new settlement fetches per request, three in flight across the
 deployment, one job per ЕКАТТЕ, a ten-minute negative cache. A second spelling
 of that loop is a second set of bounds on a public portal, and the one that
 gets relaxed is whichever its author was reading — #1664 is this repo's
-instance of that shape.
+instance of that shape. The ownership register (`requestCadastreOwners`) is a
+third caller of the same claim, under an `owners:` member, so all КАИС
+downloads a request can cause share the three slots.
 
 `tests/guards/cadastre-overlay-never-answers-silently.test.ts` holds both
 halves: the route has exactly ONE response site and it requires a status, and
@@ -5941,7 +5971,7 @@ mechanism.
   `select`**: `token` is a bearer credential, a bare `include` returns it, and
   the org list served it into a page's RSC payload for as long as #1450's fix
   covered only the farm one.
-- **Audit trail**: Call `logEvent()` from `src/app-layer/events/audit.ts` after mutating state. Entries are hash-chained — never write directly to the `AuditLog` table.
+- **Audit trail**: Call `logEvent()` from `src/app-layer/events/audit.ts` after mutating state. Entries are hash-chained — never write directly to the `AuditLog` table. A row is plaintext and outlives an erasure, so it names a changed encrypted field and never holds its value: both writers redact by KEY from the encryption manifests (`redactProtectedValues`), and a value put into a `details` sentence is the call site's to avoid — `docs/epic-b-encryption.md`.
 - **Audit verbs: domain verbs are the deliberate majority, not a wart.**
   `AuditEventPayload.action` is a bare `string` with no enum, no registry
   and no guard, so the convention is the only thing holding it. Measured
@@ -6002,8 +6032,12 @@ mechanism.
   refused or rolled-back write leaves no object, and give the route
   `UPLOAD_LIMIT` (120/hour) with its own scope. PDFs and KML are parsed in a
   bounded child process (`src/lib/isolation/run-isolated.ts`) and image decodes
-  take a slot from `withHeavyDecodeSlot`, never inside a transaction.
-  `tests/guards/uploads-are-bounded.test.ts` derives all three populations.
+  take a slot from `withHeavyDecodeSlot`, never inside a transaction: one slot per
+  person, and a request that waits 25 s is answered `503 SERVER_BUSY` with
+  `Retry-After` (a job waits on). Take it outside a `catch` that means
+  "unreadable file". Photos and recordings in messages and channels have no
+  `FileRecord`: `person-media-quota.ts` holds each PERSON to 1 GiB of them.
+  `tests/guards/uploads-are-bounded.test.ts` derives all four populations.
 - **i18n**: UI strings go through `next-intl`. Message files are in
   `messages/`. Server components use `getTranslations()`, client components
   use `useTranslations()`. **Every user-facing string is added to BOTH

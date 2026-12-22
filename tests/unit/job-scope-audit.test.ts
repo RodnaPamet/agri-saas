@@ -231,6 +231,8 @@ describe('Executor Registry — tenantId propagation audit', () => {
             // that queued it may be any farm's, and the index it writes serves
             // them all, so a payload tenantId would name a party the job has
             // nothing to do with.
+            // cadastre-owners-fetch fills the GLOBAL `CadastreOwner` register
+            // of one settlement, on the same terms.
             // cadastre-folder-map (#3333) records where each settlement's
             // folder sits in the same public portal — `CadastreSettlementFolder`
             // and `CadastreFolderMap` are global for the same reason, and the
@@ -239,7 +241,7 @@ describe('Executor Registry — tenantId propagation audit', () => {
             // (`DemTile` / `DemRaster`, no tenantId) for every farm's fields at
             // once — `cadastre-lookup-index`'s position: one published dataset,
             // no farm to have forgotten.
-            if (['dem-tile-sync', 'cadastre-lookup-index', 'cadastre-folder-map', 'person-push-send', 'person-push-summary', 'channel-push-trailing', 'channel-cards', 'channel-digest', 'zarnoborsa-pull', 'mzh-prices-pull', 'source-document-watch', 'source-document-discovery', 'channel-auto-hide', 'usage-event-retention', 'machine-position-sweep', 'health-check', 'sync-pull', 'sharepoint-delta-sync-dispatch', 'sharepoint-subscription-renew', 'risk-appetite-monitor', 'risk-snapshot', 'report-delivery', 'exchange-expiry-sweep', 'market-prices-pull', 'market-prices-barchart', 'market-news-pull', 'news-event-extraction', 'support-scheme-extraction', 'promotion-lead-retention', 'insurance-lead-retention', 'referral-lead-retention', 'dsa-recipient-count', 'dsa-record-retention', 'process-outbox', 'zero-success-route-check', 'unverified-account-sweep', 'mail-canary', 'statement-dispatch', 'notice-score', 'account-erasure-sweep', 'notice-triage-alert', 'referral-lead-alert', 'launch-rollback-guard', 'document-retention-sweep', 'document-drive-copy-sweep', 'memory-extract'].includes(jobName)) continue;
+            if (['dem-tile-sync', 'cadastre-lookup-index', 'cadastre-owners-fetch', 'cadastre-folder-map', 'person-push-send', 'person-push-summary', 'channel-push-trailing', 'channel-cards', 'channel-digest', 'zarnoborsa-pull', 'mzh-prices-pull', 'source-document-watch', 'source-document-discovery', 'channel-auto-hide', 'usage-event-retention', 'machine-position-sweep', 'health-check', 'sync-pull', 'sharepoint-delta-sync-dispatch', 'sharepoint-subscription-renew', 'risk-appetite-monitor', 'risk-snapshot', 'report-delivery', 'exchange-expiry-sweep', 'market-prices-pull', 'market-prices-barchart', 'market-news-pull', 'news-event-extraction', 'support-scheme-extraction', 'promotion-lead-retention', 'insurance-lead-retention', 'referral-lead-retention', 'dsa-recipient-count', 'dsa-record-retention', 'process-outbox', 'zero-success-route-check', 'unverified-account-sweep', 'mail-canary', 'statement-dispatch', 'notice-score', 'account-erasure-sweep', 'notice-triage-alert', 'referral-lead-alert', 'launch-rollback-guard', 'document-retention-sweep', 'document-drive-copy-sweep', 'memory-extract'].includes(jobName)) continue;
 
             // If the parameter is named _payload, it means tenantId is being ignored
             if (paramName.startsWith('_')) {

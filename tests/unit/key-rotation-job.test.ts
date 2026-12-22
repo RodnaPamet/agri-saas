@@ -66,7 +66,7 @@ jest.mock('@/lib/prisma', () => ({
     default: {
         tenant: {
             findUnique: (...args: unknown[]) => tenantFindUnique(...args),
-            update: (...args: unknown[]) => tenantUpdate(...args),
+            updateMany: (...args: unknown[]) => tenantUpdate(...args),
         },
         $queryRawUnsafe: (...args: unknown[]) => queryRawUnsafe(...args),
         $executeRawUnsafe: (...args: unknown[]) => executeRawUnsafe(...args),
@@ -74,7 +74,7 @@ jest.mock('@/lib/prisma', () => ({
     prisma: {
         tenant: {
             findUnique: (...args: unknown[]) => tenantFindUnique(...args),
-            update: (...args: unknown[]) => tenantUpdate(...args),
+            updateMany: (...args: unknown[]) => tenantUpdate(...args),
         },
         $queryRawUnsafe: (...args: unknown[]) => queryRawUnsafe(...args),
         $executeRawUnsafe: (...args: unknown[]) => executeRawUnsafe(...args),
@@ -106,7 +106,7 @@ beforeEach(() => {
         return [];
     });
     executeRawUnsafe.mockResolvedValue(1);
-    tenantUpdate.mockResolvedValue({ id: 'tenant-A' });
+    tenantUpdate.mockResolvedValue({ count: 1 });
 });
 
 describe('runKeyRotation — DEK re-wrap', () => {
@@ -130,11 +130,11 @@ describe('runKeyRotation — DEK re-wrap', () => {
         expect(result.dekRewrapped).toBe(true);
         expect(result.dekRewrapError).toBeUndefined();
         expect(result.totalErrors).toBe(0);
-        // Exactly one tenant.update call.
+        // Exactly one conditional write of the wrap.
         expect(tenantUpdate).toHaveBeenCalledTimes(1);
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const updateArgs: any = tenantUpdate.mock.calls[0][0];
-        expect(updateArgs.where).toEqual({ id: 'tenant-A' });
+        expect(updateArgs.where).toEqual({ id: 'tenant-A', encryptedDek: originalWrapped });
         const newWrapped = updateArgs.data.encryptedDek;
         // New wrapping is still a valid wrapped DEK.
         expect(isEncryptedValue(newWrapped)).toBe(true);
@@ -205,7 +205,7 @@ describe('runKeyRotation — v1 ciphertext re-encrypt', () => {
             }
             // SELECT of v1 ciphertexts for this tenant + field.
             // First batch: 2 rows of v1 data. Subsequent batches empty.
-            if (sql.includes("LIKE 'v1:%'") && args.length === 2) {
+            if (sql.includes("LIKE 'v1:%'") && args.length === 3) {
                 const v1a = encryptField('legacy-one');
                 const v1b = encryptField('legacy-two');
                 const rows = [

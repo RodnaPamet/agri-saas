@@ -2,12 +2,13 @@ import { NextRequest, NextResponse } from 'next/server';
 import { establishSsoSession } from '@/lib/auth/sso-session';
 import { cookies } from 'next/headers';
 import prisma from '@/lib/prisma';
+import { signInConfigOf } from '@/lib/security/sso-provider-config';
 import { OidcConfigSchema } from '@/app-layer/schemas/sso-config.schemas';
 import {
     discoverOidc,
     exchangeCodeForTokens,
     extractIdTokenClaims,
-    validateIdTokenNonce,
+    verifyIdToken,
 } from '@/lib/security/oidc-client';
 import { linkExternalIdentity } from '@/app-layer/usecases/sso';
 import { ssoLog, generateSsoRequestId } from '@/lib/security/sso-logging';
@@ -19,7 +20,6 @@ import {
     openSsoFlow,
     safeReturnTo,
 } from '@/lib/security/sso-flow-binding';
-import jwt from 'jsonwebtoken';
 import { isTenantSsoEnabled } from '@/lib/auth/tenant-sso-availability';
 
 export const dynamic = 'force-dynamic';
@@ -99,7 +99,7 @@ export async function GET(req: NextRequest) {
     }
 
     // ── Parse OIDC config ──
-    const configResult = OidcConfigSchema.safeParse(provider.configJson);
+    const configResult = OidcConfigSchema.safeParse(signInConfigOf(provider));
     if (!configResult.success) {
         ssoLog('error', 'Invalid OIDC config on callback', {
             requestId, tenantSlug: state.tenantSlug, providerType: 'OIDC',
@@ -144,13 +144,20 @@ export async function GET(req: NextRequest) {
         return redirectToLogin(req, 'token_error', 'Failed to exchange authorization code');
     }
 
-    // ── Validate nonce ──
-    if (!validateIdTokenNonce(tokens.id_token, state.nonce)) {
-        ssoLog('error', 'Nonce mismatch — possible replay attack', {
-            requestId, tenantSlug: state.tenantSlug, providerType: 'OIDC',
-            providerId: state.providerId, stage: 'nonce_validation',
+    // ── Is the token for this client, this provider and this sign-in? ──
+    try {
+        verifyIdToken(tokens.id_token, {
+            issuer: discovery.issuer,
+            clientId: oidcConfig.clientId,
+            nonce: state.nonce,
         });
-        return redirectToLogin(req, 'nonce_mismatch');
+    } catch (err) {
+        ssoLog('error', 'ID token refused', {
+            requestId, tenantSlug: state.tenantSlug, providerType: 'OIDC',
+            providerId: state.providerId, stage: 'claims_extraction',
+            meta: { error: (err as Error).message },
+        });
+        return redirectToLogin(req, 'claims_error');
     }
 
     // ── Extract claims ──
@@ -175,7 +182,8 @@ export async function GET(req: NextRequest) {
         tenant.id,
         provider.id,
         claims.sub,
-        claims.email
+        claims.email,
+        { emailVerified: claims.email_verified === true },
     );
 
     if (linkResult.status === 'rejected') {
@@ -186,13 +194,15 @@ export async function GET(req: NextRequest) {
             no_membership: 'No matching account found. Contact your administrator.',
             subject_conflict: 'Identity conflict detected. Contact your administrator.',
             jit_disabled: 'No matching account found. Contact your administrator.',
+            domain_unverified: 'This email domain has not been confirmed for this SSO provider',
+            email_unverified: 'Identity provider has not verified this email address',
             no_email: 'Identity provider did not return an email',
             multi_tenant_account: 'This account belongs to more than one farm. Sign in with your usual method.',
         };
         ssoLog('warn', 'Identity linking rejected', {
             requestId, tenantSlug: state.tenantSlug, providerType: 'OIDC',
             providerId: provider.id, stage: 'identity_linking',
-            meta: { reason: linkResult.reason, email: claims.email },
+            meta: { reason: linkResult.reason },
         });
         return redirectToLogin(
             req,

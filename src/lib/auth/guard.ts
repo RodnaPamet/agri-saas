@@ -1170,6 +1170,10 @@ export function checkTenantAccess(
  *     operator's own phone is the one this page measures, so locking them out
  *     of it put the instrument out of reach of its subject. Matched EXACTLY,
  *     not by `/diagnostics/` prefix.
+ *   - The second factor: the challenge page, the enrolment page it links to,
+ *     and the four routes those two call. The MFA gate sends an operator there,
+ *     and this gate sent them back to My work, for ever. Not the farm's MFA
+ *     POLICY, which is an administrator's setting.
  *   - APIs: the queue (`farm-tasks`), the field-operation data + parcel
  *     marking (`field-operations`), task status changes (`tasks`), the
  *     locations data + map tiles (`locations`), and vegetation-index tile
@@ -1204,6 +1208,7 @@ export function isOperatorAllowedPath(pathname: string, slug: string): boolean {
         //   owner 2026-12-21: READ-ONLY for this persona). The path is
         //   allowed; every marker write is `assertCanWrite`, which a
         //   MECHANISATOR (level 1) never passes.
+        if (/^\/api\/t\/[^/]+\/security\/mfa\/(enroll(\/(start|verify))?|challenge\/verify)\/?$/.test(pathname)) return true;
         return /^\/api\/t\/[^/]+\/(farm-tasks|field-operations|tasks|locations|agro|map-markers)(\/|$|\?)/.test(pathname);
     }
     return (
@@ -1225,7 +1230,8 @@ export function isOperatorAllowedPath(pathname: string, slug: string): boolean {
         // eviction this page measures. Everyone who could already open it is an
         // admin somewhere with a connection.
         pathname === `/t/${slug}/diagnostics/offline` ||
-        pathname === `/t/${slug}/diagnostics/offline/`
+        pathname === `/t/${slug}/diagnostics/offline/` ||
+        [`/t/${slug}/auth/mfa`, `/t/${slug}/security/mfa`].includes(pathname.replace(/\/$/, ''))
     );
 }
 

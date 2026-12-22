@@ -28,13 +28,16 @@
  *
  * ## What remains is tenant-scoped
  *
- * `dailySweep` passes `ctx.tenantId`, so it acts on this farm only.
+ * `dailySweep` passes `ctx.tenantId`, so it acts on this farm only. It scans the
+ * farm's evidence and queues mail, so it carries the hourly mail-sending budget
+ * per person rather than the general per-minute one.
  */
 import { NextRequest } from 'next/server';
 import { getTenantCtx } from '@/app-layer/context';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { runDailyEvidenceExpiryNotifications } from '@/app-layer/jobs/dailyEvidenceExpiry';
 import { jsonResponse } from '@/lib/api-response';
+import { EMAIL_DISPATCH_LIMIT } from '@/lib/security/rate-limit';
 
 export const POST = withApiErrorHandling(async (req: NextRequest, { params: paramsPromise }: { params: Promise<{ tenantSlug: string }> }) => {
     const params = await paramsPromise;
@@ -55,4 +58,4 @@ export const POST = withApiErrorHandling(async (req: NextRequest, { params: para
     }
 
     return jsonResponse({ error: 'Invalid job type' }, { status: 400 });
-});
+}, { rateLimit: { config: EMAIL_DISPATCH_LIMIT, scope: 'notification-run-job' } });

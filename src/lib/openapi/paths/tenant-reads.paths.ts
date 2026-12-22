@@ -41,8 +41,8 @@
  * failure.
  *
  * Five refusal codes (`ASSISTANT_EGRESS_BLOCKED`, `..._HIGH_STAKES_NEEDS_SOURCE`,
- * `..._INPUT_REJECTED`, `..._NO_GROUNDING`, `..._OUT_OF_SCOPE`) and seven halt
- * codes (`..._PARTIAL_DATA`, `..._PROVIDER_UNAVAILABLE`, `..._REQUEST_REJECTED`,
+ * `..._INPUT_REJECTED`, `..._NO_GROUNDING`, `..._OUT_OF_SCOPE`) and nine halt
+ * codes (`..._BUDGET_IN_USE`, `..._PARTIAL_DATA`, `..._PAUSED`, `..._PROVIDER_UNAVAILABLE`, `..._REQUEST_REJECTED`,
  * `..._SPEND_CEILING`, `..._TIME_BUDGET`, `..._TOOL_BUDGET`,
  * `..._TRUNCATED_RESULT`).
  *
@@ -152,10 +152,15 @@ export function registerTenantReadPaths(registry: OpenAPIRegistry): void {
             + '`answer` is final — **replace** the accumulated deltas with its `text`, '
             + 'never append.\n\n'
             + '**`refusal` and `halt` are not the same.** A refusal means the question was '
-            + 'not answered and will not be. A halt means an answer IS above it and is '
+            + 'not answered and will not be (`ASSISTANT_FARM_NOT_VERIFIED`: not until the farm is '
+            + 'verified). A halt means an answer IS above it and is '
             + 'incomplete — both budgets bound the TOOL phase rather than the answer, so '
             + 'when one runs out a final tool-less call still happens. Do not render a '
-            + 'halt as a failure.\n\n'
+            + 'halt as a failure. Four halts can come before any answer text and say so in '
+            + 'their `message`: `ASSISTANT_PROVIDER_UNAVAILABLE`, `ASSISTANT_REQUEST_REJECTED`, '
+            + '`ASSISTANT_BUDGET_IN_USE` (the farm\'s other questions are still running, so the '
+            + 'same question may succeed in a moment) and `ASSISTANT_PAUSED` (AI is paused for '
+            + 'every farm).\n\n'
             + 'It reads the farm\'s own records through a closed set of tools, each going '
             + 'through the usecase that enforces its own policy — which is why there is no '
             + 'route-level permission: one gate for an assistant spanning tasks, Дневник, '

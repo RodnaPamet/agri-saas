@@ -27,13 +27,21 @@ jest.mock('@/lib/observability/logger', () => ({
 jest.mock('@/lib/prisma', () => ({
     prisma: {
         user: { findMany: (...a: unknown[]) => mockUserFindMany(...a) },
-        tenantMembership: { findMany: (...a: unknown[]) => mockMembershipFindMany(...a) },
+        tenantMembership: {
+            // Two reads: item owners (by person) come from the suite's user
+            // list; the admin fallback (by role) from the membership mock.
+            findMany: async (args: { where: { userId?: unknown } }) =>
+                args.where.userId
+                    ? membershipRowsFor(await mockUserFindMany(args), ['t1'])
+                    : mockMembershipFindMany(args),
+        },
         tenant: { findUnique: (...a: unknown[]) => mockTenantFindUnique(...a) },
         notificationOutbox: { create: (...a: unknown[]) => mockOutboxCreate(...a) },
         tenantNotificationSettings: { findUnique: jest.fn().mockResolvedValue(null) },
     },
 }));
 
+import { membershipRowsFor } from '../helpers/membership-rows';
 import { readCatalogue } from '../helpers/catalogue';
 import { dispatchDigest } from '@/app-layer/notifications/digest-dispatcher';
 import type { DueItem } from '@/app-layer/jobs/types';

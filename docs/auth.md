@@ -163,18 +163,17 @@ exclusively through NextAuth. `AuthLoginSchema` is gone from
                         ├─▶ sendEmail with ${APP_URL}/api/auth/verify-email?token=<raw>
                         └─▶ recordEmailVerificationIssued → audit
 
-               GET /api/auth/verify-email?token=<raw>
-                        │
-                        ├─▶ sha256(raw) → lookup VerificationToken
-                        ├─▶ if expired → delete row → 302 ?verifyStatus=expired
-                        ├─▶ if not found → 302 ?verifyStatus=invalid
+               GET /api/auth/verify-email?token=<raw>   (reads, never writes:
+                        │   a mail scanner may open the link first)
+                        ├─▶ expired / not found → 302 /login?verifyStatus=…
                         ├─▶ account has a password (typed before anybody
-                        │   proved the address): delete token, mint a reset
-                        │   token → 302 /reset-password?token=…
-                        │   Choosing the password sets emailVerified and
-                        │   ends every earlier session
-                        └─▶ no password: delete token + emailVerified = now()
-                            → recordEmailVerified → 302 ?verifyStatus=verified
+                        │   proved the address) → 302 /reset-password?token=<raw>
+                        │   Submitting a password there deletes this token,
+                        │   sets emailVerified and ends every earlier session
+                        └─▶ no password → 302 /login?verifyStatus=confirm&verifyToken=<raw>
+                            The button there → POST /api/auth/verify-email:
+                            delete token + emailVerified = now()
+                            → recordEmailVerified
 
                POST /api/auth/verify-email/resend  body: { email }
                         │
@@ -188,7 +187,7 @@ exclusively through NextAuth. `AuthLoginSchema` is gone from
 - Token TTL: **24h** (`VERIFICATION_TOKEN_TTL_MS`)
 - Token entropy: **256 bits** (32 bytes / 64 hex chars)
 - Storage: **SHA-256 hash only**; raw lives in the email body, never in the DB
-- Single-use: consume deletes the row as it accepts it
+- Single-use: the POST that acts on it deletes the row as it accepts it
 - The lookup and the mail run after the response (`runAfterResponse`), so the
   answer takes the same time for every address; `forgot-password` does the same.
 - Maintenance: `issueEmailVerification` opportunistically prunes all
