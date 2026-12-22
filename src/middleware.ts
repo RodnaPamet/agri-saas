@@ -37,10 +37,12 @@ import {
     checkOrgAccess,
     isOperatorAllowedPath,
     isPersonPath,
+    isPersonHoldPath,
     isOperatorBlockedPersonPath,
     isTermsAllowedPath,
     isAccessKeyAllowedPath,
     isAgeConfirmationAllowedPath,
+    REQUEST_PATHNAME_HEADER,
 } from '@/lib/auth/guard';
 import { generateNonce, buildCspHeader, CSP_NONCE_HEADER, CSP_REPORT_PATH, CSP_REPORT_GROUP, getCspHeaderName, isCspReportOnly } from '@/lib/security/csp';
 import { AUTH_SURFACE_HEADER, isAuthSurface } from '@/lib/i18n/auth-surface';
@@ -435,15 +437,15 @@ async function authMiddleware(req: NextRequest): Promise<NextResponse> {
     //
     // A NEW account nobody has let in — no key spent, no invitation accepted —
     // is held at `/access-key` (owner, 2026-12-08: the first users get in with
-    // a key). The terms gate's shape exactly: the same path families, an
-    // allowlist with the ways out, a JSON 403 for an API route so the phone
-    // can show its own screen.
+    // a key). The terms gate's shape exactly: the same path families
+    // (`isPersonHoldPath`), an allowlist with the ways out, a JSON 403 for an
+    // API route so the phone can show its own screen.
     //
     // BEFORE the terms gate: a person who cannot get in has nothing to agree
     // to yet. AFTER MFA, for the reason terms is: a security control first.
     // An ABSENT claim does not hold — tokens minted before this shipped belong
     // to accounts the migration let in.
-    if ((isTenantPath(pathname) || isPersonPath(pathname)) && !isAccessKeyAllowedPath(pathname)) {
+    if (isPersonHoldPath(pathname) && !isAccessKeyAllowedPath(pathname)) {
         if (token.accessPending === true) {
             if (isApiRoute(pathname)) {
                 return forbiddenJson('ACCESS_KEY_REQUIRED', 'An access key is required');
@@ -468,7 +470,7 @@ async function authMiddleware(req: NextRequest): Promise<NextResponse> {
     // allowlist exempts the MFA paths too, so the two cannot deadlock if this
     // order is ever changed.
     //
-    // Scoped to the same path families as MFA — tenant and person paths —
+    // Scoped to `isPersonHoldPath` — farm, person and organization paths —
     // rather than everything. The gate's job is to stop an unconsented
     // session USING the product; it has no business on a public page, and
     // `/` is a public landing page now.
@@ -479,7 +481,7 @@ async function authMiddleware(req: NextRequest): Promise<NextResponse> {
     // (#1376). Recording an acceptance there would have been worse than this
     // — it files an agreement nobody gave. So the product asks, which is also
     // what the terms themselves promise: "we will ask".
-    if ((isTenantPath(pathname) || isPersonPath(pathname)) && !isTermsAllowedPath(pathname)) {
+    if (isPersonHoldPath(pathname) && !isTermsAllowedPath(pathname)) {
         if (token.termsPending === true) {
             if (isApiRoute(pathname)) {
                 return forbiddenJson('TERMS_ACCEPTANCE_REQUIRED', 'Terms acceptance required');
@@ -506,7 +508,7 @@ async function authMiddleware(req: NextRequest): Promise<NextResponse> {
     // hold — tokens minted before this shipped are asked at their next
     // sign-in or refresh, which is the "once, at the next session" the ruling
     // asked for.
-    if ((isTenantPath(pathname) || isPersonPath(pathname)) && !isAgeConfirmationAllowedPath(pathname)) {
+    if (isPersonHoldPath(pathname) && !isAgeConfirmationAllowedPath(pathname)) {
         if (token.agePending === true) {
             if (isApiRoute(pathname)) {
                 return forbiddenJson('AGE_CONFIRMATION_REQUIRED', 'Age confirmation required');
@@ -696,6 +698,9 @@ export default async function middleware(
     const requestHeaders = new Headers(req.headers);
     requestHeaders.set(CSP_NONCE_HEADER, nonce);
     requestHeaders.set('x-request-id', requestId);
+    // For `lib/auth/session-holds`: a page has no request to read its path
+    // from. SET unconditionally, so a client-sent value never survives.
+    requestHeaders.set(REQUEST_PATHNAME_HEADER, pathname);
     // ── P6.4 (#1813): tell the root layout this render is for a stranger ──
     //
     // A layout cannot see the pathname — it receives only `children` — so the

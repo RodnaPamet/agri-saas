@@ -1058,7 +1058,9 @@ export function registerOrgPaths(registry: OpenAPIRegistry): void {
             + 'the OTHER ORG_ADMINs fanned in as AUDITORs — the creator is excluded '
             + 'because their OWNER row already exists and the unique constraint keeps it.\n\n'
             + 'So a `provisionedAdmins` of 0 in a one-admin organization is correct and '
-            + 'not a failed fan-out.',
+            + 'not a failed fan-out.\n\n'
+            + 'Follows the runtime flag `social.farm-registration`, exactly as '
+            + '`POST /api/me/farms` does: while it is off for the caller this answers 404.',
         tags: TAGS,
         params: OrgParams,
         body: CreateOrgTenantInput,

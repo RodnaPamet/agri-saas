@@ -7,11 +7,11 @@
  * @module usecases/api-keys
  */
 import { RequestContext } from '../types';
-import { assertCanManageMembers, assertCanViewAdminSettings } from '../policies/admin.policies';
+import { assertCanManageMembers, assertCanViewAdminSettings, assertMayGrant } from '../policies/admin.policies';
 import { logEvent } from '../events/audit';
 import { runInTenantContext } from '@/lib/db-context';
-import { notFound, badRequest } from '@/lib/errors/types';
-import { generateApiKey, validateScopes } from '@/lib/auth/api-key-auth';
+import { notFound, badRequest, codedForbidden } from '@/lib/errors/types';
+import { generateApiKey, scopesToPermissions, validateScopes } from '@/lib/auth/api-key-auth';
 
 // ─── List API Keys ───
 
@@ -50,6 +50,12 @@ export interface CreateApiKeyInput {
 export async function createApiKey(ctx: RequestContext, input: CreateApiKeyInput) {
     assertCanManageMembers(ctx);
 
+    // A key is minted by a person. One key minting another would outlive its
+    // own expiry and revocation through its copies.
+    if (ctx.apiKeyId) {
+        throw codedForbidden('API_KEY_CANNOT_MINT', 'An API key cannot create another API key.');
+    }
+
     const name = input.name.trim();
     if (!name || name.length > 100) {
         throw badRequest('Key name is required and must be 100 characters or fewer.');
@@ -60,6 +66,8 @@ export async function createApiKey(ctx: RequestContext, input: CreateApiKeyInput
     if (scopeErrors.length > 0) {
         throw badRequest(`Invalid scopes: ${scopeErrors.join('; ')}`);
     }
+
+    assertMayGrant(ctx, scopesToPermissions(input.scopes));
 
     // Parse optional expiry
     let expiresAt: Date | null = null;

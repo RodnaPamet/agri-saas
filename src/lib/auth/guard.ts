@@ -7,6 +7,12 @@ import { NextResponse } from 'next/server';
 import { CSP_REPORT_PATH } from '@/lib/security/csp';
 import { sanitizeRedirectPath } from './safe-redirect';
 
+/**
+ * The path being served, stated by the middleware for server components, which
+ * are given no request. Always overwritten there, so a client cannot supply it.
+ */
+export const REQUEST_PATHNAME_HEADER = 'x-agrent-pathname';
+
 // ─── Public path allowlist ───
 
 export const PUBLIC_PATH_PREFIXES = [
@@ -833,6 +839,25 @@ export function personSurfaceOf(pathname: string): PersonSurface {
  */
 export function isOrgPath(pathname: string): boolean {
     return pathname.startsWith('/org/') || pathname.startsWith('/api/org/');
+}
+
+/**
+ * Paths the three person-level holds apply to: the access key, the terms and
+ * the age declaration.
+ *
+ * Everything that is USING the product — a farm, one's own account, and the
+ * organization layer above the farms. `/api/org` itself is named because
+ * `isOrgPath` wants the trailing slash (it exists to find a slug) and creating
+ * an organization is a use of the product like any other. The public
+ * organization-invite routes never get here: `isPublicPath` answers first.
+ */
+export function isPersonHoldPath(pathname: string): boolean {
+    return (
+        isTenantPath(pathname) ||
+        isPersonPath(pathname) ||
+        isOrgPath(pathname) ||
+        pathname === '/api/org'
+    );
 }
 
 /**

@@ -20,6 +20,7 @@ import type { Role, TenantInvite } from '@prisma/client';
 import { RequestContext } from '../types';
 import {
     assertCanManageMembers,
+    assertMayGrant,
     assertCanViewAdminSettings,
 } from '../policies/admin.policies';
 import { logEvent } from '../events/audit';
@@ -29,6 +30,7 @@ import { runInTenantContext } from '@/lib/db-context';
 import { assertWithinLimit } from '@/lib/billing/entitlements';
 import { badRequest, codedForbidden, codedGone, codedNotFound, forbidden, gone, internal, notFound } from '@/lib/errors/types';
 import { prisma } from '@/lib/prisma';
+import { getPermissionsForRole } from '@/lib/permissions';
 import { invitedDomainOf } from '@/lib/invites/invited-domain';
 import { inviteDeliveryToken } from '@/lib/invites/delivery-token';
 import { hashForLookup, hashForLookupCandidates } from '@/lib/security/encryption';
@@ -74,6 +76,7 @@ export async function createInviteToken(
             throw forbidden('Only OWNERs can invite other OWNERs');
         }
     }
+    assertMayGrant(ctx, getPermissionsForRole(input.role));
 
     // Plan gate: cap active team members (seats) on the startup-farmer
     // (FREE) tier; ENTERPRISE is unlimited.

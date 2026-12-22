@@ -1323,7 +1323,8 @@ export function registerLocationPaths(registry: OpenAPIRegistry): void {
             'attachment`. `save: true` → `application/json` `{ fileRecordId, fileName }`, with ' +
             'the PDF filed in the register instead. Negotiate on what you SENT; an `Accept` ' +
             'header has no effect.\n\n' +
-            'Read-only data, authorised by `assertCanRead` inside the generator. Runs on the ' +
+            'Generating is open to anybody who can read the farm; `save: true` writes to the ' +
+            'register, so it needs write access (403 for a READER or AUDITOR). Runs on the ' +
             'Node runtime with a 60s budget.\n\n' +
             '**A block with nothing recorded in the period gets NO document** (#2183, owner ' +
             'ruling 2026-10-23). It answers `404 REGISTER_EMPTY_FOR_PERIOD`, and a client ' +

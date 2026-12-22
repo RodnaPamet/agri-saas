@@ -22,6 +22,8 @@ import { Heading } from '@/components/ui/typography';
 interface Props {
     rows: TenantHealthRow[];
     orgSlug: string;
+    /** `social.farm-registration`, resolved on the server: off, the create link would 404. */
+    registrationOpen: boolean;
 }
 
 const RAG_RANK: Record<RagBadge | 'PENDING', number> = {
@@ -40,7 +42,7 @@ function RagPill({ rag }: { rag: RagBadge | null }) {
     return <StatusBadge variant={variant}>{rag}</StatusBadge>;
 }
 
-export function TenantsTable({ rows, orgSlug }: Props) {
+export function TenantsTable({ rows, orgSlug, registrationOpen }: Props) {
     const perms = useOrgPermissions();
     const router = useRouter();
     const t = useTranslations('org.tenants');
@@ -213,7 +215,7 @@ export function TenantsTable({ rows, orgSlug }: Props) {
                             {t('tenantsSummary', { count: rows.length })}
                         </p>
                     </div>
-                    {perms.canManageTenants && (
+                    {perms.canManageTenants && registrationOpen && (
                         <Link
                             href={`/org/${orgSlug}/tenants/new`}
                             className={buttonVariants({ variant: 'primary', size: 'sm' })}

@@ -37,7 +37,7 @@ import { Ratelimit } from '@upstash/ratelimit';
 import { Redis } from '@upstash/redis';
 import { env } from '@/env';
 import { API_KEY_LIMIT, API_KEY_IP_LIMIT } from '@/lib/security/rate-limit';
-import { API_KEY_PREFIX } from '@/lib/auth/api-key-token';
+import { parseApiKeyHeader } from '@/lib/auth/api-key-token';
 import { edgeLogger } from '@/lib/observability/edge-logger';
 import {
     type Bucket,
@@ -69,9 +69,9 @@ export const TENANT_API_PREFIX = '/api/t/';
  */
 export function isApiKeyRateLimited(pathname: string, authHeader: string | null): boolean {
     if (!pathname.startsWith(TENANT_API_PREFIX)) return false;
-    if (!authHeader) return false;
-    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-    return token.startsWith(API_KEY_PREFIX);
+    // A malformed key is claimed too: it is budgeted here and refused by
+    // `tryApiKeyAuth`, which reads the header with this same parser.
+    return parseApiKeyHeader(authHeader).kind !== 'none';
 }
 
 const _memoryCache = new Map<string, { count: number; resetAt: number }>();
@@ -129,7 +129,10 @@ export async function checkApiKeyRateLimit(req: NextRequest): Promise<ApiKeyRate
     init();
 
     const ip = getClientIp(req);
-    const bearer = fingerprintBearer(req.headers.get('authorization'));
+    // The parsed token, so one key is one bucket however its header is spaced.
+    const header = req.headers.get('authorization');
+    const parsed = parseApiKeyHeader(header);
+    const bearer = fingerprintBearer(parsed.kind === 'key' ? parsed.token : header);
 
     const tokenKey = `rl:apikey:b:${bearer}`;
     const ipKey = `rl:apikey-ip:ip:${ip}`;

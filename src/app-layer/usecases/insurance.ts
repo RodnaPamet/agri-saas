@@ -334,6 +334,26 @@ async function createInsuranceLeadImpl(
             if (existing) return { row: existing, replayed: true };
         }
 
+        // After the replay check, so a retry returns the original even if the
+        // parcel has gone since. Both ids are plain strings with no foreign
+        // key, and an ask about somebody else's field is not an ask.
+        const [parcel, location] = await Promise.all([
+            db.parcel.findFirst({
+                where: { id: input.parcelId, tenantId: ctx.tenantId },
+                select: { id: true },
+            }),
+            input.locationId
+                ? db.location.findFirst({
+                      where: { id: input.locationId, tenantId: ctx.tenantId },
+                      select: { id: true },
+                  })
+                : null,
+        ]);
+        if (!parcel) throw codedBadRequest('INVALID_PARCEL', 'That parcel was not found.');
+        if (input.locationId && !location) {
+            throw codedBadRequest('INVALID_LOCATION', 'That location was not found.', { id: input.locationId });
+        }
+
         const quote = buildQuoteSnapshot(input.quote, await currencySymbolFor(db, ctx.tenantId));
 
         // The P2002 catch is back, for a DIFFERENT reason than the one removed

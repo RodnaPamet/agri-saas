@@ -123,13 +123,31 @@ interface UpdateLogEntryData {
 
 // ─── Helpers ────────────────────────────────────────────────────────
 
-/** Validate location + equipment links belong to the tenant; throws otherwise. */
+/**
+ * Validate location, equipment and operation-line links belong to the tenant;
+ * throws otherwise. The operation line has a single-column foreign key, so the
+ * database alone would accept another farm's.
+ */
 async function assertLinksValid(
     db: PrismaTx,
     ctx: RequestContext,
     locationIds: string[] | undefined,
     equipmentIds: string[] | undefined,
+    operationParcelId: string | null | undefined,
 ) {
+    if (operationParcelId) {
+        const line = await db.operationParcel.findFirst({
+            where: { id: operationParcelId, tenantId: ctx.tenantId },
+            select: { id: true },
+        });
+        if (!line) {
+            throw codedBadRequest(
+                'INVALID_OPERATION_PARCEL',
+                'The operation this entry belongs to was not found.',
+                { id: operationParcelId },
+            );
+        }
+    }
     if (locationIds && locationIds.length) {
         const valid = await JournalRepository.validLocationIds(db, ctx, locationIds);
         const missing = locationIds.filter((id) => !valid.has(id));
@@ -278,7 +296,7 @@ async function createLogEntryImpl(
     let mintedYield: HarvestYieldResult | null = null;
 
     const created = await runInTenantContext(ctx, async (db) => {
-        await assertLinksValid(db, ctx, data.locationIds, data.equipmentIds);
+        await assertLinksValid(db, ctx, data.locationIds, data.equipmentIds, data.operationParcelId);
         // Crop-planning actuals — validate every linked planting belongs
         // to the tenant before the LogPlanting rows are written (no
         // orphan link on a foreign/bad id).
@@ -438,7 +456,7 @@ export async function updateLogEntry(
         const existing = await JournalRepository.getById(db, ctx, id);
         if (!existing) throw codedNotFound('JOURNAL_ENTRY_NOT_FOUND', 'Journal entry not found');
 
-        await assertLinksValid(db, ctx, data.locationIds, data.equipmentIds);
+        await assertLinksValid(db, ctx, data.locationIds, data.equipmentIds, data.operationParcelId);
 
         // ── Optimistic lock (#919) ──────────────────────────────────────
         // A compare-and-swap on `version`, as its OWN statement rather than a

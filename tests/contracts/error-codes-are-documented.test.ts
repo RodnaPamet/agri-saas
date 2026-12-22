@@ -651,10 +651,7 @@ const UNDOCUMENTED_BASELINE: readonly string[] = [
     'INSURANCE_QUOTE_INVALID',
     'INVALID_ASSET',
     'INVALID_BBOX',
-    'INVALID_EQUIPMENT',
     'INVALID_FARM_PAYLOAD',
-    'INVALID_LOCATION',
-    'INVALID_PLANTING',
     'INVALID_REVIEW_ACTION',
     'INVALID_TAB_ORDER',
     'INVALID_TASK',
@@ -1136,11 +1133,13 @@ describe('an error code the server sends is named in the spec (#1391)', () => {
             `[channels] ${invisible.length} of ${channelCodesOfInterest.length} are invisible to the `
                 + `narrow patterns: ${invisible.join(', ')}`,
         );
-        // FIVE, not six — and the exception is the reason this control exists.
+        // FOUR, not six — and the exceptions are the reason this control exists.
+        // It read five until `session-holds.ts` began raising
+        // `TERMS_ACCEPTANCE_REQUIRED` for the handler half of that gate.
         //
-        // `MFA_REQUIRED` is ALSO raised through a `coded*` helper elsewhere, so
+        // `MFA_REQUIRED` is likewise ALSO raised through a `coded*` helper elsewhere, so
         // the narrow patterns already had it and the middleware channel did not
-        // newly discover it. I expected all six and the control said five; the
+        // newly discover it. I expected all six and the control disagreed; the
         // list below is measured rather than assumed.
         //
         // It stays in the per-code assertions above because the channel must
@@ -1152,7 +1151,6 @@ describe('an error code the server sends is named in the spec (#1391)', () => {
                 'CSRF_BLOCKED',
                 'NOT_FOUND',
                 'STALE_DATA',
-                'TERMS_ACCEPTANCE_REQUIRED',
             ].sort(),
         );
     });

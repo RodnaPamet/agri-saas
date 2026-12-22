@@ -665,7 +665,9 @@ export function registerJournalPaths(registry: OpenAPIRegistry): void {
             'Send `Idempotency-Key` ALWAYS, minted BEFORE the first attempt and reused on every ' +
             'retry of the same logical write. The server maps it to `clientMutationId` under a ' +
             'unique index and returns the ORIGINAL entry on a replay. Minting a fresh key on ' +
-            'retry means a response lost after the server committed creates a SECOND record (#924).',
+            'retry means a response lost after the server committed creates a SECOND record (#924).\n\n' +
+            'A linked id that is not this farm\'s is a 400 naming which one: `INVALID_LOCATION`, ' +
+            '`INVALID_EQUIPMENT`, `INVALID_PLANTING`, `INVALID_OPERATION_PARCEL` (`operationParcelId`).',
         tags: ['Journal'],
         params: TenantParams,
         body: CreateLogEntrySchema,
@@ -1613,7 +1615,8 @@ export function registerJournalPaths(registry: OpenAPIRegistry): void {
                 'mandatory. `Idempotency-Key` also drives own-replay detection: a replay carrying ' +
                 'the key of the write that already landed returns the existing entry instead of ' +
                 'a 409 against your own success. ' +
-                'PATCH and PUT are the SAME handler (`export const PATCH = PUT`).',
+                'PATCH and PUT are the SAME handler (`export const PATCH = PUT`). ' +
+                'A linked id that is not this farm\'s is refused with the codes the create names.',
             tags: ['Journal'],
             params: EntryParams,
             body: UpdateLogEntrySchema,
