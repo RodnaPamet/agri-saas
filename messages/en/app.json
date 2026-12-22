@@ -706,12 +706,6 @@
                 "bodyWithDetail": "Frost is expected at {label} — {detail}",
                 "pushBody": "Frost is expected. Open for the block and the date.",
                 "detailOn": "for {date}: {reason}"
-            },
-            "copilot": {
-                "title": "Agronomy copilot explanation",
-                "body": "An agronomy explanation is ready for {label}.",
-                "bodyWithDetail": "An agronomy explanation is ready for {label} — {detail}",
-                "pushBody": "An agronomy explanation is ready. Open for details."
             }
         }
         ,"social": {
@@ -2834,7 +2828,6 @@
         },
         "ai": {
             "disclaimer": "AI suggestion — verify with an agronomist.",
-            "copilotTitle": "Agronomy copilot",
             "photoIdTitle": "Photo identification",
             "analyzing": "Analyzing…",
             "confidence": {
@@ -5641,6 +5634,12 @@
             "sprayWindowRange": "{from}–{to}",
             "sprayNoWindowToday": "No suitable window today",
             "nextCropPlanTask": "Next crop-plan task",
+            "diseaseRiskToday": "Disease risk",
+            "diseaseHigh": "High",
+            "explain": "Explain",
+            "explainLabel": "Explain: {warning}",
+            "explainTitle": "{warning} — explanation",
+            "explainFailed": "The explanation could not be loaded. Try again.",
             "sprayReason": {
                 "windUnsuitable": "Wind {wind} km/h exceeds the {limit} km/h drift limit",
                 "windCaution": "Wind {wind} km/h — drift caution above {limit} km/h",
@@ -8032,6 +8031,8 @@
         "INVOICE_SCAN_TOO_LARGE": "That invoice is too large to read.",
         "INVOICE_SCAN_UNAVAILABLE": "Invoice scanning is not set up on this installation.",
         "PHOTO_HINT_UNAVAILABLE": "Photo hints are not set up on this installation.",
+        "WARNING_EXPLANATION_UNAVAILABLE": "The explanation could not be written. Try again in a little while.",
+        "WARNING_NOT_ACTIVE": "This block no longer has that warning. Refresh the page.",
         "ITEM_NAME_ALREADY_EXISTS": "A product with that name already exists. Open it instead of creating a second one — two rows with one name split a product's history between them.",
         "JOURNAL_ENTRY_NOT_DELETED": "Journal entry is not deleted",
         "JOURNAL_ENTRY_NOT_FOUND": "Journal entry not found",

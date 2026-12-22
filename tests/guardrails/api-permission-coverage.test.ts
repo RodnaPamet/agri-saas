@@ -147,6 +147,13 @@ const PRIVILEGED_ROOTS: ReadonlyArray<{
         why: 'AI photo hint — a paid vision call per POST against the farm ' +
             'budget, so an audited AUTHZ_DENIED trail on top of PHOTO_HINT_LIMIT.',
     },
+    // «Обясни» (#3773). Scoped to this directory only: the rest of `locations`
+    // stays on the usecase-layer gate.
+    {
+        relPath: 'src/app/api/t/[tenantSlug]/locations/[id]/warning-explanation',
+        why: 'AI explanation of a weather warning — a paid model call per POST, ' +
+            'so an audited AUTHZ_DENIED trail on top of its rate limit.',
+    },
 ];
 
 /**

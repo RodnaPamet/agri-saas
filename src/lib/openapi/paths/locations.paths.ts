@@ -58,6 +58,7 @@ import {
     op,
 } from './helpers';
 import { RawErrorResponseSchema } from '@/lib/dto/common';
+import { EXPLANATION_CONFIDENCE, WARNING_KINDS } from '@/app-layer/ai/warning-explainer';
 
 // ─── Path parameters ────────────────────────────────────────────────
 //
@@ -553,6 +554,17 @@ const LocationSmartDefaults = z
                 }),
             })
             .nullable(),
+        diseaseRisk: z
+            .object({
+                level: z.enum(['LOW', 'MODERATE', 'HIGH']),
+                reasonCodes: z.array(z.object({ code: z.string(), params: z.record(z.string(), z.number()) })),
+            })
+            .nullable()
+            .openapi({
+                description:
+                    'Leaf-disease pressure over the recent days, judged exactly as the notification judges it. ' +
+                    'Only `HIGH` is a warning. Null when the block has no recent weather.',
+            }),
         nextPlanting: z
             .object({
                 id: z.string(),
@@ -564,6 +576,17 @@ const LocationSmartDefaults = z
     })
     .openapi('LocationSmartDefaults', {
         description: 'Pre-fill hints for the spray-job wizard on this location.',
+    });
+
+const WarningExplanation = z
+    .object({
+        kind: z.enum(WARNING_KINDS),
+        explanation: z.string(),
+        factors: z.array(z.string()).openapi({ description: 'Short facts behind the warning. May be empty.' }),
+        confidence: z.enum(EXPLANATION_CONFIDENCE),
+    })
+    .openapi('WarningExplanation', {
+        description: 'Written by AI, in the caller\'s language. Always show it as an AI suggestion. Never contains a dose.',
     });
 
 // ─── БАБХ farm records ──────────────────────────────────────────────
@@ -1308,6 +1331,29 @@ export function registerLocationPaths(registry: OpenAPIRegistry): void {
         tags: ['Locations'],
         params: LocationParams,
         success: { status: 200, description: 'The hints. Every branch is independently nullable.', schema: LocationSmartDefaults },
+    });
+
+    op(registry, {
+        method: 'post',
+        path: '/api/t/{tenantSlug}/locations/{id}/warning-explanation',
+        operationId: 'explainLocationWarning',
+        summary: 'Explain today\'s warning on a block',
+        description:
+            'An AI explanation of a warning `smart-defaults` shows: `SPRAY_WINDOW` when ' +
+            '`sprayWindow.status` is `UNSUITABLE`, `DISEASE_RISK` when `diseaseRisk.level` is `HIGH`. ' +
+            'Send only the kind; the server works out the warning itself.\n\n' +
+            'The block\'s crop, up to ten days of its weather and the warning are sent to the AI provider. ' +
+            'The block\'s name and place are not. Nothing is stored. Needs `knowledge.view`; ' +
+            '10 requests a minute per caller.',
+        tags: ['Locations'],
+        params: LocationParams,
+        body: z.object({ kind: z.enum(WARNING_KINDS) }).openapi('WarningExplanationRequest'),
+        success: { status: 200, description: 'The explanation.', schema: WarningExplanation },
+        extraResponses: codedErrorResponses({
+            404: 'LOCATION_NOT_FOUND — no such block for this farm.',
+            409: 'WARNING_NOT_ACTIVE — the block does not have that warning now. Load `smart-defaults` again.',
+            503: 'WARNING_EXPLANATION_UNAVAILABLE — no fit explanation could be written. Worth trying again later.',
+        }),
     });
 
     // ─── БАБХ farm records ──────────────────────────────────────────
