@@ -20,6 +20,16 @@ import type { Role } from '@prisma/client';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const mockTx: Record<string, any> = {};
 
+// API keys exist on the platform farm only (owner ruling 2026-12-22).
+jest.mock('@/env', () => {
+    const actual = jest.requireActual('@/env') as { env: Record<string, unknown> };
+    return {
+        env: new Proxy(actual.env, {
+            get: (t, k) => (k === 'PLATFORM_TENANT_SLUG' ? 'acme-co' : t[k as string]),
+        }),
+    };
+});
+
 jest.mock('@/lib/db-context', () => ({
     runInTenantContext: jest.fn(async (_ctx: unknown, fn: (db: unknown) => unknown) => {
         return fn(mockTx);
@@ -313,6 +323,28 @@ describe('API Key Management — Create', () => {
         // The hash stored in DB should NOT be the plaintext
         const createCall = mockTx.tenantApiKey.create.mock.calls[0][0];
         expect(createCall.data.keyHash).not.toBe(result.plaintext);
+    });
+
+    it('any other farm gets a 404 and nothing is written', async () => {
+        mockTx.tenantApiKey = { create: jest.fn() };
+        await expect(
+            createApiKey(makeCtx('ADMIN', { tenantSlug: 'other-farm' }), {
+                name: 'CI Key',
+                scopes: ['tasks:read'],
+            }),
+        ).rejects.toMatchObject({ status: 404 });
+        expect(mockTx.tenantApiKey.create).not.toHaveBeenCalled();
+    });
+
+    it('any other farm can still list and revoke the keys it already has', async () => {
+        const other = makeCtx('ADMIN', { tenantSlug: 'other-farm' });
+        mockTx.tenantApiKey = {
+            findMany: jest.fn(async () => [{ id: 'ak-1' }]),
+            findFirst: jest.fn(async () => ({ id: 'ak-1', name: 'Old', revokedAt: null })),
+            update: jest.fn(async () => ({ id: 'ak-1', revokedAt: new Date() })),
+        };
+        await expect(listApiKeys(other)).resolves.toHaveLength(1);
+        await expect(revokeApiKey(other, 'ak-1')).resolves.toMatchObject({ id: 'ak-1' });
     });
 
     it('rejects invalid scopes', async () => {

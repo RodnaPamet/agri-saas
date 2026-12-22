@@ -14,8 +14,6 @@ import { AssistantConversationsCard } from './AssistantConversationsCard';
 import { ChannelDigestCard } from './ChannelDigestCard';
 import { AiConsentCard } from './AiConsentCard';
 import { AI_PROVIDER_NAME, hasCurrentAiConsent } from '@/lib/legal/ai-consent';
-import { NavTrialCard } from '@/components/nav/NavTrialCard';
-import { effectiveTrialLayout } from '@/lib/nav/hub-trial';
 
 /**
  * Account → Profile. Avatar roadmap P3 — the first home for the
@@ -49,21 +47,6 @@ export default async function AccountProfilePage() {
               select: { channelDigestOptIn: true },
           }))?.channelDigestOptIn ?? false)
         : false;
-
-    /*
-     * ADR 0003 — the bottom-bar trial's layout switch, for the cohort only.
-     * Here because this page is reachable in BOTH layouts (Layout A has no
-     * Профил tab). Outside the cohort it renders nothing.
-     */
-    const hubTrialOn = await isFeatureEnabled('nav.hub-trial', session.user.id);
-    const trialLayout = hubTrialOn
-        ? effectiveTrialLayout(
-              (await prisma.user.findUnique({
-                  where: { id: session.user.id },
-                  select: { navTrialLayout: true },
-              }))?.navTrialLayout,
-          )
-        : null;
 
     /*
      * The AI consent control (owner ruling 2026-12-21). Always rendered: the
@@ -114,7 +97,6 @@ export default async function AccountProfilePage() {
 
                 <AiConsentCard initialConsentedAt={aiConsentedAt} provider={AI_PROVIDER_NAME} />
 
-                {trialLayout && <NavTrialCard initialLayout={trialLayout} />}
         </div>
     );
 }
