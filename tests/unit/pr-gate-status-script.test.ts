@@ -45,7 +45,7 @@ describe('§1 an unreadable gate is its own state, not "still pending"', () => {
     it('exits 3 and says so, rather than falling back to the rollup', () => {
         const r = spawnSync('bash', [SCRIPT, '1'], {
             encoding: 'utf8',
-            env: { ...process.env, REPO: 'RodnaPamet/this-repo-does-not-exist-xyz' },
+            env: { ...process.env, BASH_ENV: '', REPO: 'RodnaPamet/this-repo-does-not-exist-xyz' },
             cwd: ROOT,
         });
         expect(r.status).toBe(3);
@@ -169,7 +169,7 @@ echo '{}'
         writeFileSync(bin, ghStub(aheadBy), { mode: 0o755 });
         const r = spawnSync('bash', [SCRIPT, '4242'], {
             encoding: 'utf8',
-            env: { ...process.env, PATH: `${dir}:${process.env.PATH ?? ''}` },
+            env: { ...process.env, BASH_ENV: '', PATH: `${dir}:${process.env.PATH ?? ''}` },
         });
         rmSync(dir, { recursive: true, force: true });
         return { stdout: `${r.stdout ?? ''}${r.stderr ?? ''}`, status: r.status };
