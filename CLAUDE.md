@@ -4081,6 +4081,40 @@ farm, best-effort, never for one's own code, recording `farmTenantId`. The flag
 is resolved for the code's OWNER, not the anonymous visitor — a cohort row
 answers off for a null user.
 
+### P10.4 — two person blocks on «Табло», and why prices and today's work are NOT among them
+
+«Чакат отговор» and «Активни теми» sit at the top of the existing dashboard,
+served by ONE read, `GET /api/t/{slug}/dashboard/home` (`getHomeBlocks`), for
+the web and iOS. They are not a nav destination; «Табло» is the screen's name
+(«Начало» was only the roadmap's working name). No "followed farms". Note:
+`docs/implementation-notes/2026-12-21-p10-4-home-blocks.md`.
+
+**A price block and a «Днес в стопанството» block were built and REMOVED
+before merge** (owner ruling 2026-12-22). «Табло» already shows prices in
+`MarketTrendsWidget` and today's work in `MyFarmTasksCard` /
+`RecentJournalCard`. The copies read from different sources, so a farmer could
+see two different wheat prices, or "3 tasks today" under a greeting saying
+there are none. They were also taken out of the PAYLOAD, not only the page:
+removing a field after iOS decodes it is a breaking change. Extend the
+existing card; do not add a second.
+
+**Every block carries a `state`, and a failing block never fails the read.**
+`off` (a flag says the block does not exist for this person — render NOTHING),
+`unavailable` (could not read; logged) and `ok`. Only an `ok` with an empty
+list may render as "nothing here".
+
+**Two contexts.** DMs and channels are person-scoped (`app.user_id`, #1664), so
+the route resolves a `UserContext` beside the tenant one; an API key is not a
+person and gets both blocks `off` rather than a refused read. The DM block
+depends on NO module (P8.4) — only `social.direct-messages`. Top threads gates
+on `social.channels` and reads ONLY channels the person has joined (unbanned,
+not archived): it never suggests one, which is P9.2's rule.
+
+**Not persisted, `no-store`.** The DM block carries another person's words, so
+`/dashboard/home` is not in `PERSISTABLE_PATHS`. The MECHANISATOR persona never
+reaches it: `/dashboard/` is outside `isOperatorAllowedPath`, and the usecase
+refuses the role too.
+
 ### P10.8 — «Предположение на ИИ», and why the photo is never stored
 
 `POST /api/t/{slug}/photo-hint` (multipart `photo`) answers a cautious hint from

@@ -15539,6 +15539,152 @@ exports[`API contract — per-schema snapshots schema: GrainSeasonCostRow 1`] = 
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: HomeAwaitingAnswerBlock 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "state": {
+      "type": "string",
+      "enum": [
+        "ok",
+        "off",
+        "unavailable"
+      ],
+      "description": "\`ok\` — read; an empty list then means \\"nothing to show\\". \`off\` — a flag says this block does not exist for the caller: render NOTHING, not an empty card. \`unavailable\` — the server could not read this block; the other block is unaffected. Treat an unrecognised value as \`unavailable\`."
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "conversationId": {
+            "type": "string",
+            "description": "A direct conversation id; open it at the DM thread."
+          },
+          "lastMessageAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "preview": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The newest message text, or null when it was deleted."
+          }
+        },
+        "required": [
+          "conversationId",
+          "lastMessageAt",
+          "preview"
+        ]
+      }
+    },
+    "truncated": {
+      "type": "boolean",
+      "description": "True when only the caller's newest 20 conversations were checked and more exist."
+    }
+  },
+  "required": [
+    "state",
+    "items",
+    "truncated"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: HomeBlocks 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "generatedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "awaitingAnswer": {
+      "$ref": "#/components/schemas/HomeAwaitingAnswerBlock"
+    },
+    "topThreads": {
+      "$ref": "#/components/schemas/HomeTopThreadsBlock"
+    }
+  },
+  "required": [
+    "generatedAt",
+    "awaitingAnswer",
+    "topThreads"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: HomeTopThreadsBlock 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "state": {
+      "type": "string",
+      "enum": [
+        "ok",
+        "off",
+        "unavailable"
+      ],
+      "description": "\`ok\` — read; an empty list then means \\"nothing to show\\". \`off\` — a flag says this block does not exist for the caller: render NOTHING, not an empty card. \`unavailable\` — the server could not read this block; the other block is unaffected. Treat an unrecognised value as \`unavailable\`."
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "postId": {
+            "type": "string"
+          },
+          "channelId": {
+            "type": "string"
+          },
+          "channelNameBg": {
+            "type": "string"
+          },
+          "channelNameEn": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string",
+            "description": "Empty for a photo-only post."
+          },
+          "replyCount": {
+            "type": "integer"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "resolved": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "postId",
+          "channelId",
+          "channelNameBg",
+          "channelNameEn",
+          "kind",
+          "body",
+          "replyCount",
+          "createdAt",
+          "resolved"
+        ]
+      }
+    }
+  },
+  "required": [
+    "state",
+    "items"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: ImportJobStatus 1`] = `
 "{
   "type": "object",

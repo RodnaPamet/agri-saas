@@ -1725,6 +1725,11 @@
       "documented": true
     },
     {
+      "path": "/api/t/{tenantSlug}/dashboard/home",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/dashboard/task-trend",
       "status": "live",
       "documented": true
