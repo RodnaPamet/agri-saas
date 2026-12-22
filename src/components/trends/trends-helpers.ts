@@ -28,6 +28,12 @@ export const SOURCE_LISTINGS = 'listings';
 export const SOURCE_BARCHART = 'barchart';
 /** Hand-entered by a platform admin (see market-manual-prices.ts). */
 export const SOURCE_MANUAL = 'manual';
+/**
+ * A price a platform admin TYPED to override the feed (owner ruling #1587).
+ * Must match `PLATFORM_OVERRIDE_SOURCE` in `market-price-overrides.ts`; the
+ * Trends payload already omits a cleared override.
+ */
+export const SOURCE_PLATFORM = 'platform';
 /** EC Weekly Oil Bulletin — road diesel. */
 export const SOURCE_OIL_BULLETIN = 'oil-bulletin';
 /** World Bank Pink Sheet — urea + DAP. */
@@ -62,6 +68,9 @@ export function sourceLabelKey(source: string): SourceLabelKey {
         case SOURCE_BARCHART:
             return 'futures';
         case SOURCE_MANUAL:
+        case SOURCE_PLATFORM:
+            // Both are somebody's typing, and say so — «Въведена ръчно» rather
+            // than "Other source", which is where a typed override landed.
             return 'manual';
         case SOURCE_OIL_BULLETIN:
             return 'oilBulletin';
@@ -81,7 +90,7 @@ export function sourceLabelKey(source: string): SourceLabelKey {
  * before this — does not tell them.
  */
 export function isManualSeries(series: Pick<TrendSeries, 'source'>): boolean {
-    return series.source === SOURCE_MANUAL;
+    return series.source === SOURCE_MANUAL || series.source === SOURCE_PLATFORM;
 }
 
 /**
@@ -397,6 +406,8 @@ export const STALE_AFTER_DAYS_BY_SOURCE: Readonly<Record<string, number>> = {
     [SOURCE_WORLD_BANK]: 75,
     [SOURCE_AV]: 95,
     [SOURCE_MANUAL]: 400,
+    // A typed override, for the same reason: its age is stated beside it.
+    [SOURCE_PLATFORM]: 400,
 };
 
 export function staleAfterDaysForSource(source: string): number {
@@ -464,6 +475,18 @@ const REGION_PREFERENCE = ['BG', 'EU'] as const;
  */
 export function selectPrimaryGroup(groups: ChartGroup[]): ChartGroup | null {
     if (groups.length === 0) return null;
+    // A TYPED price wins, alone (owner ruling #1587): a live `platform` series
+    // with points is the answer, and nothing else is drawn beside it. Two
+    // shapes needed this. Typed diesel is EUR/l and the Oil Bulletin is
+    // EUR/1000l — different groups — so the region rule below picked the
+    // bulletin and the typed price lost. Typed MAP is EUR/t in the same group
+    // as the hand-entered `manual` line it replaces, so it was drawn BESIDE
+    // it. `getMarketReferences` already lets the override suppress the feed;
+    // this keeps Trends saying the same thing. iOS does the same (lead()).
+    for (const g of groups) {
+        const typed = g.series.filter((s) => s.source === SOURCE_PLATFORM && s.points.length > 0);
+        if (typed.length > 0) return { ...g, series: typed };
+    }
     // A region can hold more than one group — EC in EUR/t and the own-listings
     // median in BGN/t are BOTH region BG. Picking "the first BG group" would
     // resolve on backend result ordering, and the losing outcome is this page
