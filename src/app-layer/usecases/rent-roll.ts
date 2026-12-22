@@ -2,7 +2,9 @@
  * Rent roll & obligations (roadmap 3/3) — the tenant-wide aggregation over the
  * parcel lease register: how much land is leased, the rent due per lessor, and
  * which contracts are expiring soon. Rent is per DECARE, so a lease's seasonal
- * rent = rentAmount × (parcel areaHa × 10). Read-only; the daily
+ * rent = rentAmount × (parcel areaHa × 10), except for a contract paid out per
+ * person (#3636): its rent is what «Рента за година» counts on its парцели,
+ * which is also what the payouts settle. Read-only; the daily
  * `lease-expiry-sweep` job reuses the expiry query for notifications.
  *
  * Raw SQL (RLS-scoped via runInTenantContext, with an explicit tenant barrier)
@@ -13,6 +15,8 @@ import type { RequestContext } from '../types';
 import { assertCanRead } from '../policies/common';
 import { runInTenantContext } from '@/lib/db-context';
 import { REPORT_DAYS } from '@/lib/agro/lease-expiry';
+import { RENT_UNIT_KG, canonicalRentUnit } from '@/lib/agro/rent-units';
+import { kg, leasePaidPerPerson, loadRentSeason, money, PAID_PER_PERSON_SELECT, payoutsByLease } from './land-rent';
 
 export interface RentRollLessor {
     lessorName: string;
@@ -110,11 +114,11 @@ export async function getRentRoll(
                 },
             },
             select: {
+                id: true,
                 lessorName: true,
                 lessorEik: true,
-                rentUnit: true,
-                rentAmount: true,
-                parcel: { select: { areaHa: true } },
+                ...PAID_PER_PERSON_SELECT,
+                parcel: { select: { areaHa: true, deletedAt: true } },
                 payments: {
                     where: { deletedAt: null, seasonYear },
                     select: { amountPaid: true },
@@ -124,6 +128,16 @@ export async function getRentRoll(
         });
         const truncated = rows.length > ROLL_LEASE_CAP;
         const leases = truncated ? rows.slice(0, ROLL_LEASE_CAP) : rows;
+
+        // Rent on a register contract is paid out per PERSON (#3636), so both
+        // its rent and what was paid on it come from the register's season:
+        // the field on the map and the парцели in the deed rarely have the
+        // same area. Asked of the contract and not of the payouts, or the rent
+        // would change with the first one. Five more queries, so only when
+        // there is such a contract.
+        const perPerson = new Set(leases.filter(leasePaidPerPerson).map((l) => l.id));
+        const season = perPerson.size > 0 ? await loadRentSeason(db, ctx, seasonYear) : null;
+        const paidOut = season ? payoutsByLease(season) : new Map<string, number>();
 
         // Aggregate per (lessor × unit) — each lease has exactly one unit, so
         // the groups partition the leases and summing across them never
@@ -142,7 +156,9 @@ export async function getRentRoll(
         for (const l of leases) {
             const dca = Number(l.parcel?.areaHa ?? 0) * 10;
             const amount = l.rentAmount != null ? Number(l.rentAmount) : null;
-            const paid = l.payments.reduce((s, p) => s + Number(p.amountPaid), 0);
+            // Not in the register's season (it ran in another year): the contract's own figures.
+            const rent = (perPerson.has(l.id) ? season?.leaseRent.get(l.id) : undefined) ?? (amount != null ? amount * dca : null);
+            const paid = l.payments.reduce((s, p) => s + Number(p.amountPaid), 0) + (paidOut.get(l.id) ?? 0);
             const key = `${l.lessorName}\u0000${l.lessorEik ?? ''}\u0000${l.rentUnit ?? ''}`;
             const acc = groups.get(key) ?? {
                 lessorName: l.lessorName,
@@ -156,8 +172,8 @@ export async function getRentRoll(
             };
             acc.leaseCount += 1;
             acc.leasedDca += dca;
-            acc.rentTotal += (amount ?? 0) * dca;
-            acc.hasRent = acc.hasRent || amount != null;
+            acc.rentTotal += rent ?? 0;
+            acc.hasRent = acc.hasRent || rent != null;
             acc.paid += paid;
             groups.set(key, acc);
         }
@@ -165,6 +181,7 @@ export async function getRentRoll(
         const byLessor: RentRollLessor[] = [...groups.values()]
             .map((g) => {
                 const rentTotal = g.hasRent ? g.rentTotal : null;
+                const places = canonicalRentUnit(g.rentUnit) === RENT_UNIT_KG ? kg : money;
                 return {
                     lessorName: g.lessorName,
                     lessorEik: g.lessorEik,
@@ -172,8 +189,8 @@ export async function getRentRoll(
                     leaseCount: g.leaseCount,
                     leasedDca: g.leasedDca,
                     rentTotal,
-                    paid: g.paid,
-                    outstanding: (rentTotal ?? 0) - g.paid,
+                    paid: places(g.paid),
+                    outstanding: places((rentTotal ?? 0) - g.paid),
                 };
             })
             .sort(

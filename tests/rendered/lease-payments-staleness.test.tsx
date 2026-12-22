@@ -197,3 +197,21 @@ describe('LeasePaymentsPanel — a superseded lease cannot win (#1952)', () => {
         expect(await screen.findByText(/222/)).toBeInTheDocument();
     });
 });
+
+/** A contract the register covers is paid out per person (#3636). */
+describe('LeasePaymentsPanel — paid per person', () => {
+    it('keeps the payments recorded here and links to «Рента за година» instead of the form', async () => {
+        render(<LeasePaymentsPanel leaseId="A" rentUnit={null} canWrite paidPerPerson />);
+        await act(async () => pending[0].settle([payment(60)]));
+        expect(await screen.findByText(/2026 · 60/)).toBeInTheDocument();
+        expect(document.querySelector('#lease-paid-per-person a')?.getAttribute('href')).toBe('/t/acme/rent/year');
+        expect(document.getElementById('add-lease-payment-btn')).toBeNull();
+    });
+
+    it('offers the form otherwise', async () => {
+        render(<LeasePaymentsPanel leaseId="A" rentUnit={null} canWrite />);
+        await act(async () => pending[0].settle([]));
+        expect(document.getElementById('add-lease-payment-btn')).not.toBeNull();
+        expect(document.getElementById('lease-paid-per-person')).toBeNull();
+    });
+});

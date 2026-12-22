@@ -500,6 +500,13 @@ export interface AccountErasureSweepPayload {
  * the 90-day period from `USAGE_EVENT_RETENTION_DAYS`, which is shared with the
  * privacy notice so the two cannot drift.
  */
+/** #3676: DSA trust & safety records past six years. */
+export interface DsaRecordRetentionPayload {
+    dryRun?: boolean;
+}
+/** DSA Art 24(3) (#3703): record closed months' active-recipient counts. */
+export type DsaRecipientCountPayload = Record<string, never>;
+
 export interface UsageEventRetentionPayload {
     /** Rows per statement. Defaults to 5000. */
     chunk?: number;
@@ -1150,6 +1157,8 @@ export interface JobPayloadMap {
     'memory-extract': MemoryExtractPayload;
     'account-erasure-sweep': AccountErasureSweepPayload;
     'usage-event-retention': UsageEventRetentionPayload;
+    'dsa-record-retention': DsaRecordRetentionPayload;
+    'dsa-recipient-count': DsaRecipientCountPayload;
     'document-retention-sweep': DocumentRetentionSweepPayload;
     'document-drive-copy-sweep': DocumentDriveCopySweepPayload;
     'notice-triage-alert': NoticeTriageAlertPayload;
@@ -1693,6 +1702,21 @@ export const JOB_DEFAULTS: Record<JobName, {
     // day of extra retention. The queue IS `receivedAt < cutoff`, so tomorrow's
     // run is the retry, and the per-run chunk cap is what keeps the backlog
     // case bounded rather than a retry policy.
+    // Idempotent: the queue is "older than the window", and each record is
+    // deleted in one transaction, so a retry repeats nothing.
+    'dsa-record-retention': {
+        attempts: 2,
+        backoff: { type: 'exponential', delay: 10000 },
+        removeOnComplete: 200,
+        removeOnFail: 500,
+    },
+    // Idempotent (a month with a row is skipped), so a retry is safe.
+    'dsa-recipient-count': {
+        attempts: 2,
+        backoff: { type: 'exponential', delay: 10000 },
+        removeOnComplete: 200,
+        removeOnFail: 500,
+    },
     'usage-event-retention': {
         attempts: 1,
         // Inert — `attempts: 1` leaves nothing to delay.

@@ -11,7 +11,9 @@ report.
 
 ## When
 
-Run it on or after **launch + 30 days**. The launch moment is the
+Run it **between launch + 30 days and launch + 60 days**. Earlier, the AFTER
+window is short and reads as a drop. Later, the BEFORE window's `UsageEvent`
+rows have passed their 90-day retention and section 3 loses its baseline. The launch moment is the
 `LAUNCH_OPENED` entry in the `launch` chain of `PlatformAuditLog` (see
 [`launch.md`](launch.md)). Use the newest one, as long as no
 `LAUNCH_ROLLED_BACK` follows it.
@@ -44,9 +46,10 @@ end. It selects counts only: no titles, bodies, names or user ids.
 1. **Check the controls first.** If either of them is `false`, stop.
    - `0.1 rls_bypassed` must be `true`. If it is `false`, the role is the wrong one.
    - `0.2 after_window_complete` must be `true`. If it is `false`, it is too early, and a short AFTER window looks like a drop.
+   - `0.2b usage_events_before_window_retained` should be `true`. If it is `false`, the run is late: use sections 2 and 4 only, and say so.
 2. **Check the denominators.**
    - `0.3` gives the size of each whole table.
-   - `1 cohort_farms` gives the number of farms being compared.
+   - `1 cohort_farms` gives the number of farms being compared. A farm deleted after launch stays in it, because dropping it would hide the work it lost. `cohort_farms_deleted_since_launch` counts those farms; report it beside the verdict.
    - A cohort of zero or one farm is not a finding. Report it as "too few farms to say".
 3. **Section 2 is the budget.** It counts rows created by the cohort farms before and after launch:
    - `journal_entries_*` counts diary entries a person wrote. Sample data and task lines the diary does not record are excluded.
