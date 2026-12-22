@@ -52,6 +52,7 @@ import {
 import { fileNotice } from '@/app-layer/usecases/trust-safety';
 import { actOnNotice, listNotices, restoreRemovedContent } from '@/app-layer/usecases/moderation';
 import { suspendAccount } from '@/app-layer/usecases/account-suspension';
+import { resolvePublishedFarmNames } from '@/app-layer/usecases/person-attribution';
 import { deleteTenantUnderOrg } from '@/app-layer/usecases/org-tenants';
 import { assertPlatformSupport } from '@/lib/auth/platform-support';
 import { encryptField, hashForLookup } from '@/lib/security/encryption';
@@ -279,6 +280,17 @@ describeFn('a moderator can take a public farm page down (2026-12-21)', () => {
 
             // The editor is told why.
             expect((await readFarmBrandDraft(farm.ownerCtx))?.removedByModeration).toBe(true);
+        }, 60_000);
+
+        it('a taken-down farm is named NOWHERE else either — not in a conversation', async () => {
+            const farm = await aPublishedFarm();
+            // The control: while the page is up, a conversation names the farm.
+            expect((await resolvePublishedFarmNames(extended, [farm.tenantId])).has(farm.tenantId)).toBe(true);
+
+            await takeDown(farm.handle);
+            // Even after the owner re-saves content under the hold.
+            await updateFarmBrand(farm.ownerCtx, { tagline: 'Нов текст' });
+            expect((await resolvePublishedFarmNames(extended, [farm.tenantId])).has(farm.tenantId)).toBe(false);
         }, 60_000);
 
         it('an owner save that RACES a takedown cannot recreate the page — the row lock serialises them', async () => {
