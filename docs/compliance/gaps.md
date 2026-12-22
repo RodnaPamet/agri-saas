@@ -6,22 +6,26 @@
 > a product change, or a change to the privacy notice text — which this pack
 > deliberately does not make.
 
+**Issue state, 2026-12-21.** #3673, #3674, #3676, #3677 and #3678 were closed
+by accident and REOPENED the same night: each is open and is the tracker for
+its rows below. #3703 tracks the recipient count (G-14).
+
 | # | Gap | Kind | Issue |
 |---|---|---|---|
 | G-01 | ~~No record of a DPA with any processor~~ DPAs accepted for Google Cloud, Anthropic, Resend and Sentry (OD38, 2026-12-21). Still open: DPA status for X6–X9, X12–X14 and X18–X21 in `records-of-processing.md`, and the transfer mechanism (Ch. V) for Anthropic | owner action | #3677 |
 | G-02 | Privacy notice never mentions direct messages, nor that the operator can read them (OD6 — the ADR says this must be stated plainly) | notice claim | #3673 |
-| G-03 | Privacy notice never mentions AI, Anthropic, or the transfer of photos and notice text to the US | notice claim | #3674 |
+| G-03 | ~~Privacy notice never mentions AI or Anthropic~~ — the AI section (#3728) names Anthropic, what is sent and the no-training term. Still open: the US transfer mechanism, pending the lawyer | notice claim | #3674 |
 | G-04 | Privacy notice's deletion text omits channel posts, which survive erasure in plaintext, readable by every signed-in user | notice claim | #3673 |
 | G-05 | Privacy notice does not say erased data persists in backups — nightly dumps 30 days, WAL archive 7–14 days | notice claim | #3673 |
 | G-06 | ~~OD20 minimum age 16+ is neither stated in the Terms nor checked at sign-up~~ Superseded by OD33 (18+, 2026-12-21): stated in the Terms (awaiting legal review) and declared at every sign-up; existing accounts asked once behind `auth.age-confirmation` — see `docs/implementation-notes/2026-12-21-age-18-declaration.md` | product + Terms | #3675 |
 | G-07 | Trust & safety records: period DECIDED, 6 years (OD34), but no job enforces it; `NoticeScore` period still open | jobs | #3676 |
 | G-08 | No retention period for DMs, channels, `AiUsageEvent`, `NotificationOutbox`, audit logs; expired and revoked `UserSession` rows (IP, user agent) are swept by no job | policy + jobs | #3676 |
-| G-09 | `ReferralLead` (name, phone) has no automatic retention | jobs | #3653 (already open) |
+| G-09 | ~~`ReferralLead` (name, phone) has no automatic retention~~ — deleted after 180 days since #3696, period stated in the notice | jobs | #3653 (closed) |
 | G-10 | Privacy notice silent on public farm/person profiles, referral leads and moderation (snapshots, statements, suspension) | notice claim | #3673 |
 | G-11 | `collectDiagnostics` says reports are "not linked to your account" (true of iOS); the server-side Sentry init sets an opaque user id, and `SENTRY_DSN` is set in production (2026-12-21) | notice claim | #3673 |
 | G-12 | Notice scoring has no written LIA — scoring turned OFF until one is signed off (OD32) | policy | #3674 |
 | G-13 | No procedure for DSA Art 18 (criminal-offence notification). ~~No method for the Art 24(3) recipient count~~ — method chosen (OD37) | runbook | #3678 |
-| G-14 | The OD37 recipient count has no reader, and `UsageEvent` is deleted after 90 days, so a six-month average needs each month recorded as it closes | job + admin read | #3703 |
+| G-14 | ~~The OD37 recipient count has no reader~~ — `dsa-recipient-count` records each closed month from November 2026 (first measurable month) and `/admin/usage` shows them and the six-month average. The proxy caveat stays with the lawyer | job + admin read | #3703 |
 | G-15 | The controller is «Агрент ООД» (OD35), but `/privacy` and the Terms still name the previous entity until registration completes. Placeholders listed in `after-registration.md`. **Blocks the national launch** (OD39, `docs/runbooks/launch.md` step 0) | owner action after registration | — (held by the launch runbook) |
 | G-16 | One person moderates (OD35) against OD10's "owner plus one deputy": no cover for the 24h notice target when the owner is unavailable. **Known gap, closed AFTER launch — does not block it** (OD40) | owner action, post-launch | — |
 | G-17 | Lawyer review of every item this pack flags "lawyer to confirm" / TO CONFIRM — including the linked-enterprise micro result, the DSA article readings, Anthropic's transfer mechanism, the MAU proxy, and the processors whose DPA status is unconfirmed. **Known gap, closed AFTER launch — does not block it** (OD40) | lawyer, post-launch | — |

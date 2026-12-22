@@ -23365,6 +23365,33 @@ exports[`API contract — per-schema snapshots schema: OwnerRent 1`] = `
     },
     "dueKg": {
       "type": "number"
+    },
+    "paidToDeceased": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "ownerId": {
+            "type": "string"
+          },
+          "fullName": {
+            "type": "string"
+          },
+          "eur": {
+            "type": "number"
+          },
+          "kg": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "ownerId",
+          "fullName",
+          "eur",
+          "kg"
+        ]
+      },
+      "description": "The part of \`paid\` handed to a deceased owner this person inherits from."
     }
   },
   "required": [
@@ -23379,7 +23406,8 @@ exports[`API contract — per-schema snapshots schema: OwnerRent 1`] = `
     "paidEur",
     "paidKg",
     "dueEur",
-    "dueKg"
+    "dueKg",
+    "paidToDeceased"
   ]
 }"
 `;
@@ -23495,6 +23523,19 @@ exports[`API contract — per-schema snapshots schema: OwnerRentRoll 1`] = `
               "string",
               "null"
             ]
+          },
+          "paidEur": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "What the contract already paid for the part not counted."
+          },
+          "paidKg": {
+            "type": [
+              "number",
+              "null"
+            ]
           }
         },
         "required": [
@@ -23504,7 +23545,9 @@ exports[`API contract — per-schema snapshots schema: OwnerRentRoll 1`] = `
           "propertyId",
           "cadastralId",
           "ownerId",
-          "fullName"
+          "fullName",
+          "paidEur",
+          "paidKg"
         ]
       },
       "description": "What could not be counted, never silently dropped."
@@ -30153,6 +30196,100 @@ exports[`API contract — per-schema snapshots schema: RememberedPointList 1`] =
   },
   "required": [
     "facts"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: RentPayout 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "number": {
+      "type": "integer",
+      "description": "The receipt number: continuous per farm, never reused."
+    },
+    "ownerId": {
+      "type": "string"
+    },
+    "seasonYear": {
+      "type": "integer"
+    },
+    "amountEur": {
+      "type": "number",
+      "description": "Rent in money."
+    },
+    "amountKg": {
+      "type": "number",
+      "description": "Produce handed over."
+    },
+    "convertedKg": {
+      "type": "number",
+      "description": "Produce paid in money instead of handed over."
+    },
+    "convertedEur": {
+      "type": "number",
+      "description": "What was paid for \`convertedKg\`, worked out by the server."
+    },
+    "pricePerTonneEur": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "description": "The season's price on the day it was recorded."
+    },
+    "method": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "CASH",
+        "BANK",
+        null
+      ]
+    },
+    "cadastralIds": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "paidAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "receivedBy": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Who took it, when that was not the owner."
+    },
+    "note": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "id",
+    "number",
+    "ownerId",
+    "seasonYear",
+    "amountEur",
+    "amountKg",
+    "convertedKg",
+    "convertedEur",
+    "pricePerTonneEur",
+    "method",
+    "cadastralIds",
+    "paidAt",
+    "receivedBy",
+    "note"
   ]
 }"
 `;

@@ -132,7 +132,9 @@ test.describe('Authentication Flow', () => {
 
         // Should see OAuth buttons
         await expect(page.getByText('Continue with Google')).toBeVisible({ timeout: 10000 });
-        await expect(page.getByText('Continue with Microsoft')).toBeVisible();
+        // Microsoft is hidden on the web (owner ruling 2026-12-21, #2140):
+        // asserted absent so a returning button is noticed.
+        await expect(page.getByText('Continue with Microsoft')).toHaveCount(0);
 
         // Should see email/password form
         await expect(page.locator('input[type="email"][name="email"]')).toBeVisible();

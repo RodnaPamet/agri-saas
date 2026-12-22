@@ -415,6 +415,10 @@ const PLATFORM_ONLY_RLS_MODELS: ReadonlyMap<string, readonly string[]> = new Map
     // §1b — a would-be farm owner's contact details. Written by the anonymous
     // form on the privileged path; read only by the platform console.
     ['ReferralLead', ['superuser_bypass']],
+    // #3703 — DSA Art 24(3): one count per closed month. Written by a JOB,
+    // read by the platform console on the privileged path; it names nobody,
+    // so no `app_user` arm has anything to serve.
+    ['DsaMonthlyRecipients', ['superuser_bypass']],
     // #3020 — a person-scoped push quiet hours held back, waiting for the
     // 06:00 summary. Bypass-only, and this one is not a moderation internal:
     // it is written by a JOB (`person-push-send`) and drained by a JOB
