@@ -8,7 +8,7 @@
  *   - Permissions are computed from the tenant membership role
  */
 import prisma from './prisma';
-import { notFound, forbidden, codedForbidden, codedNotFound } from '@/lib/errors/types';
+import { forbidden, codedForbidden, codedNotFound } from '@/lib/errors/types';
 import type { Role, Tenant, TenantMembership, TenantCustomRole } from '@prisma/client';
 import { farmsHeldByEntraGate } from '@/lib/auth/entra-gate';
 import { getPermissionsForRole, parsePermissionsJson, type PermissionSet } from '@/lib/permissions';
