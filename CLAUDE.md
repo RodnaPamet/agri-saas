@@ -3296,9 +3296,10 @@ session check reads a missing row as not revoked) and `END_MEMBERSHIP`
 (`TenantMembership`, below). Address-keyed rows (outbox, invitations,
 verification tokens) are deleted by EXACT lower-cased equality in SQL — never
 `mode: 'insensitive'`, which compiles to ILIKE where `_` and `%` match other
-people's addresses. `address-matching-and-audit-addresses` holds that, and
-that no audit row is written with an address in it, and that no job picks an
-erased account as a recipient. An erased account is refused by
+people's addresses. `address-matching-and-erased-recipients` holds that, and
+that no job picks an erased account as a recipient. Audit rows still carry
+member and invitee addresses after an erasure; that is a known gap, fixed
+separately with read-time resolution. An erased account is refused by
 `isAccountSuspended` (cookie and bearer) and by `/api/auth/me`.
 
 **The pseudonym is per-user and RANDOM, not a shared `deleted-user`.**

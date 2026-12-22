@@ -423,8 +423,9 @@ export const PERSONAL_DATA_REGISTRY: readonly PersonalDataEntry[] = [
             + 'after it, so erasure must work AROUND the chain rather than through it '
             + '(#1597). Not exported: the chain records actions BY and ON many people, '
             + 'and disclosing a row naming someone else is a disclosure about them. '
-            + 'Rows written before 2026-12-22 for an org invitation carry the invited '
-            + 'address in detailsJson and stay; since then only the domain is written.',
+            + 'Org invitation rows carry the invited address in detailsJson and stay '
+            + 'after an erasure; stopping new ones is the same separate change as '
+            + 'for AuditLog.',
     },
     {
         model: 'OrgMembership',
@@ -593,7 +594,7 @@ export const PERSONAL_DATA_REGISTRY: readonly PersonalDataEntry[] = [
  * - `REVOKE_SESSION` — `UserSession` alone: the row is KEPT, revoked, and
  *   stripped of its IP address and user agent. Deleting it would weaken
  *   revocation, because the session check treats a MISSING row as not
- *   revoked; the session retention sweep removes it later.
+ *   revoked. Nothing deletes the row yet; a session retention sweep is planned.
  * - `END_MEMBERSHIP` — `TenantMembership` alone: done beside the loop by
  *   `eraseAccount`, because it needs the diary copy first and the last-OWNER
  *   exception (owner ruling 2026-12-22).
@@ -647,7 +648,7 @@ export const TENANT_SCOPED_PERSONAL_DATA: readonly TenantScopedEntry[] = [
             + 'address and user agent are cleared and the session revoked, but the '
             + 'row stays: the session check reads a missing row as not revoked, so '
             + 'deleting it would let a token for an already-revoked session work '
-            + 'again. The session retention sweep removes it later. Not exported: '
+            + 'again. No job deletes it yet (a session retention sweep is planned). Not exported: '
             + 'it is session state, shown on «Моите устройства», and the export '
             + 'names the category.',
     },
@@ -774,12 +775,12 @@ export const TENANT_SCOPED_PERSONAL_DATA: readonly TenantScopedEntry[] = [
         reason:
             'The per-farm hash chain. Rewriting a row inside it breaks verification '
             + 'for every entry after it, so erasure works around it (the OrgAuditLog '
-            + 'reasoning). The id names an emptied User row. NOT clean: rows written '
-            + 'before 2026-12-22 can carry a member\'s or invitee\'s e-mail address '
-            + 'in `details` / `detailsJson` (member, custom-role and invitation '
-            + 'events), and those stay. Since then audit writes name a member by id '
-            + 'and an invitation by id or invited domain, held by '
-            + 'address-matching-and-audit-addresses §2.',
+            + 'reasoning). The id names an emptied User row. NOT clean: member, '
+            + 'custom-role, invitation and farm-creation events carry the e-mail '
+            + 'address of the member, invitee or owner in `details` / `detailsJson`, '
+            + 'and those rows stay after an erasure. Stopping NEW addresses (with the '
+            + 'audit screens resolving the person at read time instead) is a separate '
+            + 'change; until it lands this is a known gap.',
     },
     {
         model: 'UsageEvent',

@@ -239,7 +239,7 @@ Not running: gated on the runtime flag `moderation.notice-score`, default OFF, u
 | Categories | tenant `AuditLog` (hash-chained), `OrgAuditLog`, `PlatformAuditLog` |
 | Basis | Art 6(1)(c)/(f) — **lawyer** |
 | Recipients | X1; SIEM stream only if configured (opaque actor id, no free text) |
-| Retention | **no automated deletion**; never rewritten on erasure. Rows written before 2026-12-22 can hold a member's or invitee's e-mail address in their details, and stay; since then members are named by id and invitations by id or domain |
+| Retention | **no automated deletion**; never rewritten on erasure. Member, custom-role, invitation and farm-creation rows hold the e-mail address of the member, invitee or owner in their details, and those stay after an erasure; stopping new ones is a separate change, not yet done |
 
 ### P15 — Insurance and supplier leads
 

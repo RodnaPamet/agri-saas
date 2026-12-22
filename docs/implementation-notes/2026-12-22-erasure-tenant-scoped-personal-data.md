@@ -133,13 +133,13 @@ No migration.
   `_` and `%` are wildcards: erasing `ivan_petrov@…` also deleted
   `ivan.petrov@…`'s outbox. Erasure now runs `lower(col) = lower($1)` in SQL
   for the outbox, `TenantInvite`, `OrgInvite` and `VerificationToken`, and
-  `address-matching-and-audit-addresses` §1 refuses an insensitive filter in
+  `address-matching-and-erased-recipients` §1 refuses an insensitive filter in
   any write in `src/`. Platform-audience mail (`PLATFORM_AUDIENCE_TYPES`) is
   about a farm and is excluded from the outbox delete.
 - **Sessions are revoked and KEPT, not deleted** (`REVOKE_SESSION`). The
   session check reads a missing row as not revoked, so deleting rows would
-  have weakened revocation. IP and user agent are cleared; the session
-  retention sweep removes the row later. Native refresh tokens and auth codes
+  have weakened revocation. IP and user agent are cleared; no job deletes
+  the row yet (a session retention sweep is planned). Native refresh tokens and auth codes
   stay `DELETE_ROW`: their checks refuse a missing row (`unknown`).
 - **An erased account is refused** by `isAccountSuspended` (cookie and bearer
   both pass through it) and by `/api/auth/me`; the suspension cache is
@@ -156,9 +156,12 @@ No migration.
   misses: FKs to `User` spelled otherwise, `…ById` ids with no FK, and
   address-like columns. Derived from the schema TEXT, because Prisma 7's DMMF
   carries no `relationFromFields`.
-- **No address in an audit row from now on.** Member events name the member by
-  id, invitation events the invitation by id or invited domain. Older rows keep
-  theirs (hash chain); the `AuditLog` / `OrgAuditLog` reasons say so.
+- **Audit rows still carry addresses, and that is a known gap.** Member,
+  custom-role, invitation and farm-creation events write the address into
+  `details` / `detailsJson`, and the hash chain keeps them after an erasure.
+  Changing the writers was split out of this PR: from the first deploy every
+  farm's audit screen would have shown ids instead of people, so that change
+  needs read-time resolution and ships on its own.
 - **Recipient reads skip erased accounts.** Every membership-picked recipient
   in jobs and notifiers filters `user.pseudonymisedAt: null` (an erased sole
   owner's row stays ACTIVE), and so do the task-due assignee, the field

@@ -1,5 +1,5 @@
 /**
- * Two address rules found while closing #3784's erasure gaps (2026-12-22).
+ * Address and recipient rules found while closing #3784's erasure gaps (2026-12-22).
  *
  * §1 — No case-insensitive filter inside a WRITE. Prisma's
  *      `mode: 'insensitive'` compiles to ILIKE with the raw value, where `_`
@@ -8,11 +8,8 @@
  *      on `ivan_petrov@…` deleted `ivan.petrov@…`'s outbox too. Exact
  *      equality on a lower-cased value, in SQL, is the shape for an address.
  *
- * §2 — No e-mail ADDRESS written into an audit row. `AuditLog` and the org
- *      chain are hash-chained, so a row cannot be rewritten after an erasure:
- *      an address written there outlives the person for ever. Name a member by
- *      id and an invitation by its id or invited DOMAIN (`invitedDomainOf`).
- *      Older rows that carry an address stay, and the privacy notice says so.
+ * (The audit-row address rule moves to its own PR with read-time
+ *  resolution, so the audit screens keep naming who was removed or invited.)
  *
  * Source scan through `blankNonCode`, so a comment explaining a rule is not
  * reported as breaking it. Both populations print their size.
@@ -69,27 +66,6 @@ export function insensitiveWrites(src: { rel: string; code: string }[]): string[
     return found;
 }
 
-/** `details:` / `summary:` interpolating something named like an address. */
-const PROSE_ADDRESS = /\b(details|summary)\s*:\s*`[^`]*\$\{[^}]*[Ee]mail[^}]*\}/g;
-/** An `email:`-like key inside a `detailsJson: { … }` object. */
-const JSON_ADDRESS_KEY = /\b(email|toEmail|emailAddress)\s*:/;
-
-export function auditAddresses(src: { rel: string; code: string }[]): string[] {
-    const found: string[] = [];
-    for (const f of src) {
-        for (const m of f.code.matchAll(PROSE_ADDRESS)) {
-            found.push(`${f.rel}:${f.code.slice(0, m.index).split('\n').length} ${m[1]}`);
-        }
-        for (const m of f.code.matchAll(/\bdetailsJson\s*:\s*\{/g)) {
-            const obj = objectAt(f.code, m.index! + m[0].length - 1);
-            if (JSON_ADDRESS_KEY.test(obj)) {
-                found.push(`${f.rel}:${f.code.slice(0, m.index).split('\n').length} detailsJson`);
-            }
-        }
-    }
-    return found;
-}
-
 describe('§1 no case-insensitive filter inside a write', () => {
     it('finds none in src/', () => {
         const writes = files.reduce((n, f) => n + [...f.code.matchAll(WRITE_CALL)].length, 0);
@@ -106,28 +82,6 @@ describe('§1 no case-insensitive filter inside a write', () => {
                    await tx.b.findMany({ where: { name: { contains: q, mode: 'insensitive' } } });`,
         }];
         expect(insensitiveWrites(src)).toEqual(['x.ts:1 deleteMany']);
-    });
-});
-
-describe('§2 no e-mail address written into an audit row', () => {
-    it('finds none in src/', () => {
-        const objects = files.reduce((n, f) => n + [...f.code.matchAll(/\bdetailsJson\s*:\s*\{/g)].length, 0);
-        const found = auditAddresses(files);
-        console.log(`[audit-addresses] ${objects} detailsJson objects scanned; ${found.length} carry an address`);
-        expect(objects).toBeGreaterThan(100);
-        expect(found).toEqual([]);
-    });
-
-    it('the detector sees both shapes', () => {
-        const src = [{
-            rel: 'y.ts',
-            code: [
-                'details: `Removed member: ${membership.user.email}`,',
-                'detailsJson: { after: { email: normalizedEmail, role } },',
-                'detailsJson: { after: { invitedDomain: d, role } },',
-            ].join('\n'),
-        }];
-        expect(auditAddresses(src)).toEqual(['y.ts:1 details', 'y.ts:2 detailsJson']);
     });
 });
 

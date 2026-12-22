@@ -837,6 +837,49 @@ export async function getFieldOperation(ctx: RequestContext, taskId: string) {
  * lines remain. The assigned operator may act on their own job even
  * without general write permission.
  */
+const CERT_SNAPSHOT_KEYS = ['operatorCertNo', 'agronomistName', 'agronomistCertNo'] as const;
+
+function hasCertSnapshot(c: Record<string, unknown> | null | undefined): c is Record<string, unknown> {
+    return !!c && CERT_SNAPSHOT_KEYS.some((k) => k in c);
+}
+
+function erasedApplicatorCerts(source: Record<string, unknown> | null) {
+    const pick = (k: (typeof CERT_SNAPSHOT_KEYS)[number]) =>
+        typeof source?.[k] === 'string' ? (source[k] as string) : null;
+    return {
+        operatorCertNo: pick('operatorCertNo'),
+        agronomistName: pick('agronomistName'),
+        agronomistCertNo: pick('agronomistCertNo'),
+    };
+}
+
+/** Another line of the same task whose diary entry holds a certificate snapshot. */
+async function siblingCertSnapshot(
+    db: PrismaTx,
+    tenantId: string,
+    taskId: string,
+    excludeEntryId: string,
+): Promise<Record<string, unknown> | null> {
+    const rows = await db.logEntry.findMany({
+        where: {
+            tenantId,
+            type: 'INPUT_APPLICATION',
+            id: { not: excludeEntryId },
+            operationParcel: { taskId },
+        },
+        select: { conditionsJson: true },
+        orderBy: { occurredAt: 'asc' },
+        take: 20,
+    });
+    for (const r of rows) {
+        const c = r.conditionsJson;
+        if (c && typeof c === 'object' && !Array.isArray(c) && hasCertSnapshot(c as Record<string, unknown>)) {
+            return c as Record<string, unknown>;
+        }
+    }
+    return null;
+}
+
 export async function markOperationParcel(
     ctx: RequestContext,
     taskId: string,
@@ -1188,6 +1231,7 @@ async function markOperationParcelImpl(
                         applicatorCertNo: true,
                         agronomistCertNo: true,
                         agronomistName: true,
+                        user: { select: { pseudonymisedAt: true } },
                     },
                 });
                 const existing = await db.logEntry.findUnique({
@@ -1198,14 +1242,31 @@ async function markOperationParcelImpl(
                     existing?.conditionsJson && typeof existing.conditionsJson === 'object'
                         ? (existing.conditionsJson as Record<string, unknown>)
                         : {};
+                let certs = {
+                    operatorCertNo: membership?.applicatorCertNo ?? null,
+                    agronomistName: membership?.agronomistName ?? null,
+                    agronomistCertNo: membership?.agronomistCertNo ?? null,
+                };
+                // An ERASED applicator's membership holds nothing: erasure
+                // copied their certificates into the diary and cleared it. So
+                // re-completing their line, or a parcel added to their
+                // treatment by a correction, takes the values the diary already
+                // holds — this entry's own snapshot, else a sibling line's of
+                // the same task — rather than writing nulls over them
+                // (screening, 2026-12-22).
+                if (membership?.user.pseudonymisedAt) {
+                    certs = erasedApplicatorCerts(
+                        hasCertSnapshot(priorConditions)
+                            ? priorConditions
+                            : await siblingCertSnapshot(db, ctx.tenantId, line.taskId, application.journalEntryId),
+                    );
+                }
                 await db.logEntry.update({
                     where: { id: application.journalEntryId },
                     data: {
                         conditionsJson: {
                             ...priorConditions,
-                            operatorCertNo: membership?.applicatorCertNo ?? null,
-                            agronomistName: membership?.agronomistName ?? null,
-                            agronomistCertNo: membership?.agronomistCertNo ?? null,
+                            ...certs,
                             applicationTechnique: line.task.applicationTechnique ?? null,
                         },
                     },

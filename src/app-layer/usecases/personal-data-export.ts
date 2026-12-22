@@ -192,7 +192,9 @@ const NOT_INCLUDED: readonly string[] = [
     // deleted with the account, but are not copied here.
     'Your sessions and devices: sign-in sessions (IP address, browser, last '
     + 'activity) and the push tokens of your devices. You can see and end them '
-    + 'under «Моите устройства»; they are deleted when you delete your account.',
+    + 'under «Моите устройства». When you delete your account the push tokens are '
+    + 'deleted, and each session is ended and its IP address and browser removed; '
+    + 'the ended session row itself is kept.',
     'Your settings and notifications inside each farm: notification settings, '
     + 'followed keywords, watched tasks, read markers and in-app notifications. '
     + 'They are shown in the app and deleted when you delete your account.',

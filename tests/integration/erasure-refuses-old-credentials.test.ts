@@ -19,7 +19,7 @@ import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { randomUUID } from 'crypto';
 
-import { eraseAccount } from '@/app-layer/usecases/account-erasure';
+import { eraseDue } from '../helpers/erase-due';
 import { isAccountSuspended } from '@/lib/auth/suspension';
 import { verifyAndTouchSession } from '@/lib/security/session-tracker';
 import { rotateRefreshToken } from '@/lib/auth/native/refresh-tokens';
@@ -82,7 +82,7 @@ describeFn('a credential minted before erasure is refused after it', () => {
     });
 
     it('after erasure: both sessions read revoked, the account is refused, the refresh token is unknown', async () => {
-        expect((await eraseAccount(userId)).applied).toBe(true);
+        expect((await eraseDue(userId)).applied).toBe(true);
 
         expect((await verifyAndTouchSession(revokedBefore)).revoked).toBe(true);
         expect((await verifyAndTouchSession(liveAtErasure)).revoked).toBe(true);

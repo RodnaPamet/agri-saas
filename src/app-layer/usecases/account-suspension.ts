@@ -56,6 +56,7 @@ import {
 } from '@/lib/audit/platform-audit-writer';
 import { moderatorRefFor, actorUserIdFor, type ModerationActor } from '@/lib/auth/platform-admin';
 import { queueStatementForAction } from './statement-queue';
+import { lockUserRow } from './account-erasure';
 import { sanitizePlainText } from '@/lib/security/sanitize';
 
 /** The chain these entries belong to. Added by this phase's migration. */
@@ -353,6 +354,9 @@ export async function liftSuspension(input: {
     readonly actor: ModerationActor;
 }): Promise<LiftSuspensionResult> {
     const result = await prisma.$transaction(async (tx) => {
+        // The erasure's row lock, first — a lift that stops a moderation
+        // erasure must not race the sweep (see `eraseAccount`).
+        await lockUserRow(tx, input.userId);
         const existing = await tx.user.findUnique({
             where: { id: input.userId },
             select: {

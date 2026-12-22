@@ -60,6 +60,8 @@ import { randomUUID } from 'node:crypto';
 
 import type { Prisma } from '@prisma/client';
 import { PLATFORM_AUDIENCE_TYPES } from '@/app-layer/notifications/audience';
+import { resolveOperationType } from '@/app-layer/usecases/field-operation';
+import { isInBabhRegister } from '@/lib/operations/treatment-kind';
 import { invalidateSuspensionCache } from '@/lib/auth/suspension';
 
 import prisma from '@/lib/prisma';
@@ -198,13 +200,23 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
     let apiKeysRevoked = 0;
 
     const applied = await prisma.$transaction(async (tx) => {
+        // FIRST, and under a row lock: the sweep selected this account
+        // earlier, outside any transaction, and a cancel (or a lifted
+        // suspension) may have landed since. `cancelAccountDeletion` and
+        // `liftSuspension` take the same lock first, so whichever commits
+        // first wins and the other sees its result. Without it a cancel in
+        // that window was silently overruled (screening, 2026-12-22).
+        await lockUserRow(tx, userId);
         const existing = await tx.user.findUnique({
             where: { id: userId },
             // `email` is read BEFORE the tombstone below overwrites it: it is
             // the only key the e-mail outbox has for this person.
-            select: { id: true, pseudonymisedAt: true, email: true },
+            select: { id: true, pseudonymisedAt: true, email: true, deletionRequestedAt: true },
         });
         if (!existing || existing.pseudonymisedAt) return false;
+        // Still requested, and still past the grace period.
+        const cutoff = new Date(Date.now() - DELETION_GRACE_DAYS * DAY_MS);
+        if (!existing.deletionRequestedAt || existing.deletionRequestedAt >= cutoff) return false;
 
         // BEFORE the registry loop, which overwrites the very authorship
         // columns these reads select by.
@@ -466,18 +478,28 @@ async function revokeCreatedApiKeys(tx: TxClient, userId: string): Promise<numbe
     return r.count;
 }
 
+/**
+ * `SELECT … FOR UPDATE` on one `User` row, inside the caller's transaction.
+ * The erasure and every verb that can stop it (`cancelAccountDeletion`,
+ * `liftSuspension`) take it as their first statement.
+ */
+export async function lockUserRow(tx: TxClient, userId: string): Promise<void> {
+    await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
+}
+
 /** The erasure transaction's budget: interactive default is 5 s. */
 export const ERASURE_TX_TIMEOUT_MS = 60_000;
 /** How long the erasure waits for a pool connection before giving up. */
 export const ERASURE_TX_MAX_WAIT_MS = 10_000;
 
 interface DiaryCopyOutcome {
-    /** Diary entries that received a certificate value they lacked. */
+    /** Diary entries that received this person's certificates. */
     readonly entriesFilled: number;
     /**
-     * This person's treatment lines with NO journal entry to write into. The
-     * ДНЕВНИК fell back to the live membership for these, and after erasure it
-     * prints a blank: there is no row to hold the copy. Counted, never hidden.
+     * This person's DONE register lines (spray, fertilising) with NO journal
+     * entry to write into. The ДНЕВНИК fell back to the live membership for
+     * these, and after erasure it prints a blank: there is no row to hold the
+     * copy. Counted, never hidden.
      */
     readonly linesWithoutEntry: number;
 }
@@ -494,11 +516,19 @@ const DIARY_CERT_FALLBACK = [
  * entries that relied on the membership for them (owner ruling 2026-12-22).
  *
  * The rule mirrors `farm-record-diary.ts`: a spray line's certificates come
- * from the `conditionsJson` of its `INPUT_APPLICATION` log entry, and where
- * that is missing they fall back to the membership of the line's TASK
- * ASSIGNEE in that farm. So the lines are this person's assigned
- * `OperationParcel`s, the entries are their `INPUT_APPLICATION` log entries,
- * and a value already on an entry is NEVER overwritten.
+ * from the `conditionsJson` of its `INPUT_APPLICATION` log entry (the
+ * SNAPSHOT, frozen at completion), and only a line with NO snapshot falls
+ * back to the membership of its TASK ASSIGNEE in that farm. So:
+ *
+ *   - only DONE register lines of this person's tasks, in farms where the
+ *     membership holds something;
+ *   - a line is skipped if ANY of its entries already carries a snapshot.
+ *     `markOperationParcel` writes all three keys, and writes an explicit
+ *     NULL when the person held no certificate that day. That null is a
+ *     fact about the day; filling it with a certificate obtained later would
+ *     put a wrong value into an old record (screening, 2026-12-22);
+ *   - into an entry without a snapshot, only keys ABSENT from it are written,
+ *     so nothing present is ever overwritten.
  *
  * Neither `conditionsJson` nor the three membership columns are in
  * `ENCRYPTED_FIELDS`, so reading and writing them on this transaction needs
@@ -522,13 +552,18 @@ async function copyCertificatesIntoDiary(tx: TxClient, userId: string): Promise<
     if (valuesByTenant.size === 0) return { entriesFilled: 0, linesWithoutEntry: 0 };
 
     // The fallback is per FARM: a line's assignee membership in the line's own
-    // tenant. So both reads are keyed by tenant, and each line takes the values
-    // of the membership in its own farm.
-    const lines = await tx.operationParcel.findMany({
-        where: { tenantId: { in: [...valuesByTenant.keys()] }, task: { assigneeUserId: userId } },
-        select: { id: true, tenantId: true },
+    // tenant. Same selection as the register: DONE, task not deleted, a kind
+    // the register prints.
+    const candidates = await tx.operationParcel.findMany({
+        where: {
+            tenantId: { in: [...valuesByTenant.keys()] },
+            status: 'DONE',
+            task: { assigneeUserId: userId, deletedAt: null },
+        },
+        select: { id: true, tenantId: true, task: { select: { operationType: true, title: true } } },
         // guardrail-allow: unbounded — one person's assigned lines, read once at erasure.
     });
+    const lines = candidates.filter((l) => isInBabhRegister(resolveOperationType(l.task)));
     if (lines.length === 0) return { entriesFilled: 0, linesWithoutEntry: 0 };
     const tenantByLine = new Map(lines.map((l) => [l.id, l.tenantId]));
     const entries = await tx.logEntry.findMany({
@@ -536,30 +571,29 @@ async function copyCertificatesIntoDiary(tx: TxClient, userId: string): Promise<
         select: { id: true, tenantId: true, operationParcelId: true, conditionsJson: true },
         // guardrail-allow: unbounded — bounded by the lines above.
     });
+    const isSnapshot = (v: unknown): v is Record<string, unknown> =>
+        v != null && typeof v === 'object' && !Array.isArray(v);
     const withEntry = new Set(entries.map((e) => e.operationParcelId));
     const linesWithoutEntry = lines.filter((l) => !withEntry.has(l.id)).length;
+    // The register reads ANY snapshot on a line, so one is enough to skip it.
+    const snapshotted = new Set(
+        entries.filter((e) => isSnapshot(e.conditionsJson)).map((e) => e.operationParcelId),
+    );
 
     let entriesFilled = 0;
     for (const e of entries) {
+        if (!e.operationParcelId || snapshotted.has(e.operationParcelId)) continue;
         // Same farm as its line: the diary reads both under one tenant.
-        const lineTenant = e.operationParcelId ? tenantByLine.get(e.operationParcelId) : undefined;
+        const lineTenant = tenantByLine.get(e.operationParcelId);
         if (!lineTenant || lineTenant !== e.tenantId) continue;
         const values = valuesByTenant.get(e.tenantId);
         if (!values) continue;
-        const current =
-            e.conditionsJson && typeof e.conditionsJson === 'object' && !Array.isArray(e.conditionsJson)
-                ? (e.conditionsJson as Record<string, unknown>)
-                : {};
-        const missing: Record<string, string> = {};
-        for (const [key, value] of Object.entries(values)) {
-            if (current[key] == null) missing[key] = value;
-        }
-        if (Object.keys(missing).length === 0) continue;
-        // A JSON merge per row cannot be one updateMany; this is a write, and
-        // the rows are already bounded by the person's own lines.
+        // A JSON write per row cannot be one updateMany; the rows are already
+        // bounded by the person's own lines.
         await tx.logEntry.update({
             where: { id: e.id },
-            data: { conditionsJson: { ...current, ...missing } as Prisma.InputJsonObject },
+            data: { conditionsJson: { ...values } as Prisma.InputJsonObject },
+            select: { id: true },
         });
         entriesFilled += 1;
     }
@@ -956,6 +990,10 @@ export async function cancelAccountDeletion(
     userId: string,
 ): Promise<{ applied: boolean; wasRequested: boolean; listingsRestored?: number }> {
     const result = await prisma.$transaction(async (tx) => {
+        // The erasure's lock, taken first: a cancel racing the sweep either
+        // commits before it (and the sweep sees no request) or waits for it
+        // (and sees `pseudonymisedAt`). See `eraseAccount`.
+        await lockUserRow(tx, userId);
         const existing = await tx.user.findUnique({
             where: { id: userId },
             select: {

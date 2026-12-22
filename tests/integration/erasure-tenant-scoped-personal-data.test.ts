@@ -22,7 +22,7 @@ import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { randomUUID } from 'crypto';
 
-import { eraseAccount } from '@/app-layer/usecases/account-erasure';
+import { eraseDue } from '../helpers/erase-due';
 import { exportPersonalData } from '@/app-layer/usecases/personal-data-export';
 import { appendPlatformAuditEntry, verifyPlatformChain } from '@/lib/audit/platform-audit-writer';
 import { runInTenantContext } from '@/lib/db-context';
@@ -256,7 +256,7 @@ describeFn('erasure reaches tenant-scoped personal data', () => {
             detailsJson: { note: `erasure-tenant-scoped ${SFX}` },
         });
 
-        const outcome = await eraseAccount(erased.userId);
+        const outcome = await eraseDue(erased.userId);
         expect(outcome.applied).toBe(true);
 
         const gone: string[] = [];
