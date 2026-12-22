@@ -26,6 +26,7 @@ import prisma from '@/lib/prisma';
 import { codedForbidden } from '@/lib/errors/types';
 
 type NameReader = Pick<typeof prisma, 'personProfile'>;
+type BrandReader = Pick<typeof prisma, 'farmBrand' | 'publicFarmProfile'>;
 type FarmReader = Pick<typeof prisma, 'tenant'>;
 
 /**
@@ -39,7 +40,12 @@ export async function resolvePublishedNames(
     const ids = [...new Set(userIds)];
     if (ids.length === 0) return new Map();
     const profiles = await db.personProfile.findMany({
-        where: { userId: { in: ids }, published: true },
+        // `deletionRequestedAt: null`: a person who asked to be deleted was
+        // told they stop being visible to others STRAIGHT AWAY (#1655), so
+        // their published name goes for the whole 30-day grace — on channels
+        // and in DMs together, because both read it here. Cancelling the
+        // request clears the column and the name comes back with it.
+        where: { userId: { in: ids }, published: true, user: { deletionRequestedAt: null } },
         select: { userId: true, displayName: true },
     });
     const names = new Map<string, string>();
@@ -51,6 +57,68 @@ export async function resolvePublishedNames(
         if (name) names.set(p.userId, name);
     }
     return names;
+}
+
+/**
+ * tenantId → the farm's PUBLISHED public name, for farms whose page is live.
+ *
+ * The curated `FarmBrand.displayName` as projected to `PublicFarmProfile` —
+ * deliberately NOT `Tenant.name`, which is the registered name and for a sole
+ * trader is often the person's own (OD2). A page counts only while BOTH say
+ * so: the brand is `published` AND its projection exists, so a page taken
+ * down or withdrawn after a conversation opened stops naming the farm at once.
+ * Two queries for the whole set.
+ *
+ * Takes its client as an argument: the caller decides how the read crosses
+ * RLS (`FarmBrand` is tenant-scoped) and names its own bypass reason.
+ */
+export async function resolvePublishedFarmNames(
+    db: BrandReader,
+    tenantIds: readonly (string | null | undefined)[],
+): Promise<Map<string, string>> {
+    const ids = [...new Set(tenantIds.filter((id): id is string => id != null))];
+    if (ids.length === 0) return new Map();
+    const brands = await db.farmBrand.findMany({
+        where: { tenantId: { in: ids }, published: true, handle: { not: null } },
+        select: { tenantId: true, handle: true },
+    });
+    const handles = brands.flatMap((b) => (b.handle ? [b.handle] : []));
+    if (handles.length === 0) return new Map();
+    const projected = await db.publicFarmProfile.findMany({
+        where: { handle: { in: handles } },
+        select: { handle: true, displayName: true },
+    });
+    const nameByHandle = new Map(projected.map((p) => [p.handle, p.displayName.trim()]));
+    const out = new Map<string, string>();
+    for (const b of brands) {
+        const name = b.handle ? nameByHandle.get(b.handle) : undefined;
+        if (name) out.set(b.tenantId, name);
+    }
+    return out;
+}
+
+/**
+ * Which name a farm is shown by, beside a person — the ONE rule, with its
+ * condition as an explicit parameter so each surface states it:
+ *
+ *   1. the farm's PUBLISHED public name, whenever it has one;
+ *   2. otherwise its REGISTERED name (`Tenant.name`), but only when
+ *      `writerSpokeAsFarm` — the person has themselves written as that farm
+ *      where this is shown. That is what a channel post always is (its author
+ *      wrote it), so channels pass `true`. In a DM it is false for a recipient
+ *      reached through a handle who has not answered: naming their farm by its
+ *      registered name there would hand a stranger a name the farm withholds
+ *      from its public page;
+ *   3. otherwise null — the client's neutral label.
+ */
+export function farmLabel(
+    published: string | null | undefined,
+    registered: string | null | undefined,
+    writerSpokeAsFarm: boolean,
+): string | null {
+    if (published) return published;
+    if (writerSpokeAsFarm && registered) return registered;
+    return null;
 }
 
 /** tenantId → farm name. ONE query for the whole set. */

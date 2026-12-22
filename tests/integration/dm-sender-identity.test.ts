@@ -76,6 +76,10 @@ const FARM_D = `Ферма Г ${SUFFIX}`;
 const TENANT_X = `t-dmid-x-${SUFFIX}`;
 const SLUG_X = `dmid-x-${SUFFIX}`;
 
+/** The public names of farms A and D — NOT their registered names. */
+const PUBLIC_A = `Победа публично ${SUFFIX}`;
+const PUBLIC_D = `Изгрев публично ${SUFFIX}`;
+
 const OWNER = `u-dmid-owner-${SUFFIX}`;
 const VISITOR = `u-dmid-visitor-${SUFFIX}`;
 /** Writes with an UNPUBLISHED profile. */
@@ -181,11 +185,18 @@ describeFn('DM sender identity (owner ruling 2026-12-22)', () => {
         await member(TENANT_B, SHY, 'EDITOR');
         await member(TENANT_B, ERASED, 'EDITOR');
 
+        // PUBLISHED pages whose public names DIFFER from the registered
+        // `Tenant.name` — the difference is the whole point of the rule.
         for (const [tenantId, handle, name] of [
-            [TENANT_A, HANDLE_A, FARM_A],
-            [TENANT_D, HANDLE_D, FARM_D],
+            [TENANT_A, HANDLE_A, PUBLIC_A],
+            [TENANT_D, HANDLE_D, PUBLIC_D],
         ] as const) {
-            await prisma.farmBrand.create({ data: { id: `fb-${tenantId}`, tenantId, handle } });
+            await prisma.farmBrand.create({
+                data: {
+                    id: `fb-${tenantId}`, tenantId, handle, displayName: name,
+                    published: true, projectedHandle: handle,
+                },
+            });
             await prisma.publicFarmProfile.create({
                 data: { handle, displayName: name, projectedAt: new Date() },
             });
@@ -339,6 +350,79 @@ describeFn('DM sender identity (owner ruling 2026-12-22)', () => {
             const gone = view.messages.find((m) => m.id === sent.messageId);
             expect(gone?.body).toBeNull();
             expect(gone?.sender).toEqual({ displayName: VISITOR_PUBLISHED, farmName: FARM_B });
+        });
+    });
+
+    describe('the farm a stranger is shown, and the owner id they are not', () => {
+        it('names the recipient\u2019s farm by its PUBLIC name, never the registered one, and withholds their id', async () => {
+            const { conversationId } = await openConversationFromHandle(ctxFor(PEERS[4]), HANDLE_A);
+            await sendDirectMessage(ctxFor(PEERS[4]), { conversationId, body: 'здравейте' });
+
+            const asOpener = await readConversation(ctxFor(PEERS[4]), conversationId);
+            expect(asOpener.counterparty).toEqual({
+                userId: null, displayName: OWNER_PUBLISHED, farmName: PUBLIC_A,
+            });
+            const inbox = await listInbox(ctxFor(PEERS[4]), { sources: ['dm'] });
+            const row = inbox.items.find((i) => i.id === conversationId);
+            expect(row?.counterparty).toEqual({
+                userId: null, displayName: OWNER_PUBLISHED, farmName: PUBLIC_A,
+            });
+            const everything = JSON.stringify({ asOpener, inbox });
+            expect(everything).not.toContain(FARM_A);
+            expect(everything).not.toContain(OWNER);
+
+            // Once the owner answers, their id is on their message anyway.
+            await respondToConversation(ctxFor(OWNER), conversationId, 'ACCEPT');
+            await sendDirectMessage(ctxFor(OWNER), { conversationId, body: 'добър ден' });
+            const after = await readConversation(ctxFor(PEERS[4]), conversationId);
+            expect(after.counterparty?.userId).toBe(OWNER);
+        });
+
+        it('a page withdrawn after the conversation opened names no farm until the owner has written', async () => {
+            const { conversationId } = await openConversationFromHandle(ctxFor(PEERS[3]), HANDLE_D);
+            await sendDirectMessage(ctxFor(PEERS[3]), { conversationId, body: 'въпрос' });
+            await prisma.farmBrand.update({ where: { tenantId: TENANT_D }, data: { published: false } });
+            try {
+                const before = await readConversation(ctxFor(PEERS[3]), conversationId);
+                // Not the public name (withdrawn), not the registered one
+                // (the owner has said nothing): the neutral label.
+                expect(before.counterparty?.farmName).toBeNull();
+                expect(JSON.stringify(before)).not.toContain(FARM_D);
+
+                await respondToConversation(ctxFor(OWNER), conversationId, 'ACCEPT');
+                await sendDirectMessage(ctxFor(OWNER), { conversationId, body: 'отговор' });
+                const after = await readConversation(ctxFor(PEERS[3]), conversationId);
+                // Having written as that farm, the owner is named by it, as a
+                // channel author is.
+                expect(after.counterparty?.farmName).toBe(FARM_D);
+            } finally {
+                await prisma.farmBrand.update({ where: { tenantId: TENANT_D }, data: { published: true } });
+            }
+        });
+
+        it('the recipient is not withheld from: the opener\u2019s id is visible on their own request', async () => {
+            const { conversationId } = await openConversationFromHandle(ctxFor(PEERS[2]), HANDLE_A, undefined);
+            await sendDirectMessage(ctxFor(PEERS[2]), { conversationId, body: 'първо' });
+            const asOwner = await readConversation(ctxFor(OWNER), conversationId);
+            expect(asOwner.counterparty?.userId).toBe(PEERS[2]);
+        });
+    });
+
+    describe('a person awaiting deletion', () => {
+        it('loses their published name at once, and gets it back when they cancel', async () => {
+            const id = await makeDm(OWNER, VISITOR, new Date(), { a: TENANT_A, b: TENANT_B });
+            await prisma.$executeRawUnsafe(
+                `UPDATE "User" SET "deletionRequestedAt" = NOW() WHERE "id" = $1`, VISITOR);
+            try {
+                const during = await readConversation(ctxFor(OWNER), id);
+                expect(during.counterparty?.displayName).toBeNull();
+                expect(JSON.stringify(during)).not.toContain(VISITOR_PUBLISHED);
+            } finally {
+                await prisma.$executeRawUnsafe(
+                    `UPDATE "User" SET "deletionRequestedAt" = NULL WHERE "id" = $1`, VISITOR);
+            }
+            const cancelled = await readConversation(ctxFor(OWNER), id);
+            expect(cancelled.counterparty?.displayName).toBe(VISITOR_PUBLISHED);
         });
     });
 

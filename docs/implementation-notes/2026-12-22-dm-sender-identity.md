@@ -49,3 +49,18 @@ a neutral label. It never uses `User.name`.
   no rule.
 - **Erasure NULLs the farm** in `clearAuthoredMedia`, next to channels'
   `authorTenantId`. A farm name can be a sole trader's own name (OD2).
+
+## Screening changes (same day)
+
+- **Farm name.** A farm is shown by its PUBLISHED public name, the projected
+  `FarmBrand.displayName`, via `resolvePublishedFarmNames`. `Tenant.name` is
+  used only for a person who has written in the conversation (`farmLabel`'s
+  explicit `writerSpokeAsFarm`). Otherwise the farm name is null. The bypass
+  reason is `dm-farm-attribution`. Channels are unchanged.
+- **Withheld id.** `counterparty.userId` is null while the caller opened the
+  conversation and the other person has not written.
+  `resolveConversationIdentities` reads who has written with one `groupBy`.
+- **Pending deletion.** `resolvePublishedNames` drops people with
+  `deletionRequestedAt` set. That covers channels and DMs together.
+- **Rollback.** The previous image's erasure does not clear `farmTenantId`.
+  After rolling forward again, clear it for accounts erased in between.

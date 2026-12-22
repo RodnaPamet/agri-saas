@@ -77,7 +77,7 @@ interface InboxItemWire {
     awaitingMyAnswer: boolean | null;
     title: string | null;
     /** Who a DM row is with (2026-12-22); optional so an older payload still renders. */
-    counterparty?: { userId: string; displayName: string | null; farmName: string | null } | null;
+    counterparty?: { userId: string | null; displayName: string | null; farmName: string | null } | null;
 }
 
 /**

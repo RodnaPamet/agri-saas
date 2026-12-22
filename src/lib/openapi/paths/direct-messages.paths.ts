@@ -107,12 +107,12 @@ const PersonIdentitySchema = z
     .object({
         displayName: z.string().nullable().openapi({
             description:
-                'The person\u2019s PUBLISHED display name, or null when they have not published one. Never their account name.',
+                'The person\u2019s PUBLISHED display name, or null when they have not published one, or while they await deletion (they were told they stop being visible at once). Never their account name.',
             example: 'Иван Петров',
         }),
         farmName: z.string().nullable().openapi({
             description:
-                'The farm they speak AS in this conversation, or null. Recorded once per conversation and never changed afterwards, so a person who leaves a farm is not relabelled.',
+                'The farm they speak AS in this conversation, or null. The farm is recorded once per conversation and never changed afterwards, so a person who leaves a farm is not relabelled. It is NAMED by its PUBLISHED public name whenever its page is live; otherwise by its registered name only once this person has written in the conversation; otherwise null. A recipient reached through a farm\u2019s page who has not answered is therefore never shown by the registered name, which for a sole trader is often a person\u2019s own.',
             example: 'ЗК Победа',
         }),
     })
@@ -122,7 +122,10 @@ const PersonIdentitySchema = z
     });
 
 const CounterpartySchema = PersonIdentitySchema.extend({
-    userId: z.string(),
+    userId: z.string().nullable().openapi({
+        description:
+            'NULL while the caller opened the conversation and the other person has not written in it — so opening a conversation from a farm\u2019s page does not hand a stranger the owner\u2019s id (and with it their photo). Once they write, their id is on their messages anyway. Take a block target from a message\u2019s `senderUserId`, not from here.',
+    }),
 }).openapi('DmCounterparty');
 
 const MessageSchema = z.object({

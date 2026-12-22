@@ -121,7 +121,7 @@ interface ConversationWire {
      * speak as here. Optional on the wire so a payload from before the field
      * renders the neutral label rather than failing.
      */
-    counterparty?: { userId: string; displayName: string | null; farmName: string | null } | null;
+    counterparty?: { userId: string | null; displayName: string | null; farmName: string | null } | null;
     lastMessageAt: string | null;
     lastReadAt: string | null;
     messages: MessageWire[];

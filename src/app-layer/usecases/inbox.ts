@@ -290,7 +290,7 @@ export async function listInbox(
             // A deleted newest message previews as null rather than as its
             // cleared body, so the row does not render an empty string.
             title: newest && !newest.deletedAt ? newest.body : null,
-            counterparty: counterpartyOf(people.get(c.id), ctx.userId),
+            counterparty: counterpartyOf(people.get(c.id), ctx.userId, c.initiatedByUserId),
         };
     });
 

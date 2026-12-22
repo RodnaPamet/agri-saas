@@ -11,6 +11,8 @@ jest.mock('@/lib/prisma', () => ({
 }));
 
 import {
+    farmLabel,
+    resolvePublishedFarmNames,
     resolveActingFarmId,
     resolveFarmNames,
     resolvePublishedNames,
@@ -26,6 +28,8 @@ describe('resolvePublishedNames', () => {
         expect(findMany.mock.calls[0][0].where).toEqual({
             userId: { in: ['a', 'b'] },
             published: true,
+            // A person awaiting deletion is no longer visible (#1655).
+            user: { deletionRequestedAt: null },
         });
     });
 
@@ -78,5 +82,39 @@ describe('resolveActingFarmId', () => {
         await expect(resolveActingFarmId('u1', 'not-mine')).rejects.toMatchObject({
             code: 'NOT_A_MEMBER_OF_THAT_FARM',
         });
+    });
+});
+
+describe('farmLabel — one rule, its condition explicit', () => {
+    it('prefers the PUBLISHED name whenever there is one', () => {
+        expect(farmLabel('Победа', 'ЕТ Иван Петров', false)).toBe('Победа');
+        expect(farmLabel('Победа', 'ЕТ Иван Петров', true)).toBe('Победа');
+    });
+
+    it('uses the registered name only for somebody who spoke as that farm', () => {
+        expect(farmLabel(null, 'ЕТ Иван Петров', true)).toBe('ЕТ Иван Петров');
+        expect(farmLabel(null, 'ЕТ Иван Петров', false)).toBeNull();
+        expect(farmLabel(undefined, undefined, true)).toBeNull();
+    });
+});
+
+describe('resolvePublishedFarmNames', () => {
+    it('names only farms that are published AND projected, by the projected name', async () => {
+        const db = {
+            farmBrand: {
+                findMany: jest.fn().mockResolvedValue([
+                    { tenantId: 't1', handle: 'pobeda' },
+                    { tenantId: 't2', handle: 'withdrawn' },
+                ]),
+            },
+            publicFarmProfile: {
+                findMany: jest.fn().mockResolvedValue([{ handle: 'pobeda', displayName: ' Победа ' }]),
+            },
+        };
+        const names = await resolvePublishedFarmNames(db as never, ['t1', 't2', null]);
+        expect(db.farmBrand.findMany.mock.calls[0][0].where).toEqual({
+            tenantId: { in: ['t1', 't2'] }, published: true, handle: { not: null },
+        });
+        expect([...names]).toEqual([['t1', 'Победа']]);
     });
 });

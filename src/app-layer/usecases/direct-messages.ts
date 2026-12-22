@@ -96,8 +96,10 @@ import { sanitizePlainText } from '@/lib/security/sanitize';
 import { personBlockExists, amIBlockedByAnyOf } from './person-blocks';
 import { fetchLinkCard } from './direct-message-link-cards';
 import {
+    farmLabel,
     resolveActingFarmId,
     resolveFarmNames,
+    resolvePublishedFarmNames,
     resolvePublishedNames,
 } from './person-attribution';
 
@@ -196,12 +198,21 @@ export interface PersonIdentityView {
     readonly farmName: string | null;
 }
 
-/** The OTHER participant, as the caller is shown them. */
+/**
+ * The OTHER participant, as the caller is shown them. `userId` is null while
+ * the caller opened the conversation and the other person has not written —
+ * see {@link counterpartyOf}.
+ */
 export interface CounterpartyView extends PersonIdentityView {
-    readonly userId: string;
+    readonly userId: string | null;
 }
 
 const NO_IDENTITY: PersonIdentityView = Object.freeze({ displayName: null, farmName: null });
+
+/** The public part of a participant's identity — `hasWritten` stays server-side. */
+function identityOf(p: ParticipantIdentity | undefined): PersonIdentityView {
+    return p ? { displayName: p.displayName, farmName: p.farmName } : NO_IDENTITY;
+}
 
 export interface DirectMessageView {
     readonly id: string;
@@ -268,11 +279,23 @@ export interface ConversationView {
     readonly hasOlder: boolean;
 }
 
+/** One participant's identity, plus whether they have written in that conversation. */
+export interface ParticipantIdentity extends PersonIdentityView {
+    readonly hasWritten: boolean;
+}
+
 /**
- * Every participant's identity, for a SET of conversations — in THREE queries
- * however many conversations or rows: the participant rows, the published
- * names, the farm names. Never one per row (the inbox calls this for a whole
- * page).
+ * Every participant's identity, for a SET of conversations — in a FIXED number
+ * of statements however many conversations or rows: the participant rows, who
+ * has written, the published person names, the registered and the published
+ * farm names. Never one per row (the inbox calls this for a whole page).
+ *
+ * THE FARM is shown by `farmLabel`'s rule (`person-attribution.ts`): the
+ * farm's PUBLISHED public name whenever its page is live; otherwise its
+ * registered name only for a person who has WRITTEN in this conversation;
+ * otherwise null. A recipient reached through a handle who has not answered is
+ * therefore named by the public page that led to them, or not at all — never
+ * by a registered name that, for a sole trader, is the person's own.
  *
  * PRIVILEGED, like `conversationMembers`: `conversation_participant_select`
  * admits the caller's own row only, so a user-context read could not see the
@@ -286,21 +309,34 @@ export interface ConversationView {
  */
 export async function resolveConversationIdentities(
     conversationIds: readonly string[],
-): Promise<Map<string, Map<string, PersonIdentityView>>> {
+): Promise<Map<string, Map<string, ParticipantIdentity>>> {
     const ids = [...new Set(conversationIds)];
-    const out = new Map<string, Map<string, PersonIdentityView>>();
+    const out = new Map<string, Map<string, ParticipantIdentity>>();
     if (ids.length === 0) return out;
 
-    const rows = await prisma.conversationParticipant.findMany({
-        where: { conversationId: { in: ids } },
-        select: { conversationId: true, userId: true, farmTenantId: true },
-        // 1:1 today (`p8-9-hardening`); the bound allows the same ten per
-        // conversation `conversationMembers` does.
-        take: ids.length * 10,
-    });
-    const [names, farms] = await Promise.all([
+    const [rows, writers] = await Promise.all([
+        prisma.conversationParticipant.findMany({
+            where: { conversationId: { in: ids } },
+            select: { conversationId: true, userId: true, farmTenantId: true },
+            // 1:1 today (`p8-9-hardening`); the bound allows the same ten per
+            // conversation `conversationMembers` does.
+            take: ids.length * 10,
+        }),
+        // Who has written, one row per (conversation, sender) — a deleted
+        // message still counts: the person did write there.
+        prisma.directMessage.groupBy({
+            by: ['conversationId', 'senderUserId'],
+            where: { conversationId: { in: ids } },
+        }),
+    ]);
+    const wrote = new Set(writers.map((w) => `${w.conversationId}:${w.senderUserId}`));
+    const farmIds = rows.map((r) => r.farmTenantId);
+    const [names, registered, published] = await Promise.all([
         resolvePublishedNames(prisma, rows.map((r) => r.userId)),
-        resolveFarmNames(prisma, rows.map((r) => r.farmTenantId)),
+        resolveFarmNames(prisma, farmIds),
+        // `FarmBrand` is tenant-scoped and these farms are not the caller's.
+        runWithoutRls({ reason: 'dm-farm-attribution' }, (db) =>
+            resolvePublishedFarmNames(db, farmIds)),
     ]);
     for (const r of rows) {
         let people = out.get(r.conversationId);
@@ -308,22 +344,41 @@ export async function resolveConversationIdentities(
             people = new Map();
             out.set(r.conversationId, people);
         }
+        const hasWritten = wrote.has(`${r.conversationId}:${r.userId}`);
         people.set(r.userId, {
             displayName: names.get(r.userId) ?? null,
-            farmName: r.farmTenantId ? farms.get(r.farmTenantId) ?? null : null,
+            farmName: r.farmTenantId
+                ? farmLabel(published.get(r.farmTenantId), registered.get(r.farmTenantId), hasWritten)
+                : null,
+            hasWritten,
         });
     }
     return out;
 }
 
-/** The participant who is not `me`, with their identity, or null. */
+/**
+ * The participant who is not `me`, as `me` is shown them, or null.
+ *
+ * `userId` is WITHHELD — null — while `me` opened the conversation and the
+ * other person has not written in it. Otherwise opening a conversation from a
+ * farm handle would hand a stranger the owner's id, and with it their photo
+ * (`/api/account/avatar/{userId}`), before that owner had said anything. Once
+ * they write, their id is on their messages anyway.
+ */
 export function counterpartyOf(
-    people: ReadonlyMap<string, PersonIdentityView> | undefined,
+    people: ReadonlyMap<string, ParticipantIdentity> | undefined,
     me: string,
+    initiatedByUserId: string,
 ): CounterpartyView | null {
     if (!people) return null;
     for (const [userId, identity] of people) {
-        if (userId !== me) return { userId, ...identity };
+        if (userId === me) continue;
+        const withheld = initiatedByUserId === me && !identity.hasWritten;
+        return {
+            userId: withheld ? null : userId,
+            displayName: identity.displayName,
+            farmName: identity.farmName,
+        };
     }
     return null;
 }
@@ -1292,7 +1347,7 @@ export async function readConversation(
             id: conversation.id,
             state: conversation.state,
             initiatedByUserId: conversation.initiatedByUserId,
-            counterparty: counterpartyOf(people, ctx.userId),
+            counterparty: counterpartyOf(people, ctx.userId, conversation.initiatedByUserId),
             lastMessageAt: conversation.lastMessageAt,
             lastReadAt: mine?.lastReadAt ?? null,
             olderCursor:
@@ -1303,7 +1358,7 @@ export async function readConversation(
             messages: messages.map((m) => ({
                 id: m.id,
                 senderUserId: m.senderUserId,
-                sender: people?.get(m.senderUserId) ?? NO_IDENTITY,
+                sender: identityOf(people?.get(m.senderUserId)),
                 body: m.deletedAt ? null : m.body,
                 createdAt: m.createdAt,
                 editedAt: m.editedAt,

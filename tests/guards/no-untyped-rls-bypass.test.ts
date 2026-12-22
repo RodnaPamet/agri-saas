@@ -445,7 +445,18 @@ describe('the typed bypass is actually USED — not a control that only exists',
         // file that already bypasses, so the FILE count is unchanged. Its own
         // reason rather than `channel-author-farm-handle`, which resolves a
         // handle, not a listing.
-        expect(sites.length).toBeLessThanOrEqual(34);
+        // 34 -> 35 (owner ruling 2026-12-22): ONE site in
+        // `usecases/direct-messages.ts`, reason `dm-farm-attribution`. A DM
+        // names the farm each person speaks as by its PUBLISHED public name,
+        // never the registered `Tenant.name`, which for a sole trader is often
+        // the person's own. `FarmBrand` is tenant-scoped and a DM is
+        // person-scoped, so a scoped read would see nothing; it runs only for
+        // conversations the caller was already admitted to, after the
+        // visibility check and outside any transaction (#1191), in a file
+        // that already bypasses, so the FILE count is unchanged. Its own
+        // reason rather than `channel-author-farm-handle`: same rule, other
+        // reader.
+        expect(sites.length).toBeLessThanOrEqual(35);
 
         // The floor, and it is an INVARIANT rather than a second hardcoded
         // number: every file that bypasses contains at least one call, so

@@ -3641,11 +3641,31 @@ in that conversation, or the farm alone, or a neutral «Потребител» /
 neutral, so it needs no rule.
 
 **There is one spelling, `usecases/person-attribution.ts`.** It holds the
-published-name read, the farm-name read and the acting-farm check (ACTIVE
+published-name read, the farm-name reads (registered and published), the
+`farmLabel` rule and the acting-farm check (ACTIVE
 membership of a live tenant, else `NOT_A_MEMBER_OF_THAT_FARM`). Channels'
 author line delegates to it. A third surface that names a person calls it; it
 does not copy it. `PersonProfile` has RLS DISABLED, so `published: true` is the
 only thing withholding a name.
+
+**A farm is NAMED by its PUBLISHED public name, not `Tenant.name`.** The
+registered name of a sole trader is often the person's own (OD2), and the
+public page withholds it on purpose. So `farmLabel` in the shared module takes
+an explicit `writerSpokeAsFarm`: the published name whenever the page is live
+(`FarmBrand.published` AND a `PublicFarmProfile` row), else the registered name
+only for a person who has WRITTEN in that conversation, else null. A recipient
+reached through a handle who has not answered is never shown by the registered
+name, including after the page is withdrawn. Channels keep showing the
+registered name; their author always wrote as that farm.
+
+**`counterparty.userId` is null while you opened the conversation and the
+other person has not written.** Otherwise a handle gives a stranger the
+owner's id, and with it their avatar. A block takes its target from a message.
+
+**A person awaiting deletion has no published name.** `resolvePublishedNames`
+filters on `deletionRequestedAt: null`, which covers channels and DMs alike. The
+#1655 notice says they stop being visible at once, and cancelling restores the
+name.
 
 **The farm is `ConversationParticipant.farmTenantId`, and the first write wins.**
 - At open, the opener's farm comes from the optional `tenantSlug`. The
