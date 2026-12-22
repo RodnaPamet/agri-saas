@@ -83226,65 +83226,73 @@
         ],
         "responses": {
           "200": {
-            "description": "The leases.",
+            "description": "The leases, wrapped in `{ leases }`.",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "allOf": [
-                      {
-                        "$ref": "#/components/schemas/ParcelLease"
-                      },
-                      {
-                        "type": "object",
-                        "properties": {
-                          "parcel": {
+                  "type": "object",
+                  "properties": {
+                    "leases": {
+                      "type": "array",
+                      "items": {
+                        "allOf": [
+                          {
+                            "$ref": "#/components/schemas/ParcelLease"
+                          },
+                          {
                             "type": "object",
                             "properties": {
-                              "id": {
-                                "type": "string"
-                              },
-                              "name": {
-                                "type": "string"
-                              },
-                              "location": {
-                                "type": [
-                                  "object",
-                                  "null"
-                                ],
+                              "parcel": {
+                                "type": "object",
                                 "properties": {
                                   "id": {
                                     "type": "string"
                                   },
                                   "name": {
                                     "type": "string"
+                                  },
+                                  "location": {
+                                    "type": [
+                                      "object",
+                                      "null"
+                                    ],
+                                    "properties": {
+                                      "id": {
+                                        "type": "string"
+                                      },
+                                      "name": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "name"
+                                    ]
                                   }
                                 },
                                 "required": [
                                   "id",
-                                  "name"
+                                  "name",
+                                  "location"
                                 ]
+                              },
+                              "paidPerPerson": {
+                                "type": "boolean",
+                                "description": "Its парцели and their owners are in the register, so its rent is paid out per person (`recordRentPayout`) and `recordLeasePayment` refuses it."
                               }
                             },
                             "required": [
-                              "id",
-                              "name",
-                              "location"
+                              "paidPerPerson"
                             ]
-                          },
-                          "paidPerPerson": {
-                            "type": "boolean",
-                            "description": "Its парцели and their owners are in the register, so its rent is paid out per person (`recordRentPayout`) and `recordLeasePayment` refuses it."
                           }
-                        },
-                        "required": [
-                          "paidPerPerson"
-                        ]
+                        ],
+                        "description": "One tenancy over one parcel. rentUnit is canonical and decides whether the obligation is settled in MONEY or in GRAIN — the two are not convertible, so a client must never sum across them. rentUnitRaw preserves what a person actually wrote."
                       }
-                    ],
-                    "description": "One tenancy over one parcel. rentUnit is canonical and decides whether the obligation is settled in MONEY or in GRAIN — the two are not convertible, so a client must never sum across them. rentUnitRaw preserves what a person actually wrote."
-                  }
+                    }
+                  },
+                  "required": [
+                    "leases"
+                  ]
                 }
               }
             }
@@ -83498,7 +83506,7 @@
           }
         },
         "responses": {
-          "200": {
+          "201": {
             "description": "The created lease.",
             "content": {
               "application/json": {
@@ -83644,45 +83652,53 @@
         ],
         "responses": {
           "200": {
-            "description": "The options.",
+            "description": "The options, wrapped in `{ parcels }`.",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "id": {
-                        "type": "string"
-                      },
-                      "name": {
-                        "type": "string"
-                      },
-                      "location": {
-                        "type": [
-                          "object",
-                          "null"
-                        ],
+                  "type": "object",
+                  "properties": {
+                    "parcels": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
                         "properties": {
                           "id": {
                             "type": "string"
                           },
                           "name": {
                             "type": "string"
+                          },
+                          "location": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name"
+                            ]
                           }
                         },
                         "required": [
                           "id",
-                          "name"
+                          "name",
+                          "location"
                         ]
                       }
-                    },
-                    "required": [
-                      "id",
-                      "name",
-                      "location"
-                    ]
-                  }
+                    }
+                  },
+                  "required": [
+                    "parcels"
+                  ]
                 }
               }
             }
@@ -84173,7 +84189,7 @@
       "get": {
         "operationId": "listLeasePayments",
         "summary": "Payments against a lease",
-        "description": "Newest settlement first.\n\nRaises NO lease-specific refusal, and that is worth knowing rather than discovering: an unknown `leaseId` returns an EMPTY ARRAY, not a 404. So a client cannot tell \"this lease has no payments\" from \"there is no such lease\" on this operation, and must not render the empty case as proof the lease exists. The write operations below do distinguish them.",
+        "description": "Newest settlement first.\n\nRaises NO lease-specific refusal, and that is worth knowing rather than discovering: an unknown `leaseId` answers with an EMPTY `payments`, not a 404. So a client cannot tell \"this lease has no payments\" from \"there is no such lease\" on this operation, and must not render the empty case as proof the lease exists. The write operations below do distinguish them.",
         "tags": [
           "Leases"
         ],
@@ -84206,14 +84222,22 @@
         ],
         "responses": {
           "200": {
-            "description": "The payments.",
+            "description": "The payments, wrapped in `{ payments }`.",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/LeasePayment"
-                  }
+                  "type": "object",
+                  "properties": {
+                    "payments": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/LeasePayment"
+                      }
+                    }
+                  },
+                  "required": [
+                    "payments"
+                  ]
                 }
               }
             }
@@ -84398,7 +84422,7 @@
           }
         },
         "responses": {
-          "200": {
+          "201": {
             "description": "The recorded payment.",
             "content": {
               "application/json": {
