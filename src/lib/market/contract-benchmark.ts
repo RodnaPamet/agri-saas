@@ -52,8 +52,9 @@ export interface MarketReference {
     /** Backend source slug, so the UI can name it (never "some market"). */
     source: string;
     /**
-     * The series' stage, so a screen can name it: `EXW` (ex-farm) or `FOB`
-     * (port) for ZarnoBorsa, EC's stage text, `PURCHASE` for МЗХ, or null.
+     * The series' stage, so a screen can name it: `EXW` (ex-farm) for
+     * ZarnoBorsa — never FOB, which is not a benchmark — EC's stage text,
+     * `PURCHASE` for МЗХ, or null.
      */
     stage: string | null;
 }

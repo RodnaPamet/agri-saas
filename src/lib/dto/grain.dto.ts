@@ -535,11 +535,10 @@ export const MarketReferenceSchema = z
         /** Backend source slug, so a UI can name the source rather than say "the market". */
         source: z.string(),
         /**
-         * The series' stage, so a UI can name it. For ZarnoBorsa `EXW` is
-         * ex-farm and `FOB` is the Black Sea port, which is NOT what a farmer
-         * is paid; EXW is preferred and FOB is used only when no live EXW
-         * exists. МЗХ is `PURCHASE`; EC carries its own stage text. Null when
-         * the series has none.
+         * The series' stage, so a UI can name it. ZarnoBorsa is always `EXW`
+         * (ex-farm): its FOB port quote is never a benchmark. МЗХ is
+         * `PURCHASE`; EC carries its own stage text. Null when the series has
+         * none.
          */
         stage: z.string().nullable(),
     })
