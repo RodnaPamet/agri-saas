@@ -2827,6 +2827,20 @@ would have been unreachable while looking perfectly implemented — the seventh
 instance of that shape in this repo. Every `admin/*` platform route is
 enumerated there individually for the same reason.
 
+**The console's SESSION door admits a PERSON, never a farm API key.** Every
+`/api/t/{slug}/admin/moderation/*` handler calls `assertModerationConsolePerson`
+(`@/lib/auth/moderation-console-gate`): `assertPlatformSupport`, then a 403
+`API_KEY_FAMILY_NOT_ENABLED` for any `ctx.apiKeyId`. An `iflk_` key on the
+platform farm with `*` resolves to `admin.manage`, and would otherwise record
+its decisions as `user:<the key's creator>`. Machine access is the keyed door.
+`moderation-console-api-key-refused` derives every handler in that directory.
+
+**And the console calls `useTenantApiUrl()`'s builder; it never interpolates
+it.** All five action buttons once requested `` `${apiUrl}/…` ``, which
+stringifies the function's source, so none reached a route while the queue
+(an SWR read) looked fine. `tenant-api-url-is-called` refuses that for every
+binding of the hook.
+
 ### P5.4b — statement dispatch, where the recipient's language is only knowable at send time
 
 `src/app-layer/jobs/statement-dispatch.ts`, every 10 minutes, draining
