@@ -570,11 +570,14 @@ async function unpublishFarmPages(tx: TxClient, tenantIds: string[]): Promise<st
     if (tenantIds.length === 0) return [];
     // Which of these farms have a page that is public or switched on. Read
     // first so the per-farm audit row says truthfully whether anything moved.
-    const brands = await tx.farmBrand.findMany({
-        where: { tenantId: { in: tenantIds }, OR: [{ published: true }, { projectedHandle: { not: null } }] },
-        select: { tenantId: true },
+    // Not a disclosure gate (nothing is shown from it), so a page a moderator
+    // already took down is included: its owner's switch goes off too.
+    const all = await tx.farmBrand.findMany({
+        where: { tenantId: { in: tenantIds } },
+        select: { tenantId: true, published: true, projectedHandle: true },
         // guardrail-allow: unbounded — at most one brand per farm the person solely owns.
     });
+    const brands = all.filter((b) => b.published || b.projectedHandle !== null);
     // #3759's helper, with `unpublish: true`: the owner's switch goes off and
     // `removedByModerationAt` is NOT written — an erasure is not a moderation
     // decision, and nothing is being held down that a restore would lift.
