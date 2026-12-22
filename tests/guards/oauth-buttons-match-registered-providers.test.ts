@@ -28,6 +28,15 @@
  * It does NOT check that the button renders for a given env. `appleAvailable`
  * comes from `getProviders()` at runtime, and a rendered test would need the
  * whole page's effect chain; the honest statement is that the wiring exists.
+ *
+ * ## One provider is hidden on purpose (owner ruling 2026-12-21)
+ *
+ * Microsoft Entra stays REGISTERED (Entra provider rows, group mappings and
+ * role sync keep working) but the web offers no button: production's Entra app
+ * admits a single directory (#2140), so most farmers who tapped it failed.
+ * `HIDDEN_ON_WEB` records that with its reason, and the inverse assertion
+ * fails if the button comes back without the entry being removed — an
+ * exemption with no check is how a hidden option silently returns.
  */
 import { readCatalogue } from '../helpers/catalogue';
 import { readFileSync } from 'fs';
@@ -60,6 +69,15 @@ const REGISTERED_VIA: Record<(typeof OAUTH_PROVIDERS)[number], RegExp> = {
     apple: /from 'next-auth\/providers\/apple'/,
 };
 
+/**
+ * Registered but deliberately NOT offered on the web, each with its reason.
+ */
+const HIDDEN_ON_WEB: Partial<Record<(typeof OAUTH_PROVIDERS)[number], string>> = {
+    'microsoft-entra-id':
+        'owner ruling 2026-12-21: the production Entra app admits one directory (#2140), so most farmers who tap it fail',
+};
+const OFFERED = OAUTH_PROVIDERS.filter((p) => !(p in HIDDEN_ON_WEB));
+
 describe('every registerable OAuth provider is reachable from /login', () => {
     it('each provider is genuinely registerable in auth.ts', () => {
         // Positive control. If `auth.ts` stopped importing one of these the
@@ -70,7 +88,20 @@ describe('every registerable OAuth provider is reachable from /login', () => {
         expect(missing).toEqual([]);
     });
 
-    it.each(OAUTH_PROVIDERS)('the login page can sign in with %s', (provider) => {
+    it('offers at least one provider (the exemption cannot empty the population)', () => {
+        expect(OFFERED.length).toBeGreaterThan(0);
+        console.log(`[oauth-buttons] ${OFFERED.length} offered, ${Object.keys(HIDDEN_ON_WEB).length} hidden on web`);
+    });
+
+    it.each(Object.keys(HIDDEN_ON_WEB))('%s is hidden on the web: no button, no label', (provider) => {
+        expect(LOGIN).not.toContain(`handleOAuthSignIn('${provider}')`);
+        for (const loc of ['en', 'bg']) {
+            const login = readCatalogue(loc).login as Record<string, unknown> | undefined;
+            expect({ loc, label: login?.continueWithMicrosoft }).toEqual({ loc, label: undefined });
+        }
+    });
+
+    it.each(OFFERED)('the login page can sign in with %s', (provider) => {
         // THE #1673 ASSERTION. `apple` failed this: registered server-side,
         // absent from the page.
         expect(LOGIN).toContain(`handleOAuthSignIn('${provider}')`);
