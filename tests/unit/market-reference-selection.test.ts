@@ -31,9 +31,25 @@ jest.mock('@/lib/observability/logger', () => ({
     logger: { warn: jest.fn(), info: jest.fn(), error: jest.fn() },
 }));
 
-import { getMarketReferences } from '@/app-layer/usecases/trends';
+import { getMarketReferences, isPerTonneUnit } from '@/app-layer/usecases/trends';
+import { MZH_CURRENCY, MZH_UNIT } from '@/app-layer/jobs/mzh-prices-pull';
+import { ZARNOBORSA_UNIT } from '@/app-layer/jobs/zarnoborsa-ingest';
 
 const d = (iso: string) => new Date(`${iso}T00:00:00.000Z`);
+
+/**
+ * The unit each source REALLY stores. This used to default every series to
+ * `'EUR/t'`, which is ZarnoBorsa's and EC's spelling but not МЗХ's (`'t'`,
+ * with the currency in its own column) — so every МЗХ test here passed while
+ * the production filter refused every МЗХ row. A fixture that agrees with the
+ * filter instead of with the data cannot find a filter that disagrees with
+ * the data.
+ */
+const UNIT_BY_SOURCE: Record<string, string> = {
+    mzh: MZH_UNIT,
+    zarnoborsa: ZARNOBORSA_UNIT,
+    'ec-agrifood': 'EUR/t',
+};
 
 /** One series row as the query selects it. */
 function series(opts: {
@@ -50,8 +66,8 @@ function series(opts: {
         id: opts.id,
         commodity: opts.commodity ?? 'wheat',
         source: opts.source ?? 'ec-agrifood',
-        currency: opts.currency ?? 'EUR',
-        unit: opts.unit ?? 'EUR/t',
+        currency: opts.currency ?? (opts.source === 'mzh' ? MZH_CURRENCY : 'EUR'),
+        unit: opts.unit ?? UNIT_BY_SOURCE[opts.source ?? 'ec-agrifood'] ?? 'EUR/t',
         stage: opts.stage,
         points: [{ date: d(opts.date ?? '2026-07-20'), price: opts.price }],
     };
@@ -245,6 +261,59 @@ describe('МЗХ ranks above EC and below ZarnoBorsa (#3136)', () => {
         // Beside its neighbours, so a filter narrowed to mzh alone fails too.
         expect(arg.where.source.in).toContain('zarnoborsa');
         expect(arg.where.source.in).toContain('ec-agrifood');
+    });
+});
+
+describe('МЗХ is SELECTED with its real unit (owner rulings 2026-11-16, 2026-12-18)', () => {
+    // МЗХ stores `unit: 't'`, and the old `/\/t$/i` filter refused it, so the
+    // rank above EC never applied to a real row.
+    const NOW = d('2026-12-18');
+    const zbFresh = () => series({ id: 'zb', stage: 'EXW', price: 188.65, source: 'zarnoborsa', date: '2026-12-15' });
+    const zbStale = () => series({ id: 'zb', stage: 'EXW', price: 188.65, source: 'zarnoborsa', date: '2026-11-19' });
+    const mzh = () => series({ id: 'mzh', stage: 'PURCHASE', price: 192, source: 'mzh', date: '2026-12-02' });
+    const ec = () => series({ id: 'ec', stage: NATIONAL, price: 183.29, source: 'ec-agrifood', date: '2026-12-14' });
+
+    it('the fixture carries the real МЗХ unit and currency, not EUR/t', () => {
+        expect(mzh().unit).toBe(MZH_UNIT);
+        expect(mzh().unit).toBe('t');
+        expect(mzh().currency).toBe('EUR');
+    });
+
+    it('1. a FRESH ZarnoBorsa price leads', async () => {
+        feedRows([ec(), mzh(), zbFresh()]);
+        expect((await getMarketReferences(['wheat'], NOW)).get('wheat')).toMatchObject({ source: 'zarnoborsa', pricePerTonne: 188.65 });
+    });
+
+    it('2. with ZarnoBorsa stale, МЗХ wins — in EUR, at its own figure, unconverted', async () => {
+        feedRows([ec(), zbStale(), mzh()]);
+        expect((await getMarketReferences(['wheat'], NOW)).get('wheat')).toEqual({
+            commodity: 'wheat',
+            pricePerTonne: 192,
+            currency: 'EUR',
+            observedAt: '2026-12-02',
+            source: 'mzh',
+        });
+    });
+
+    it('3. with no ZarnoBorsa and no МЗХ, the EC average', async () => {
+        feedRows([ec()]);
+        expect((await getMarketReferences(['wheat'], NOW)).get('wheat')?.source).toBe('ec-agrifood');
+    });
+
+    it('МЗХ beats EC with ZarnoBorsa absent, in either row order', async () => {
+        for (const rows of [[ec(), mzh()], [mzh(), ec()]]) {
+            feedRows(rows);
+            expect((await getMarketReferences(['wheat'], NOW)).get('wheat')?.source).toBe('mzh');
+        }
+    });
+});
+
+describe('isPerTonneUnit', () => {
+    it.each(['EUR/t', 't', 'T', 'eur/t', ' EUR/t '])('accepts %p', (u) => {
+        expect(isPerTonneUnit(u)).toBe(true);
+    });
+    it.each(['USD/bu', 'USd/bu', 'EUR/1000l', 'USD/mt', 'mt', 'EUR/kg', 'kg', '', 'EUR/ t', 'lt'])('refuses %p', (u) => {
+        expect(isPerTonneUnit(u)).toBe(false);
     });
 });
 

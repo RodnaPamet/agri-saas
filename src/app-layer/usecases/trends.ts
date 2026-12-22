@@ -814,6 +814,24 @@ function isBetter(
     return candidate.observedAt.getTime() > incumbent.observedAt.getTime();
 }
 
+/**
+ * Whether a series' `unit` is a price PER TONNE — the only base
+ * `getMarketReferences` compares on.
+ *
+ * Accepts both spellings in the store: `EUR/t` (ZarnoBorsa, EC, overrides)
+ * and a bare `t` (МЗХ, `MZH_UNIT`, whose currency lives in its own column).
+ * The bare form failed the old `/\/t$/i` test, so МЗХ was never SELECTED as a
+ * benchmark however its rank was set — the 2026-11-16 and 2026-12-18 rulings
+ * were inert. The unit is part of the series' unique key, so the fix is here
+ * rather than in the constant: changing it would start a second МЗХ series.
+ *
+ * Still refused: per-bushel (`USd/bu`), per-1000-litres (`EUR/1000l`), and
+ * `USD/mt` — anything whose last segment is not exactly `t`.
+ */
+export function isPerTonneUnit(unit: string): boolean {
+    return /(^|\/)t$/i.test(unit.trim());
+}
+
 export async function getMarketReferences(
     commodities: readonly string[],
     now: Date = new Date(),
@@ -881,7 +899,7 @@ export async function getMarketReferences(
         if (!latest) continue;
         // Per-tonne only. A per-bushel quote is a different base, and the
         // no-conversion invariant forbids making it look like the same one.
-        if (!/\/t$/i.test(s.unit)) continue;
+        if (!isPerTonneUnit(s.unit)) continue;
 
         // National figure first, then a named delivery point. See
         // NATIONAL_AVERAGE_STAGE.
@@ -962,7 +980,7 @@ export async function getMarketReferences(
         // excluded here by design — `getMarketReferences` answers "what is a
         // tonne of this crop worth", and the pull job's comment says the same
         // filter is why diesel can never reach it.
-        if (!/\/t$/i.test(o.unit)) continue;
+        if (!isPerTonneUnit(o.unit)) continue;
 
         byCommodity.set(o.commodity, {
             commodity: o.commodity as MarketReference['commodity'],
