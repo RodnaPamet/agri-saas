@@ -22,10 +22,14 @@
  *     stayed green — and 503ing the API because background jobs stopped would
  *     turn a degraded deployment into an outage.
  *
- * The owner chose this over a second uptime check that pages (#2825), on the
- * ground that there is one inbox and no rota, so a transient worker blip
- * waking somebody is a real cost. The consequence is stated plainly: this is a
- * READING, and somebody still has to look at it.
+ * The owner first chose this over a second uptime check that pages (#2825), on
+ * the ground that there is one inbox and no rota, so a transient worker blip
+ * waking somebody is a real cost. Before the national launch the owner
+ * reversed that (2026-12-21): a second uptime check now reads THIS field by
+ * JSON path and emails after `stale` holds for 15 minutes from more than one
+ * region — see `infra/alerts/worker-heartbeat.yml`. The capability itself is
+ * unchanged and still never 503s the probe; the alert is a separate check on
+ * the same URL, so the field's states are a contract that check depends on.
  *
  * ## The three states, and why `unknown` is one of them
  *
