@@ -29,10 +29,27 @@ import path from 'path';
 import { blankNonCode } from '../helpers/blank-non-code';
 import { collectSourceFiles, REPO_ROOT } from '../helpers/collect-files';
 
-const CLIENT_DIRECTIVE = /^(?:\s|\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)*['"]use client['"]/;
-
+/**
+ * True when the module's first statement is `'use client'`. A linear scan
+ * past whitespace and comments rather than one regex: an alternation of
+ * `\s` and comment forms under `*` can match the same text several ways and
+ * backtrack exponentially (CodeQL js/redos).
+ */
 export function isClientModule(source: string): boolean {
-    return CLIENT_DIRECTIVE.test(source);
+    let i = 0;
+    for (;;) {
+        while (i < source.length && /\s/.test(source[i])) i++;
+        if (source.startsWith('//', i)) {
+            const nl = source.indexOf('\n', i);
+            if (nl === -1) return false;
+            i = nl + 1;
+        } else if (source.startsWith('/*', i)) {
+            const end = source.indexOf('*/', i + 2);
+            if (end === -1) return false;
+            i = end + 2;
+        } else break;
+    }
+    return source.startsWith(`'use client'`, i) || source.startsWith(`"use client"`, i);
 }
 
 /** Names a server file imports by `{ … }` from each module specifier. */
@@ -71,6 +88,9 @@ describe('proof — the detector separates the two shapes', () => {
         expect(isClientModule(`'use client';\nexport const X = 1;`)).toBe(true);
         expect(isClientModule(`/** doc */\n"use client";\n`)).toBe(true);
         expect(isClientModule(`import x from 'y';\n'use client';`)).toBe(false);
+        expect(isClientModule(`// note\n/* a */ /* b */\n'use client'`)).toBe(true);
+        // The CodeQL input shape: answers at once, and says no.
+        expect(isClientModule('/*' + '*//*'.repeat(50_000))).toBe(false);
     });
 
     it('treats a component as safe and a constant or helper as a value', () => {
