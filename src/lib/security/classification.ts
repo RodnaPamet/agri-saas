@@ -83,6 +83,12 @@ export const DATA_CLASSIFICATION: readonly FieldClassification[] = [
         reason: 'AES-256-GCM via totp-crypto.ts',
     },
     {
+        model: 'TenantIdentityProvider',
+        field: 'secretEncrypted',
+        tier: 'ALREADY_SECURED',
+        reason: 'OIDC client secret, AES-256-GCM via sso-provider-config.ts',
+    },
+    {
         model: 'UserMfaEnrollment',
         field: 'backupCodesHashJson',
         tier: 'ALREADY_SECURED',

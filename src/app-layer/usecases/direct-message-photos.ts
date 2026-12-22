@@ -48,6 +48,7 @@ import { logger } from '@/lib/observability/logger';
 import { getStorageProvider } from '@/lib/storage';
 import { sniffMimeType } from '@/lib/storage/mime-sniff';
 import { scanOrRefuse } from '@/lib/upload/ingest';
+import { assertChatMediaRoom, recordingChatMedia, reserveChatMedia } from '@/lib/upload/person-media-quota';
 import { runInUserContext } from '@/lib/db-context';
 import { publishPersonEvent } from '@/lib/notifications/notification-bus';
 import type { UserContext } from '@/app-layer/types';
@@ -167,6 +168,10 @@ export async function sendDirectPhoto(
     // farm costs neither.
     const actingFarmId = await resolveActingFarmId(ctx.userId, input.tenantSlug);
 
+    // A full person is told so before the bytes are scanned and decoded;
+    // `reserveChatMedia` asks again under a lock, and that answer decides.
+    await assertChatMediaRoom(ctx, input.bytes.byteLength);
+
     // SCAN FIRST, on the ORIGINAL bytes — the order is the whole safety
     // argument and I had it backwards in the first draft.
     //
@@ -219,7 +224,8 @@ export async function sendDirectPhoto(
         maxSizeBytes: DM_PHOTO_MAX_BYTES,
     });
 
-    const message = await prisma.$transaction(async (tx) => {
+    const message = await recordingChatMedia(ctx, key, () => prisma.$transaction(async (tx) => {
+        await reserveChatMedia(tx, ctx.userId, written.sizeBytes);
         const created = await tx.directMessage.create({
             data: {
                 conversationId: input.conversationId,
@@ -243,7 +249,7 @@ export async function sendDirectPhoto(
         });
         await recordActingFarmOnce(tx, input.conversationId, ctx.userId, actingFarmId);
         return created;
-    });
+    }));
 
     // After the transaction and directly, not through `afterCommit` — a bare
     // `$transaction` opens no db-context scope (#1619).

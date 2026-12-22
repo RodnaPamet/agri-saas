@@ -1,9 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
+import { signInConfigOf } from '@/lib/security/sso-provider-config';
 import { SamlConfigSchema } from '@/app-layer/schemas/sso-config.schemas';
 import {
     buildSamlInstance,
     generateAuthnRequest,
+    newSamlRequestId,
+    type SamlRelayState,
 } from '@/lib/security/saml-client';
 import { ssoLog, generateSsoRequestId } from '@/lib/security/sso-logging';
 import { env } from '@/env';
@@ -79,7 +82,7 @@ export const GET = withApiErrorHandling(async (req: NextRequest) => {
     }
 
     // ── Parse SAML config ──
-    const configResult = SamlConfigSchema.safeParse(provider.configJson);
+    const configResult = SamlConfigSchema.safeParse(signInConfigOf(provider));
     if (!configResult.success) {
         ssoLog('error', 'Invalid SAML configuration', {
             requestId, tenantSlug, providerType: 'SAML',
@@ -89,13 +92,12 @@ export const GET = withApiErrorHandling(async (req: NextRequest) => {
     }
     const samlConfig = configResult.data;
 
-    if (!samlConfig.ssoUrl || !samlConfig.entityId) {
-        // If metadataUrl was provided but not ssoUrl/entityId, we need to handle that
-        // For now, require explicit ssoUrl + entityId
-        ssoLog('error', 'SAML config missing ssoUrl or entityId', {
+    if (!samlConfig.ssoUrl || !samlConfig.entityId || !samlConfig.certificate) {
+        // The schema also accepts a metadataUrl alone, which nothing fetches yet.
+        ssoLog('error', 'SAML config missing ssoUrl, entityId or certificate', {
             tenantSlug, providerType: 'SAML', providerId: provider.id, stage: 'config_load',
         });
-        throw configurationError('SAML configuration incomplete — ssoUrl and entityId required');
+        throw configurationError('SAML configuration incomplete — ssoUrl, entityId and certificate required');
     }
 
     // ── Build SAML instance ──
@@ -103,13 +105,20 @@ export const GET = withApiErrorHandling(async (req: NextRequest) => {
     const callbackUrl = `${baseUrl}/api/auth/sso/saml/callback`;
     const spIssuer = `${baseUrl}/saml/metadata/${tenant.slug}`;
 
-    const saml = buildSamlInstance(samlConfig, callbackUrl, spIssuer);
+    // The request ID travels in the bound cookie, so the callback can require
+    // a response to the request THIS browser sent.
+    const samlRequestId = newSamlRequestId();
+    const saml = buildSamlInstance(samlConfig, callbackUrl, spIssuer, {
+        providerId: provider.id,
+        requestId: samlRequestId,
+    });
 
     // ── RelayState is a random token; the context is in a bound cookie (#3205) ──
-    const { state: relayState, cookie: flowCookie } = sealSsoFlow({
+    const { state: relayState, cookie: flowCookie } = sealSsoFlow<SamlRelayState>({
         tenantSlug: tenant.slug,
         providerId: provider.id,
         returnTo,
+        requestId: samlRequestId,
     });
 
     // ── Generate AuthnRequest and redirect ──

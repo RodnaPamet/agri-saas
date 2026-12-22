@@ -109,6 +109,18 @@ describe('updateTenantMfaPolicy', () => {
         expect(r).toBeTruthy();
     });
 
+    it('leaves the session cap alone when it is omitted, and clears it on null', async () => {
+        const capWritten = async (input: object) => {
+            mockSettingsUpsert.mockClear();
+            await updateTenantMfaPolicy(makeRequestContext('ADMIN'), { mfaPolicy: 'OPTIONAL', ...input } as never);
+            return (mockSettingsUpsert.mock.calls[0][0] as { update: { sessionMaxAgeMinutes?: unknown } }).update.sessionMaxAgeMinutes;
+        };
+        // `undefined` is Prisma's "do not write this column".
+        expect(await capWritten({})).toBeUndefined();
+        expect(await capWritten({ sessionMaxAgeMinutes: null })).toBeNull();
+        expect(await capWritten({ sessionMaxAgeMinutes: 60 })).toBe(60);
+    });
+
     it('skips the lockout check when policy is OPTIONAL', async () => {
         await updateTenantMfaPolicy(makeRequestContext('ADMIN'), {
             mfaPolicy: 'OPTIONAL',

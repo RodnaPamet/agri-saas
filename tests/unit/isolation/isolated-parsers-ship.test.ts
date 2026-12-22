@@ -20,7 +20,7 @@ const ROOT = path.resolve(__dirname, '../../..');
 const read = (rel: string) => readFileSync(path.join(ROOT, rel), 'utf8');
 
 /** Every module that runs a program, and so every place a package is named. */
-const PROGRAM_FILES = ['src/lib/files/strip-pdf-metadata.ts', 'src/lib/spatial/parse.ts'];
+const PROGRAM_FILES = ['src/lib/files/metered-pdf-lib.ts', 'src/lib/spatial/parse.ts'];
 
 function loadedPackages(source: string): string[] {
     return [...source.matchAll(/\bload\('((?:@[^/']+\/)?[^/']+)/g)].map((m) => m[1]);

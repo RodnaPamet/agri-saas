@@ -15,11 +15,13 @@ import { buttonVariants } from '@/components/ui/button-variants';
 import { InfoTooltip } from '@/components/ui/tooltip';
 import { ToggleGroup } from '@/components/ui/toggle-group';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { CopyText } from '@/components/ui/copy-text';
 import { InlineNotice } from '@/components/ui/inline-notice';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { Heading } from '@/components/ui/typography';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
 import { cn } from '@/lib/cn';
+import { SSO_SECRET_MASK } from '@/lib/security/sso-secret-mask';
 
 interface SsoProvider {
     id: string;
@@ -28,6 +30,8 @@ interface SsoProvider {
     isEnabled: boolean;
     isEnforced: boolean;
     emailDomains: string[];
+    verifiedDomains: string[];
+    pendingDomains: { domain: string; host: string; value: string }[];
     configJson: Record<string, unknown>;
     createdAt: string;
     updatedAt: string;
@@ -60,6 +64,7 @@ export default function SsoAdminPage() {
     const [tab, setTab] = useState<Tab>('OIDC');
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
+    const [checking, setChecking] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [success, setSuccess] = useState<string | null>(null);
     const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
@@ -160,20 +165,14 @@ export default function SsoAdminPage() {
             ? {
                 issuer: oidcIssuer,
                 clientId: oidcClientId,
-                // Don't send masked value back
-                ...(oidcClientSecret !== '••••••••' && { clientSecret: oidcClientSecret }),
-                ...(existingProvider && oidcClientSecret === '••••••••' && {
-                    clientSecret: (existingProvider.configJson as Record<string, string>).clientSecret,
-                }),
+                // Left out, the stored one is kept.
+                ...(oidcClientSecret !== SSO_SECRET_MASK && { clientSecret: oidcClientSecret }),
                 scopes: oidcScopes.split(/\s+/).filter(Boolean),
             }
             : {
                 entityId: samlEntityId,
                 ssoUrl: samlSsoUrl,
-                ...(samlCertificate !== '••••••••' && { certificate: samlCertificate }),
-                ...(existingProvider && samlCertificate === '••••••••' && {
-                    certificate: (existingProvider.configJson as Record<string, string>).certificate,
-                }),
+                ...(samlCertificate !== SSO_SECRET_MASK && { certificate: samlCertificate }),
                 ...(samlNameIdFormat && { nameIdFormat: samlNameIdFormat }),
             };
 
@@ -204,6 +203,33 @@ export default function SsoAdminPage() {
             setError((err as Error).message);
         } finally {
             setSaving(false);
+        }
+    }
+
+    // ── Email domain proof ──
+    async function handleCheckDomains() {
+        if (!existingProvider) return;
+        setError(null);
+        setSuccess(null);
+        setChecking(true);
+        try {
+            const res = await fetch(apiUrl('/sso'), {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ id: existingProvider.id, action: 'verify-domains' }),
+            });
+            if (!res.ok) {
+                setError(t('unknownError'));
+                return;
+            }
+            const updated: SsoProvider = await res.json();
+            setProviders((list) => list.map((p) => (p.id === updated.id ? updated : p)));
+            if (updated.pendingDomains.length > 0) setError(t('domainsStillPending'));
+            else setSuccess(t('domainsChecked'));
+        } catch {
+            setError(t('unknownError'));
+        } finally {
+            setChecking(false);
         }
     }
 
@@ -343,6 +369,44 @@ export default function SsoAdminPage() {
                         <span className="text-xs text-content-subtle mt-0.5">{t('commaSeparated')}</span>
                     </div>
                 </div>
+
+                {existingProvider && existingProvider.verifiedDomains.length > 0 && (
+                    <p className="text-xs text-content-muted mt-3" id="sso-domains-verified">
+                        {t('domainsVerified', { domains: existingProvider.verifiedDomains.join(', ') })}
+                    </p>
+                )}
+                {existingProvider && existingProvider.pendingDomains.length > 0 && (
+                    <div className="mt-3 space-y-tight" id="sso-domains-pending">
+                        <InlineNotice variant="warning">{t('domainsPending')}</InlineNotice>
+                        {existingProvider.pendingDomains.map((d) => (
+                            <div key={d.domain} className="space-y-tight">
+                                <CopyText
+                                    value={d.host}
+                                    label={t('copyRecord')}
+                                    successMessage={t('recordCopied')}
+                                    errorMessage={t('unknownError')}
+                                    truncate
+                                >{d.host}</CopyText>
+                                <CopyText
+                                    value={d.value}
+                                    label={t('copyRecord')}
+                                    successMessage={t('recordCopied')}
+                                    errorMessage={t('unknownError')}
+                                    truncate
+                                >{d.value}</CopyText>
+                            </div>
+                        ))}
+                        <Button
+                            variant="secondary"
+                            onClick={handleCheckDomains}
+                            disabled={checking}
+                            loading={checking}
+                            id="sso-check-domains-btn"
+                        >
+                            {t('checkDomains')}
+                        </Button>
+                    </div>
+                )}
 
                 {/* Protocol-specific fields */}
                 {tab === 'OIDC' ? (

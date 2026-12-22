@@ -963,9 +963,18 @@ export async function updateCostEntry(
             input.allocationParcelIds !== undefined
                 ? input.allocationParcelIds
                 : existing.allocationParcels.map((p) => p.parcelId);
+        // The crop belongs to the CROP basis alone, so moving to another basis
+        // takes it away even when the caller does not mention it.
+        const resultingCommodity =
+            input.commodityCanonical !== undefined
+                ? input.commodityCanonical
+                : resultingBasis === 'CROP'
+                    ? existing.commodityCanonical
+                    : null;
         assertAllocationBasis({
             allocationBasis: resultingBasis,
             allocationParcelIds: resultingParcelIds,
+            commodityCanonical: resultingCommodity,
             plantingId: input.plantingId !== undefined ? input.plantingId : existing.plantingId,
             parcelId: input.parcelId !== undefined ? input.parcelId : existing.parcelId,
             locationId: input.locationId !== undefined ? input.locationId : existing.locationId,
@@ -974,6 +983,9 @@ export async function updateCostEntry(
         await assertFksBelongToTenant(db, ctx, input);
         if (input.invoiceFileId) await assertUsableInvoice(db, ctx, input.invoiceFileId);
 
+        if ((resultingCommodity ?? null) !== (existing.commodityCanonical ?? null)) {
+            data.commodityCanonical = resultingCommodity ?? null;
+        }
         const record = await CostEntryRepository.update(db, ctx, id, data);
 
         // Rewritten whenever the resulting subset differs from what is

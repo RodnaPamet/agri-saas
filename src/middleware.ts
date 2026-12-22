@@ -237,15 +237,13 @@ async function authMiddleware(req: NextRequest): Promise<NextResponse> {
 
     // ── 2b. Reject a token whose session is no longer valid ──
     //
-    // The `jwt` callback signals three distinct failure modes by setting
+    // The `jwt` callback signals its failure modes by setting
     // `token.error`, and until this check existed NOTHING READ ANY OF THEM:
     //
     //   SessionRevoked        admin revoke, expiry, maxConcurrentSessions
     //                         eviction, or a User.sessionVersion bump
     //   MfaDependencyFailure  a FAIL-CLOSED MFA check could not complete
     //                         — so it was failing OPEN
-    //   EntraGroupGateDenied  Entra group gate refused
-    //                         (lib/auth/entra-group-sync.ts)
     //
     // There was a FOURTH, `RefreshTokenError`, set when the proactive OAuth
     // refresh failed. #1986 removed that refresh, so the producer is gone and

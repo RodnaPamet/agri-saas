@@ -57,6 +57,7 @@ import { mintAppleClientSecret } from '@/lib/auth/apple-client-secret';
 import { secureCookiesEnabled } from '@/lib/auth/secure-cookies';
 import { redeemPendingInvites } from '@/lib/auth/invite-redemption';
 import { markEmailVerifiedByIdp } from '@/lib/auth/email-verified-by-idp';
+import { farmsHeldByEntraGate } from '@/lib/auth/entra-gate';
 import { NO_FACTORS } from '@/lib/auth/mfa-requirement';
 import { isAccessPending } from '@/lib/auth/access-pending';
 import { isAgeConfirmationPending } from '@/lib/legal/age';
@@ -161,7 +162,7 @@ declare module 'next-auth' {
         };
         /**
          * The `jwt` callback's soft-error flag (`SessionRevoked`,
-         * `MfaDependencyFailure`, `EntraGroupGateDenied`), surfaced so `auth()`
+         * `MfaDependencyFailure`), surfaced so `auth()`
          * can refuse it in Node (#3200). Never sent to a client: `auth()`
          * returns null instead of a session carrying it.
          */
@@ -245,8 +246,11 @@ declare module 'next-auth/jwt' {
         /** Operational session row id (Epic C.3). */
         userSessionId?: string;
         /**
-         * Soft-error flag — `SessionRevoked` / `MfaDependencyFailure` /
-         * `EntraGroupGateDenied`. Middleware denies any non-empty value.
+         * Soft-error flag — `SessionRevoked` / `MfaDependencyFailure`.
+         * Middleware denies any non-empty value, and so does every route that
+         * mints a credential from a token (`isUsableSessionToken`). It refuses the
+         * WHOLE session, so a reason that concerns one farm does not belong here:
+         * the Entra gate's verdict is on the membership.
          *
          * `RefreshTokenError` was a fourth producer until #1986 removed the
          * proactive OAuth refresh. Its removal is a user-facing improvement
@@ -326,10 +330,15 @@ async function applyMembershipClaims(
             : null;
         token.accountCreatedAt = dbUser.createdAt.getTime();
 
+        // A farm whose Entra group gate refused this person is not one a token
+        // may name. The other farms stay.
+        const heldFarms = await farmsHeldByEntraGate(dbUser.tenantMemberships);
+        const openMemberships = dbUser.tenantMemberships.filter((m) => !heldFarms.has(m.tenantId));
+
         // Active tenant memberships, capped at MAX_JWT_MEMBERSHIPS so the
         // cookie stays bounded; `membershipsTruncated` flags the rare
         // over-cap case for the middleware gate.
-        token.memberships = dbUser.tenantMemberships
+        token.memberships = openMemberships
             .slice(0, MAX_JWT_MEMBERSHIPS)
             .map((m) => ({
                 slug: m.tenant.slug,
@@ -337,7 +346,7 @@ async function applyMembershipClaims(
                 tenantId: m.tenantId,
             }));
         token.membershipsTruncated =
-            dbUser.tenantMemberships.length > MAX_JWT_MEMBERSHIPS;
+            openMemberships.length > MAX_JWT_MEMBERSHIPS;
 
         // Same pattern (and cap) for the org layer so the middleware can
         // gate `/org/:slug/*` with no DB hit.
@@ -857,6 +866,42 @@ export const authOptions: NextAuthOptions = {
                     });
                 }
 
+                // ── EI-1 — extract AAD security-group membership from the ID
+                //    token so the Epic EI-2 mapper has the raw group list. The
+                //    `groups` claim is omitted for users in > ~200 groups
+                //    (Entra sets `_claim_names.groups` instead) — fall back to
+                //    a Graph `/me/memberOf` fetch in that overage case. A Graph
+                //    failure is reported as incomplete and never blocks sign-in.
+                if (account.provider === 'microsoft-entra-id') {
+                    const { resolveEntraGroupClaims } = await import(
+                        '@/lib/auth/entra-group-claims'
+                    );
+                    const { groups, overage, complete } = await resolveEntraGroupClaims({
+                        profile,
+                        accessToken: account.access_token as string | undefined,
+                    });
+                    // The resolved `groups` are consumed in-callback by EI-3's
+                    // group sync (below) — NOT persisted on the token: an
+                    // unbounded array of group GUIDs would bloat the JWT cookie
+                    // for the overage population with no downstream reader. Only
+                    // the bounded overage flag rides along.
+                    token.aadGroupsOverage = overage;
+
+                    // ── EI-3 — sync the role and record the group gate's
+                    //    verdict for every farm this person belongs to. BEFORE
+                    //    the claims are read, so this very token carries the
+                    //    result: the synced role, and no farm whose gate
+                    //    refused them. Not from an incomplete list: the
+                    //    verdict outlives this session, so an outage would
+                    //    keep a member out until their next good sign-in.
+                    if (complete) {
+                        const { syncEntraMembershipsAtSignIn } = await import(
+                            '@/lib/auth/entra-group-sync'
+                        );
+                        await syncEntraMembershipsAtSignIn({ userId: user.id, aadGroups: groups });
+                    }
+                }
+
                 await applyMembershipClaims(token, user.id);
 
                 if (isIdpProvider(account.provider)) {
@@ -865,52 +910,6 @@ export const authOptions: NextAuthOptions = {
                     // The three token fields that stood here left with the
                     // refresh they existed for — see the JWT declaration.
                     token.provider = account.provider;
-                }
-
-                // ── EI-1 — extract AAD security-group membership from the ID
-                //    token so the Epic EI-2 mapper has the raw group list. The
-                //    `groups` claim is omitted for users in > ~200 groups
-                //    (Entra sets `_claim_names.groups` instead) — fall back to
-                //    a Graph `/me/memberOf` fetch in that overage case. A Graph
-                //    failure resolves to [] and never blocks sign-in.
-                if (account.provider === 'microsoft-entra-id') {
-                    const { resolveEntraGroupClaims } = await import(
-                        '@/lib/auth/entra-group-claims'
-                    );
-                    const { groups, overage } = await resolveEntraGroupClaims({
-                        profile,
-                        accessToken: account.access_token as string | undefined,
-                    });
-                    // The resolved `groups` are consumed in-callback by EI-3's
-                    // role sync (below) — NOT persisted on the token: an
-                    // unbounded array of group GUIDs would bloat the JWT cookie
-                    // for the overage population with no downstream reader. Only
-                    // the bounded overage flag rides along.
-                    token.aadGroupsOverage = overage;
-
-                    // ── EI-3 — sync the active-tenant membership role from the
-                    //    tenant's group → role mappings, and enforce the group
-                    //    gate. Scoped to the primary tenant (the session's
-                    //    active tenant). A failure here must never block
-                    //    sign-in, so it's best-effort.
-                    if (token.tenantId && token.userId) {
-                        try {
-                            const { syncEntraMembershipRole, applyEntraSyncToToken } =
-                                await import('@/lib/auth/entra-group-sync');
-                            const activeTenantId = token.tenantId;
-                            const result = await syncEntraMembershipRole({
-                                userId: token.userId,
-                                tenantId: activeTenantId,
-                                aadGroups: groups,
-                            });
-                            applyEntraSyncToToken(token, activeTenantId, result);
-                        } catch (err) {
-                            edgeLogger.error('Entra group role-sync failed', {
-                                component: 'entra',
-                                error: err instanceof Error ? err.message : String(err),
-                            });
-                        }
-                    }
                 }
 
                 // ── Terms acceptance (P3.1 / #1376) ──

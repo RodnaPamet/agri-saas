@@ -298,7 +298,7 @@ describeFn('invite-redemption usecases', () => {
         const inviteeEmail = emailFor('invitee-role');
         const user = await createUser(inviteeEmail);
 
-        const { invite, url } = await createInviteToken(ownerCtx, {
+        const { url } = await createInviteToken(ownerCtx, {
             email: inviteeEmail,
             role: 'AUDITOR',
         });

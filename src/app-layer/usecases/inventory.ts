@@ -3,6 +3,7 @@ import { assertCanRead, assertCanWrite, assertCanAdmin } from '../policies/commo
 import { logEvent } from '../events/audit';
 import { badRequest, codedNotFound } from '@/lib/errors/types';
 import { runInTenantContext } from '@/lib/db-context';
+import { lockReplayKey } from '@/lib/db/replay-lock';
 import type { PrismaTx } from '@/lib/db-context';
 import { sanitizePlainText } from '@/lib/security/sanitize';
 import { InventoryRepository } from '../repositories/InventoryRepository';
@@ -192,9 +193,21 @@ export interface CreateLotInput {
     initialQuantity?: number | null;
 }
 
-export async function createLot(ctx: RequestContext, input: CreateLotInput) {
+export async function createLot(
+    ctx: RequestContext,
+    input: CreateLotInput,
+    idempotencyKey?: string | null,
+) {
     assertCanWrite(ctx);
     return runInTenantContext(ctx, async (db) => {
+        if (idempotencyKey) {
+            await lockReplayKey(db, ctx.tenantId, idempotencyKey);
+            const recorded = await db.inventoryLot.findFirst({
+                where: { tenantId: ctx.tenantId, clientMutationId: idempotencyKey },
+                select: { id: true, lotCode: true },
+            });
+            if (recorded) return recorded;
+        }
         const item = await InventoryRepository.getItem(db, ctx, input.itemId);
         if (!item) throw badRequest('Item not found.');
 
@@ -210,6 +223,7 @@ export async function createLot(ctx: RequestContext, input: CreateLotInput) {
             receivedAt: input.receivedAt ? new Date(input.receivedAt) : null,
             unitCostAmount: input.unitCostAmount ?? null,
             unitCostCurrency: input.unitCostCurrency ?? null,
+            clientMutationId: idempotencyKey ?? null,
         });
 
         if (input.initialQuantity && input.initialQuantity > 0) {
@@ -337,7 +351,21 @@ export async function updateLotLocation(
     });
 }
 
-export async function receiveStock(ctx: RequestContext, lotId: string, quantity: number) {
+/**
+ * The ledger's dedup key for a movement a person posted. Prefixed so a caller's
+ * key can never be one of the ledger's own (`spray:…`), and carrying the lot, so
+ * the same key on another lot is another movement.
+ */
+function movementKey(kind: 'receive' | 'adjust', lotId: string, key?: string | null): string | null {
+    return key ? `${kind}:${lotId}:${key}` : null;
+}
+
+export async function receiveStock(
+    ctx: RequestContext,
+    lotId: string,
+    quantity: number,
+    idempotencyKey?: string | null,
+) {
     assertCanWrite(ctx);
     if (!(quantity > 0)) throw badRequest('Receipt quantity must be positive.');
     return runInTenantContext(ctx, async (db) => {
@@ -348,7 +376,10 @@ export async function receiveStock(ctx: RequestContext, lotId: string, quantity:
             type: 'RECEIPT',
             quantityDelta: quantity,
             unitId: lot.unit.id,
+            idempotencyKey: movementKey('receive', lotId, idempotencyKey),
         });
+        // A re-send moved nothing, so it is not audited as a second receipt.
+        if (res.deduplicated) return { quantityOnHand: res.quantityOnHand, entryHash: res.entryHash };
         await logEvent(db, ctx, {
             action: 'STOCK_RECEIVED',
             entityType: 'InventoryLot',
@@ -364,7 +395,13 @@ export async function receiveStock(ctx: RequestContext, lotId: string, quantity:
     });
 }
 
-export async function adjustStock(ctx: RequestContext, lotId: string, delta: number, reason: string) {
+export async function adjustStock(
+    ctx: RequestContext,
+    lotId: string,
+    delta: number,
+    reason: string,
+    idempotencyKey?: string | null,
+) {
     assertCanWrite(ctx);
     if (!Number.isFinite(delta) || delta === 0) throw badRequest('Adjustment delta must be non-zero.');
     const cleanReason = sanitizePlainText((reason ?? '').trim());
@@ -385,7 +422,9 @@ export async function adjustStock(ctx: RequestContext, lotId: string, delta: num
             // it records the true consumption and lets reconciliation flag
             // any resulting negative.
             disallowNegative: true,
+            idempotencyKey: movementKey('adjust', lotId, idempotencyKey),
         });
+        if (res.deduplicated) return { quantityOnHand: res.quantityOnHand, entryHash: res.entryHash };
         await logEvent(db, ctx, {
             action: 'STOCK_ADJUSTED',
             entityType: 'InventoryLot',

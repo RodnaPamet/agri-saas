@@ -68,6 +68,14 @@ function assertGraphUrl(url: string): URL {
     return parsed;
 }
 
+/** A Graph read that was answered, and refused. The status says whether asking again can help. */
+export class GraphStatusError extends Error {
+    constructor(message: string, public readonly status: number) {
+        super(message);
+        this.name = 'GraphStatusError';
+    }
+}
+
 export interface SharePointConnectionConfig extends BaseConnectionConfig {
     /** AAD directory tenant ID (from the EI-1 Entra provider). */
     aadTenantId: string;
@@ -112,7 +120,7 @@ export class SharePointClient extends BaseIntegrationClient<SharePointConnection
         assertGraphUrl(url);
         const res = await this.request(url, { headers: this.headers });
         if (!res.ok) {
-            throw new Error(`Graph GET ${url} → ${res.status}`);
+            throw new GraphStatusError(`Graph GET ${url} → ${res.status}`, res.status);
         }
         return (await res.json()) as T;
     }
@@ -265,7 +273,7 @@ export class SharePointClient extends BaseIntegrationClient<SharePointConnection
             headers: this.headers,
             signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
         });
-        if (!res.ok) throw new Error(`Graph download ${itemId} → ${res.status}`);
+        if (!res.ok) throw new GraphStatusError(`Graph download ${itemId} → ${res.status}`, res.status);
         return readBytesCapped(res, maxBytes);
     }
 

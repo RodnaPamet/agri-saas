@@ -41,11 +41,11 @@ export async function findByUserAndProvider(
 }
 
 /**
- * List all identity links for a user across all providers.
+ * List a user's identity links in one tenant.
  */
-export async function findByUserId(userId: string): Promise<UserIdentityLink[]> {
+export async function findByUserId(tenantId: string, userId: string): Promise<UserIdentityLink[]> {
     return prisma.userIdentityLink.findMany({
-        where: { userId },
+        where: { tenantId, userId },
         orderBy: { createdAt: 'asc' },
     });
 }
@@ -82,9 +82,9 @@ export async function linkIdentity(data: {
 /**
  * Remove an identity link.
  */
-export async function unlinkIdentity(userId: string, providerId: string): Promise<void> {
+export async function unlinkIdentity(tenantId: string, userId: string, providerId: string): Promise<void> {
     await prisma.userIdentityLink.deleteMany({
-        where: { userId, providerId },
+        where: { tenantId, userId, providerId },
     });
 }
 

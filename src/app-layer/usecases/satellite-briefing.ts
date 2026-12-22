@@ -23,7 +23,7 @@
  */
 import { getLocale } from 'next-intl/server';
 import { RequestContext } from '../types';
-import { assertCanRead } from '../policies/common';
+import { assertCanRead, assertNotWithheld } from '../policies/common';
 import { listLocations, listLocationParcels } from './location';
 import { listMyFarmTasks } from './farm-task';
 import { listLogEntries } from './journal';
@@ -99,6 +99,7 @@ function ymd(d: Date): string {
 
 export async function getFieldBriefing(ctx: RequestContext): Promise<FieldBriefingPayload> {
     assertCanRead(ctx);
+    assertNotWithheld(ctx, 'reports.view');
 
     const now = new Date();
     const date = ymd(now);

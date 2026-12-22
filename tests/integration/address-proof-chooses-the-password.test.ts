@@ -16,12 +16,13 @@ jest.mock('@/lib/security/password-check', () => ({
 }));
 
 import { DB_AVAILABLE } from './db-helper';
-import { GET as openLink } from '@/app/api/auth/verify-email/route';
+import { GET as openLink, POST as confirmLink } from '@/app/api/auth/verify-email/route';
 import { POST as resetPassword } from '@/app/api/auth/reset-password/route';
 import { POST as registerVerify } from '@/app/api/auth/register/verify/route';
 import { issueEmailVerification } from '@/lib/auth/email-verification';
 import { issueEmailVerificationCode } from '@/lib/auth/email-verification-code';
 import { authenticateWithPassword } from '@/lib/auth/credentials';
+import { mintPasswordResetToken } from '@/lib/auth/password-management';
 import { hashPassword } from '@/lib/auth/passwords';
 import { setEmailProvider, StubEmailProvider } from '@/lib/mailer';
 import { prisma } from '@/lib/prisma';
@@ -32,12 +33,12 @@ const CHOSEN = 'Synthetic-Chosen-Pass-7!';
 const userIds: string[] = [];
 const stub = new StubEmailProvider();
 
-async function unverifiedAccount() {
+async function unverifiedAccount(password: string | null = EARLIER) {
     const email = `proof-${randomUUID()}@example.test`;
     const { id } = await prisma.user.create({
         data: {
             email,
-            passwordHash: await hashPassword(EARLIER),
+            passwordHash: password ? await hashPassword(password) : null,
             acceptedTermsAt: new Date(),
             ageConfirmedAt: new Date(),
         },
@@ -66,12 +67,16 @@ const addPasskey = (userId: string) =>
         data: { userId, credentialId: randomUUID(), publicKey: Buffer.from([1]), deviceType: 'multiDevice' },
     });
 
-/** Follow the emailed link; returns where it redirected. */
+/** Follow the emailed link; returns where it redirected. A mail scanner has
+ *  opened it first, which must make no difference. */
 async function followLink(who: { id: string; email: string }): Promise<URL> {
     stub.sentMessages = [];
     await issueEmailVerification(who.email, { userId: who.id, flow: 'resend' });
     const raw = stub.sentMessages[0].text.match(/token=([a-f0-9]{64})/)![1];
-    const res = await openLink(new NextRequest(`http://localhost/api/auth/verify-email?token=${raw}`));
+    const open = () =>
+        openLink(new NextRequest(`http://localhost/api/auth/verify-email?token=${raw}`));
+    await open();
+    const res = await open();
     expect(res.status).toBe(302);
     return new URL(res.headers.get('location')!, 'http://localhost');
 }
@@ -117,6 +122,46 @@ describeFn('proving an address', () => {
         expect(await prisma.userSession.count({ where: { userId: who.id, revokedAt: null } })).toBe(0);
     });
 
+    it('the emailed link sets a password once', async () => {
+        const who = await unverifiedAccount();
+        const token = (await followLink(who)).searchParams.get('token');
+        const submit = async (newPassword: string) =>
+            (await resetPassword(postJson('/api/auth/reset-password', { token, newPassword }), {
+                params: Promise.resolve({}),
+            })).status;
+
+        // A password the policy refuses spends nothing.
+        expect(await submit('short')).toBe(400);
+        expect(await submit(CHOSEN)).toBe(200);
+        expect(await submit('Synthetic-Second-Pass-5!')).toBe(400);
+        expect(await works(who.email, CHOSEN)).toBe(true);
+    });
+
+    it('an account without a password is confirmed by the button, not by opening the link', async () => {
+        const who = await unverifiedAccount(null);
+        const verified = async () =>
+            (await prisma.user.findUniqueOrThrow({ where: { id: who.id } })).emailVerified;
+        const to = await followLink(who);
+        expect(to.searchParams.get('verifyStatus')).toBe('confirm');
+        expect(await verified()).toBeNull();
+        const token = to.searchParams.get('verifyToken');
+
+        // It has no password to replace, so this link must not give it one.
+        const asReset = await resetPassword(
+            postJson('/api/auth/reset-password', { token, newPassword: CHOSEN }),
+            { params: Promise.resolve({}) },
+        );
+        expect(asReset.status).toBe(400);
+
+        const press = async () =>
+            (await confirmLink(postJson('/api/auth/verify-email', { token }), {
+                params: Promise.resolve({}),
+            })).json();
+        expect(await press()).toEqual({ status: 'verified' });
+        expect(await verified()).toBeInstanceOf(Date);
+        expect(await press()).toEqual({ status: 'invalid' });
+    });
+
     it('the sign-up code needs the password, and only the one sent with it works', async () => {
         const who = await unverifiedAccount();
         const code = await issueEmailVerificationCode(who.email);
@@ -140,13 +185,12 @@ describeFn('proving an address', () => {
 
     it('a reset on an account already verified leaves its declarations alone', async () => {
         const who = await unverifiedAccount();
-        const to = await followLink(who);
         const verifiedAt = new Date('2026-02-02T00:00:00Z');
         await prisma.user.update({ where: { id: who.id }, data: { emailVerified: verifiedAt } });
         await addPasskey(who.id);
 
         await resetPassword(
-            postJson('/api/auth/reset-password', { token: to.searchParams.get('token'), newPassword: CHOSEN }),
+            postJson('/api/auth/reset-password', { token: await mintPasswordResetToken(who.id), newPassword: CHOSEN }),
             { params: Promise.resolve({}) },
         );
         const row = await prisma.user.findUniqueOrThrow({

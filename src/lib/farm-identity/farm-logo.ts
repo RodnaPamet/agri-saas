@@ -55,16 +55,20 @@ export function acceptedFarmLogoUpload(buf: Buffer): string | null {
 }
 
 /** Decode, turn upright, square, strip and re-encode — on every upload. */
-async function reencodeToWebp(buf: Buffer): Promise<Buffer> {
+function reencodeToWebp(buf: Buffer): Promise<Buffer> {
+    // The slot is outside the `catch` below, so "the server is busy" cannot
+    // come back as "that image could not be read".
+    return withHeavyDecodeSlot(() => decodeToWebp(buf));
+}
+
+async function decodeToWebp(buf: Buffer): Promise<Buffer> {
     try {
-        return await withHeavyDecodeSlot(() =>
-            sharp(buf, { limitInputPixels: FARM_LOGO_MAX_INPUT_PIXELS })
-                .rotate()
-                .resize(FARM_LOGO_PX, FARM_LOGO_PX, { fit: 'cover', position: 'centre' })
-                .toColourspace('srgb')
-                .webp({ quality: FARM_LOGO_WEBP_QUALITY })
-                .toBuffer(),
-        );
+        return await sharp(buf, { limitInputPixels: FARM_LOGO_MAX_INPUT_PIXELS })
+            .rotate()
+            .resize(FARM_LOGO_PX, FARM_LOGO_PX, { fit: 'cover', position: 'centre' })
+            .toColourspace('srgb')
+            .webp({ quality: FARM_LOGO_WEBP_QUALITY })
+            .toBuffer();
     } catch (err) {
         logger.warn('farm-logo.decode_failed', {
             component: 'farm-logo',

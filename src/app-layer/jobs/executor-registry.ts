@@ -1580,6 +1580,18 @@ executorRegistry.register('cadastre-import', async (payload) => {
     );
 });
 
+// ── cadastre-owners-fetch ─────────────────────────────────────────────
+//
+// One settlement's ownership register into the global CadastreOwner cache.
+// GLOBAL, like cadastre-lookup-index below. See `cadastre-owners-fetch.ts`.
+executorRegistry.register('cadastre-owners-fetch', async (payload) => {
+    const startedAt = new Date().toISOString();
+    const startMs = performance.now();
+    const { runCadastreOwnersFetch } = await import('./cadastre-owners-fetch');
+    const { stored } = await runCadastreOwnersFetch(payload);
+    return makeResult('cadastre-owners-fetch', startedAt, startMs, stored, stored, 0, { ekatte: payload.ekatte });
+});
+
 // ── cadastre-lookup-index (#3307) ─────────────────────────────────────
 //
 // One invocation per settlement the lookup by identifier has no fresh index

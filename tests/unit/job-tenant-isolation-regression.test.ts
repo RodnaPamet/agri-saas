@@ -69,6 +69,11 @@ describe('REGRESSION: task-due-notification tenant isolation', () => {
 
     const mockPrisma = {
         task: { findMany: (...args: unknown[]) => mockTaskFindMany(...args) },
+        tenantMembership: {
+            findMany: async () => [
+                { tenantId: TENANT_A, userId: 'user-1', user: { id: 'user-1', uiLanguage: 'bg' } },
+            ],
+        },
         notification: {
             createMany: (...args: unknown[]) => mockNotificationCreateMany(...args),
             // The read-back seam (#2142) — the bus frame carries the ROW id,
@@ -360,6 +365,9 @@ describe('Executor Registry — structural tenant-scope guards', () => {
         // one arbitrary requester of a shared result. The payload is the
         // ЕКАТТЕ alone, validated as five digits before anything is read.
         'cadastre-lookup-index',
+        // The same settlement's ownership register, into the global
+        // `CadastreOwner`; the payload is the ЕКАТТЕ alone.
+        'cadastre-owners-fetch',
         // #3333 — maps the same public portal's folders for every settlement
         // in the country, into the global `CadastreSettlementFolder`. Queued
         // by whichever lookup first finds the map missing and deduplicated
@@ -540,6 +548,7 @@ describe('Payload Type Contract — tenantId field audit', () => {
         // it builds is global open data, deduplicated by ЕКАТТЕ across every
         // farm that asks, so the ЕКАТТЕ is the whole payload.
         'CadastreLookupIndexJobPayload',
+        'CadastreOwnersFetchPayload',
         // #3333 — see `cadastre-folder-map` in EXEMPT_JOBS above.
         'CadastreFolderMapPayload'];
 

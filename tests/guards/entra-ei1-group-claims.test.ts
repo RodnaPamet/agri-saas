@@ -23,7 +23,7 @@ describe('EI-1 Entra group claims', () => {
         // The resolved groups feed EI-3's role sync. They are NOT persisted on
         // the token (audit: the unbounded array bloated the JWT cookie with no
         // reader) — only the bounded overage flag rides along.
-        expect(src).toMatch(/syncEntraMembershipRole/);
+        expect(src).toMatch(/syncEntraMembershipsAtSignIn/);
         expect(src).toMatch(/aadGroupsOverage/);
         expect(src).not.toMatch(/token\.aadGroups\s*=/);
     });

@@ -40,6 +40,7 @@ import {
 import {
     UPLOAD_BODY_LIMIT_413,
     UPLOAD_LENGTH_REQUIRED_411,
+    UPLOAD_SERVER_BUSY_503,
     codedErrorResponses,
     op,
     rawErrorResponses,
@@ -849,7 +850,9 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
             + '\n\nA session that still owes ANY of its farms a second factor gets 403 '
             + '`MFA_REQUIRED`: present it first. Tries at the current password are counted per '
             + 'person, ten in fifteen minutes, and past that this answers 429 with '
-            + '`Retry-After`; a success clears the count.',
+            + '`Retry-After`; a success clears the count.'
+            + '\n\nA session opened through a farm\'s own single sign-on gets 403 '
+            + '`SSO_SESSION_NOT_ALLOWED`: sign in with your own method first.',
         tags: ['Auth'],
         body: ChangePasswordSchema,
         extraResponses: rawErrorResponses({
@@ -1378,6 +1381,7 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
         extraResponses: codedErrorResponses({
             411: UPLOAD_LENGTH_REQUIRED_411,
             413: UPLOAD_BODY_LIMIT_413,
+            503: UPLOAD_SERVER_BUSY_503,
         }),
     });
 
@@ -1689,7 +1693,8 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
             + 'REQUIRED: a passkey made without Face ID or a PIN would be one factor, and a passkey '
             + 'sign-in counts as two (owner ruling 2026-12-10).'
             + '\n\nRefusal codes: `MFA_REQUIRED` (403) — one of the caller\'s farms still wants its '
-            + 'second factor from this session; `PASSKEY_LIMIT` (400) — the account holds 20 already; '
+            + 'second factor from this session; `SSO_SESSION_NOT_ALLOWED` (403) — the session was opened '
+            + 'through a farm\'s own single sign-on, sign in with your own method first; `PASSKEY_LIMIT` (400) — the account holds 20 already; '
             + '`PASSKEYS_UNAVAILABLE` (400) — the server has no base URL to name its relying party; '
             + '`USER_NOT_FOUND` (404) — the session\'s account no longer exists.',
         tags: ['Account'],
@@ -1732,7 +1737,8 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
             + '\n\nRefusal codes (400): `PASSKEY_RESPONSE_INVALID` — the body is not a WebAuthn '
             + 'response; `PASSKEY_CHALLENGE_INVALID` — the challenge is unknown, spent, expired or '
             + 'not this person\'s; `PASSKEY_NOT_VERIFIED` — the response failed verification; '
-            + '`PASSKEY_ALREADY_ADDED` — that passkey is already on an account. `MFA_REQUIRED` (403) as on '
+            + '`PASSKEY_ALREADY_ADDED` — that passkey is already on an account. `MFA_REQUIRED` and '
+            + '`SSO_SESSION_NOT_ALLOWED` (403) as on '
             + '`POST /api/account/passkeys/options`.',
         tags: ['Account'],
         body: FinishPasskeyRegistrationSchema,

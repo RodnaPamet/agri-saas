@@ -211,8 +211,9 @@ export function registerCadastreAndReportPaths(registry: OpenAPIRegistry): void 
             '`privateOwners`: how many private persons own it; КАИС masks their names and encrypts their ЕГН ' +
             'at source, so this is a count and never a person. `lease`: the farm\'s own lessor if it leases ' +
             'this parcel, from its own records.\n\n' +
-            'The first look in a settlement fetches its register (a few seconds): `state: pending` with ' +
-            '`Retry-After` while that runs, `unavailable` when КАИС could not be read. A `ready` answer is ' +
+            'The first look in a settlement queues its register: `state: pending` with ' +
+            '`Retry-After` while it is on its way or waiting its turn (three at a time across the deployment), ' +
+            '`unavailable` when КАИС could not be read in the last ten minutes. A `ready` answer is ' +
             '`Cache-Control: private, max-age=3600`.\n\n' +
             '`CADASTRAL_ID_INVALID` (400): not a cadastral parcel number (`ЕКАТТЕ.масив.имот`).',
         tags: ['Cadastre'],
@@ -382,7 +383,7 @@ export function registerCadastreAndReportPaths(registry: OpenAPIRegistry): void 
         summary: 'Rent roll and obligations',
         description:
             'THREE media types from one URL, chosen by `format`. Default is JSON; `?format=csv` is a UTF-8 CSV **with a BOM** so Excel renders Cyrillic lessor names rather than mojibake; `?format=pdf` is the Cyrillic PDF. Both file formats set `Content-Disposition: attachment`. ' +
-            '\n\nRemember that rent settled in GRAIN and rent settled in MONEY are separate obligations here — the roll reports them side by side rather than summing them.',
+            '\n\nRemember that rent settled in GRAIN and rent settled in MONEY are separate obligations here — the roll reports them side by side rather than summing them. `paid` and `outstanding` on a row are in that row’s `rentUnit`; a payment booked in another unit is listed in `paidOther` and is NOT deducted. Sent `private, no-store` in every format.',
         tags: ['Reports'],
         params: TenantParams,
         query: z.object({

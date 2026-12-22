@@ -10,6 +10,7 @@ import { FormField } from '@/components/ui/form-field';
 import { Combobox } from '@/components/ui/combobox';
 import { Checkbox } from '@/components/ui/checkbox';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
+import { useWriteKey } from '@/lib/hooks/use-write-key';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
 import { apiPost } from '@/lib/api-client';
 import { formatDecimal } from '@/lib/number-format';
@@ -87,6 +88,7 @@ export function BlendModal({
 }: Props) {
     const t = useTranslations('grain.bins.blend');
     const buildUrl = useTenantApiUrl();
+    const writeKey = useWriteKey();
 
     const [selectedIds, setSelectedIds] = useState<string[]>([]);
     const [outputItemId, setOutputItemId] = useState('');
@@ -132,14 +134,19 @@ export function BlendModal({
         setBusy(true);
         setError(null);
         try {
-            await apiPost(buildUrl('/grain/blend'), {
+            const url = buildUrl('/grain/blend');
+            const body = {
                 // Whole lots: a partial-quantity blend is a different
                 // operation, and the ledger records consumption either way.
                 sourceLots: selected.map((l) => ({ lotId: l.id, quantity: l.quantity })),
                 outputItemId,
                 outputLotCode: outputLotCode.trim() || null,
                 outputLocationId: binId,
+            };
+            await apiPost(url, body, undefined, {
+                headers: { 'Idempotency-Key': writeKey.keyFor(url, body) },
             });
+            writeKey.done();
             setSelectedIds([]);
             setOutputItemId('');
             setOutputLotCode('');

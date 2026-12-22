@@ -85,6 +85,7 @@ Each tenant maintains an **independent** hash chain:
 - **First entry**: `previousHash = null`
 - **Subsequent entries**: `previousHash = entryHash` of the prior row (same tenant)
 - **Concurrency**: PostgreSQL advisory locks (`pg_advisory_xact_lock(hashtext(tenantId))`) serialize per-tenant appends
+- **Order**: each entry's timestamp is later than the one before it, by at least a millisecond; where older entries share a millisecond, their links give the order (`src/lib/audit/chain-order.ts`)
 
 This model ensures:
 - Tenant isolation (one tenant's chain cannot affect another's)

@@ -12,6 +12,7 @@ import { runInTenantContext } from '@/lib/db-context';
 import { getRentRoll } from '../../usecases/rent-roll';
 import { REPORT_DAYS } from '@/lib/agro/lease-expiry';
 import { rentTotalSuffix } from '@/lib/agro/rent-units';
+import { assertNotWithheld } from '@/app-layer/policies/common';
 
 const INK = '#0f172a';
 const MUTED = '#64748b';
@@ -61,6 +62,7 @@ export async function generateRentRollPdf(
     ctx: RequestContext,
     opts: { locationId?: string } = {},
 ): Promise<PDFKit.PDFDocument> {
+    assertNotWithheld(ctx, 'reports.export');
     const data = await getRentRoll(ctx, { expiringWithinDays: REPORT_DAYS, locationId: opts.locationId });
     const tenantName = await runInTenantContext(ctx, (db) =>
         db.tenant
@@ -142,6 +144,17 @@ export async function generateRentRollPdf(
                 num(l.outstanding),
             ]),
         );
+        // Paid in a unit the contract is not in: outside «Платено», but said.
+        for (const l of data.byLessor) {
+            for (const o of l.paidOther) {
+                doc.font(UNICODE_FONT).fontSize(9).fillColor(MUTED).text(
+                    `${l.lessorName}: платено и ${num(o.amount)} ${rentTotalSuffix(o.unit)} — не е приспаднато, защото договорът е в друга единица.`,
+                    m.left,
+                    doc.y,
+                    { width: contentW },
+                );
+            }
+        }
     }
     doc.moveDown(0.6);
 

@@ -829,6 +829,44 @@ describe('createCostEntry — allocation basis', () => {
     });
 });
 
+describe('updateCostEntry — a cost of one crop', () => {
+    const wheat = () => row({ allocationBasis: 'CROP', commodityCanonical: 'wheat' });
+    const written = () => mockDb.costEntry.update.mock.calls[0][0].data;
+
+    it('takes a new amount and leaves the crop alone', async () => {
+        mockDb.costEntry.findFirst.mockResolvedValue(wheat());
+        await updateCostEntry(ctx, 'ce-1', { amount: 512 });
+        expect(written()).toEqual({ amount: 512 });
+    });
+
+    it('moves to another crop', async () => {
+        mockDb.costEntry.findFirst.mockResolvedValue(wheat());
+        await updateCostEntry(ctx, 'ce-1', { commodityCanonical: 'barley' });
+        expect(written()).toEqual({ commodityCanonical: 'barley' });
+    });
+
+    it('becomes one with its crop, and loses the crop with the basis', async () => {
+        mockDb.costEntry.findFirst.mockResolvedValue(row());
+        await updateCostEntry(ctx, 'ce-1', { allocationBasis: 'CROP', commodityCanonical: 'wheat' });
+        expect(written()).toEqual({ allocationBasis: 'CROP', commodityCanonical: 'wheat' });
+
+        mockDb.costEntry.update.mockClear();
+        mockDb.costEntry.findFirst.mockResolvedValue(wheat());
+        await updateCostEntry(ctx, 'ce-1', { allocationBasis: 'HOLDING' });
+        expect(written()).toEqual({ allocationBasis: 'HOLDING', commodityCanonical: null });
+    });
+
+    it('still needs a crop, and still refuses one on any other basis', async () => {
+        mockDb.costEntry.findFirst.mockResolvedValue(wheat());
+        await expect(updateCostEntry(ctx, 'ce-1', { commodityCanonical: null }))
+            .rejects.toMatchObject({ code: 'CROP_COST_NEEDS_COMMODITY' });
+        mockDb.costEntry.findFirst.mockResolvedValue(row());
+        await expect(updateCostEntry(ctx, 'ce-1', { commodityCanonical: 'wheat' }))
+            .rejects.toMatchObject({ code: 'COMMODITY_NOT_APPLICABLE' });
+        expect(mockDb.costEntry.update).not.toHaveBeenCalled();
+    });
+});
+
 describe('updateCostEntry — allocation basis', () => {
     it('clears the old denominator when the basis moves away from PARCEL_SUBSET', async () => {
         // The rows would otherwise sit invisible in the database and come
