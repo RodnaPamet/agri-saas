@@ -507,6 +507,12 @@ export interface DsaRecordRetentionPayload {
 /** DSA Art 24(3) (#3703): record closed months' active-recipient counts. */
 export type DsaRecipientCountPayload = Record<string, never>;
 
+/** Personal-data retention (owner rulings 2026-12-22). */
+export interface PersonalDataRetentionPayload {
+    /** Force a dry run. Enforcement is the `privacy.retention-enforce` flag alone. */
+    dryRun?: boolean;
+}
+
 export interface UsageEventRetentionPayload {
     /** Rows per statement. Defaults to 5000. */
     chunk?: number;
@@ -1157,6 +1163,7 @@ export interface JobPayloadMap {
     'memory-extract': MemoryExtractPayload;
     'account-erasure-sweep': AccountErasureSweepPayload;
     'usage-event-retention': UsageEventRetentionPayload;
+    'personal-data-retention': PersonalDataRetentionPayload;
     'dsa-record-retention': DsaRecordRetentionPayload;
     'dsa-recipient-count': DsaRecipientCountPayload;
     'document-retention-sweep': DocumentRetentionSweepPayload;
@@ -1713,6 +1720,13 @@ export const JOB_DEFAULTS: Record<JobName, {
     // Idempotent (a month with a row is skipped), so a retry is safe.
     'dsa-recipient-count': {
         attempts: 2,
+        backoff: { type: 'exponential', delay: 10000 },
+        removeOnComplete: 200,
+        removeOnFail: 500,
+    },
+    // ONE attempt: a re-run is tomorrow's run, and every kind is bounded.
+    'personal-data-retention': {
+        attempts: 1,
         backoff: { type: 'exponential', delay: 10000 },
         removeOnComplete: 200,
         removeOnFail: 500,

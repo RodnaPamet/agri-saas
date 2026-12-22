@@ -230,6 +230,15 @@ export const REFERENCED_FLAG_KEYS = [
     'moderation.notice-score',
     'notifications.sse',
     /**
+     * The personal-data retention sweep (owner ruling 2026-12-22). ABSENT or
+     * OFF is a DRY RUN: the job counts what it would delete and logs the
+     * counts, and changes nothing. ON makes it delete. Read with no user, so
+     * turning it on is `enabled = true` with NO cohorts — and the owner does
+     * that only after reading the production counts. Listed in
+     * `DELIBERATELY_ROWLESS_FLAG_KEYS` until then.
+     */
+    'privacy.retention-enforce',
+    /**
      * P11.5 (#1202) — the installed-PWA touches: the Android share target's
      * landing page, the app-icon badge and the «Какво ново» sheet. One key for
      * all three because they ship and roll back together. Gates
@@ -346,6 +355,10 @@ export const DELIBERATELY_ROWLESS_FLAG_KEYS = [
     // legitimate-interest assessment exists. Delete this entry in the change
     // that inserts the row.
     'moderation.notice-score',
+    // Owner ruling 2026-12-22: the personal-data retention sweep stays a dry
+    // run until the owner has read the production counts and turns it on.
+    // Delete this entry in the change that inserts the row.
+    'privacy.retention-enforce',
 ] as const;
 
 /**

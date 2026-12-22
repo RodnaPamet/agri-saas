@@ -19,6 +19,9 @@
  *   · rule 5 (forgotten stays forgotten) — tombstoned points are passed in as
  *     `refused`, and a candidate repeating one from the SAME evidence is
  *     discarded in code. The prompt is told too, so it wastes fewer tokens.
+ *     Since «Изтрий» became a real delete (owner ruling 2026-12-22) only
+ *     tombstones written before then reach this; a newly forgotten point is
+ *     simply gone, and its conversation is already stamped and not re-read.
  *   · rule 8 (bounded) — `MAX_NEW_POINTS` per run and a character bound per
  *     point, both clamped here rather than hoped for.
  *

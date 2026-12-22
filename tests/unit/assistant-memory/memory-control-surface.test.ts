@@ -37,6 +37,9 @@ jest.mock('@/lib/prisma', () => ({
             deleteMany: (...a: unknown[]) => deleteMany(...a),
             delete: (...a: unknown[]) => deleteOne(...a),
         },
+        // forget-all runs both deletes in one transaction.
+        $transaction: (cb: (tx: unknown) => unknown) =>
+            cb({ assistantMemoryFact: { deleteMany: (...a: unknown[]) => deleteMany(...a) } }),
     },
 }));
 jest.mock('@/lib/db-context', () => ({
@@ -59,6 +62,8 @@ const AT = new Date('2026-11-01T10:00:00.000Z');
 beforeEach(() => {
     jest.clearAllMocks();
     updateMany.mockResolvedValue({ count: 1 });
+    deleteMany.mockReset();
+    deleteMany.mockResolvedValue({ count: 1 });
     findMany.mockResolvedValue([{ id: 'f1', text: 'отглежда пшеница', sourceAt: AT }]);
     findFirstOrThrow.mockResolvedValue({ id: 'f1', text: 'поправено', sourceAt: AT });
 });
@@ -95,38 +100,34 @@ describe('listRememberedPoints', () => {
     });
 });
 
-describe('forget — rule 5, a tombstone and not a delete', () => {
-    it('sets deletedAt and calls NO delete', async () => {
+describe('forget — a real delete (owner ruling 2026-12-22)', () => {
+    it('deletes the row and writes NO tombstone', async () => {
         await forgetRememberedPoint(ME, 'f1');
-        const args = updateMany.mock.calls[0][0] as {
-            where: Record<string, unknown>;
-            data: { deletedAt: Date };
-        };
+        const args = deleteMany.mock.calls[0][0] as { where: Record<string, unknown> };
         expect(args.where).toEqual({ id: 'f1', userId: ME, deletedAt: null, supersededAt: null });
-        expect(args.data.deletedAt).toBeInstanceOf(Date);
-        // THE rule-5 assertion. Both doubles exist, so this can fail.
-        expect(deleteOne).not.toHaveBeenCalled();
-        expect(deleteMany).not.toHaveBeenCalled();
+        expect(updateMany).not.toHaveBeenCalled();
     });
 
     it('a point that is not mine is NOT FOUND, never forbidden', async () => {
         // A 403 would confirm the id exists, and these ids are about people.
-        updateMany.mockResolvedValue({ count: 0 });
+        deleteMany.mockResolvedValue({ count: 0 });
         await expect(forgetRememberedPoint(ME, 'someone-elses')).rejects.toThrow(
             /not found/i,
         );
     });
 
-    it('forget-all scopes by userId and reports the count', async () => {
-        updateMany.mockResolvedValue({ count: 4 });
+    it('forget-all deletes every row of the person but reports the VISIBLE count', async () => {
+        deleteMany
+            .mockResolvedValueOnce({ count: 4 }) // visible
+            .mockResolvedValueOnce({ count: 2 }); // superseded leftovers
         expect(await forgetAllRememberedPoints(ME)).toBe(4);
-        const args = updateMany.mock.calls[0][0] as { where: Record<string, unknown> };
-        // BOTH columns. `deletedAt` is the person's «Изтрий» (rule 5);
-        // `supersededAt` is the extractor retiring a point under rule 4. They
-        // are separate facts and separate columns, and a filter naming only
-        // one shows points that have already been replaced.
-        expect(args.where).toEqual({ userId: ME, deletedAt: null, supersededAt: null });
-        expect(deleteMany).not.toHaveBeenCalled();
+        const first = deleteMany.mock.calls[0][0] as { where: Record<string, unknown> };
+        const second = deleteMany.mock.calls[1][0] as { where: Record<string, unknown> };
+        // The count is what the person could see: BOTH columns narrow it.
+        expect(first.where).toEqual({ userId: ME, deletedAt: null, supersededAt: null });
+        // «Everything» leaves no older version behind.
+        expect(second.where).toEqual({ userId: ME });
+        expect(updateMany).not.toHaveBeenCalled();
     });
 });
 

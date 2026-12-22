@@ -29,6 +29,13 @@
  * violated through a side door, and invisible: the point looks like any other,
  * and the exchange it came from is gone from every screen.
  *
+ * Since «Изтрий» is a real delete (owner ruling 2026-12-22), a deleted
+ * conversation is simply absent from the queue — the clause stays for rows
+ * written before the ruling. The remaining race is one already IN this run:
+ * read, sent to the model, deleted by the person meanwhile. The stamp at the
+ * end is therefore conditional, and a conversation that is gone rolls back
+ * every point learned from it.
+ *
  * ## Stamping
  *
  * `extractedAt` is set in the SAME transaction as the facts, and AFTER them.
@@ -61,6 +68,13 @@ import type { JobRunResult, MemoryExtractPayload } from './types';
 import { AI_CONSENT_VERSION } from '@/lib/legal/ai-consent';
 
 const COMPONENT = 'memory-extract';
+
+/** The conversation was deleted while it was being extracted. */
+class ConversationGoneError extends Error {
+    constructor() {
+        super('conversation deleted during extraction');
+    }
+}
 const MEMORY_FLAG = 'assistant.memory';
 
 /** Conversations per run. */
@@ -250,10 +264,15 @@ export async function runMemoryExtract(
                     });
                 }
                 // LAST, and in the same transaction. See the module note.
-                await tx.assistantConversation.update({
-                    where: { id: conv.id },
+                // Conditional on the conversation still being there: the
+                // person may have deleted it while the model was answering,
+                // and points learned from a deleted conversation must not be
+                // written. A zero count rolls the points back.
+                const stamped = await tx.assistantConversation.updateMany({
+                    where: { id: conv.id, deletedAt: null },
                     data: { extractedAt: now },
                 });
+                if (stamped.count === 0) throw new ConversationGoneError();
             });
 
             pointsWritten += outcome.points.length;
@@ -271,6 +290,13 @@ export async function runMemoryExtract(
             }
         } catch (err) {
             skipped += 1;
+            if (err instanceof ConversationGoneError) {
+                logger.info('memory-extract.conversation_deleted', {
+                    component: COMPONENT,
+                    conversationId: conv.id,
+                });
+                continue;
+            }
             if (isAppError(err) && err.code === 'AI_BUDGET_EXCEEDED') {
                 // Not an error in this job: the farm is over its ceiling. The
                 // row stays unstamped so it is picked up when budget frees, and

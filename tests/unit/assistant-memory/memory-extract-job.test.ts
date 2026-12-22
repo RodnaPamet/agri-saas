@@ -75,7 +75,9 @@ function captureTx(): string[] {
                 },
             },
             assistantConversation: {
-                update: (...a: unknown[]) => {
+                // The stamp is a conditional updateMany (the conversation may
+                // have been deleted meanwhile); one mock records both shapes.
+                updateMany: (...a: unknown[]) => {
                     order.push('conversation.update');
                     return mockConvUpdate(...a);
                 },
@@ -99,11 +101,11 @@ beforeEach(() => {
     mockExtract.mockResolvedValue({ points: [], discarded: [] });
     mockFactCreate.mockResolvedValue({});
     mockFactUpdate.mockResolvedValue({});
-    mockConvUpdate.mockResolvedValue({});
+    mockConvUpdate.mockResolvedValue({ count: 1 });
     mockTransaction.mockImplementation(async (cb: (tx: unknown) => Promise<void>) =>
         cb({
             assistantMemoryFact: { create: mockFactCreate, update: mockFactUpdate },
-            assistantConversation: { update: mockConvUpdate },
+            assistantConversation: { updateMany: mockConvUpdate },
         }),
     );
 });
@@ -340,6 +342,33 @@ describe('what reaches the model', () => {
         // One fits, the second would breach the ceiling. A count-only bound
         // cannot express this: 2 turns is under any count limit.
         expect(turns).toHaveLength(1);
+    });
+});
+
+describe('a conversation deleted WHILE it was being extracted', () => {
+    it('writes no points from it: the stamp is conditional and a miss rolls back', async () => {
+        // The person pressed «Изтрий» while the model was answering, so the
+        // row is gone by the time the job stamps it.
+        mockConvUpdate.mockResolvedValue({ count: 0 });
+        let committed = false;
+        mockTransaction.mockImplementation(async (cb: (tx: unknown) => Promise<void>) => {
+            await cb({
+                assistantMemoryFact: { create: mockFactCreate, update: mockFactUpdate },
+                assistantConversation: { updateMany: mockConvUpdate },
+            });
+            committed = true;
+        });
+        mockExtract.mockResolvedValue({
+            points: [{ text: 'Отглежда слънчоглед', sourceQuote: 'Отглеждам слънчоглед' }],
+            discarded: [],
+        });
+        const res = await runMemoryExtract();
+        const args = mockConvUpdate.mock.calls[0][0] as { where: Record<string, unknown> };
+        expect(args.where).toEqual({ id: 'c1', deletedAt: null });
+        // The callback threw, so a real transaction rolled the point back.
+        expect(committed).toBe(false);
+        expect(res.result.itemsActioned).toBe(0);
+        expect(res.result.itemsSkipped).toBe(1);
     });
 });
 
