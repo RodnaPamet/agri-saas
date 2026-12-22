@@ -72,7 +72,8 @@ statement and the receipt all read from it, so they cannot disagree.
   had no network to send it over, is. Otherwise the page says it may have been
   recorded, and reads the list again.
 - **The same payment sent again is recorded once.** The page sends an
-  `Idempotency-Key` and keeps it for as long as nothing in the payment changes;
+  `Idempotency-Key` and keeps it for as long as nothing in the payment changes
+  (so the sum it offered stops following what is due once a save is unanswered);
   a repeat returns the payout already there. Removing the payout frees the key.
 - **The page says when it could not refresh or remove.** The figures left on
   screen would otherwise read as current. A removal goes out after the undo

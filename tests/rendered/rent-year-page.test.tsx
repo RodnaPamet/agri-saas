@@ -415,6 +415,30 @@ describe('a person\'s payouts', () => {
         expect(key(3)).not.toBe(key(2));
     });
 
+    it('sends an unconfirmed payment again as it was, although it is no longer due, and does not call it unrecorded offline', async () => {
+        const save = async (times: number) => {
+            await act(async () => { fireEvent.click(document.getElementById('rent-payout-save')!); });
+            expect(mockPost).toHaveBeenCalledTimes(times);
+        };
+        mockPost.mockRejectedValue(new TypeError('Failed to fetch'));
+        mount(true);
+        openRow();
+        // The money is left as offered.
+        fireEvent.change(field('rent-payout-kg'), { target: { value: '50' } });
+        // It was recorded: read again, the season has the money paid.
+        served = { ...ROLL, owners: [{ ...ROLL.owners[0], paidEur: 150, dueEur: 0, paidKg: 50, dueKg: 150 }] };
+        await save(1);
+        expect(field('rent-payout-eur').value).toBe('120');
+        const online = jest.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+        await save(2);
+        online.mockRestore();
+        expect(screen.getByText(COPY.payoutUncertain)).toBeInTheDocument();
+        expect(screen.queryByText(COPY.payoutFailed)).toBeNull();
+        const [first, again] = mockPost.mock.calls;
+        expect(again[1]).toEqual(first[1]);
+        expect(again[3]).toEqual(first[3]);
+    });
+
     it('stays open while a payout is being saved, so a refusal is seen', async () => {
         let refuse: (e: unknown) => void = () => {};
         mockPost.mockReturnValue(new Promise((_, reject) => { refuse = reject; }));

@@ -311,7 +311,7 @@ function PayoutForm({
     const [error, setError] = useState<string | null>(null);
     // The last payment sent and not confirmed. The same one sent again keeps
     // its key; anything changed in it is another payment.
-    const attempt = useRef<{ payment: string; key: string } | null>(null);
+    const attempt = useRef<{ payment: string; key: string; mayBeRecorded: boolean } | null>(null);
 
     const eurText = typedEur ?? (person.dueEur > 0 ? String(person.dueEur).replace('.', ',') : '');
     const amountEur = person.rentEur > 0 ? readAmount(eurText, 2) : 0;
@@ -341,12 +341,15 @@ function PayoutForm({
             note: note.trim() || null,
         };
         const payment = JSON.stringify(body);
-        if (attempt.current?.payment !== payment) attempt.current = { payment, key: newPaymentKey() };
+        const sent = attempt.current?.payment === payment
+            ? attempt.current
+            : { payment, key: newPaymentKey(), mayBeRecorded: false };
+        attempt.current = sent;
         // Asked before sending: with no network nothing leaves the page.
         const offline = navigator.onLine === false;
         try {
             await apiPost(apiUrl('/arenda/rent/payouts'), body, undefined, {
-                headers: { 'Idempotency-Key': attempt.current.key },
+                headers: { 'Idempotency-Key': sent.key },
             });
             attempt.current = null;
             setTypedEur('');
@@ -356,7 +359,13 @@ function PayoutForm({
             setNote('');
             onRecorded();
         } catch (err) {
-            setError(refusalMessage(err) ?? t(!offline && mayHaveLanded(err) ? 'payoutUncertain' : 'payoutFailed'));
+            // Once it may be on record, trying again without a network does
+            // not make it unrecorded.
+            if (!offline && mayHaveLanded(err)) sent.mayBeRecorded = true;
+            // The sum offered follows what is due, and would change under a
+            // payment that is to be sent again as it was.
+            if (sent.mayBeRecorded) setTypedEur(eurText);
+            setError(refusalMessage(err) ?? t(sent.mayBeRecorded ? 'payoutUncertain' : 'payoutFailed'));
             // It may have landed, or been refused over a price that has moved.
             onRecorded();
         } finally {
