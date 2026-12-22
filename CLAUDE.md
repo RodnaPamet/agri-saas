@@ -4055,6 +4055,35 @@ The dashboard card links to `/admin/public-profile` rather than publishing.
 because every publish write is `assertCanAdmin`, and for a flag that is off,
 because a prompt toward a dark surface advertises it. Funnel counters:
 `profile_prompt_shown`, `profile_published` — no ids.
+
+### Public-profile images, and the consent text that has to name them
+
+Owner ruling 2026-12-22: the editor at `/admin/public-profile` uploads a logo
+and up to six photos (`PublicProfileMediaField`). It uses the existing upload,
+`POST /farm-brand/media`, which scans the image, strips EXIF/GPS and accepts
+rasters only, then `PUT /farm-brand` with `logoMediaHash` /
+`photoMediaHashes`. **The list is REPLACED on every save**, so removing or
+reordering a photo means sending the whole list. Removal goes through the undo
+toast. During that window the photo sits in a pending set that every save
+subtracts, because the draft reload after any save would otherwise put it back.
+
+**`CONSENT_TEXT_VERSION` is `v3`, and images cross only under v3 or later.**
+v1 and v2 never named the logo or the photos. `projectionPayload` therefore
+withholds both image columns unless `consentCoversImages(consentTextVersion)`
+holds. The check runs in the one projection writer, so no client can publish a
+picture under an older agreement. A v2 farm stays PUBLISHED with its text and
+without its images. Nobody is unpublished by the bump. The draft reports
+`imagesWithheld`, and the editor offers the consent panel. Recording consent on
+a published farm REPROJECTS at once, so v3 brings the images back with no
+publish call. Re-consenting to an older text takes them down again.
+
+**The editor previews through `GET /farm-brand/media/{hash}`, not the public
+route.** `/api/public/media/{hash}` answers only for a hash a PUBLISHED
+projection references. Through it, a just-uploaded photo, an unpublished page
+and a withheld image would all show as broken boxes. The owner route
+authorises by OWNERSHIP (tenant RLS plus an explicit `tenantId`, `domain:
+farm-media`, `STORED`). It is scan-gated and raster-only, and it answers
+`private` caching. Another farm's hash and a made-up one get the same 404.
 ### #2772 — the share kit, and why a listing shares its FARM's page
 
 Owner ruling 2026-12-20: **share kit only**. There is no `/go` resolver; do not

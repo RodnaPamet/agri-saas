@@ -35,6 +35,7 @@ import type { FarmBrand } from '@prisma/client';
 
 import { transliterate } from '@/lib/bg-transliterate';
 import { applyVisibility } from '@/lib/public-profile/visibility';
+import { consentCoversImages } from '@/lib/public-profile/consent';
 
 /** Published, or deliberately not. */
 export type FieldDecision =
@@ -282,6 +283,12 @@ export function projectionPayload(brand: {
     hideCrops: boolean;
     logoMediaHash: string | null;
     photoMediaHashes: string[];
+    /**
+     * The consent text the owner agreed to. Images cross only under a text
+     * that names them (v3+) — {@link consentCoversImages}. Required rather
+     * than optional, so a caller cannot publish images by forgetting it.
+     */
+    consentTextVersion: string | null;
 }, media: {
     /**
      * Original hash → its display-sized thumbnail — #2062.
@@ -314,6 +321,7 @@ export function projectionPayload(brand: {
     // violated and the failure would surface as a Prisma error with no cause.
     if (!brand.handle) throw new Error('projectionPayload called without a handle');
     if (!brand.displayName) throw new Error('projectionPayload called without a displayName');
+    const imagesConsented = consentCoversImages(brand.consentTextVersion);
 
     /**
      * The eye toggles, applied by the SHARED rule — P6.6 (#1815).
@@ -392,7 +400,14 @@ export function projectionPayload(brand: {
         // assumed: the seeded 400px logo is 8 KB, against 432 KB for a 1600px
         // photograph. It is already display-sized, so a derivative would add a
         // second artefact and a second hash to save nothing.
-        logoMediaHash: brand.logoMediaHash,
+        //
+        // Both image columns are WITHHELD unless the recorded consent names
+        // images (owner ruling 2026-12-22). v1 and v2 listed the text fields
+        // only, so a farm that agreed to either has not agreed to publish a
+        // picture: its page stays up with its text, and the logo and photos
+        // appear when it accepts v3. Decided here, in the one writer, so no
+        // client can publish an image under an older agreement.
+        logoMediaHash: imagesConsented ? brand.logoMediaHash : null,
         // The gallery crosses as THUMBNAILS. The projection is what the public
         // page fetches, and the page renders a ~213 px cell — publishing the
         // 1600 px original there cost LCP 15438 ms against a 2200 ms budget
@@ -403,7 +418,9 @@ export function projectionPayload(brand: {
         // leaving the originals out keeps them unservable to the public —
         // correct while nothing can open a photograph full-screen, and the
         // thing to change deliberately when a lightbox arrives.
-        photoMediaHashes: brand.photoMediaHashes.map((h) => media.thumbFor.get(h) ?? h),
+        photoMediaHashes: imagesConsented
+            ? brand.photoMediaHashes.map((h) => media.thumbFor.get(h) ?? h)
+            : [],
     };
 
     // The allowlist is the authority, so a private field appearing in `out`

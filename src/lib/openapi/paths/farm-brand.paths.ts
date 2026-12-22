@@ -114,6 +114,25 @@ const DraftSchema = z
         hideAbout: z.boolean(),
         hideOblast: z.boolean(),
         hideCrops: z.boolean(),
+        logoUrl: z.string().nullable().openapi({
+            description:
+                'The logo\u2019s PUBLIC address, `/api/public/media/{hash}` — what the live page will show. It answers only while a published page references the image; to preview a draft image use `GET .../farm-brand/media/{hash}`.',
+        }),
+        photoUrls: z.array(z.string()).openapi({
+            description: 'The gallery\u2019s public addresses, in display order. Same caveat as `logoUrl`.',
+        }),
+        logoMediaHash: z.string().nullable().openapi({
+            description:
+                'The logo\u2019s content hash (sha256, 64 lower-case hex). Send it back in `PUT /farm-brand` to keep the logo; `null` there removes it.',
+        }),
+        photoMediaHashes: z.array(z.string()).openapi({
+            description:
+                'The gallery\u2019s content hashes, in display order, at most six. `PUT /farm-brand` REPLACES the list, so removing or reordering a photo is sending the list you want.',
+        }),
+        imagesWithheld: z.boolean().openapi({
+            description:
+                'True when the page is public and holds a logo or photos that are NOT on it, because the recorded consent predates the text that names images (`v3`, 2026-12-22). Show the current consent text and `PUT .../consent` with `textVersion: "v3"`: the page follows at once. Nothing else is withheld, and nothing is unpublished.',
+        }),
         removedByModeration: z.boolean().openapi({
             description:
                 'True while a moderator has taken the public page down (DSA; owner ruling 2026-12-21). The page is out of public view and `PUT .../publication` with `published: true` refuses `FARM_BRAND_REMOVED_BY_MODERATION` until the decision is reversed. `published` keeps the owner\u2019s own switch, so it may read `true` here while nothing is public.',
@@ -254,6 +273,7 @@ export function registerFarmBrandPaths(registry: OpenAPIRegistry): void {
         description:
             'Records that somebody was shown a specific consent text and agreed to it. `PUT .../publication` refuses `FARM_BRAND_CONSENT_REQUIRED` until this has been called, so this is the operation that unblocks publishing.\n\n'
             + '**Its own operation rather than a field on the content save, deliberately.** Consent is a legal artefact, not editor state. The content route is autosaved, and an autosave that recorded consent would be claiming somebody read something they never saw — the one thing a consent record must not be able to say.\n\n'
+            + '**Since `v3` (2026-12-22) the text decides whether IMAGES are published.** v1 and v2 never named the logo or the photographs, so under them a published page shows its text only and its images are withheld (`imagesWithheld` on the draft). Recording `v3` on a published farm re-projects the page at once, so the images appear without a further call. The current text is `v3`.\n\n'
             + '`textVersion` is what makes the record checkable. "They consented" is unfalsifiable once the wording changes; "they consented to v2" can be held against the v2 text. Send the version of the text the sheet actually displayed, not the newest one you know of.\n\n'
             + '**Re-consenting MOVES the timestamp.** A first-consent-wins rule would leave a farm published against a text nobody alive agreed to.\n\n'
             + '**Refusal codes.**\n'
@@ -305,7 +325,7 @@ export function registerFarmBrandPaths(registry: OpenAPIRegistry): void {
             + 'Two steps on purpose. An upload that also published would make dropping a file onto the page a publication decision, and there would be no way to upload four photographs and then choose two. It also makes a retry safe: the same bytes give the same hash, so a dropped connection does not produce a second gallery entry.\n\n'
             + '**EXIF, XMP and GPS are stripped** before the bytes are stored (#1812), by re-encoding. On this surface that is the point rather than a precaution: a farmer photographs a field FROM the field, so the GPS tag in that photo is the parcel\u2019s location. Format is preserved and the pixels are unchanged; orientation is baked in first, so a portrait phone photo is stored upright rather than relying on a tag that is about to be removed.\n\n'
             + 'JPEG, PNG and WebP only \u2014 narrower than the shared upload allowlist, because only formats the strip pipeline re-encodes may be published. The bytes are AV-scanned before the decode, so a malformed container reaches a scanner before it reaches an image decoder.\n\n'
-            + 'The hash is NOT a capability. Holding one does not make an image public: `GET /api/public/media/{hash}` serves it only once a PUBLISHED profile references it, and only this tenant can put it there.\n\n'
+            + 'The hash is NOT a capability. Holding one does not make an image public: `GET /api/public/media/{hash}` serves it only once a PUBLISHED profile references it, and only this tenant can put it there. Images are also published only under consent text `v3` or later (see `PUT .../consent`). To preview an upload before then, use `GET .../farm-brand/media/{hash}`.\n\n'
             + '**Refusal codes.**\n'
             + '- `INVALID_FILE` \u2014 no `file` part in the form data, or it was not a file.\n'
             + '- `IMAGE_UNREADABLE` \u2014 the magic number said image and the decoder disagreed. A different photo, not the same one re-exported.\n'
@@ -334,6 +354,32 @@ export function registerFarmBrandPaths(registry: OpenAPIRegistry): void {
             411: UPLOAD_LENGTH_REQUIRED_411,
             413: UPLOAD_BODY_LIMIT_413,
         }),
+    });
+
+    op(registry, {
+        method: 'get',
+        path: '/api/t/{tenantSlug}/farm-brand/media/{hash}',
+        operationId: 'readOwnFarmBrandMedia',
+        summary: 'Preview one of this farm\u2019s public-profile images',
+        description:
+            'The bytes of an image THIS farm uploaded for its public page, for its own admins — the editor\u2019s preview (owner ruling 2026-12-22). `/api/public/media/{hash}` answers only once a published page references a hash, so an image just uploaded, on an unpublished page, or withheld under an older consent can only be seen here.\n\n'
+            + 'Authorised by OWNERSHIP: a hash this farm did not upload for its public profile answers `404 FARM_BRAND_MEDIA_NOT_FOUND` exactly like a made-up, malformed or quarantined one. AV-scan gated and raster-only, like the public route.\n\n'
+            + '`Cache-Control: private, max-age=31536000, immutable` and `ETag` = the hash: the name is the content, but the response is behind a session, so no shared cache may keep it.',
+        tags: ['Farm profile'],
+        params: TenantParams.extend({
+            hash: z.string().openapi({
+                description: 'sha256 of the image bytes, as `POST .../farm-brand/media` or the draft returned it.',
+            }),
+        }),
+        success: {
+            status: 200,
+            description: 'The image bytes, with the `Content-Type` recorded at upload and `X-Content-Type-Options: nosniff`.',
+            content: {
+                'image/jpeg': z.string().openapi({ format: 'binary' }),
+                'image/png': z.string().openapi({ format: 'binary' }),
+                'image/webp': z.string().openapi({ format: 'binary' }),
+            },
+        },
     });
 
     op(registry, {

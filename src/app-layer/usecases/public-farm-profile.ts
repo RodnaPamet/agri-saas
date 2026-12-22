@@ -73,6 +73,7 @@ import {
     suggestHandles,
 } from '@/lib/public-profile/handle';
 import { publicProfileUrl } from '@/lib/public-profile/share-links';
+import { consentCoversImages } from '@/lib/public-profile/consent';
 import { getAppBaseUrl } from '@/lib/auth/app-base-url';
 
 export interface ProjectionResult {
@@ -1127,10 +1128,10 @@ export async function recordFarmBrandConsent(
 ): Promise<{ consentedAt: Date; textVersion: string }> {
     assertCanAdmin(ctx);
 
-    return runInTenantContext(ctx, async (db) => {
+    const recorded = await runInTenantContext(ctx, async (db) => {
         const brand = await db.farmBrand.findFirst({
             where: { tenantId: ctx.tenantId },
-            select: { id: true },
+            select: { id: true, published: true },
         });
         if (!brand) {
             throw codedNotFound(
@@ -1168,10 +1169,20 @@ export async function recordFarmBrandConsent(
         });
 
         return {
+            published: brand.published,
             consentedAt: row.consentedAt as Date,
             textVersion: row.consentTextVersion as string,
         };
     });
+
+    // The consent text decides WHAT crosses — since v3 it is what lets the
+    // logo and photographs onto the page (owner ruling 2026-12-22) — so a
+    // published farm's page must follow a new agreement at once rather than
+    // on its next edit. Separate transaction, for the reason
+    // `setFarmBrandPublication` gives; `projectFarmBrand` itself withdraws
+    // rather than projects under a moderator's hold.
+    if (recorded.published) await projectFarmBrand(ctx);
+    return { consentedAt: recorded.consentedAt, textVersion: recorded.textVersion };
 }
 
 /**
@@ -1227,6 +1238,21 @@ export async function readFarmBrandDraft(ctx: RequestContext): Promise<{
     logoUrl: string | null;
     photoUrls: string[];
     /**
+     * The media HASHES the draft holds, in order — what the editor sends back
+     * on save to replace, remove or reorder an image (owner ruling
+     * 2026-12-22). A hash is an identity to assign, not a credential: the
+     * public URL above already carries it, and the owner's preview route
+     * serves only this farm's own uploads.
+     */
+    logoMediaHash: string | null;
+    photoMediaHashes: string[];
+    /**
+     * The page is live and holds images that are NOT on it, because the
+     * recorded consent predates the text that names images (v3). The editor
+     * asks the owner to accept the current text; nothing else is withheld.
+     */
+    imagesWithheld: boolean;
+    /**
      * A moderator has taken the page down (owner ruling 2026-12-21). A
      * boolean, not the timestamp: the editor needs to say why «Публикувай»
      * is refused, and the Art 17 statement already told the owner when.
@@ -1276,14 +1302,22 @@ export async function readFarmBrandDraft(ctx: RequestContext): Promise<{
     );
     if (!row) return null;
 
-    // Mapped rather than returned raw, which the hashes are the reason for.
-    // `logoMediaHash` never crosses to a client: the preview renders the
-    // SHARED `PublicFarmBody`, so what it receives must be what the page
-    // receives, or the preview could drift from the page it claims to show —
-    // the one failure that component exists to prevent.
+    // The URLs are mapped for the preview, which renders the SHARED
+    // `PublicFarmBody` and so receives what the page receives. The hashes
+    // cross as well since the editor gained its upload field (2026-12-22):
+    // they are what a save sends back, and the editor has to know the hashes
+    // of images uploaded in an earlier session to remove or reorder them.
     const { logoMediaHash, photoMediaHashes, removedByModerationAt, ...rest } = row;
+    const hasImages = logoMediaHash !== null || photoMediaHashes.length > 0;
     return {
         ...rest,
+        logoMediaHash,
+        photoMediaHashes,
+        imagesWithheld:
+            row.published
+            && removedByModerationAt === null
+            && hasImages
+            && !consentCoversImages(row.consentTextVersion),
         removedByModeration: removedByModerationAt !== null,
         logoUrl: logoMediaHash ? publicMediaUrl(logoMediaHash) : null,
         photoUrls: photoMediaHashes.map(publicMediaUrl),

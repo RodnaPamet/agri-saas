@@ -1950,6 +1950,11 @@
       "documented": true
     },
     {
+      "path": "/api/t/{tenantSlug}/farm-brand/media/{hash}",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/t/{tenantSlug}/farm-brand/prompt",
       "status": "live",
       "documented": true

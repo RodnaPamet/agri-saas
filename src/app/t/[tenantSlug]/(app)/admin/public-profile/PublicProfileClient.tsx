@@ -56,6 +56,7 @@ import { cardVariants } from '@/components/ui/card';
 import { shareKit } from '@/lib/public-profile/share-links';
 import { CONSENT_TEXT_VERSION } from '@/lib/public-profile/consent';
 import { cn } from '@/lib/cn';
+import { PublicProfileMediaField, type FarmMedia } from './PublicProfileMediaField';
 
 /** The four `FarmBrand` columns an eye toggle can set (P6.6, #1815). */
 type HideColumn = 'hideTagline' | 'hideAbout' | 'hideOblast' | 'hideCrops';
@@ -196,9 +197,13 @@ export function PublicProfileClient({ baseUrl }: { baseUrl: string }) {
      * and snaps back if they cancel.
      */
     const [consentPending, setConsentPending] = useState(false);
+    // The logo and gallery as the editor holds them — owned here rather than
+    // by the media field so the live preview follows an upload at once.
+    const [media, setMedia] = useState<FarmMedia>({ logo: null, photos: [] });
 
     const hydrate = useCallback((d: Draft | null) => {
         setDraft(d);
+        setMedia({ logo: d?.logoMediaHash ?? null, photos: d?.photoMediaHashes ?? [] });
         setDisplayName(d?.displayName ?? '');
         setTagline(d?.tagline ?? '');
         setAbout(d?.about ?? '');
@@ -542,6 +547,15 @@ export function PublicProfileClient({ baseUrl }: { baseUrl: string }) {
                 </div>
             </section>
 
+            {/* ── logo and photos ── */}
+            <PublicProfileMediaField
+                media={media}
+                setMedia={setMedia}
+                apiUrl={apiUrl}
+                disabled={busy}
+                onSaved={load}
+            />
+
             {/* ── address ── */}
             <section className={cn(cardVariants(), 'flex flex-col gap-default')}>
                 <Heading level={2}>{t('addressHeading')}</Heading>
@@ -628,16 +642,25 @@ export function PublicProfileClient({ baseUrl }: { baseUrl: string }) {
                                     // invent a flag the allowlist says does
                                     // not exist.
                                     //
-                                    // This previews what the page would show
-                                    // for the state on the server. Once the
-                                    // upload field lands it will have to feed
-                                    // the preview from local state too, or a
-                                    // just-uploaded photo would be missing
-                                    // from the pane that claims to show the
-                                    // page — which is this component's whole
-                                    // reason for being shared.
-                                    logoUrl: draft?.logoUrl ?? null,
-                                    photoUrls: draft?.photoUrls ?? [],
+                                    // Fed from the media field's LOCAL state,
+                                    // through the owner's own route: the
+                                    // public route answers only for a
+                                    // published hash, so a just-uploaded
+                                    // photo would be missing from the pane
+                                    // that claims to show the page.
+                                    //
+                                    // Withheld exactly as the projection
+                                    // withholds them while a live page's
+                                    // consent predates the text naming
+                                    // images: a preview showing them would be
+                                    // believed.
+                                    logoUrl:
+                                        media.logo && !draft?.imagesWithheld
+                                            ? apiUrl(`/farm-brand/media/${media.logo}`)
+                                            : null,
+                                    photoUrls: draft?.imagesWithheld
+                                        ? []
+                                        : media.photos.map((h) => apiUrl(`/farm-brand/media/${h}`)),
                                 }}
                                 labels={{
                                     oblastLine: visible.oblast
@@ -669,6 +692,30 @@ export function PublicProfileClient({ baseUrl }: { baseUrl: string }) {
                 <Heading level={2}>{t('visibilityHeading')}</Heading>
                 {removedByModeration && (
                     <InlineNotice variant="warning">{t('removedByModeration')}</InlineNotice>
+                )}
+                {/* The page is live without its images because the recorded
+                    consent predates the text naming them (v3). The way back
+                    is the same consent panel turning visibility on raises —
+                    confirming it records the current text and republishes. */}
+                {draft?.imagesWithheld && !consentPending && (
+                    <InlineNotice variant="warning">
+                        <span className="flex flex-col gap-tight">
+                            <span>{t('imagesWithheld')}</span>
+                            <span>
+                                <Button
+                                    type="button"
+                                    variant="secondary"
+                                    disabled={busy}
+                                    onClick={() => {
+                                        setConsentChecked(false);
+                                        setConsentPending(true);
+                                    }}
+                                >
+                                    {t('imagesWithheldAction')}
+                                </Button>
+                            </span>
+                        </span>
+                    </InlineNotice>
                 )}
                 <p className="text-content-muted">
                     {draft?.published && draft.publishedAt && !removedByModeration

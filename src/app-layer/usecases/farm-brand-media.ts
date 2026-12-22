@@ -36,11 +36,14 @@
  * naming an index, which tells an owner nothing they can act on. A coded
  * refusal naming the limit does.
  */
+import type { Readable } from 'node:stream';
+
 import type { RequestContext } from '../types';
 import { FileRepository } from '../repositories/FileRepository';
 import { ingestUploadedFile } from '@/lib/upload/ingest';
 import { runInTenantContext, type PrismaTx } from '@/lib/db-context';
-import { buildTenantObjectKey, getStorageProvider } from '@/lib/storage';
+import { assertTenantKey, buildTenantObjectKey, getStorageProvider } from '@/lib/storage';
+import { isDownloadAllowed } from '@/lib/storage/av-scan';
 import { stripImageMetadata } from '@/lib/images/strip-metadata';
 import { codedBadRequest } from '@/lib/errors/types';
 import { logEvent } from '../events/audit';
@@ -356,4 +359,66 @@ export async function assertPublishableMediaHashes(
             'One of those images is no longer available. Upload it again.',
         );
     }
+}
+
+/** The bytes of one of THIS farm's public-profile uploads, for its owner. */
+export interface OwnFarmBrandMedia {
+    stream: Readable;
+    mimeType: string;
+    sizeBytes: number;
+    hash: string;
+}
+
+const MEDIA_HASH = /^[0-9a-f]{64}$/;
+
+/**
+ * Serve an image this farm uploaded for its public page, to the farm's own
+ * admins — the editor's preview (owner ruling 2026-12-22).
+ *
+ * `/api/public/media/{hash}` serves a hash only while a PUBLISHED projection
+ * references it, which is right for strangers and useless to an owner: a photo
+ * just uploaded, a page not yet published, and a page whose images are held
+ * back under an older consent all have images the owner must be able to see
+ * before they become public.
+ *
+ * Authorised by OWNERSHIP rather than publication: the read runs under the
+ * tenant's RLS context and also names `tenantId`, `domain: farm-media` and
+ * `STORED`, so a hash another farm uploaded answers exactly as a made-up one
+ * does. The scan gate and the raster allowlist are the public route's.
+ *
+ * `null` for every negative case, which the route turns into one 404.
+ */
+export async function readOwnFarmBrandMedia(
+    ctx: RequestContext,
+    hash: string,
+): Promise<OwnFarmBrandMedia | null> {
+    assertCanAdmin(ctx);
+    if (!MEDIA_HASH.test(hash)) return null;
+
+    const file = await runInTenantContext(ctx, (db) =>
+        db.fileRecord.findFirst({
+            where: {
+                tenantId: ctx.tenantId,
+                sha256: hash,
+                domain: FARM_MEDIA_DOMAIN,
+                deletedAt: null,
+                status: 'STORED',
+            },
+            select: { pathKey: true, mimeType: true, sizeBytes: true, scanStatus: true },
+        }),
+    );
+    if (!file) return null;
+    if (!isDownloadAllowed(file.scanStatus)) return null;
+    if (!FARM_MEDIA_TYPES.includes(file.mimeType)) return null;
+    // The resolved key must be under this tenant's prefix — the same check
+    // every other byte-serving path makes, so a record whose `pathKey` points
+    // elsewhere cannot be streamed through this route.
+    assertTenantKey(file.pathKey, ctx.tenantId);
+
+    return {
+        stream: getStorageProvider().readStream(file.pathKey),
+        mimeType: file.mimeType,
+        sizeBytes: file.sizeBytes,
+        hash,
+    };
 }

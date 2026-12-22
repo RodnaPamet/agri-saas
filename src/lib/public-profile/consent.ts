@@ -34,5 +34,35 @@
  *
  * Bump it if a future edit changes what becomes PUBLIC. That is the test —
  * not whether the characters changed.
+ *
+ * v2 -> v3 (2026-12-22, owner ruling): v3 names the LOGO and the PHOTOGRAPHS
+ * among what becomes public, because the editor can now upload them. v1 and
+ * v2 never mentioned images, so an agreement to either is not an agreement to
+ * publish a picture — see {@link consentCoversImages}, which the projection
+ * writer reads. A farm published under v2 stays published without its images
+ * until it accepts v3; nobody is unpublished by the bump.
  */
-export const CONSENT_TEXT_VERSION = 'v2';
+export const CONSENT_TEXT_VERSION = 'v3';
+
+/**
+ * The first consent text that names the logo and photographs as public.
+ */
+export const FIRST_CONSENT_VERSION_NAMING_IMAGES = 'v3';
+
+/**
+ * Whether a recorded consent text covers publishing the farm's images.
+ *
+ * Read by the PROJECTION writer, so it is enforced on the server whatever a
+ * client sends: a farm whose recorded agreement predates v3 is published with
+ * its text and without its logo and photographs. An absent or unparseable
+ * version covers nothing — the safe direction for a legal record.
+ */
+export function consentCoversImages(textVersion: string | null | undefined): boolean {
+    const n = consentVersionNumber(textVersion);
+    return n !== null && n >= (consentVersionNumber(FIRST_CONSENT_VERSION_NAMING_IMAGES) as number);
+}
+
+function consentVersionNumber(textVersion: string | null | undefined): number | null {
+    const m = /^v(\d{1,4})$/.exec(textVersion ?? '');
+    return m ? Number(m[1]) : null;
+}
