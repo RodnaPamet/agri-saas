@@ -22033,6 +22033,63 @@ exports[`API contract — per-schema snapshots schema: NitrateZoneInsideGeometry
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: NoticeEvidence 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "state": {
+      "type": "string",
+      "enum": [
+        "captured",
+        "not_captured"
+      ],
+      "description": "\`captured\` — \`body\` is the copy. \`not_captured\` — there is nothing to read, and \`captureError\` says why; the notice still has to be answered."
+    },
+    "noticeId": {
+      "type": "string"
+    },
+    "subjectKind": {
+      "type": "string"
+    },
+    "subjectId": {
+      "type": "string"
+    },
+    "capturedAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time",
+      "description": "When the server captured the copy — not when the notice was filed. NULL when no capture exists at all."
+    },
+    "captureError": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "NULL when captured. Otherwise the capture path's reason (\`SUBJECT_NOT_FOUND\`, \`SUBJECT_NOT_VISIBLE\`, \`SUBJECT_KIND_NOT_CAPTURABLE\`, …), or \`NO_SNAPSHOT\` when no capture row exists."
+    },
+    "body": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The reported item's text as captured when the notice was filed — a COPY, so it still reads after the live item was edited, retracted or removed. NULL unless \`state\` is \`captured\`."
+    }
+  },
+  "required": [
+    "state",
+    "noticeId",
+    "subjectKind",
+    "subjectId",
+    "capturedAt",
+    "captureError",
+    "body"
+  ],
+  "description": "One notice's saved copy. Never the reporter's identity, never the surrounding conversation."
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: Notification 1`] = `
 "{
   "type": "object",

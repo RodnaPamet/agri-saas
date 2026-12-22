@@ -61,6 +61,8 @@ import { formatDate } from '@/lib/format-date';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
 
+import { NoticeEvidencePanel } from './NoticeEvidencePanel';
+
 interface NoticeWire {
     id: string;
     createdAt: string;
@@ -280,6 +282,14 @@ export function ModerationQueueClient({ tenantSlug }: { tenantSlug: string }) {
                             ) : null}
 
                             {n.detail ? <p>{n.detail}</p> : null}
+
+                            {/* The saved copy is fetched only on request, and the
+                                server records each opening (#3758). Offered only
+                                where a copy exists — opening nothing would still
+                                write an audit entry for no reason. */}
+                            {n.snapshot && !n.snapshot.captureError ? (
+                                <NoticeEvidencePanel apiUrl={apiUrl} noticeId={n.id} />
+                            ) : null}
 
                             {openId === n.id ? (
                                 <div className="space-y-default">

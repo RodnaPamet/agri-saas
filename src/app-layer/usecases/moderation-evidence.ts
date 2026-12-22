@@ -1,0 +1,163 @@
+/**
+ * Opening the saved copy of a reported item — #3758, part 1 (owner ruling
+ * 2026-12-22: "Yes, before launch").
+ *
+ * A notice gets a `ReportSnapshot` when it is filed: the reported item's text
+ * as the server captured it, ENCRYPTED at rest. Until this module nothing read
+ * it back, so a moderator deciding a notice about a direct message — the one
+ * kind they cannot open live — decided without the content, and the Art 18
+ * runbook told them to ask the reporter for screenshots.
+ *
+ * ## Opening is a deliberate act, one notice at a time
+ *
+ * The queue (`listNotices`) still carries no body. A moderator reads a copy by
+ * asking for ONE notice's, and that request is what gets recorded. A queue that
+ * shipped every body would make "a moderator read this private message" a
+ * by-product of scrolling, with nothing to say who read what.
+ *
+ * ## The audit entry IS the control
+ *
+ * Every opening appends `MODERATION_EVIDENCE_OPENED` to the `moderation` chain
+ * of `PlatformAuditLog`, naming the notice, the subject KIND and who opened it
+ * (`moderatorRefFor`). Never the text, and never the subject id: `detailsJson`
+ * is not an encrypted column, and the chain is read by people who are not
+ * entitled to the content.
+ *
+ * The append runs BEFORE the text is returned, and a failed append throws
+ * `MODERATION_EVIDENCE_UNRECORDED` (503) instead of returning it. That is the
+ * opposite of `actOnNotice`, which records its decision best-effort AFTER
+ * committing — and the asymmetry is the point. There, the business write has
+ * already happened and failing it afterwards would be worse. Here, the read has
+ * not happened yet, and reading a private message with nothing recording that
+ * you did is exactly what the entry exists to prevent. Refusing costs a retry.
+ *
+ * The opening is recorded whether or not anything was captured, so "who looked
+ * at this notice's evidence" has one answer regardless of what they found.
+ *
+ * ## What is returned, and what is not
+ *
+ * The captured copy, its subject kind and id, `capturedAt` and `captureError`.
+ * Never the reporter: the queue exposes `anonymous` only, and a moderator who
+ * knows who reported something is invited to decide on the reporter. Never the
+ * surrounding conversation: the snapshot is the reported item alone, and this
+ * reads nothing else.
+ *
+ * The copy is read through the Prisma client, whose extension decrypts it.
+ * Raw SQL would return the `v1:`/`v2:` envelope.
+ *
+ * It is a COPY: the live item may since have been edited, retracted or removed,
+ * and the snapshot is unaffected. That is what makes it evidence.
+ */
+import prisma from '@/lib/prisma';
+import { appendPlatformAuditEntry } from '@/lib/audit/platform-audit-writer';
+import { AppError, codedNotFound } from '@/lib/errors/types';
+import { logger } from '@/lib/observability/logger';
+import {
+    actorUserIdFor,
+    moderatorRefFor,
+    type ModerationActor,
+} from '@/lib/auth/platform-admin';
+
+/**
+ * One notice's evidence. `state` separates the two answers a moderator acts on
+ * differently: a copy to read, or a notice whose evidence is missing and which
+ * still has to be answered under Art 16 — where the REASON is the signal.
+ */
+export type NoticeEvidence =
+    | {
+          state: 'captured';
+          noticeId: string;
+          subjectKind: string;
+          subjectId: string;
+          capturedAt: Date;
+          captureError: null;
+          body: string;
+      }
+    | {
+          state: 'not_captured';
+          noticeId: string;
+          subjectKind: string;
+          subjectId: string;
+          /** NULL when no snapshot row exists at all. */
+          capturedAt: Date | null;
+          /**
+           * The capture path's reason, or `NO_SNAPSHOT` when there is no row —
+           * a notice filed before capture existed, or a capture that never ran.
+           */
+          captureError: string;
+          body: null;
+      };
+
+/** `captureError` when a notice has no snapshot row at all. */
+export const NO_SNAPSHOT = 'NO_SNAPSHOT';
+
+export async function openNoticeEvidence(input: {
+    noticeId: string;
+    actor: ModerationActor;
+}): Promise<NoticeEvidence> {
+    // `select`, never the whole row: `reporterUserId` must not be loaded into
+    // a value that a later edit could spread into the response.
+    const notice = await prisma.contentReport.findUnique({
+        where: { id: input.noticeId },
+        select: { id: true, subjectKind: true, subjectId: true },
+    });
+    if (!notice) {
+        throw codedNotFound('MODERATION_NOTICE_NOT_FOUND', 'That notice no longer exists.');
+    }
+
+    // Newest capture first: a retried capture writes a second row, and the
+    // later one is what the server last saw.
+    const snapshot = await prisma.reportSnapshot.findFirst({
+        where: { reportId: notice.id },
+        orderBy: [{ capturedAt: 'desc' }, { id: 'desc' }],
+        select: { capturedAt: true, captureError: true, body: true },
+    });
+
+    const captured = !!snapshot && snapshot.captureError === null;
+
+    try {
+        await appendPlatformAuditEntry({
+            scope: 'moderation',
+            action: 'MODERATION_EVIDENCE_OPENED',
+            actorUserId: actorUserIdFor(input.actor),
+            detailsJson: {
+                reportId: notice.id,
+                subjectKind: notice.subjectKind,
+                moderatorRef: moderatorRefFor(input.actor),
+                captured,
+            },
+        });
+    } catch (err) {
+        logger.error('moderation.evidence_audit_failed', {
+            component: 'moderation',
+            reportId: notice.id,
+            error: err instanceof Error ? err.message : String(err),
+        });
+        throw new AppError(
+            'The opening could not be recorded, so the copy was not shown. Try again.',
+            'MODERATION_EVIDENCE_UNRECORDED',
+            503,
+        );
+    }
+
+    if (!snapshot || snapshot.captureError !== null) {
+        return {
+            state: 'not_captured',
+            noticeId: notice.id,
+            subjectKind: notice.subjectKind,
+            subjectId: notice.subjectId,
+            capturedAt: snapshot?.capturedAt ?? null,
+            captureError: snapshot?.captureError ?? NO_SNAPSHOT,
+            body: null,
+        };
+    }
+    return {
+        state: 'captured',
+        noticeId: notice.id,
+        subjectKind: notice.subjectKind,
+        subjectId: notice.subjectId,
+        capturedAt: snapshot.capturedAt,
+        captureError: null,
+        body: snapshot.body,
+    };
+}

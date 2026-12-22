@@ -8113,6 +8113,7 @@
         "MODERATION_ACTION_NOT_FOUND": "That moderation action was not found.",
         "MODERATION_ACTION_NOT_PERFORMABLE": "This platform cannot carry out that outcome, so it was not recorded.",
         "MODERATION_ACTION_NOT_REVERSIBLE": "Only a content removal can be restored.",
+        "MODERATION_EVIDENCE_UNRECORDED": "The opening could not be recorded, so the copy was not shown. Try again.",
         "MODERATION_NOTICE_NOT_FOUND": "That notice no longer exists.",
         "MODERATION_SUBJECT_GONE": "That content is no longer there to remove.",
         "MODULE_DISABLED": {
@@ -8295,6 +8296,18 @@
         "evidenceNone": "no evidence captured",
         "evidenceFailed": "evidence capture failed",
         "evidenceCaptured": "evidence captured",
+        "evidence": {
+            "open": "Open the saved copy",
+            "recordedNote": "Opening the copy is recorded: who opened it, and for which notice.",
+            "capturedAt": "Saved copy, captured {at}",
+            "notCaptured": "There is no saved copy to read ({reason}). The notice still has to be answered.",
+            "hide": "Hide",
+            "failure": {
+                "UNRECORDED": "The opening could not be recorded, so the copy was not shown. Try again.",
+                "NOT_FOUND": "That notice no longer exists.",
+                "FAILED": "The saved copy could not be loaded."
+            }
+        },
         "loadFailed": "The notices could not be loaded.",
         "statusFilterAria": "Notice status",
         "stats": {

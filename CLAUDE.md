@@ -2780,6 +2780,25 @@ would have been unreachable while looking perfectly implemented — the seventh
 instance of that shape in this repo. Every `admin/*` platform route is
 enumerated there individually for the same reason.
 
+### #3758 — a moderator can OPEN the saved copy, one notice at a time
+
+`ReportSnapshot` was written by every notice and read by nothing until
+2026-12-22 (owner ruling on #3758, part 1). It is read now through
+`openNoticeEvidence` (`usecases/moderation-evidence.ts`), behind two doors:
+`GET /api/admin/moderation/notices/{noticeId}/snapshot` (platform key) and its
+session twin under `/api/t/{slug}/admin/moderation/…` (`admin.manage` +
+`assertPlatformSupport`), which the «Сигнали» console calls from «Отвори
+запазеното копие». `no-store`; never the reporter, never the conversation.
+
+**The audit entry is the control, so it is written FIRST and the text is
+withheld without it.** `MODERATION_EVIDENCE_OPENED` (notice id, subject kind,
+`moderatorRefFor` — never the text or the subject id) is appended before
+anything is returned, and a failed append is 503
+`MODERATION_EVIDENCE_UNRECORDED`. That is the OPPOSITE of `actOnNotice`'s
+best-effort append, deliberately: there the write has already committed;
+here the read has not happened yet, and an unrecorded read of a private
+message is what the entry exists to prevent. The queue still ships no bodies.
+
 ### P5.4b — statement dispatch, where the recipient's language is only knowable at send time
 
 `src/app-layer/jobs/statement-dispatch.ts`, every 10 minutes, draining
