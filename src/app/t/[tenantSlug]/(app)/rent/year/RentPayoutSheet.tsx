@@ -10,7 +10,7 @@
  * in money: the kg are entered, and the EUR shown is a preview of what the
  * server works out at the season's typed price.
  */
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { UpgradeGate } from '@/components/UpgradeGate';
 import { Button } from '@/components/ui/button';
@@ -23,7 +23,8 @@ import { Sheet } from '@/components/ui/sheet';
 import { ToggleGroup } from '@/components/ui/toggle-group';
 import { Heading } from '@/components/ui/typography';
 import { RENT_UNIT_EUR } from '@/lib/agro/rent-units';
-import { API_TIMEOUT_CODE, apiDelete, apiPost } from '@/lib/api-client';
+import { apiDelete, apiPost } from '@/lib/api-client';
+import { money } from '@/lib/arenda/rent-season';
 import { farmToday } from '@/lib/calendar-day-key';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
@@ -52,10 +53,24 @@ function readAmount(typed: string, decimals: number): number | null {
     return Number(text);
 }
 
-/** Could the payout be on record although no answer said so? Then it is not called unrecorded. */
+/**
+ * Could the payout be on record although no answer said so? Then it is not
+ * called unrecorded. Only a refusal says it is not: a connection dropped after
+ * sending, or an answer cut short, looks like any other failure from here.
+ */
 function mayHaveLanded(err: unknown): boolean {
-    const e = (typeof err === 'object' && err !== null ? err : {}) as { code?: unknown; status?: unknown };
-    return e.code === API_TIMEOUT_CODE || (typeof e.status === 'number' && e.status >= 500);
+    const status = typeof err === 'object' && err !== null ? (err as { status?: unknown }).status : undefined;
+    return !(typeof status === 'number' && status >= 400 && status < 500);
+}
+
+/** Names one payment, so sending it again cannot record it twice. */
+function newPaymentKey(): string {
+    try {
+        if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
+    } catch {
+        // Only a secure page has it.
+    }
+    return `rp_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
 }
 
 export function RentPayoutSheet({
@@ -65,6 +80,8 @@ export function RentPayoutSheet({
     removed,
     onRemoved,
     onRestored,
+    removeFailed,
+    onRemoveFailed,
     onOpenPerson,
     onClose,
     onChanged,
@@ -77,6 +94,9 @@ export function RentPayoutSheet({
     removed: ReadonlySet<string>;
     onRemoved: (payoutId: string) => void;
     onRestored: (payoutId: string) => void;
+    /** What to say about this person's last removal, when it did not go through. */
+    removeFailed: string | null;
+    onRemoveFailed: (message: string) => void;
     onOpenPerson: (person: { ownerId: string; fullName: string }) => void;
     onClose: () => void;
     onChanged: () => void;
@@ -87,6 +107,9 @@ export function RentPayoutSheet({
     const fanfare = useDownloadFanfare();
     const triggerUndoToast = useToastWithUndo();
     const seasonQ = useTenantSWR<OwnerRentRollData>(`/arenda/rent?year=${year}`);
+    // While a payout is being saved the sheet stays: closed, it would take the
+    // server's refusal with it.
+    const [saving, setSaving] = useState(false);
     const payoutsQ = useTenantSWR<{ payouts: RentPayoutRow[] }>(
         `/arenda/rent/payouts?year=${year}&ownerId=${encodeURIComponent(ownerId)}`,
     );
@@ -94,6 +117,8 @@ export function RentPayoutSheet({
     // payouts are left to show.
     const person = seasonQ.data?.owners.find((o) => o.ownerId === ownerId);
     const payouts = (payoutsQ.data?.payouts ?? []).filter((p) => !removed.has(p.id));
+
+    const stale = (seasonQ.error && seasonQ.data) || (payoutsQ.error && payoutsQ.data);
 
     const refresh = () => {
         void payoutsQ.mutate();
@@ -108,14 +133,19 @@ export function RentPayoutSheet({
             action: () => apiDelete(apiUrl(`/arenda/rent/payouts/${payout.id}`)),
             undoAction: restore,
             onCommit: refresh,
-            onError: restore,
+            onError: (err) => {
+                restore();
+                onRemoveFailed(refusalMessage(err) ?? t('payoutRemoveFailed', { number: payout.number, name: fullName }));
+                // It may have been removed all the same.
+                refresh();
+            },
             message: t('payoutRemoved', { number: payout.number }),
             undoMessage: t('undo'),
         });
     };
 
     return (
-        <Sheet open onOpenChange={(open) => { if (!open) onClose(); }} title={fullName} size="md">
+        <Sheet open onOpenChange={(open) => { if (!open && !saving) onClose(); }} title={fullName} size="md">
             <Sheet.Header title={fullName} description={t('sheetSubtitle', { year: String(year) })} />
             <Sheet.Body className="space-y-section">
                 {!seasonQ.data ? (
@@ -125,7 +155,9 @@ export function RentPayoutSheet({
                         <p className="text-sm text-content-muted">{t('figuresLoading')}</p>
                     )
                 ) : null}
-                {person ? <Figures person={person} onOpenPerson={onOpenPerson} /> : null}
+                {stale ? <p role="alert" className="text-sm text-content-error">{t('figuresStale')}</p> : null}
+                {removeFailed ? <p role="alert" className="text-sm text-content-error">{removeFailed}</p> : null}
+                {person ? <Figures person={person} onOpenPerson={(p) => { if (!saving) onOpenPerson(p); }} /> : null}
 
                 <section className="space-y-tight">
                     <Heading level={3}>{t('payouts')}</Heading>
@@ -186,6 +218,8 @@ export function RentPayoutSheet({
                         person={person}
                         year={year}
                         pricePerTonneEur={seasonQ.data.producePricePerTonneEur}
+                        saving={saving}
+                        setSaving={setSaving}
                         onRecorded={refresh}
                     />
                 ) : null}
@@ -251,11 +285,15 @@ function PayoutForm({
     person,
     year,
     pricePerTonneEur,
+    saving,
+    setSaving,
     onRecorded,
 }: {
     person: OwnerRentRow;
     year: number;
     pricePerTonneEur: number | null;
+    saving: boolean;
+    setSaving: (saving: boolean) => void;
     onRecorded: () => void;
 }) {
     const t = useTranslations('ag.rentYear');
@@ -270,14 +308,16 @@ function PayoutForm({
     const [paidAt, setPaidAt] = useState<Date | null>(() => parseYMD(farmToday()));
     const [receivedBy, setReceivedBy] = useState('');
     const [note, setNote] = useState('');
-    const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    // The last payment sent and not confirmed. The same one sent again keeps
+    // its key; anything changed in it is another payment.
+    const attempt = useRef<{ payment: string; key: string } | null>(null);
 
     const eurText = typedEur ?? (person.dueEur > 0 ? String(person.dueEur).replace('.', ',') : '');
     const amountEur = person.rentEur > 0 ? readAmount(eurText, 2) : 0;
     const amountKg = person.rentKg > 0 ? readAmount(typedKg, 1) : 0;
     const convertedKg = person.rentKg > 0 && pricePerTonneEur != null ? readAmount(typedConverted, 1) : 0;
-    const convertedEur = pricePerTonneEur != null && convertedKg ? Math.round((convertedKg / 1000) * pricePerTonneEur * 100) / 100 : 0;
+    const convertedEur = pricePerTonneEur != null && convertedKg ? money((convertedKg / 1000) * pricePerTonneEur) : 0;
     const readable = amountEur !== null && amountKg !== null && convertedKg !== null;
     const inMoney = (amountEur ?? 0) + convertedEur;
     const day = toYMD(paidAt);
@@ -285,22 +325,30 @@ function PayoutForm({
 
     const record = async () => {
         if (!something || !day) return;
-        setBusy(true);
+        setSaving(true);
         setError(null);
+        const body = {
+            ownerId: person.ownerId,
+            seasonYear: year,
+            amountEur,
+            amountKg,
+            convertedKg,
+            // What the sum above was shown at: the server refuses another.
+            pricePerTonneEur: convertedKg > 0 ? pricePerTonneEur : null,
+            method: amountEur + convertedKg > 0 ? method : null,
+            paidAt: day,
+            receivedBy: receivedBy.trim() || null,
+            note: note.trim() || null,
+        };
+        const payment = JSON.stringify(body);
+        if (attempt.current?.payment !== payment) attempt.current = { payment, key: newPaymentKey() };
+        // Asked before sending: with no network nothing leaves the page.
+        const offline = navigator.onLine === false;
         try {
-            await apiPost(apiUrl('/arenda/rent/payouts'), {
-                ownerId: person.ownerId,
-                seasonYear: year,
-                amountEur,
-                amountKg,
-                convertedKg,
-                // What the sum above was shown at: the server refuses another.
-                pricePerTonneEur: convertedKg > 0 ? pricePerTonneEur : null,
-                method: amountEur + convertedKg > 0 ? method : null,
-                paidAt: day,
-                receivedBy: receivedBy.trim() || null,
-                note: note.trim() || null,
+            await apiPost(apiUrl('/arenda/rent/payouts'), body, undefined, {
+                headers: { 'Idempotency-Key': attempt.current.key },
             });
+            attempt.current = null;
             setTypedEur('');
             setTypedKg('');
             setTypedConverted('');
@@ -308,11 +356,11 @@ function PayoutForm({
             setNote('');
             onRecorded();
         } catch (err) {
-            setError(refusalMessage(err) ?? t(mayHaveLanded(err) ? 'payoutUncertain' : 'payoutFailed'));
+            setError(refusalMessage(err) ?? t(!offline && mayHaveLanded(err) ? 'payoutUncertain' : 'payoutFailed'));
             // It may have landed, or been refused over a price that has moved.
             onRecorded();
         } finally {
-            setBusy(false);
+            setSaving(false);
         }
     };
 
@@ -385,7 +433,7 @@ function PayoutForm({
                     {t('willRecord', { what: moneyAndKg(inMoney, amountKg) })}
                 </p>
             ) : null}
-            <Button type="submit" variant="primary" size="sm" loading={busy} disabled={busy || !something || !day} id="rent-payout-save">
+            <Button type="submit" variant="primary" size="sm" loading={saving} disabled={saving || !something || !day} id="rent-payout-save">
                 {t('savePayout')}
             </Button>
         </form>

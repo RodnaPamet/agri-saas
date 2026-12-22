@@ -52,6 +52,8 @@ export function RentYearClient({ canWrite }: { canWrite: boolean }) {
     const [landCategory, setLandCategory] = useState(ALL);
     const [open, setOpen] = useState<{ ownerId: string; fullName: string } | null>(null);
     const [removedPayouts, setRemovedPayouts] = useState<ReadonlySet<string>>(new Set());
+    // A removal goes out seconds after the click, when its sheet may be closed.
+    const [removeFailed, setRemoveFailed] = useState<{ ownerId: string; message: string } | null>(null);
 
     // The filters offer what the year holds: one kept from another year would
     // empty the page, and the «Ведомост» with it.
@@ -265,6 +267,9 @@ export function RentYearClient({ canWrite }: { canWrite: boolean }) {
                     {rollQ.error && roll ? (
                         <p role="alert" className="shrink-0 text-sm text-content-error">{t('loadFailed')}</p>
                     ) : null}
+                    {removeFailed && removeFailed.ownerId !== open?.ownerId ? (
+                        <p role="alert" className="shrink-0 text-sm text-content-error">{removeFailed.message}</p>
+                    ) : null}
                     <DataTable
                         fillBody
                         mobileFallback="card"
@@ -324,8 +329,13 @@ export function RentYearClient({ canWrite }: { canWrite: boolean }) {
                         year={year}
                         canWrite={canWrite}
                         removed={removedPayouts}
-                        onRemoved={(id) => setRemovedPayouts((s) => new Set(s).add(id))}
+                        onRemoved={(id) => {
+                            setRemoveFailed(null);
+                            setRemovedPayouts((s) => new Set(s).add(id));
+                        }}
                         onRestored={(id) => setRemovedPayouts((s) => new Set([...s].filter((r) => r !== id)))}
+                        removeFailed={removeFailed?.ownerId === open.ownerId ? removeFailed.message : null}
+                        onRemoveFailed={(message) => setRemoveFailed({ ownerId: open.ownerId, message })}
                         onOpenPerson={setOpen}
                         onClose={() => setOpen(null)}
                         onChanged={() => void rollQ.mutate()}

@@ -2,7 +2,7 @@
  * The season's rent arithmetic (#3636): where a contract's payments and a
  * person's payouts land. No database: the rows are built here.
  */
-import { computeRentSeason, isPaidPerPerson, type SeasonLease, type SeasonPayout } from '@/lib/arenda/rent-season';
+import { computeRentSeason, isPaidPerPerson, kg, money, round, type SeasonLease, type SeasonPayout } from '@/lib/arenda/rent-season';
 import { holdingsByProperty, type HeirRow, type ShareRow } from '@/lib/arenda/ideal-shares';
 import { RENT_UNIT_EUR, RENT_UNIT_KG } from '@/lib/agro/rent-units';
 
@@ -157,6 +157,135 @@ describe('a payout to somebody since recorded as deceased', () => {
             { ownerId: 'd', eur: 60, kg: 0 },
         ], people, { deceased: ['d'], heirs: [heir('a', 1, 1)] });
         expect(s.lines.map((l) => [l.payoutPaid, l.paidToDeceased.get('d')])).toEqual([[100, 60]]);
+    });
+
+    it('the part whose heir is not entered keeps its share of the payout', () => {
+        const s = season(leases, [share('d', 'p1')], [{ ownerId: 'd', eur: 100, kg: 0 }], people, {
+            deceased: ['d'], heirs: [heir('a', 1, 2)],
+        });
+        expect(s.lines.map((l) => [l.ownerId, l.rent, l.payoutPaid])).toEqual([['a', 50, 50]]);
+        expect(s.unplaced.get('d')).toEqual({ eur: 50, kg: 0 });
+    });
+});
+
+/** Rent, paid and due per person, as the page rounds them. */
+const figures = (s: ReturnType<typeof season>, at?: string) => {
+    const out: Record<string, { rent: number; paid: number; due: number }> = {};
+    for (const id of new Set(s.lines.map((l) => l.ownerId))) {
+        const own = s.lines.filter((l) => l.ownerId === id && (!at || l.propertyId === at));
+        const rent = money(own.reduce((sum, l) => sum + l.rent, 0));
+        const paid = money(own.reduce((sum, l) => sum + l.contractPaid + l.payoutPaid, 0));
+        out[id] = { rent, paid, due: money(rent - paid) };
+    }
+    return out;
+};
+const inherits = (deceasedId: string, heirId: string, n: number, d: number): HeirRow => ({ deceasedId, heirId, n, d });
+/** The same payouts whichever was recorded first. */
+const bothWays = (payouts: SeasonPayout[]) => [payouts, [...payouts].reverse()];
+
+describe('payouts to several people since recorded as deceased', () => {
+    const one = (areaDca: number) => [lease({ id: 'l1', properties: [property('p1', areaDca)] })];
+
+    it('each settles only what came through them, when two parents share a parcel', () => {
+        const shares = [share('f', 'p1', 1, 3), share('m', 'p1', 1, 3), share('c1', 'p1', 1, 3)];
+        const heirs = ['f', 'm'].flatMap((p) => ['c1', 'c2'].map((c) => inherits(p, c, 1, 2)));
+        for (const payouts of bothWays([{ ownerId: 'f', eur: 100, kg: 0 }, { ownerId: 'm', eur: 100, kg: 0 }])) {
+            const s = season(one(30), shares, payouts, ['f', 'm', 'c1', 'c2'], { deceased: ['f', 'm'], heirs });
+            // c1 holds a third by deed, and nobody has been paid for that.
+            expect(figures(s)).toEqual({ c1: { rent: 200, paid: 100, due: 100 }, c2: { rent: 100, paid: 100, due: 0 } });
+        }
+    });
+
+    it('two parents with different heirs', () => {
+        const shares = [share('f', 'p1', 1, 2), share('m', 'p1', 1, 2)];
+        const heirs = [
+            inherits('f', 'c1', 1, 2), inherits('f', 'c2', 1, 2),
+            inherits('m', 'c1', 1, 3), inherits('m', 'c2', 1, 3), inherits('m', 'c3', 1, 3),
+        ];
+        for (const payouts of bothWays([{ ownerId: 'f', eur: 300, kg: 0 }, { ownerId: 'm', eur: 300, kg: 0 }])) {
+            const s = season(one(60), shares, payouts, ['f', 'm', 'c1', 'c2', 'c3'], { deceased: ['f', 'm'], heirs });
+            expect(Object.values(figures(s)).map((x) => x.due)).toEqual([0, 0, 0]);
+        }
+    });
+
+    it('one inheriting from the other', () => {
+        const shares = [share('f', 'p1', 1, 2), share('b', 'p1', 1, 2)];
+        const heirs = [inherits('f', 'b', 1, 2), inherits('f', 'c', 1, 2), inherits('b', 'g', 1, 1)];
+        for (const payouts of bothWays([{ ownerId: 'f', eur: 300, kg: 0 }, { ownerId: 'b', eur: 300, kg: 0 }])) {
+            const s = season(one(60), shares, payouts, ['f', 'b', 'c', 'g'], { deceased: ['f', 'b'], heirs });
+            expect(figures(s)).toEqual({ g: { rent: 450, paid: 450, due: 0 }, c: { rent: 150, paid: 150, due: 0 } });
+            const g = s.lines.find((l) => l.ownerId === 'g')!;
+            expect(Object.fromEntries(g.paidToDeceased)).toEqual({ f: 150, b: 300 });
+            expect(s.unplaced.size).toBe(0);
+        }
+    });
+});
+
+describe('a rent paid to the last cent shown is paid', () => {
+    const at45 = (...areas: number[]) => [lease({ id: 'l1', rate: 45, properties: areas.map((a, i) => property(`p${i + 1}`, a)) })];
+
+    it('on each parcel too, once the page is narrowed to one', () => {
+        const s = season(at45(3.037, 5.066), [share('a', 'p1', 1, 3), share('a', 'p2', 1, 3)], [{ ownerId: 'a', eur: 121.55, kg: 0 }]);
+        expect(figures(s).a).toEqual({ rent: 121.55, paid: 121.55, due: 0 });
+        expect(figures(s, 'p1').a.due).toBe(0);
+        expect(figures(s, 'p2').a.due).toBe(0);
+    });
+
+    it('for the heirs of whoever was paid, whole or in part entered', () => {
+        const rent = money(3.001 * 45);
+        for (const [n, heirIds] of [[3, ['a', 'b', 'c']], [2, ['a']], [7, ['a', 'b']]] as const) {
+            const s = season(at45(3.001), [share('d', 'p1')], [{ ownerId: 'd', eur: rent, kg: 0 }], ['a', 'b', 'c', 'd'], {
+                deceased: ['d'], heirs: heirIds.map((id) => inherits('d', id, 1, n)),
+            });
+            expect(Object.values(figures(s)).map((x) => x.due)).toEqual(heirIds.map(() => 0));
+        }
+    });
+
+    it('when the contract was paid before rent was paid per person', () => {
+        const [l] = at45(3.001);
+        const s = season([{ ...l, paid: money(3.001 * 45) }], ['a', 'b', 'c'].map((id) => share(id, 'p1', 1, 3)), [], ['a', 'b', 'c']);
+        expect(Object.values(figures(s)).map((x) => x.due)).toEqual([0, 0, 0]);
+    });
+
+    it('but a cent short is a cent due', () => {
+        const s = season(at45(3), [share('a', 'p1')], [{ ownerId: 'a', eur: 134.99, kg: 0 }]);
+        expect(figures(s).a).toEqual({ rent: 135, paid: 134.99, due: 0.01 });
+    });
+
+    it('two people paid in full leave no cent due once one inherits from the other', () => {
+        // 24,294 дка at 45: 2/5 is 437,292 each, paid as 437,29. A quarter of
+        // the other's makes 546,615, shown as 546,62; what was paid, 546,61.
+        const s = season(
+            [lease({ id: 'l1', rate: 45, properties: [property('p1', 24.294)] })],
+            [share('dead', 'p1', 2, 5), share('a', 'p1', 2, 5), share('b', 'p1', 1, 5)],
+            [{ ownerId: 'dead', eur: 437.29, kg: 0 }, { ownerId: 'a', eur: 437.29, kg: 0 }],
+            ['dead', 'a', 'b'],
+            {
+                deceased: ['dead'],
+                heirs: [{ deceasedId: 'dead', heirId: 'a', n: 1, d: 4 }, { deceasedId: 'dead', heirId: 'b', n: 3, d: 4 }],
+            },
+        );
+        const line = s.lines.find((l) => l.ownerId === 'a')!;
+        expect(money(line.rent)).toBe(546.62);
+        expect(money(line.payoutPaid)).toBe(546.62);
+    });
+
+    it('a cent less than the rent is a cent due', () => {
+        const s = season(
+            [lease({ id: 'l1', properties: [property('p1')] })],
+            [share('a', 'p1')],
+            [{ ownerId: 'a', eur: 99.99, kg: 0 }],
+        );
+        expect(s.lines[0].payoutPaid).toBeCloseTo(99.99, 6);
+    });
+
+    it('half a cent rounds one way, whichever sum it came from', () => {
+        // The first is stored a hair under the half.
+        expect(1.005 * 100).toBeLessThan(100.5);
+        expect(money(1.005)).toBe(1.01);
+        expect(money(0.335 + 0.67)).toBe(1.01);
+        expect(kg(-0.01)).toBe(0);
+        expect(Object.is(round(-0.001, 2), 0)).toBe(true);
     });
 });
 

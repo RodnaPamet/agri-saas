@@ -339,5 +339,36 @@ describeFn('land rent — real database', () => {
             for (const id of three.slice(1)) await recordRentPayout(A, payout({ ownerId: id, amountEur: 33.33, method: 'CASH' }));
             expect(await row()).toMatchObject({ rentTotal: 100, paid: 100, outstanding: 0 });
         });
+
+        it('records a payment tried again under its key once', async () => {
+            const count = () => globalPrisma.ownerRentPayout.count({ where: { tenantId: TENANT_A } });
+            const audited = () => globalPrisma.auditLog.count({ where: { tenantId: TENANT_A, action: 'RENT_PAYOUT_RECORDED' } });
+            await setRentProducePrice(A, { seasonYear: YEAR, pricePerTonneEur: 500 });
+            const payment = payout({ convertedKg: 2, pricePerTonneEur: 500, method: 'CASH' });
+            const first = await recordRentPayout(A, payment, 'key-1');
+            const [rows, events] = [await count(), await audited()];
+            // The price has moved on, and it is still the same payment.
+            await setRentProducePrice(A, { seasonYear: YEAR, pricePerTonneEur: 600 });
+            expect(await recordRentPayout(A, payment, 'key-1')).toEqual(first);
+            expect([await count(), await audited()]).toEqual([rows, events]);
+
+            // Two attempts at once, the first still being written.
+            const cash = payout({ amountEur: 1, method: 'CASH' });
+            const both = await Promise.all([1, 2].map(() => recordRentPayout(A, cash, 'key-2')));
+            expect(both[1].id).toBe(both[0].id);
+            expect(await count()).toBe(rows + 1);
+
+            // Removed, it can be recorded again; without a key nothing is matched.
+            await deleteRentPayout(A, both[0].id);
+            const again = await recordRentPayout(A, cash, 'key-2');
+            expect(again.id).not.toBe(both[0].id);
+            expect((await recordRentPayout(A, cash)).id).not.toBe(again.id);
+            expect(await count()).toBe(rows + 3);
+        });
+
+        it('knows a key only on the farm it was sent for', async () => {
+            await expect(recordRentPayout(B, payout({ amountEur: 1, method: 'CASH' }), 'key-1'))
+                .rejects.toEqual(refusal('LAND_OWNER_NOT_FOUND'));
+        });
     });
 });

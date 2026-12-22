@@ -11,6 +11,8 @@
  * - More than is due may be paid (an advance, a rounding up) and shows as
  *   overpaid. A payout in a unit the person is owed nothing in is refused: it
  *   is the wrong person, the wrong season or the wrong field.
+ * - A payment tried again under the key it was first sent with is the same
+ *   payment: it returns the payout already recorded.
  */
 import type { Prisma } from '@prisma/client';
 import type { RequestContext } from '../types';
@@ -93,9 +95,25 @@ export async function listRentPayouts(
     return rows.map(toPayout);
 }
 
-export async function recordRentPayout(ctx: RequestContext, input: RentPayoutInput): Promise<RentPayout> {
+export async function recordRentPayout(
+    ctx: RequestContext,
+    input: RentPayoutInput,
+    clientMutationId: string | null = null,
+): Promise<RentPayout> {
     assertCanWrite(ctx);
     return runInTenantContext(ctx, async (db) => {
+        const recorded = async () => {
+            if (!clientMutationId) return null;
+            return db.ownerRentPayout.findFirst({
+                where: { tenantId: ctx.tenantId, clientMutationId, deletedAt: null },
+                select: PAYOUT_SELECT,
+            });
+        };
+        // Before the refusals: a price changed since must not refuse a
+        // payment that is already on record.
+        const before = await recorded();
+        if (before) return toPayout(before);
+
         await requireOwner(db, ctx, input.ownerId);
 
         const season = await loadRentSeason(db, ctx, input.seasonYear);
@@ -118,6 +136,9 @@ export async function recordRentPayout(ctx: RequestContext, input: RentPayoutInp
         // Two people recording at once must not read the same highest number.
         // Transaction-scoped, released on commit or rollback.
         await db.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`${ctx.tenantId}:rent-payout-number`}))`;
+        // The first attempt may have been holding it.
+        const meanwhile = await recorded();
+        if (meanwhile) return toPayout(meanwhile);
         // Removed payouts count too: their receipt may already be on paper.
         const last = await db.ownerRentPayout.aggregate({ where: { tenantId: ctx.tenantId }, _max: { number: true } });
 
@@ -143,6 +164,7 @@ export async function recordRentPayout(ctx: RequestContext, input: RentPayoutInp
                 paidAt: new Date(input.paidAt),
                 receivedBy: sanitizePlainText(input.receivedBy ?? '') || null,
                 note: sanitizePlainText(input.note ?? '') || null,
+                clientMutationId,
             },
             select: PAYOUT_SELECT,
         });
@@ -171,7 +193,7 @@ export async function deleteRentPayout(ctx: RequestContext, payoutId: string): P
             select: { id: true, number: true, seasonYear: true },
         });
         if (!existing) throw codedNotFound('RENT_PAYOUT_NOT_FOUND', 'This payout was not found.');
-        await db.ownerRentPayout.update({ where: { id: payoutId }, data: { deletedAt: new Date() } });
+        await db.ownerRentPayout.update({ where: { id: payoutId }, data: { deletedAt: new Date(), clientMutationId: null } });
         await logEvent(db, ctx, {
             action: 'RENT_PAYOUT_DELETED',
             entityType: 'OwnerRentPayout',

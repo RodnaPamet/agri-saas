@@ -2535,7 +2535,9 @@
             "willRecord": "To be recorded: {what}",
             "savePayout": "Record the payment",
             "payoutFailed": "The payment was not recorded. Try again.",
-            "payoutUncertain": "The server did not answer. The payment may have been recorded. Check the list before trying again."
+            "payoutUncertain": "The server did not answer. The payment may have been recorded. Check the list before trying again.",
+            "payoutRemoveFailed": "Payment No. {number} to {name} may not have been removed. Check the list.",
+            "figuresStale": "These figures could not be loaded again and may be out of date."
         },
         "landOwners": {
             "title": "Owners and heirs",

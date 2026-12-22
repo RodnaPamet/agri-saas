@@ -35,7 +35,7 @@ jest.mock('@/lib/api-client', () => ({
 }));
 
 // The undo window is the hook's own; here only what the page does with its outcome.
-let undoable: { action?: () => unknown; undoAction?: () => void; onCommit?: () => void; onError?: () => void } = {};
+let undoable: { action?: () => unknown; undoAction?: () => void; onCommit?: () => void; onError?: (error: unknown) => void } = {};
 jest.mock('@/components/ui/hooks', () => ({
     ...jest.requireActual('@/components/ui/hooks'),
     useToastWithUndo: () => (o: typeof undoable) => { undoable = o; },
@@ -82,13 +82,14 @@ let failing: Record<string, { data?: unknown }> = {};
 let pending: Record<string, unknown> = {};
 let payouts: unknown[] = [];
 const keys: string[] = [];
+const mockMutate = jest.fn();
 jest.mock('@/lib/hooks/use-tenant-swr', () => ({
     useTenantSWR: (key: string | null) => {
         if (key) keys.push(key);
-        if (key && key in failing) return { data: failing[key].data, isLoading: false, error: new Error('down'), mutate: jest.fn() };
-        if (key && key in pending) return { data: pending[key], isLoading: true, error: undefined, mutate: jest.fn() };
+        if (key && key in failing) return { data: failing[key].data, isLoading: false, error: new Error('down'), mutate: mockMutate };
+        if (key && key in pending) return { data: pending[key], isLoading: true, error: undefined, mutate: mockMutate };
         const data = key?.startsWith('/arenda/rent/payouts') ? { payouts } : served;
-        return { data, isLoading: false, error: undefined, mutate: jest.fn() };
+        return { data, isLoading: false, error: undefined, mutate: mockMutate };
     },
 }));
 
@@ -109,6 +110,7 @@ beforeEach(() => {
     pending = {};
     payouts = [];
     mockPost.mockReset().mockResolvedValue({});
+    mockMutate.mockClear();
     keys.length = 0;
     // The table's own rows are what is asserted.
     setViewport('desktop');
@@ -358,7 +360,11 @@ describe('a person\'s payouts', () => {
     });
 
     it.each([
-        ['no connection', new TypeError('Failed to fetch'), 'payoutFailed'],
+        // The browser says the same of a request that never left and of one
+        // whose answer was lost.
+        ['a dropped connection', new TypeError('Failed to fetch'), 'payoutUncertain'],
+        ['an answer cut short', new SyntaxError('Unexpected end of JSON input'), 'payoutUncertain'],
+        ['refused without a reason', new ApiClientError('Request failed', 'UNKNOWN', 403), 'payoutFailed'],
         ['no answer in time', new ApiClientError('The server took too long to respond.', API_TIMEOUT_CODE, 0), 'payoutUncertain'],
         ['an error page', new ApiClientError('Request failed', 'UNKNOWN', 502), 'payoutUncertain'],
     ] as const)('does not quote the browser, nor claim to know: %s', async (_case, err, copy) => {
@@ -367,6 +373,87 @@ describe('a person\'s payouts', () => {
         openRow();
         fireEvent.click(document.getElementById('rent-payout-save')!);
         expect(await screen.findByText(COPY[copy])).toBeInTheDocument();
+        // It may be on record: the list is read again.
+        expect(mockMutate).toHaveBeenCalled();
+    });
+
+    it('says it was not recorded when there was no network to send it over', async () => {
+        const online = jest.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+        mockPost.mockRejectedValue(new TypeError('Failed to fetch'));
+        mount(true);
+        openRow();
+        fireEvent.click(document.getElementById('rent-payout-save')!);
+        expect(await screen.findByText(COPY.payoutFailed)).toBeInTheDocument();
+        online.mockRestore();
+    });
+
+    it('sends the same payment again under the same key, and another under its own', async () => {
+        const save = async (times: number) => {
+            fireEvent.click(document.getElementById('rent-payout-save')!);
+            await waitFor(() => expect(mockPost).toHaveBeenCalledTimes(times));
+            await waitFor(() => expect(document.getElementById('rent-payout-form')!.querySelector('[aria-busy="true"]')).toBeNull());
+        };
+        const key = (call: number) => mockPost.mock.calls[call][3].headers['Idempotency-Key'];
+        mockPost.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+        mount(true);
+        openRow();
+        fireEvent.change(field('rent-payout-eur'), { target: { value: '50' } });
+        await save(1);
+        expect(await screen.findByText(COPY.payoutUncertain)).toBeInTheDocument();
+        await save(2);
+        expect(key(0)).toMatch(/^[A-Za-z0-9_-]{8,128}$/);
+        expect(key(1)).toBe(key(0));
+        // Recorded: the same sum typed again is a second payment.
+        await waitFor(() => expect(field('rent-payout-eur').value).toBe(''));
+        mockPost.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+        fireEvent.change(field('rent-payout-eur'), { target: { value: '50' } });
+        await save(3);
+        expect(key(2)).not.toBe(key(0));
+        expect(await screen.findByText(COPY.payoutUncertain)).toBeInTheDocument();
+        fireEvent.change(field('rent-payout-eur'), { target: { value: '60' } });
+        await save(4);
+        expect(key(3)).not.toBe(key(2));
+    });
+
+    it('stays open while a payout is being saved, so a refusal is seen', async () => {
+        let refuse: (e: unknown) => void = () => {};
+        mockPost.mockReturnValue(new Promise((_, reject) => { refuse = reject; }));
+        mount(true);
+        openRow();
+        fireEvent.click(document.getElementById('rent-payout-save')!);
+        fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+        await act(async () => refuse(new ApiClientError('refused', 'RENT_PRICE_CHANGED', 400)));
+        expect(screen.getByText('refused')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+        expect(document.getElementById('rent-payout-form')).toBeNull();
+    });
+
+    it('says when the payouts on screen could not be read again', () => {
+        failing = { [`/arenda/rent/payouts?year=${YEAR}&ownerId=o1`]: { data: { payouts: PAYOUTS } } };
+        mount(true);
+        openRow();
+        expect(document.getElementById('rent-payout-list')!.textContent).toContain('№ 7');
+        expect(screen.getByText(COPY.figuresStale)).toBeInTheDocument();
+    });
+
+    it('says a removal did not go through, on the person or on the page once closed', () => {
+        const failed = COPY.payoutRemoveFailed.replace('{number}', '7').replace('{name}', 'Синт Иванов');
+        payouts = PAYOUTS;
+        mount(true);
+        openRow();
+        fireEvent.click(document.querySelector('#rent-payout-list button')!);
+        fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+        act(() => undoable.onError?.(new TypeError('Failed to fetch')));
+        expect(screen.getByRole('alert')).toHaveTextContent(failed);
+        expect(mockMutate).toHaveBeenCalled();
+        openRow();
+        // Once, and beside the payout that is back on the list.
+        expect(screen.getAllByText(failed)).toHaveLength(1);
+        expect(document.getElementById('rent-payout-list')!.textContent).toContain('№ 7');
+        fireEvent.click(document.querySelector('#rent-payout-list button')!);
+        expect(screen.queryByText(failed)).toBeNull();
+        act(() => undoable.onError?.(new ApiClientError('refused', 'RENT_PAYOUT_NOT_FOUND', 404)));
+        expect(screen.getByText('refused')).toBeInTheDocument();
     });
 
     it('shows a reader the payouts and no way to change them', () => {

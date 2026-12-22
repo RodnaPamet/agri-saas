@@ -425,9 +425,15 @@ export function registerLandOwnerPaths(registry: OpenAPIRegistry): void {
             + 'More than is due is accepted and shows as overpaid.',
         tags: ['Leases'],
         params: TenantParams,
+        headers: z.object({
+            'Idempotency-Key': z.string().min(1).max(128).optional().openapi({
+                description:
+                    'Mint it BEFORE the first attempt and reuse it for every retry of the same payment. Without it, a payment that was recorded but whose answer was lost is recorded twice. A replay returns the ORIGINAL payout.',
+            }),
+        }),
         body: RentPayoutSchema,
         extraResponses: codedErrorResponses({
-            400: 'INVALID_JSON, INVALID_BODY, RENT_PAYOUT_NO_MONEY_RENT (no rent in money this season), RENT_PAYOUT_NO_RENT_IN_KIND (no rent in kind this season), RENT_PRICE_NOT_SET (`convertedKg` with no price typed for the season), RENT_PRICE_CHANGED (`pricePerTonneEur` is not the season\'s price).',
+            400: 'INVALID_JSON, INVALID_BODY, IDEMPOTENCY_KEY_INVALID, RENT_PAYOUT_NO_MONEY_RENT (no rent in money this season), RENT_PAYOUT_NO_RENT_IN_KIND (no rent in kind this season), RENT_PRICE_NOT_SET (`convertedKg` with no price typed for the season), RENT_PRICE_CHANGED (`pricePerTonneEur` is not the season\'s price).',
             404: 'LAND_OWNER_NOT_FOUND.',
         }),
         success: { status: 201, description: 'The payout.', schema: RentPayout },

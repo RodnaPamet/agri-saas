@@ -110703,6 +110703,18 @@
             "required": true,
             "name": "tenantSlug",
             "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "description": "Mint it BEFORE the first attempt and reuse it for every retry of the same payment. Without it, a payment that was recorded but whose answer was lost is recorded twice. A replay returns the ORIGINAL payout."
+            },
+            "required": false,
+            "description": "Mint it BEFORE the first attempt and reuse it for every retry of the same payment. Without it, a payment that was recorded but whose answer was lost is recorded twice. A replay returns the ORIGINAL payout.",
+            "name": "Idempotency-Key",
+            "in": "header"
           }
         ],
         "requestBody": {
@@ -110799,7 +110811,7 @@
             }
           },
           "400": {
-            "description": "INVALID_JSON, INVALID_BODY, RENT_PAYOUT_NO_MONEY_RENT (no rent in money this season), RENT_PAYOUT_NO_RENT_IN_KIND (no rent in kind this season), RENT_PRICE_NOT_SET (`convertedKg` with no price typed for the season), RENT_PRICE_CHANGED (`pricePerTonneEur` is not the season's price).",
+            "description": "INVALID_JSON, INVALID_BODY, IDEMPOTENCY_KEY_INVALID, RENT_PAYOUT_NO_MONEY_RENT (no rent in money this season), RENT_PAYOUT_NO_RENT_IN_KIND (no rent in kind this season), RENT_PRICE_NOT_SET (`convertedKg` with no price typed for the season), RENT_PRICE_CHANGED (`pricePerTonneEur` is not the season's price).",
             "content": {
               "application/json": {
                 "schema": {

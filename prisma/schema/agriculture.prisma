@@ -1891,6 +1891,11 @@ model OwnerRentPayout {
   /// Who took it when that was not the owner (an heir, a proxy).
   receivedBy       String?
   note             String?
+  /// The page sends one key per payment as the `Idempotency-Key`. A payment
+  /// tried again after its answer was lost returns the ORIGINAL row, or a
+  /// person would be on record as paid twice. Cleared when the payout is
+  /// removed, so the same payment can be recorded anew. NULLs never collide.
+  clientMutationId String?
   createdAt        DateTime          @default(now())
   updatedAt        DateTime          @updatedAt
   deletedAt        DateTime?
@@ -1900,6 +1905,7 @@ model OwnerRentPayout {
 
   @@unique([id, tenantId])
   @@unique([tenantId, number])
+  @@unique([tenantId, clientMutationId])
   @@index([tenantId, seasonYear])
   @@index([tenantId, ownerId])
 }

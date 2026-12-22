@@ -20,6 +20,7 @@ CREATE TABLE "OwnerRentPayout" (
     "paidAt" TIMESTAMP(3) NOT NULL,
     "receivedBy" TEXT,
     "note" TEXT,
+    "clientMutationId" TEXT,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
     "deletedAt" TIMESTAMP(3),
@@ -38,6 +39,7 @@ CREATE TABLE "OwnerRentPayout" (
 
 CREATE UNIQUE INDEX "OwnerRentPayout_id_tenantId_key" ON "OwnerRentPayout"("id", "tenantId");
 CREATE UNIQUE INDEX "OwnerRentPayout_tenantId_number_key" ON "OwnerRentPayout"("tenantId", "number");
+CREATE UNIQUE INDEX "OwnerRentPayout_tenantId_clientMutationId_key" ON "OwnerRentPayout"("tenantId", "clientMutationId");
 CREATE INDEX "OwnerRentPayout_tenantId_seasonYear_idx" ON "OwnerRentPayout"("tenantId", "seasonYear");
 CREATE INDEX "OwnerRentPayout_tenantId_ownerId_idx" ON "OwnerRentPayout"("tenantId", "ownerId");
 ALTER TABLE "OwnerRentPayout" ADD CONSTRAINT "OwnerRentPayout_tenantId_fkey" FOREIGN KEY ("tenantId") REFERENCES "Tenant"("id") ON DELETE CASCADE ON UPDATE CASCADE;

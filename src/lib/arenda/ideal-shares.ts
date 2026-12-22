@@ -43,11 +43,10 @@ export interface Holding {
     /** The deceased owners the share came through, nearest first; empty when held by deed. */
     via: string[];
     /**
-     * How much of the share came through each deceased person on the way,
-     * over every path. A grandparent's part is also in the parent's, so these
-     * do not add up to the share.
+     * The share split by how it was reached: one entry per path, `via` as
+     * above. They add up to `share`.
      */
-    inherited: Map<string, Fraction>;
+    parts: Array<{ share: Fraction; via: string[] }>;
 }
 
 export interface PropertyReading {
@@ -126,10 +125,15 @@ export function holdingsByProperty(
         }
         if (deceased.has(ownerId) && !r.unresolved.includes(ownerId)) r.unresolved.push(ownerId);
         const existing = r.holdings.find((x) => x.ownerId === ownerId);
-        const holding = existing ?? { ownerId, propertyId, share, via, inherited: new Map<string, Fraction>() };
-        if (existing) existing.share = add(existing.share, share);
-        else r.holdings.push(holding);
-        for (const id of new Set(via)) addTo(holding.inherited, id, share);
+        if (!existing) {
+            r.holdings.push({ ownerId, propertyId, share, via, parts: [{ share, via }] });
+            return;
+        }
+        existing.share = add(existing.share, share);
+        const path = via.join('\u0000');
+        const part = existing.parts.find((x) => x.via.join('\u0000') === path);
+        if (part) part.share = add(part.share, share);
+        else existing.parts.push({ share, via });
     };
 
     for (const s of shares) place(s.ownerId, s.propertyId, reduce({ n: s.n, d: s.d }), [], 0);

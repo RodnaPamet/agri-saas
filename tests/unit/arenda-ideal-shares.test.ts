@@ -59,9 +59,10 @@ describe('holdingsByProperty', () => {
             ],
         ).get(P)!;
         const read = (m: Map<string, { n: number; d: number }>) => Object.fromEntries([...m].map(([id, f]) => [id, formatFraction(f)]));
-        expect(r.holdings.map((h) => [h.ownerId, formatFraction(h.share), read(h.inherited)]).sort()).toEqual([
-            ['c', '2/3', { a: '1/6', b: '1/6' }],
-            ['d', '1/3', { a: '1/3', b: '1/3' }],
+        const parts = (h: (typeof r.holdings)[number]) => h.parts.map((p) => `${formatFraction(p.share)} via ${p.via.join()}`).sort();
+        expect(r.holdings.map((h) => [h.ownerId, formatFraction(h.share), parts(h)]).sort()).toEqual([
+            ['c', '2/3', ['1/2 via ', '1/6 via b,a']],
+            ['d', '1/3', ['1/3 via b,a']],
         ]);
         expect(read(r.passedOn)).toEqual({ a: '1/2', b: '1/2' });
     });

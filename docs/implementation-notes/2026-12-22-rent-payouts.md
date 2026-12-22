@@ -46,24 +46,37 @@ statement and the receipt all read from it, so they cannot disagree.
   the wrong person, season or field.
 - **The money counts for the owner** whoever took it; the receipt names both.
 - **A payout to somebody since recorded as deceased settles what passed to
-  their heirs.** It is put on the heirs' lines before their own payouts, and
-  their page says how much of «Платено» went to that person. What passed to
-  nobody on record stays with the deceased.
+  their heirs.** Only the part that came THROUGH that person: an heir may also
+  hold a share by deed, or have inherited from the other parent, and that rent
+  is still owed. The earlier in the line of inheritance, the sooner it is
+  placed, and all of it before the heirs' own payouts. Their page says how much
+  of «Платено» went to that person. What passed to nobody on record stays with
+  the deceased.
+- **A rent paid to the last cent shown is paid.** A third of 100 EUR cannot be
+  paid exactly, so a payout equal to the ROUNDED rent settles the rent itself.
+  This is decided inside the season, before it is split over parcels, heirs or
+  filters, or each of those would show its own cent as owed.
 - **A contract's own payments are not charged to the few people entered.** When
   a parcel's shares do not add up to the whole, the part for the missing ones is
   named in the note about that parcel.
 - **The rent roll takes a per-person contract's rent from the register**, not
   from the field's area, or a contract paid in full would still owe the
-  difference. A person whose rounded rent equals what they were paid counts as
-  settled exactly.
+  difference.
 - **The price is sent with a payout in kind paid in money**, and refused when it
   is no longer the season's: the payer counted the money out at the price shown.
 - **A person who was paid cannot be removed from the register.** Their receipts
   name them. A duplicate nobody was paid under can.
 - **A removed payout is hidden by the page, not by the open person**, so closing
   and reopening inside the undo window does not bring it back.
-- **A save with no answer is not called unrecorded.** The page says it may have
-  been recorded, and reads the list again.
+- **A save with no answer is not called unrecorded.** Only a refusal, or having
+  had no network to send it over, is. Otherwise the page says it may have been
+  recorded, and reads the list again.
+- **The same payment sent again is recorded once.** The page sends an
+  `Idempotency-Key` and keeps it for as long as nothing in the payment changes;
+  a repeat returns the payout already there. Removing the payout frees the key.
+- **The page says when it could not refresh or remove.** The figures left on
+  screen would otherwise read as current. A removal goes out after the undo
+  window, so its failure is shown on the page when the person is closed.
 - **The number runs per farm, not per season**, and a deleted payout keeps its
   number, so no two papers carry the same one.
 - **«Ведомост» leaves the signature column blank** and carries no ЕГН; it is not

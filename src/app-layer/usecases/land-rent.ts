@@ -29,6 +29,9 @@ import { holdingsByProperty, type HeirRow, type ShareRow } from '@/lib/arenda/id
 import {
     computeRentSeason,
     isPaidPerPerson,
+    kg,
+    money,
+    round,
     type PerDcaUnit,
     type RentSeason,
     type RentUnresolvedReason,
@@ -129,13 +132,7 @@ export interface OwnerRentFilters {
     landCategory?: string;
 }
 
-const round = (v: number, places: number) => {
-    const f = 10 ** places;
-    // `+ 0` turns a rounded -0 into 0, which would print as «-0».
-    return Math.round(v * f) / f + 0;
-};
-export const money = (v: number) => round(v, 2);
-export const kg = (v: number) => round(v, 1);
+export { kg, money };
 const dca = (v: number) => round(v, 4);
 
 /** A lease runs in a season when it has started by its end and not ended before its start. */
@@ -453,29 +450,10 @@ export async function getOwnerRentRoll(ctx: RequestContext, filters: OwnerRentFi
 /**
  * What each contract's rent took of the season's payouts, for whoever compares
  * it with the contract's rent (the rent roll).
- *
- * A person is paid in whole cents and their rent rarely is one, so a person
- * whose rounded rent equals what they were paid is counted as settled exactly:
- * otherwise a contract everybody was paid for still owes part of a cent.
  */
 export function payoutsByLease(season: Pick<RentSeason, 'lines'>): Map<string, number> {
-    const groups = new Map<string, SeasonLine[]>();
-    for (const line of season.lines) {
-        const key = `${line.ownerId}\u0000${line.unit}`;
-        const at = groups.get(key);
-        if (at) at.push(line);
-        else groups.set(key, [line]);
-    }
     const out = new Map<string, number>();
-    for (const lines of groups.values()) {
-        const places = lines[0].unit === RENT_UNIT_EUR ? money : kg;
-        const rent = lines.reduce((s, l) => s + l.rent, 0);
-        const paid = lines.reduce((s, l) => s + l.contractPaid + l.payoutPaid, 0);
-        const settled = lines.some((l) => l.payoutPaid > 0) && places(rent) === places(paid);
-        for (const l of lines) {
-            out.set(l.leaseId, (out.get(l.leaseId) ?? 0) + (settled ? l.rent - l.contractPaid : l.payoutPaid));
-        }
-    }
+    for (const l of season.lines) out.set(l.leaseId, (out.get(l.leaseId) ?? 0) + l.payoutPaid);
     return out;
 }
 

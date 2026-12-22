@@ -80,6 +80,9 @@ export function LeaseParcelsModal({ lease, onSaved, onClose }: { lease: LeasePar
                 .filter(([, v]) => v.trim() !== '' && Number.isFinite(Number(v.replace(',', '.'))))
                 .map(([propertyId, v]) => ({ propertyId, rentAmount: Number(v.replace(',', '.')) }));
             await apiPut(apiUrl(`/arenda/leases/${lease.id}/properties`), { propertyIds, rates });
+            // Read again before closing: opened straight after, the form would
+            // start from the old list, and saving it would undo this.
+            await onLeaseQ.mutate();
             onSaved();
             onClose();
         } catch {
@@ -90,7 +93,10 @@ export function LeaseParcelsModal({ lease, onSaved, onClose }: { lease: LeasePar
     };
 
     return (
-        <Modal showModal setShowModal={(v) => (v ? undefined : onClose())} size="md" title={t('title', { lessor: lease.lessorName })}>
+        <Modal showModal setShowModal={(next) => {
+                const open = typeof next === 'function' ? next(true) : next;
+                if (!open && !busy) onClose();
+            }} size="md" title={t('title', { lessor: lease.lessorName })}>
             <Modal.Header title={t('title', { lessor: lease.lessorName })} description={t('hint')} />
             <Modal.Form id="lease-parcels-form" onSubmit={save}>
                 <Modal.Body>
@@ -144,7 +150,7 @@ export function LeaseParcelsModal({ lease, onSaved, onClose }: { lease: LeasePar
                     <p className="text-xs text-content-muted">{t('ownRateHint', { unit })}</p>
                 </Modal.Body>
                 <Modal.Actions>
-                    <Button variant="secondary" size="sm" type="button" onClick={onClose}>
+                    <Button variant="secondary" size="sm" type="button" disabled={busy} onClick={onClose}>
                         {t('cancel')}
                     </Button>
                     <Button variant="primary" size="sm" type="submit" loading={busy} disabled={busy || !picked}>

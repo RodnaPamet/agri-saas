@@ -41,6 +41,7 @@ jest.mock('@/lib/api-client', () => ({
 // we can assert the CARD key is revalidated on save.
 const leasesMutate = jest.fn(async () => undefined);
 const rentRollMutate = jest.fn(async () => undefined);
+const registerMutate = jest.fn(async () => undefined);
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let leasesData: any = { leases: [] };
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -57,7 +58,7 @@ jest.mock('@/lib/hooks/use-tenant-swr', () => ({
             return { data: leasesData, isLoading: false, mutate: leasesMutate };
         }
         if (key.startsWith('/arenda/')) {
-            return { data: { properties: [] }, isLoading: false, mutate: jest.fn() };
+            return { data: { properties: [] }, isLoading: false, mutate: registerMutate };
         }
         return { data: undefined, isLoading: false, mutate: jest.fn() };
     },
@@ -143,4 +144,6 @@ it('reads the contracts again once one\'s parcels are saved: they decide where i
     fireEvent.submit(document.getElementById('lease-parcels-form')!);
     await waitFor(() => expect(leasesMutate).toHaveBeenCalled());
     expect(rentRollMutate).toHaveBeenCalled();
+    // And the parcels themselves, so the form opened again starts from them.
+    expect(registerMutate).toHaveBeenCalled();
 });
