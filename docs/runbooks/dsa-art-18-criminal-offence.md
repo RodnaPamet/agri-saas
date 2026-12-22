@@ -48,19 +48,27 @@ step 3 says to save it before anything else.
    is triggered by suspicion, and the cost of an unnecessary notification is far
    smaller than the cost of a missed one.
 3. **Preserve before acting, AT ONCE.** Before removing anything, save the
-   live content as the reporter saw it: the text, and every photo or voice
-   note downloaded from the live post or message (the product keeps no copy of
-   media, and its text snapshot is not readable from the console — see above).
+   content as the reporter saw it. The product keeps no copy of media, and its
+   text snapshot is not readable from the console (see above). How depends on
+   where it is:
+   - **A listing or a channel post** is visible to any signed-in user: open it
+     and save the text, and download every photo or voice note.
+   - **A direct message or an exchange message** has no operator route that
+     opens it. Ask the reporter for screenshots (and the files, if they can
+     save them). If more is needed, an engineer reads the message and its
+     snapshot through the application's own database client, which decrypts
+     them; plain SQL returns only ciphertext.
+
    Note the subject's id and kind (from the notice), the timestamps, and the
    account and farm it belongs to. Keep this in the operator's private records,
    never in the repository or its issue tracker. If the account has asked to be
    deleted, the erasure sweep runs after the 30-day grace period, **there is no
-   legal hold, and an operator has no control to cancel another person's
-   erasure** (see "Open items"), so the content may be gone within that window.
+   legal hold, and an operator cannot cancel an erasure the person asked
+   for** (see "Open items"), so the content may be gone within that window.
 4. **Notify the authority.** **TO CONFIRM (lawyer):** which authority receives
    it in Bulgaria and through which channel — candidates are the МВР (the
    cybercrime unit of ГДБОП) and the прокуратура. Send:
-   - what was said or shown, as captured (the snapshot text or file);
+   - what you saved in step 3;
    - when, and where on the platform (listing, channel post, direct message);
    - the account(s) involved: the identifiers we hold for them, and only what
      is relevant to the suspicion (data minimisation still applies; the legal
@@ -73,7 +81,11 @@ step 3 says to save it before anything else.
    (`CONTENT_REMOVED`, `ACCOUNT_SUSPENDED`, …), so the decision and its
    statement of reasons are recorded. **A direct message cannot be removed**
    (owner ruling 2026-11-08): for a DM the remedy is suspending the sender's
-   account. **TO CONFIRM (lawyer):** whether the
+   account. **Use `ACCOUNT_SUSPENDED`, NOT `ACCOUNT_TERMINATED`, while the
+   evidence must be kept:** a termination queues the account's erasure, which
+   runs after the 30-day grace period and cannot be cancelled by the person
+   (`moderation.ts`, the `ACCOUNT_TERMINATED` branch). Terminate later, once
+   the authority no longer needs the data. **TO CONFIRM (lawyer):** whether the
    statement of reasons may be delayed or limited so as not to warn a suspect
    while an investigation is open.
 6. **Record that you notified.** Until there is a place in the product for it,
@@ -83,11 +95,14 @@ step 3 says to save it before anything else.
 
 ## Open items
 
-- **No legal hold, and no operator control to cancel someone else's
-  erasure.** Nothing stops `account-erasure-sweep` erasing an account an
-  authority has asked us to preserve; only the person can cancel their own
-  request. If a preservation request ever arrives, it needs an engineer and a
-  direct database change, so open an issue for a hold mechanism at once.
+- **No legal hold for an erasure the PERSON asked for.** Nothing stops
+  `account-erasure-sweep` erasing an account an authority has asked us to
+  preserve when the person requested the deletion themselves: only they can
+  cancel it. An erasure started by a moderator's termination CAN be stopped:
+  lifting the suspension (`liftSuspension` in `account-suspension.ts`) clears it in the same
+  update. If a preservation request ever arrives for a self-requested
+  deletion, it needs an engineer and a direct database change, so open an
+  issue for a hold mechanism at once.
 - **No snapshot reader, no media capture** (#3758).
 - **The authority and channel** (step 4) and the **statement-of-reasons
   question** (step 5) wait on the lawyer (#3678).
