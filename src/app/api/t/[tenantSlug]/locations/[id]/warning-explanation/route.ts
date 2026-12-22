@@ -1,15 +1,12 @@
 import { NextRequest } from 'next/server';
-import { z } from 'zod';
 import { requirePermission } from '@/lib/security/permission-middleware';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { jsonResponse } from '@/lib/api-response';
 import { badRequest } from '@/lib/errors/types';
-import { WARNING_KINDS } from '@/app-layer/ai/warning-explainer';
+import { WarningExplanationRequestSchema } from '@/app-layer/schemas/warning-explanation.schemas';
 import { requestWarningExplanation } from '@/app-layer/usecases/warning-explanation';
 import { WARNING_EXPLANATION_LIMIT } from '@/lib/security/rate-limit-middleware';
 import { assertAiConsent } from '@/lib/legal/ai-consent';
-
-const WarningExplanationBody = z.object({ kind: z.enum(WARNING_KINDS) });
 
 /**
  * POST /api/t/[tenantSlug]/locations/[id]/warning-explanation — «Обясни»
@@ -22,7 +19,7 @@ export const POST = withApiErrorHandling(
         // AI provider (App Store 5.1.2(i)). 403 AI_CONSENT_REQUIRED until agreed.
         await assertAiConsent(ctx.userId);
         const { id } = await params;
-        const parsed = WarningExplanationBody.safeParse(await req.json().catch(() => ({})));
+        const parsed = WarningExplanationRequestSchema.safeParse(await req.json().catch(() => ({})));
         if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid body');
 
         const explanation = await requestWarningExplanation(ctx, id, parsed.data.kind);

@@ -11,6 +11,7 @@
  */
 import { z } from 'zod';
 import type { RequestContext } from '@/app-layer/types';
+import type { WarningKind } from '@/app-layer/schemas/warning-explanation.schemas';
 import type { WarningWeatherDay } from '@/app-layer/usecases/smart-defaults';
 import type { Locale } from '@/lib/i18n/locales';
 import { logger } from '@/lib/observability/logger';
@@ -19,9 +20,6 @@ import { withLocaleInstruction } from './locale-instruction';
 import { completeWithRouting } from './routing';
 import { isPrescriptive, withoutPrescriptions } from './safety/prescriptions';
 import { sanitizeUntrusted } from './safety/sanitize-untrusted';
-
-export const WARNING_KINDS = ['SPRAY_WINDOW', 'DISEASE_RISK'] as const;
-export type WarningKind = (typeof WARNING_KINDS)[number];
 
 export const EXPLANATION_CONFIDENCE = ['low', 'medium', 'high'] as const;
 

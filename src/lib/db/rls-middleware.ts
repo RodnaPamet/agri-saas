@@ -103,6 +103,21 @@ export type RlsBypassReason =
      */
     | 'channel-author-farm-handle'
     /**
+     * The PUBLISHED public name of the farm each participant of a direct
+     * message speaks as — owner ruling 2026-12-22, `direct-messages.ts`.
+     *
+     * The same shape as `channel-author-farm-handle` and the same reason it
+     * cannot run scoped: `FarmBrand` is tenant-scoped, a DM is person-scoped,
+     * and the two people may share no farm. It is called only for
+     * conversations the caller has already been admitted to, with tenant ids
+     * recorded on those conversations' participant rows, and it answers a
+     * farm's PUBLIC name only — `FarmBrand.published` AND a live
+     * `PublicFarmProfile` — which anybody could read on the farm's page.
+     * Its own reason rather than the channel's: the rule is shared, the
+     * reader is not.
+     */
+    | 'dm-farm-attribution'
+    /**
      * The LIVE state of the listings a page of LISTING channel cards names —
      * owner ruling 2026-12-21. `ExchangeListing` is tenant-scoped and the
      * channel reads run in a USER context, so a scoped read returns zero rows
@@ -431,6 +446,7 @@ const REASON_REGISTRY: Record<RlsBypassReason, true> = {
     'farm-handle-availability': true,
     'exchange-farm-attribution': true,
     'channel-author-farm-handle': true,
+    'dm-farm-attribution': true,
     'channel-listing-card-state': true,
     'channel-card-generation': true,
     'channel-digest': true,

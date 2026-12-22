@@ -70,10 +70,19 @@ export const POST = withApiErrorHandling(
         }
 
         const caption = form.get('body');
+        // The farm the sender speaks as (2026-12-22), the JSON send's
+        // `tenantSlug` as a form field. Bounded like the schema bounds it; a
+        // longer value names no farm and is ignored rather than refused.
+        const slugField = form.get('tenantSlug');
+        const tenantSlug =
+            typeof slugField === 'string' && slugField.length > 0 && slugField.length <= 100
+                ? slugField
+                : undefined;
         const sent = await sendDirectPhoto(ctx, {
             conversationId,
             bytes: Buffer.from(await file.arrayBuffer()),
             body: typeof caption === 'string' ? caption : null,
+            ...(tenantSlug ? { tenantSlug } : {}),
         });
 
         return jsonResponse(sent, { status: 201, headers: { 'Cache-Control': 'no-store' } });

@@ -99,9 +99,42 @@ const SentSchema = z.object({
     }),
 });
 
+/**
+ * Who a person is, beside what they wrote — owner ruling 2026-12-22. Shared by
+ * the message, the conversation header and the inbox row.
+ */
+const PersonIdentitySchema = z
+    .object({
+        displayName: z.string().nullable().openapi({
+            description:
+                'The person\u2019s PUBLISHED display name, or null when they have not published one, or while they await deletion (they were told they stop being visible at once). Never their account name.',
+            example: 'Иван Петров',
+        }),
+        farmName: z.string().nullable().openapi({
+            description:
+                'The farm they speak AS in this conversation, or null. The farm is recorded once per conversation and never changed afterwards, so a person who leaves a farm is not relabelled. It is NAMED by its PUBLISHED public name whenever its page is live; otherwise by its registered name only once this person has written in the conversation; otherwise null. A recipient reached through a farm\u2019s page who has not answered is therefore never shown by the registered name, which for a sole trader is often a person\u2019s own.',
+            example: 'ЗК Победа',
+        }),
+    })
+    .openapi('DmPersonIdentity', {
+        description:
+            'Render «{displayName}, {farmName}» when both are present, the one that is present otherwise, and a NEUTRAL label («Потребител» / "Member") when both are null. Never an id, never an empty header. The same rules as a channel post\u2019s author.',
+    });
+
+const CounterpartySchema = PersonIdentitySchema.extend({
+    userId: z.string().nullable().openapi({
+        description:
+            'NULL while the caller opened the conversation and the other person has not written in it — so opening a conversation from a farm\u2019s page does not hand a stranger the owner\u2019s id (and with it their photo). Once they write, their id is on their messages anyway. Take a block target from a message\u2019s `senderUserId`, not from here.',
+    }),
+}).openapi('DmCounterparty');
+
 const MessageSchema = z.object({
     id: z.string(),
     senderUserId: z.string(),
+    sender: PersonIdentitySchema.openapi({
+        description:
+            'Who sent this message. KEPT on a deleted message — the sender is already named in the conversation header, so withholding it would hide nothing.',
+    }),
     body: z.string().nullable().openapi({
         description: 'NULL for a deleted message. The row keeps its place in the timeline — removing it would renumber the conversation under the other party — and the stored text is overwritten at delete time rather than merely hidden.',
     }),
@@ -138,6 +171,10 @@ const ConversationSchema = z.object({
     id: z.string(),
     state: z.enum(['REQUEST', 'ACCEPTED', 'DECLINED']),
     initiatedByUserId: z.string(),
+    counterparty: CounterpartySchema.nullable().openapi({
+        description:
+            'The other person, for the header — on a REQUEST as well, which is when a recipient most needs to know who is writing. Null only if the other participant cannot be found, which a 1:1 conversation does not produce.',
+    }),
     lastMessageAt: z.string().datetime({ offset: true }).nullable(),
     olderCursor: z.string().nullable().openapi({
         description: 'Pass back as `before` to fetch the page OLDER than this one, or null at the start of the conversation. There is no "next": a chat opens at the bottom and reads backwards.',
@@ -168,6 +205,10 @@ const InboxItemSchema = z.object({
     }),
     title: z.string().nullable().openapi({
         description: 'A row preview: the newest message for a DM, or commodity and region for an exchange thread. NULL when the newest message was deleted, so a client renders an absence rather than an empty string.',
+    }),
+    counterparty: CounterpartySchema.nullable().openapi({
+        description:
+            'Who a DM row is with: the other person\u2019s published name and the farm they speak as there. NULL on an exchange row, whose counterpart is a listing rather than a person.',
     }),
 });
 
@@ -218,6 +259,7 @@ export function registerDirectMessagePaths(registry: OpenAPIRegistry): void {
         body: OpenConversationSchema,
         extraResponses: codedErrorResponses({
             400: 'INVALID_JSON, INVALID_BODY or DM_SELF — the body was unreadable, the handle was missing, or the handle resolves to the caller.',
+            403: 'NOT_A_MEMBER_OF_THAT_FARM — `tenantSlug` names a farm the caller is not an ACTIVE member of. One code also covers "no such farm", deliberately: two would make this an enumeration oracle for farm slugs.',
             404: 'CONVERSATION_NOT_FOUND. One code for every disclosing cause: no such handle, a farm that has not published, a farm with no active owner, or a block in either direction. Telling them apart would disclose the block.',
         }),
         success: {
@@ -264,6 +306,7 @@ export function registerDirectMessagePaths(registry: OpenAPIRegistry): void {
         extraResponses: {
             ...codedErrorResponses({
                 400: 'INVALID_JSON, INVALID_BODY, DM_BODY_REQUIRED (empty after trimming), DM_BODY_TOO_LONG, DM_REQUEST_AWAITING_REPLY (a request already holds its one message), DM_IDEMPOTENCY_KEY_REUSED (that key belongs to a different conversation), DM_REPLY_TARGET_NOT_FOUND (the quoted message is not in this conversation, or does not exist — one code for both), or DM_LINK_URL_INVALID.\n\n`DM_LINK_URL_INVALID` is not reachable through this route: `linkUrl` is declared `httpsUrl()`, so a non-https value is already INVALID_BODY at the boundary. It is documented because the usecase raises it for a second caller arriving without the schema, and a code with no entry in the catalogues is a refusal a client cannot show anybody.\n\nA link whose page cannot be fetched is NOT a refusal. The fetch is best-effort: a host that resolves privately at any redirect hop, a timeout, a non-2xx or a page with no metadata all send the message with the URL stored and `linkCard.fetchedAt` null.',
+                403: 'NOT_A_MEMBER_OF_THAT_FARM — `tenantSlug` names a farm the caller is not an ACTIVE member of. One code also covers "no such farm", deliberately: two would make this an enumeration oracle for farm slugs.',
                 404: 'CONVERSATION_NOT_FOUND — no such conversation, not a participant, blocked, or the request was declined.',
             }),
             200: {
@@ -392,11 +435,16 @@ export function registerDirectMessagePaths(registry: OpenAPIRegistry): void {
         body: z.object({
             photo: z.string().openapi({ format: 'binary' }),
             body: z.string().optional().openapi({ description: 'Optional caption.' }),
+            tenantSlug: z.string().optional().openapi({
+                description:
+                    'The farm the sender speaks as, by slug — the JSON send\u2019s `tenantSlug` as a form field. Recorded ONCE per conversation if none is recorded yet; refused with 403 `NOT_A_MEMBER_OF_THAT_FARM` when the caller is not an ACTIVE member.',
+            }),
         }),
         extraResponses: codedErrorResponses({
             411: UPLOAD_LENGTH_REQUIRED_411,
             413: UPLOAD_BODY_LIMIT_413,
             400: 'INVALID_BODY, FILE_TOO_LARGE, FILE_EMPTY, FILE_TYPE_NOT_ALLOWED, DM_PHOTO_NEEDS_ACCEPTED, IMAGE_UNREADABLE or IMAGE_ANIMATED_NOT_ALLOWED — an animated or multi-page image is refused, because its metadata is not stripped frame by frame and would reach the other person.',
+            403: 'NOT_A_MEMBER_OF_THAT_FARM — `tenantSlug` names a farm the caller is not an ACTIVE member of. One code also covers "no such farm", deliberately: two would make this an enumeration oracle for farm slugs.',
             404: 'CONVERSATION_NOT_FOUND — no such conversation, not a participant, or a block in either direction.',
         }),
         success: {

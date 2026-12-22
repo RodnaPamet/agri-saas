@@ -14,7 +14,8 @@ import { AppError, codedClientError, codedConflict, codedForbidden, codedNotFoun
 import { DISEASE_LOOKBACK_DAYS } from '@/lib/agro/rules';
 import { resolveRequestLocale } from '@/lib/i18n/request-locale';
 import { logger } from '@/lib/observability/logger';
-import { explainWarning, type WarningExplanationText, type WarningKind, type WarningToExplain } from '../ai/warning-explainer';
+import type { WarningKind } from '../schemas/warning-explanation.schemas';
+import { explainWarning, type WarningExplanationText, type WarningToExplain } from '../ai/warning-explainer';
 import { loadTodaysWarnings, type TodaysWarnings } from './smart-defaults';
 
 const MAX_CROPS = 5;

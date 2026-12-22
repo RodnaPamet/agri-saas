@@ -58,7 +58,8 @@ import {
     op,
 } from './helpers';
 import { RawErrorResponseSchema } from '@/lib/dto/common';
-import { EXPLANATION_CONFIDENCE, WARNING_KINDS } from '@/app-layer/ai/warning-explainer';
+import { EXPLANATION_CONFIDENCE } from '@/app-layer/ai/warning-explainer';
+import { WARNING_KINDS, WarningExplanationRequestSchema } from '@/app-layer/schemas/warning-explanation.schemas';
 
 // ─── Path parameters ────────────────────────────────────────────────
 //
@@ -1347,12 +1348,12 @@ export function registerLocationPaths(registry: OpenAPIRegistry): void {
             '10 requests a minute per caller.',
         tags: ['Locations'],
         params: LocationParams,
-        body: z.object({ kind: z.enum(WARNING_KINDS) }).openapi('WarningExplanationRequest'),
+        body: WarningExplanationRequestSchema,
         success: { status: 200, description: 'The explanation.', schema: WarningExplanation },
         extraResponses: codedErrorResponses({
-            404: 'LOCATION_NOT_FOUND — no such block for this farm.',
-            409: 'WARNING_NOT_ACTIVE — the block does not have that warning now. Load `smart-defaults` again.',
-            503: 'WARNING_EXPLANATION_UNAVAILABLE — no fit explanation could be written. Worth trying again later.',
+            404: '`LOCATION_NOT_FOUND` — no such block for this farm.',
+            409: '`WARNING_NOT_ACTIVE` — the block does not have that warning now. Load `smart-defaults` again.',
+            503: '`WARNING_EXPLANATION_UNAVAILABLE` — no fit explanation could be written. Worth trying again later.',
         }),
     });
 

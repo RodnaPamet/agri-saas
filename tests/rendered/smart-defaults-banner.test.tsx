@@ -8,6 +8,7 @@
  */
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { restoreViewport, setViewport } from './viewport';
 
 // Deterministic translator: echoes `spray:<key>` + interpolated params so the
 // test can assert the translation path is used (and the raw English is NOT).
@@ -52,6 +53,9 @@ jest.mock('@/lib/api-client', () => ({
 
 import { ApiClientError } from '@/lib/api-client';
 import { SmartDefaultsBanner } from '@/app/t/[tenantSlug]/(app)/locations/[locationId]/SmartDefaultsBanner';
+
+beforeEach(() => setViewport('desktop'));
+afterEach(() => restoreViewport());
 
 describe('SmartDefaultsBanner spray reasons i18n', () => {
     it('renders reasonCodes through the translator, not the raw English reasons', () => {

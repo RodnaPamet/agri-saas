@@ -29,6 +29,8 @@
 import { Queue, Worker } from 'bullmq';
 import IORedis from 'ioredis';
 
+import { jobIdFor } from '@/app-layer/jobs/job-id';
+
 /**
  * `REDIS_URL_TEST` is checked FIRST and is what CI sets — deliberately not
  * `REDIS_URL`.
@@ -335,6 +337,54 @@ describe('bullmq real-API smoke', () => {
             await done;
             expect(await queue.getDeduplicationJobId(key)).toBeNull();
         }, 30_000);
+    });
+
+    describe('custom job ids (jobIdFor)', () => {
+        let queue: Queue | undefined;
+
+        afterAll(async () => {
+            await queue?.obliterate({ force: true }).catch(() => undefined);
+            await queue?.close().catch(() => undefined);
+        });
+
+        /**
+         * Every id the code passes, built the way its call site builds it,
+         * with realistic parts. Each one is added TWICE: a custom id exists to
+         * dedupe, so the second add must not make a second job.
+         */
+        const REAL_IDS: Array<[string, string]> = [
+            ['push-summary', jobIdFor('push-summary', 'cmx3tenant0001', 'cmx3user0001', '2026-11-14')],
+            ['person-push-summary', jobIdFor('person-push-summary', 'cmx3user0001', '2026-11-14')],
+            // A SharePoint drive-item id is the reason the remote part is
+            // hashed: it can contain ':' and '!' and be long.
+            ['sync-pull', jobIdFor('sync-pull', 'cmx3tenant0001', 'SHAREPOINT', 'driveItem', 'b!AbC:dEf:01J8ZQX3V7/items/' + 'X'.repeat(120))],
+            ['farm-record', jobIdFor('farm-record', 'cmx3task0001')],
+            ['landscape-scan', jobIdFor('landscape-scan', 'cmx3parcel0001')],
+        ];
+
+        it.each(REAL_IDS)('%s: BullMQ accepts the id, and a second add makes no second job', async (name, id) => {
+            if (!redisAvailable) return;
+            queue ??= new Queue(`${QUEUE}-ids`, { connection: conn() });
+            const first = await queue.add(name, { n: 1 }, { jobId: id, delay: 60_000 });
+            const second = await queue.add(name, { n: 2 }, { jobId: id, delay: 60_000 });
+            expect(first.id).toBe(id);
+            expect(second.id).toBe(id);
+            const job = await queue.getJob(id);
+            // The FIRST payload is the one kept: the second add was refused.
+            expect(job?.data).toEqual({ n: 1 });
+        });
+
+        it('the old colon-joined shapes are what BullMQ refuses (the control)', async () => {
+            if (!redisAvailable) return;
+            queue ??= new Queue(`${QUEUE}-ids`, { connection: conn() });
+            // push-send.ts and sync-orchestrator.ts built these before the fix.
+            await expect(
+                queue.add('push-summary', {}, { jobId: 'push-summary:t1:u1:2026-11-14' }),
+            ).rejects.toThrow('Custom Id cannot contain :');
+            await expect(
+                queue.add('sync-pull', {}, { jobId: 'sync-pull:t1:SHAREPOINT:driveItem:r1' }),
+            ).rejects.toThrow('Custom Id cannot contain :');
+        });
     });
 
     describe('job scheduler API', () => {

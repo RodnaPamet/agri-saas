@@ -8237,6 +8237,7 @@
         "send": "Send",
         "awaitingYourReply": "Awaiting your reply",
         "directConversation": "Direct conversation",
+        "personUnknown": "Member",
         "addReaction": "React",
         "reportMessage": "Report this message",
         "replyToMessage": "Reply",
