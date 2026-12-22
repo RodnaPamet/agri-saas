@@ -3407,7 +3407,7 @@
         },
         "prices": {
             "title": "Grain prices",
-            "all": "Trends",
+            "all": "All prices",
             "empty": "No prices yet.",
             "perTonne": " /t",
             "asOf": "as of {date}",
