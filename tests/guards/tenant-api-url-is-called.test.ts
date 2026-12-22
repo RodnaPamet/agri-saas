@@ -25,7 +25,10 @@ const BIND = /\bconst\s+([A-Za-z_$][\w$]*)\s*=\s*useTenantApiUrl\(\s*\)/g;
 
 /** Every `${name}` or `${ name }` that is NOT a call `${name(`. */
 function interpolations(src: string, name: string): number {
-    const re = new RegExp(`\\$\\{\\s*${name.replace(/\$/g, '\\$')}\\s*\\}`, 'g');
+    // Every regex metacharacter escaped, backslash included — the name comes
+    // from an identifier match today, but the escape must not depend on that.
+    const escaped = name.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&');
+    const re = new RegExp(`\\$\\{\\s*${escaped}\\s*\\}`, 'g');
     return (src.match(re) ?? []).length;
 }
 
