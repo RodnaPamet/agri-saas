@@ -49,8 +49,22 @@ describeFn('an erased sole owner holds no seat and cannot be assigned work', () 
             data: { tenantId, handle, displayName: 'Ферма', published: true, projectedHandle: handle },
         });
         await db.publicFarmProfile.create({ data: { handle, displayName: 'Ферма', crops: [] } });
+        // The owner is also the only ORG_ADMIN of an organisation; another
+        // organisation has a second admin.
+        const solo = await db.organization.create({ data: { name: `O1 ${T}`, slug: `o1-${T}` } });
+        const pair = await db.organization.create({ data: { name: `O2 ${T}`, slug: `o2-${T}` } });
+        await db.orgMembership.createMany({
+            data: [
+                { organizationId: solo.id, userId: ids.owner!, role: 'ORG_ADMIN' },
+                { organizationId: pair.id, userId: ids.owner!, role: 'ORG_ADMIN' },
+                { organizationId: pair.id, userId: ids.a!, role: 'ORG_ADMIN' },
+            ],
+        });
         // The owner is the farm's only OWNER: their row stays ACTIVE.
-        expect((await eraseDue(ids.owner!)).applied).toBe(true);
+        const outcome = await eraseDue(ids.owner!);
+        expect(outcome.applied).toBe(true);
+        // Counted, so an organisation left without an admin is seen.
+        expect(outcome.orgsLeftWithoutAdmin).toBe(1);
     });
 
     afterAll(async () => { await db.$disconnect(); });

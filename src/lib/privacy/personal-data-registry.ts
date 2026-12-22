@@ -433,10 +433,11 @@ export const PERSONAL_DATA_REGISTRY: readonly PersonalDataEntry[] = [
         disposition: 'ERASE_AND_EXPORT',
         action: 'DELETE_ROW',
         reason:
-            'This person\'s membership of an organisation. Deleted at erasure — the '
-            + 'last-OWNER trigger governs the order, which the erasure job must '
-            + 'respect — and exported because "which organisations was I in" is their '
-            + 'own relationship.',
+            'This person\'s membership of an organisation. Deleted at erasure, and '
+            + 'exported because "which organisations was I in" is their own '
+            + 'relationship. No trigger protects an organisation\'s last ORG_ADMIN (the '
+            + 'last-OWNER trigger is on TenantMembership only), so an erasure can leave '
+            + 'an organisation without one; the erasure counts that in its log line.',
     },
     {
         model: 'PasswordResetToken',

@@ -60,6 +60,7 @@ const tenantCtx = (userId: string) =>
 let taskId = '';
 let threadId = '';
 let providerId = '';
+let orgId = '';
 
 /** One seeder per DELETE_ROW model; returns the row id. */
 const SEEDERS: Record<string, (p: Person) => Promise<string>> = {
@@ -153,6 +154,7 @@ describeFn('erasure reaches tenant-scoped personal data', () => {
         const lookalikeDot = await mkUser('dot', `a.b-${SFX}@example.test`);
         const lookalikeX = await mkUser('x', `axb-${SFX}@example.test`);
 
+        orgId = (await db.organization.create({ data: { name: `Org ${SFX}`, slug: `org-ets-${SFX}` } })).id;
         providerId = (await db.tenantIdentityProvider.create({
             data: { tenantId, type: 'OIDC', name: `idp-${SFX}` },
         })).id;
@@ -198,6 +200,9 @@ describeFn('erasure reaches tenant-scoped personal data', () => {
             await db.verificationToken.create({
                 data: { identifier: person.email, token: `vt-${person.label}-${SFX}`, expires: new Date(Date.now() + 86_400_000) },
             });
+            seeded[person.label]!.OrgInvite = (await db.orgInvite.create({
+                data: { organizationId: orgId, email: person.email.toUpperCase(), role: 'ORG_READER', token: `oi-${person.label}-${SFX}`, invitedById: other.userId, expiresAt: new Date(Date.now() + 86_400_000) },
+            })).id;
         }
         extra.dotOutbox = await outboxRow(lookalikeDot.email);
         extra.xOutbox = await outboxRow(lookalikeX.email);
@@ -234,6 +239,8 @@ describeFn('erasure reaches tenant-scoped personal data', () => {
             await db.$executeRawUnsafe(`DELETE FROM "ExchangeThread" WHERE "inquirerTenantId" = $1`, tenantId);
             await db.$executeRawUnsafe(`DELETE FROM "ExchangeListing" WHERE "sellerTenantId" = $1`, tenantId);
             await db.$executeRawUnsafe(`DELETE FROM "VerificationToken" WHERE token LIKE $1`, `vt-%-${SFX}`);
+            await db.$executeRawUnsafe(`DELETE FROM "OrgInvite" WHERE "organizationId" = $1`, orgId);
+            await db.$executeRawUnsafe(`DELETE FROM "Organization" WHERE id = $1`, orgId).catch(() => {});
             await db.$executeRawUnsafe(`DELETE FROM "TenantNotificationSettings" WHERE "tenantId" = $1`, tenantId);
             await db.$executeRawUnsafe(`DELETE FROM "EmailVerificationCode" WHERE id = ANY($1)`, [extra.codeErased, extra.codeOther]);
             // The Tenant and User rows stay: the encrypting client wrote
@@ -270,12 +277,26 @@ describeFn('erasure reaches tenant-scoped personal data', () => {
             detailsJson: { note: `erasure-tenant-scoped ${SFX}` },
         });
 
+        await db.user.update({
+            where: { id: erased.userId }, data: { aiConsentAt: new Date(), aiConsentVersion: 'v-test' },
+        });
+        const turnsBefore = await db.assistantTurn.count({ where: { conversationId: seeded.a!.AssistantConversation! } });
+        expect(turnsBefore).toBe(1);
+
         const outcome = await eraseDue(erased.userId);
         expect(outcome.applied).toBe(true);
 
+        // The conversation's turns went with it, by the FK cascade.
+        expect(await db.assistantTurn.count({ where: { conversationId: seeded.a!.AssistantConversation! } })).toBe(0);
+        expect(await db.assistantTurn.count({ where: { conversationId: seeded.b!.AssistantConversation! } })).toBe(1);
+        // A consent records nothing about anyone once the person is gone.
+        expect(await db.user.findUnique({
+            where: { id: erased.userId }, select: { aiConsentAt: true, aiConsentVersion: true },
+        })).toEqual({ aiConsentAt: null, aiConsentVersion: null });
+
         const gone: string[] = [];
         const kept: string[] = [];
-        for (const model of [...DELETE_ROW_MODELS, 'NotificationOutbox', 'TenantInvite']) {
+        for (const model of [...DELETE_ROW_MODELS, 'NotificationOutbox', 'TenantInvite', 'OrgInvite']) {
             if (await countById(model, seeded.a![model]!) !== 0) gone.push(model);
             if (await countById(model, seeded.b![model]!) !== 1) kept.push(model);
         }

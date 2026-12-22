@@ -162,6 +162,8 @@ export interface ErasureOutcome {
     readonly apiKeysRevoked: number;
     /** Farms that received an `AuditLog` row about this erasure. */
     readonly farmsAudited: number;
+    /** Organisations this person was the only ORG_ADMIN of — left with none. */
+    readonly orgsLeftWithoutAdmin: number;
 }
 
 /**
@@ -204,6 +206,7 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
     let memberships: MembershipOutcome = { cleared: 0, ended: 0, soleOwnerKept: 0 };
     let apiKeysRevoked = 0;
     let farmsAudited = 0;
+    let orgsLeftWithoutAdmin = 0;
 
     const applied = await prisma.$transaction(async (tx) => {
         // FIRST, and under a row lock: the sweep selected this account
@@ -241,6 +244,10 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
         // 2026-12-22). Then the membership is cleared and ended.
         const copied = await copyCertificatesIntoDiary(tx, userId);
         diary = { entriesFilled: copied.entriesFilled, linesWithoutEntry: copied.linesWithoutEntry };
+        // Organisations this person is the only ORG_ADMIN of. Nothing stops
+        // the deletion below from leaving them without one (no trigger exists
+        // for organisations); the count goes in the log so it is seen.
+        orgsLeftWithoutAdmin = await countOrgsLeftWithoutAdmin(tx, userId);
         memberships = await clearAndEndMemberships(tx, userId);
 
         // What changed in each farm, for one audit row per farm (below).
@@ -291,11 +298,12 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
                             (pseudonymised[entry.model] ?? 0) + r.count;
                     }
                 } catch (err) {
-                    // The last-OWNER trigger raises P0001 rather than letting
-                    // an organisation be left ownerless. Recording that the
-                    // row survived is the right answer — abandoning the whole
-                    // erasure over one membership would leave the person's
-                    // name everywhere else.
+                    // Recorded and rethrown. (This comment used to say the
+                    // last-OWNER trigger guards organisations; it does not —
+                    // `tenant_membership_last_owner_guard` is on
+                    // TenantMembership only, which this loop never touches.
+                    // An organisation's last ORG_ADMIN is deleted like any
+                    // other member and counted in `orgsLeftWithoutAdmin`.)
                     //
                     // NOTE this is inside the transaction, so a Postgres error
                     // has already aborted it unless the statement was the only
@@ -412,6 +420,10 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
                 // person's identifying content and ability to sign in are not.
                 image: null,
                 passwordHash: null,
+                // A consent is the person's own act; with the person gone it
+                // records nothing about anyone (screening, 2026-12-22).
+                aiConsentAt: null,
+                aiConsentVersion: null,
                 deletionRequestedAt: null,
                 pseudonymisedAt: new Date(),
                 // Any live credential is already gone with `Account` and
@@ -477,9 +489,10 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
         memberships,
         apiKeysRevoked,
         farmsAudited,
+        orgsLeftWithoutAdmin,
     });
 
-    return { userId, applied, deleted, pseudonymised, blocked, diary, memberships, apiKeysRevoked, farmsAudited };
+    return { userId, applied, deleted, pseudonymised, blocked, diary, memberships, apiKeysRevoked, farmsAudited, orgsLeftWithoutAdmin };
 }
 
 /**
@@ -529,6 +542,18 @@ async function revokeCreatedApiKeys(
     });
     for (const k of live) byTenant.set(k.tenantId, (byTenant.get(k.tenantId) ?? 0) + 1);
     return { count: r.count, byTenant };
+}
+
+/** Organisations where this person is the ONLY ORG_ADMIN. */
+async function countOrgsLeftWithoutAdmin(tx: TxClient, userId: string): Promise<number> {
+    const rows = await tx.$queryRaw<{ n: bigint }[]>`
+        SELECT count(*)::bigint AS n FROM "OrgMembership" m
+        WHERE m."userId" = ${userId} AND m."role" = 'ORG_ADMIN'
+          AND NOT EXISTS (
+              SELECT 1 FROM "OrgMembership" o
+              WHERE o."organizationId" = m."organizationId" AND o."role" = 'ORG_ADMIN' AND o."userId" <> ${userId}
+          )`;
+    return Number(rows[0]?.n ?? 0);
 }
 
 /**
@@ -890,7 +915,7 @@ export async function findAccountsDueForErasure(limit: number): Promise<string[]
  * simply tried again in its old place.
  *
  * There is no terminal state, deliberately. A blocked erasure is waiting on a
- * human (an organisation cannot be left ownerless), and once that is resolved
+ * human (a database trigger or constraint refused the erasure), and once that is resolved
  * the next run must still pick it up; it just no longer goes first.
  */
 export async function recordErasureBlocked(userId: string, now: Date = new Date()): Promise<void> {
