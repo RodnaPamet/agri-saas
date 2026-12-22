@@ -25,8 +25,7 @@ const onboarding = jest.fn();
 const brand = jest.fn();
 jest.mock('@/lib/db-context', () => ({
     __esModule: true,
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    runInTenantContext: jest.fn(async (_ctx: any, fn: (db: any) => any) =>
+    runInTenantContext: jest.fn(async (_ctx: unknown, fn: (db: unknown) => unknown) =>
         fn({
             tenantOnboarding: { findUnique: onboarding },
             farmBrand: { findFirst: brand },
