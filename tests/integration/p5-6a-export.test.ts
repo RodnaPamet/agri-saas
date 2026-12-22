@@ -321,6 +321,7 @@ describeFn('P5.6a — the personal-data export (#1597)', () => {
                 data: {
                     tenantId: tenant.id, userId: me, role: 'EDITOR',
                     applicatorCertNo: 'ПРЗ-111', agronomistCertNo: 'АГ-222', agronomistName: 'Иван Агрономов',
+                    entraGateDeniedAt: null,
                 },
             });
             await globalPrisma.tenantMembership.create({
@@ -333,6 +334,7 @@ describeFn('P5.6a — the personal-data export (#1597)', () => {
                 expect.objectContaining({
                     tenantId: tenant.id, farmName: 'Ферма P56', role: 'EDITOR', status: 'ACTIVE',
                     applicatorCertNo: 'ПРЗ-111', agronomistCertNo: 'АГ-222', agronomistName: 'Иван Агрономов',
+                    entraGateDeniedAt: null,
                 }),
             ]);
             expect(JSON.stringify(out)).not.toContain('ПРЗ-999');

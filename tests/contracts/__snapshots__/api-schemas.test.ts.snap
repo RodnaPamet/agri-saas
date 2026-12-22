@@ -27817,6 +27817,13 @@ exports[`API contract — per-schema snapshots schema: PersonalDataExport 1`] = 
                   "string",
                   "null"
                 ]
+              },
+              "entraGateDeniedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
               }
             },
             "required": [
@@ -27830,7 +27837,8 @@ exports[`API contract — per-schema snapshots schema: PersonalDataExport 1`] = 
               "deactivatedAt",
               "applicatorCertNo",
               "agronomistCertNo",
-              "agronomistName"
+              "agronomistName",
+              "entraGateDeniedAt"
             ]
           }
         },
@@ -27843,7 +27851,7 @@ exports[`API contract — per-schema snapshots schema: PersonalDataExport 1`] = 
         "rows",
         "truncated"
       ],
-      "description": "Farms this person is or was a member of, with the certificate numbers and agronomist they recorded there."
+      "description": "Farms this person is or was a member of, with the certificate numbers and agronomist they recorded there, and when the farm's Entra group gate last refused them."
     },
     "featureCohorts": {
       "type": "object",

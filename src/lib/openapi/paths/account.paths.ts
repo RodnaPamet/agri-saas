@@ -379,9 +379,10 @@ const PersonalDataExportSchema = z
                 applicatorCertNo: z.string().nullable(),
                 agronomistCertNo: z.string().nullable(),
                 agronomistName: z.string().nullable(),
+                entraGateDeniedAt: z.string().datetime({ offset: true }).nullable(),
             }),
             'Farms this person is or was a member of, with the certificate numbers and agronomist '
-            + 'they recorded there.',
+            + 'they recorded there, and when the farm\'s Entra group gate last refused them.',
         ),
         featureCohorts: exportCollection(
             z.object({

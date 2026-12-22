@@ -26358,6 +26358,13 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "entraGateDeniedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
                     }
                   },
                   "required": [
@@ -26371,7 +26378,8 @@
                     "deactivatedAt",
                     "applicatorCertNo",
                     "agronomistCertNo",
-                    "agronomistName"
+                    "agronomistName",
+                    "entraGateDeniedAt"
                   ]
                 }
               },
@@ -26384,7 +26392,7 @@
               "rows",
               "truncated"
             ],
-            "description": "Farms this person is or was a member of, with the certificate numbers and agronomist they recorded there."
+            "description": "Farms this person is or was a member of, with the certificate numbers and agronomist they recorded there, and when the farm's Entra group gate last refused them."
           },
           "featureCohorts": {
             "type": "object",
