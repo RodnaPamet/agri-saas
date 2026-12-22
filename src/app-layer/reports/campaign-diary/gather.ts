@@ -47,7 +47,7 @@
  */
 import type { Prisma } from '@prisma/client';
 import type { RequestContext } from '@/app-layer/types';
-import { assertCanRead } from '@/app-layer/policies/common';
+import { assertCanRead, assertNotWithheld } from '@/app-layer/policies/common';
 import { runInTenantContext } from '@/lib/db-context';
 import { codedNotFound } from '@/lib/errors/types';
 import { ACTIVITY_LABELS_BG } from '@/lib/operations/activity-labels';
@@ -109,6 +109,7 @@ export async function gatherCampaignDiary(
     // Same privilege model as the per-location and season routes: authorised
     // inside the gatherer, no `requirePermission`.
     assertCanRead(ctx);
+    assertNotWithheld(ctx, 'reports.export');
 
     // An if/else rather than two ternaries, and that is a correction rather
     // than a style choice: narrowing through a DERIVED value does not narrow

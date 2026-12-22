@@ -19,7 +19,7 @@
  */
 import type { RequestContext } from '../types';
 import { assertCanRead, assertCanWrite } from '../policies/common';
-import { runInTenantContext } from '@/lib/db-context';
+import { runInTenantContext, type PrismaTx } from '@/lib/db-context';
 import { logEvent } from '../events/audit';
 import { sanitizePlainText } from '@/lib/security/sanitize';
 import { codedBadRequest, codedNotFound } from '@/lib/errors/types';
@@ -171,6 +171,19 @@ export async function createLandOwner(ctx: RequestContext, input: LandOwnerInput
     });
 }
 
+/**
+ * One writer at a time on a farm's shares and heirs, for the rest of the
+ * transaction. Each of these checks a rule across SEVERAL people's rows (an
+ * имот's shares fit in the whole, no inheritance leads back to its start), so
+ * two saves that both read first could each pass and break it together.
+ *
+ * Taken first, before any read and before the audit lock, so every writer
+ * takes the locks in the same order.
+ */
+async function lockLandRegister(db: PrismaTx, tenantId: string): Promise<void> {
+    await db.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`land-register:${tenantId}`}))`;
+}
+
 export async function updateLandOwner(
     ctx: RequestContext,
     ownerId: string,
@@ -178,6 +191,7 @@ export async function updateLandOwner(
 ): Promise<{ id: string }> {
     assertCanWrite(ctx);
     return runInTenantContext(ctx, async (db) => {
+        await lockLandRegister(db, ctx.tenantId);
         await requireOwner(db, ctx, ownerId);
         const data: Record<string, unknown> = {};
         if (input.fullName !== undefined) {
@@ -218,6 +232,7 @@ export async function updateLandOwner(
 export async function deleteLandOwner(ctx: RequestContext, ownerId: string): Promise<{ id: string }> {
     assertCanWrite(ctx);
     return runInTenantContext(ctx, async (db) => {
+        await lockLandRegister(db, ctx.tenantId);
         await requireOwner(db, ctx, ownerId);
         const payout = await db.ownerRentPayout.findFirst({
             where: { tenantId: ctx.tenantId, ownerId, deletedAt: null },
@@ -270,6 +285,7 @@ export async function setLandOwnerShares(
         }
     }
     return runInTenantContext(ctx, async (db) => {
+        await lockLandRegister(db, ctx.tenantId);
         await requireOwner(db, ctx, ownerId);
         const properties = await db.landProperty.findMany({
             where: { tenantId: ctx.tenantId, id: { in: propertyIds }, deletedAt: null },
@@ -348,6 +364,7 @@ export async function setLandOwnerHeirs(
         });
     }
     return runInTenantContext(ctx, async (db) => {
+        await lockLandRegister(db, ctx.tenantId);
         const deceased = await requireOwner(db, ctx, deceasedId);
         if (!deceased.deceasedAt && input.heirs.length > 0) {
             throw codedBadRequest('LAND_HEIR_OWNER_ALIVE', 'Record the date of death before the heirs.');

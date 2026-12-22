@@ -19,6 +19,7 @@ import { renderTable, autoColumnWidths } from '@/lib/pdf/table';
 import { addSectionTitle, addSummaryMetrics, addSpacer, addParagraph } from '@/lib/pdf/sections';
 import type { ReportMeta, TableColumn } from '@/lib/pdf/types';
 import prisma from '@/lib/prisma';
+import { assertNotWithheld } from '@/app-layer/policies/common';
 
 function fmtNum(n: number | null, suffix = ''): string {
     if (n == null) return '—';
@@ -32,6 +33,7 @@ export async function generateYearOnFarmPdf(
     opts?: { seasonId?: string },
 ): Promise<PDFKit.PDFDocument> {
     // ─── Pull data (inside the usecase) ──────────────────────────────
+    assertNotWithheld(ctx, 'reports.export');
     const recap = await getSeasonRecap(ctx, opts?.seasonId);
 
     const tenant = await prisma.tenant.findUnique({

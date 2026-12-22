@@ -11,6 +11,9 @@
 
 import { createHash } from 'crypto';
 
+import { ALL_ENCRYPTED_FIELD_NAMES, getEncryptedFields } from '@/lib/security/encrypted-fields';
+import { PII_MANAGED_MODELS, _getPiiFieldMap } from '@/lib/security/pii-middleware';
+
 // ─── Sensitive field patterns (case-insensitive match) ───
 const SENSITIVE_PATTERNS = [
     /password/i,
@@ -47,8 +50,9 @@ const SENSITIVE_PATTERNS = [
     // MEASURED: a `Tenant.update` touching `encryptedDek` under an audit
     // context stored the wrapped DEK in BOTH `diffJson.after` and
     // `detailsJson.after`. It would then leave the server, because
-    // `AuditLogRepository.list` does a `findMany` with no `select`, so
-    // `GET /api/t/{slug}/audit-log` returns every column to any caller past
+    // `AuditLogRepository.list` did a `findMany` with no `select` (until
+    // 2026-12-22), so
+    // `GET /api/t/{slug}/audit-log` returned every column to any caller past
     // `assertCanAudit` — AUDITOR as well as ADMIN, and an AUDITOR is a
     // read-only role that is explicitly not a key holder.
     //
@@ -122,6 +126,79 @@ const BLOB_SIZE_THRESHOLD = 2048;
 
 const REDACTED = '[REDACTED]';
 
+// ─── Fields the database stores encrypted ───
+//
+// The name patterns above answer "is this a CREDENTIAL". They cannot answer
+// "is this a value we encrypt at rest": `lessorName`, `eik`, `phone` and
+// `terms` look like ordinary columns. An audit row is plaintext, immutable and
+// outlives an erasure, so copying one of those values into it undoes the
+// encryption of the column it came from.
+//
+// So the second list is not a list: it is READ from the two manifests that
+// decide what is encrypted, `ENCRYPTED_FIELDS` and the PII map. A field added
+// to either is covered here the day it is declared. The field NAME stays —
+// `changedFields` is what an auditor needs, the value is in the row itself.
+
+const PROTECTED_BY_MODEL = new Map<string, ReadonlySet<string>>();
+
+function piiFields(model: string): string[] {
+    return (_getPiiFieldMap(model) ?? []).map((spec) => spec.plain);
+}
+
+/** The fields of one model whose values must not leave the encrypted column. */
+export function protectedFieldsOf(model: string): ReadonlySet<string> {
+    let fields = PROTECTED_BY_MODEL.get(model);
+    if (!fields) {
+        fields = new Set([...(getEncryptedFields(model) ?? []), ...piiFields(model)]);
+        PROTECTED_BY_MODEL.set(model, fields);
+    }
+    return fields;
+}
+
+/**
+ * Every protected name, whatever the model. Used for a nested relation, where
+ * the payload no longer says which model the object belongs to: over-redacting
+ * a nested `name` costs a reader one join, under-redacting is a disclosure.
+ */
+const ANY_PROTECTED_FIELD: ReadonlySet<string> = new Set([
+    ...ALL_ENCRYPTED_FIELD_NAMES,
+    ...PII_MANAGED_MODELS.flatMap(piiFields),
+]);
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+    if (value === null || typeof value !== 'object') return false;
+    const proto = Object.getPrototypeOf(value);
+    return proto === Object.prototype || proto === null;
+}
+
+/**
+ * Replace the protected values of `model` anywhere inside an audit payload.
+ *
+ * Runs in the audit writers themselves, so a call site that hands over a whole
+ * patch object cannot store one. Shape-preserving: keys, null, '' and
+ * booleans/numbers stay, so `{ hasResolution: true }` and "the field was
+ * cleared" remain readable. It works by KEY, so it cannot see a value
+ * interpolated into a sentence; `audit-calls-carry-no-protected-values` is the
+ * half that reads the call sites for that.
+ */
+export function redactProtectedValues<T>(model: string, value: T): T {
+    const fields = protectedFieldsOf(model);
+    if (fields.size === 0) return value;
+    return walkProtected(fields, value) as T;
+}
+
+function walkProtected(fields: ReadonlySet<string>, value: unknown): unknown {
+    if (Array.isArray(value)) return value.map((item) => walkProtected(fields, item));
+    if (!isPlainObject(value)) return value;
+    const out: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value)) {
+        const carriesText =
+            (typeof item === 'string' && item !== '') || (item !== null && typeof item === 'object');
+        out[key] = fields.has(key) && carriesText ? REDACTED : walkProtected(fields, item);
+    }
+    return out;
+}
+
 /**
  * Check if a field name matches any sensitive pattern.
  */
@@ -149,6 +226,8 @@ function summarizeBlob(value: string): string {
  * Returns a new object with sensitive values replaced and blobs summarized.
  *
  * - Sensitive fields → "[REDACTED]"
+ * - With `model`: a field that model stores encrypted → "[REDACTED]", and any
+ *   encrypted field name inside a nested relation likewise
  * - Large strings (>2KB) or blob fields → "[BLOB len=N sha256=abc...]"
  * - Nested objects are processed recursively (max depth 3)
  * - Arrays are NOT expanded (replaced with count summary)
@@ -158,6 +237,7 @@ export function redactSensitiveFields(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     data: Record<string, any> | null | undefined,
     depth: number = 0,
+    model?: string,
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 ): Record<string, any> | null {
     if (data == null) return null;
@@ -166,6 +246,8 @@ export function redactSensitiveFields(
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const result: Record<string, any> = {};
+    const protectedFields =
+        model === undefined ? null : depth === 0 ? protectedFieldsOf(model) : ANY_PROTECTED_FIELD;
 
     for (const [key, value] of Object.entries(data)) {
         // Skip Prisma internal fields
@@ -180,6 +262,13 @@ export function redactSensitiveFields(
         // Null/undefined → preserve
         if (value == null) {
             result[key] = value;
+            continue;
+        }
+
+        // After the null check on purpose: "this field was cleared" is not a
+        // disclosure and is worth reading in the trail.
+        if (protectedFields?.has(key)) {
+            result[key] = REDACTED;
             continue;
         }
 
@@ -207,7 +296,7 @@ export function redactSensitiveFields(
 
         // Nested objects → recurse
         if (typeof value === 'object') {
-            result[key] = redactSensitiveFields(value, depth + 1);
+            result[key] = redactSensitiveFields(value, depth + 1, model);
             continue;
         }
 

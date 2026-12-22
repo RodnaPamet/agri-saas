@@ -311,6 +311,32 @@ describe('resolveBearerSession — the per-farm second factor (#3199)', () => {
         );
     });
 
+    it.each(['reported', 'thrown'])(
+        'a session row that could not be read (%s) keeps the claim as minted',
+        async (how) => {
+            withBearer();
+            const fail = () =>
+                how === 'thrown'
+                    ? verifyAndTouchSession.mockRejectedValue(new Error('connection reset'))
+                    : verifyAndTouchSession.mockResolvedValue({ revoked: false, rowId: null, unavailable: true });
+            fail();
+            getToken.mockResolvedValue({ ...structuredClone(MEMBER), mfaPendingTenantIds: [] });
+            // What "no factors" would answer: a code they have already given.
+            resolveMfaRequirementsForTenants.mockResolvedValue({
+                pendingTenantIds: ['t-strict'], failClosed: false, dependencyFailure: false,
+            });
+            await expect(resolveBearerSession()).resolves.not.toBeNull();
+            expect(sessionCallback.mock.calls[0]![0].token.mfaPendingTenantIds).toEqual([]);
+
+            // A farm that asked to fail closed still does.
+            fail();
+            resolveMfaRequirementsForTenants.mockResolvedValue({
+                pendingTenantIds: ['t-strict'], failClosed: true, dependencyFailure: false,
+            });
+            await expect(resolveBearerSession()).resolves.toBeNull();
+        },
+    );
+
     it('refuses the session when the check failed and the farm asked to fail CLOSED', async () => {
         withBearer();
         getToken.mockResolvedValue({ ...structuredClone(MEMBER), mfaFailClosed: true });

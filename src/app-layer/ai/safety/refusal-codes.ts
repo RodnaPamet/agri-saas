@@ -39,6 +39,8 @@
  * two things depending on when it fired.
  */
 
+import { isAppError } from '@/lib/errors/types';
+
 /** No answer was produced, and the reason is not a fault. */
 export const REFUSAL_CODES = [
     /** Nothing retrieved from the farm's own records, so it will not guess. */
@@ -59,6 +61,13 @@ export const REFUSAL_CODES = [
     'ASSISTANT_EGRESS_BLOCKED',
     /** The question failed the untrusted-input guard. */
     'ASSISTANT_INPUT_REJECTED',
+    /**
+     * An unverified farm has no AI budget (`AI_BUDGET_REQUIRES_VERIFIED_FARM`).
+     * A refusal and not a halt: the check comes before the first model call, so
+     * there is never an answer above it, and asking again changes nothing until
+     * the farm is verified.
+     */
+    'ASSISTANT_FARM_NOT_VERIFIED',
 ] as const;
 
 /** The answer above is real and INCOMPLETE. */
@@ -67,6 +76,17 @@ export const HALT_CODES = [
     'ASSISTANT_TOOL_BUDGET',
     /** The tenant reached its monthly assistant spend ceiling. */
     'ASSISTANT_SPEND_CEILING',
+    /**
+     * The farm is near its ceiling and its OTHER questions are still running
+     * (`AI_BUDGET_IN_USE`). The month is not spent and waiting helps, so it may
+     * not borrow the spend-ceiling sentence, nor "I could not reach the model".
+     */
+    'ASSISTANT_BUDGET_IN_USE',
+    /**
+     * AI is paused for every farm on this deployment
+     * (`AI_DEPLOYMENT_LIMIT_REACHED`). Nothing this farm did or can do.
+     */
+    'ASSISTANT_PAUSED',
     /** Wall-clock bound hit; stopped rather than leave someone waiting. */
     'ASSISTANT_TIME_BUDGET',
     /**
@@ -118,7 +138,7 @@ export const HALT_CODES = [
 ] as const;
 
 /**
- * The one halt whose copy does NOT say "incomplete", and why.
+ * The halts whose copy does NOT say "incomplete", and why.
  *
  * Every other halt is emitted after partial content, so "the answer above is
  * incomplete" is both true and the useful thing to say. A provider failure can
@@ -144,7 +164,28 @@ export const HALT_WITHOUT_PARTIAL_ANSWER: readonly string[] = [
     // "incomplete"; they differ in what they say about the RECORDS, and
     // getting that wrong is what #2655 fixes.
     'ASSISTANT_REQUEST_REJECTED',
+    // The third and fourth, raised deliberately. The budget is checked before
+    // each model call, so either can stop a turn before its first token, or
+    // between two tool calls: there may be no answer to call incomplete.
+    'ASSISTANT_BUDGET_IN_USE',
+    'ASSISTANT_PAUSED',
 ];
+
+/**
+ * Which ending a refusal by OUR OWN budget gate gets, keyed by the error's
+ * `code`. Never decided from the message: a provider or database error may use
+ * the word "budget", and a reworded refusal would silently change its ending.
+ */
+const ENDING_FOR_BUDGET_REFUSAL: Readonly<Record<string, HaltCode | RefusalCode>> = {
+    AI_BUDGET_EXCEEDED: 'ASSISTANT_SPEND_CEILING',
+    AI_BUDGET_IN_USE: 'ASSISTANT_BUDGET_IN_USE',
+    AI_DEPLOYMENT_LIMIT_REACHED: 'ASSISTANT_PAUSED',
+    AI_BUDGET_REQUIRES_VERIFIED_FARM: 'ASSISTANT_FARM_NOT_VERIFIED',
+};
+
+export function endingForBudgetRefusal(err: unknown): HaltCode | RefusalCode | undefined {
+    return isAppError(err) ? ENDING_FOR_BUDGET_REFUSAL[err.code] : undefined;
+}
 
 export type RefusalCode = (typeof REFUSAL_CODES)[number];
 export type HaltCode = (typeof HALT_CODES)[number];
@@ -194,10 +235,16 @@ export const ENDING_FALLBACK_EN: Record<string, string> = {
     ASSISTANT_EGRESS_BLOCKED:
         'I stopped that answer because it looked like it contained a credential. Nothing was sent.',
     ASSISTANT_INPUT_REJECTED: 'I could not read that question safely. Try putting it another way.',
+    ASSISTANT_FARM_NOT_VERIFIED:
+        'I can answer once this farm is verified. Until then AI features are not available for it.',
     ASSISTANT_TOOL_BUDGET:
         'The answer above is real but incomplete — I reached the limit on how much I may look up for one question.',
     ASSISTANT_SPEND_CEILING:
         'The answer above is incomplete because this farm has reached its monthly limit for the assistant.',
+    ASSISTANT_BUDGET_IN_USE:
+        'Other questions from this farm are still being answered, so I stopped here and nothing was created. Try again in a moment.',
+    ASSISTANT_PAUSED:
+        'AI features are paused for now, so I stopped here and nothing was created. This is not about your farm.',
     ASSISTANT_TIME_BUDGET:
         'The answer above is incomplete — it was taking too long, so I stopped rather than leave you waiting.',
     ASSISTANT_PROVIDER_UNAVAILABLE:

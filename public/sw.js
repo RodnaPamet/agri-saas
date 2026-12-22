@@ -46,7 +46,7 @@ const CACHE_VERSION = 'agrent-v1';
  * `tests/guards/sw-revision-stamp.test.ts` recomputes it and prints the
  * expected value on failure, so updating it is a paste.
  */
-const SW_REVISION = 'fb0590a87c7e';
+const SW_REVISION = '2c7f6977c6e0';
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const PAGE_CACHE = `${CACHE_VERSION}-pages`;
 const DATA_CACHE = `${CACHE_VERSION}-fielddata`;
@@ -1058,6 +1058,29 @@ function isTransient(status) {
     return status === 408 || status >= 500;
 }
 
+// The 403 codes that are about WHO is asking, so every queued item would meet
+// the same answer. A hand copy of SESSION_REFUSAL_CODES and `isSessionRefusal`
+// in src/lib/offline/sync.ts, where the reasons are;
+// tests/guards/outbox-session-refusals-mirror-the-sw.test.ts compares the lists.
+const SW_SESSION_REFUSAL_CODES = new Set([
+    'MFA_REQUIRED',
+    'TERMS_ACCEPTANCE_REQUIRED',
+    'ACCESS_KEY_REQUIRED',
+    'AGE_CONFIRMATION_REQUIRED',
+    'ACCOUNT_SUSPENDED',
+    'ACCOUNT_DELETION_PENDING',
+    'PAST_DUE_RESTRICTED',
+    'ENTRA_GROUP_REQUIRED',
+    'CSRF_BLOCKED',
+    'FORBIDDEN',
+]);
+function swIsSessionRefusal(status, code) {
+    if (status === 401) return true;
+    // No readable code counts as the session: that park clears itself.
+    return status === 403
+        && (typeof code !== 'string' || code === '' || SW_SESSION_REFUSAL_CODES.has(code));
+}
+
 // Replays every queued mutation once, applying the same policy as
 // src/lib/offline/sync.ts (kept in lockstep). Rejects if work remains so the
 // browser reschedules the sync (exponential backoff) until the queue drains.
@@ -1193,6 +1216,7 @@ async function flushOutbox() {
         let retryAfterHeader = null;
         let conflictBody;
         let completionBody;
+        let refusalCode;
         try {
             let res;
             if (item.kind === 'photo') {
@@ -1229,6 +1253,10 @@ async function flushOutbox() {
             ok = res.ok;
             if (status === 429) retryAfterHeader = res.headers.get('Retry-After');
             if (status === 409) conflictBody = await res.json().catch(() => undefined);
+            if (status === 403) {
+                const refusal = await res.json().catch(() => undefined);
+                refusalCode = refusal && refusal.error ? refusal.error.code : undefined;
+            }
             // Only for an item that declared an expectation, so no other
             // queued write pays a parse. Mirrors fetchSender in
             // src/lib/offline/sync.ts.
@@ -1302,7 +1330,7 @@ async function flushOutbox() {
             // Counting a dead radio as a failure marched work toward
             // OUTBOX_MAX_ATTEMPTS and then deleted it.
             transientRemains = true;
-        } else if (status === 401 || status === 403) {
+        } else if (swIsSessionRefusal(status, refusalCode)) {
             // The server refused the SESSION, not the work. Retain, block, and
             // stop the pass — every remaining item carries the same credential.
             await parkIfStillQueued(db, item, { blocked: 'auth' });

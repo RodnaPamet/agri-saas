@@ -1178,8 +1178,7 @@ export function registerOrgPaths(registry: OpenAPIRegistry): void {
             + '400 naming the four, and that includes **`practices`**, which was a real '
             + 'fifth view until the `Practice` model was removed.\n\n'
             + '`evidence` additionally requires `canDrillDown`, so an ORG_READER gets a '
-            + '403 rather than an empty list: the cross-farm read depends on the AUDITOR '
-            + 'memberships only an ORG_ADMIN has, and an empty array would read as "no '
+            + '403 rather than an empty list, which would read as "no '
             + 'overdue evidence".\n\n'
             + '`days` applies to `trends` only (default 90); `cursor` and `limit` to '
             + '`evidence` only. An invalid `days` is a 400, but an invalid `cursor` or '
@@ -1327,7 +1326,12 @@ export function registerOrgPaths(registry: OpenAPIRegistry): void {
         },
         extraResponses: {
             ...ORG_CTX_REFUSALS,
-            403: { description: CONFIGURE_DASHBOARD_403 },
+            403: {
+                description:
+                    CONFIGURE_DASHBOARD_403
+                    + ' Or code `ORG_WIDGET_LIMIT_REACHED`: the dashboard already holds the most '
+                    + 'widgets allowed, given in `params.max`. Remove one first.',
+            },
         },
     });
 

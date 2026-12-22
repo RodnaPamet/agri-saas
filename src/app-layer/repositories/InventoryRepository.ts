@@ -151,6 +151,7 @@ export class InventoryRepository {
             unitCostAmount?: number | null;
             unitCostCurrency?: string | null;
             attributesJson?: Prisma.InputJsonValue;
+            clientMutationId?: string | null;
         },
     ) {
         return db.inventoryLot.create({
@@ -164,6 +165,7 @@ export class InventoryRepository {
                 receivedAt: input.receivedAt ?? null,
                 unitCostAmount: input.unitCostAmount ?? null,
                 unitCostCurrency: input.unitCostCurrency ?? null,
+                ...(input.clientMutationId ? { clientMutationId: input.clientMutationId } : {}),
                 ...(input.attributesJson !== undefined ? { attributesJson: input.attributesJson } : {}),
             },
             select: { id: true, lotCode: true, unitId: true },

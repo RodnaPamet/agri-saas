@@ -92,6 +92,7 @@ import { prisma } from '@/lib/prisma';
 import { FILE_MAX_SIZE_BYTES, getStorageProvider } from '@/lib/storage';
 import { AppError } from '@/lib/errors/types';
 import { logger } from '@/lib/observability/logger';
+import { mergeRequestContext } from '@/lib/observability/context';
 import { runJob } from '@/lib/observability/job-runner';
 import { uploadEvidenceFile } from '@/app-layer/usecases/evidence';
 import { getPermissionsForRole, parsePermissionsJson } from '@/lib/permissions';
@@ -336,6 +337,9 @@ export async function runEvidenceImport(
     const jobRunId = crypto.randomUUID();
     return runJob('evidence-import', async () => {
         const ctx = await buildJobContext(payload);
+        // Whose work this is: the decode slots allow one per person, and the
+        // worker runs several imports side by side.
+        mergeRequestContext({ userId: ctx.userId });
         if (!ctx.permissions.canWrite || !ctx.appPermissions.evidence.upload) {
             throw new Error(
                 `evidence-import: user ${payload.initiatedByUserId} lacks evidence.upload permission on tenant ${payload.tenantId}`,
@@ -610,8 +614,13 @@ async function discardStagedArchive(payload: EvidenceImportPayload): Promise<voi
             error: err instanceof Error ? err.message : String(err),
         });
     }
-    // `deleteMany`, scoped to the farm: already gone is not an error.
+    // Many, scoped to the farm: already gone is not an error. The status is
+    // what frees the storage: the quota counts a row that is only soft-deleted,
+    // because its bytes normally outlive it.
     await prisma.fileRecord
-        .deleteMany({ where: { id: payload.stagingFileRecordId, tenantId: payload.tenantId } })
+        .updateMany({
+            where: { id: payload.stagingFileRecordId, tenantId: payload.tenantId },
+            data: { status: 'DELETED', deletedAt: new Date() },
+        })
         .catch(() => undefined);
 }

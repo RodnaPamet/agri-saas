@@ -21,8 +21,11 @@
  *
  * Every row whose bytes should still exist: PENDING and STORED, soft-deleted
  * ones included, because a soft delete keeps its object. DELETED and FAILED
- * rows have none. Objects with no `FileRecord` (profile photo, farm logo) are
- * one fixed key each and replace themselves, so they are bounded already.
+ * rows have none. A profile photo and a farm logo have no `FileRecord`; each is
+ * one fixed key that replaces itself, so they are bounded already. Photos and
+ * recordings in messages and channels have none either and DO add up. They
+ * belong to a person rather than a farm, so `person-media-quota.ts` bounds them
+ * per person.
  */
 import { env } from '@/env';
 import { withTenantDb, type PrismaTx } from '@/lib/db-context';

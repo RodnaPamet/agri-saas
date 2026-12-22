@@ -57,8 +57,8 @@
  * mailbox is the same bar a forgotten password clears.
  *
  * An account WITH a linked OAuth account stays a no-op: it already has a way
- * in, and for an Entra account a password would bypass the farm's Entra
- * group gate, which is checked only at an Entra sign-in. If tenant SSO is
+ * in, and the farm's Entra group gate is re-evaluated only at an Entra
+ * sign-in, so with a password its last verdict would go stale. If tenant SSO is
  * ever turned back on, the exception closes with it, because a password
  * would then let an SSO-provisioned person go around their farm's IdP.
  *

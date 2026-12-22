@@ -199,12 +199,33 @@ describe('SCIM Role Mapping', () => {
     });
 });
 
+/**
+ * A membership change re-reads its row under a lock inside a transaction. The
+ * mocked transaction answers that read with the row the test last served, so
+ * each case states the membership once. The lock, the refusals and the seat
+ * count are exercised against Postgres in scim-isolation.test.ts.
+ */
+function lockedRowIsTheOneServed() {
+    mockPrisma.$transaction.mockImplementation(async (fn: (tx: unknown) => unknown) => fn({
+        $executeRaw: jest.fn(),
+        tenantMembership: {
+            findUnique: async () =>
+                (await mockPrisma.tenantMembership.findFirst.mock.results.at(-1)?.value)
+                ?? (await mockPrisma.tenantMembership.findUnique.mock.results.at(-1)?.value),
+            update: mockPrisma.tenantMembership.update,
+        },
+    }));
+}
+
 // ═════════════════════════════════════════════════════════════════════
 // USER LIFECYCLE TESTS
 // ═════════════════════════════════════════════════════════════════════
 
 describe('SCIM User Lifecycle', () => {
-    beforeEach(() => jest.clearAllMocks());
+    beforeEach(() => {
+        jest.clearAllMocks();
+        lockedRowIsTheOneServed();
+    });
 
     test('toScimUser maps correctly', () => {
         const user = { id: 'u1', email: 'a@acme.com', name: 'Alice Smith', createdAt: now, updatedAt: now };

@@ -466,6 +466,10 @@ describeFn('evidence-import — integration', () => {
         })).rejects.toThrow();
         await expect(getStorageProvider().head(staged.pathKey)).rejects.toThrow();
         expect(await testPrisma.fileRecord.count({ where: { id: staged.fileRecordId, deletedAt: null } })).toBe(0);
+        // And it stops counting against the farm's storage.
+        expect(await testPrisma.fileRecord.count({
+            where: { id: staged.fileRecordId, status: { notIn: ['DELETED', 'FAILED'] } },
+        })).toBe(0);
     });
 
     test('honours a custom role that switched evidence uploads off', async () => {

@@ -5,28 +5,9 @@ import { CreateInsuranceLeadSchema } from '@/app-layer/schemas/insurance.schemas
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { withValidatedBody } from '@/lib/validation/route';
 import { jsonResponse } from '@/lib/api-response';
+import { readIdempotencyKey } from '@/lib/http/idempotency-key';
 import { jsonWithETag } from '@/lib/http/etag';
 import { INSURANCE_LEAD_LIMIT } from '@/lib/security/rate-limit-middleware';
-import { codedBadRequest } from '@/lib/errors/types';
-
-/**
- * Bound the client's `Idempotency-Key` before it reaches a WHERE clause.
- *
- * It is attacker-controlled text used as a lookup key, so it gets a length cap
- * and a character allowlist rather than being trusted. 128 matches the
- * ExchangeMessage precedent.
- */
-function readIdempotencyKey(req: NextRequest): string | null {
-    const raw = req.headers.get('Idempotency-Key');
-    if (raw === null) return null;
-    if (raw.length > 128 || !/^[A-Za-z0-9_-]+$/.test(raw)) {
-        throw codedBadRequest(
-            'IDEMPOTENCY_KEY_INVALID',
-            'That request key is not valid.',
-        );
-    }
-    return raw;
-}
 
 /**
  * Insurance quote leads (#13) — POST an "Ask for offer" request for a parcel.

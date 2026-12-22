@@ -72,6 +72,8 @@ const MEMORY_FLAG = 'assistant.memory';
 
 /** Conversations per run. */
 const DEFAULT_BATCH = 20;
+/** Rows read per conversation extracted, so skipped rows do not use the batch. */
+const QUEUE_LOOKAHEAD = 10;
 /** Quiet minutes after which a conversation counts as ENDED. */
 export const DEFAULT_IDLE_MINUTES = 30;
 /**
@@ -105,6 +107,8 @@ export async function runMemoryExtract(
     const cutoff = new Date(Date.now() - idleMinutes * 60_000);
 
     let scanned = 0;
+    /** Conversations this run tried to extract, against the batch size. */
+    let attempted = 0;
     let actioned = 0;
     let skipped = 0;
     let pointsWritten = 0;
@@ -117,9 +121,15 @@ export async function runMemoryExtract(
      * is extracted if they agree later rather than silently skipped for ever.
      * In the WHERE, never a post-filter: `LIMIT` would otherwise fill the batch
      * with rows the loop then throws away.
+     *
+     * One conversation per farm in turn, oldest first within a farm: "the N
+     * oldest anywhere" would give every run to whichever farm has the longest
+     * backlog.
      */
     const queue = await prisma.$queryRaw<Array<{ id: string; tenantId: string; userId: string }>>`
-        SELECT c."id", c."tenantId", c."userId"
+        SELECT q."id", q."tenantId", q."userId" FROM (
+        SELECT c."id", c."tenantId", c."userId", c."lastTurnAt",
+               ROW_NUMBER() OVER (PARTITION BY c."tenantId" ORDER BY c."lastTurnAt" ASC) AS turn
         FROM "AssistantConversation" c
         JOIN "User" u ON u."id" = c."userId"
         WHERE c."extractedAt" IS NULL
@@ -127,10 +137,10 @@ export async function runMemoryExtract(
           AND c."lastTurnAt" < ${cutoff}
           AND u."aiConsentAt" IS NOT NULL
           AND u."aiConsentVersion" = ${AI_CONSENT_VERSION}
-        ORDER BY c."lastTurnAt" ASC
-        LIMIT ${take}
+        ) q
+        ORDER BY q.turn ASC, q."lastTurnAt" ASC
+        LIMIT ${take * QUEUE_LOOKAHEAD}
     `;
-    scanned = queue.length;
 
     /*
      * Tenants whose ceiling is already known to be reached, for THIS run.
@@ -157,10 +167,16 @@ export async function runMemoryExtract(
      * and 6 are evaluated against that person's own points, and batching them
      * would mean passing one person's profile while extracting another's.
      *
-     * Bounded at `DEFAULT_BATCH` (20) conversations, so this is at most 40
-     * indexed reads per run, each backed by a purpose-built composite.
+     * Bounded at `DEFAULT_BATCH` (20) conversations tried and ten times that
+     * looked at, so this is at most a few hundred indexed reads per run, each
+     * backed by a purpose-built composite.
      */
     for (const conv of queue) { // guardrail-allow: n+1
+        // The batch bounds EXTRACTIONS. A row skipped for its flag or its
+        // farm's budget stays queued by design, so counting it here would let
+        // such rows hold the head of the queue for ever.
+        if (attempted >= take) break;
+        scanned += 1;
         try {
             // Per PERSON, because the flag resolves cohorts per user. An OFF
             // flag leaves the row UNSTAMPED on purpose — see the module note.
@@ -174,6 +190,7 @@ export async function runMemoryExtract(
             }
 
             const ctx = jobContext(conv.tenantId);
+            attempted += 1;
 
             // Only `user` turns. An `assistant` turn may quote tool output —
             // a parcel's area, a block's reading — and rule 1 forbids a farm's
@@ -283,6 +300,7 @@ export async function runMemoryExtract(
                 // row stays unstamped so it is picked up when budget frees, and
                 // the tenant is not re-asked for the rest of this run.
                 exhausted.add(conv.tenantId);
+                attempted -= 1;
                 logger.info('memory-extract.budget_exhausted', {
                     component: COMPONENT,
                     tenantId: conv.tenantId,

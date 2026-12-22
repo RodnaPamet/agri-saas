@@ -41,7 +41,7 @@ describe('the cadastre lookup index job has its own queue', () => {
     it('routes the КАИС portal jobs, and nothing else, to a distinct queue', () => {
         // #3333 added the folder map walk: the same portal, the same reason to
         // keep it off the main worker.
-        expect([...CADASTRE_LOOKUP_QUEUE_JOBS]).toEqual(['cadastre-lookup-index', 'cadastre-folder-map']);
+        expect([...CADASTRE_LOOKUP_QUEUE_JOBS]).toEqual(['cadastre-lookup-index', 'cadastre-owners-fetch', 'cadastre-folder-map']);
         expect(new Set([QUEUE_NAME, SOIL_QUEUE_NAME, PUSH_QUEUE_NAME, CADASTRE_LOOKUP_QUEUE_NAME]).size).toBe(4);
         for (const name of CADASTRE_LOOKUP_QUEUE_JOBS) {
             expect(PUSH_QUEUE_JOBS.has(name)).toBe(false);

@@ -176,7 +176,7 @@ export async function createOrgInviteToken(
             targetUserId: null,
             detailsJson: {
                 inviteId: invite.id,
-                email: normalizedEmail,
+                invitedDomain: invitedDomainOf(normalizedEmail),
                 role: input.role,
                 expiresAt: expiresAt.toISOString(),
             },
@@ -244,7 +244,7 @@ export async function revokeOrgInvite(
             targetUserId: null,
             detailsJson: {
                 inviteId: invite.id,
-                email: invite.email,
+                invitedDomain: invitedDomainOf(invite.email),
                 role: invite.role,
             },
             requestId: ctx.requestId,

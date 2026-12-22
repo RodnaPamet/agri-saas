@@ -153,6 +153,11 @@ export function registerOffersPaths(registry: OpenAPIRegistry): void {
             schema: LeadResponseSchema,
         },
         extraResponses: {
+            400: {
+                description:
+                    'A field of the body was refused, or code `REFERENCE_NOT_IN_TENANT`: '
+                    + '`contextParcelId` does not name a parcel of this farm.',
+            },
             403: {
                 description:
                     '`WRITE_FORBIDDEN_FOR_ROLE` — a READER or MECHANISATOR. A role refusal rather '

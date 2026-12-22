@@ -29,6 +29,7 @@ import { getToken, type JWT } from 'next-auth/jwt';
 import { env } from '@/env';
 import { prisma } from '@/lib/prisma';
 import { logger } from '@/lib/observability/logger';
+import { isUsableSessionToken } from '@/lib/auth/usable-session-token';
 import { pendingFarmsForClaims } from '@/lib/auth/pending-farms';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import {
@@ -83,7 +84,7 @@ async function handleComplete(req: NextRequest): Promise<NextResponse> {
     }
 
     const token = await getToken({ req, secret: env.AUTH_SECRET });
-    if (!token) return NextResponse.json({ error: 'not_authenticated' }, { status: 401 });
+    if (!isUsableSessionToken(token)) return NextResponse.json({ error: 'not_authenticated' }, { status: 401 });
 
     // The IdP-verified-email property, preserved. `src/auth.ts` sets
     // `emailVerifiedByIdp: account.provider !== 'credentials'` because the

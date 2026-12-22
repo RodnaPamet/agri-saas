@@ -7,7 +7,7 @@
  *   - `prisma.user` + `prisma.verificationToken` (real DB)
  *   - bcrypt hashing + verify (not mocked)
  *   - `authenticateWithPassword` chokepoint (src/lib/auth/credentials.ts)
- *   - `issueEmailVerification` + `consumeEmailVerification`
+ *   - `issueEmailVerification` + `exchangeVerificationForPasswordReset`
  *   - per-identifier rate limit (memory fallback)
  *   - security-event emission (appendAuditEntry → real AuditLog row)
  *
@@ -36,7 +36,7 @@ import {
 } from '@/lib/auth/credential-rate-limit';
 import {
     issueEmailVerification,
-    consumeEmailVerification,
+    exchangeVerificationForPasswordReset,
 } from '@/lib/auth/email-verification';
 import { consumePasswordReset } from '@/lib/auth/password-management';
 import { hashPassword } from '@/lib/auth/passwords';
@@ -116,13 +116,12 @@ describeFn('Credentials path — end-to-end', () => {
         expect(stub.sentMessages.length).toBe(1);
         const raw = stub.sentMessages[0].text.match(/token=([a-f0-9]{64})/)![1];
 
-        const consumed = await consumeEmailVerification(raw);
-        expect(consumed).toMatchObject({ ok: true, userId, email });
+        const exchanged = await exchangeVerificationForPasswordReset(raw);
         // The person who holds the mailbox chooses the password; using that
         // link is what confirms the address. The same one again here, so the
         // rest of this suite keeps its fixture.
-        const choose = (consumed as { choosePasswordToken: string | null }).choosePasswordToken;
-        expect(await consumePasswordReset(choose!, password)).toEqual({ ok: true, userId });
+        const { resetToken } = exchanged as { resetToken: string };
+        expect(await consumePasswordReset(resetToken, password)).toEqual({ ok: true, userId });
 
         const userAfter = await prisma.user.findUnique({ where: { id: userId } });
         expect(userAfter?.emailVerified).toBeInstanceOf(Date);

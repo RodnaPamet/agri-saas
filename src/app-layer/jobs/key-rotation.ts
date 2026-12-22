@@ -152,11 +152,29 @@ function assertIdentifier(name: string, kind: string): void {
  *
  * Also invalidates the tenant-key-manager cache for this tenant so
  * subsequent requests re-unwrap fresh under the new KEK.
+ *
+ * The write lands only on the wrap it read. A per-tenant DEK rotation can swap
+ * in a NEW data key between the two, and writing the old key back over it
+ * would leave everything encrypted under the new one unreadable for good. A
+ * changed wrap is read again and re-wrapped in its turn.
  */
 async function rewrapTenantDek(tenantId: string): Promise<{
     ok: boolean;
     error?: string;
 }> {
+    for (let attempt = 0; attempt < DEK_REWRAP_ATTEMPTS; attempt++) {
+        const outcome = await rewrapTenantDekOnce(tenantId);
+        if (outcome !== 'changed') return outcome;
+    }
+    return { ok: false, error: 'encryptedDek kept changing while it was being re-wrapped' };
+}
+
+/** One more than the changes a single rotation can make, with room to spare. */
+const DEK_REWRAP_ATTEMPTS = 3;
+
+async function rewrapTenantDekOnce(
+    tenantId: string,
+): Promise<{ ok: boolean; error?: string } | 'changed'> {
     const tenant = await prisma.tenant.findUnique({
         where: { id: tenantId },
         select: { encryptedDek: true },
@@ -179,10 +197,11 @@ async function rewrapTenantDek(tenantId: string): Promise<{
         // `decryptField` unwraps successfully.
         const dek = unwrapDek(tenant.encryptedDek);
         const rewrapped = wrapDek(dek);
-        await prisma.tenant.update({
-            where: { id: tenantId },
+        const written = await prisma.tenant.updateMany({
+            where: { id: tenantId, encryptedDek: tenant.encryptedDek },
             data: { encryptedDek: rewrapped },
         });
+        if (written.count === 0) return 'changed';
         // Drop the cached raw DEK so future requests re-unwrap under
         // the new KEK. (The raw bytes are identical, so functionally
         // the cache is already correct — but clearing keeps the
@@ -220,22 +239,28 @@ async function rewriteV1Field(
     // Read raw SQL — bypass the encryption middleware so we see the
     // actual v1 ciphertext (not a decrypted plaintext from the
     // middleware's read path).
+    //
+    // The cursor on `id` is what ends the loop: a rewritten value is STILL
+    // `v1:%`, only under the current key, so without it every full batch
+    // would be selected again for ever. It moves past failed rows too.
     const selectSql = `
         SELECT id, "${field}" AS value
         FROM "${model}"
         WHERE "tenantId" = $1
           AND "${field}" IS NOT NULL
           AND "${field}" LIKE 'v1:%'
+          AND id > $3
         ORDER BY id
         LIMIT $2
     `;
+    let after = '';
 
     while (true) {
         let rows: Array<{ id: string; value: string }>;
         try {
             rows = await prisma.$queryRawUnsafe<
                 Array<{ id: string; value: string }>
-            >(selectSql, tenantId, batchSize);
+            >(selectSql, tenantId, batchSize, after);
         } catch (err) {
             logger.error('key-rotation.select_failed', {
                 component: 'key-rotation',
@@ -250,6 +275,7 @@ async function rewriteV1Field(
 
         if (rows.length === 0) break;
         out.scanned += rows.length;
+        after = rows[rows.length - 1].id;
 
         for (const row of rows) {
             let plaintext: string;
@@ -287,12 +313,15 @@ async function rewriteV1Field(
             }
 
             try {
-                await prisma.$executeRawUnsafe(
-                    `UPDATE "${model}" SET "${field}" = $1 WHERE id = $2`,
+                // Only over the value that was read. Somebody may have saved
+                // the row since, and their text is already under the current
+                // key: nothing to rewrite, and nothing to count.
+                out.rewritten += await prisma.$executeRawUnsafe(
+                    `UPDATE "${model}" SET "${field}" = $1 WHERE id = $2 AND "${field}" = $3`,
                     fresh,
                     row.id,
+                    row.value,
                 );
-                out.rewritten++;
             } catch (err) {
                 out.errors++;
                 logger.error('key-rotation.update_failed', {

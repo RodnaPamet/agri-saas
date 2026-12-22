@@ -15,6 +15,12 @@ import { recordHarvestLot } from './inventory';
 import { recordYieldFromHarvest, type HarvestYieldResult } from './yield-record';
 import { advancePlantingStatusForLinks } from './crop-planning';
 import { assertCanRead, assertCanWrite, assertCanAdmin } from '../policies/common';
+import {
+    assertCanDeleteTreatment,
+    assertCanEditTreatment,
+    canDeleteTreatment,
+    canEditTreatment,
+} from '../policies/task.policies';
 import { logEvent } from '../events/audit';
 import { codedBadRequest, codedNotFound, staleData } from '@/lib/errors/types';
 import { runInTenantContext, type PrismaTx } from '@/lib/db-context';
@@ -211,7 +217,13 @@ export async function getLogEntry(ctx: RequestContext, id: string) {
             }
         }
 
-        return { ...entry, fieldOperation };
+        // Whether THIS caller may change the row, by the rule the two writes
+        // apply, so a client does not offer a button that answers 403.
+        const authors = await treatmentRowAuthors(db, ctx, entry.treatmentGroupId);
+        const mayEdit = ctx.permissions.canWrite && authors.every((a) => canEditTreatment(ctx, a));
+        const mayDelete = ctx.permissions.canWrite && authors.every((a) => canDeleteTreatment(ctx, a));
+
+        return { ...entry, fieldOperation, mayEdit, mayDelete };
     });
 }
 
@@ -403,6 +415,34 @@ async function createLogEntryImpl(
     return created;
 }
 
+/** Everybody who recorded work under this handle; empty for an ordinary note. */
+function treatmentRowAuthors(db: PrismaTx, ctx: RequestContext, treatmentGroupId: string) {
+    return db.task.groupBy({
+        by: ['createdByUserId'],
+        where: { tenantId: ctx.tenantId, treatmentGroupId, deletedAt: null },
+    });
+}
+
+/**
+ * A row of a recorded treatment or activity follows the treatment's rule:
+ * whoever recorded it, or a farm admin. Without this the row's own route would
+ * undo what the treatment's route refuses, one block at a time.
+ *
+ * `LogEntry.treatmentGroupId` is NOT NULL on every entry, so it does not say
+ * which kind this is; a task under the same handle does. An ordinary note has
+ * none and stays open to every writer. A handle several people wrote under is
+ * open only to an admin, because no one of them recorded all of it.
+ */
+async function assertMayChangeTreatmentRow(
+    db: PrismaTx,
+    ctx: RequestContext,
+    treatmentGroupId: string,
+    assertRule: (ctx: RequestContext, treatment: { createdByUserId: string }) => void,
+) {
+    const authors = await treatmentRowAuthors(db, ctx, treatmentGroupId);
+    for (const author of authors) assertRule(ctx, author);
+}
+
 // ─── Update ─────────────────────────────────────────────────────────
 
 export async function updateLogEntry(
@@ -456,6 +496,7 @@ export async function updateLogEntry(
     return runInTenantContext(ctx, async (db) => {
         const existing = await JournalRepository.getById(db, ctx, id);
         if (!existing) throw codedNotFound('JOURNAL_ENTRY_NOT_FOUND', 'Journal entry not found');
+        await assertMayChangeTreatmentRow(db, ctx, existing.treatmentGroupId, assertCanEditTreatment);
 
         await assertLinksValid(db, ctx, data.locationIds, data.equipmentIds, data.operationParcelId);
 
@@ -523,6 +564,7 @@ export async function deleteLogEntry(ctx: RequestContext, id: string) {
     return runInTenantContext(ctx, async (db) => {
         const existing = await JournalRepository.getById(db, ctx, id);
         if (!existing) throw codedNotFound('JOURNAL_ENTRY_NOT_FOUND', 'Journal entry not found');
+        await assertMayChangeTreatmentRow(db, ctx, existing.treatmentGroupId, assertCanDeleteTreatment);
 
         await JournalRepository.hardDelete(db, ctx, id);
 

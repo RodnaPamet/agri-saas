@@ -166,7 +166,15 @@ export function UploadEvidenceModal({
                     }),
                 });
                 if (!res.ok) {
-                    setError(t('upload.sharePointFailed'));
+                    // A 400 says what to change (too many files picked), in the
+                    // reader's language. Anything else keeps the plain sentence.
+                    const body =
+                        res.status === 400
+                            ? ((await res.json().catch(() => null)) as {
+                                  error?: { message?: string };
+                              } | null)
+                            : null;
+                    setError(body?.error?.message ?? t('upload.sharePointFailed'));
                     return;
                 }
                 const prefix = apiUrl(CACHE_KEYS.evidence.list());

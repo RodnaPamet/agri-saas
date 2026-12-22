@@ -36,21 +36,29 @@ const mockTenantFindUnique = jest.fn().mockResolvedValue({ slug: 'acme' });
 jest.mock('@/lib/prisma', () => ({
     prisma: {
         user: { findMany: (...args: unknown[]) => mockUserFindMany(...args) },
-        tenantMembership: { findMany: (...args: unknown[]) => mockMembershipFindMany(...args) },
+        tenantMembership: {
+            // Two reads: item owners (by person) come from the suite's user
+            // list; the admin fallback (by role) from the membership mock.
+            findMany: async (args: { where: { userId?: unknown } }) =>
+                args.where.userId
+                    ? membershipRowsFor(await mockUserFindMany(args), ['tenant-1', 'tenant-2'])
+                    : mockMembershipFindMany(args),
+        },
         tenant: { findUnique: (...args: unknown[]) => mockTenantFindUnique(...args) },
         notificationOutbox: { create: (...args: unknown[]) => mockOutboxCreate(...args) },
         tenantNotificationSettings: { findUnique: jest.fn().mockResolvedValue(null) },
         practice: { findMany: jest.fn().mockResolvedValue([]) },
         policy: { findMany: jest.fn().mockResolvedValue([]) },
-        task: { findMany: jest.fn().mockResolvedValue([]) },
+        task: { groupBy: jest.fn(async () => [{ tenantId: 'tenant-1' }]), findMany: jest.fn().mockResolvedValue([]) },
         risk: { findMany: jest.fn().mockResolvedValue([]) },
         practiceTestPlan: { findMany: jest.fn().mockResolvedValue([]) },
-        evidence: { findMany: jest.fn().mockResolvedValue([]) },
+        evidence: { groupBy: jest.fn(async () => [{ tenantId: 'tenant-1' }]), findMany: jest.fn().mockResolvedValue([]) },
     },
 }));
 
 // ─── Imports ────────────────────────────────────────────────────────
 
+import { membershipRowsFor } from '../helpers/membership-rows';
 import type { DueItem } from '../../src/app-layer/jobs/types';
 import {
     buildDeadlineDigestEmail,

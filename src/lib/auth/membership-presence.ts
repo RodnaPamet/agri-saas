@@ -40,6 +40,8 @@ import type { Prisma } from '@prisma/client';
 
 import prisma from '@/lib/prisma';
 
+import { farmsHeldByEntraGate } from './entra-gate';
+
 /** The shape the `memberships` claim carries (`src/auth.ts`). */
 export interface TokenMembership {
     slug: string;
@@ -49,16 +51,37 @@ export interface TokenMembership {
  * Every tenant slug the database grants this person access to.
  *
  * The filter mirrors `applyMembershipClaims` exactly: ACTIVE membership, and
- * the tenant not soft-deleted. An org-removed tenant must not appear, or the
+ * the tenant not soft-deleted, and the farm's Entra group gate not holding the
+ * person out. An org-removed tenant must not appear, or the
  * page would tell someone to sign in again to reach a farm that has been
  * deleted — advice that cannot work, which is the class of defect #1738 is.
  */
 export async function accessGrantingTenantSlugs(userId: string): Promise<string[]> {
+    const { open } = await membershipsByGate(userId);
+    return open.map((r) => r.tenant.slug);
+}
+
+/**
+ * The farms this person belongs to whose Entra group gate holds them out.
+ *
+ * The claim leaves these out as well, so counting them as granted would tell
+ * the person to sign in again for a farm that will still refuse them.
+ */
+export async function tenantSlugsHeldByEntraGate(userId: string): Promise<string[]> {
+    const { held } = await membershipsByGate(userId);
+    return held.map((r) => r.tenant.slug);
+}
+
+async function membershipsByGate(userId: string) {
     const rows = await prisma.tenantMembership.findMany({
         where: accessGrantingWhere(userId),
-        select: { tenant: { select: { slug: true } } },
+        select: { tenantId: true, role: true, entraGateDeniedAt: true, tenant: { select: { slug: true } } },
     });
-    return rows.map((r) => r.tenant.slug);
+    const heldIds = await farmsHeldByEntraGate(rows);
+    return {
+        open: rows.filter((r) => !heldIds.has(r.tenantId)),
+        held: rows.filter((r) => heldIds.has(r.tenantId)),
+    };
 }
 
 /**
@@ -99,11 +122,8 @@ function accessGrantingWhere(userId: string): Prisma.TenantMembershipWhereInput 
  * person's own ACTIVE memberships of live tenants, never anybody else's.
  */
 export async function accessGrantingTenantIds(userId: string): Promise<string[]> {
-    const rows = await prisma.tenantMembership.findMany({
-        where: accessGrantingWhere(userId),
-        select: { tenantId: true },
-    });
-    return rows.map((r) => r.tenantId);
+    const { open } = await membershipsByGate(userId);
+    return open.map((r) => r.tenantId);
 }
 
 /**

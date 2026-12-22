@@ -241,10 +241,12 @@ export class CostEntryRepository {
      * The row a previous attempt at this same logical write already created,
      * or null. Keyed on the UNIQUE (tenantId, clientMutationId), so a replay
      * returns the original instead of minting a second financial record.
+     * Deleted since or not: the deleted row still holds the key, so a new one
+     * could not be written under it, and a retry must not undo a deletion.
      */
     static async findByClientMutationId(db: PrismaTx, ctx: RequestContext, clientMutationId: string) {
         return db.costEntry.findFirst({
-            where: { tenantId: ctx.tenantId, clientMutationId, deletedAt: null },
+            where: { tenantId: ctx.tenantId, clientMutationId },
             // COST_INCLUDE, because the caller feeds this to the same `toDto`
             // as the create path. Without the relations the replay answer is a
             // DIFFERENT SHAPE from the first attempt — and the replay is the
@@ -273,6 +275,9 @@ export class CostEntryRepository {
      * `orderBy` is kept only for DETERMINISM — a `take`-bounded read with no
      * order is the planner's choice and can differ between calls. The caller
      * holds the authoritative order (it computed the keys) and maps by key.
+     *
+     * Deleted lines are included, as in `findByClientMutationId`: without them
+     * a sheet that lost one line would look like a sheet never recorded.
      */
     static async findByClientMutationIds(
         db: PrismaTx,
@@ -284,7 +289,6 @@ export class CostEntryRepository {
             where: {
                 tenantId: ctx.tenantId,
                 clientMutationId: { in: [...clientMutationIds] },
-                deletedAt: null,
             },
             include: COST_INCLUDE,
             orderBy: { clientMutationId: 'asc' },

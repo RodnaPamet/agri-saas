@@ -57,9 +57,15 @@ export default async function PortfolioOverviewPage({ params }: PageProps) {
         getPortfolioOverview(ctx, { trendDays: 90 }),
     ]);
 
+    // The drill-down widget only links to a page that answers 404 without this
+    // permission, so somebody who does not hold it is not sent the widget.
+    const visibleWidgets = ctx.permissions.canDrillDown
+        ? widgets
+        : widgets.filter((w) => w.type !== 'DRILLDOWN_CTAS');
+
     return (
         <PortfolioDashboard
-            initialWidgets={toPlainJson(widgets)}
+            initialWidgets={toPlainJson(visibleWidgets)}
             data={toPlainJson({
                 summary: overview.summary,
                 tenantHealth: overview.tenantHealth,

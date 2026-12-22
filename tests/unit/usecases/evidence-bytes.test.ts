@@ -18,7 +18,7 @@
 
 const mockDb = {
     evidence: { findMany: jest.fn() },
-    fileRecord: { findMany: jest.fn(), deleteMany: jest.fn() },
+    fileRecord: { findMany: jest.fn(), updateMany: jest.fn(), deleteMany: jest.fn() },
 } as any;
 
 const mockStorage: any = { name: 'local', delete: jest.fn() };
@@ -64,6 +64,11 @@ describe('purgeEvidenceBytes — the happy path', () => {
         const res = await purgeEvidenceBytes(mockDb, TENANT, ['e1']);
 
         expect(mockStorage.delete).toHaveBeenCalledWith(`tenants/${TENANT}/general/a.pdf`);
+        // The status is what stops the row counting against the storage quota.
+        expect(mockDb.fileRecord.updateMany).toHaveBeenCalledWith({
+            where: { id: { in: ['f1'] }, tenantId: TENANT },
+            data: { status: 'DELETED' },
+        });
         expect(mockDb.fileRecord.deleteMany).toHaveBeenCalledWith({
             where: { id: { in: ['f1'] }, tenantId: TENANT },
         });
