@@ -68,6 +68,9 @@ jest.mock('@/lib/prisma', () => ({
                     update: (...a: unknown[]) => userUpdate(...a),
                 },
                 userSession: { updateMany: (...a: unknown[]) => sessionUpdateMany(...a) },
+                // Owns no farm, so the farm-page withdrawal (2026-12-21) reads
+                // and stops; its behaviour is `profile-takedown`'s to execute.
+                tenantMembership: { findMany: async () => [] },
                 moderationAction: {
                     create: (...a: unknown[]) => moderationActionCreate(...a),
                 },

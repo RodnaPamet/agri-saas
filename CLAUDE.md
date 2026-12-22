@@ -1406,6 +1406,19 @@ So do NOT reach for `getServerSession(authOptions)` on anything a native client 
 
 Job definitions are in `src/app-layer/jobs/`. The BullMQ worker dispatches through `executorRegistry.execute(name, payload, ctx)` from `src/app-layer/jobs/executor-registry.ts`, which gives fault isolation and `recordJobMetrics` but **no context and no span** — instrumentation is the executor's own responsibility, as that registry's docblock says. Most executors (**29 of the 67 registered executors**, measured 2026-11-17) therefore wrap their body in `runJob(name, fn, { tenantId })` from `@/lib/observability/job-runner`, which mints a fresh `jobRunId`, opens a NEW observability context (`runWithRequestContext({ requestId: jobRunId, route: 'job:<name>', … })` — `asyncLocalStorage.run` REPLACES the store, it never merges) and wraps the body in a `traceOperation('job.<name>')` span with metrics and Sentry capture. Nothing is inherited from the enqueuing request — in a worker process there is no such context to inherit — and the app-layer `RequestContext` that usecases and repositories take is likewise SYNTHESIZED per job, from the payload's `tenantId` plus an ACTIVE membership (`buildJobContext` / `buildCtx`) or as an explicit system context (`makeSystemCtx`). A new job wraps itself in `runJob` and builds its own context; no job calls `traceUsecase`. **That ratio is a TIMESTAMP, not a spec** — it read "26 of the 45 job modules" until 2026-11-17, when the real figures were 29 and 67, so the drift had gone unnoticed for long enough that the denominator was out by half. `grep -c 'executorRegistry.register(' src/app-layer/jobs/executor-registry.ts` and `grep -l 'runJob(' src/app-layer/jobs/*.ts` are the authority; do not re-derive either number from this sentence. Note the stale "45" was close to the SCHEDULED job count, which is a different population — a job module needs no schedule and several are enqueued on demand.
 
+**A custom BullMQ `jobId` is built with `jobIdFor(kind, ...parts)`** from
+`@/app-layer/jobs/job-id` (re-exported by `queue.ts`), never a template.
+BullMQ 6 throws `Custom Id cannot contain :` for a colon id that does not split
+into exactly three parts. Until 2026-12-22, `push-summary`'s four-part id threw
+for every quiet-hours farm notification, so there was no push and no 06:00
+summary. `sync-pull`'s five-part id meant no webhook-triggered pull was ever
+queued. Both stayed green because the unit suites mock the queue.
+
+`jobIdFor` joins its parts with `/` and hashes any part that is not a plain
+token. `enqueue` refuses any colon id, naming the job.
+`bullmq-job-ids-built-by-helper` derives the call sites, and
+`bullmq-real-api.test.ts` adds each real id twice to a real Queue.
+
 ### Knowledge-base / RAG seeding
 
 `scripts/import-knowledge.ts`, `scripts/rag/ingest-satellite-guide.ts`,
@@ -4319,6 +4332,56 @@ version — the release workflow bumps that on every merge. Seen-state is per
 user per device in localStorage, and NO record means a first install: the
 latest id is recorded silently and nothing is shown. So switching the flag on
 shows nobody the CURRENT entry; the next one you add is the first anybody sees.
+
+### A moderator can take a farm page down — and a takedown is an OVERRIDE, not `published: false`
+
+Owner ruling 2026-12-21, pre-launch. A `PROFILE` notice names a public farm page
+by its **HANDLE** (the only id `/f/{handle}` carries), filed anonymously from the
+page's own «Сигнализирай» link. `captureSnapshot` copies the PUBLISHED projection
+through `readPublicFarmProfile` — never `FarmBrand`, whose draft and eye-toggled
+fields a notifier never saw. `PROFILE` is in `REMOVABLE_SUBJECT_KINDS`;
+`CONTENT_REMOVED` sets `FarmBrand.removedByModerationAt` and withdraws the
+projection in the decision's transaction, and every ACTIVE OWNER gets their own
+Art 17 statement (`resolveContentRecipients`, plural — the singular is the oldest
+owner). Note: `docs/implementation-notes/2026-12-22-profile-takedown.md`.
+
+**The hold is a column BESIDE the owner's switch, never a write to it.** While it
+is set `projectFarmBrand` withdraws rather than projects — a content edit of a
+published farm reprojects, and must not bring the page back — and
+`setFarmBrandPublication(true)` refuses `FARM_BRAND_REMOVED_BY_MODERATION`. A
+restore clears it and reprojects ONLY if `published` is still true, so it never
+publishes a page the owner withdrew meanwhile. **Any read that gates on
+`FarmBrand.published: true` must also require `removedByModerationAt: null`** —
+`farm-brand-readers-respect-moderation` holds that, because those reads show a
+farm's public name to other farms.
+
+**Automatic withdrawal is `unpublish: true`** (`withdrawFarmPublicationOnTx`, on
+the caller's transaction): a farm soft-deleted (`deleteTenantUnderOrg`), and a
+farm left with NO unsuspended ACTIVE OWNER when one is suspended or terminated
+(`suspendAccountOnTx`). A co-owner in good standing keeps the page up; lifting a
+suspension does not republish.
+
+**A notice names a HANDLE; a decision acts on the FARM.** The handle is the
+owner's to change and, once freed, another farm's to claim, so capture pins the
+`FarmBrand.id` it named (`ReportSnapshot.resolvedSubjectId`) and
+`resolveNoticeTarget` hands THAT to removal, restore and the statement
+recipients — the `ModerationAction.subjectId` of a PROFILE decision is a
+FarmBrand id, never a handle. A notice whose page was not live at capture has no
+pin and refuses `MODERATION_SUBJECT_GONE` rather than resolving the handle now.
+`claimFarmBrandHandle` also refuses a rename during a hold, so the address
+cannot pass to another farm during an appeal. The moderation queue shows the
+pinned farm's CURRENT name and address (`QueuedNotice.farm`) and flags
+`handleChanged`, so a moderator does not judge whatever now answers at the
+reported address. `projectFarmBrand` takes the FarmBrand row `FOR UPDATE`
+before reading it: an owner's save overlapping a takedown otherwise re-created
+the public page after the takedown committed.
+
+**A `'use client'` module exports COMPONENTS to the server, nothing else.** The
+report form's reason list was first imported into `/f/[handle]/page.tsx` from
+that form, arrived as a client-reference proxy, and `.map` 500'd every public
+farm page — invisible to `tsc` and jest, caught only by the Lighthouse leg.
+`server-imports-no-client-values` holds the general rule for `src/app` and
+`src/app-layer`; it also found the journal page's `JOURNAL_PAGE_SIZE`.
 
 ### A shipped page nobody can FIND — `pages-are-reachable`
 

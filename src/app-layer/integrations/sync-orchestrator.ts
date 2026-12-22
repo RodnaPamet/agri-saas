@@ -56,6 +56,7 @@ import type {
     SyncEvent,
 } from './sync-types';
 import { enqueue } from '../jobs/queue';
+import { jobIdFor } from '../jobs/job-id';
 
 // ─── Sync Mapping Store ──────────────────────────────────────────────
 
@@ -538,7 +539,16 @@ export abstract class BaseSyncOrchestrator {
         }
 
         // 5. Defer pull to background job
-        const jobId = `sync-pull:${tenantId}:${provider}:${existingMapping.remoteEntityType}:${existingMapping.remoteEntityId}`;
+        // A remote id may contain ':' or be long; `jobIdFor` hashes such a
+        // part rather than letting BullMQ refuse the whole id, which it did
+        // here for every webhook-triggered pull.
+        const jobId = jobIdFor(
+            'sync-pull',
+            tenantId,
+            provider,
+            existingMapping.remoteEntityType,
+            existingMapping.remoteEntityId,
+        );
 
         await enqueue(
             'sync-pull',

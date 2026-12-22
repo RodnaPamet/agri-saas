@@ -8,10 +8,19 @@
  *     notFound — never touches another org's tenant.
  *   - On success it sets `deletedAt` (soft-delete; data retained) and
  *     does NOT delete the row or its children.
+ *   - The farm's public page is withdrawn on the SAME transaction as the
+ *     soft-delete (owner ruling 2026-12-21), so a rolled-back delete cannot
+ *     leave a page withdrawn and a committed one cannot leave it up.
  */
 
 const findFirst = jest.fn();
 const update = jest.fn();
+// The transaction client handed to the callback. Its identity is what the
+// withdrawal assertion compares against.
+const txClient = {
+    tenant: { update: (...a: unknown[]) => update(...a) },
+};
+const transaction = jest.fn(async (fn: (tx: typeof txClient) => Promise<unknown>) => fn(txClient));
 
 jest.mock('@/lib/prisma', () => ({
     __esModule: true,
@@ -20,7 +29,12 @@ jest.mock('@/lib/prisma', () => ({
             findFirst: (...a: unknown[]) => findFirst(...a),
             update: (...a: unknown[]) => update(...a),
         },
+        $transaction: (fn: (tx: typeof txClient) => Promise<unknown>) => transaction(fn),
     },
+}));
+const withdraw = jest.fn();
+jest.mock('@/app-layer/usecases/public-farm-profile', () => ({
+    withdrawFarmPublicationOnTx: (...a: unknown[]) => withdraw(...a),
 }));
 // org-tenants.ts pulls these in at module load.
 jest.mock('@/lib/security/tenant-keys', () => ({
@@ -49,6 +63,8 @@ describe('deleteTenantUnderOrg', () => {
     beforeEach(() => {
         findFirst.mockReset();
         update.mockReset();
+        withdraw.mockReset();
+        transaction.mockClear();
     });
 
     it('soft-deletes a tenant belonging to the org (sets deletedAt, no hard delete)', async () => {
@@ -70,9 +86,25 @@ describe('deleteTenantUnderOrg', () => {
         expect(res.tenant).toEqual({ id: 't-1', slug: 'pwc-nis2', name: 'pwc-nis2' });
     });
 
+    it('withdraws the farm page on the SAME transaction as the soft-delete', async () => {
+        findFirst.mockResolvedValue({ id: 't-1', slug: 'pwc-nis2', name: 'pwc-nis2' });
+        update.mockResolvedValue({});
+
+        await deleteTenantUnderOrg(ctx, 't-1');
+
+        expect(transaction).toHaveBeenCalledTimes(1);
+        expect(withdraw).toHaveBeenCalledTimes(1);
+        const [txArg, tenantId, opts] = withdraw.mock.calls[0];
+        // The client the callback was given — not the global one.
+        expect(txArg).toBe(txClient);
+        expect(tenantId).toBe('t-1');
+        expect(opts).toEqual({ unpublish: true });
+    });
+
     it('rejects (notFound) a tenant not in this org — never updates', async () => {
         findFirst.mockResolvedValue(null);
         await expect(deleteTenantUnderOrg(ctx, 'foreign')).rejects.toThrow();
         expect(update).not.toHaveBeenCalled();
+        expect(withdraw).not.toHaveBeenCalled();
     });
 });

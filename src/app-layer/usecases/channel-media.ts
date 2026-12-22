@@ -65,7 +65,7 @@ import type { Readable } from 'node:stream';
 
 import { codedBadRequest, codedForbidden, codedNotFound } from '@/lib/errors/types';
 import { runInUserContext } from '@/lib/db-context';
-import { getStorageProvider } from '@/lib/storage';
+import { getStorageProvider, type ByteRange } from '@/lib/storage';
 import { SOCIAL_PHOTO_MAX_DIMENSION, stripImageMetadata } from '@/lib/images/strip-metadata';
 import { sniffMimeType } from '@/lib/storage/mime-sniff';
 import { scanOrRefuse } from '@/lib/upload/ingest';
@@ -463,7 +463,7 @@ function mediaTarget(channelId: string): { channelId: string; parentPostId: null
 export async function readChannelAttachment(
     ctx: UserContext,
     postId: string,
-): Promise<{ stream: Readable; mime: string; sha256: string | null }> {
+): Promise<StoredAttachment> {
     const post = await runInUserContext(ctx, async (tx) => {
         const row = await tx.channelPost.findUnique({
             where: { id: postId },
@@ -472,6 +472,7 @@ export async function readChannelAttachment(
                 attachmentKey: true,
                 attachmentMime: true,
                 attachmentSha256: true,
+                attachmentBytes: true,
                 deletedAt: true,
                 removedByModerationAt: true,
                 autoHiddenAt: true,
@@ -504,12 +505,35 @@ export async function readChannelAttachment(
     });
     if (!post || !post.attachmentKey || !post.attachmentMime) notThere();
 
-    // `readStream`, the same call the DM photo egress uses — synchronous and
-    // lazy, so a key that no longer exists surfaces as a stream error rather
-    // than as a rejected promise here.
-    return {
-        stream: getStorageProvider().readStream(post.attachmentKey),
-        mime: post.attachmentMime,
-        sha256: post.attachmentSha256,
-    };
+    return storedAttachment(post.attachmentKey, post.attachmentMime, post.attachmentSha256, post.attachmentBytes);
+}
+
+/**
+ * A stored attachment the caller has been ADMITTED to — the bytes are not yet
+ * open. `open(range?)` reads them, whole or one inclusive byte range, so the
+ * route can answer a `Range` request (a 206) or a HEAD without reading what it
+ * will not send. Shared with the DM photo read.
+ */
+export interface StoredAttachment {
+    readonly mime: string;
+    readonly sha256: string | null;
+    readonly sizeBytes: number;
+    readonly open: (range?: ByteRange) => Readable;
+}
+
+/**
+ * Build a {@link StoredAttachment} for a key the caller may read. The size is
+ * the one recorded at upload; only a row from before that column was written
+ * asks storage. `readStream` is synchronous and lazy, so a key that no longer
+ * exists surfaces as a stream error rather than a rejected promise here.
+ */
+export async function storedAttachment(
+    key: string,
+    mime: string,
+    sha256: string | null,
+    recordedBytes: number | null,
+): Promise<StoredAttachment> {
+    const provider = getStorageProvider();
+    const sizeBytes = recordedBytes ?? (await provider.head(key)).sizeBytes;
+    return { mime, sha256, sizeBytes, open: (range) => provider.readStream(key, range) };
 }

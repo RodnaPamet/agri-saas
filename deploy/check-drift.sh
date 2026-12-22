@@ -465,7 +465,11 @@ printf '%s' "$RUNNING_ONLY" > "$RUNNING_JSON"
 # copies byte-identical and the process wrong". So a running-state mismatch is
 # the whole verdict here.
 RUNNING_DRIFT=0
-if ! python3 "${SCRIPT_DIR}/compare-running-state.py" "$LOCAL_COMPOSE" "$RUNNING_JSON"; then
+# The comparator needs PyYAML. On a Mac, Homebrew's python3 comes first and has
+# none while the system one does; an import error must not read as drift.
+PYTHON=python3
+python3 -c 'import yaml' 2>/dev/null || PYTHON=/usr/bin/python3
+if ! "$PYTHON" "${SCRIPT_DIR}/compare-running-state.py" "$LOCAL_COMPOSE" "$RUNNING_JSON"; then
     RUNNING_DRIFT=1
 fi
 

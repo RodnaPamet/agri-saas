@@ -2018,7 +2018,11 @@ export const REPORT_DETAIL_MAX = 4000;
 export const FileReportSchema = z.object({
     subjectKind: z.enum(REPORT_SUBJECT_KINDS),
     /** The id of the thing being reported. Opaque here; the server resolves it. */
-    subjectId: z.string().min(1, 'subjectId is required').max(200),
+    subjectId: z.string().min(1, 'subjectId is required').max(200).openapi({
+        description:
+            'The id of the thing being reported. For `PROFILE` it is the farm HANDLE as it '
+            + 'appears in `/f/{handle}` — the only identifier a public page carries.',
+    }),
     reasonCode: z.enum(REPORT_REASON_CODES),
     /**
      * The notifier's own words. OPTIONAL — Art 16 does not require a

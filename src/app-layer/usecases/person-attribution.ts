@@ -79,7 +79,14 @@ export async function resolvePublishedFarmNames(
     const ids = [...new Set(tenantIds.filter((id): id is string => id != null))];
     if (ids.length === 0) return new Map();
     const brands = await db.farmBrand.findMany({
-        where: { tenantId: { in: ids }, published: true, handle: { not: null } },
+        // A page a moderator took down names nobody, even while the
+        // owner's own `published` switch still reads true.
+        where: {
+            tenantId: { in: ids },
+            published: true,
+            removedByModerationAt: null,
+            handle: { not: null },
+        },
         select: { tenantId: true, handle: true },
     });
     const handles = brands.flatMap((b) => (b.handle ? [b.handle] : []));

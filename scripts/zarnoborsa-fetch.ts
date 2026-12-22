@@ -33,7 +33,7 @@
  * Run: `node dist/zarnoborsa-fetch.mjs [--out <path>]`
  */
 import { writeFileSync, mkdirSync, renameSync } from 'fs';
-import { dirname } from 'path';
+import { dirname, join } from 'path';
 
 import { chromium } from 'playwright';
 
@@ -43,6 +43,11 @@ import {
     ZarnoBorsaRawRow,
 } from '../src/lib/market/zarnoborsa-extract';
 import { parseZarnoBorsaRows } from '../src/lib/market/zarnoborsa-parse';
+import {
+    ZARNOBORSA_FETCH_STATUS_FILE,
+    classifyLoginRefusal,
+    type ZarnoBorsaFetchStatus,
+} from '../src/lib/market/zarnoborsa-fetch-status';
 
 /*
  * THE PAGE THAT HOLDS THE FORM, not the form's action.
@@ -74,9 +79,14 @@ interface PageReading {
     rawRows: number;
 }
 
-async function main(): Promise<void> {
+/** Where this run writes, from `--out` or the default. */
+function outPath(): string {
     const outArg = process.argv.indexOf('--out');
-    const out = outArg !== -1 ? process.argv[outArg + 1] : DEFAULT_OUT;
+    return outArg !== -1 ? process.argv[outArg + 1] : DEFAULT_OUT;
+}
+
+async function main(): Promise<void> {
+    const out = outPath();
 
     const email = process.env.ZARNOBORSA_EMAIL;
     const password = process.env.ZARNOBORSA_PASSWORD;
@@ -177,10 +187,35 @@ async function main(): Promise<void> {
 
         const stillOnForm = await page.locator('#loginForm input[name=passwd]').count();
         if (stillOnForm > 0) {
-            throw new Error(
-                `login did not take (SiteLogin answered ${loginResponse.status()}): `
-                + 'the form is still present',
-            );
+            /*
+             * SAY WHAT KIND OF REFUSAL IT WAS (#3081) — and keep NONE of the
+             * site's words. The SiteLogin body and any alert the page shows
+             * are read here, matched against known phrases in memory, and
+             * dropped: only the status code and one word from a closed set
+             * (`classifyLoginRefusal`) are written or logged. Both texts may
+             * echo what was submitted, and an earlier version that kept a
+             * "sanitised" copy kept finding new encodings of the credentials
+             * in it. No cookie is read at all.
+             */
+            const bodyText = await loginResponse.text().catch(() => null);
+            const alertText = await page
+                .locator(
+                    '#loginForm [role=alert], #loginForm .alert, #loginForm .error, '
+                    + '#loginForm .errors, [role=alert], .alert, .error-message',
+                )
+                .allInnerTexts()
+                .then((texts) => texts.join(' '))
+                .catch(() => null);
+            const status: ZarnoBorsaFetchStatus = {
+                at: new Date().toISOString(),
+                outcome: 'login_refused',
+                loginStatus: loginResponse.status(),
+                refusalCategory: classifyLoginRefusal(loginResponse.status(), [alertText, bodyText]),
+            };
+            // The PRICE handoff is left alone: the last good prices stay what
+            // they were, and only the outcome says why nothing newer came.
+            writeAtomically(statusPathFor(out), status);
+            throw new LoginRefusedError(status);
         }
 
         for (const p of PAGES) {
@@ -276,10 +311,12 @@ async function main(): Promise<void> {
      * The reader keeps handling `unreadable` regardless — this removes the
      * cause we control, not every cause.
      */
-    mkdirSync(dirname(out), { recursive: true });
-    const tmp = `${out}.tmp`;
-    writeFileSync(tmp, `${JSON.stringify(doc, null, 2)}\n`, 'utf8');
-    renameSync(tmp, out);
+    writeAtomically(out, doc);
+    // AFTER the handoff, so an `ok` outcome never sits beside an older one.
+    writeAtomically(statusPathFor(out), {
+        at: new Date().toISOString(),
+        outcome: 'ok',
+    } satisfies ZarnoBorsaFetchStatus);
 
     // The READING, with its denominators. `rows: 0` alone cannot say whether
     // the page was empty, paywalled or reshaped — so all four numbers go out
@@ -295,7 +332,42 @@ async function main(): Promise<void> {
     }));
 }
 
+/** The outcome file sits beside the handoff, whatever `--out` names. */
+function statusPathFor(out: string): string {
+    return join(dirname(out), ZARNOBORSA_FETCH_STATUS_FILE);
+}
+
+/**
+ * WRITE-THEN-RENAME (see the handoff write above for why): the reader is a
+ * different process on its own schedule.
+ */
+function writeAtomically(path: string, doc: unknown): void {
+    mkdirSync(dirname(path), { recursive: true });
+    const tmp = `${path}.tmp`;
+    writeFileSync(tmp, `${JSON.stringify(doc, null, 2)}\n`, 'utf8');
+    renameSync(tmp, path);
+}
+
+/** A refused login, carrying its status code and closed-set category for the log. */
+class LoginRefusedError extends Error {
+    constructor(readonly status: ZarnoBorsaFetchStatus) {
+        super(`login did not take (SiteLogin answered ${status.loginStatus}): the form is still present`);
+    }
+}
+
 main().catch((err: unknown) => {
+    if (err instanceof LoginRefusedError) {
+        // Its own event, so a refusal is countable apart from every other
+        // failure. Nothing the site said is in it — only a closed category.
+        console.error(JSON.stringify({
+            event: 'zarnoborsa.fetch.login_refused',
+            loginStatus: err.status.loginStatus,
+            refusalCategory: err.status.refusalCategory ?? 'unknown',
+        }));
+        process.exitCode = 1;
+        return;
+    }
+
     // No stack to stdout: a Playwright error can carry the page URL and, on a
     // fill failure, the selector — never the value, but the URL alone is
     // enough to want it out of a shared log.
@@ -303,5 +375,17 @@ main().catch((err: unknown) => {
         event: 'zarnoborsa.fetch.failed',
         message: err instanceof Error ? err.message.slice(0, 200) : 'unknown',
     }));
+    // Any OTHER failure is recorded as `failed`, so an older refusal does not
+    // outlive it: once the login is fixed and a run then times out, the pull
+    // must stop saying the login is refused. Best-effort — a status file that
+    // cannot be written must not hide the failure being reported.
+    try {
+        writeAtomically(statusPathFor(outPath()), {
+            at: new Date().toISOString(),
+            outcome: 'failed',
+        } satisfies ZarnoBorsaFetchStatus);
+    } catch {
+        /* the failed event above is the record */
+    }
     process.exitCode = 1;
 });

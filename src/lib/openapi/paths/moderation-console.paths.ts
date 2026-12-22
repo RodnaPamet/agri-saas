@@ -58,6 +58,17 @@ const QueuedNotice = z
                 + 'for the reason it covers the AI score — "order the triage queue by report '
                 + 'count" looks like an improvement and is a number a brigade can drive.',
         }),
+        farm: z
+            .object({
+                displayName: z.string().nullable(),
+                handle: z.string().nullable(),
+                handleChanged: z.boolean(),
+            })
+            .nullable()
+            .openapi({
+                description:
+                    'For a PROFILE notice, the farm a decision would ACT ON — the one its handle named when the notice was filed — as it stands now: its current public name and address. `handleChanged` is true when that address is no longer the `subjectId` the notifier reported, i.e. the farm renamed and the old address may now belong to a different farm, so a moderator must not judge the page at `/f/{subjectId}`. NULL for every other kind, and for a page that was not live when the notice was filed (a removal of such a notice refuses `MODERATION_SUBJECT_GONE`).',
+            }),
     })
     .openapi('QueuedModerationNotice');
 
@@ -459,10 +470,12 @@ export function registerModerationConsolePaths(registry: OpenAPIRegistry): void 
         }),
         subjectKind: z.string().openapi({
             description:
-                'Always a kind `resolveContentRecipient` has an arm for, or an '
-                + 'account-level outcome. PROFILE and THREAD are recipientless by design '
-                + '(#1690), so their statements were never possible and their absence is '
-                + 'not reported here.',
+                'Always a kind `resolveContentRecipients` has an arm for, or an '
+                + 'account-level outcome. THREAD is recipientless by design (#1690), so '
+                + 'its statements were never possible and their absence is not reported '
+                + 'here. PROFILE resolves to every ACTIVE OWNER of the farm since the '
+                + '2026-12-21 takedown ruling, so a PROFILE decision with no statement IS '
+                + 'reported.',
         }),
         subjectId: z.string(),
         reportId: z.string().nullable().openapi({
@@ -492,7 +505,7 @@ export function registerModerationConsolePaths(registry: OpenAPIRegistry): void 
             + '\n\n**The filter is DERIVED**, from `ACCOUNT_ACTION_KINDS` and '
             + '`STATEMENT_RECIPIENT_KINDS`, so a subject kind is covered the moment it '
             + 'gains a recipient arm. It is deliberately NOT derived from '
-            + '`REMOVABLE_SUBJECT_KINDS`, which holds the same three values today and '
+            + '`REMOVABLE_SUBJECT_KINDS`, which holds the same four values today and '
             + 'answers a different question.'
             + '\n\n**`rationale` is never returned.** It is encrypted at rest and this '
             + 'view reads rows raw, so selecting it would hand back a `v1:`/`v2:` '

@@ -673,3 +673,33 @@ export function op(registry: OpenAPIRegistry, input: OperationInput): void {
         responses,
     });
 }
+
+/**
+ * HTTP Range on a stored attachment — the paragraph and the two extra
+ * responses both attachment operations carry, because both answer through
+ * `rangedObjectResponse` in `@/lib/http/byte-range`. One copy, so the two
+ * descriptions cannot come to disagree about what the helper does.
+ */
+export const BYTE_RANGE_DESCRIPTION =
+    '**Byte ranges.** A single `Range: bytes=a-b` (or `a-`, or the suffix `-n`) is answered with '
+    + '`206 Partial Content`, `Content-Range` and that slice\'s `Content-Length` — what a media '
+    + 'player needs to SEEK, and what iOS Safari\'s `bytes=0-1` probe needs before it will play '
+    + 'audio at all. Every answer carries `Accept-Ranges: bytes` and `Content-Length`. Several '
+    + 'ranges, or a malformed header, are answered with the whole object (a 200). `HEAD` returns '
+    + 'the same status and headers with no body. Access is decided BEFORE any of this, so a '
+    + 'refused caller gets the same 404 with or without a `Range`, and the cache headers are the '
+    + 'same on every status.';
+
+export const BYTE_RANGE_RESPONSES: RouteConfig['responses'] = {
+    206: {
+        description:
+            'One byte range of the object. `Content-Range: bytes <start>-<end>/<size>` and '
+            + '`Content-Length` describe the slice.',
+        content: { 'application/octet-stream': { schema: { type: 'string', format: 'binary' } } },
+    },
+    416: {
+        description:
+            'Range Not Satisfiable: the range starts past the end of the object. No body; '
+            + '`Content-Range: bytes */<size>` gives the size.',
+    },
+};
