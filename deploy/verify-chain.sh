@@ -121,8 +121,9 @@ if [ -z "$Q1" ]; then
     err "  Q1 UNREADABLE — could not ask the app container. Not a pass."
     exit 1
 fi
-IMG_B="$(sed -n 's/.*image=\([0-9]*\).*/\1/p' <<<"$Q1")"
-PUB_B="$(sed -n 's/.*published=\([0-9]*\).*/\1/p' <<<"$Q1")"
+# A BSD `wc` pads its count with spaces.
+IMG_B="$(sed -n 's/.*image=[[:space:]]*\([0-9]*\).*/\1/p' <<<"$Q1")"
+PUB_B="$(sed -n 's/.*published=[[:space:]]*\([0-9]*\).*/\1/p' <<<"$Q1")"
 if [ "${PUB_B:-0}" -eq 0 ]; then
     err "  Q1 FAIL — ${APP_SHARE}/${BUNDLE} is absent or empty (${Q1})."
     err "         A root-owned share is #3113: 'rw=true' in docker inspect is a"
