@@ -40,6 +40,7 @@ jest.mock('@/app-layer/usecases/account-erasure', () => ({
 import { NextRequest } from 'next/server';
 
 import { isDeletionFreezeExempt } from '@/lib/auth/deletion-freeze-exempt';
+import { codedForbidden } from '@/lib/errors/types';
 import { POST as HANDOVER } from '@/app/api/account/deletion/handover/route';
 import { GET as FARMS } from '@/app/api/account/deletion/farms/route';
 import { DELETE as CANCEL } from '@/app/api/account/deletion/route';
@@ -87,6 +88,32 @@ describe('POST /api/account/deletion/handover', () => {
         );
         expect(res.status).toBe(200);
         expect(cancelAccountDeletion).toHaveBeenCalledWith('u-1');
+    });
+
+    it('hands a BEARER session’s per-farm second-factor claims to the usecase', async () => {
+        // A native bearer keeps the session-wide `mfaPending` false and lists
+        // the farms still owed in `mfaPendingTenantIds` (#3199), so
+        // `getUserCtx` admits it and the usecase must refuse per farm. That
+        // only works if the claims reach it.
+        auth.mockResolvedValue({
+            user: {
+                ...SESSION.user,
+                mfaPending: false,
+                mfaPendingTenantIds: ['t-izgrev'],
+                membershipsTruncated: false,
+            },
+        });
+        handOverFarm.mockRejectedValue(codedForbidden('MFA_REQUIRED', 'MFA verification required.'));
+
+        const res = await HANDOVER(handoverReq(BODY), ctx());
+        expect(handOverFarm).toHaveBeenCalledWith(
+            expect.objectContaining({
+                secondFactor: expect.objectContaining({ mfaPendingTenantIds: ['t-izgrev'], mfaPending: false }),
+            }),
+            BODY,
+        );
+        expect(res.status).toBe(403);
+        expect((await res.json()).error.code).toBe('MFA_REQUIRED');
     });
 
     it.each([[{}], [{ tenantSlug: 'izgrev' }], [{ newOwnerUserId: 'u-2' }], [null]])(

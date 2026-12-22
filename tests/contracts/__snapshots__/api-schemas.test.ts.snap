@@ -13421,6 +13421,9 @@ exports[`API contract — per-schema snapshots schema: FarmLeftWithoutOwner 1`] 
     "otherActiveMembers": {
       "type": "integer"
     },
+    "excludedMechanisators": {
+      "type": "integer"
+    },
     "candidates": {
       "type": "array",
       "items": {
@@ -13432,6 +13435,7 @@ exports[`API contract — per-schema snapshots schema: FarmLeftWithoutOwner 1`] 
     "tenantSlug",
     "farmName",
     "otherActiveMembers",
+    "excludedMechanisators",
     "candidates"
   ]
 }"
@@ -15703,6 +15707,9 @@ exports[`API contract — per-schema snapshots schema: HandoverCandidate 1`] = `
         "null"
       ]
     },
+    "email": {
+      "type": "string"
+    },
     "role": {
       "type": "string",
       "enum": [
@@ -15718,6 +15725,7 @@ exports[`API contract — per-schema snapshots schema: HandoverCandidate 1`] = `
   "required": [
     "userId",
     "name",
+    "email",
     "role"
   ]
 }"

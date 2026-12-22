@@ -24,6 +24,8 @@ jest.mock('@/lib/mailer', () => ({
 import { sendEmail } from '@/lib/mailer';
 import { createTenantWithOwner } from '@/app-layer/usecases/tenant-lifecycle';
 import { handOverFarm, listFarmsLeftWithoutOwner } from '@/app-layer/usecases/sole-owner-handover';
+import { getAccountDeletionState, requestAccountDeletion } from '@/app-layer/usecases/account-erasure';
+import { resolveTenantContext } from '@/lib/tenant-context';
 
 const describeFn = DB_AVAILABLE ? describe : describe.skip;
 const sendEmailMock = sendEmail as jest.MockedFunction<typeof sendEmail>;
@@ -106,16 +108,20 @@ describeFn('sole-owner handover before account deletion', () => {
         const row = farms.find((x) => x.tenantSlug === f.slug);
         expect(row).toBeDefined();
         expect(row!.farmName).toBe('Ферма Изгрев');
-        // Every other ACTIVE member counts as a person on the farm…
-        expect(row!.otherActiveMembers).toBe(5);
+        // Every other ACTIVE member counts as a person on the farm — except the
+        // erased one, who is nobody any more…
+        expect(row!.otherActiveMembers).toBe(4);
+        expect(row!.excludedMechanisators).toBe(1);
         // …but only one of them may become owner.
-        expect(row!.candidates).toEqual([{ userId: editor.id, name: editor.name, role: 'EDITOR' }]);
+        expect(row!.candidates).toEqual([
+            { userId: editor.id, name: editor.name, email: editor.email, role: 'EDITOR' },
+        ]);
     });
 
     it('mentions a farm where the caller is alone, with no candidates', async () => {
         const f = await farm('Сам');
         const row = (await listFarmsLeftWithoutOwner({ userId: f.ownerId })).find((x) => x.tenantSlug === f.slug);
-        expect(row).toMatchObject({ otherActiveMembers: 0, candidates: [] });
+        expect(row).toMatchObject({ otherActiveMembers: 0, excludedMechanisators: 0, candidates: [] });
     });
 
     it('leaves out a farm with a second active owner, and farms the caller does not own', async () => {
@@ -244,5 +250,127 @@ describeFn('sole-owner handover before account deletion', () => {
             select: { role: true },
         });
         expect(role?.role).toBe('OWNER');
+    });
+
+    it.each([
+        ['suspended', { suspended: true }],
+        ['awaiting deletion', { deletionPending: true }],
+        ['erased', { erased: true }],
+    ])('still lists the farm when the only other owner is %s — nobody can act as them', async (_l, state) => {
+        const f = await farm();
+        await member(f.tenantId, 'OWNER', state);
+        const row = (await listFarmsLeftWithoutOwner({ userId: f.ownerId })).find((x) => x.tenantSlug === f.slug);
+        expect(row).toBeDefined();
+        // That owner is no candidate either.
+        expect(row!.candidates).toEqual([]);
+    });
+
+    it('clears a custom role on promotion, so the new owner holds an owner’s rights', async () => {
+        const f = await farm();
+        const next = await member(f.tenantId, 'EDITOR');
+        const role = await prisma.tenantCustomRole.create({
+            data: { tenantId: f.tenantId, name: `Агроном ${uniq('r')}`, baseRole: 'EDITOR', permissionsJson: {} },
+        });
+        await prisma.tenantMembership.updateMany({
+            where: { tenantId: f.tenantId, userId: next.id },
+            data: { customRoleId: role.id },
+        });
+
+        await handOverFarm(ctx(f.ownerId), { tenantSlug: f.slug, newOwnerUserId: next.id });
+
+        // Through the resolver every request uses, not the column: a custom role
+        // left in place would read OWNER here and grant an EDITOR's rights.
+        const resolved = await resolveTenantContext({ tenantSlug: f.slug }, next.id);
+        expect(resolved.role).toBe('OWNER');
+        expect(resolved.appPermissions.admin.owner_management).toBe(true);
+
+        const audit = await prisma.auditLog.findFirst({
+            where: { tenantId: f.tenantId, action: 'TENANT_OWNERSHIP_TRANSFERRED' },
+            select: { detailsJson: true },
+        });
+        expect(audit?.detailsJson).toMatchObject({ newOwnerClearedCustomRoleId: role.id });
+        await prisma.tenantMembership.updateMany({ where: { customRoleId: role.id }, data: { customRoleId: null } });
+        await prisma.tenantCustomRole.delete({ where: { id: role.id } });
+    });
+
+    it('a session that owes the farm’s second factor cannot hand over, and sees no candidates', async () => {
+        const f = await farm();
+        const next = await member(f.tenantId, 'EDITOR');
+        const owing = { mfaPendingTenantIds: [f.tenantId], mfaPending: false };
+
+        const row = (await listFarmsLeftWithoutOwner({ userId: f.ownerId, secondFactor: owing }))
+            .find((x) => x.tenantSlug === f.slug);
+        expect(row).toMatchObject({ otherActiveMembers: 1, candidates: [] });
+
+        await expect(
+            handOverFarm({ ...ctx(f.ownerId), secondFactor: owing }, { tenantSlug: f.slug, newOwnerUserId: next.id }),
+        ).rejects.toMatchObject({ code: 'MFA_REQUIRED' });
+        // The truncated-list fallback holds as well.
+        await expect(
+            handOverFarm(
+                { ...ctx(f.ownerId), secondFactor: { mfaPendingTenantIds: [], membershipsTruncated: true, mfaPending: true } },
+                { tenantSlug: f.slug, newOwnerUserId: next.id },
+            ),
+        ).rejects.toMatchObject({ code: 'MFA_REQUIRED' });
+
+        const owner = await prisma.tenantMembership.findFirst({
+            where: { tenantId: f.tenantId, userId: f.ownerId },
+            select: { role: true },
+        });
+        expect(owner?.role).toBe('OWNER');
+
+        // Control: a factor owed for ANOTHER farm does not hold this one.
+        await handOverFarm(
+            { ...ctx(f.ownerId), secondFactor: { mfaPendingTenantIds: ['some-other-farm'] } },
+            { tenantSlug: f.slug, newOwnerUserId: next.id },
+        );
+    });
+
+    it('two handovers of one farm at once leave exactly one new owner', async () => {
+        const f = await farm();
+        const a = await member(f.tenantId, 'EDITOR');
+        const b = await member(f.tenantId, 'ADMIN');
+
+        const results = await Promise.allSettled([
+            handOverFarm(ctx(f.ownerId), { tenantSlug: f.slug, newOwnerUserId: a.id }),
+            handOverFarm(ctx(f.ownerId), { tenantSlug: f.slug, newOwnerUserId: b.id }),
+        ]);
+        expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+        const rejected = results.find((r) => r.status === 'rejected') as PromiseRejectedResult;
+        expect(rejected.reason).toMatchObject({ code: 'FARM_NOT_OWNED' });
+
+        const owners = await prisma.tenantMembership.findMany({
+            where: { tenantId: f.tenantId, role: 'OWNER', status: 'ACTIVE' },
+            select: { userId: true },
+        });
+        expect(owners).toHaveLength(1);
+        expect([a.id, b.id]).toContain(owners[0].userId);
+        expect(
+            await prisma.auditLog.count({ where: { tenantId: f.tenantId, action: 'TENANT_OWNERSHIP_TRANSFERRED' } }),
+        ).toBe(1);
+    });
+
+    it('a caller whose deletion is pending can still hand over — the freeze is what the step is for', async () => {
+        const f = await farm();
+        const next = await member(f.tenantId, 'EDITOR');
+        await requestAccountDeletion(f.ownerId);
+
+        await handOverFarm(ctx(f.ownerId), { tenantSlug: f.slug, newOwnerUserId: next.id });
+        const role = await prisma.tenantMembership.findFirst({
+            where: { tenantId: f.tenantId, userId: next.id },
+            select: { role: true },
+        });
+        expect(role?.role).toBe('OWNER');
+    });
+
+    it('getAccountDeletionState: nothing pending, then the date the sweep will use', async () => {
+        const f = await farm();
+        expect(await getAccountDeletionState(f.ownerId)).toBeNull();
+
+        await requestAccountDeletion(f.ownerId);
+        const state = await getAccountDeletionState(f.ownerId);
+        const row = await prisma.user.findUnique({ where: { id: f.ownerId }, select: { deletionRequestedAt: true } });
+        expect(state?.requestedAt).toBe(row!.deletionRequestedAt!.toISOString());
+        expect(new Date(state!.erasesAt).getTime() - row!.deletionRequestedAt!.getTime()).toBe(30 * 24 * 60 * 60 * 1000);
     });
 });

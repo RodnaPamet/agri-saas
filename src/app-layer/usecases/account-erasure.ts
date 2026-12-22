@@ -610,21 +610,30 @@ export async function requestAccountDeletionOnTx(
 }
 
 /**
- * Whether the person has a deletion pending, and when it runs — for the web
- * deletion screen. The same arithmetic `/api/auth/me` returns as `deletion`,
- * from the same constant, so the two cannot name different dates.
+ * Whether the person has a deletion pending, when it runs, and whether they may
+ * cancel it — for the web deletion screen and `/suspended`. The date is the
+ * same arithmetic `/api/auth/me` returns as `deletion`, from the same
+ * constant, so the two cannot name different dates; `cancellable` is
+ * {@link subjectMayCancelErasure}, the rule `cancelAccountDeletion` enforces,
+ * so a screen never offers a cancel the server refuses (a moderation closure).
  */
 export async function getAccountDeletionState(
     userId: string,
-): Promise<{ requestedAt: string; erasesAt: string } | null> {
+): Promise<{ requestedAt: string; erasesAt: string; cancellable: boolean } | null> {
     const row = await prisma.user.findUnique({
         where: { id: userId },
-        select: { deletionRequestedAt: true },
+        select: {
+            deletionRequestedAt: true,
+            pseudonymisedAt: true,
+            terminatedAt: true,
+            deletionRequestedBy: true,
+        },
     });
     if (!row?.deletionRequestedAt) return null;
     return {
         requestedAt: row.deletionRequestedAt.toISOString(),
         erasesAt: new Date(row.deletionRequestedAt.getTime() + DELETION_GRACE_DAYS * DAY_MS).toISOString(),
+        cancellable: subjectMayCancelErasure(row),
     };
 }
 

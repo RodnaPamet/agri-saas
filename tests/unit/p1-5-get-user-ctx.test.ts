@@ -82,7 +82,12 @@ describe('the happy path, so the refusals below are not vacuous', () => {
         // surface can tell THIS device from the caller's others
         // (`GET /api/account/sessions`). It says nothing about a tenant, which
         // is what this list exists to keep out.
-        expect(Object.keys(ctx).sort()).toEqual(['email', 'requestId', 'userId', 'userSessionId']);
+        //
+        // `secondFactor` carries the session's OWN second-factor claims, so a
+        // person-scoped route that acts on one farm (the sole-owner handover)
+        // can refuse a farm whose code a bearer has not presented (#3199). It
+        // names farms the session OWES, never one it is acting in.
+        expect(Object.keys(ctx).sort()).toEqual(['email', 'requestId', 'secondFactor', 'userId', 'userSessionId']);
     });
 
     it('enriches the log context with the user and NOT a tenant', async () => {

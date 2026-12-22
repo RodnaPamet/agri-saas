@@ -74,6 +74,8 @@
         "inviteFarmer": "Invite a farmer"
     },
     "common": {
+        "deletionPendingBannerLink": "Cancel the deletion",
+        "deletionPendingBanner": "Your account is scheduled for deletion.",
         "filterGroups": {
             "attributes": "Attributes",
             "quantitative": "Quantitative"
@@ -6009,30 +6011,43 @@
         },
         "security": {
                 "deletion": {
+                    "signInAgain": "Sign in again",
+                    "cancelled": "The deletion is cancelled. Your account stays.",
+                    "checkSkipped": "Your farms were not checked. You can check them here while the deletion is pending.",
+                    "continueWithoutCheckHint": "Without the check you will not see whether a farm will be left without an owner. While the deletion is pending you can check again here.",
+                    "continueWithoutCheck": "Continue without checking",
+                    "retry": "Try again",
                     "start": "Delete account",
                     "continue": "Continue",
                     "back": "Back",
                     "confirmWord": "DELETE",
                     "confirmLabel": "Type “{word}” to confirm",
                     "confirmHint": "You will be signed out on every device. Within {graceDays} days you can sign in again and cancel.",
-                    "confirmAction": "Delete my account",
+                    "confirmAction": "Delete account",
                     "pendingTitle": "Your account will be deleted on {date}.",
                     "pendingBody": "Until then other farms cannot see your account and you cannot add new records. If you have changed your mind, cancel.",
                     "cancel": "Cancel deletion",
+                    "requestOutcome": {
+                        "failed": "The deletion request was not recorded. Please try again.",
+                        "unknown": "We do not know whether the request arrived — it may have been recorded. Sign in again to check.",
+                        "recordedSignOutFailed": "The request is recorded, but we could not sign you out on this device. Sign in again to see or cancel it."
+                    },
                     "failed": {
                         "load": "We could not check your farms. Please try again.",
-                        "handover": "Ownership was not handed over. Try again or choose someone else.",
-                        "request": "The deletion request was not recorded. Please try again.",
                         "cancel": "The deletion was not cancelled. Please try again."
                     },
                     "farms": {
+                        "loading": "Checking your farms…",
+                        "handoverFailed": "Ownership was not handed over. Try again or choose someone else.",
+                        "confirmBody": "{name} becomes the owner of “{farm}” straight away, and you become an administrator. This is not undone if you later cancel the deletion of your account.",
+                        "confirmTitle": "New owner of “{farm}”",
                         "title": "Farms that will be left without an owner",
-                        "explanation": "After the deletion nobody will be able to manage the farm: invite people, change roles or delete it.",
+                        "explanation": "After the deletion the farm will have no owner. An administrator can still invite people and change roles, but nobody will be able to appoint an owner, manage the subscription or close the farm. The farm itself, its records and its public page stay.",
                         "row": "“{farm}” — other people on the farm: {count}",
                         "picker": "New owner",
                         "handOver": "Hand over ownership",
                         "skip": "Continue without handing over",
-                        "skipWarning": "If you continue, nobody will be able to manage “{farm}”.",
+                        "skipWarning": "If you continue, “{farm}” will have no owner and nobody will be able to appoint one.",
                         "alone": "Only you are on “{farm}”. It will be left without an owner, but there is nobody else on it.",
                         "mechanisatorNote": "A machine operator cannot become the owner. Give them another role in “Members” first.",
                         "done": "{name} is now the owner of “{farm}”. You are an administrator until your account is deleted.",
@@ -7494,6 +7509,12 @@
         }
     },
     "suspended": {
+        "erasure": {
+            "pending": "Your account is scheduled for deletion on {date}. You can cancel the request even while access is suspended.",
+            "cancel": "Cancel deletion",
+            "cancelled": "The deletion is cancelled. Access to the account stays suspended.",
+            "failed": "The deletion was not cancelled. Please try again."
+        },
         "title": "Your account is suspended",
         "body": "You cannot open your farm while the suspension is in force. Everything already recorded is kept.",
         "signOut": "Sign out"

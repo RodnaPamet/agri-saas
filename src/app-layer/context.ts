@@ -1,4 +1,5 @@
 import { NextRequest } from 'next/server';
+import { isSecondFactorOwed } from '@/lib/auth/second-factor-owed';
 import { API_KEY_AUTH_ENABLED } from '@/lib/auth/api-key-availability';
 import { getSessionOrThrow } from '@/lib/auth';
 import type { JwtPayload } from '@/lib/auth';
@@ -138,15 +139,11 @@ function assertSecondFactorPresented(session: JwtPayload, tenantId: string): voi
     // purely to recompute what the `jwt` callback already worked out. And the
     // claim is not hearsay: it is a signed token this server minted, which is
     // exactly how `mfaPending` has always been trusted.
-    if (session.mfaPendingTenantIds?.includes(tenantId)) {
-        throw codedForbidden('MFA_REQUIRED', 'MFA verification required.');
-    }
-
-    // `memberships` is capped at `MAX_JWT_MEMBERSHIPS` (50), so a user in more
-    // farms than that has an INCOMPLETE list and a missing tenant would read
-    // as "nothing owed". Fall back to the session-wide boolean, which holds
-    // rather than releases.
-    if (session.membershipsTruncated === true && session.mfaPending === true) {
+    // The rule itself — the per-farm list, and the truncated-list fallback to
+    // the session-wide boolean (`memberships` is capped at 50) — is
+    // `isSecondFactorOwed`, shared with the person-scoped routes that act on
+    // ONE farm, so the two cannot disagree about who owes a factor.
+    if (isSecondFactorOwed(session, tenantId)) {
         throw codedForbidden('MFA_REQUIRED', 'MFA verification required.');
     }
 }
@@ -298,6 +295,14 @@ export async function getUserCtx(
         userId: session.userId,
         email: session.email,
         userSessionId: session.userSessionId,
+        // For a person-scoped route that acts on ONE farm: the session-wide
+        // `mfaPending` was refused above, but a bearer owes a farm's factor
+        // in `mfaPendingTenantIds` while `mfaPending` stays false (#3199).
+        secondFactor: {
+            mfaPendingTenantIds: session.mfaPendingTenantIds,
+            membershipsTruncated: session.membershipsTruncated,
+            mfaPending: session.mfaPending,
+        },
     };
 }
 

@@ -11,6 +11,7 @@ import { messageKeyForErrorParam } from '@/lib/auth/redirect-error-codes';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { InlineNotice } from '@/components/ui/inline-notice';
+import { DeletionRequestedNotice } from './DeletionRequestedNotice';
 import { Heading } from '@/components/ui/typography';
 import { AgrentLogoMark } from '@/components/layout/AgrentLogo';
 import { resolveLoginCallback } from '@/lib/auth/safe-redirect';
@@ -322,6 +323,11 @@ function LoginForm() {
                         </div>
                     ) : null}
 
+                    {/* After the deletion screen signs the person out. */}
+                    <DeletionRequestedNotice
+                        deletion={searchParams?.get('deletion')}
+                        erasesAt={searchParams?.get('erasesAt')}
+                    />
                     {verifyStatus === 'verified' && (
                         <InlineNotice variant="success" className="mb-4" icon={null}>
                             {t('verifyVerified')}

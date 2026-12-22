@@ -53,10 +53,16 @@ import { auth, signOut } from '@/auth';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Heading } from '@/components/ui/typography';
+import { getAccountDeletionState } from '@/app-layer/usecases/account-erasure';
+
+import { CancelErasure } from './CancelErasure';
 
 export default async function SuspendedPage() {
     const session = await auth();
     const t = await getTranslations('suspended');
+    // A self-requested erasure may be stopped while suspended; a moderation
+    // closure may not. `cancellable` is the server's own rule.
+    const deletion = session?.user ? await getAccountDeletionState(session.user.id) : null;
 
     return (
         <main className="min-h-screen bg-bg-page flex items-center justify-center p-4">
@@ -66,6 +72,7 @@ export default async function SuspendedPage() {
                     {t('title')}
                 </Heading>
                 <p className="text-content-muted mb-6">{t('body')}</p>
+                {deletion?.cancellable ? <CancelErasure erasesAt={deletion.erasesAt} /> : null}
                 {session?.user ? (
                     <form
                         action={async () => {

@@ -2,26 +2,36 @@
  * Handing a farm over before its sole owner deletes their account
  * (owner decision 2026-12-22).
  *
- * Erasure never touches `TenantMembership` — the personal-data registry covers
- * TENANTLESS tables only — so a farm whose only ACTIVE OWNER deletes their
- * account keeps an "owner" that is an anonymised `User` nobody can sign in as:
- * from then on nobody can invite, change a role or close the farm. This module
- * is what the deletion screens (web and phone) offer BEFORE the request, and
- * still during the 30-day freeze:
+ * Erasure pseudonymises the person and keeps the only owner's membership row
+ * (or, once #3784 lands, ends it) — either way the farm is left with no owner
+ * anybody can sign in as. An administrator can still invite people and change
+ * roles; what is lost is an owner, and with it the ability to appoint one,
+ * manage billing or close the farm. This module is what the deletion screens
+ * (web and phone) offer BEFORE the request, and still during the 30-day
+ * freeze:
  *
  *   * {@link listFarmsLeftWithoutOwner} — every farm where the caller is the
- *     ONLY active owner, with the colleagues who could take over;
+ *     only owner with a usable account, with the colleagues who could take
+ *     over;
  *   * {@link handOverFarm} — make one of them the owner.
+ *
+ * A handover takes effect at once and is NOT reversed if the person later
+ * cancels the deletion.
  *
  * ## Person-scoped, so ownership is checked here
  *
  * The routes live under `/api/account/` and carry no farm slug in the path,
  * so nothing upstream has resolved a tenant or a role. Every read is filtered
  * by the caller's OWN ACTIVE OWNER membership, and the handover re-reads it
- * inside the transaction: a caller can hand over only a farm they own at that
+ * under a row lock: a caller can hand over only a farm they own at that
  * moment. A slug the caller does not own — or that names no farm — is one
  * answer, `FARM_NOT_OWNED`, so the route cannot be used to learn which slugs
  * exist.
+ *
+ * Nothing upstream checked that farm's second factor either, so it is checked
+ * here (`isSecondFactorOwed`, the rule `getTenantCtx` uses): a session that
+ * owes the farm's code is refused `MFA_REQUIRED`, and the list shows that farm
+ * with no candidates.
  *
  * ## Who may become owner
  *
@@ -29,23 +39,33 @@
  * suspended, not awaiting deletion and not erased, and who is not a
  * МЕХАНИЗАТОР. OWNER replaces the role outright, so a machine operator made
  * owner would leave the operator lockdown and hold billing and deletion; the
- * screen tells the person to change that member's role first. The check and
- * the promotion run in ONE transaction, so a member suspended in between
- * cannot become owner.
+ * screen tells the person to change that member's role first.
  *
  * ## The transfer itself
  *
- * The existing shape (`transferTenantOwnership`): promote the new owner
- * first, then demote the caller to ADMIN, so the last-OWNER trigger is
- * satisfied throughout. Audited on the same transaction as
- * `TENANT_OWNERSHIP_TRANSFERRED` (TenantMembership is a fail-closed audit
- * entity: no transfer without its row). The new owner is then told by email,
- * in THEIR language, best-effort after the commit — a mail failure must not
- * undo a handover that has happened.
+ * Both membership rows are locked FOR UPDATE in id order and the candidate's
+ * `User` row FOR SHARE, and only then are the checks made — so two handovers
+ * of one farm at once leave ONE new owner (the second finds the caller is no
+ * longer owner), and a suspension racing the handover waits for it rather
+ * than slipping between the check and the promotion. Promotion first, then
+ * the caller to ADMIN, so the last-OWNER trigger holds throughout.
+ *
+ * The promotion CLEARS `customRoleId`: a custom role replaces the membership's
+ * permissions with its base role's (`tenant-context.ts`), and no custom role
+ * carries OWNER's, so an owner with one would hold none of an owner's rights —
+ * the state `custom-roles.ts` refuses to create (#3201). The cleared id is in
+ * the audit entry.
+ *
+ * Audited on the same transaction as `TENANT_OWNERSHIP_TRANSFERRED`
+ * (TenantMembership is a fail-closed audit entity: no transfer without its
+ * row). The new owner is then told by email, in THEIR language, best-effort
+ * after the commit — a mail failure must not undo a handover that has
+ * happened.
  */
 import prisma from '@/lib/prisma';
 import { appendAuditEntry } from '@/lib/audit/audit-writer';
-import { codedConflict, codedNotFound } from '@/lib/errors/types';
+import { isSecondFactorOwed } from '@/lib/auth/second-factor-owed';
+import { codedConflict, codedForbidden, codedNotFound } from '@/lib/errors/types';
 import { logger } from '@/lib/observability/logger';
 import { translateFor } from '@/lib/i18n/server-messages';
 import { resolveRecipientLocale } from '@/lib/email/recipient-locale';
@@ -57,37 +77,48 @@ import type { UserContext } from '../types';
 export interface HandoverCandidate {
     readonly userId: string;
     readonly name: string | null;
+    /** Owners already see it under «Членове»; here it tells two «Мария» apart. */
+    readonly email: string;
     readonly role: string;
 }
 
-/** A farm the caller is the only active owner of. */
+/** A farm the caller is the only usable owner of. */
 export interface FarmLeftWithoutOwner {
     readonly tenantSlug: string;
     readonly farmName: string;
-    /** ACTIVE members other than the caller — 0 means the caller is alone. */
+    /** ACTIVE, not-erased members other than the caller — 0 means alone. */
     readonly otherActiveMembers: number;
+    /** Of those, machine operators — who cannot be chosen until their role changes. */
+    readonly excludedMechanisators: number;
+    /** At most {@link MAX_CANDIDATES}; empty while this session owes the farm's second factor. */
     readonly candidates: readonly HandoverCandidate[];
 }
 
 /** Farms a person can be the only owner of — bounded, a person has few. */
 const MAX_FARMS = 50;
 /** Members listed per farm as candidates. */
-const MAX_CANDIDATES = 200;
+export const MAX_CANDIDATES = 200;
 
-/** Whether a member's ACCOUNT may become owner. */
-const ELIGIBLE_USER = {
-    suspendedAt: null,
-    deletionRequestedAt: null,
-    pseudonymisedAt: null,
-} as const;
+type HandoverCtx = Pick<UserContext, 'userId' | 'requestId' | 'secondFactor'>;
+
+interface AccountState {
+    suspendedAt: Date | null;
+    deletionRequestedAt: Date | null;
+    pseudonymisedAt: Date | null;
+}
+
+/** An account somebody can sign in as and act with. */
+const usable = (u: AccountState): boolean =>
+    u.suspendedAt == null && u.deletionRequestedAt == null && u.pseudonymisedAt == null;
 
 /**
- * Every live farm where the caller is the ONLY active owner, with the people
- * who could take it over. A farm with a second active owner needs nothing and
- * is left out.
+ * Every live farm where the caller is the ONLY owner with a usable account,
+ * with the people who could take it over. A farm with a second usable owner
+ * needs nothing and is left out; a second owner who is suspended, leaving or
+ * erased does not count, because nobody can act as them either.
  */
 export async function listFarmsLeftWithoutOwner(
-    ctx: Pick<UserContext, 'userId'>,
+    ctx: Pick<UserContext, 'userId' | 'secondFactor'>,
 ): Promise<FarmLeftWithoutOwner[]> {
     const owned = await prisma.tenantMembership.findMany({
         where: {
@@ -104,7 +135,7 @@ export async function listFarmsLeftWithoutOwner(
     const tenantIds = owned.map((o) => o.tenantId);
 
     // Everybody ACTIVE in those farms other than the caller, in one read. The
-    // owner count and the candidates both come from it.
+    // owner check, the count and the candidates all come from it.
     const others = await prisma.tenantMembership.findMany({
         where: { tenantId: { in: tenantIds }, status: 'ACTIVE', userId: { not: ctx.userId } },
         select: {
@@ -114,6 +145,7 @@ export async function listFarmsLeftWithoutOwner(
             user: {
                 select: {
                     name: true,
+                    email: true,
                     suspendedAt: true,
                     deletionRequestedAt: true,
                     pseudonymisedAt: true,
@@ -121,28 +153,31 @@ export async function listFarmsLeftWithoutOwner(
             },
         },
         orderBy: { createdAt: 'asc' },
-        take: MAX_FARMS * MAX_CANDIDATES,
+        take: MAX_FARMS * (MAX_CANDIDATES + 1),
     });
 
     const out: FarmLeftWithoutOwner[] = [];
     for (const farm of owned) {
-        const members = others.filter((m) => m.tenantId === farm.tenantId);
-        // Another active owner: the farm is not left without one.
-        if (members.some((m) => m.role === 'OWNER')) continue;
+        // An erased account is nobody: not a colleague, not an owner.
+        const members = others.filter((m) => m.tenantId === farm.tenantId && m.user.pseudonymisedAt == null);
+        if (members.some((m) => m.role === 'OWNER' && usable(m.user))) continue;
+        const owed = isSecondFactorOwed(ctx.secondFactor ?? {}, farm.tenantId);
         out.push({
             tenantSlug: farm.tenant.slug,
             farmName: farm.tenant.name,
             otherActiveMembers: members.length,
-            candidates: members
-                .filter(
-                    (m) =>
-                        m.role !== 'MECHANISATOR' &&
-                        m.user.suspendedAt == null &&
-                        m.user.deletionRequestedAt == null &&
-                        m.user.pseudonymisedAt == null,
-                )
-                .slice(0, MAX_CANDIDATES)
-                .map((m) => ({ userId: m.userId, name: m.user.name?.trim() || null, role: m.role })),
+            excludedMechanisators: members.filter((m) => m.role === 'MECHANISATOR').length,
+            candidates: owed
+                ? []
+                : members
+                      .filter((m) => m.role !== 'MECHANISATOR' && usable(m.user))
+                      .slice(0, MAX_CANDIDATES)
+                      .map((m) => ({
+                          userId: m.userId,
+                          name: m.user.name?.trim() || null,
+                          email: m.user.email,
+                          role: m.role,
+                      })),
         });
     }
     return out;
@@ -176,47 +211,78 @@ const candidateIneligible = (): never => {
 /**
  * Make `newOwnerUserId` the owner of the caller's farm, and the caller ADMIN.
  */
-export async function handOverFarm(
-    ctx: Pick<UserContext, 'userId' | 'requestId'>,
-    input: HandOverFarmInput,
-): Promise<HandOverFarmResult> {
+export async function handOverFarm(ctx: HandoverCtx, input: HandOverFarmInput): Promise<HandOverFarmResult> {
     if (input.newOwnerUserId === ctx.userId) candidateIneligible();
 
     const done = await prisma.$transaction(async (tx) => {
-        // The caller's ownership, read NOW and inside the transaction.
+        // Find the two rows WITHOUT the conditions, lock them, then check:
+        // under READ COMMITTED each statement sees the latest commit, so the
+        // re-read after the lock sees a handover that committed while we
+        // waited for it.
+        const mineRow = await tx.tenantMembership.findFirst({
+            where: { userId: ctx.userId, tenant: { slug: input.tenantSlug, deletedAt: null } },
+            select: { id: true, tenantId: true },
+        });
+        if (!mineRow) farmNotOwned();
+        const tenantId = mineRow!.tenantId;
+
+        const theirRow = await tx.tenantMembership.findFirst({
+            where: { tenantId, userId: input.newOwnerUserId },
+            select: { id: true },
+        });
+
+        const ids = [mineRow!.id, ...(theirRow ? [theirRow.id] : [])].sort();
+        await tx.$queryRaw`SELECT 1 FROM "TenantMembership" WHERE "id" = ANY(${ids}::text[]) ORDER BY "id" FOR UPDATE`;
+        if (theirRow) {
+            await tx.$queryRaw`SELECT 1 FROM "User" WHERE "id" = ${input.newOwnerUserId} FOR SHARE`;
+        }
+
+        // The caller's ownership, read under the lock.
         const mine = await tx.tenantMembership.findFirst({
-            where: {
-                userId: ctx.userId,
-                role: 'OWNER',
-                status: 'ACTIVE',
-                tenant: { slug: input.tenantSlug, deletedAt: null },
-            },
-            select: { id: true, tenantId: true, tenant: { select: { name: true } } },
+            where: { id: mineRow!.id, role: 'OWNER', status: 'ACTIVE' },
+            select: { id: true, tenant: { select: { name: true } } },
         });
         if (!mine) farmNotOwned();
         const owner = mine!;
 
-        // The candidate, checked in the SAME transaction as the promotion.
-        const theirs = await tx.tenantMembership.findFirst({
-            where: {
-                tenantId: owner.tenantId,
-                userId: input.newOwnerUserId,
-                status: 'ACTIVE',
-                role: { not: 'MECHANISATOR' },
-                user: ELIGIBLE_USER,
-            },
-            select: { id: true, role: true, user: { select: { email: true, uiLanguage: true } } },
-        });
+        // After ownership, so an unowned slug still answers FARM_NOT_OWNED
+        // rather than revealing that the farm wants a code.
+        if (isSecondFactorOwed(ctx.secondFactor ?? {}, tenantId)) {
+            throw codedForbidden('MFA_REQUIRED', 'MFA verification required.');
+        }
+
+        // The candidate, under the same locks.
+        const theirs = theirRow
+            ? await tx.tenantMembership.findFirst({
+                  where: {
+                      id: theirRow.id,
+                      status: 'ACTIVE',
+                      role: { not: 'MECHANISATOR' },
+                      user: { suspendedAt: null, deletionRequestedAt: null, pseudonymisedAt: null },
+                  },
+                  select: {
+                      id: true,
+                      role: true,
+                      customRoleId: true,
+                      user: { select: { email: true, uiLanguage: true } },
+                  },
+              })
+            : null;
         if (!theirs) candidateIneligible();
         const candidate = theirs!;
 
         // Promote first, then demote: the last-OWNER trigger holds throughout.
-        await tx.tenantMembership.update({ where: { id: candidate.id }, data: { role: 'OWNER' } });
+        // `customRoleId: null` — an OWNER with a custom role has none of an
+        // owner's rights (see the module docblock).
+        await tx.tenantMembership.update({
+            where: { id: candidate.id },
+            data: { role: 'OWNER', customRoleId: null },
+        });
         await tx.tenantMembership.update({ where: { id: owner.id }, data: { role: 'ADMIN' } });
 
         await appendAuditEntry(
             {
-                tenantId: owner.tenantId,
+                tenantId,
                 userId: ctx.userId,
                 actorType: 'USER',
                 entity: 'TenantMembership',
@@ -229,6 +295,7 @@ export async function handOverFarm(
                     toUserId: input.newOwnerUserId,
                     newOwnerMembershipId: candidate.id,
                     newOwnerPreviousRole: candidate.role,
+                    newOwnerClearedCustomRoleId: candidate.customRoleId,
                     previousOwnerMembershipId: owner.id,
                     previousOwnerNewRole: 'ADMIN',
                     reason: 'account-deletion-handover',
@@ -238,7 +305,7 @@ export async function handOverFarm(
             { onCallerTransaction: true },
         );
 
-        return { tenantId: owner.tenantId, farmName: owner.tenant.name, candidate };
+        return { tenantId, farmName: owner.tenant.name, candidate };
     });
 
     logger.info('sole-owner-handover.transferred', {

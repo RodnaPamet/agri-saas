@@ -1,19 +1,24 @@
 /**
  * «Изтриване на профила» on the account Security screen (owner decision
- * 2026-12-22). The properties a person depends on:
+ * 2026-12-22), and its sibling on `/suspended`. The properties a person
+ * depends on:
  *
  *   · what goes and what stays is the privacy notice's OWN wording, with the
  *     real grace period interpolated;
  *   · a farm the person is the only owner of must be handed over or explicitly
  *     left before the confirm step opens — and one with nobody else on it
  *     needs neither;
+ *   · a handover is confirmed in a dialog naming who and which farm, and its
+ *     refusal shows the server's own sentence beside the farm;
+ *   · a failed farms check never blocks the deletion;
  *   · confirming needs a typed word, so the request cannot go on one click;
- *   · a pending deletion shows its date and a cancel, and cancelling works;
- *   · a failure says so and does not move the flow forward.
+ *   · a recorded request is never reported as "not recorded", and an unknown
+ *     one says so;
+ *   · a pending deletion shows its date, a cancel, and the farm rows minus skip.
  *
  * Runs as a phone (the project default), which is the device a farmer has.
  */
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import * as React from 'react';
 
@@ -23,27 +28,39 @@ jest.mock('next/navigation', () => ({
     useSearchParams: () => new URLSearchParams(),
 }));
 
+/** Keys the `errors` namespace "has" — a coded refusal with an entry. */
+const KNOWN_ERRORS = new Set(['HANDOVER_CANDIDATE_INELIGIBLE']);
+
 jest.mock('next-intl', () => ({
     useLocale: () => 'bg',
-    useTranslations: (ns: string) => (key: string, vars?: Record<string, unknown>) =>
-        vars ? `${ns}.${key}:${Object.values(vars).join('|')}` : `${ns}.${key}`,
+    useTranslations: (ns: string) => {
+        const t = (key: string, vars?: Record<string, unknown>) =>
+            vars ? `${ns}.${key}:${Object.values(vars).join('|')}` : `${ns}.${key}`;
+        t.has = (key: string) => ns === 'errors' && KNOWN_ERRORS.has(key);
+        return t;
+    },
 }));
 
 const signOut = jest.fn();
 jest.mock('@/lib/auth/sign-out', () => ({ signOutAndPurge: (...a: unknown[]) => signOut(...a) }));
 
 import { DeleteAccountSection } from '@/app/account/security/DeleteAccountSection';
+import { CancelErasure } from '@/app/suspended/CancelErasure';
+import { DeletionRequestedNotice } from '@/app/login/DeletionRequestedNotice';
+import { DeletionPendingBanner } from '@/components/account/DeletionPendingBanner';
 import { mobileOnly, restoreViewport } from './viewport';
 
 const D = 'account.security.deletion';
 const FARMS = 'account.security.deletion.farms';
 const WORD = `${D}.confirmWord`;
+const ROLE = (r: string) => `authEnums.role.${r}`;
 
 type Farm = {
     tenantSlug: string;
     farmName: string;
     otherActiveMembers: number;
-    candidates: { userId: string; name: string | null; role: string }[];
+    excludedMechanisators: number;
+    candidates: { userId: string; name: string | null; email: string; role: string }[];
 };
 
 const fetchMock = jest.fn();
@@ -53,16 +70,13 @@ beforeEach(() => {
     mobileOnly('the deletion section has no viewport branch, and a phone is where it is read');
     fetchMock.mockReset();
     signOut.mockReset();
+    signOut.mockResolvedValue(undefined);
     global.fetch = fetchMock as unknown as typeof fetch;
 });
-
 afterEach(restoreViewport);
 
-function ok(body: unknown) {
-    return Promise.resolve({ ok: true, json: () => Promise.resolve(body) } as Response);
-}
-function fail() {
-    return Promise.resolve({ ok: false, json: () => Promise.resolve({}) } as Response);
+function respond(status: number, body: unknown = {}) {
+    return Promise.resolve({ ok: status >= 200 && status < 300, status, json: () => Promise.resolve(body) } as Response);
 }
 
 /** Route by method + path, recording every call. */
@@ -70,10 +84,10 @@ function serve(farms: Farm[], overrides: Partial<Record<string, () => Promise<Re
     fetchMock.mockImplementation((url: string, init?: RequestInit) => {
         const key = `${init?.method ?? 'GET'} ${url}`;
         if (overrides[key]) return overrides[key]!();
-        if (key === 'GET /api/account/deletion/farms') return ok({ farms });
-        if (key === 'POST /api/account/deletion/handover') return ok({ previousOwnerRole: 'ADMIN' });
-        if (key === 'POST /api/account/deletion') return ok({ requested: true });
-        if (key === 'DELETE /api/account/deletion') return ok({ requested: false, wasRequested: true });
+        if (key === 'GET /api/account/deletion/farms') return respond(200, { farms });
+        if (key === 'POST /api/account/deletion/handover') return respond(200, { previousOwnerRole: 'ADMIN' });
+        if (key === 'POST /api/account/deletion') return respond(200, { requested: true, erasesAt: '2027-01-21T10:00:00.000Z' });
+        if (key === 'DELETE /api/account/deletion') return respond(200, { requested: false, wasRequested: true });
         throw new Error(`unexpected ${key}`);
     });
 }
@@ -85,11 +99,30 @@ const IZGREV: Farm = {
     tenantSlug: 'izgrev',
     farmName: 'Изгрев',
     otherActiveMembers: 2,
-    candidates: [{ userId: 'u-2', name: 'Мария', role: 'EDITOR' }],
+    excludedMechanisators: 0,
+    candidates: [{ userId: 'u-2', name: 'Мария', email: 'maria@example.com', role: 'EDITOR' }],
 };
+
+const PENDING = { requestedAt: '2026-12-01T10:00:00Z', erasesAt: '2026-12-31T10:00:00Z', cancellable: true };
 
 function renderIdle() {
     return render(<DeleteAccountSection graceDays={30} initialDeletion={null} />);
+}
+
+/** `<Modal>` mounts its footer twice under jsdom; any copy will do. */
+async function confirmInDialog(user: ReturnType<typeof userEvent.setup>, label: string) {
+    const buttons = await screen.findAllByRole('button', { name: label });
+    await user.click(buttons[buttons.length - 1]);
+}
+
+async function pickMaria(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(await screen.findByRole('combobox', { name: `${FARMS}.picker` }));
+    await user.click(await screen.findByRole('option', { name: `Мария — ${ROLE('EDITOR')}` }));
+}
+
+async function toConfirm(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(screen.getByRole('button', { name: `${D}.start` }));
+    await user.click(await screen.findByRole('button', { name: `${D}.continue` }));
 }
 
 describe('DeleteAccountSection', () => {
@@ -101,26 +134,26 @@ describe('DeleteAccountSection', () => {
         expect(screen.getByText('privacy.deleteTitle')).toBeInTheDocument();
     });
 
-    it('with no farms at risk, goes straight to a confirm that needs the typed word, then signs out', async () => {
+    it('with no farms at risk, goes to a confirm that needs the typed word, then signs out to a notice with the date', async () => {
         const user = userEvent.setup();
         serve([]);
         renderIdle();
-
-        await user.click(screen.getByRole('button', { name: `${D}.start` }));
-        await user.click(await screen.findByRole('button', { name: `${D}.continue` }));
+        await toConfirm(user);
 
         const confirm = screen.getByRole('button', { name: `${D}.confirmAction` });
         expect(confirm).toBeDisabled();
         await user.type(screen.getByRole('textbox'), 'нещо друго');
         expect(confirm).toBeDisabled();
-
         await user.clear(screen.getByRole('textbox'));
         await user.type(screen.getByRole('textbox'), WORD.toLowerCase());
-        expect(confirm).toBeEnabled();
         await user.click(confirm);
 
         await waitFor(() => expect(calls('POST', '/api/account/deletion')).toHaveLength(1));
-        await waitFor(() => expect(signOut).toHaveBeenCalledWith({ callbackUrl: '/login' }));
+        await waitFor(() =>
+            expect(signOut).toHaveBeenCalledWith({
+                callbackUrl: `/login?deletion=requested&erasesAt=${encodeURIComponent('2027-01-21T10:00:00.000Z')}`,
+            }),
+        );
     });
 
     it('holds the confirm step until each farm is handed over or explicitly left', async () => {
@@ -135,22 +168,23 @@ describe('DeleteAccountSection', () => {
         await user.click(screen.getByRole('button', { name: `${FARMS}.skip` }));
         expect(screen.getByText(`${FARMS}.skipWarning:Изгрев`)).toBeInTheDocument();
         expect(screen.getByRole('button', { name: `${D}.continue` })).toBeEnabled();
-        // Leaving a farm is a decision, not a request: nothing was sent.
         expect(calls('POST', '/api/account/deletion/handover')).toHaveLength(0);
     });
 
-    it('hands a farm over to the chosen person and says who now owns it', async () => {
+    it('hands over only after a dialog naming the person and the farm', async () => {
         const user = userEvent.setup();
         serve([IZGREV]);
         renderIdle();
-
         await user.click(screen.getByRole('button', { name: `${D}.start` }));
-        const handOver = await screen.findByRole('button', { name: `${FARMS}.handOver` });
-        expect(handOver).toBeDisabled();
-
-        await user.click(screen.getByRole('combobox', { name: `${FARMS}.picker` }));
-        await user.click(await screen.findByRole('option', { name: 'Мария' }));
+        await pickMaria(user);
         await user.click(screen.getByRole('button', { name: `${FARMS}.handOver` }));
+
+        // Nothing sent yet: the dialog is the deliberate step.
+        expect(calls('POST', '/api/account/deletion/handover')).toHaveLength(0);
+        expect(
+            (await screen.findAllByText(`${FARMS}.confirmBody:Мария — ${ROLE('EDITOR')}|Изгрев`)).length,
+        ).toBeGreaterThan(0);
+        await confirmInDialog(user, `${FARMS}.handOver`);
 
         expect(await screen.findByText(`${FARMS}.done:Мария|Изгрев`)).toBeInTheDocument();
         const [, init] = calls('POST', '/api/account/deletion/handover')[0];
@@ -158,87 +192,201 @@ describe('DeleteAccountSection', () => {
         expect(screen.getByRole('button', { name: `${D}.continue` })).toBeEnabled();
     });
 
-    it('a failed handover says so and leaves the farm undecided', async () => {
+    it('a refused handover shows the server’s sentence beside that farm and leaves it undecided', async () => {
         const user = userEvent.setup();
-        serve([IZGREV], { 'POST /api/account/deletion/handover': fail });
+        serve([IZGREV], {
+            'POST /api/account/deletion/handover': () =>
+                respond(409, { error: { code: 'HANDOVER_CANDIDATE_INELIGIBLE' } }),
+        });
         renderIdle();
+        await user.click(screen.getByRole('button', { name: `${D}.start` }));
+        await pickMaria(user);
+        await user.click(screen.getByRole('button', { name: `${FARMS}.handOver` }));
+        await confirmInDialog(user, `${FARMS}.handOver`);
 
+        const row = (await screen.findByText(`${FARMS}.row:Изгрев|2`)).closest('li')!;
+        expect(await within(row).findByText('errors.HANDOVER_CANDIDATE_INELIGIBLE')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: `${D}.continue` })).toBeDisabled();
+    });
+
+    it('a refusal with no catalogue entry falls back to the screen’s own sentence', async () => {
+        const user = userEvent.setup();
+        serve([IZGREV], { 'POST /api/account/deletion/handover': () => respond(500, {}) });
+        renderIdle();
+        await user.click(screen.getByRole('button', { name: `${D}.start` }));
+        await pickMaria(user);
+        await user.click(screen.getByRole('button', { name: `${FARMS}.handOver` }));
+        await confirmInDialog(user, `${FARMS}.handOver`);
+        expect(await screen.findByText(`${FARMS}.handoverFailed`)).toBeInTheDocument();
+    });
+
+    it('tells two people with one name apart by email, and shows each role', async () => {
+        const user = userEvent.setup();
+        serve([
+            {
+                ...IZGREV,
+                otherActiveMembers: 3,
+                candidates: [
+                    { userId: 'a', name: 'Иван', email: 'ivan1@example.com', role: 'EDITOR' },
+                    { userId: 'b', name: 'Иван', email: 'ivan2@example.com', role: 'ADMIN' },
+                    { userId: 'c', name: null, email: 'noname@example.com', role: 'READER' },
+                ],
+            },
+        ]);
+        renderIdle();
         await user.click(screen.getByRole('button', { name: `${D}.start` }));
         await user.click(await screen.findByRole('combobox', { name: `${FARMS}.picker` }));
-        await user.click(await screen.findByRole('option', { name: 'Мария' }));
-        await user.click(screen.getByRole('button', { name: `${FARMS}.handOver` }));
-
-        expect(await screen.findByText(`${D}.failed.handover`)).toBeInTheDocument();
-        expect(screen.queryByText(`${FARMS}.done:Мария|Изгрев`)).not.toBeInTheDocument();
-        expect(screen.getByRole('button', { name: `${D}.continue` })).toBeDisabled();
+        expect(await screen.findByRole('option', { name: `Иван (ivan1@example.com) — ${ROLE('EDITOR')}` })).toBeInTheDocument();
+        expect(screen.getByRole('option', { name: `Иван (ivan2@example.com) — ${ROLE('ADMIN')}` })).toBeInTheDocument();
+        expect(
+            screen.getByRole('option', { name: `${FARMS}.unnamedMember (noname@example.com) — ${ROLE('READER')}` }),
+        ).toBeInTheDocument();
     });
 
     it('only mentions a farm with nobody else on it, and asks nothing about it', async () => {
         const user = userEvent.setup();
-        serve([{ tenantSlug: 'sam', farmName: 'Сам', otherActiveMembers: 0, candidates: [] }]);
+        serve([{ tenantSlug: 'sam', farmName: 'Сам', otherActiveMembers: 0, excludedMechanisators: 0, candidates: [] }]);
         renderIdle();
-
         await user.click(screen.getByRole('button', { name: `${D}.start` }));
         expect(await screen.findByText(`${FARMS}.alone:Сам`)).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: `${FARMS}.skip` })).not.toBeInTheDocument();
         expect(screen.getByRole('button', { name: `${D}.continue` })).toBeEnabled();
     });
 
-    it('explains why somebody on the farm cannot be chosen', async () => {
+    it('shows the machine-operator note only when that is why somebody cannot be chosen', async () => {
         const user = userEvent.setup();
-        serve([{ tenantSlug: 'mech', farmName: 'Нива', otherActiveMembers: 1, candidates: [] }]);
+        serve([
+            { tenantSlug: 'mech', farmName: 'Нива', otherActiveMembers: 1, excludedMechanisators: 1, candidates: [] },
+            { tenantSlug: 'susp', farmName: 'Поле', otherActiveMembers: 1, excludedMechanisators: 0, candidates: [] },
+        ]);
         renderIdle();
-
         await user.click(screen.getByRole('button', { name: `${D}.start` }));
-        expect(await screen.findByText(`${FARMS}.mechanisatorNote`)).toBeInTheDocument();
-        expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+        const mech = (await screen.findByText(`${FARMS}.row:Нива|1`)).closest('li')!;
+        const susp = screen.getByText(`${FARMS}.row:Поле|1`).closest('li')!;
+        expect(within(mech).getByText(`${FARMS}.mechanisatorNote`)).toBeInTheDocument();
+        expect(within(susp).queryByText(`${FARMS}.mechanisatorNote`)).not.toBeInTheDocument();
         // Leaving is still possible, so the person is never stuck.
-        expect(screen.getByRole('button', { name: `${FARMS}.skip` })).toBeInTheDocument();
+        expect(within(susp).getByRole('button', { name: `${FARMS}.skip` })).toBeInTheDocument();
     });
 
-    it('a pending deletion shows its date and cancels, without the start button', async () => {
+    it('a failed farms check offers a retry', async () => {
         const user = userEvent.setup();
+        let attempts = 0;
+        serve([], {
+            'GET /api/account/deletion/farms': () => (++attempts === 1 ? respond(503) : respond(200, { farms: [IZGREV] })),
+        });
+        renderIdle();
+        await user.click(screen.getByRole('button', { name: `${D}.start` }));
+        expect(await screen.findByText(`${D}.failed.load`)).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: `${D}.continue` })).toBeDisabled();
+
+        await user.click(screen.getByRole('button', { name: `${D}.retry` }));
+        expect(await screen.findByText(`${FARMS}.row:Изгрев|2`)).toBeInTheDocument();
+    });
+
+    it('going on without the check opens the confirm step and says the farms were not checked', async () => {
+        const user = userEvent.setup();
+        serve([], { 'GET /api/account/deletion/farms': () => respond(503) });
+        renderIdle();
+        await user.click(screen.getByRole('button', { name: `${D}.start` }));
+        await user.click(await screen.findByRole('button', { name: `${D}.continueWithoutCheck` }));
+        expect(screen.getByText(`${D}.checkSkipped`)).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: `${D}.continue` })).toBeEnabled();
+    });
+
+    it.each([
+        ['a server failure', 'failed', () => respond(500)],
+        ['a 401', 'unknown', () => respond(401)],
+        ['a lost answer', 'unknown', () => Promise.reject(new TypeError('network'))],
+    ])('after %s the request outcome is “%s”, and nobody is signed out', async (_l, expected, override) => {
+        const user = userEvent.setup();
+        serve([], { 'POST /api/account/deletion': override as () => Promise<Response> });
+        renderIdle();
+        await toConfirm(user);
+        await user.type(screen.getByRole('textbox'), WORD);
+        await user.click(screen.getByRole('button', { name: `${D}.confirmAction` }));
+        expect(await screen.findByText(`${D}.requestOutcome.${expected}`)).toBeInTheDocument();
+        expect(signOut).not.toHaveBeenCalled();
+    });
+
+    it('a recorded request whose sign-out fails is never reported as "not recorded"', async () => {
+        const user = userEvent.setup();
+        signOut.mockRejectedValue(new Error('purge'));
         serve([]);
-        render(
-            <DeleteAccountSection
-                graceDays={30}
-                initialDeletion={{ requestedAt: '2026-12-01T10:00:00Z', erasesAt: '2026-12-31T10:00:00Z' }}
-            />,
-        );
+        renderIdle();
+        await toConfirm(user);
+        await user.type(screen.getByRole('textbox'), WORD);
+        await user.click(screen.getByRole('button', { name: `${D}.confirmAction` }));
+        expect(await screen.findByText(`${D}.requestOutcome.recordedSignOutFailed`)).toBeInTheDocument();
+        expect(screen.queryByText(`${D}.requestOutcome.failed`)).not.toBeInTheDocument();
+    });
+
+    it('a pending deletion shows its date, the farm rows without skip, and cancels with a status line', async () => {
+        const user = userEvent.setup();
+        serve([IZGREV]);
+        render(<DeleteAccountSection graceDays={30} initialDeletion={PENDING} />);
 
         expect(screen.getByText(new RegExp(`^${D}.pendingTitle:`))).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: `${D}.start` })).not.toBeInTheDocument();
+        expect(await screen.findByText(`${FARMS}.row:Изгрев|2`)).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: `${FARMS}.handOver` })).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: `${FARMS}.skip` })).not.toBeInTheDocument();
 
         await user.click(screen.getByRole('button', { name: `${D}.cancel` }));
         await waitFor(() => expect(calls('DELETE', '/api/account/deletion')).toHaveLength(1));
-        expect(await screen.findByRole('button', { name: `${D}.start` })).toBeInTheDocument();
+        expect(await screen.findByText(`${D}.cancelled`)).toBeInTheDocument();
+        await waitFor(() => expect(screen.getByRole('button', { name: `${D}.start` })).toHaveFocus());
     });
 
-    it('a failed cancel says so and keeps the pending state', async () => {
+    it('a failed cancel says so beside the button and keeps the pending state', async () => {
         const user = userEvent.setup();
-        serve([], { 'DELETE /api/account/deletion': fail });
-        render(
-            <DeleteAccountSection
-                graceDays={30}
-                initialDeletion={{ requestedAt: '2026-12-01T10:00:00Z', erasesAt: '2026-12-31T10:00:00Z' }}
-            />,
-        );
+        serve([], { 'DELETE /api/account/deletion': () => respond(500) });
+        render(<DeleteAccountSection graceDays={30} initialDeletion={PENDING} />);
         await user.click(screen.getByRole('button', { name: `${D}.cancel` }));
         expect(await screen.findByText(`${D}.failed.cancel`)).toBeInTheDocument();
         expect(screen.getByRole('button', { name: `${D}.cancel` })).toBeInTheDocument();
     });
 
-    it('a failed request does not sign the person out', async () => {
+    it('offers no cancel the server would refuse', () => {
+        serve([]);
+        render(<DeleteAccountSection graceDays={30} initialDeletion={{ ...PENDING, cancellable: false }} />);
+        expect(screen.queryByRole('button', { name: `${D}.cancel` })).not.toBeInTheDocument();
+    });
+});
+
+describe('CancelErasure on /suspended', () => {
+    it('shows the date and cancels, saying access stays suspended', async () => {
         const user = userEvent.setup();
-        serve([], { 'POST /api/account/deletion': fail });
-        renderIdle();
+        serve([]);
+        render(<CancelErasure erasesAt="2026-12-31T10:00:00Z" />);
+        expect(screen.getByText(/^suspended\.erasure\.pending:/)).toBeInTheDocument();
+        await user.click(screen.getByRole('button', { name: 'suspended.erasure.cancel' }));
+        expect(await screen.findByText('suspended.erasure.cancelled')).toBeInTheDocument();
+        expect(calls('DELETE', '/api/account/deletion')).toHaveLength(1);
+    });
 
-        await user.click(screen.getByRole('button', { name: `${D}.start` }));
-        await user.click(await screen.findByRole('button', { name: `${D}.continue` }));
-        await user.type(screen.getByRole('textbox'), WORD);
-        await user.click(screen.getByRole('button', { name: `${D}.confirmAction` }));
+    it('a failed cancel says so and keeps the button', async () => {
+        const user = userEvent.setup();
+        serve([], { 'DELETE /api/account/deletion': () => respond(403) });
+        render(<CancelErasure erasesAt="2026-12-31T10:00:00Z" />);
+        await user.click(screen.getByRole('button', { name: 'suspended.erasure.cancel' }));
+        expect(await screen.findByText('suspended.erasure.failed')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'suspended.erasure.cancel' })).toBeInTheDocument();
+    });
+});
 
-        expect(await screen.findByText(`${D}.failed.request`)).toBeInTheDocument();
-        expect(signOut).not.toHaveBeenCalled();
+describe('after the request: the login notice and the pending banner', () => {
+    it('/login names the date, and drops only the date when it cannot be read', () => {
+        const { rerender } = render(<DeletionRequestedNotice deletion="requested" erasesAt="2027-01-21T10:00:00.000Z" />);
+        expect(screen.getByText(/^login\.deletionRequested:/)).toBeInTheDocument();
+        rerender(<DeletionRequestedNotice deletion="requested" erasesAt="not-a-date" />);
+        expect(screen.getByText('login.deletionRequestedNoDate')).toBeInTheDocument();
+        rerender(<DeletionRequestedNotice deletion={null} erasesAt={null} />);
+        expect(screen.queryByText(/^login\.deletionRequested/)).not.toBeInTheDocument();
+    });
+
+    it('the banner links to the cancel', () => {
+        render(<DeletionPendingBanner message="m" linkLabel="cancel it" />);
+        expect(screen.getByRole('link', { name: 'cancel it' })).toHaveAttribute('href', '/account/security#delete-account');
     });
 });

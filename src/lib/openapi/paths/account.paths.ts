@@ -1311,15 +1311,22 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
         operationId: 'listFarmsLeftWithoutOwner',
         summary: 'Account — farms that would be left without an owner',
         description:
-            'Every live farm where the caller is the ONLY active OWNER, for the deletion screen '
-            + 'to show before the request (owner decision 2026-12-22). Erasure does not touch farm '
-            + 'memberships, so without a handover such a farm keeps an owner nobody can sign in as.'
-            + '\n\nA farm with a second active owner needs nothing and is left out. '
-            + '`otherActiveMembers` 0 means the caller is alone on the farm: worth mentioning, not '
-            + 'a problem. `candidates` are the ACTIVE members who could take over \u2014 never the '
-            + 'caller, a suspended account, an account awaiting deletion, or a МЕХАНИЗАТОР '
-            + '(OWNER would replace that role and lift the operator lockdown; change their role '
-            + 'first).'
+            'Every live farm where the caller is the only OWNER with a usable account, for the '
+            + 'deletion screen to show before the request (owner decision 2026-12-22). Erasure keeps '
+            + 'the only owner\u2019s membership row, or ends it, and either way nobody can sign in as '
+            + 'that owner: an administrator can still invite people and change roles, but nobody can '
+            + 'appoint an owner, manage billing or close the farm.'
+            + '\n\nA farm with a second owner who can act is left out; a second owner who is '
+            + 'suspended, awaiting deletion or erased does not count. `otherActiveMembers` counts '
+            + 'ACTIVE members other than the caller, erased accounts excluded \u2014 0 means the '
+            + 'caller is alone, worth mentioning and not a problem. `excludedMechanisators` is how '
+            + 'many of them are МЕХАНИЗАТОР, who cannot be chosen until their role changes (OWNER '
+            + 'would replace that role and lift the operator lockdown). `candidates` are the members '
+            + 'who could take over, at most 200 per farm \u2014 never the caller, a suspended account, '
+            + 'an account awaiting deletion, or a МЕХАНИЗАТОР \u2014 and `email` tells two people with '
+            + 'one name apart (owners see it under Members already).'
+            + '\n\n`candidates` is EMPTY for a farm whose second factor this session has not '
+            + 'presented: a handover there answers `MFA_REQUIRED`.'
             + '\n\nPerson-scoped: no slug, and only the caller\u2019s own memberships are read. A '
             + 'read, so the 30-day deletion freeze does not affect it.',
         tags: ['Account'],
@@ -1333,10 +1340,12 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
                             tenantSlug: z.string(),
                             farmName: z.string(),
                             otherActiveMembers: z.number().int(),
+                            excludedMechanisators: z.number().int(),
                             candidates: z.array(
                                 z.object({
                                     userId: z.string(),
                                     name: z.string().nullable(),
+                                    email: z.string(),
                                     role: z.enum(['OWNER', 'ADMIN', 'EDITOR', 'READER', 'AUDITOR', 'MECHANISATOR']),
                                 }).openapi('HandoverCandidate'),
                             ),
@@ -1356,13 +1365,19 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
             'Makes `newOwnerUserId` the OWNER of the caller\u2019s farm and the caller ADMIN: the '
             + 'new owner is promoted first, so the last-OWNER guard holds throughout. The caller\u2019s '
             + 'ownership and the candidate are both checked inside the same transaction as the '
-            + 'promotion, so a member suspended in between cannot become owner. Audited as '
-            + '`TENANT_OWNERSHIP_TRANSFERRED`; the new owner is told by email in their own language.'
+            + 'promotion, under row locks, so two handovers at once leave one new owner and a member '
+            + 'suspended in between cannot become owner. Audited as '
+            + '`TENANT_OWNERSHIP_TRANSFERRED`; the new owner is told by email in their own language. '
+            + 'A custom role on the new owner\u2019s membership is cleared, because a custom role '
+            + 'would replace the OWNER role\u2019s rights.'
+            + '\n\n**It takes effect at once, and is NOT reversed if the caller later cancels the '
+            + 'deletion.**'
             + '\n\nAllowed during the 30-day deletion freeze \u2014 it only gives control away, and '
             + 'it is the one fix for a farm left ownerless. Refused for a SUSPENDED caller '
             + '(`ACCOUNT_SUSPENDED`), unlike cancelling the deletion.'
             + '\n\n**Refusal codes.**\n'
             + '- `HANDOVER_INPUT_REQUIRED` \u2014 the body is missing `tenantSlug` or `newOwnerUserId`.\n'
+            + '- `MFA_REQUIRED` (403) \u2014 this session has not presented that farm\u2019s second factor.\n'
             + '- `FARM_NOT_OWNED` \u2014 the caller is not an active owner of that farm; also the '
             + 'answer when no such farm exists.\n'
             + '- `HANDOVER_CANDIDATE_INELIGIBLE` \u2014 that person is not an active member, is '
