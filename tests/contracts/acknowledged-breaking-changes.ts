@@ -107,7 +107,7 @@ const ACCESS_REVIEW_RETIREMENT_SCHEMAS: readonly string[] = [
 ];
 
 /** The PR of the 2026-12-21 security review, first set. */
-const SECURITY_REVIEW_PR = 3733;
+const SECURITY_REVIEW_PR = 3766;
 
 /** The PR that moved the land register's shares onto имоти (#3636). */
 const LAND_PROPERTY_PR = 3700;
