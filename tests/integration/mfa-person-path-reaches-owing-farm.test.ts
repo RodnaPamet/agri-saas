@@ -39,6 +39,7 @@ import { env } from '@/env';
 import { authOptions } from '@/auth';
 import middleware from '@/middleware';
 import { verifyMfaChallenge } from '@/app-layer/usecases/mfa-challenge';
+import { recordSecondFactor } from '@/lib/security/session-tracker';
 import { encryptTotpSecret, generateTotpSecret } from '@/lib/security/totp-crypto';
 
 const describeFn = DB_AVAILABLE ? describe : describe.skip;
@@ -50,6 +51,7 @@ const NO_EVENT = {} as unknown as Parameters<typeof middleware>[1];
 const TAG = `mppl-${randomUUID().slice(0, 8)}`;
 const OPEN = `${TAG}-open`; // primary; no policy, no enrolment
 const STRICT = `${TAG}-strict`; // REQUIRED
+const SESSION_ID = `${TAG}-session`;
 let userId = '';
 let strictSecret = '';
 
@@ -81,7 +83,16 @@ function baseToken(): Record<string, unknown> {
         // Issued a little before the code is entered, as a real sign-in is.
         iat: Math.floor(Date.now() / 1000) - 5,
         mfaPending: true,
+        // The session row the second factor is recorded on.
+        userSessionId: SESSION_ID,
     };
+}
+
+/** A correct code for `tenantId`, recorded on this session as the challenge route records it. */
+async function present(tenantId: string, secret: string): Promise<void> {
+    const result = await verifyMfaChallenge(userId, tenantId, totpNow(secret), 4);
+    expect(result).toMatchObject({ success: true });
+    expect(await recordSecondFactor({ sessionId: SESSION_ID, userId, enrollmentId: result.enrollmentId! })).toBe(true);
 }
 
 async function refresh(token: Record<string, unknown>) {
@@ -99,6 +110,9 @@ describeFn('a person page reaches the farm that owes the code (#3798)', () => {
             await prisma.tenant.upsert({ where: { id }, update: {}, create: { id, name: id, slug: id } });
         }
         userId = (await prisma.user.create({ data: { email: `${TAG}@example.test`, name: 'Two farms' }, select: { id: true } })).id;
+        await prisma.userSession.create({
+            data: { sessionId: SESSION_ID, userId, tenantId: OPEN, expiresAt: new Date(Date.now() + 86_400_000) },
+        });
         await prisma.tenantSecuritySettings.create({ data: { tenantId: STRICT, mfaPolicy: 'REQUIRED' } });
         strictSecret = generateTotpSecret();
         await prisma.userMfaEnrollment.create({
@@ -115,12 +129,14 @@ describeFn('a person page reaches the farm that owes the code (#3798)', () => {
 
     afterAll(async () => {
         await prisma.userMfaEnrollment.deleteMany({ where: { userId } });
+        await prisma.userSession.deleteMany({ where: { userId } });
         await prisma.tenantSecuritySettings.deleteMany({ where: { tenantId: { in: [OPEN, STRICT] } } });
     });
 
     beforeEach(async () => {
         await prisma.userMfaEnrollment.updateMany({ where: { userId }, data: { lastChallengeAt: null } });
         await prisma.userMfaEnrollment.deleteMany({ where: { userId, tenantId: OPEN } });
+        await prisma.userSession.updateMany({ where: { sessionId: SESSION_ID }, data: { mfaEnrollmentIds: [] } });
     });
 
     it('sends the person to STRICT, and its code releases the person page', async () => {
@@ -133,8 +149,7 @@ describeFn('a person page reaches the farm that owes the code (#3798)', () => {
         const to = new URL(held.headers.get('location')!);
         expect(`${to.pathname}${to.search}`).toBe(`/t/${STRICT}/auth/mfa?next=%2Faccount%2Fsecurity`);
 
-        const result = await verifyMfaChallenge(userId, STRICT, totpNow(strictSecret), 4);
-        expect(result.success).toBe(true);
+        await present(STRICT, strictSecret);
 
         const cleared = await refresh(owing);
         expect(cleared.mfaPendingTenantIds).toEqual([]);
@@ -145,11 +160,49 @@ describeFn('a person page reaches the farm that owes the code (#3798)', () => {
         expect(through.headers.get('location') ?? '').not.toContain('/auth/mfa');
     });
 
+    it('the FIRST cookie already names a non-primary farm that owes a code', async () => {
+        // Real memberships, oldest first, so OPEN is the primary. EDITOR, so
+        // the last-OWNER trigger does not refuse the cleanup.
+        await prisma.tenantMembership.createMany({
+            data: [
+                { tenantId: OPEN, userId, role: 'EDITOR', status: 'ACTIVE', createdAt: new Date(Date.now() - 60_000) },
+                { tenantId: STRICT, userId, role: 'EDITOR', status: 'ACTIVE' },
+            ],
+        });
+        try {
+            const email = `${TAG}@example.test`;
+            const first = (await jwtCallback({
+                token: { sub: userId, email },
+                user: { id: userId, email },
+                account: { provider: 'credentials', type: 'credentials', providerAccountId: userId },
+                trigger: 'signIn',
+            } as never)) as Record<string, unknown>;
+
+            expect(first.tenantSlug).toBe(OPEN); // the primary asks for no code
+            expect(first.mfaPendingTenantIds).toEqual([STRICT]);
+            expect(first.mfaPending).toBe(true);
+
+            // The Edge holds both a person page and the owing farm's pages
+            // with that first cookie, before any later pass re-mints it.
+            const person = await personPage(first);
+            expect(new URL(person.headers.get('location')!).pathname).toBe(`/t/${STRICT}/auth/mfa`);
+            getToken.mockResolvedValue(first);
+            const farmPage = await middleware(new NextRequest(`http://localhost:3000/t/${STRICT}/dashboard`), NO_EVENT);
+            expect(new URL(farmPage.headers.get('location')!).pathname).toBe(`/t/${STRICT}/auth/mfa`);
+            // Control: the farm that asks for nothing is not held.
+            const openPage = await middleware(new NextRequest(`http://localhost:3000/t/${OPEN}/dashboard`), NO_EVENT);
+            expect(openPage.headers.get('location') ?? '').not.toContain('/auth/mfa');
+        } finally {
+            await prisma.userSession.deleteMany({ where: { userId, NOT: { sessionId: SESSION_ID } } });
+            await prisma.tenantMembership.deleteMany({ where: { userId } });
+        }
+    });
+
     it('over a TRUNCATED membership list the session flag is left as it was', async () => {
         // That verdict does not see every farm, so "nothing owed" is not the
         // whole answer: keep holding rather than release.
         const owing = await refresh({ ...baseToken(), membershipsTruncated: true });
-        expect(await verifyMfaChallenge(userId, STRICT, totpNow(strictSecret), 4)).toMatchObject({ success: true });
+        await present(STRICT, strictSecret);
         const after = await refresh(owing);
         expect(after.mfaPendingTenantIds).toEqual([]);
         expect(after.mfaPending).toBe(true);
@@ -169,7 +222,7 @@ describeFn('a person page reaches the farm that owes the code (#3798)', () => {
             },
         });
         const owing = await refresh(baseToken());
-        expect(await verifyMfaChallenge(userId, OPEN, totpNow(openSecret), 4)).toMatchObject({ success: true });
+        await present(OPEN, openSecret);
 
         const after = await refresh(owing);
         expect(after.mfaPendingTenantIds).toEqual([STRICT]);

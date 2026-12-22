@@ -1035,6 +1035,45 @@ export const authOptions: NextAuthOptions = {
                     if (token.error === 'MfaDependencyFailure') delete token.error;
                 }
 
+                // ── Every farm, not only the primary (#3798) ──
+                // The check above answers for the PRIMARY farm alone. Without
+                // this, the first cookie knew nothing of another farm that
+                // asks for a code, and the Edge let its pages through until a
+                // later pass re-minted the cookie. A fresh session has
+                // presented nothing, so every farm whose policy asks for a
+                // code is owed — the same rule as every later pass.
+                if (token.mfaByPasskey === true) {
+                    token.mfaPendingTenantIds = [];
+                } else if (token.userId) {
+                    const tenantIds = (token.memberships ?? [])
+                        .map((m) => m.tenantId)
+                        .filter((id): id is string => typeof id === 'string' && id.length > 0);
+                    if (tenantIds.length > 0) {
+                        const { resolveMfaRequirementsForTenants } = await import(
+                            '@/lib/auth/mfa-requirement'
+                        );
+                        const verdict = await resolveMfaRequirementsForTenants({
+                            userId: token.userId,
+                            tenantIds,
+                            factors: NO_FACTORS,
+                        });
+                        if (verdict.dependencyFailure) {
+                            // As on every later pass: hold only where a farm
+                            // asked to fail closed; otherwise the primary's
+                            // answer above stands and the next pass asks again.
+                            if (verdict.failClosed || token.mfaFailClosed) {
+                                token.mfaPending = true;
+                                token.error = 'MfaDependencyFailure';
+                            }
+                        } else {
+                            token.mfaPendingTenantIds = verdict.pendingTenantIds;
+                            if (verdict.pendingTenantIds.length > 0) token.mfaPending = true;
+                        }
+                    } else {
+                        token.mfaPendingTenantIds = [];
+                    }
+                }
+
                 // ── Epic C.3 — record operational session row ──
                 try {
                     const { recordNewSession } = await import(
