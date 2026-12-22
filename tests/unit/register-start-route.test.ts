@@ -105,6 +105,9 @@ jest.mock('@/lib/auth/registration-emails', () => ({
     sendAlreadyRegisteredEmail: (...a: unknown[]) => mockSendExisting(...(a as [])),
 }));
 
+import fs from 'fs';
+import path from 'path';
+
 import { NextRequest } from 'next/server';
 import { POST } from '@/app/api/auth/register/start/route';
 import { TERMS_VERSION } from '@/lib/legal/terms';
@@ -486,5 +489,66 @@ describe('consent is required and the version is checked (P3.1)', () => {
         await post(without('acceptedTerms', 'termsVersion'));
         expect(mockHashPassword).not.toHaveBeenCalled();
         expect(mockHibp).not.toHaveBeenCalled();
+    });
+});
+
+/**
+ * The enumeration-timing load script posts to THIS route, and it runs on main
+ * pushes only (`load-smoke` in ci.yml). When OD33 made `ageConfirmed` required,
+ * every probe became a 400 before bcrypt and the timing gate measured nothing,
+ * red on main from #3688 on and invisible on every pull request.
+ *
+ * So the script itself is EXECUTED here against stubs for the k6 modules, and
+ * the bodies it really sends go to the real handler. A newly required field
+ * fails on the pull request that adds it.
+ */
+describe('the enumeration-timing load script still speaks this route\'s contract', () => {
+    interface K6Response { status: number; body: string; timings: { duration: number } }
+
+    function runLoadScript(): { versionProbe: string; probes: string[] } {
+        const file = path.join(process.cwd(), 'tests/load/enumeration-timing.js');
+        const source = fs
+            .readFileSync(file, 'utf8')
+            .replace(/^import .*$/gm, '')
+            .replace(/^export default function/m, 'function __iteration')
+            .replace(/^export /gm, '');
+        const sent: string[] = [];
+        let answer: K6Response = { status: 0, body: '', timings: { duration: 1 } };
+        const http = {
+            post: (_url: string, body: string) => {
+                sent.push(body);
+                return answer;
+            },
+        };
+        class Metric { add(): void { /* recorded by k6, not needed here */ } }
+        const script = new Function(
+            'http', 'check', 'Trend', 'Counter', 'loadConfig', '__ENV', '__VU', '__ITER',
+            `${source}\nreturn { setup, iteration: __iteration };`,
+        )(
+            http, () => true, Metric, Metric,
+            () => ({ baseUrl: 'http://localhost', email: 'seeded@example.test' }),
+            {}, 1, 0,
+        ) as { setup: () => unknown; iteration: (data: unknown) => void };
+
+        answer = { ...answer, status: 400, body: JSON.stringify({ currentVersion: TERMS_VERSION }) };
+        const data = script.setup();
+        answer = { ...answer, status: 200, body: '{"ok":true}' };
+        script.iteration(data);
+        return { versionProbe: sent[0], probes: sent.slice(1) };
+    }
+
+    it('every timing probe is accepted, so the script times the hash and not a refusal', async () => {
+        const { probes } = runLoadScript();
+        expect(probes).toHaveLength(3); // new, mid-signup, taken
+        for (const body of probes) {
+            const res = await post(JSON.parse(body) as Record<string, unknown>);
+            expect({ status: res.status, body: await res.json() }).toEqual({ status: 200, body: { ok: true } });
+        }
+    });
+
+    it('its version probe is still answered with the current terms version', async () => {
+        const res = await post(JSON.parse(runLoadScript().versionProbe) as Record<string, unknown>);
+        expect(res.status).toBe(400);
+        expect(await res.json()).toEqual({ error: 'terms_version_stale', currentVersion: TERMS_VERSION });
     });
 });
