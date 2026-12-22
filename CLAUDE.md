@@ -326,8 +326,13 @@ drill is what notices that.
 disk that is not the database. `.env` (and with it `DATA_ENCRYPTION_KEY`, the
 #2357 question), uploads, Redis, and the compose files are not covered, except
 that the repo is canonical for compose.
-Restores are drilled monthly by `.github/workflows/restore-test.yml`, in the
-RUNNER rather than on a VM, in two legs: `infra/scripts/restore-test-dump.sh`
+Restores are drilled monthly by `.github/workflows/restore-test.yml`, which
+SUBMITS `infra/restore-drill/cloudbuild.yaml` as a regional Cloud Build in
+europe-west1 and waits (owner ruling 2026-12-22: the backups do not leave the
+EU, and a GitHub-hosted runner is wherever GitHub puts it). The runner gets a
+status and a small result object naming its own build id, never the log or a
+row; it fails on anything but SUCCESS plus that object. Two legs:
+`infra/scripts/restore-test-dump.sh`
 (newest dump + globals into the production image) and
 `infra/scripts/restore-test-pitr.sh` (newest base backup + every archived WAL
 segment, which fails unless recovery fetched through the archive's newest
@@ -1319,9 +1324,9 @@ All structured logging, tracing, and metrics flow through `src/lib/observability
 
 NextAuth v4.24.15 (stable) is configured in `src/auth.ts`. Providers: Google OAuth, Microsoft Entra ID (via the v4 `azure-ad` provider — same OAuth endpoints, Microsoft renamed the product), Apple (native), and Credentials.
 
-**The web does NOT offer «Вход с Microsoft» (owner ruling 2026-12-21).** Production's Entra app admits a single directory (#2140), so most farmers who tapped it failed. Only the BUTTON is gone: the provider is still registered, and Entra provider rows, group mappings and sign-in role sync keep working. `oauth-buttons-match-registered-providers` records it as deliberately hidden and fails if the button returns without a ruling.
+**The web does NOT offer «Вход с Microsoft» (owner ruling 2026-12-21).** Production's Entra app admits a single directory (#2140), so most farmers who tapped it failed. Only the BUTTON is gone: the provider is still registered and the Entra provider rows and group mappings are kept. **But nothing starts a Microsoft sign-in while the button is hidden**: the native handoff (`/api/auth/native/start`) redirects to `/login`, which no longer offers it. Reverting the change brings it back. `oauth-buttons-match-registered-providers` records it as deliberately hidden and fails if the button returns without a ruling.
 
-**Tenant SAML / OIDC SSO and SCIM are TURNED OFF — dormant, not removed (owner ruling 2026-11-18).** The code is still there (`src/app/api/auth/sso/{saml,oidc}/{start,callback}`, `/admin/sso`, `/admin/scim`, `/api/scim/v2/**`) and so is every row (`TenantIdentityProvider`, `UserIdentityLink`, `ScimGroup`, SCIM tokens), but each entry point answers 404 while its runtime flag is off: `auth.tenant-sso` and `auth.scim`, both resolved with NO user by `src/lib/auth/tenant-sso-availability.ts`. No row exists in production, so both are off; turning one back on is `enabled = true` with NO cohorts from the flag console — a cohort-gated row answers off for every request, because none of these requests carries a user. SCIM's single choke point is `authenticateScimRequest`, which refuses before it looks at the token so a dormant surface does not confirm a token is live. **Entra is NOT behind either flag** — an `ENTRA_ID` provider row, its group mappings and its sign-in role sync keep working — but SCIM was Entra's push channel, so a person removed in Entra is no longer removed here until somebody does it by hand. People the SSO or SCIM paths created have no password and no OAuth link; while `auth.tenant-sso` is off, `issuePasswordReset` sends such an account (no `passwordHash` AND no `Account` row) a reset link to set a first password. An account with any linked OAuth account stays a no-op — for Entra, a password would bypass the group gate, which is checked only at an Entra sign-in. The E2E specs that exercise the dormant UI turn the flag on for their own duration with `tests/e2e/feature-flag-fixtures.ts`; the off state is asserted in `admin-sso.spec.ts`, `scim-provisioning.spec.ts` and `tests/unit/tenant-sso-turned-off.test.ts`. The JWT carries `tenantId`, `role`, `mfaPending`, `memberships[]`, and the Epic C.3 `userSessionId`. Token refresh logic lives in `src/lib/auth/refresh.ts`.
+**Tenant SAML / OIDC SSO and SCIM are TURNED OFF — dormant, not removed (owner ruling 2026-11-18).** The code is still there (`src/app/api/auth/sso/{saml,oidc}/{start,callback}`, `/admin/sso`, `/admin/scim`, `/api/scim/v2/**`) and so is every row (`TenantIdentityProvider`, `UserIdentityLink`, `ScimGroup`, SCIM tokens), but each entry point answers 404 while its runtime flag is off: `auth.tenant-sso` and `auth.scim`, both resolved with NO user by `src/lib/auth/tenant-sso-availability.ts`. No row exists in production, so both are off; turning one back on is `enabled = true` with NO cohorts from the flag console — a cohort-gated row answers off for every request, because none of these requests carries a user. SCIM's single choke point is `authenticateScimRequest`, which refuses before it looks at the token so a dormant surface does not confirm a token is live. **Entra is NOT behind either flag** — an `ENTRA_ID` provider row, its group mappings and its sign-in role sync are kept (though since 2026-12-21 the web offers no Microsoft sign-in to reach them, see above) — but SCIM was Entra's push channel, so a person removed in Entra is no longer removed here until somebody does it by hand. People the SSO or SCIM paths created have no password and no OAuth link; while `auth.tenant-sso` is off, `issuePasswordReset` sends such an account (no `passwordHash` AND no `Account` row) a reset link to set a first password. An account with any linked OAuth account stays a no-op — for Entra, a password would bypass the group gate, which is checked only at an Entra sign-in. The E2E specs that exercise the dormant UI turn the flag on for their own duration with `tests/e2e/feature-flag-fixtures.ts`; the off state is asserted in `admin-sso.spec.ts`, `scim-provisioning.spec.ts` and `tests/unit/tenant-sso-turned-off.test.ts`. The JWT carries `tenantId`, `role`, `mfaPending`, `memberships[]`, and the Epic C.3 `userSessionId`. Token refresh logic lives in `src/lib/auth/refresh.ts`.
 
 **Bounded JWT membership payload.** The JWT is a fixed-size cookie credential — `memberships[]` / `orgMemberships[]` are capped at `MAX_JWT_MEMBERSHIPS` (50) in the `jwt` callback. Over the cap, `membershipsTruncated` / `orgMembershipsTruncated` is set and the middleware's `checkTenantAccess` / `checkOrgAccess` defers a slug-miss to the authoritative DB-backed server gate (`TenantLayout` / `getTenantCtx`) instead of denying. UI that needs the COMPLETE list (the `/tenants` picker) does its own server-side DB lookup — the JWT list is a bounded fast-path, not the source of truth. Old sessions (pre-cap, no flag) degrade gracefully: an absent flag reads as `false`, so they behave exactly as before until natural re-mint. Locked by `tests/guardrails/jwt-membership-bound.test.ts`.
 
@@ -4123,7 +4128,7 @@ must never be confused. Note:
 | grants | **nothing** | a МЕХАНИЗАТОР membership of the inviter's farm |
 | link | `/r/{code}`, one per PERSON, safe to post in a Viber group | `/invite/{token}`, one per invitee, single-use, 7 days, email-bound |
 | mechanism | `ReferralCode` (new) | the EXISTING `TenantInvite` via `POST /admin/members` |
-| access key | still needed — the page collects a phone number for staff to call | not needed: redeeming a MECHANISATOR invite already stamps `accessGrantedAt` (#3463) |
+| access key | needed until `auth.open-registration` is on — then the page leads to `/start` (read per request, so a rollback restores the key page) and the call-back form is secondary | not needed: redeeming a MECHANISATOR invite already stamps `accessGrantedAt` (#3463) |
 | who may send | anybody with the flag | `admin.members` holders only |
 
 **The farm-owner invitation grants nothing**: no `TenantMembership`, no
@@ -4151,6 +4156,16 @@ is never shown. Attribution happens in `POST /api/me/farms`, at a person's FIRST
 farm, best-effort, never for one's own code, recording `farmTenantId`. The flag
 is resolved for the code's OWNER, not the anonymous visitor — a cohort row
 answers off for a null user.
+
+**The attribution cookie has TWO writers and one helper** (`setReferralCookie`,
+`src/lib/referrals/cookie.ts`): the beacon, and `GET /r/{code}/start` — the
+page's «Регистрирайте стопанство» link, which sets the cookie and 303s to
+`/start` so a tap before the beacon's script has run still credits the
+inviter. The redirect counts NO open (the beacon alone counts «Отворили») and
+sets the cookie for any well-formed code, like the beacon; liveness and one's
+own code are refused at attribution. Staff-facing copy says «Заявки за
+обаждане», not «за достъп»: once registration is open a lead may want a call,
+not a key.
 
 ### P10.4 — two person blocks on «Табло», and why prices and today's work are NOT among them
 
@@ -4318,6 +4333,56 @@ version — the release workflow bumps that on every merge. Seen-state is per
 user per device in localStorage, and NO record means a first install: the
 latest id is recorded silently and nothing is shown. So switching the flag on
 shows nobody the CURRENT entry; the next one you add is the first anybody sees.
+
+### A moderator can take a farm page down — and a takedown is an OVERRIDE, not `published: false`
+
+Owner ruling 2026-12-21, pre-launch. A `PROFILE` notice names a public farm page
+by its **HANDLE** (the only id `/f/{handle}` carries), filed anonymously from the
+page's own «Сигнализирай» link. `captureSnapshot` copies the PUBLISHED projection
+through `readPublicFarmProfile` — never `FarmBrand`, whose draft and eye-toggled
+fields a notifier never saw. `PROFILE` is in `REMOVABLE_SUBJECT_KINDS`;
+`CONTENT_REMOVED` sets `FarmBrand.removedByModerationAt` and withdraws the
+projection in the decision's transaction, and every ACTIVE OWNER gets their own
+Art 17 statement (`resolveContentRecipients`, plural — the singular is the oldest
+owner). Note: `docs/implementation-notes/2026-12-22-profile-takedown.md`.
+
+**The hold is a column BESIDE the owner's switch, never a write to it.** While it
+is set `projectFarmBrand` withdraws rather than projects — a content edit of a
+published farm reprojects, and must not bring the page back — and
+`setFarmBrandPublication(true)` refuses `FARM_BRAND_REMOVED_BY_MODERATION`. A
+restore clears it and reprojects ONLY if `published` is still true, so it never
+publishes a page the owner withdrew meanwhile. **Any read that gates on
+`FarmBrand.published: true` must also require `removedByModerationAt: null`** —
+`farm-brand-readers-respect-moderation` holds that, because those reads show a
+farm's public name to other farms.
+
+**Automatic withdrawal is `unpublish: true`** (`withdrawFarmPublicationOnTx`, on
+the caller's transaction): a farm soft-deleted (`deleteTenantUnderOrg`), and a
+farm left with NO unsuspended ACTIVE OWNER when one is suspended or terminated
+(`suspendAccountOnTx`). A co-owner in good standing keeps the page up; lifting a
+suspension does not republish.
+
+**A notice names a HANDLE; a decision acts on the FARM.** The handle is the
+owner's to change and, once freed, another farm's to claim, so capture pins the
+`FarmBrand.id` it named (`ReportSnapshot.resolvedSubjectId`) and
+`resolveNoticeTarget` hands THAT to removal, restore and the statement
+recipients — the `ModerationAction.subjectId` of a PROFILE decision is a
+FarmBrand id, never a handle. A notice whose page was not live at capture has no
+pin and refuses `MODERATION_SUBJECT_GONE` rather than resolving the handle now.
+`claimFarmBrandHandle` also refuses a rename during a hold, so the address
+cannot pass to another farm during an appeal. The moderation queue shows the
+pinned farm's CURRENT name and address (`QueuedNotice.farm`) and flags
+`handleChanged`, so a moderator does not judge whatever now answers at the
+reported address. `projectFarmBrand` takes the FarmBrand row `FOR UPDATE`
+before reading it: an owner's save overlapping a takedown otherwise re-created
+the public page after the takedown committed.
+
+**A `'use client'` module exports COMPONENTS to the server, nothing else.** The
+report form's reason list was first imported into `/f/[handle]/page.tsx` from
+that form, arrived as a client-reference proxy, and `.map` 500'd every public
+farm page — invisible to `tsc` and jest, caught only by the Lighthouse leg.
+`server-imports-no-client-values` holds the general rule for `src/app` and
+`src/app-layer`; it also found the journal page's `JOURNAL_PAGE_SIZE`.
 
 ### A shipped page nobody can FIND — `pages-are-reachable`
 
@@ -5391,6 +5456,66 @@ that is the reachable-by-anyone-who-joined shape P9.3 refused, and the test
 fails on it. Recipient languages are ONE `in:` read; a per-recipient lookup is
 the N+1 the push half's docblock names, and it fails the test too. Measured:
 8 statements for an ordinary post, 14 with five mentions, at either size.
+
+**At most ONE push per person per channel per 30 seconds** (owner ruling
+2026-12-21): `claimChannelPushSlot` in `src/lib/channels/push-throttle.ts`
+takes a `SET … EX 30 NX` key per (recipient, channel) on the DURABLE Redis
+before `person-push-send` is enqueued. The SSE frame is never throttled, and
+the claim fails OPEN (no Redis, an error, or >250 ms) — a missed throttle costs
+one extra push, a failed push costs the message. Banner replacement
+(`collapseKey`) and `CHANNEL_POST_LIMIT` were the only bounds before it.
+
+**A held event is HELD, never dropped.** The first version skipped it, so «A
+mentions you at 0 s, B answers your question at 8 s» never told you about B.
+A held event is noted in a per-window Redis set, with its reason. Its own
+`person-push-send` runs `throttled: true`: at night it writes its
+`PersonPushDeferral` row; by day it sends nothing.
+
+ONE `channel-push-trailing` per (person, channel, window) runs after the window
+closes. Its id comes from `jobIdFor`, and the id is what dedupes it. The job:
+- reads the set without clearing it;
+- re-checks mute, ban, block (`blockedAmong`), post visibility and the read
+  cursor (`lastReadAt`) — for TOP-LEVEL posts only, since the feed never shows
+  replies;
+- drops a post that already has a deferral row: it belongs to the 06:00
+  summary, so a window straddling 06:00 does not tell the person twice;
+- in quiet hours, writes the deferral rows still missing, through
+  `holdPersonPushes` (the one writer). This covers a window held before 22:00
+  that closes after it;
+- otherwise claims the NEXT window under an id derived from the one it
+  drains, and sends «Има още за Вас в {channel}» linking to «За Вас».
+- **If a fresh event already opened that window, it CARRIES its posts into
+  it** — notes them there and schedules that window's trailing job, throwing
+  if either fails. That event's push named only ITS post; standing down
+  instead lost a reply held between two mentions (0 s / 8 s / 30.2 s), which
+  main had pushed.
+
+It clears only the members it READ (SREM, never DEL), and only after acting.
+An unreadable set throws and the job retries (3 attempts); the set lives 24
+hours, because an expired one reads as "nothing held" and the job would
+succeed having told nobody. **A window id is never proof of a send**: a
+failed send gives its window back, so a successful send writes a SENT
+marker (2 h) for the drained window, and every run checks it before
+anything else. Each attempt claims under its own id (`<drained>.t.<hex>`):
+an open window that is an earlier attempt without a marker means "nobody was
+told, send"; the drained window itself still open means the job ran early,
+and it throws. The carry is one SADD and throws if its target window closed
+before it was written. Worker-side Redis calls wait 5 s, not 250 ms. A send
+that meets quiet hours at the 22:00 instant throws, so the retry writes the
+deferral rows. At
+night the summary is enqueued even when every row exists (the id dedupes it).
+One post can carry two rows (its own throttled send and the trailing job), so
+the summary counts DISTINCT posts.
+
+Recipients are handled IN PARALLEL, each in its own try/catch — a sequential
+loop made a Redis outage cost every recipient's 5 s command timeout in turn:
+- one failure costs nobody else their push;
+- a recipient whose push was not enqueued gives its window back;
+- a held event whose note or trailing job cannot be written, or whose note
+  landed after its window closed, is sent as an ordinary push instead (fail
+  open).
+
+`tests/integration/channel-push-throttle.test.ts` executes all of this.
 
 `tests/load/channel-feed.js` refuses a production `BASE_URL` in `setup()`.
 Measured p95 262.3ms over 13,935 trips against 2,000 members, on the load-test

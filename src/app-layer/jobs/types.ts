@@ -303,6 +303,33 @@ export interface PersonPushSendPayload {
      * window: a payload from the previous image is simply not sampled.
      */
     occurredAt?: string;
+    /**
+     * A channel event the 30 s throttle HELD (owner ruling 2026-12-21). In
+     * quiet hours the job records it as a deferral like any other push; by day
+     * it sends nothing, because `channel-push-trailing` tells the person about
+     * the window's held events in one push. The 06:00 summary counts DISTINCT
+     * posts, since a post can also get a row from the trailing job.
+     */
+    throttled?: true;
+    /**
+     * The end-of-window push itself. Never deferred and never writes a row:
+     * the trailing job writes the rows for what it drains in its own night
+     * branch. If quiet hours begin between that job's check and this send,
+     * the result carries `quietHoursBegan` and the job throws, so its retry
+     * takes the night branch.
+     */
+    trailing?: true;
+}
+
+/**
+ * The end of a channel push window that held at least one event — owner
+ * ruling 2026-12-21. Deduplicated by `jobId` per (person, channel, window).
+ */
+export interface ChannelPushTrailingPayload {
+    recipientUserId: string;
+    channelId: string;
+    /** The held window's id, which keys its held-post set in Redis. */
+    windowId: string;
 }
 
 /**
@@ -777,14 +804,6 @@ export interface ReconcileInventoryLedgersPayload {
     tenantId?: string;
 }
 
-/** AI — on-demand agronomy-copilot explanation for a fired AgroSignal. */
-export interface AgronomyCopilotPayload {
-    tenantId: string;
-    locationId: string;
-    kind: 'SPRAY_WINDOW' | 'DISEASE_RISK';
-    signalDateIso: string;
-}
-
 /**
  * Agro-intel — daily cross-tenant weather pull (Open-Meteo) + agro-signal
  * evaluation. Scoped to one tenant when `tenantId` is set, else every
@@ -1137,6 +1156,7 @@ export interface JobPayloadMap {
     'push-send': PushSendPayload;
     'person-push-send': PersonPushSendPayload;
     'person-push-summary': PersonPushSummaryPayload;
+    'channel-push-trailing': ChannelPushTrailingPayload;
     'push-summary': PushSummaryPayload;
     'zero-success-route-check': ZeroSuccessRouteCheckPayload;
     'data-lifecycle': DataLifecyclePayload;
@@ -1176,7 +1196,6 @@ export interface JobPayloadMap {
     'lease-expiry-sweep': LeaseExpirySweepPayload;
     'contract-delivery-window-sweep': ContractDeliveryWindowSweepPayload;
     'reconcile-inventory-ledgers': ReconcileInventoryLedgersPayload;
-    'agronomy-copilot': AgronomyCopilotPayload;
     'weather-pull': WeatherPullPayload;
     'sentinel-ndvi-sync': SentinelNdviSyncPayload;
     'dem-tile-sync': DemTileSyncPayload;
@@ -1302,6 +1321,17 @@ export const JOB_DEFAULTS: Record<JobName, {
         // signal is the live SSE frame, which a closed app never received.
         // That argues for retrying, not for retrying differently, which is why
         // the numbers match.
+        attempts: 3,
+        backoff: { type: 'exponential', delay: 5000 },
+        removeOnComplete: 100,
+        removeOnFail: 500,
+    },
+    'channel-push-trailing': {
+        // THREE attempts. The run reads the window's held set, acts, and only
+        // then clears it, and an unreadable set throws, so a retry finds the
+        // same posts. A retry does not send twice: a send that succeeded
+        // writes a sent marker, which the retry checks first; and a night run
+        // writes rows only for posts that have none.
         attempts: 3,
         backoff: { type: 'exponential', delay: 5000 },
         removeOnComplete: 100,
@@ -1490,15 +1520,6 @@ export const JOB_DEFAULTS: Record<JobName, {
         // Fully idempotent (re-running re-verifies, never mutates).
         attempts: 2,
         backoff: { type: 'exponential', delay: 10000 },
-        removeOnComplete: 100,
-        removeOnFail: 200,
-    },
-    'agronomy-copilot': {
-        // On-demand AI enrichment; one retry. Idempotent — re-running
-        // re-generates and overwrites detailsJson.copilot; the
-        // notification dedupeKey prevents a double-notify.
-        attempts: 2,
-        backoff: { type: 'exponential', delay: 15000 },
         removeOnComplete: 100,
         removeOnFail: 200,
     },
@@ -2096,4 +2117,7 @@ export const PUSH_QUEUE_JOBS: ReadonlySet<JobName> = new Set([
     // the same fan-out shape (one job per person) and the same reason to keep
     // it off the main worker's limiter budget.
     'person-push-summary',
+    // The end-of-window channel push (owner ruling 2026-12-21): one job per
+    // person per held window, the same fan-out shape as the sends it closes.
+    'channel-push-trailing',
 ]);

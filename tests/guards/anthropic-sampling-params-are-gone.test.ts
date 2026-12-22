@@ -30,9 +30,8 @@
  * Files that actually CALL `messages.create(` / `messages.stream(`. Deliberately
  * not "files importing the SDK": `provider/types.ts` imports it for types and
  * legitimately still declares `temperature?: number`, because
- * `OpenAiCompatibleProvider` and the OpenRouter call in `llm-client.ts` both
- * honour it. A rule keyed on the import would forbid that declaration and push
- * someone to delete a field two other backends use.
+ * `OpenAiCompatibleProvider` honours it. A rule keyed on the import would forbid that declaration and push
+ * someone to delete a field another backend uses.
  *
  * `chat.completions.create` — the OpenAI shape — is excluded for the same
  * reason, and asserted below so the rule cannot creep onto that path.

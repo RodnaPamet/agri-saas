@@ -190,6 +190,11 @@ export const BRAND_FIELD_DECISIONS: Record<keyof FarmBrand, FieldDecision> = {
             + 'page, and `projectedAt` on the projection already gives a reader the '
             + 'freshness they need.',
     ),
+    removedByModerationAt: privateField(
+        'A moderator took the page down (owner ruling 2026-12-21). While it is set there is '
+            + 'NO projection row at all, so a public field carrying it could only ever read '
+            + 'null — and a decision about a farm is not the public\'s to read off its page.',
+    ),
     consentedAt: privateField(
         'When consent to publish was given (P6.6). A compliance record about the '
             + 'OWNER’s act, not a fact about the farm — and publishing the '

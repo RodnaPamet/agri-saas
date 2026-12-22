@@ -204,7 +204,7 @@ describeFn('P9.6 — channel media (#2940)', () => {
             const out = await readChannelAttachment(ctxFor(MEMBER), posted.postId);
 
             const chunks: Buffer[] = [];
-            for await (const c of out.stream) chunks.push(Buffer.from(c));
+            for await (const c of out.open()) chunks.push(Buffer.from(c));
             const served = Buffer.concat(chunks);
 
             expect(out.mime).toBe('image/jpeg');
@@ -258,7 +258,7 @@ describeFn('P9.6 — channel media (#2940)', () => {
             });
             const out = await readChannelAttachment(ctxFor(MEMBER), posted.postId);
             const chunks: Buffer[] = [];
-            for await (const c of out.stream) chunks.push(Buffer.from(c));
+            for await (const c of out.open()) chunks.push(Buffer.from(c));
             expect(Buffer.concat(chunks).equals(original)).toBe(true);
         }, 60_000);
     });
@@ -406,7 +406,7 @@ describeFn('P9.6 — channel media (#2940)', () => {
             const posted = await postChannelPhoto(ctxFor(MEMBER), channelId, { bytes: located });
             const out = await readChannelAttachment(ctxFor(MEMBER), posted.postId);
             const chunks: Buffer[] = [];
-            for await (const c of out.stream) chunks.push(Buffer.from(c));
+            for await (const c of out.open()) chunks.push(Buffer.from(c));
             const served = Buffer.concat(chunks);
 
             // Accepted AND stripped — the marker is gone because the EXIF is.

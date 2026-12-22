@@ -405,6 +405,12 @@ rather than merely checking the snapshot exists.
 
 ### Measurement / Verification
 
+- **Where it runs.** Both legs run in our project, as a Cloud Build in
+  `europe-west1`, which `.github/workflows/restore-test.yml` submits and
+  waits for (owner ruling 2026-12-22). The workflow passes only on a
+  `SUCCESS` build AND a result object naming that build with both legs
+  passed, so "the drill ran" is proved rather than inferred. See
+  `docs/backup-restore.md`, "Where the drill runs".
 - **`infra/scripts/restore-test-dump.sh`** runs **monthly** (and on
   demand) via `.github/workflows/restore-test.yml`. It restores the
   newest `*.dump` from `gs://agrent-db-backups-hazel` — requiring its

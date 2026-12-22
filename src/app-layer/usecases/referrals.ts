@@ -86,7 +86,7 @@ async function referredFarms(referralCodeId: string): Promise<ReferredFarmView[]
         ? await prisma.farmBrand.findMany({
               // `published: true` IS the disclosure rule: an unpublished
               // brand's name is the farm's private draft.
-              where: { tenantId: { in: tenantIds }, published: true },
+              where: { tenantId: { in: tenantIds }, published: true, removedByModerationAt: null },
               select: { tenantId: true, displayName: true },
               take: REFERRED_FARMS_SHOWN,
           })

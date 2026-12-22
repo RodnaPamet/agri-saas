@@ -46,6 +46,8 @@ jest.mock('@/lib/tenant-context-provider', () => ({
     useTenantHref: () => (p: string) => `/t/acme${p.startsWith('/') ? p : `/${p}`}`,
     // The farm's map markers (#3664) read who may write.
     useTenantContext: () => ({ tenantSlug: 'acme', permissions: { canWrite: true } }),
+    // «Обясни» on a warning (#3773) reads who may ask.
+    usePermissions: () => ({ knowledge: { view: true } }),
 }));
 
 jest.mock('@/lib/api-client', () => ({

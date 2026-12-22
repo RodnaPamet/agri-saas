@@ -28,6 +28,8 @@ import { z } from '@/lib/openapi/zod';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 
 import {
+    BYTE_RANGE_DESCRIPTION,
+    BYTE_RANGE_RESPONSES,
     UPLOAD_BODY_LIMIT_413,
     UPLOAD_LENGTH_REQUIRED_411,
     codedErrorResponses,
@@ -716,9 +718,12 @@ export function registerChannelPaths(registry: OpenAPIRegistry): void {
             + 'state both change, and a channel is the surface a farmer refreshes rather '
             + 'than one they carry offline.',
         tags: TAGS,
-        extraResponses: codedErrorResponses({
+        extraResponses: {
+            ...BYTE_RANGE_RESPONSES,
+            ...codedErrorResponses({
             404: 'CHANNEL_POST_NOT_FOUND — no such post, or the flag is off.',
-        }),
+            }),
+        },
         success: {
             status: 200,
             description:
@@ -981,10 +986,11 @@ export function registerChannelPaths(registry: OpenAPIRegistry): void {
             + 'in a shared cache on a phone that may be lost, sold or handed on, and no '
             + 'entry is added to the persistent-SWR allowlist. The content type is the '
             + 'SNIFFED one recorded at upload, served with `X-Content-Type-Options: '
-            + 'nosniff`.',
+            + 'nosniff`.'
+            + '\n\n' + BYTE_RANGE_DESCRIPTION,
         tags: TAGS,
         extraResponses: codedErrorResponses({
-            404: 'CHANNEL_POST_NOT_FOUND — no such post, it carries no attachment, it was removed, the caller is not a member, or the flag is off.',
+                404: 'CHANNEL_POST_NOT_FOUND — no such post, it carries no attachment, it was removed, the caller is not a member, or the flag is off.',
         }),
         success: {
             status: 200,

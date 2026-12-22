@@ -63,8 +63,8 @@ const servers: Server[] = [];
  * hostname, because the DNS stub keys its refusal on the host — two servers
  * on `127.0.0.1` are indistinguishable to it, so blocking the target would
  * block the hop as well and the test would pass for the wrong reason (it did:
- * `hop.hits` was 0, meaning the first request never left). `127.0.0.2` is in
- * loopback/8 and binds on Linux.
+ * `hop.hits` was 0, meaning the first request never left). `localhost` is that
+ * second name: macOS binds no loopback address but `127.0.0.1`.
  */
 async function start(handler: http.RequestListener, host = '127.0.0.1'): Promise<Server> {
     const hits: string[] = [];
@@ -139,7 +139,7 @@ describe('fetchLinkCard — the per-hop refusal is INHERITED', () => {
     });
 
     it('REFUSES a redirect into a host that resolves privately — at the HOP', async () => {
-        const target = await start((_req, res) => html(res, '<title>never read</title>'), '127.0.0.2');
+        const target = await start((_req, res) => html(res, '<title>never read</title>'), 'localhost');
         const hop = await start((_req, res) => {
             res.writeHead(302, { location: `${target.url}/secret` });
             res.end();

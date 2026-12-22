@@ -27,6 +27,7 @@ import { Prisma } from '@prisma/client';
 import prisma from '@/lib/prisma';
 import { createFarmTenant } from '@/lib/security/tenant-key-manager';
 import { provisionAllOrgAdminsToTenant } from './org-provisioning';
+import { withdrawFarmPublicationOnTx } from './public-farm-profile';
 import { ConflictError, notFound } from '@/lib/errors/types';
 import type { OrgContext } from '@/app-layer/types';
 import { logger } from '@/lib/observability/logger';
@@ -265,9 +266,18 @@ export async function deleteTenantUnderOrg(
         throw notFound('Tenant not found in this organization');
     }
 
-    await prisma.tenant.update({
-        where: { id: tenant.id },
-        data: { deletedAt: new Date() },
+    // ONE transaction with the farm's public page (owner ruling 2026-12-21):
+    // `/f/{handle}` reads only the projection, which carries no tenant id and
+    // so cannot know its farm was deleted. Withdrawn here, a soft-deleted farm
+    // stops being public at COMMIT; left alone, its page would outlive it.
+    // `unpublish: true`, so a restored farm does not silently reappear — its
+    // owner publishes again deliberately.
+    await prisma.$transaction(async (tx) => {
+        await tx.tenant.update({
+            where: { id: tenant.id },
+            data: { deletedAt: new Date() },
+        });
+        await withdrawFarmPublicationOnTx(tx, tenant.id, { unpublish: true });
     });
 
     logger.info('org-tenants.deleted', {

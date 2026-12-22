@@ -35,7 +35,8 @@ import { scanOrRefuse } from '@/lib/upload/ingest';
 import { stripImageMetadata } from '@/lib/images/strip-metadata';
 import { resolveRequestLocale } from '@/lib/i18n/request-locale';
 import { codedForbidden } from '@/lib/errors/types';
-import { requestPhotoHint, toPhotoHint, isPrescriptive } from '@/app-layer/usecases/photo-hint';
+import { requestPhotoHint, toPhotoHint } from '@/app-layer/usecases/photo-hint';
+import { isPrescriptive } from '@/app-layer/ai/safety/prescriptions';
 import { makeRequestContext } from '../helpers/make-context';
 
 const budget = assertAiBudget as jest.Mock;

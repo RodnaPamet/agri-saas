@@ -10179,7 +10179,7 @@ exports[`API contract — per-schema snapshots schema: DmPersonIdentity 1`] = `
     "displayName",
     "farmName"
   ],
-  "description": "Render «{displayName}, {farmName}» when both are present, the one that is present otherwise, and a NEUTRAL label («Потребител» / \\"Member\\") when both are null. Never an id, never an empty header. The same rules as a channel post’s author."
+  "description": "Who is waiting for the answer, by the same rules as a direct message’s sender: a published display name and the farm they speak as, each null when not public. Never an id. A conversation whose other person has blocked the caller is not listed at all — the inbox’s own silence, which names nobody."
 }"
 `;
 
@@ -12963,6 +12963,10 @@ exports[`API contract — per-schema snapshots schema: FarmBrandDraft 1`] = `
     },
     "hideCrops": {
       "type": "boolean"
+    },
+    "removedByModeration": {
+      "type": "boolean",
+      "description": "True while a moderator has taken the public page down (DSA; owner ruling 2026-12-21). The page is out of public view and \`PUT .../publication\` with \`published: true\` refuses \`FARM_BRAND_REMOVED_BY_MODERATION\` until the decision is reversed. \`published\` keeps the owner’s own switch, so it may read \`true\` here while nothing is public."
     }
   },
   "required": [
@@ -12980,7 +12984,8 @@ exports[`API contract — per-schema snapshots schema: FarmBrandDraft 1`] = `
     "hideTagline",
     "hideAbout",
     "hideOblast",
-    "hideCrops"
+    "hideCrops",
+    "removedByModeration"
   ]
 }"
 `;
@@ -14836,7 +14841,8 @@ exports[`API contract — per-schema snapshots schema: FileReport 1`] = `
     "subjectId": {
       "type": "string",
       "minLength": 1,
-      "maxLength": 200
+      "maxLength": 200,
+      "description": "The id of the thing being reported. For \`PROFILE\` it is the farm HANDLE as it appears in \`/f/{handle}\` — the only identifier a public page carries."
     },
     "reasonCode": {
       "type": "string",
@@ -15664,6 +15670,9 @@ exports[`API contract — per-schema snapshots schema: HomeAwaitingAnswerBlock 1
               "null"
             ],
             "description": "The newest message text, or null when it was deleted."
+          },
+          "from": {
+            "$ref": "#/components/schemas/DmPersonIdentity"
           }
         },
         "required": [
@@ -19369,6 +19378,48 @@ exports[`API contract — per-schema snapshots schema: LocationSmartDefaults 1`]
         "windows"
       ]
     },
+    "diseaseRisk": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "level": {
+          "type": "string",
+          "enum": [
+            "LOW",
+            "MODERATE",
+            "HIGH"
+          ]
+        },
+        "reasonCodes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "params": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "number"
+                }
+              }
+            },
+            "required": [
+              "code",
+              "params"
+            ]
+          }
+        }
+      },
+      "required": [
+        "level",
+        "reasonCodes"
+      ],
+      "description": "Leaf-disease pressure over the recent days, judged exactly as the notification judges it. Only \`HIGH\` is a warning. Null when the block has no recent weather."
+    },
     "nextPlanting": {
       "type": [
         "object",
@@ -19406,6 +19457,7 @@ exports[`API contract — per-schema snapshots schema: LocationSmartDefaults 1`]
     "byParcel",
     "defaultUnitId",
     "sprayWindow",
+    "diseaseRisk",
     "nextPlanting"
   ],
   "description": "Pre-fill hints for the spray-job wizard on this location."
@@ -29224,6 +29276,35 @@ exports[`API contract — per-schema snapshots schema: QueuedModerationNotice 1`
     "subjectNoticeCount": {
       "type": "integer",
       "description": "How many notices name this subject, this one included. DISPLAY ONLY: nothing may order the queue by it. \`notice-score-is-shadow-only\` covers this field for the reason it covers the AI score — \\"order the triage queue by report count\\" looks like an improvement and is a number a brigade can drive."
+    },
+    "farm": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "displayName": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "handle": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "handleChanged": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "displayName",
+        "handle",
+        "handleChanged"
+      ],
+      "description": "For a PROFILE notice, the farm a decision would ACT ON — the one its handle named when the notice was filed — as it stands now: its current public name and address. \`handleChanged\` is true when that address is no longer the \`subjectId\` the notifier reported, i.e. the farm renamed and the old address may now belong to a different farm, so a moderator must not judge the page at \`/f/{subjectId}\`. NULL for every other kind, and for a page that was not live when the notice was filed (a removal of such a notice refuses \`MODERATION_SUBJECT_GONE\`)."
     }
   },
   "required": [
@@ -29236,7 +29317,8 @@ exports[`API contract — per-schema snapshots schema: QueuedModerationNotice 1`
     "anonymous",
     "detail",
     "snapshot",
-    "subjectNoticeCount"
+    "subjectNoticeCount",
+    "farm"
   ]
 }"
 `;
@@ -29303,6 +29385,35 @@ exports[`API contract — per-schema snapshots schema: QueuedNotice 1`] = `
         "captureError"
       ],
       "description": "Whether evidence was captured and, if not, why. \`SUBJECT_NOT_FOUND\` means the content was gone before the capture ran — the normal case for a notice about something real — and \`SUBJECT_KIND_NOT_CAPTURABLE\` means that surface has no capture path yet. The two are distinct so a deleted listing is not confused with a gap in our own code. \`SUBJECT_NOT_VISIBLE\` means a LISTING exists but was hidden when the notice arrived — withdrawn, expired, suppressed for its seller’s account deletion, or removed by a moderator — so its content was deliberately NOT copied: the notifier could not have seen it."
+    },
+    "farm": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "displayName": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "handle": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "handleChanged": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "displayName",
+        "handle",
+        "handleChanged"
+      ],
+      "description": "For a PROFILE notice, the farm a decision would ACT ON — the one its handle named when the notice was filed — as it stands now: its current public name and address. \`handleChanged\` is true when that address is no longer the \`subjectId\` the notifier reported, i.e. the farm renamed and the old address may now belong to a different farm, so a moderator must not judge the page at \`/f/{subjectId}\`. NULL for every other kind, and for a page that was not live when the notice was filed (a removal of such a notice refuses \`MODERATION_SUBJECT_GONE\`)."
     }
   },
   "required": [
@@ -29314,7 +29425,8 @@ exports[`API contract — per-schema snapshots schema: QueuedNotice 1`] = `
     "status",
     "anonymous",
     "detail",
-    "snapshot"
+    "snapshot",
+    "farm"
   ],
   "description": "A notice as the triage queue shows it."
 }"
@@ -36384,6 +36496,64 @@ exports[`API contract — per-schema snapshots schema: VerifyFarmClaimRequest 1`
   },
   "required": [
     "eik"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: WarningExplanation 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "kind": {
+      "type": "string",
+      "enum": [
+        "SPRAY_WINDOW",
+        "DISEASE_RISK"
+      ]
+    },
+    "explanation": {
+      "type": "string"
+    },
+    "factors": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Short facts behind the warning. May be empty."
+    },
+    "confidence": {
+      "type": "string",
+      "enum": [
+        "low",
+        "medium",
+        "high"
+      ]
+    }
+  },
+  "required": [
+    "kind",
+    "explanation",
+    "factors",
+    "confidence"
+  ],
+  "description": "Written by AI, in the caller's language. Always show it as an AI suggestion. A sentence or factor stating an amount of product beside a volume or mass unit or a rate per area, a percentage other than the humidity figures sent, a waiting period, a product name with a formulation code or a mix of products is removed before it is sent; this is a filter on what the model wrote, not a guarantee about every way an amount can be phrased."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: WarningExplanationRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "kind": {
+      "type": "string",
+      "enum": [
+        "SPRAY_WINDOW",
+        "DISEASE_RISK"
+      ]
+    }
+  },
+  "required": [
+    "kind"
   ]
 }"
 `;
