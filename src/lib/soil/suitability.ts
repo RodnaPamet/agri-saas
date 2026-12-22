@@ -40,7 +40,7 @@ export interface VarietySoilDefaults {
  *
  * The shape mirrors `SprayReasonCode` / `DiseaseReason` in `@/lib/agro/rules`
  * exactly, so there is ONE pattern and not two — #2490 established the split
- * (English for the copilot prompt and the audit row, codes for anything a
+ * (English for an AI prompt and the audit row, codes for anything a
  * person reads) and deliberately carved this file out of it.
  *
  * **The pH direction and severity are in the CODE, not in a param.** A
@@ -78,7 +78,7 @@ export interface SuitabilityResult {
     flag: SuitabilityFlag;
     /** Plain-language explanation, advisory in tone. */
     reason: string;
-    /** Structured drivers for the agronomy copilot (the "why"). */
+    /** The drivers behind the flag, as English sentences. */
     reasons: string[];
     /** Structured codes+params — for i18n at the render layer (#2509). */
     reasonCodes: SoilReason[];

@@ -74,6 +74,7 @@ import { env } from '@/env';
  *   copilot-tool-select — the assistant's TOOL-PICKING rounds only (#2670).
  *                       Same tier as `copilot-chat`, cheaper model.
  *   spray-explanation — explain a spray/treatment recommendation.
+ *   warning-explanation — «Обясни» beside a block's weather warning (#3773).
  *   dosage-calc       — compute a chemical dosage (load-bearing: wrong
  *                       numbers are dangerous → premium tier).
  *   regulatory        — regulatory / compliance reasoning (premium).
@@ -84,6 +85,7 @@ export type AiTask =
     | 'copilot-chat'
     | 'copilot-tool-select'
     | 'spray-explanation'
+    | 'warning-explanation'
     | 'dosage-calc'
     | 'regulatory'
     | 'long-horizon'
@@ -206,6 +208,28 @@ const ROUTES: Record<AiTask, AiRoute> = {
             { backend: 'claude', model: CLAUDE_SONNET },
             { backend: 'ollama', model: env.AI_MODEL },
         ],
+    },
+    /*
+     * «Обясни» on a block's warning (#3773) — a short answer over a dozen
+     * figures the server already judged, with a farmer waiting for it.
+     *
+     * `tier: 'cheap'` for the reason above: the tier is the ENTITLEMENT, and a
+     * FREE farm may ask. Claude only, both targets: the consent screen names
+     * that provider, so this must never fail over to another one.
+     *
+     * The whole chain must finish inside the page's wait
+     * (`WARNING_EXPLANATION_CLIENT_TIMEOUT_MS`): two answers (one corrected
+     * retry) × two targets × 15 s is 60 s. At 45 s and one retry it was six
+     * minutes, and the page gave up at 20 s with an English error.
+     */
+    'warning-explanation': {
+        tier: 'cheap',
+        backend: 'claude',
+        model: CLAUDE_HAIKU,
+        maxTokens: 1024,
+        timeoutMs: 15_000,
+        retries: 0,
+        failover: [{ backend: 'claude', model: CLAUDE_SONNET }],
     },
     // Interactive chat — standard reasoning on Sonnet, fail over to Haiku.
     // Every failover stays with the contracted provider (see `routeTable`).
@@ -587,7 +611,7 @@ export async function completeWithRouting<T = unknown>(
             const primaryModel = route.model;
             if (isCacheableCompletion(clampedOpts)) {
                 const cached = await getCachedCompletion<T>(ctx.tenantId, primaryModel, task, clampedOpts);
-                if (cached) {
+                if (cached && (clampedOpts.cacheIf?.(cached) ?? true)) {
                     await finishCompletion(ctx, {
                         task,
                         tier: route.tier,
@@ -736,8 +760,11 @@ export async function completeWithRouting<T = unknown>(
                         const result = external ? rehydrateCompletion(raw, map) : raw;
 
                         // Cache (best-effort; keyed on the PRIMARY route model so
-                        // a failover answer still primes the canonical key).
-                        await setCachedCompletion(ctx.tenantId, primaryModel, task, clampedOpts, result);
+                        // a failover answer still primes the canonical key) —
+                        // unless the caller will refuse this answer.
+                        if (opts.cacheIf?.(result) ?? true) {
+                            await setCachedCompletion(ctx.tenantId, primaryModel, task, clampedOpts, result);
+                        }
 
                         await finishCompletion(ctx, {
                             task,

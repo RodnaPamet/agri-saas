@@ -596,20 +596,23 @@ sudo journalctl -u agrent-db-backup.service -n 50 --no-pager
 ```
 
 The restore path is drilled monthly by
-`infra/scripts/restore-test-dump.sh` via
-`.github/workflows/restore-test.yml` — it restores the newest dump into a
-clean Postgres built from `deploy/postgres/Dockerfile` and runs a validation
-battery, rather than checking that a backup exists. Both products are legs of
-one matrix with `fail-fast: false`, so read both before concluding anything
-about either.
+`infra/scripts/restore-test-dump.sh` and `infra/scripts/restore-test-pitr.sh`,
+which `.github/workflows/restore-test.yml` runs as a regional Cloud Build in
+`europe-west1` (`infra/restore-drill/cloudbuild.yaml`; since 2026-12-22 the
+backups no longer reach a GitHub runner — see docs/backup-restore.md, "Where
+the drill runs"). Each leg restores into a clean Postgres built from
+`deploy/postgres/Dockerfile` and runs a validation battery, rather than
+checking that a backup exists. Only agrent is drilled here since 2026-12-04;
+the matrix keeps `fail-fast: false` for when a second target returns.
 
 **There is no longer an "exit 75 / NOT TESTED" case.** The old drill needed a
 disk and a VM and could fail with `ZONE_RESOURCE_POOL_EXHAUSTED` having said
-nothing about the backup; this one needs only a container in the runner. A red
-run now means a real answer — either the dump is missing its `.globals.sql`
-sibling, which is a BACKUP failure, or the battery failed, which means the
-dump restored into something that is not a working database. The step log
-names which.
+nothing about the backup; this one needs only containers on a Cloud Build
+worker. A red run now means a real answer — either the dump is missing its
+`.globals.sql` sibling, which is a BACKUP failure, or the battery failed,
+which means the dump restored into something that is not a working database.
+The build's log in Cloud Logging names which; the workflow's summary names
+the leg, from the build's result object.
 
 Freshness is NOT this drill's question — the daily `Backup exists` probe owns
 it, because a monthly cadence is what let a total absence go unreported for

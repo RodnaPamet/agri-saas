@@ -150,9 +150,8 @@ export interface AiCompleteOptions<T = unknown> {
      * replacement field to forward this to. `ClaudeProvider` therefore drops
      * it rather than sending a parameter the API would reject.
      *
-     * It is still honoured by `OpenAiCompatibleProvider` and by the
-     * OpenRouter call in `llm-client.ts`, which is why the option stays on
-     * this shared type instead of being deleted.
+     * It is still honoured by `OpenAiCompatibleProvider`, which is why the
+     * option stays on this shared type instead of being deleted.
      *
      * So a caller setting this gets different behaviour per provider. That is
      * stated here because the alternative — a field that looks universal and
@@ -171,6 +170,20 @@ export interface AiCompleteOptions<T = unknown> {
      * timeout). Provider-agnostic — honoured by both backends.
      */
     signal?: AbortSignal;
+    /**
+     * Is this answer fit to keep in the response cache? Read by
+     * `completeWithRouting` and ignored by the providers.
+     *
+     * A caller that checks an answer AFTER the call and refuses some must say
+     * so here, or a refused answer is cached and every press for the next hour
+     * is answered with it without reaching the model (#3787: two refusals
+     * blocked «Обясни» for an hour while the screen said «опитайте след
+     * малко»). A cached answer this refuses is ignored on the way out too.
+     */
+    // Method syntax on purpose: a property typed `(c: AiCompletion<T>) => …`
+    // makes the options invariant in T, and every `AiCompleteOptions<T>` →
+    // `AiCompleteOptions<unknown>` hand-off (cache, providers) stops compiling.
+    cacheIf?(completion: AiCompletion<T>): boolean;
 
     // ── Guardrail hints (feat/ai-guardrails) ─────────────────────────
     // Consumed by `completeWithRouting`, ignored by the providers. All

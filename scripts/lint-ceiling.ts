@@ -600,10 +600,14 @@ export async function main(): Promise<number> {
 // `require.main === module`: the named exports above are imported from a test,
 // and `module` is not defined in a real ESM context.
 if (typeof module !== 'undefined' && require.main === module) {
+    // The exit code, not `process.exit()`: in CI the output is a pipe, and exiting
+    // dropped what was not written yet: the last lines, which say what failed.
     main()
-        .then((code) => process.exit(code))
+        .then((code) => {
+            process.exitCode = code;
+        })
         .catch((err) => {
             console.error('lint ceiling failed to run:', err);
-            process.exit(1);
+            process.exitCode = 1;
         });
 }

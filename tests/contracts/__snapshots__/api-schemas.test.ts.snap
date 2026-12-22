@@ -10144,7 +10144,7 @@ exports[`API contract — per-schema snapshots schema: DmPersonIdentity 1`] = `
     "displayName",
     "farmName"
   ],
-  "description": "Render «{displayName}, {farmName}» when both are present, the one that is present otherwise, and a NEUTRAL label («Потребител» / \\"Member\\") when both are null. Never an id, never an empty header. The same rules as a channel post’s author."
+  "description": "Who is waiting for the answer, by the same rules as a direct message’s sender: a published display name and the farm they speak as, each null when not public. Never an id. A conversation whose other person has blocked the caller is not listed at all — the inbox’s own silence, which names nobody."
 }"
 `;
 
@@ -15635,6 +15635,9 @@ exports[`API contract — per-schema snapshots schema: HomeAwaitingAnswerBlock 1
               "null"
             ],
             "description": "The newest message text, or null when it was deleted."
+          },
+          "from": {
+            "$ref": "#/components/schemas/DmPersonIdentity"
           }
         },
         "required": [
@@ -19340,6 +19343,48 @@ exports[`API contract — per-schema snapshots schema: LocationSmartDefaults 1`]
         "windows"
       ]
     },
+    "diseaseRisk": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "level": {
+          "type": "string",
+          "enum": [
+            "LOW",
+            "MODERATE",
+            "HIGH"
+          ]
+        },
+        "reasonCodes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "params": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "number"
+                }
+              }
+            },
+            "required": [
+              "code",
+              "params"
+            ]
+          }
+        }
+      },
+      "required": [
+        "level",
+        "reasonCodes"
+      ],
+      "description": "Leaf-disease pressure over the recent days, judged exactly as the notification judges it. Only \`HIGH\` is a warning. Null when the block has no recent weather."
+    },
     "nextPlanting": {
       "type": [
         "object",
@@ -19377,6 +19422,7 @@ exports[`API contract — per-schema snapshots schema: LocationSmartDefaults 1`]
     "byParcel",
     "defaultUnitId",
     "sprayWindow",
+    "diseaseRisk",
     "nextPlanting"
   ],
   "description": "Pre-fill hints for the spray-job wizard on this location."
@@ -36389,6 +36435,64 @@ exports[`API contract — per-schema snapshots schema: VerifyFarmClaimRequest 1`
   },
   "required": [
     "eik"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: WarningExplanation 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "kind": {
+      "type": "string",
+      "enum": [
+        "SPRAY_WINDOW",
+        "DISEASE_RISK"
+      ]
+    },
+    "explanation": {
+      "type": "string"
+    },
+    "factors": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Short facts behind the warning. May be empty."
+    },
+    "confidence": {
+      "type": "string",
+      "enum": [
+        "low",
+        "medium",
+        "high"
+      ]
+    }
+  },
+  "required": [
+    "kind",
+    "explanation",
+    "factors",
+    "confidence"
+  ],
+  "description": "Written by AI, in the caller's language. Always show it as an AI suggestion. A sentence or factor stating an amount of product beside a volume or mass unit or a rate per area, a percentage other than the humidity figures sent, a waiting period, a product name with a formulation code or a mix of products is removed before it is sent; this is a filter on what the model wrote, not a guarantee about every way an amount can be phrased."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: WarningExplanationRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "kind": {
+      "type": "string",
+      "enum": [
+        "SPRAY_WINDOW",
+        "DISEASE_RISK"
+      ]
+    }
+  },
+  "required": [
+    "kind"
   ]
 }"
 `;
