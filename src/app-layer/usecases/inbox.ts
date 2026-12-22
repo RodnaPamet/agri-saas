@@ -77,6 +77,11 @@ import { codedBadRequest } from '@/lib/errors/types';
 import type { UserContext } from '@/app-layer/types';
 
 import { whoHasBlockedMe } from './person-blocks';
+import {
+    counterpartyOf,
+    resolveConversationIdentities,
+    type CounterpartyView,
+} from './direct-messages';
 
 /** Matches the exchange inbox's page size, so one screen is one size. */
 export const INBOX_PAGE_SIZE = 20;
@@ -98,6 +103,13 @@ export interface InboxItem {
     readonly awaitingMyAnswer: boolean | null;
     /** Enough to render a row without a second fetch. Shape differs per source. */
     readonly title: string | null;
+    /**
+     * WHO the conversation is with, on a DM row (owner ruling 2026-12-22): the
+     * other person's PUBLISHED display name and the farm they speak as there,
+     * by `person-attribution`'s rules. Null on an exchange row, whose
+     * counterpart is a listing rather than a person.
+     */
+    readonly counterparty: CounterpartyView | null;
 }
 
 export interface InboxPage {
@@ -257,6 +269,11 @@ export async function listInbox(
         }),
     ]);
 
+    // Every DM row's people in THREE queries for the page, never one per row.
+    // Only conversations the user-context-shaped query above already admitted
+    // — the caller's own, with the block filter applied — are asked about.
+    const people = await resolveConversationIdentities(dmRows.map((c) => c.id));
+
     const dmItems: InboxItem[] = dmRows.map((c) => {
         const lastReadAt = c.participants[0]?.lastReadAt ?? null;
         const newest = c.messages[0];
@@ -273,6 +290,7 @@ export async function listInbox(
             // A deleted newest message previews as null rather than as its
             // cleared body, so the row does not render an empty string.
             title: newest && !newest.deletedAt ? newest.body : null,
+            counterparty: counterpartyOf(people.get(c.id), ctx.userId),
         };
     });
 
@@ -288,6 +306,7 @@ export async function listInbox(
             // would read as "already answered".
             awaitingMyAnswer: null,
             title: [t.listing.commodity, t.listing.regionName].filter(Boolean).join(' · ') || null,
+            counterparty: null,
         };
     });
 

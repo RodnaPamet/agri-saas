@@ -90,6 +90,7 @@ export const POST = withApiErrorHandling(
             ...(parsed.data.replyToMessageId
                 ? { replyToMessageId: parsed.data.replyToMessageId }
                 : {}),
+            ...(parsed.data.tenantSlug ? { tenantSlug: parsed.data.tenantSlug } : {}),
         });
         return jsonResponse(sent, {
             status: sent.deduplicated ? 200 : 201,
