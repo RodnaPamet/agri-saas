@@ -112,6 +112,57 @@ describeFn('completing an erased applicator\'s line again keeps the diary\'s cer
         expect(await snapshot(lineB)).toEqual(P_CERTS);
     });
 
+    it('a line reopened BEFORE the erasure keeps what the diary printed when completed again', async () => {
+        // P completes the line while the membership holds nothing, so the
+        // entry stores nulls; the certificates are added later, and the
+        // diary prints them from the membership. The line is then reopened,
+        // P is erased while it is open, and it is completed again.
+        const s = await mkUser('s');
+        await db.tenantMembership.create({ data: { tenantId, userId: s, role: Role.EDITOR, status: MembershipStatus.ACTIVE } });
+        const taskId = await mkTask(s);
+        const lineA = await mkLine(taskId, 'SA');
+        await mkLine(taskId, 'Shold');
+        await markOperationParcel(ctx(), taskId, lineA, 'DONE');
+        expect(await snapshot(lineA)).toEqual({ operatorCertNo: null, agronomistName: null, agronomistCertNo: null });
+        await db.tenantMembership.updateMany({
+            where: { tenantId, userId: s },
+            data: { applicatorCertNo: 'APP-S', agronomistName: 'Агроном S', agronomistCertNo: 'AGR-S' },
+        });
+
+        await markOperationParcel(ctx(), taskId, lineA, 'PENDING');
+        expect((await eraseDue(s)).applied).toBe(true);
+        await markOperationParcel(ctx(), taskId, lineA, 'DONE');
+        expect(await snapshot(lineA)).toEqual({ operatorCertNo: 'APP-S', agronomistName: 'Агроном S', agronomistCertNo: 'AGR-S' });
+    });
+
+    it('a sibling entry holding only empty values is not taken as the snapshot', async () => {
+        // An entry the copy did not reach can hold the three keys with no
+        // values; a parcel added later must keep searching past it.
+        const u = await mkUser('u');
+        await db.tenantMembership.create({
+            data: { tenantId, userId: u, role: Role.EDITOR, status: MembershipStatus.ACTIVE,
+                applicatorCertNo: 'APP-U', agronomistName: 'Агроном U', agronomistCertNo: 'AGR-U' },
+        });
+        const taskId = await mkTask(u);
+        const lineA = await mkLine(taskId, 'UA');
+        const lineB = await mkLine(taskId, 'UB');
+        await mkLine(taskId, 'Uhold');
+        await markOperationParcel(ctx(), taskId, lineA, 'DONE');
+        await markOperationParcel(ctx(), taskId, lineB, 'DONE');
+        expect((await eraseDue(u)).applied).toBe(true);
+        // Line A's entry becomes the EARLIEST sibling and holds empty values.
+        await db.logEntry.updateMany({
+            where: { operationParcelId: lineA, type: 'INPUT_APPLICATION' },
+            data: {
+                occurredAt: new Date('2020-01-01T00:00:00Z'),
+                conditionsJson: { operatorCertNo: null, agronomistName: '', agronomistCertNo: null },
+            },
+        });
+        const lineC = await mkLine(taskId, 'UC');
+        await markOperationParcel(ctx(), taskId, lineC, 'DONE');
+        expect(await snapshot(lineC)).toEqual({ operatorCertNo: 'APP-U', agronomistName: 'Агроном U', agronomistCertNo: 'AGR-U' });
+    });
+
     it('control: a non-erased applicator still snapshots the LIVE membership', async () => {
         const taskId = await mkTask(r);
         const lineA = await mkLine(taskId, 'RA');

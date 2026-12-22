@@ -3200,15 +3200,21 @@ treatment line with NO journal entry has nowhere to hold the copy and prints
 blank afterwards; the outcome counts it as `diary.linesWithoutEntry`. The copy
 is frozen: re-completing or correcting an erased person's line keeps the
 certificates of the prior (or a sibling) snapshot rather than writing nulls
-over them.
+over them. The copy reaches lines of ANY status, so a reopened line completed
+again after the erasure keeps them too.
 
 **Erasure takes the `User` row lock first** (`lockUserRow`, `SELECT … FOR
 UPDATE`) and re-reads the request and the 30-day cutoff under it;
 `cancelAccountDeletion` and `liftSuspension` take the same lock first, so a
-cancel that lands during the sweep is never overwritten. Per affected farm it
-appends one `MEMBER_ACCOUNT_ERASED` audit row on the same transaction (ids and
-counts only), and a farm whose only active owner was erased has its public
-page withdrawn (`FarmBrand` unpublished, `PublicFarmProfile` deleted). An
+cancel that lands during the sweep is never overwritten. Per farm where THIS
+run changed something it appends one `MEMBER_ACCOUNT_ERASED` audit row on the
+same transaction, last and in farm-id order (ids and counts only; a farm left
+long ago with nothing held gets none), and a farm left with no other USABLE
+owner (ACTIVE, not suspended, not erased — the suspension takedown's rule) has
+its public page withdrawn (`FarmBrand` unpublished, `PublicFarmProfile`
+deleted). Google and SharePoint connections the person authorised (their
+`INTEGRATION_CONNECTION_CREATED` row names them) are switched off and their
+credential cleared, and the note on the access key they redeemed is cleared. An
 organisation left without an `ORG_ADMIN` is counted, not prevented — no
 trigger exists for organisations (#3797). Notifications and mail written TO
 OTHER PEOPLE that quote the erased person are not reached; the buyer's

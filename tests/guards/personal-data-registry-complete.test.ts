@@ -543,23 +543,44 @@ describe('§8 other person references and address-like columns', () => {
     const byId: string[] = [];
     const addresses: string[] = [];
     const contents: string[] = [];
+    // A model with exactly ONE row per person — a UNIQUE column that is a FK
+    // to User — makes every text column on it about that person (AccessKey's
+    // «Бележка (за кого е)» note, screening 2026-12-22). Its text columns,
+    // other than ids and the FKs themselves, are the fifth population; a
+    // model the registry deletes whole is exempt, its columns go with it.
+    const oneToOne: string[] = [];
     const allColumns = new Set<string>();
     for (const file of schemaFiles) {
         let model: string | null = null;
+        let fks = new Set<string>();
+        let unique = new Set<string>();
+        let texts: string[] = [];
         for (const line of readFileSync(file, 'utf8').split('\n')) {
             const open = /^model (\w+) \{/.exec(line);
-            if (open) { model = open[1]!; continue; }
-            if (line.startsWith('}')) { model = null; continue; }
+            if (open) { model = open[1]!; fks = new Set(); unique = new Set(); texts = []; continue; }
+            if (line.startsWith('}')) {
+                const deletedWhole = PERSONAL_DATA_REGISTRY.some((r) => r.model === model && r.action === 'DELETE_ROW');
+                if (model && !deletedWhole && [...fks].some((c) => unique.has(c))) {
+                    for (const t of texts) if (!fks.has(t)) oneToOne.push(`${model}.${t}`);
+                }
+                model = null;
+                continue;
+            }
             if (!model) continue;
             const rel = /^\s+\w+\s+User\??\s+@relation\(.*fields:\s*\[([^\]]+)\]/.exec(line);
             if (rel) {
                 for (const c of rel[1]!.split(',').map((x) => x.trim())) {
+                    fks.add(c);
                     if (!PERSON_COLUMN.test(c)) fkToUser.push(`${model}.${c}`);
                 }
             }
+            const uniqueBlock = /^\s+@@unique\(\[(\w+)\]\)/.exec(line);
+            if (uniqueBlock) unique.add(uniqueBlock[1]!);
             const col = /^\s+(\w+)\s+(String|Json)\b/.exec(line);
             if (!col) continue;
             const name = col[1]!;
+            if (/@unique\b/.test(line)) unique.add(name);
+            if (!/@id\b/.test(line)) texts.push(name);
             allColumns.add(`${model}.${name}`);
             if (PERSON_CONTENT.test(name)) contents.push(`${model}.${name}`);
             if (NOT_A_VALUE.test(name)) continue;
@@ -567,13 +588,14 @@ describe('§8 other person references and address-like columns', () => {
             if (ADDRESS.test(name)) addresses.push(`${model}.${name}`);
         }
     }
-    const population = [...new Set([...fkToUser, ...byId, ...addresses, ...contents])].sort();
+    const population = [...new Set([...fkToUser, ...byId, ...addresses, ...contents, ...oneToOne])].sort();
 
     it('prints the three populations, with controls', () => {
         console.log(
             `[personal-data-refs] ${fkToUser.length} FKs to User not spelled …UserId, `
             + `${byId.length} …ById columns, ${addresses.length} address-like columns, `
-            + `${contents.length} name / address / mailbox columns; `
+            + `${contents.length} name / address / mailbox columns, `
+            + `${oneToOne.length} text columns on one-row-per-person models; `
             + `${population.length} distinct, ${Object.keys(OTHER_PERSON_REFERENCES).length} classified`,
         );
         // Controls: one of each kind the screening named.
@@ -584,6 +606,10 @@ describe('§8 other person references and address-like columns', () => {
         expect(contents).toContain('FarmProfile.producerName');
         expect(contents).toContain('TenantNotificationSettings.complianceMailbox');
         expect(contents).toContain('User.emailHash');
+        expect(oneToOne).toContain('AccessKey.note');
+        // PersonProfile is one row per person too, and the registry deletes it
+        // whole, so its columns are not asked about.
+        expect(oneToOne.some((k) => k.startsWith('PersonProfile.'))).toBe(false);
     });
 
     it('classifies every member', () => {

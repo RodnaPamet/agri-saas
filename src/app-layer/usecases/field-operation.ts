@@ -839,8 +839,15 @@ export async function getFieldOperation(ctx: RequestContext, taskId: string) {
  */
 const CERT_SNAPSHOT_KEYS = ['operatorCertNo', 'agronomistName', 'agronomistCertNo'] as const;
 
+/**
+ * A snapshot that HOLDS a certificate: at least one of the three keys with a
+ * non-empty string. Keys present with null or '' do not count — an entry
+ * written while the membership held nothing would otherwise stop the search
+ * for a sibling that does (screening, 2026-12-22). What is accepted is copied
+ * as it stands; nothing here changes a saved value.
+ */
 function hasCertSnapshot(c: Record<string, unknown> | null | undefined): c is Record<string, unknown> {
-    return !!c && CERT_SNAPSHOT_KEYS.some((k) => k in c);
+    return !!c && CERT_SNAPSHOT_KEYS.some((k) => typeof c[k] === 'string' && (c[k] as string) !== '');
 }
 
 function erasedApplicatorCerts(source: Record<string, unknown> | null) {

@@ -77,6 +77,8 @@ import type { DeletionInitiator } from '@prisma/client';
 import { codedForbidden } from '@/lib/errors/types';
 import { getStorageProvider } from '@/lib/storage';
 import { avatarStorageKey } from '@/lib/account/avatar';
+import { GOOGLE_PROVIDER } from '@/app-layer/integrations/providers/google/token';
+import { SHAREPOINT_PROVIDER } from '@/app-layer/integrations/providers/sharepoint/service';
 
 /** How long a person has to change their mind. Owner ruling: 30 days. */
 export const DELETION_GRACE_DAYS = 30;
@@ -166,6 +168,10 @@ export interface ErasureOutcome {
     readonly farmsAudited: number;
     /** Organisations this person was the only ORG_ADMIN of — left with none. */
     readonly orgsLeftWithoutAdmin: number;
+    /** Google / SharePoint connections this person authorised, switched off. */
+    readonly connectionsDisabled: number;
+    /** Access keys this person redeemed whose staff note was cleared. */
+    readonly accessKeyNotesCleared: number;
 }
 
 /**
@@ -209,6 +215,8 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
     let apiKeysRevoked = 0;
     let farmsAudited = 0;
     let orgsLeftWithoutAdmin = 0;
+    let connectionsDisabled = 0;
+    let accessKeyNotesCleared = 0;
 
     const applied = await prisma.$transaction(async (tx) => {
         // FIRST, and under a row lock: the sweep selected this account
@@ -240,41 +248,102 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
         const keys = await revokeCreatedApiKeys(tx, userId);
         apiKeysRevoked = keys.count;
 
+        // The person's memberships as they are BEFORE anything below changes
+        // them (screening, 2026-12-22). The per-farm audit row reports what
+        // THIS run changed, so a farm the person left long ago, where nothing
+        // moves, gets no row; and the farms they owned are read before their
+        // own membership is ended.
+        const before = await tx.tenantMembership.findMany({
+            where: { userId },
+            select: {
+                id: true, tenantId: true, role: true, status: true,
+                applicatorCertNo: true, agronomistName: true, agronomistCertNo: true,
+            },
+            // guardrail-allow: unbounded — one person's memberships, read once at erasure.
+        });
+        const perFarm = new Map<string, FarmChange>();
+        const farm = (t: string) => {
+            if (!perFarm.has(t)) {
+                perFarm.set(t, {
+                    membershipEnded: false, certificatesCleared: false, apiKeysRevoked: 0,
+                    diaryEntriesFilled: 0, connectionsDisabled: 0,
+                });
+            }
+            return perFarm.get(t)!;
+        };
+        for (const [t, n] of keys.byTenant) farm(t).apiKeysRevoked = n;
+
         // BEFORE the membership is touched: the ДНЕВНИК reads this person's
         // certificates from the live membership for entries that carry no
         // copy of their own, so the copy is written first (owner ruling
         // 2026-12-22). Then the membership is cleared and ended.
         const copied = await copyCertificatesIntoDiary(tx, userId);
         diary = { entriesFilled: copied.entriesFilled, linesWithoutEntry: copied.linesWithoutEntry };
+        for (const [t, n] of copied.filledByTenant) farm(t).diaryEntriesFilled = n;
         // Organisations this person is the only ORG_ADMIN of. Nothing stops
         // the deletion below from leaving them without one (no trigger exists
         // for organisations); the count goes in the log so it is seen.
         orgsLeftWithoutAdmin = await countOrgsLeftWithoutAdmin(tx, userId);
         memberships = await clearAndEndMemberships(tx, userId);
 
-        // What changed in each farm, for one audit row per farm (below).
-        const memberRows = await tx.tenantMembership.findMany({
-            where: { userId },
-            select: { id: true, tenantId: true, status: true },
-            // guardrail-allow: unbounded — one person's memberships, read once at erasure.
-        });
-        const perFarm = new Map<string, { membershipId?: string; membershipEnded: boolean; apiKeysRevoked: number; diaryEntriesFilled: number; pageUnpublished?: boolean }>();
-        const farm = (t: string) => {
-            if (!perFarm.has(t)) perFarm.set(t, { membershipEnded: false, apiKeysRevoked: 0, diaryEntriesFilled: 0 });
-            return perFarm.get(t)!;
-        };
-        for (const m of memberRows) {
+        // Which memberships THIS run ended: rows that were not REMOVED before
+        // and are now. A farm left long ago is not reported as ended again.
+        const endable = before.filter((m) => m.status !== 'REMOVED');
+        const nowRemoved = new Set(
+            endable.length === 0 ? [] : (await tx.tenantMembership.findMany({
+                where: { id: { in: endable.map((m) => m.id) }, status: 'REMOVED' },
+                select: { id: true },
+                // guardrail-allow: unbounded — bounded by the person's memberships above.
+            })).map((r) => r.id),
+        );
+        for (const m of before) {
             const f = farm(m.tenantId);
             f.membershipId = m.id;
-            f.membershipEnded = m.status === 'REMOVED';
+            f.membershipEnded = nowRemoved.has(m.id);
+            f.certificatesCleared = Boolean(m.applicatorCertNo || m.agronomistName || m.agronomistCertNo);
         }
-        for (const [t, n] of keys.byTenant) farm(t).apiKeysRevoked = n;
-        // A farm whose only ACTIVE OWNER this was has nobody left to answer
-        // for its public page: take it down now (screening, 2026-12-22).
-        const soleOwnerFarms = memberRows.filter((m) => m.status === 'ACTIVE').map((m) => m.tenantId);
-        for (const t of await unpublishFarmPages(tx, soleOwnerFarms)) farm(t).pageUnpublished = true;
-        for (const [t, n] of copied.filledByTenant) farm(t).diaryEntriesFilled = n;
-        farmsAudited = await auditErasurePerFarm(tx, userId, perFarm);
+
+        // A farm this person owned with NO other usable owner — none ACTIVE,
+        // or every other one suspended or erased — has nobody left to answer
+        // for its public page: take it down now. The same rule as a
+        // suspension's takedown (#3759, `withdrawSoleOwnerFarmPagesOnTx`).
+        const owned = before.filter((m) => m.role === 'OWNER' && m.status === 'ACTIVE').map((m) => m.tenantId);
+        const covered = new Set(
+            owned.length === 0 ? [] : (await tx.tenantMembership.findMany({
+                where: {
+                    tenantId: { in: owned },
+                    role: 'OWNER',
+                    status: 'ACTIVE',
+                    userId: { not: userId },
+                    user: { suspendedAt: null, pseudonymisedAt: null },
+                },
+                select: { tenantId: true },
+                take: 1000,
+            })).map((o) => o.tenantId),
+        );
+        const withoutOwner = owned.filter((t) => !covered.has(t));
+        for (const t of await unpublishFarmPages(tx, withoutOwner)) farm(t).pageUnpublished = true;
+
+        // Google / SharePoint connections this person authorised. The token
+        // is THEIR account's (`completeGoogleConnect` stores the consenting
+        // person's grant), so farm documents would go on being copied into
+        // their private Drive after they are gone. Switched off and the
+        // credential cleared; the row stays so the farm's admin sees it and
+        // can reconnect with their own account.
+        for (const [t, n] of await disableAuthorisedConnections(tx, userId)) {
+            farm(t).connectionsDisabled = n;
+            connectionsDisabled += n;
+        }
+
+        // An access key this person redeemed carries staff's note of who it
+        // was for («Бележка (за кого е)») — usually their name — and is tied
+        // one-to-one to their account through `usedById`. The row stays as
+        // the platform's record of the grant; the note goes.
+        accessKeyNotesCleared = (await tx.accessKey.updateMany({
+            where: { usedById: userId, note: { not: null } },
+            data: { note: null },
+        })).count;
+        pseudonymised.AccessKey = accessKeyNotesCleared;
 
         for (const entry of PERSONAL_DATA_REGISTRY) {
             if (!entry.action) continue;  // RETAIN — see the docblock.
@@ -412,6 +481,12 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
                 WHERE lower("complianceMailbox") = lower(${address})`;
         }
 
+        // One audit row per farm where this run changed something, LAST and
+        // in farm-id order: each takes that farm's chain lock until COMMIT,
+        // so the locks are held as briefly as possible and always taken in
+        // the same order.
+        farmsAudited = await auditErasurePerFarm(tx, userId, perFarm);
+
         await tx.user.update({
             where: { id: userId },
             data: {
@@ -463,18 +538,22 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
         // The attachment BYTES, on the same terms as the avatar: after the
         // commit, best effort, and with nothing left pointing at them — the
         // columns were cleared inside the transaction.
-        let attachmentDeleteFailures = 0;
+        // A failed delete leaves bytes nothing points at, and nothing would
+        // find them again: the keys are logged so an operator can remove
+        // them by hand. A key is a storage locator, not content.
+        const failedKeys: string[] = [];
         for (const key of attachmentKeys) {
             try {
                 await getStorageProvider().delete(key);
             } catch {
-                attachmentDeleteFailures += 1;
+                failedKeys.push(key);
             }
         }
-        if (attachmentDeleteFailures > 0) {
+        if (failedKeys.length > 0) {
             logger.warn('account-erasure.attachment_delete_failed', {
                 component: 'account-erasure', userId,
-                failed: attachmentDeleteFailures, total: attachmentKeys.length,
+                failed: failedKeys.length, total: attachmentKeys.length,
+                storageKeys: failedKeys,
             });
         }
     }
@@ -492,9 +571,14 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
         apiKeysRevoked,
         farmsAudited,
         orgsLeftWithoutAdmin,
+        connectionsDisabled,
+        accessKeyNotesCleared,
     });
 
-    return { userId, applied, deleted, pseudonymised, blocked, diary, memberships, apiKeysRevoked, farmsAudited, orgsLeftWithoutAdmin };
+    return {
+        userId, applied, deleted, pseudonymised, blocked, diary, memberships, apiKeysRevoked,
+        farmsAudited, orgsLeftWithoutAdmin, connectionsDisabled, accessKeyNotesCleared,
+    };
 }
 
 /**
@@ -589,20 +673,41 @@ async function unpublishFarmPages(tx: TxClient, tenantIds: string[]): Promise<st
     return brands.map((b) => b.tenantId);
 }
 
+/** What the erasure changed in one farm, for its audit row. */
+interface FarmChange {
+    membershipId?: string;
+    membershipEnded: boolean;
+    certificatesCleared: boolean;
+    apiKeysRevoked: number;
+    diaryEntriesFilled: number;
+    connectionsDisabled: number;
+    pageUnpublished?: boolean;
+}
+
+function farmChanged(f: FarmChange): boolean {
+    return f.membershipEnded || f.certificatesCleared || f.apiKeysRevoked > 0
+        || f.diaryEntriesFilled > 0 || f.connectionsDisabled > 0
+        || f.pageUnpublished === true;
+}
+
 /**
- * One `AuditLog` row per farm the erasure changed (screening, 2026-12-22),
- * on the erasure's own transaction: the farm's members and admins can see
- * that a member's access ended, how many of their API keys stopped working,
- * and how many diary entries received their certificates. Ids and counts
- * only — never a name or an address, because the row outlives the person.
+ * One `AuditLog` row per farm where the erasure CHANGED something
+ * (screening, 2026-12-22), on the erasure's own transaction, in farm-id
+ * order: the farm's members and admins can see that a member's access ended,
+ * how many of their API keys stopped working, how many diary entries received
+ * their certificates, and which connections they had authorised were switched
+ * off. A farm where nothing moved — left long ago, nothing held — gets none.
+ * Ids and counts only — never a name or an address, because the row outlives
+ * the person.
  */
 async function auditErasurePerFarm(
     tx: TxClient,
     userId: string,
-    perFarm: Map<string, { membershipId?: string; membershipEnded: boolean; apiKeysRevoked: number; diaryEntriesFilled: number; pageUnpublished?: boolean }>,
+    perFarm: Map<string, FarmChange>,
 ): Promise<number> {
     let written = 0;
-    for (const [tenantId, f] of perFarm) { // guardrail-allow: n+1 — one chained write per farm, on the caller's transaction.
+    const farms = [...perFarm.entries()].filter(([, f]) => farmChanged(f)).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    for (const [tenantId, f] of farms) { // guardrail-allow: n+1 — one chained write per farm, on the caller's transaction.
         await appendAuditEntry(
             {
                 tenantId,
@@ -618,8 +723,10 @@ async function auditErasurePerFarm(
                     targetUserId: userId,
                     after: {
                         membershipEnded: f.membershipEnded,
+                        certificatesCleared: f.certificatesCleared,
                         apiKeysRevoked: f.apiKeysRevoked,
                         diaryEntriesFilled: f.diaryEntriesFilled,
+                        connectionsDisabled: f.connectionsDisabled,
                         publicPageUnpublished: f.pageUnpublished === true,
                     },
                 },
@@ -630,6 +737,46 @@ async function auditErasurePerFarm(
         written += 1;
     }
     return written;
+}
+
+/** Providers whose stored credential is a PERSON's delegated grant. */
+const PERSON_AUTHORISED_PROVIDERS = [GOOGLE_PROVIDER, SHAREPOINT_PROVIDER];
+
+/**
+ * Switch off the Google and SharePoint connections this person authorised,
+ * and clear their stored credential. Returns the count per farm.
+ *
+ * The link is the connection's creation audit row: `completeGoogleConnect`
+ * and `completeSharePointConnect` create the row with the consenting person's
+ * token and log `INTEGRATION_CONNECTION_CREATED` with their user id, in the
+ * same transaction. Neither flow re-authorises an existing row in place (a
+ * new consent is a new row), so the creator is the person whose grant the
+ * row holds. The audit row is read, never written.
+ */
+async function disableAuthorisedConnections(tx: TxClient, userId: string): Promise<Map<string, number>> {
+    const created = await tx.auditLog.findMany({
+        where: { userId, entity: 'IntegrationConnection', action: 'INTEGRATION_CONNECTION_CREATED' },
+        select: { entityId: true },
+        // guardrail-allow: unbounded — the connections one person created, read once at erasure.
+    });
+    const byTenant = new Map<string, number>();
+    if (created.length === 0) return byTenant;
+    const live = await tx.integrationConnection.findMany({
+        where: {
+            id: { in: [...new Set(created.map((c) => c.entityId))] },
+            provider: { in: PERSON_AUTHORISED_PROVIDERS },
+            OR: [{ isEnabled: true }, { secretEncrypted: { not: null } }],
+        },
+        select: { id: true, tenantId: true },
+        // guardrail-allow: unbounded — bounded by the rows above.
+    });
+    if (live.length === 0) return byTenant;
+    await tx.integrationConnection.updateMany({
+        where: { id: { in: live.map((c) => c.id) } },
+        data: { isEnabled: false, secretEncrypted: null },
+    });
+    for (const c of live) byTenant.set(c.tenantId, (byTenant.get(c.tenantId) ?? 0) + 1);
+    return byTenant;
 }
 
 /**
@@ -655,10 +802,11 @@ interface DiaryCopyOutcome {
     /** Diary entries that received this person's certificates. */
     readonly entriesFilled: number;
     /**
-     * This person's DONE register lines (spray, fertilising) with NO journal
-     * entry to write into. The ДНЕВНИК fell back to the live membership for
-     * these, and after erasure it prints a blank: there is no row to hold the
-     * copy. Counted, never hidden.
+     * This person's DONE register lines with NO journal entry to write into.
+     * The ДНЕВНИК fell back to the live membership for these, and after
+     * erasure it prints a blank. Counted, never hidden. Creating an entry to
+     * hold the copy was measured and has visible effects elsewhere, so it is
+     * an owner decision (screening, 2026-12-22).
      */
     readonly linesWithoutEntry: number;
 }
@@ -679,13 +827,16 @@ interface DiaryCopyOutcome {
  * rule, and what prints the moment before erasure prints after it. A saved
  * value is never changed, because `lineCertificates` returns it unchanged.
  *
- *   - Lines: DONE register lines, task not deleted, in farms where this
- *     person's membership holds anything, whose applicator is this person.
+ *   - Lines: register lines of ANY status, task not deleted, in farms where
+ *     this person's membership holds anything, whose applicator is this
+ *     person. A reopened line does not print today, but completing it again
+ *     after the erasure keeps what its entry holds (`markOperationParcel`),
+ *     so its entry is copied too.
  *   - Entries: the line's `INPUT_APPLICATION` entries holding a snapshot
  *     object, each against its own snapshot; when the line has none, every
  *     entry (the diary then prints the membership alone).
- *   - A line with no entry has nowhere to hold the copy and prints blank
- *     afterwards: counted, never hidden.
+ *   - A DONE line with NO entry has nowhere to hold the copy and prints
+ *     blank afterwards: counted, never hidden.
  *
  * The copy is frozen: re-completing or correcting the line later keeps it
  * (`markOperationParcel` keeps an erased applicator's prior snapshot).
@@ -705,15 +856,23 @@ async function copyCertificatesIntoDiary(tx: TxClient, userId: string): Promise<
             .filter((m) => m.applicatorCertNo || m.agronomistName || m.agronomistCertNo)
             .map((m) => [m.tenantId, m] as const),
     );
-    if (memberByTenant.size === 0) return { entriesFilled: 0, linesWithoutEntry: 0, filledByTenant };
+    if (memberByTenant.size === 0) {
+        return { entriesFilled: 0, linesWithoutEntry: 0, filledByTenant };
+    }
     const tenantIds = [...memberByTenant.keys()];
 
     // The applicator is the assignee, else whoever marked the line. So: lines
     // assigned to this person, plus unassigned lines this person marked.
-    const lineWhere = { tenantId: { in: tenantIds }, status: 'DONE' as const };
+    // ANY status: a reopened line keeps its entry, and completing it again
+    // after the erasure keeps what that entry holds.
+    const lineWhere = { tenantId: { in: tenantIds } };
+    const lineSelect = {
+        id: true, tenantId: true, status: true,
+        task: { select: { operationType: true, title: true } },
+    } as const;
     const assigned = await tx.operationParcel.findMany({
         where: { ...lineWhere, task: { assigneeUserId: userId, deletedAt: null } },
-        select: { id: true, tenantId: true, task: { select: { operationType: true, title: true } } },
+        select: lineSelect,
         // guardrail-allow: unbounded — one person's assigned lines, read once at erasure.
     });
     const marked = await tx.logEntry.findMany({
@@ -723,18 +882,16 @@ async function copyCertificatesIntoDiary(tx: TxClient, userId: string): Promise<
             createdByUserId: userId,
             operationParcel: { ...lineWhere, task: { assigneeUserId: null, deletedAt: null } },
         },
-        select: {
-            operationParcel: {
-                select: { id: true, tenantId: true, task: { select: { operationType: true, title: true } } },
-            },
-        },
+        select: { operationParcel: { select: lineSelect } },
         // guardrail-allow: unbounded — one person's own journal entries, read once at erasure.
     });
     const byId = new Map<string, (typeof assigned)[number]>();
     for (const l of assigned) byId.set(l.id, l);
     for (const m of marked) if (m.operationParcel) byId.set(m.operationParcel.id, m.operationParcel);
     const lines = [...byId.values()].filter((l) => isInBabhRegister(resolveOperationType(l.task)));
-    if (lines.length === 0) return { entriesFilled: 0, linesWithoutEntry: 0, filledByTenant };
+    if (lines.length === 0) {
+        return { entriesFilled: 0, linesWithoutEntry: 0, filledByTenant };
+    }
     const tenantByLine = new Map(lines.map((l) => [l.id, l.tenantId]));
 
     const entries = await tx.logEntry.findMany({
@@ -745,7 +902,7 @@ async function copyCertificatesIntoDiary(tx: TxClient, userId: string): Promise<
     const isSnapshot = (v: unknown): v is Record<string, unknown> =>
         v != null && typeof v === 'object' && !Array.isArray(v);
     const withEntry = new Set(entries.map((e) => e.operationParcelId));
-    const linesWithoutEntry = lines.filter((l) => !withEntry.has(l.id)).length;
+    const linesWithoutEntry = lines.filter((l) => l.status === 'DONE' && !withEntry.has(l.id)).length;
     // The diary reads a snapshot object when the line has one; an entry
     // without one is then never read, so it is left alone.
     const snapshotted = new Set(
@@ -778,6 +935,7 @@ async function copyCertificatesIntoDiary(tx: TxClient, userId: string): Promise<
         entriesFilled += 1;
         filledByTenant.set(e.tenantId, (filledByTenant.get(e.tenantId) ?? 0) + 1);
     }
+
     return { entriesFilled, linesWithoutEntry, filledByTenant };
 }
 

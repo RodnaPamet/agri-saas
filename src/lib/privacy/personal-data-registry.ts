@@ -812,7 +812,10 @@ export const TENANT_SCOPED_PERSONAL_DATA: readonly TenantScopedEntry[] = [
             + 'and both certificate numbers are cleared and the membership ended — '
             + 'except a farm\'s only ACTIVE OWNER, whose row stays (cleared) because '
             + 'the last-OWNER trigger would block the erasure. invitedByUserId is '
-            + 'attribution on SOMEBODY ELSE\'s membership and stays.',
+            + 'attribution on SOMEBODY ELSE\'s membership and stays. The person\'s '
+            + 'name typed as ANOTHER member\'s agronomist (agronomistName on that '
+            + 'member\'s row) also stays: it is free text with no id to match, it '
+            + 'prints on that member\'s treatments, and the farm must keep the register.',
     },
     {
         model: 'FarmIdentityClaim',
@@ -966,6 +969,18 @@ export const OTHER_PERSON_REFERENCES: Readonly<Record<string, ReferenceEntry>> =
     'AccessKey.usedById': {
         decision: 'KEEP',
         reason: 'Which key admitted which account: the platform\'s record of an access grant, pointing at an emptied User row.',
+    },
+    'AccessKey.note': {
+        decision: 'CLEARED',
+        reason: 'Staff\'s note of who the key was for («Бележка (за кого е)»), usually the person\'s name, tied one-to-one to their account through the unique usedById. Cleared on the key the person redeemed; the row stays as the record of the grant (screening, 2026-12-22).',
+    },
+    'AccessKey.code': {
+        decision: 'NOT_A_PERSON',
+        reason: 'The generated key itself («AGR-7KQ2-M9XD»), random letters and digits chosen by the platform; spent once redeemed and says nothing about anyone.',
+    },
+    'IntegrationConnection.secretEncrypted': {
+        decision: 'CLEARED',
+        reason: 'A Google or SharePoint connection holds the OAuth grant of the person who authorised it, so farm documents would keep going into their private Drive. Each connection whose creation audit row names the person is switched off and its credential cleared; the row stays so an admin can reconnect with their own account (screening, 2026-12-22).',
     },
     'EvidenceReview.reviewerId': {
         decision: 'KEEP',

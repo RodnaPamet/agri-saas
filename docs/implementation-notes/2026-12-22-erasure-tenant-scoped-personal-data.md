@@ -209,3 +209,43 @@ No migration.
 - **The export caps assistant turns** (`TURN_LIMIT`) with `turnsTruncated` on
   each conversation, and splits the usage line: product events go after their
   own 90 days, AI usage loses the name at erasure.
+
+## Third screening (same PR)
+
+- **Access-key note.** `AccessKey.note` («Бележка (за кого е)») is staff's
+  note of whom a key was for, usually a name, tied one-to-one to the account
+  by the unique `usedById`. Erasure clears it on the key the person redeemed;
+  the row stays as the record of the grant. §8 of the registry guard gained a
+  fifth population that finds this class: text columns on a model with ONE
+  row per person (a unique FK to `User`), unless the registry deletes the
+  model whole.
+- **Reopened lines.** The diary copy reaches the person's register lines of
+  any status. A reopened line keeps its entry, and completing it again after
+  the erasure keeps what that entry holds. `hasCertSnapshot` now requires a
+  non-empty value, so an entry whose keys hold null or '' does not stop the
+  search for a sibling that holds values. Neither changes a saved value.
+- **Per-farm audit rows describe this run.** The memberships are read before
+  anything ends them; `membershipEnded` is true only for a row this run ended,
+  and a farm where nothing changed gets no row. The rows are written last,
+  just before the `User` update, in farm-id order, so the chain locks are held
+  briefly and always taken in the same order.
+- **Farm page by the usable-owner rule.** A farm the person owned loses its
+  public page unless another ACTIVE owner is neither suspended nor erased —
+  the rule a suspension's takedown uses (#3759).
+- **Google and SharePoint.** A connection holds the grant of the person who
+  authorised it, so documents kept going into their private Drive. The
+  connections whose `INTEGRATION_CONNECTION_CREATED` audit row names the
+  person are switched off and their credential cleared, counted in the farm's
+  audit row. Neither flow re-authorises a row in place, so the creator is the
+  grant's owner. The grant at Google or Microsoft is the person's to revoke.
+- **Attachment keys.** A storage delete that fails after COMMIT logs the keys,
+  so an operator can remove the bytes by hand.
+- **Not done: an entry for a line that has none.** A DONE line with no journal
+  entry prints the membership, and blank after erasure. Creating an
+  `INPUT_APPLICATION` entry to hold the copy was measured and is NOT
+  invisible: the season recap's activity count, the satellite briefing's
+  journal count and possibly the journaling streak move; a later
+  re-completion of that line finds the entry and records no stock
+  consumption (`recordInputApplication` answers `already_applied`); and with
+  a fresh treatment handle a withdrawal orphans it into the journal list. The
+  line stays counted in `linesWithoutEntry`; the decision went to the owner.

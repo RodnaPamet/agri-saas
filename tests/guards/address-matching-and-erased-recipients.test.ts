@@ -98,8 +98,10 @@ describe('§1 no case-insensitive filter inside a write', () => {
  *   - every membership read in jobs, notifiers and `src/lib/platform/`;
  *   - in usecases, a read that picks by role (`OWNER` / `ADMIN`) among ACTIVE
  *     members — the shape of "who should hear about this".
- * A read keyed on ONE named person (`userId: <value>`) is a check about that
- * person, not a pick, and is out of scope.
+ * A read keyed on ONE named person (`userId: <value>`), or on ONE membership
+ * row by its own id (`id: <value>`), is a check about that person or row, not
+ * a pick, and is out of scope. `id: { in: [...] }` names several rows and
+ * stays in scope.
  */
 const RECIPIENT_ROOTS = ['src/app-layer/jobs/', 'src/app-layer/notifications/', 'src/lib/platform/'];
 const USECASE_ROOT = 'src/app-layer/usecases/';
@@ -112,7 +114,11 @@ const NOT_A_RECIPIENT_READ: Record<string, string> = {
 
 const READ = /\.tenantMembership\.(findMany|findFirst)\s*\(/g;
 // `userId: x` or the shorthand `{ userId, … }` — one named person's rows.
-const KEYED_ON_ONE_PERSON = /\buserId\s*:\s*(?!\{)|[{,]\s*userId\s*[,}]/;
+// The lookahead skips the spaces itself: `\s*(?!\{)` would backtrack over
+// them and read `userId: { in: [...] }` (several people) as one.
+const KEYED_ON_ONE_PERSON = /\buserId\s*:(?!\s*\{)|[{,]\s*userId\s*[,}]/;
+// `id: x` or the shorthand `{ id, … }` — one membership row by its own key.
+const KEYED_ON_ONE_ROW = /[{,]\s*id\s*:(?!\s*\{)|[{,]\s*id\s*[,}]/;
 const PICKS_BY_ROLE = /role\s*:\s*(\{\s*in\s*:\s*\[[^\]]*'(OWNER|ADMIN)'|'(OWNER|ADMIN)')/;
 
 /** The `where: { … }` object of a call's arguments, or '' when it has none inline. */
@@ -130,7 +136,8 @@ function whereOf(args: string): string {
 function inScope(rel: string, args: string): boolean {
     // Only the WHERE says whom the read is about; `select: { userId: true }`
     // must not make a pick look keyed.
-    if (KEYED_ON_ONE_PERSON.test(whereOf(args))) return false;
+    const where = whereOf(args);
+    if (KEYED_ON_ONE_PERSON.test(where) || KEYED_ON_ONE_ROW.test(where)) return false;
     if (RECIPIENT_ROOTS.some((r) => rel.startsWith(r))) return true;
     return rel.startsWith(USECASE_ROOT) && PICKS_BY_ROLE.test(args) && /status\s*:\s*'ACTIVE'/.test(args);
 }
@@ -170,16 +177,27 @@ describe('§3 membership-picked people exclude erased accounts', () => {
         }
     });
 
-    it('the detector sees an unfiltered pick, in a job and in a usecase, and skips a keyed check', () => {
+    it('the detector sees an unfiltered pick, in a job and in a usecase, and skips a keyed check or one row by id', () => {
         const src = [
             { rel: 'src/app-layer/jobs/x.ts', code: "await prisma.tenantMembership.findFirst({ where: { status: 'ACTIVE' } });" },
             { rel: 'src/app-layer/usecases/y.ts', code: "await db.tenantMembership.findMany({ where: { tenantId, status: 'ACTIVE', role: { in: ['OWNER', 'ADMIN'] } } });" },
             { rel: 'src/app-layer/usecases/z.ts', code: "await db.tenantMembership.findFirst({ where: { tenantId, userId: ctx.userId, status: 'ACTIVE', role: 'OWNER' } });" },
             { rel: 'src/app-layer/jobs/w.ts', code: "await db.tenantMembership.findFirst({ where: { userId: p.id, tenantId, status: 'ACTIVE' } });" },
+            // One row by its own id: a check about that row, not a pick.
+            { rel: 'src/app-layer/jobs/v.ts', code: "await db.tenantMembership.findFirst({ where: { id: membershipId, tenantId, status: 'ACTIVE' } });" },
+            { rel: 'src/app-layer/jobs/u.ts', code: "await db.tenantMembership.findFirst({ where: { tenantId, id, status: 'ACTIVE' } });" },
+            // Several rows by id stay a pick; `tenantId:` must not read as `id:`.
+            { rel: 'src/app-layer/jobs/t.ts', code: "await db.tenantMembership.findMany({ where: { id: { in: ids }, status: 'ACTIVE' } });" },
+            { rel: 'src/app-layer/jobs/s.ts', code: "await db.tenantMembership.findMany({ where: { tenantId: t, status: 'ACTIVE' } });" },
+            { rel: 'src/app-layer/jobs/r.ts', code: "await db.tenantMembership.findMany({ where: { userId: { in: people }, status: 'ACTIVE' } });" },
         ];
         expect(recipientReadsWithoutErasureFilter(src)).toEqual({
-            reads: 2,
-            unfiltered: ['src/app-layer/jobs/x.ts:1 findFirst', 'src/app-layer/usecases/y.ts:1 findMany'],
+            reads: 5,
+            unfiltered: [
+                'src/app-layer/jobs/x.ts:1 findFirst', 'src/app-layer/usecases/y.ts:1 findMany',
+                'src/app-layer/jobs/t.ts:1 findMany', 'src/app-layer/jobs/s.ts:1 findMany',
+                'src/app-layer/jobs/r.ts:1 findMany',
+            ],
         });
     });
 });
