@@ -32,8 +32,12 @@ row. Nothing else on the path refuses them: the disposable-domain list only
 catches listed domains, and a bot can send `acceptedTerms: true` as easily as a
 person can tick a box.
 
-**Turnstile is the control that closes it, and it is dormant.** P3.5c shipped it
-deliberately so — the keys are the owner's to add, and no deploy is needed, just
+**Turnstile is the control that closes it, and it is dormant.** It is wired in
+`POST /api/auth/register/start` (`verifyTurnstile`, after the terms and age
+checks and before the password is hashed or the address looked up), and it
+answers `skipped` — warning once per process — until `TURNSTILE_SECRET_KEY` is
+set. Setting it is on the owner's pre-launch hardening list (ADR 0002 OD49,
+2026-12-21). P3.5c shipped it deliberately dormant — the keys are the owner's to add, and no deploy is needed, just
 the environment variables. The third and fourth rows are what setting them buys.
 The fourth row matters on its own: once a secret is configured, a request with
 no token at all is refused rather than treated as a skip.
@@ -92,7 +96,9 @@ RATE_LIMIT_ENABLED=1 RATE_LIMIT_MODE=memory npm run start
 
 Then drive it with any HTTP tool that can vary a header — the shape is one POST
 to `/api/auth/register/start` per attempt, carrying a distinct
-`X-Forwarded-For`, a unique email, `acceptedTerms: true` and the current
+`X-Forwarded-For`, a unique email, `acceptedTerms: true`, `ageConfirmed: true`
+(required of every new account since OD33 — without it every attempt is a
+`400 age_not_confirmed`, which reads as the control working) and the current
 `termsVersion` (render `/terms` to read it, or send a wrong one once and take
 `currentVersion` from the `400`).
 
