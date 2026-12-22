@@ -84,11 +84,13 @@ import { useTranslations } from 'next-intl';
 import * as React from 'react';
 
 import { composeHandlers, useLongPress, useSwipeAction } from '@/components/ui/hooks';
+import Image from 'next/image';
+
 import { IconAction } from '@/components/ui/icon-action';
 // nucleo, not the legacy icon package — see the note in
 // `message-composer.tsx`. `MessageSmile` rather than `FaceSmile`: the
 // control reacts to THIS message.
-import { ArrowTurnLeft, Flag, MessageSmile } from '@/components/ui/icons/nucleo';
+import { ArrowTurnLeft, Flag, MessageSmile, UserXmark } from '@/components/ui/icons/nucleo';
 import { cn } from '@/lib/cn';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 
@@ -105,6 +107,29 @@ export interface MessageBubbleProps {
      * would still be reachable.
      */
     readonly action?: { label: string; href: string } | null;
+    /**
+     * A photograph or a voice note carried by this message (channel posts,
+     * P9.6; pre-launch ruling 2026-12-21).
+     *
+     * `src` is an EGRESS ROUTE the caller has already chosen — for a channel
+     * post `GET /api/social/channel-posts/{id}/attachment`, which authorises
+     * by MEMBERSHIP and refuses a banned member (#3719). This component never
+     * builds a URL: which route serves the bytes is an authorisation decision,
+     * and a primitive that guessed it would be a second spelling of it.
+     *
+     * `withheld` is the honest state for a reader the route WOULD refuse — a
+     * non-member reading a public channel. The API contract forbids a broken
+     * player or an image placeholder for them, and an empty bubble would read
+     * as a post with nothing in it, so the caller passes one sentence saying
+     * why there is nothing to show.
+     *
+     * NOT rendered on a deleted message: the view already strips the
+     * attachment of a hidden post, and this is the second layer.
+     */
+    readonly attachment?:
+        | { readonly kind: 'image' | 'audio'; readonly src: string; readonly label: string }
+        | { readonly kind: 'withheld'; readonly label: string }
+        | null;
     readonly createdAt: Date;
     readonly editedAt?: Date | null;
     readonly deletedAt?: Date | null;
@@ -144,6 +169,19 @@ export interface MessageBubbleProps {
     /** Accessible name for the report control. Required when it renders. */
     readonly reportLabel?: string;
     /**
+     * «Блокирай потребителя» for THIS message's sender. The dialog belongs to
+     * the page, as the report dialog does. Omitted ⇒ no control.
+     *
+     * Gated here exactly as `onRequestReport` is — never on your own message
+     * (the API refuses a self-block) and never on a deleted one, whose author
+     * line is withheld so the reader does not know who they would be blocking.
+     * A caller that must not offer it on some messages (a platform-written
+     * channel CARD) omits it for those.
+     */
+    readonly onRequestBlock?: () => void;
+    /** Accessible name for the block control. Required when it renders. */
+    readonly blockLabel?: string;
+    /**
      * Quote THIS message in the composer (#2829). The composer's quoted state
      * belongs to the page, as the reaction picker and the report dialog do.
      * Omitted ⇒ neither the gesture nor the button renders.
@@ -179,6 +217,7 @@ export interface MessageBubbleProps {
 export function MessageBubble({
     body,
     action,
+    attachment,
     createdAt,
     editedAt,
     deletedAt,
@@ -191,6 +230,8 @@ export function MessageBubble({
     reactionsLabel,
     onRequestReport,
     reportLabel,
+    onRequestBlock,
+    blockLabel,
     onRequestReply,
     replyLabel,
     replyTo,
@@ -207,6 +248,8 @@ export function MessageBubble({
     // NOT on your own message and NOT on a deleted one — see the prop's
     // docblock. `mine` is the half a caller would forget.
     const canReport = Boolean(onRequestReport) && !isDeleted && !mine;
+    // The same two exclusions, for the same reasons — see the prop.
+    const canBlock = Boolean(onRequestBlock) && !isDeleted && !mine;
     // Own messages INCLUDED — see the prop's docblock for why this one
     // differs from `canReport`.
     const canReply = Boolean(onRequestReply) && !isDeleted;
@@ -324,6 +367,9 @@ export function MessageBubble({
                         (pressing || armed) && 'border-border-emphasis',
                     )}
                 >
+                    {!isDeleted && attachment ? (
+                        <BubbleAttachment attachment={attachment} hasBody={Boolean(body)} />
+                    ) : null}
                     {isDeleted ? t('messageDeleted') : body}
                     {/*
                       * The action, INSIDE the bubble and under the body.
@@ -423,12 +469,32 @@ export function MessageBubble({
                         // not focusable. No gesture for this one — a long press
                         // already means reactions, and two gestures on one
                         // bubble is a guess about which the operator made.
+                        //
+                        // VISIBLE on a coarse pointer, unlike the reaction and
+                        // reply controls. Those two have a gesture on a phone
+                        // (long press, swipe); this one deliberately has none,
+                        // so `group-hover` — which a touch screen never
+                        // satisfies — left it an invisible tap target. On
+                        // Android the web is the only client (pre-launch
+                        // ruling 2026-12-21), and a safety control a person
+                        // cannot see is one they cannot use.
                         <IconAction
                             icon={<Flag />}
                             label={reportLabel ?? t('reportMessage')}
                             variant="ghost"
                             onClick={onRequestReport}
-                            className="opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100"
+                            className="opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100"
+                        />
+                    ) : null}
+                    {canBlock ? (
+                        // Beside «Сигнализирай» and treated the same way,
+                        // touch visibility included, for the same reason.
+                        <IconAction
+                            icon={<UserXmark />}
+                            label={blockLabel ?? t('blockSender')}
+                            variant="ghost"
+                            onClick={onRequestBlock}
+                            className="opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100"
                         />
                     ) : null}
                 </div>
@@ -448,5 +514,55 @@ export function MessageBubble({
                 ) : null}
             </div>
         </div>
+    );
+}
+
+/**
+ * The attachment inside a bubble.
+ *
+ * `next/image` with `unoptimized`, not a bare `<img>`: the egress route
+ * answers `no-store` and authorises per request, so the optimizer must not
+ * fetch and cache it server-side — `unoptimized` makes the browser request the
+ * route itself, with the reader's own session. The intrinsic size is a
+ * reservation only; CSS sizes the photograph to the bubble.
+ *
+ * `preload="none"` on the recording: a busy channel would otherwise download
+ * every voice note on paint, on rural LTE, for recordings nobody pressed.
+ */
+function BubbleAttachment({
+    attachment,
+    hasBody,
+}: {
+    attachment: NonNullable<MessageBubbleProps['attachment']>;
+    hasBody: boolean;
+}) {
+    const spacing = hasBody ? 'mb-tight' : undefined;
+    if (attachment.kind === 'withheld') {
+        return (
+            <p className={cn('text-xs italic text-content-muted', spacing)}>
+                {attachment.label}
+            </p>
+        );
+    }
+    if (attachment.kind === 'audio') {
+        return (
+            <audio
+                controls
+                preload="none"
+                src={attachment.src}
+                aria-label={attachment.label}
+                className={cn('block w-full max-w-xs', spacing)}
+            />
+        );
+    }
+    return (
+        <Image
+            src={attachment.src}
+            alt={attachment.label}
+            width={320}
+            height={240}
+            unoptimized
+            className={cn('block h-auto max-h-80 w-auto max-w-full rounded-md', spacing)}
+        />
     );
 }

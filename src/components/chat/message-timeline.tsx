@@ -124,6 +124,14 @@ export interface TimelineMessage {
      * rendered test asserts rather than assumes.
      */
     action?: { label: string; href: string } | null;
+    /** See `MessageBubbleProps.attachment`. */
+    attachment?: MessageBubbleProps['attachment'];
+    /**
+     * FALSE where the sender must not be offered to a block — a channel CARD,
+     * whose author is the platform's system user. Absent ⇒ blockable, subject
+     * to the bubble's own rules (not mine, not deleted).
+     */
+    blockable?: boolean;
     reactions?: MessageBubbleProps['reactions'];
     /**
      * `DirectMessageView.replyTo`, as the API returns it — the SENDER's id
@@ -248,6 +256,15 @@ export interface MessageTimelineProps {
     replyLabel?: string;
     /** Accessible name for the report control, forwarded to each bubble. */
     reportLabel?: string;
+    /**
+     * «Блокирай потребителя» for one message's SENDER. Per-message, like the
+     * report control, because a channel feed has many senders; the page owns
+     * the dialog and resolves the sender from the id. A message carrying
+     * `blockable: false` (a platform-written card) gets no control.
+     */
+    onRequestBlock?: (messageId: string) => void;
+    /** Accessible name for the block control, forwarded to each bubble. */
+    blockLabel?: string;
     /** Clock for "today"/"yesterday". Injected so a test can fix it. */
     now?: Date;
     /** `false` forces plain DOM, `{ threshold }` overrides the default. */
@@ -319,6 +336,8 @@ export const MessageTimeline = React.forwardRef<
     onRequestReactions,
     onRequestReport,
     reportLabel,
+    onRequestBlock,
+    blockLabel,
     onRequestReply,
     replyLabel,
     now,
@@ -426,6 +445,7 @@ export const MessageTimeline = React.forwardRef<
                               ?? senderLabel?.(row.message.senderUserId)
                     }
                     action={row.message.action}
+                    attachment={row.message.attachment}
                     reactions={row.message.reactions}
                     onRequestReactions={
                         onRequestReactions
@@ -438,6 +458,12 @@ export const MessageTimeline = React.forwardRef<
                             : undefined
                     }
                     reportLabel={reportLabel}
+                    onRequestBlock={
+                        onRequestBlock && row.message.blockable !== false
+                            ? () => onRequestBlock(row.message.id)
+                            : undefined
+                    }
+                    blockLabel={blockLabel}
                     onRequestReply={
                         onRequestReply
                             ? () => onRequestReply(row.message.id)

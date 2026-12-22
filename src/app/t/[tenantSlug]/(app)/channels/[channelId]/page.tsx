@@ -27,11 +27,18 @@ export default async function ChannelFeedPage({
 
     if (!(await isFeatureEnabled('social.channels', ctx.userId))) notFound();
 
+    // Resolved HERE and passed down: there is no client-side flags hook, and
+    // `BlockPersonButton`'s docblock records why one must not be invented.
+    // The report control beside it is NOT gated — filing a notice is a DSA
+    // Art 16 duty.
+    const personBlocksEnabled = await isFeatureEnabled('social.person-blocks', ctx.userId);
+
     return (
         <ChannelFeedClient
             tenantSlug={tenantSlug}
             channelId={channelId}
             myUserId={ctx.userId}
+            personBlocksEnabled={personBlocksEnabled}
         />
     );
 }
