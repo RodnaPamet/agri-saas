@@ -5243,6 +5243,14 @@ fails on it. Recipient languages are ONE `in:` read; a per-recipient lookup is
 the N+1 the push half's docblock names, and it fails the test too. Measured:
 8 statements for an ordinary post, 14 with five mentions, at either size.
 
+**At most ONE push per person per channel per 30 seconds** (owner ruling
+2026-12-21): `claimChannelPushSlot` in `src/lib/channels/push-throttle.ts`
+takes a `SET … EX 30 NX` key per (recipient, channel) on the DURABLE Redis
+before `person-push-send` is enqueued. The SSE frame is never throttled, and
+the claim fails OPEN (no Redis, an error, or >250 ms) — a missed throttle costs
+one extra push, a failed push costs the message. Banner replacement
+(`collapseKey`) and `CHANNEL_POST_LIMIT` were the only bounds before it.
+
 `tests/load/channel-feed.js` refuses a production `BASE_URL` in `setup()`.
 Measured p95 262.3ms over 13,935 trips against 2,000 members, on the load-test
 workflow's runner. Runbook: `tests/load/README.md`. Note:

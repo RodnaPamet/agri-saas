@@ -62,6 +62,7 @@
  * being flooded can be slowed without a deploy.
  */
 import { prisma } from '@/lib/prisma';
+import { claimChannelPushSlot } from '@/lib/channels/push-throttle';
 import { runInUserContext } from '@/lib/db-context';
 import { runWithoutRls } from '@/lib/db/rls-middleware';
 import { ExchangeRepository } from '@/app-layer/repositories/exchange';
@@ -2662,6 +2663,14 @@ async function reachableTargets(args: ChannelActivityTargets): Promise<ChannelTa
  * `Notification` row for a 06:00 summary to count (#3020). And `mutedAt` is
  * honoured in `reachableTargets` while still having no WRITER, so the mute it
  * respects cannot yet be set by anybody (#2990).
+ *
+ * ## One push per person per channel per 30 seconds
+ *
+ * Owner ruling 2026-12-21, the P9 standing rule. `claimChannelPushSlot`
+ * (`@/lib/channels/push-throttle`) takes a 30 s Redis key per (recipient,
+ * channel) before a `person-push-send` is enqueued; a later push in the window
+ * is skipped, while its SSE frame still goes out. It fails OPEN, because a
+ * missed throttle costs one extra push and a failed push costs the message.
  */
 function queueChannelActivityNotify(args: ChannelActivityTargets): void {
     afterCommit('channel-activity-notify', async () => {
@@ -2699,7 +2708,26 @@ function queueChannelActivityNotify(args: ChannelActivityTargets): void {
         if (!channel) return;
         const languageOf = new Map(users.map((u) => [u.id, u.uiLanguage]));
 
-        for (const t of targets) {
+        // One push per person per channel per 30 s (owner ruling 2026-12-21).
+        // Claimed together, so the post's response waits on Redis once rather
+        // than once per recipient; each claim fails OPEN on its own.
+        const claims = await Promise.all(
+            targets.map((t) => claimChannelPushSlot(t.userId, args.channelId)),
+        );
+        const throttled = claims.filter((ok) => !ok).length;
+        if (throttled > 0) {
+            logger.info('channel.push_throttled', {
+                component: 'channels',
+                channelId: args.channelId,
+                recipients: targets.length,
+                throttled,
+            });
+        }
+
+        for (const [i, t] of targets.entries()) {
+            // The SSE frame above already went out; only the interruption is
+            // held back.
+            if (!claims[i]) continue;
             // The RECIPIENT's language, never the author's. `translateFor`
             // with an explicit locale is the rule for anything addressed to
             // somebody else; `getTranslations()` would resolve the request
