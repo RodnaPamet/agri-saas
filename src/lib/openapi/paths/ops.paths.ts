@@ -418,6 +418,19 @@ export function registerOpsPaths(registry: OpenAPIRegistry): void {
                                         + 'and `unknown` when the read failed. Bucketed because this '
                                         + 'endpoint is anonymous.',
                                 }),
+                            aiDeploymentBudget: z
+                                .object({
+                                    state: z.enum(['ok', 'near_limit', 'reached', 'unknown']),
+                                })
+                                .openapi({
+                                    description:
+                                        'AI tokens used by every farm together this UTC month, '
+                                        + 'against the deployment ceiling. `near_limit` from 80%; at '
+                                        + '`reached` farm AI answers 503 '
+                                        + '`AI_DEPLOYMENT_LIMIT_REACHED`. `unknown` is a read that '
+                                        + 'could not run. No figures, because this endpoint is '
+                                        + 'anonymous.',
+                                }),
                             cardHealth: z
                                 .object({
                                     state: z.enum([

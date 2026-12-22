@@ -4,6 +4,7 @@
  * fetch (no network). Locks the endpoint shapes, pagination, delta-token
  * extraction, and the testConnection status branches.
  */
+import { BodyTooLargeError } from '@/lib/http/capped-body';
 import {
     SharePointClient,
     encodeRemoteId,
@@ -65,11 +66,11 @@ describe('SharePointClient — auth + endpoints', () => {
     it('listChildren returns items + nextLink for the root and a folder', async () => {
         const f = jest
             .fn()
-            .mockResolvedValueOnce(jsonRes({ value: [{ id: 'a' }], '@odata.nextLink': 'https://graph/next' }));
+            .mockResolvedValueOnce(jsonRes({ value: [{ id: 'a' }], '@odata.nextLink': 'https://graph.microsoft.com/v1.0/drives/drv1/root/children?$skiptoken=n' }));
         const page = await client(f).listChildren('drv1');
         expect(f.mock.calls[0][0]).toContain('/drives/drv1/root/children');
         expect(page.items.map((i) => i.id)).toEqual(['a']);
-        expect(page.nextLink).toBe('https://graph/next');
+        expect(page.nextLink).toBe('https://graph.microsoft.com/v1.0/drives/drv1/root/children?$skiptoken=n');
 
         const f2 = jest.fn().mockResolvedValue(jsonRes({ value: [] }));
         await client(f2).listChildren('drv1', 'item9');
@@ -77,16 +78,67 @@ describe('SharePointClient — auth + endpoints', () => {
     });
 
     it('downloadItemContent returns the file bytes', async () => {
-        const f = jest.fn().mockResolvedValue(jsonRes({}, true));
-        const buf = await client(f).downloadItemContent('drv1', 'item1');
+        const f = jest.fn().mockResolvedValue(new Response(new Uint8Array(8)));
+        const buf = await client(f).downloadItemContent('drv1', 'item1', 8);
         expect(f.mock.calls[0][0]).toContain('/drives/drv1/items/item1/content');
         expect(buf.byteLength).toBe(8);
+    });
+
+    it('downloadItemContent stops reading past the limit, whatever the length header says', async () => {
+        let pulled = 0;
+        const long = new ReadableStream<Uint8Array>({
+            pull(c) {
+                // Finite, so a regression fails here rather than filling memory.
+                if (++pulled > 100) return c.close();
+                c.enqueue(new Uint8Array(1024));
+            },
+        });
+        const f = jest.fn().mockResolvedValue(new Response(long));
+        await expect(client(f).downloadItemContent('drv1', 'item1', 4096)).rejects.toBeInstanceOf(BodyTooLargeError);
+        expect(pulled).toBeLessThan(10);
+    });
+
+    it.each([
+        ['another origin', 'https://graph.example.test/v1.0/drives/drv1/root/children'],
+        ['plain http', 'http://graph.microsoft.com/v1.0/drives/drv1/root/children'],
+        ['a user-info form', 'https://graph.microsoft.com@example.test/v1.0/drives/drv1/root/children'],
+        ['another port', 'https://graph.microsoft.com:8443/v1.0/drives/drv1/root/children'],
+        ['another API version', 'https://graph.microsoft.com/beta/drives/drv1/root/children'],
+        ['the library only in the query', 'https://graph.microsoft.com/v1.0/me/messages?x=/drives/drv1'],
+        ['a dot segment', 'https://graph.microsoft.com/v1.0/drives/drv1/../OTHER/root/children'],
+        ['an encoded separator', 'https://graph.microsoft.com/v1.0/drives/drv1/..%2FOTHER/root'],
+        ['not a URL', 'httpnonsense'],
+    ])('a page cursor with %s is refused and nothing is fetched', async (_n, cursor) => {
+        const f = jest.fn().mockResolvedValue(jsonRes({ value: [] }));
+        await expect(client(f).listChildren('drv1', undefined, cursor)).rejects.toMatchObject({
+            status: 400,
+            code: 'SHAREPOINT_CURSOR_INVALID',
+        });
+        expect(f).not.toHaveBeenCalled();
+    });
+
+    it('a real next link is followed, with a drive id Graph may or may not have encoded', async () => {
+        for (const id of ['b!abc', 'b%21abc']) {
+            const f = jest.fn().mockResolvedValue(jsonRes({ value: [] }));
+            const next = `https://graph.microsoft.com/v1.0/drives/${id}/root/children?$skiptoken=x`;
+            await client(f).listChildren('b!abc', undefined, next);
+            expect(f.mock.calls[0][0]).toBe(next);
+            expect(f.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal);
+        }
+    });
+
+    it('a delta link to another origin is not followed', async () => {
+        const f = jest.fn().mockResolvedValue(
+            jsonRes({ value: [], '@odata.nextLink': 'https://graph.example.test/v1.0/x' }),
+        );
+        await expect(client(f).getDelta('drv1')).rejects.toMatchObject({ code: 'SHAREPOINT_CURSOR_INVALID' });
+        expect(f).toHaveBeenCalledTimes(1);
     });
 
     it('getDelta follows nextLink to the deltaLink and returns the new token', async () => {
         const f = jest
             .fn()
-            .mockResolvedValueOnce(jsonRes({ value: [{ id: 'a' }], '@odata.nextLink': 'https://graph/p2' }))
+            .mockResolvedValueOnce(jsonRes({ value: [{ id: 'a' }], '@odata.nextLink': 'https://graph.microsoft.com/v1.0/drives/drv1/root/delta?$skiptoken=p2' }))
             .mockResolvedValueOnce(jsonRes({ value: [{ id: 'b' }], '@odata.deltaLink': 'https://graph/delta?token=TK9' }));
         const res = await client(f).getDelta('drv1');
         expect(res.items.map((i) => i.id)).toEqual(['a', 'b']);

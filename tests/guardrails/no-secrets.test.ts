@@ -109,7 +109,6 @@ const REPO_BASELINE: readonly KnownHit[] = [
     // baseline entry. Keeping the entry here would fail the
     // "no stale baseline" check.
     { file: 'tests/integration/credentials-end-to-end.test.ts', pattern: 'Hardcoded Password Assignment', reason: 'Test fixtures for credential flow.' },
-    { file: 'tests/integration/github-provider.test.ts', pattern: 'Hardcoded Password Assignment', reason: 'GitHub provider test fixtures.' },
     // integration-regression.test.ts entry removed: the
     // quality-roadmap unused-imports sweep added an inline
     // `// pragma: allowlist secret` to the placeholder
@@ -130,8 +129,6 @@ const REPO_BASELINE: readonly KnownHit[] = [
     // reason as integration-regression above — inline carve-out
     // comment added during the quality-roadmap sweep, baseline
     // entry now stale.
-    { file: 'tests/unit/oauth-token-encryption.test.ts', pattern: 'Hardcoded Password Assignment', reason: 'OAuth token encryption test fixtures.' },
-    { file: 'tests/unit/oauth-token-encryption.test.ts', pattern: 'GitHub Token', reason: 'Synthetic GitHub-shaped token used to verify provider-specific encryption envelopes.' },
     { file: 'tests/unit/password-check.test.ts', pattern: 'Hardcoded Password Assignment', reason: 'Password-check test fixtures.' },
     { file: 'tests/unit/totp-crypto.test.ts', pattern: 'Hardcoded Password Assignment', reason: 'TOTP crypto test fixtures.' },
 ];

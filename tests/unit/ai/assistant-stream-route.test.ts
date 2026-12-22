@@ -321,6 +321,19 @@ describe('POST /api/t/{slug}/assistant/stream (#2578)', () => {
             expect(await endingFor(budget)).toBe('ASSISTANT_SPEND_CEILING');
         });
 
+        it.each([
+            ['AI_BUDGET_IN_USE', 409, 'Other AI requests from this farm are still running. Try again in a moment.'],
+            ['AI_DEPLOYMENT_LIMIT_REACHED', 503, 'AI features are paused for now. This is not about your farm.'],
+        ])('%s is not reported as the month being spent', async (code, status, message) => {
+            // The spend-ceiling sentence says the farm used its month, which
+            // is false for both. Classification reads the message, so these
+            // are the messages the refusals really carry.
+            const { AppError } = await import('@/lib/errors/types');
+            expect(await endingFor(new AppError(message, code, status))).toBe(
+                'ASSISTANT_PROVIDER_UNAVAILABLE',
+            );
+        });
+
         it('the two codes carry OPPOSITE claims about the records', async () => {
             // The reason there are two codes at all. If both sentences said
             // the records went unread, the split would be invisible to the

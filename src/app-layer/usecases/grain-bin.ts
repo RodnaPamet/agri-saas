@@ -318,24 +318,6 @@ export async function getBin(ctx: RequestContext, id: string): Promise<BinDetail
 
 export async function createBin(ctx: RequestContext, input: CreateBinInput) {
     assertCanWrite(ctx);
-    // Plan gate — the SAME `location` cap `createLocation` enforces.
-    //
-    // A bin IS a Location row, and the entitlement counter has always counted
-    // every Location regardless of kind. Without this call the two disagreed in
-    // both directions: a FREE tenant could mint unlimited Locations through the
-    // grain endpoint, AND each bin silently consumed the field budget that
-    // `createLocation` is checked against — so a farmer's 6th field was
-    // rejected because of bins they were never told counted.
-    //
-    // Sharing the cap rather than adding a `grain_bin` resource is deliberate:
-    // the counter already means "any Location", so this makes the gate match
-    // the count instead of introducing a second dimension. Splitting them would
-    // additionally require excluding bins from the existing `location` count —
-    // a behaviour change to a shipped gate — and inventing per-plan bin numbers
-    // with no product input. If distinct budgets are wanted later, that is a
-    // PLAN_LIMITS entry + a `getCurrentCount` arm + kind-filtered counts on
-    // BOTH resources, and should be decided as a pricing question.
-    await assertWithinLimit(ctx, 'location');
     const name = sanitizePlainText(input.name ?? '');
     if (!name) throw badRequest('Bin name is required');
     const key = input.key != null ? sanitizePlainText(input.key) : null;
@@ -346,6 +328,24 @@ export async function createBin(ctx: RequestContext, input: CreateBinInput) {
     const kind = input.kind ?? 'BIN';
 
     return runInTenantContext(ctx, async (db) => {
+        // Plan gate — the SAME `location` cap `createLocation` enforces.
+        //
+        // A bin IS a Location row, and the entitlement counter has always counted
+        // every Location regardless of kind. Without this call the two disagreed in
+        // both directions: a FREE tenant could mint unlimited Locations through the
+        // grain endpoint, AND each bin silently consumed the field budget that
+        // `createLocation` is checked against — so a farmer's 6th field was
+        // rejected because of bins they were never told counted.
+        //
+        // Sharing the cap rather than adding a `grain_bin` resource is deliberate:
+        // the counter already means "any Location", so this makes the gate match
+        // the count instead of introducing a second dimension. Splitting them would
+        // additionally require excluding bins from the existing `location` count —
+        // a behaviour change to a shipped gate — and inventing per-plan bin numbers
+        // with no product input. If distinct budgets are wanted later, that is a
+        // PLAN_LIMITS entry + a `getCurrentCount` arm + kind-filtered counts on
+        // BOTH resources, and should be decided as a pricing question.
+        await assertWithinLimit(ctx, 'location', db);
         const bin = await db.location.create({
             data: {
                 tenantId: ctx.tenantId,

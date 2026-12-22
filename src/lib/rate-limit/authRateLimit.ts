@@ -3,6 +3,7 @@ import { Ratelimit } from '@upstash/ratelimit';
 import { Redis } from '@upstash/redis';
 import { env } from '@/env';
 import { edgeLogger } from '@/lib/observability/edge-logger';
+import { putCounter } from './bounded-store';
 
 // Define logical tiers for endpoints
 type EndpointTier = 'high' | 'medium' | 'low';
@@ -15,12 +16,31 @@ export interface RateLimitResult {
     retryAfter: number;
 }
 
-// Memory fallback store for local development/testing
+/** Requests per minute for one (address, User-Agent) pair. */
+const TIER_LIMITS: Record<EndpointTier, number> = { high: 10, medium: 30, low: 60 };
+
+/**
+ * How many (address, User-Agent) budgets one ADDRESS may spend in a minute.
+ *
+ * The User-Agent keeps neighbours on a carrier's shared address from spending
+ * one another's budget, but the caller writes that header, so by itself it
+ * bounds nothing. This ceiling is the part that holds. It is ten times the
+ * tier rather than equal to it for the neighbours' sake: 100 sign-in calls a
+ * minute from one egress is a busy village, not a lockout.
+ */
+const IP_CEILING_FACTOR = 10;
+
+const WINDOW_MS = 60_000;
+
+// In-memory counters, used when Upstash is not configured. That is production
+// too: the Edge has no other store there.
 const _memoryCache = new Map<string, { count: number; resetAt: number }>();
+/** Separate, so churning User-Agents can never push a ceiling out. */
+const _ipCeilings = new Map<string, { count: number; resetAt: number }>();
 
 // Lazy initialized Upstash
-let _redis: Redis | null = null;
-let _limiters: { high: Ratelimit; medium: Ratelimit; low: Ratelimit } | null = null;
+let _limiters: Record<EndpointTier, Ratelimit> | null = null;
+let _ceilingLimiters: Record<EndpointTier, Ratelimit> | null = null;
 let _initialized = false;
 
 function initUpstash() {
@@ -31,12 +51,19 @@ function initUpstash() {
     if (mode !== 'upstash') return;
 
     try {
-        _redis = Redis.fromEnv();
-        _limiters = {
-            high: new Ratelimit({ redis: _redis, limiter: Ratelimit.slidingWindow(10, '60 s') }),
-            medium: new Ratelimit({ redis: _redis, limiter: Ratelimit.slidingWindow(30, '60 s') }),
-            low: new Ratelimit({ redis: _redis, limiter: Ratelimit.slidingWindow(60, '60 s') })
-        };
+        const redis = Redis.fromEnv();
+        const perMinute = (factor: number, tier: EndpointTier) =>
+            new Ratelimit({
+                redis,
+                limiter: Ratelimit.slidingWindow(TIER_LIMITS[tier] * factor, '60 s'),
+            });
+        const tiers = (factor: number): Record<EndpointTier, Ratelimit> => ({
+            high: perMinute(factor, 'high'),
+            medium: perMinute(factor, 'medium'),
+            low: perMinute(factor, 'low'),
+        });
+        _limiters = tiers(1);
+        _ceilingLimiters = tiers(IP_CEILING_FACTOR);
     } catch (error) {
         edgeLogger.error('Failed to initialize Upstash Redis', { component: 'rate-limit', err: String(error) });
     }
@@ -151,10 +178,10 @@ function classifyEndpoint(pathname: string): EndpointTier {
 }
 
 /**
- * Extracts the stable client identifier from the request using IP.
- * Also appends a hash of the User-Agent to mitigate NAT/shared-IP blocking (if Web Crypto is enabled).
+ * The two keys a request is counted under: its address, and its address plus a
+ * hash of the User-Agent. See `IP_CEILING_FACTOR` for why both.
  */
-async function getClientKey(req: NextRequest): Promise<string> {
+async function getClientKeys(req: NextRequest): Promise<{ ipKey: string; clientKey: string }> {
     // GAP-05 — Next 15 removed `req.ip`. Read x-forwarded-for as the
     // canonical edge-runtime client-IP source. Local-dev fallback is
     // 127.0.0.1 — the request comes through the dev server which
@@ -178,53 +205,53 @@ async function getClientKey(req: NextRequest): Promise<string> {
         // Fallback if crypto.subtle is unsupported
     }
 
-    return `rl:auth:${ip}:${uaHash}`;
+    return { ipKey: `rl:auth-ip:${ip}`, clientKey: `rl:auth:${ip}:${uaHash}` };
 }
 
-/**
- * Processes rate limits against an in-memory Map. 
- * ONLY FOR LOCAL DEV / DETERMINISTIC TESTING.
- */
-function checkMemoryLimit(key: string, tier: EndpointTier): RateLimitResult {
-    let limitObject = { limit: 60, windowMs: 60000 };
-    switch (tier) {
-        case 'high': limitObject = { limit: 10, windowMs: 60000 }; break;
-        case 'medium': limitObject = { limit: 30, windowMs: 60000 }; break;
-        case 'low': limitObject = { limit: 60, windowMs: 60000 }; break;
-    }
+type Counter = { count: number; resetAt: number };
 
-    const now = Date.now();
-    let record = _memoryCache.get(key);
+function liveCounter(store: Map<string, Counter>, key: string, now: number): Counter {
+    const record = store.get(key);
+    return record && now <= record.resetAt ? record : { count: 0, resetAt: now + WINDOW_MS };
+}
 
-    if (!record || now > record.resetAt) {
-        // Initialize or reset standard window
-        record = { count: 0, resetAt: now + limitObject.windowMs };
-    }
-
-    record.count++;
-    _memoryCache.set(key, record);
-
-    const remaining = Math.max(0, limitObject.limit - record.count);
-    const ok = record.count <= limitObject.limit;
-
+function verdict(record: Counter, limit: number, ok: boolean, now: number): RateLimitResult {
     return {
         ok,
-        limit: limitObject.limit,
-        remaining,
+        limit,
+        remaining: Math.max(0, limit - record.count),
         reset: record.resetAt,
         // `Math.max(1, …)` — #1398. Without it a refusal can answer
         // `Retry-After: 0`, and a client that honours the header retries
-        // immediately and burns its next window the moment it opens, which is
-        // the spec's own stated reason for the clamp.
-        //
-        // On THIS path the window is one millisecond wide: the reset check is
-        // a strict `now > record.resetAt`, so a refusal always has
-        // `resetAt >= now` and the value is 0 only when they are equal to the
-        // millisecond while the count is already over. Narrow, and the five
-        // other limiters in this directory all clamp anyway — `edge-bucket.ts`
-        // carries the byte-identical expression WITH the clamp.
+        // immediately and burns its next window the moment it opens. Here it
+        // is 0 only when the window ends in this very millisecond; every other
+        // limiter in this directory clamps the same way.
         retryAfter: ok ? 0 : Math.max(1, Math.ceil((record.resetAt - now) / 1000)),
     };
+}
+
+/** Count one request in memory: the address ceiling, then the client's own budget. */
+function checkMemoryLimit(ipKey: string, clientKey: string, tier: EndpointTier): RateLimitResult {
+    const now = Date.now();
+    const limit = TIER_LIMITS[tier];
+    const ceiling = limit * IP_CEILING_FACTOR;
+
+    // Read before the client counter is written, so a request over the ceiling
+    // stores nothing.
+    const address = liveCounter(_ipCeilings, ipKey, now);
+    if (address.count >= ceiling) return verdict(address, ceiling, false, now);
+
+    const client = liveCounter(_memoryCache, clientKey, now);
+    client.count++;
+    putCounter(_memoryCache, clientKey, client, (r) => r.resetAt);
+    const ok = client.count <= limit;
+    // Only a request that went through is charged to the address: one client
+    // stuck in a retry loop must not spend its neighbours' share.
+    if (ok) {
+        address.count++;
+        putCounter(_ipCeilings, ipKey, address, (r) => r.resetAt);
+    }
+    return verdict(client, limit, ok, now);
 }
 
 /**
@@ -248,22 +275,28 @@ export async function checkAuthRateLimit(req: NextRequest): Promise<{
     try {
         const { pathname } = req.nextUrl;
         const tier = classifyEndpoint(pathname);
-        const key = await getClientKey(req);
+        const keys = await getClientKeys(req);
 
         // Append tier to key to isolate limits
-        const fullKey = `${key}:${tier}`;
+        const clientKey = `${keys.clientKey}:${tier}`;
+        const ipKey = `${keys.ipKey}:${tier}`;
 
         let rlResult: RateLimitResult;
 
         const mode = env.RATE_LIMIT_MODE;
 
-        if (mode === 'memory' || !_limiters) {
+        if (mode === 'memory' || !_limiters || !_ceilingLimiters) {
             // Memory fallback mode
-            rlResult = checkMemoryLimit(fullKey, tier);
+            rlResult = checkMemoryLimit(ipKey, clientKey, tier);
         } else {
             // Upstash Mode
-            const limiter = _limiters[tier];
-            const result = await limiter.limit(fullKey);
+            let result = await _limiters[tier].limit(clientKey);
+            // Same order as in memory: refused requests are not charged to the
+            // address.
+            if (result.success) {
+                const address = await _ceilingLimiters[tier].limit(ipKey);
+                if (!address.success) result = address;
+            }
 
             rlResult = {
                 ok: result.success,

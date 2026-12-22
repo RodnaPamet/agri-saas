@@ -108,7 +108,7 @@ describe('POST /api/account/deletion/handover', () => {
         const res = await HANDOVER(handoverReq(BODY), ctx());
         expect(handOverFarm).toHaveBeenCalledWith(
             expect.objectContaining({
-                secondFactor: expect.objectContaining({ mfaPendingTenantIds: ['t-izgrev'], mfaPending: false }),
+                mfaPendingTenantIds: ['t-izgrev'],
             }),
             BODY,
         );

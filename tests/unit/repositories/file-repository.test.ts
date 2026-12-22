@@ -33,7 +33,13 @@ function makeDb() {
         create: jest.fn().mockResolvedValue({ id: 'created' }),
         update: jest.fn().mockResolvedValue({ id: 'updated' }),
     });
-    return { fileRecord: model(), evidence: model() };
+    return {
+        fileRecord: model(),
+        evidence: model(),
+        // The storage reservation: the per-farm lock, then the farm's sum.
+        $executeRaw: jest.fn().mockResolvedValue(1),
+        $queryRaw: jest.fn().mockResolvedValue([{ total: BigInt(0) }]),
+    };
 }
 
 type FakeDb = ReturnType<typeof makeDb>;
@@ -96,6 +102,15 @@ describe('FileRepository.createPending', () => {
             if (previous === undefined) delete process.env.STORAGE_PROVIDER;
             else process.env.STORAGE_PROVIDER = previous;
         }
+    });
+
+    it('creates nothing when the farm has no room left', async () => {
+        db.$queryRaw.mockResolvedValue([{ total: BigInt(6 * 1024 ** 3) }]);
+        await expect(FileRepository.createPending(asTx(db), ctx, PENDING_INPUT)).rejects.toMatchObject({
+            code: 'STORAGE_QUOTA_EXCEEDED',
+        });
+        expect(db.$executeRaw).toHaveBeenCalledTimes(1);
+        expect(db.fileRecord.create).not.toHaveBeenCalled();
     });
 
     it('honours an explicit provider, bucket and domain', async () => {

@@ -21,8 +21,8 @@ Both routes are person-scoped (`getUserCtx`) and checked in the usecase,
 because no slug in the path resolved a tenant or role upstream:
 
 - The caller's ownership is re-read inside the transaction.
-- The farm's second factor is checked with `isSecondFactorOwed`, the same
-  predicate `getTenantCtx` uses.
+- The farm's second factor is checked against `UserContext.mfaPendingTenantIds`,
+  the farms `getUserCtx` says this session still owes a code (#3766).
 
 The web screen is `DeleteAccountSection` on `/account/security`. It has four
 stages:
@@ -45,8 +45,6 @@ A pending deletion is also visible outside that screen:
 | file | role |
 |---|---|
 | `src/app-layer/usecases/sole-owner-handover.ts` | list and handover: locks, custom-role clear, audit, email |
-| `src/lib/auth/second-factor-owed.ts` | the one per-farm second-factor rule, shared with `getTenantCtx` |
-| `src/app-layer/context.ts`, `types.ts` | `UserContext.secondFactor` carries the session's claims |
 | `src/app/api/account/deletion/{farms,handover}/route.ts` | the two routes |
 | `src/app-layer/usecases/account-erasure.ts` | `getAccountDeletionState`, with `cancellable` |
 | `src/app/account/security/DeleteAccountSection.tsx` | the web flow's stages |

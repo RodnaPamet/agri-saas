@@ -22,7 +22,7 @@
  * one exception is `settles`: a rent paid to the last cent shown is paid.
  */
 import { RENT_UNIT_EUR, RENT_UNIT_KG } from '@/lib/agro/rent-units';
-import type { PropertyReading } from './ideal-shares';
+import { MAX_INHERITANCE_STEPS, tooComplex, type PropertyReading } from './ideal-shares';
 
 export const round = (v: number, places: number) => {
     const f = 10 ** places;
@@ -155,6 +155,7 @@ export function computeRentSeason(input: {
     const passedOn = new Map<string, Record<PerDcaUnit, number>>();
     const notes: SeasonNote[] = [];
     const seen = new Set<string>();
+    let steps = 0;
     const note = (n: SeasonNote) => {
         const key = `${n.reason}\u0000${n.leaseId}\u0000${n.property?.id ?? ''}\u0000${n.ownerId ?? ''}`;
         if (seen.has(key)) return;
@@ -186,6 +187,8 @@ export function computeRentSeason(input: {
                 continue;
             }
             const reading = input.readings.get(p.id);
+            steps += reading ? reading.passedOn.size + reading.holdings.reduce((n, h) => n + h.parts.length, 0) : 0;
+            if (steps > MAX_INHERITANCE_STEPS) throw tooComplex();
             for (const id of reading?.unresolved ?? []) note({ reason: 'NO_HEIRS', ...at, ownerId: id });
             for (const [id, share] of reading?.passedOn ?? []) {
                 const acc = passedOn.get(id) ?? { [RENT_UNIT_EUR]: 0, [RENT_UNIT_KG]: 0 };

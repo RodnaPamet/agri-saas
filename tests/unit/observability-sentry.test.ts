@@ -236,6 +236,21 @@ describe('beforeSend redaction', () => {
         expect(result.breadcrumbs[0].data.url).toMatch(/Redacted/);
     });
 
+    it('masks a token carried in the request path', () => {
+        process.env.SENTRY_DSN = 'https://abc@sentry.io/123';
+        _resetForTesting();
+        initSentry();
+        const config = mockInit.mock.calls[mockInit.mock.calls.length - 1][0];
+
+        const result = config.beforeSend({
+            transaction: 'POST /api/invites/link-value',
+            request: { url: 'https://app.example.com/api/invites/link-value?safe=yes' },
+        }, {});
+
+        expect(result.request.url).toBe('https://app.example.com/api/invites/:token?safe=yes');
+        expect(result.transaction).toBe('POST /api/invites/:token');
+    });
+
     it('beforeSend drops NEXT_REDIRECT errors', () => {
         process.env.SENTRY_DSN = 'https://abc@sentry.io/123';
         _resetForTesting();

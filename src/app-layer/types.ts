@@ -41,13 +41,12 @@ export interface UserContext {
     userSessionId?: string;
 
     /**
-     * The session's second-factor claims, for a person-scoped route that acts
-     * on ONE farm — ask `isSecondFactorOwed(ctx.secondFactor, tenantId)`.
-     * Optional because a context built outside `getUserCtx` (a test, a job)
-     * has no session; absent reads as nothing owed, which is only safe because
-     * every request path builds its context through `getUserCtx`.
+     * Farms whose second factor this session still owes. `getUserCtx` does not
+     * refuse on it, because a person's own pages stay open on the phone; an
+     * act that would reach into those farms must
+     * (`assertNoSecondFactorOwed`).
      */
-    secondFactor?: import('@/lib/auth/second-factor-owed').SecondFactorClaims;
+    mfaPendingTenantIds?: string[];
 }
 
 export interface RequestContext {

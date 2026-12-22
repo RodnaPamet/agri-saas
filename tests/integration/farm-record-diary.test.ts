@@ -28,6 +28,7 @@ import {
     getDiaryTreatmentDefinition,
     correctDiaryTreatment,
 } from '@/app-layer/usecases/diary-treatment';
+import { markOperationParcel } from '@/app-layer/usecases/field-operation';
 
 const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: DB_URL }) });
 const describeFn = DB_AVAILABLE ? describe : describe.skip;
@@ -768,5 +769,138 @@ describeFn('ДНЕВНИК discloses a corrected treatment (#2172)', () => {
         const byNote = new Map(data.sprayLines.map((l) => [l.targetNote, l.corrected]));
         expect(byNote.get('Коригирана цел')).toBe(true);
         expect(byNote.get(`цел-${T}-u`)).toBe(false);
+    });
+});
+
+/**
+ * Certificates typed AFTER the treatment (#3801; owner decision, 2026-12-22).
+ *
+ * Every line is recorded while nobody has a number, so each snapshot holds an
+ * explicit null, which is what production holds. Two properties:
+ *   - the number entered later prints on the older treatment;
+ *   - what a line prints does not depend on which others are in the document.
+ *     The old rule read the membership only when SOME line had no snapshot, so
+ *     the same treatment printed blank alone and filled beside an older one.
+ */
+describeFn('ДНЕВНИК certificates entered after the treatment', () => {
+    const T = `cert-${randomUUID().slice(0, 8)}`;
+    const GROUP = `g-${T}`;
+    const SAVED = `g-${T}-saved`;
+    let block = '';
+    let lineId = '';
+    let savedLineId = '';
+
+    beforeAll(async () => {
+        if (!DB_AVAILABLE) return;
+        block = (await prisma.location.create({ data: { tenantId: TENANT_ID, name: `Блок ${T}` } })).id;
+        const unit = (await prisma.unit.create({
+            data: { key: `l-ha-${T}`, name: 'L/ha', symbol: 'L/ha', measure: 'RATE' },
+        })).id;
+        const item = (await prisma.item.create({
+            data: { tenantId: TENANT_ID, name: `ПРЗ ${T}`, category: 'PESTICIDE', defaultUnitId: unit },
+        })).id;
+        const parcel = (await prisma.parcel.create({
+            data: { tenantId: TENANT_ID, locationId: block, name: 'C-1', cropType: 'Wheat', areaHa: 3 },
+        })).id;
+        for (const handle of [GROUP, SAVED]) {
+            await recordDiaryTreatment(ctx(), {
+                kind: 'SPRAY',
+                occurredOn: '2026-05-12',
+                parcelIds: [parcel],
+                productItemId: item,
+                doseValue: 2,
+                doseUnitId: unit,
+                targetNote: handle,
+            }, handle);
+        }
+        const find = async (handle: string) =>
+            (await prisma.operationParcel.findFirstOrThrow({
+                where: { tenantId: TENANT_ID, task: { treatmentGroupId: handle } },
+                select: { id: true },
+            })).id;
+        lineId = await find(GROUP);
+        savedLineId = await find(SAVED);
+        await prisma.logEntry.updateMany({
+            where: { tenantId: TENANT_ID, operationParcelId: savedLineId },
+            data: { conditionsJson: { operatorCertNo: 'OWN-1', agronomistName: 'Стар Агроном', agronomistCertNo: null } },
+        });
+    });
+
+    afterAll(async () => {
+        if (!DB_AVAILABLE) return;
+        await prisma.tenantMembership.updateMany({
+            where: { tenantId: TENANT_ID, userId: ownerId },
+            data: { applicatorCertNo: null, agronomistName: null, agronomistCertNo: null },
+        });
+    });
+
+    const columns = async (handle: string) => {
+        const data = await gatherFarmRecord(ctx(), { kind: 'treatment', treatmentGroupId: handle });
+        return data.sprayLines.map((l) => [l.operatorCertNo, l.agronomistName, l.agronomistCertNo]);
+    };
+    const enterCertificates = () =>
+        prisma.tenantMembership.updateMany({
+            where: { tenantId: TENANT_ID, userId: ownerId },
+            data: { applicatorCertNo: 'APP-9', agronomistName: 'Нов Агроном', agronomistCertNo: 'AGR-9' },
+        });
+
+    it('prints the number entered later on the older treatment', async () => {
+        const entry = await prisma.logEntry.findFirstOrThrow({
+            where: { tenantId: TENANT_ID, operationParcelId: lineId },
+            select: { conditionsJson: true },
+        });
+        // The premise: a snapshot IS there, and it holds an explicit null.
+        expect(entry.conditionsJson).toMatchObject({ operatorCertNo: null, agronomistCertNo: null });
+        expect(await columns(GROUP)).toEqual([[null, null, null]]);
+
+        await enterCertificates();
+        expect(await columns(GROUP)).toEqual([['APP-9', 'Нов Агроном', 'AGR-9']]);
+    });
+
+    it('keeps what was saved, and never pairs one agronomist with another\'s number', async () => {
+        await enterCertificates();
+        expect(await columns(SAVED)).toEqual([['OWN-1', 'Стар Агроном', null]]);
+    });
+
+    it('fills in for whoever marked the line when nobody was assigned', async () => {
+        await enterCertificates();
+        await prisma.task.updateMany({
+            where: { tenantId: TENANT_ID, treatmentGroupId: GROUP },
+            data: { assigneeUserId: null },
+        });
+        expect(await columns(GROUP)).toEqual([['APP-9', 'Нов Агроном', 'AGR-9']]);
+    });
+
+    it('fills in for whoever completed a reopened line last, not its first marker (#3809)', async () => {
+        await enterCertificates();
+        const mail = `${T}-colleague@example.test`;
+        const colleague = (await prisma.user.create({ data: { email: mail, emailHash: hashForLookup(mail) } })).id;
+        await prisma.tenantMembership.create({
+            data: { tenantId: TENANT_ID, userId: colleague, role: Role.EDITOR, status: MembershipStatus.ACTIVE },
+        });
+        const { taskId } = await prisma.operationParcel.findUniqueOrThrow({
+            where: { id: lineId },
+            select: { taskId: true },
+        });
+        await prisma.task.update({ where: { id: taskId }, data: { assigneeUserId: null } });
+        await markOperationParcel(ctx(), taskId, lineId, 'PENDING');
+        await markOperationParcel(
+            makeRequestContext('EDITOR', { userId: colleague, tenantId: TENANT_ID, tenantSlug: TAG }),
+            taskId, lineId, 'DONE', null, undefined, { occurredAt: new Date('2026-05-12T00:00:00Z') },
+        );
+        // The premise: one entry, still the first marker's.
+        const entries = await prisma.logEntry.findMany({
+            where: { tenantId: TENANT_ID, operationParcelId: lineId, type: 'INPUT_APPLICATION' },
+            select: { createdByUserId: true },
+        });
+        expect(entries).toEqual([{ createdByUserId: ownerId }]);
+
+        // The colleague has no number: the first marker's is not theirs.
+        expect(await columns(GROUP)).toEqual([[null, null, null]]);
+        await prisma.tenantMembership.updateMany({
+            where: { tenantId: TENANT_ID, userId: colleague },
+            data: { applicatorCertNo: 'COL-2' },
+        });
+        expect(await columns(GROUP)).toEqual([['COL-2', null, null]]);
     });
 });

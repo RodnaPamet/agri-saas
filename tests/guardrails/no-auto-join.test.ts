@@ -163,13 +163,6 @@ interface OrgAllowlistedSite {
 
 const ALLOWLISTED_ORG_MEMBERSHIP_SITES: ReadonlyArray<OrgAllowlistedSite> = [
     {
-        file: 'src/app-layer/usecases/org-members.ts',
-        reason:
-            'Epic O-2 — addOrgMember / removeOrgMember / changeOrgMemberRole. ' +
-            'All three are gated at the route layer by canManageMembers ' +
-            '(ORG_ADMIN-only) and emit OrgAuditLog rows.',
-    },
-    {
         file: 'src/app-layer/usecases/org-invites.ts',
         reason:
             'Epic D canonical path. redeemOrgInvite consumes an OrgInvite ' +

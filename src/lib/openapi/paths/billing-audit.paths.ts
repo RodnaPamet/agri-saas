@@ -272,7 +272,8 @@ export function registerBillingAuditPaths(registry: OpenAPIRegistry): void {
             + 'rather than the coded envelope, so a client cannot switch on it. Both are '
             + 'documented as they are rather than as they should be.\n\n'
             + '`from` and `to` narrow the window; omitting them verifies everything the '
-            + 'cap allows.',
+            + 'cap allows. Limited to 6 calls a minute per farm, since each one reads the '
+            + 'whole window.',
         tags: AUDIT_TAGS,
         params: TenantParams,
         query: z.object({

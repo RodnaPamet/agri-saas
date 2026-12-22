@@ -105,7 +105,7 @@ const SentSchema = z.object({
  * Who a person is, beside what they wrote — owner ruling 2026-12-22. Shared by
  * the message, the conversation header and the inbox row.
  */
-const PersonIdentitySchema = z
+export const PersonIdentitySchema = z
     .object({
         displayName: z.string().nullable().openapi({
             description:

@@ -9,7 +9,7 @@
  *
  * Contract (mirrors the Open-Meteo client):
  *   • one GET to the properties/query endpoint for the requested layers,
- *   • a 30s AbortController timeout,
+ *   • a 30s deadline for the whole request,
  *   • a throw on any non-2xx (the beta REST API is rate-limited ~5 req/min;
  *     the caller runs this behind a cache + a queue rate limiter),
  *   • the nested `properties.layers[].depths[].values.{mean,uncertainty}`
@@ -108,19 +108,12 @@ export async function fetchSoilProfile(
     params.append('value', 'uncertainty');
     const url = `${base}/properties/query?${params.toString()}`;
 
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? FETCH_TIMEOUT_MS);
-
-    let response: Response;
-    try {
-        response = await fetch(url, {
-            method: 'GET',
-            headers: { Accept: 'application/json' },
-            signal: controller.signal,
-        });
-    } finally {
-        clearTimeout(timer);
-    }
+    // Not a timer cleared once headers arrive: the deadline covers the body too.
+    const response = await fetch(url, {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(opts.timeoutMs ?? FETCH_TIMEOUT_MS),
+    });
 
     if (!response.ok) {
         const errorText = await response.text().catch(() => 'unknown');

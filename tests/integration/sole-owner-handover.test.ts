@@ -319,28 +319,21 @@ describeFn('sole-owner handover before account deletion', () => {
     it('a session that owes the farm’s second factor cannot hand over, and sees no candidates', async () => {
         const f = await farm();
         const next = await member(f.tenantId, 'EDITOR');
-        const owing = { mfaPendingTenantIds: [f.tenantId], mfaPending: false };
+        const owing = [f.tenantId];
 
-        const row = (await listFarmsLeftWithoutOwner({ userId: f.ownerId, secondFactor: owing }))
+        const row = (await listFarmsLeftWithoutOwner({ userId: f.ownerId, mfaPendingTenantIds: owing }))
             .find((x) => x.tenantSlug === f.slug);
         // Flagged, so a client asks for the code instead of reading the empty
         // list as "nobody here can take over".
         expect(row).toMatchObject({ otherActiveMembers: 1, needsSecondFactor: true, candidates: [] });
         // Control: the same farm with nothing owed lists the candidate.
-        const clear = (await listFarmsLeftWithoutOwner({ userId: f.ownerId, secondFactor: { mfaPendingTenantIds: [] } }))
+        const clear = (await listFarmsLeftWithoutOwner({ userId: f.ownerId, mfaPendingTenantIds: [] }))
             .find((x) => x.tenantSlug === f.slug);
         expect(clear).toMatchObject({ needsSecondFactor: false });
         expect(clear!.candidates.map((c) => c.userId)).toEqual([next.id]);
 
         await expect(
-            handOverFarm({ ...ctx(f.ownerId), secondFactor: owing }, { tenantSlug: f.slug, newOwnerUserId: next.id }),
-        ).rejects.toMatchObject({ code: 'MFA_REQUIRED' });
-        // The truncated-list fallback holds as well.
-        await expect(
-            handOverFarm(
-                { ...ctx(f.ownerId), secondFactor: { mfaPendingTenantIds: [], membershipsTruncated: true, mfaPending: true } },
-                { tenantSlug: f.slug, newOwnerUserId: next.id },
-            ),
+            handOverFarm({ ...ctx(f.ownerId), mfaPendingTenantIds: owing }, { tenantSlug: f.slug, newOwnerUserId: next.id }),
         ).rejects.toMatchObject({ code: 'MFA_REQUIRED' });
 
         const owner = await prisma.tenantMembership.findFirst({
@@ -351,7 +344,7 @@ describeFn('sole-owner handover before account deletion', () => {
 
         // Control: a factor owed for ANOTHER farm does not hold this one.
         await handOverFarm(
-            { ...ctx(f.ownerId), secondFactor: { mfaPendingTenantIds: ['some-other-farm'] } },
+            { ...ctx(f.ownerId), mfaPendingTenantIds: ['some-other-farm'] },
             { tenantSlug: f.slug, newOwnerUserId: next.id },
         );
     });

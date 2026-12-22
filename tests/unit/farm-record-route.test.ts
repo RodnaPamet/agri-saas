@@ -8,6 +8,7 @@ import { EventEmitter } from 'events';
 
 const getTenantCtxMock = jest.fn();
 const generateMock = jest.fn();
+const saveMock = jest.fn();
 
 jest.mock('@/app-layer/context', () => ({
     __esModule: true,
@@ -17,8 +18,10 @@ jest.mock('@/app-layer/context', () => ({
 jest.mock('@/app-layer/reports/pdf/farm-record-diary', () => ({
     __esModule: true,
     generateFarmRecordDiaryPdf: (...a: unknown[]) => generateMock(...a),
+    saveFarmRecordDiary: (...a: unknown[]) => saveMock(...a),
 }));
 
+import { makeRequestContext } from '../helpers/make-context';
 import { POST } from '@/app/api/t/[tenantSlug]/locations/[id]/farm-record/route';
 
 /** Minimal PDFKit-doc stand-in: on end() it emits one chunk then 'end'. */
@@ -110,6 +113,32 @@ describe('POST /locations/:id/farm-record', () => {
                 });
                 expect(res.status).toBe(200);
             }
+        });
+    });
+
+    describe('saving is a write, generating is a read', () => {
+        const params = { params: Promise.resolve({ tenantSlug: 'acme', id: 'loc-1' }) };
+        const period = { from: '2026-01-01', to: '2026-12-31' };
+
+        test.each(['READER', 'AUDITOR'] as const)('%s may print but not file', async (role) => {
+            getTenantCtxMock.mockResolvedValue(makeRequestContext(role));
+
+            expect((await POST(makeRequest({ ...period, save: true }), params)).status).toBe(403);
+            expect(saveMock).not.toHaveBeenCalled();
+
+            const printed = await POST(makeRequest(period), params);
+            expect(printed.status).toBe(200);
+            expect(printed.headers.get('Content-Type')).toBe('application/pdf');
+        });
+
+        test('control: an EDITOR files it', async () => {
+            getTenantCtxMock.mockResolvedValue(makeRequestContext('EDITOR'));
+            saveMock.mockResolvedValue({ fileRecordId: 'f-1', fileName: 'dnevnik.pdf' });
+
+            const res = await POST(makeRequest({ ...period, save: true }), params);
+
+            expect(res.status).toBe(200);
+            expect(await res.json()).toEqual({ fileRecordId: 'f-1', fileName: 'dnevnik.pdf' });
         });
     });
 });

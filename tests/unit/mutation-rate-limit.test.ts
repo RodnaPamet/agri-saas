@@ -66,7 +66,7 @@ describe('Redis (Upstash) path', () => {
             reset: Date.now() + 60_000,
         });
 
-        const key = 'api-mutation:ip:1.1.1.1:u:alice';
+        const key = 'api-mutation:u:alice';
         const r = await checkRateLimitDistributed(key, API_MUTATION_LIMIT);
 
         expect(mockLimit).toHaveBeenCalledTimes(1); // single op, no pipeline
@@ -86,8 +86,8 @@ describe('Redis (Upstash) path', () => {
 
     it('covers the exchange presets (they route through the same limiter)', async () => {
         mockLimit.mockResolvedValue({ success: true, limit: 10, remaining: 9, reset: Date.now() + 60_000 });
-        await checkRateLimitDistributed('inq:ip:2.2.2.2:u:bob', EXCHANGE_INQUIRY_LIMIT);
-        expect(mockLimit).toHaveBeenCalledWith('inq:ip:2.2.2.2:u:bob');
+        await checkRateLimitDistributed('inq:u:bob', EXCHANGE_INQUIRY_LIMIT);
+        expect(mockLimit).toHaveBeenCalledWith('inq:u:bob');
     });
 
     it('a Redis error mid-request degrades to the in-process Map (fail-to-memory, not fail-open)', async () => {
@@ -112,7 +112,7 @@ describe('Fallback path (no Upstash env)', () => {
     });
 
     it('enforces the budget via the in-process Map', async () => {
-        const key = 'fallback:ip:3.3.3.3:u:carol';
+        const key = 'fallback:u:carol';
         const cfg = { maxAttempts: 2, windowMs: 60_000 };
         expect((await checkRateLimitDistributed(key, cfg)).allowed).toBe(true);
         expect((await checkRateLimitDistributed(key, cfg)).allowed).toBe(true);

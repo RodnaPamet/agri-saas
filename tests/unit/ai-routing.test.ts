@@ -18,6 +18,7 @@ jest.mock('@/env', () => ({
         ANTHROPIC_BASE_URL: undefined,
         AI_API_KEY: 'k',
         AI_BASE_URL: 'http://localhost:11434/v1',
+        AI_MODEL: 'qwen3:1.7b',
         AI_EMBED_MODEL: 'nomic-embed-text',
     },
 }));
@@ -112,7 +113,10 @@ jest.mock('@/app-layer/ai/provider/openai-compatible-provider', () => {
     };
 });
 
-import { routeTask, completeWithRouting } from '@/app-layer/ai/routing';
+import { routeTask, completeWithRouting, type AiTask } from '@/app-layer/ai/routing';
+import { recordAiUsage } from '@/app-layer/ai/usage';
+import { noteSpent } from '@/app-layer/ai/provider/spent-usage';
+import { isOwnHostUrl } from '@/app-layer/ai/provider/own-host';
 import { AiProviderError } from '@/app-layer/ai/provider/openai-compatible-provider';
 
 beforeEach(() => {
@@ -143,10 +147,11 @@ describe('routeTask', () => {
         }
     });
 
-    it('maps cheap-bulk to the cheap tier on Groq', () => {
+    it('maps cheap-bulk to the cheap tier on Haiku', () => {
         const r = routeTask('cheap-bulk');
         expect(r.tier).toBe('cheap');
-        expect(r.backend).toBe('groq');
+        expect(r.backend).toBe('claude');
+        expect(r.model).toBe('claude-haiku-4-5');
     });
 
     it('every route carries timeout, retries, and a failover chain', () => {
@@ -204,7 +209,7 @@ describe('retry + failover', () => {
         const ctx = makeRequestContext('ADMIN');
 
         // spray-explanation: primary = claude haiku (retries:1),
-        // failover[0] = openrouter haiku. Primary hard-fails (a
+        // failover[0] = claude sonnet. Primary hard-fails (a
         // non-transient AiProviderError → no same-target retry benefit,
         // straight to failover); failover succeeds.
         completeQueue = [
@@ -217,11 +222,11 @@ describe('retry + failover', () => {
         });
 
         expect(result.text).toBe('failover-ok');
-        // Primary (claude) tried once; failover (openrouter) succeeded.
+        // Primary (haiku) tried once; the OTHER Claude model succeeded.
+        expect(claudeInstances.map((c) => c.model)).toEqual(['claude-haiku-4-5', 'claude-sonnet-4-6']);
         expect(claudeInstances[0].complete).toHaveBeenCalledTimes(1);
-        expect(openaiInstances.length).toBe(1);
-        expect(openaiInstances[0].backend).toBe('openrouter');
-        expect(openaiInstances[0].complete).toHaveBeenCalledTimes(1);
+        expect(claudeInstances[1].complete).toHaveBeenCalledTimes(1);
+        expect(openaiInstances.length).toBe(0);
     });
 
     it('retries the SAME target on a transient (429) failure before failover', async () => {
@@ -256,7 +261,7 @@ describe('retry + failover', () => {
         // prefer and the most recent failure is the only thing to report.
         completeQueue = [
             jest.fn().mockRejectedValue(new AiProviderError('claude', 'down')),
-            jest.fn().mockRejectedValue(new AiProviderError('openrouter', 'also down')),
+            jest.fn().mockRejectedValue(new AiProviderError('claude', 'also down')),
         ];
 
         await expect(
@@ -319,6 +324,64 @@ describe('retry + failover', () => {
     });
 });
 
+// ─── (c2) where a prompt may go ───
+
+/**
+ * A person agrees to ONE named provider. So whatever fails, a prompt reaches
+ * that provider or the operator's own host, and nothing else. Asserted by
+ * failing every target of EVERY task and reading which providers were built,
+ * because a chain is only visible once everything ahead of it has failed.
+ */
+describe('no prompt goes to a provider the consent does not name', () => {
+    const TASKS: AiTask[] = [
+        'copilot-chat', 'copilot-tool-select', 'spray-explanation', 'dosage-calc', 'regulatory',
+        'long-horizon', 'cheap-bulk', 'rag-answer', 'memory-extract',
+    ];
+    const mockedEnv = (jest.requireMock('@/env') as { env: { AI_BASE_URL: string } }).env;
+    const LOCAL = mockedEnv.AI_BASE_URL;
+    afterEach(() => { mockedEnv.AI_BASE_URL = LOCAL; });
+
+    const failAll = async (task: AiTask, content = 'x') => {
+        completeQueue = Array.from({ length: 8 }, () =>
+            jest.fn().mockRejectedValue(new AiProviderError('claude', 'down')));
+        await expect(
+            completeWithRouting(makeRequestContext('ADMIN'), task, { messages: [{ role: 'user', content }] }),
+        ).rejects.toThrow();
+    };
+
+    it.each(TASKS)('%s: every target is Claude or the local host, and Claude fails over', async (task) => {
+        await failAll(task);
+        expect(openaiInstances.every((o) => o.backend === 'ollama')).toBe(true);
+        // Positive control: the chain really was walked, onto a second model.
+        expect(new Set(claudeInstances.map((c) => c.model)).size).toBeGreaterThan(1);
+    });
+
+    it('the local target is used while AI_BASE_URL is local', async () => {
+        await failAll('rag-answer');
+        expect(openaiInstances.map((o) => o.backend)).toEqual(['ollama']);
+    });
+
+    it.each(['https://openrouter.ai/api/v1', 'https://api.groq.com/openai/v1', 'https://api.openai.com/v1', 'https://llm.example.com/v1'])(
+        'the local target is NOT built while AI_BASE_URL is %s, sensitive content included',
+        async (url) => {
+            mockedEnv.AI_BASE_URL = url;
+            await failAll('rag-answer');
+            // An email is detected as personal data, which prefers "local".
+            await failAll('copilot-chat', 'write to ivan@example.test');
+            expect(openaiInstances).toEqual([]);
+        },
+    );
+
+    it.each([
+        ['http://localhost:11434/v1', true], ['http://ollama:11434/v1', true], ['http://10.0.0.4:8000/v1', true],
+        ['http://[::1]:11434/v1', true], ['http://gpu.farm.local/v1', true],
+        ['https://api.openai.com/v1', false], ['http://8.8.8.8/v1', false], ['http://[2606:4700::1]/v1', false],
+        ['not a url', false],
+    ])('isOwnHostUrl(%s) is %s', (url, want) => {
+        expect(isOwnHostUrl(url)).toBe(want);
+    });
+});
+
 // ─── (d) caller abort short-circuits ───
 
 describe('caller abort', () => {
@@ -340,5 +403,49 @@ describe('caller abort', () => {
 
         expect(claudeInstances[0].complete).toHaveBeenCalledTimes(1);
         expect(openaiInstances.length).toBe(0);
+    });
+});
+
+describe('a call that was paid for and gave no answer', () => {
+    const ctx = makeRequestContext('EDITOR');
+    const messages = [{ role: 'user' as const, content: 'Кога да сея?' }];
+    const record = recordAiUsage as jest.Mock;
+    beforeEach(() => record.mockClear());
+
+    it('writes one usage row when the reader leaves, and still throws their error', async () => {
+        const abort = new AbortController();
+        const closed = new Error('Request was aborted.');
+        completeQueue = [
+            jest.fn(async () => {
+                abort.abort();
+                noteSpent(closed, { promptTokens: 300, completionTokens: 100, totalTokens: 400 });
+                throw closed;
+            }),
+        ];
+        await expect(
+            completeWithRouting(ctx, 'copilot-chat', { messages, signal: abort.signal }),
+        ).rejects.toBe(closed);
+        expect(record).toHaveBeenCalledTimes(1);
+        expect(record.mock.calls[0][1]).toMatchObject({
+            task: 'copilot-chat',
+            promptTokens: 300,
+            totalTokens: 400,
+            costMicros: 300 * 3 + 100 * 15,
+            cacheHit: false,
+        });
+    });
+
+    it('writes none when nothing was spent', async () => {
+        const abort = new AbortController();
+        completeQueue = [
+            jest.fn(async () => {
+                abort.abort();
+                throw new Error('Request was aborted.');
+            }),
+        ];
+        await expect(
+            completeWithRouting(ctx, 'copilot-chat', { messages, signal: abort.signal }),
+        ).rejects.toThrow('aborted');
+        expect(record).not.toHaveBeenCalled();
     });
 });

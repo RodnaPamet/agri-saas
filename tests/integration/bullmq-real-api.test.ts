@@ -360,6 +360,9 @@ describe('bullmq real-API smoke', () => {
             ['sync-pull', jobIdFor('sync-pull', 'cmx3tenant0001', 'SHAREPOINT', 'driveItem', 'b!AbC:dEf:01J8ZQX3V7/items/' + 'X'.repeat(120))],
             ['farm-record', jobIdFor('farm-record', 'cmx3task0001')],
             ['landscape-scan', jobIdFor('landscape-scan', 'cmx3parcel0001')],
+            // One trailing push per (person, channel, window): the dedupe IS
+            // the throttle's "one push at the end of the window".
+            ['channel-push-trailing', jobIdFor('channel-push-trailing', 'cmx3user0001', 'cmx3channel001', 'mjk2p4x0a1b2c3d4')],
         ];
 
         it.each(REAL_IDS)('%s: BullMQ accepts the id, and a second add makes no second job', async (name, id) => {

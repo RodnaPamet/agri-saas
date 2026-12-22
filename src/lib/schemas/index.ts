@@ -1069,15 +1069,16 @@ export const BulkDeleteLocationsSchema = z
  */
 /**
  * `POST /api/auth/register/verify` (#3206). `password` is what the person who
- * holds the mailbox chose; when sent, it REPLACES whatever an earlier
- * `register/start` for the same unverified address stored. Optional so a
- * client that predates it keeps working, with the old (pre-hijackable)
- * behaviour.
+ * holds the mailbox chose, and it REPLACES whatever an earlier
+ * `register/start` for the same unverified address stored. REQUIRED: without
+ * it the code would confirm an address on behalf of whoever typed the first
+ * password. The only caller is the web wizard, which has always sent it since
+ * #3206; the phone app does not register accounts.
  */
 export const AuthRegisterVerifySchema = z.object({
     email: z.string().min(1).max(320),
     code: z.string(),
-    password: z.string().min(1).optional(),
+    password: z.string().min(1),
 });
 
 export const AuthRegisterStartSchema = z

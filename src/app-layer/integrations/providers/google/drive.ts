@@ -59,6 +59,10 @@ const UPLOAD_URL = 'https://www.googleapis.com/upload/drive/v3/files?uploadType=
 const FILES_URL = 'https://www.googleapis.com/drive/v3/files';
 const FOLDER_MIME = 'application/vnd.google-apps.folder';
 
+/** Per request, body included. The upload carries a file, hence its own number. */
+const DRIVE_TIMEOUT_MS = 15_000;
+const DRIVE_UPLOAD_TIMEOUT_MS = 120_000;
+
 export interface DriveFile {
     /** The filename as it will appear in Drive. */
     name: string;
@@ -190,6 +194,7 @@ export async function uploadToDrive(
             'Content-Type': `multipart/related; boundary=${boundary}`,
         },
         body: multipartRelated(file, boundary, opts.folderId ?? null) as unknown as BodyInit,
+        signal: AbortSignal.timeout(DRIVE_UPLOAD_TIMEOUT_MS),
     });
 
     if (!res.ok) await refuseDrive(res, 'upload');
@@ -236,7 +241,10 @@ export async function ensureDriveFolder(
     if (storedFolderId) {
         const res = await fetchImpl(
             `${FILES_URL}/${encodeURIComponent(storedFolderId)}?fields=id,trashed`,
-            { headers: { Authorization: `Bearer ${accessToken}` } },
+            {
+                headers: { Authorization: `Bearer ${accessToken}` },
+                signal: AbortSignal.timeout(DRIVE_TIMEOUT_MS),
+            },
         );
         if (res.ok) {
             const json = (await res.json().catch(() => null)) as
@@ -262,6 +270,7 @@ export async function ensureDriveFolder(
             'Content-Type': 'application/json',
         },
         body: JSON.stringify({ name: opts.name, mimeType: FOLDER_MIME }),
+        signal: AbortSignal.timeout(DRIVE_TIMEOUT_MS),
     });
     if (!res.ok) await refuseDrive(res, 'folder create');
 

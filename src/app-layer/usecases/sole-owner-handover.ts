@@ -29,9 +29,9 @@
  * exist.
  *
  * Nothing upstream checked that farm's second factor either, so it is checked
- * here (`isSecondFactorOwed`, the rule `getTenantCtx` uses): a session that
- * owes the farm's code is refused `MFA_REQUIRED`, and the list shows that farm
- * with no candidates.
+ * here, from the farms `getUserCtx` says this session still owes a code
+ * (`mfaPendingTenantIds`): a session that owes the farm's code is refused
+ * `MFA_REQUIRED`, and the list shows that farm with no candidates.
  *
  * ## Who may become owner
  *
@@ -64,7 +64,6 @@
  */
 import prisma from '@/lib/prisma';
 import { appendAuditEntry } from '@/lib/audit/audit-writer';
-import { isSecondFactorOwed } from '@/lib/auth/second-factor-owed';
 import { codedConflict, codedForbidden, codedNotFound } from '@/lib/errors/types';
 import { logger } from '@/lib/observability/logger';
 import { translateFor } from '@/lib/i18n/server-messages';
@@ -105,7 +104,7 @@ const MAX_FARMS = 50;
 /** Members listed per farm as candidates. */
 export const MAX_CANDIDATES = 200;
 
-type HandoverCtx = Pick<UserContext, 'userId' | 'requestId' | 'secondFactor'>;
+type HandoverCtx = Pick<UserContext, 'userId' | 'requestId' | 'mfaPendingTenantIds'>;
 
 interface AccountState {
     suspendedAt: Date | null;
@@ -124,7 +123,7 @@ const usable = (u: AccountState): boolean =>
  * erased does not count, because nobody can act as them either.
  */
 export async function listFarmsLeftWithoutOwner(
-    ctx: Pick<UserContext, 'userId' | 'secondFactor'>,
+    ctx: Pick<UserContext, 'userId' | 'mfaPendingTenantIds'>,
 ): Promise<FarmLeftWithoutOwner[]> {
     const owned = await prisma.tenantMembership.findMany({
         where: {
@@ -167,7 +166,7 @@ export async function listFarmsLeftWithoutOwner(
         // An erased account is nobody: not a colleague, not an owner.
         const members = others.filter((m) => m.tenantId === farm.tenantId && m.user.pseudonymisedAt == null);
         if (members.some((m) => m.role === 'OWNER' && usable(m.user))) continue;
-        const owed = isSecondFactorOwed(ctx.secondFactor ?? {}, farm.tenantId);
+        const owed = ctx.mfaPendingTenantIds?.includes(farm.tenantId) === true;
         out.push({
             tenantSlug: farm.tenant.slug,
             farmName: farm.tenant.name,
@@ -254,7 +253,7 @@ export async function handOverFarm(ctx: HandoverCtx, input: HandOverFarmInput): 
 
         // After ownership, so an unowned slug still answers FARM_NOT_OWNED
         // rather than revealing that the farm wants a code.
-        if (isSecondFactorOwed(ctx.secondFactor ?? {}, tenantId)) {
+        if (ctx.mfaPendingTenantIds?.includes(tenantId) === true) {
             throw codedForbidden('MFA_REQUIRED', 'MFA verification required.');
         }
 

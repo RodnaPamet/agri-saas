@@ -7,11 +7,10 @@
  * fourth call site will not know about — so it is a function, and this
  * guard is what makes it the only way in.
  *
- * SCOPE: the CLIENT sign-out (`signOut` from `next-auth/react`). The
- * `signOut` shim in `src/auth.ts` is a server-side `redirect()` used by
- * `/no-tenant` and `/tenants`; there is no browser context there and no
- * storage to clear, so it is deliberately out of scope — see the note in
- * `src/lib/auth/sign-out.ts`.
+ * SCOPE: every way the browser's own session ends. That is the client
+ * `signOut`, a server-side sign-out (banned: there is no browser there to
+ * clear), and a screen that revokes the session through an API and then sends
+ * the browser to `/login`.
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -54,6 +53,40 @@ describe('client sign-out purges cached tenant data', () => {
                     `\`signOutAndPurge\` from '@/lib/auth/sign-out' instead.`,
             );
         }
+        expect(offenders).toEqual([]);
+    });
+
+    it('nothing signs out server-side, where no device can be cleared', () => {
+        const offenders = files.filter((rel) => {
+            const src = blankNonCode(fs.readFileSync(path.join(ROOT, rel), 'utf8'), { strings: false });
+            return (
+                /import\s*\{[^}]*\bsignOut\b[^}]*\}\s*from\s*['"]@\/auth['"]/.test(src) ||
+                /redirect\(\s*['"`]\/api\/auth\/signout/.test(src)
+            );
+        });
+        // Use `<SignOutButton>` on a server-rendered page.
+        expect(offenders).toEqual([]);
+    });
+
+    /** A hard navigation to the sign-in page: the session is over. */
+    const LEAVES_FOR_LOGIN =
+        /location\.(?:href\s*=|assign\(|replace\()\s*(?:new URL\(\s*)?['"`]\/login\b/;
+
+    it('a screen that ends the session and navigates to /login purges first', () => {
+        const leaving = files.filter((rel) =>
+            LEAVES_FOR_LOGIN.test(
+                blankNonCode(fs.readFileSync(path.join(ROOT, rel), 'utf8'), { strings: false }),
+            ),
+        );
+        console.log(`[sign-out-purges] ${leaving.length} screens navigate to /login`);
+        // The four that existed when this was written. A lower count means the
+        // detector stopped seeing them, not that the screens went away.
+        expect(leaving.length).toBeGreaterThanOrEqual(4);
+        const offenders = leaving.filter((rel) => {
+            const src = blankNonCode(fs.readFileSync(path.join(ROOT, rel), 'utf8'), { strings: false });
+            const purge = src.indexOf('await purgeDeviceCaches()');
+            return purge === -1 || purge > src.search(LEAVES_FOR_LOGIN);
+        });
         expect(offenders).toEqual([]);
     });
 

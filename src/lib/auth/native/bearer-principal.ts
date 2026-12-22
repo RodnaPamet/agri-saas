@@ -41,6 +41,8 @@ import type { JWT } from 'next-auth/jwt';
 import { env } from '@/env';
 import { DEFAULT_LOCALE } from '@/lib/i18n/locales';
 import { verifyAndTouchSession } from '@/lib/security/session-tracker';
+import { NO_FACTORS, type SessionFactors } from '@/lib/auth/mfa-requirement';
+import { pendingFarmsForClaims } from '@/lib/auth/pending-farms';
 import { logger } from '@/lib/observability/logger';
 
 /**
@@ -70,20 +72,15 @@ export async function resolveBearerSession(): Promise<Session | null> {
     //     stays open to it for as long as the phone keeps refreshing.
     //
     // So the list is resolved HERE, per request, by the same function the
-    // cookie path uses. The anchor cannot be the token's `iat` — an access
-    // token is minted every 15 minutes, so a rule relative to it would
-    // re-challenge for ever (see `MfaClaimSource`). It is the SESSION's
-    // sign-in instead: every refresh keeps the same `UserSession` row, so its
-    // `createdAt` plays the role the cookie's `iat` plays. Less the Apple
-    // ticket's lifetime, because that flow verifies the code BEFORE it creates
-    // the row, so the challenge that produced the session predates it by up
-    // to that long.
+    // cookie path uses, from the factors THIS session presented. They live on
+    // the `UserSession` row, which every refresh keeps, so a fresh access
+    // token does not re-challenge anybody.
     //
     // Farm routes only. The session-wide `mfaPending` stays as minted, so a
-    // person's own account pages remain reachable: this bearer passed a second
-    // factor at mint, and what changed since is a FARM's requirement, which is
-    // that farm's to enforce.
-    const pending = await bearerPendingTenantIds(token, resolved.sessionCreatedAt);
+    // person's own account pages remain reachable; the one person-scoped act
+    // that reaches INTO a farm, adding a passkey, reads this list itself
+    // (`assertNoSecondFactorOwed`).
+    const pending = await pendingFarmsForClaims(token, resolved.factors ?? NO_FACTORS);
     if (pending === 'refuse') return null;
     token.mfaPendingTenantIds = pending;
 
@@ -129,11 +126,11 @@ export async function resolveBearerToken(): Promise<JWT | null> {
 }
 
 /**
- * The validator itself, also reporting when the session was signed in — the
- * anchor `resolveBearerSession` needs. Undefined when the row could not be
- * read (no lineage, or the fail-open branch below).
+ * The validator itself, also reporting the second factors the session
+ * presented. Undefined when the row could not be read (no lineage, or the
+ * fail-open branch below), which `resolveBearerSession` reads as none.
  */
-async function resolveBearer(): Promise<{ token: JWT; sessionCreatedAt: Date | undefined } | null> {
+async function resolveBearer(): Promise<{ token: JWT; factors: SessionFactors | undefined } | null> {
     const h = await headers();
     const authorization = h.get('authorization');
     if (!authorization || !authorization.startsWith('Bearer ')) return null;
@@ -175,12 +172,12 @@ async function resolveBearer(): Promise<{ token: JWT; sessionCreatedAt: Date | u
     // note): failing closed would turn a database blip into a fleet-wide
     // sign-out. A definite "revoked" is honoured; an unknown answer is not
     // manufactured into one.
-    let sessionCreatedAt: Date | undefined;
+    let factors: SessionFactors | undefined;
     if (typeof token.userSessionId === 'string' && token.userSessionId) {
         try {
             const result = await verifyAndTouchSession(token.userSessionId);
             if (result.revoked) return null;
-            sessionCreatedAt = result.createdAt;
+            factors = result.factors;
         } catch (err) {
             logger.warn('native-auth.session_check_failed', {
                 component: 'native-auth',
@@ -189,46 +186,7 @@ async function resolveBearer(): Promise<{ token: JWT; sessionCreatedAt: Date | u
         }
     }
 
-    return { token, sessionCreatedAt };
-}
-
-/**
- * The farms this bearer must still present a factor for, or `'refuse'` when
- * the check could not complete for a farm that asked to fail CLOSED.
- *
- * An unknown anchor (no session row could be read) treats nothing as
- * satisfied — the resolver's own rule for an undefined `tokenIssuedAt` — so
- * it holds rather than releases. Same direction as the cookie path.
- */
-async function bearerPendingTenantIds(
-    token: JWT,
-    sessionCreatedAt: Date | undefined,
-): Promise<string[] | 'refuse'> {
-    const userId = (token.userId ?? token.sub) as string;
-    const tenantIds = (token.memberships ?? [])
-        .map((m) => m.tenantId)
-        .filter((id): id is string => typeof id === 'string' && id.length > 0);
-    if (tenantIds.length === 0) return [];
-
-    const [{ resolveMfaRequirementsForTenants }, { MFA_TICKET_TTL_SECONDS }] = await Promise.all([
-        import('@/lib/auth/mfa-requirement'),
-        import('@/lib/auth/native/auth-codes'),
-    ]);
-    const tokenIssuedAt = sessionCreatedAt
-        ? Math.floor(sessionCreatedAt.getTime() / 1000) - MFA_TICKET_TTL_SECONDS
-        : undefined;
-    const verdict = await resolveMfaRequirementsForTenants({ userId, tenantIds, tokenIssuedAt });
-
-    if (verdict.dependencyFailure) {
-        // Fail closed only where a farm asked for it; otherwise keep the claim
-        // as minted, exactly as the cookie path does — refusing by default
-        // would sign every phone out whenever the settings read hiccups.
-        logger.warn('native-auth.mfa_check_failed', { component: 'native-auth' });
-        return verdict.failClosed || token.mfaFailClosed === true
-            ? 'refuse'
-            : (token.mfaPendingTenantIds ?? []);
-    }
-    return verdict.pendingTenantIds;
+    return { token, factors };
 }
 
 /**
