@@ -14,21 +14,23 @@
  * does a constant entry with no arm.
  */
 const findUnique = jest.fn();
+const findMany = jest.fn();
 jest.mock('@/lib/prisma', () => {
-    const model = () => ({ findUnique: (...a: unknown[]) => findUnique(...a) });
-    return {
-        __esModule: true,
-        default: {
-            exchangeListing: model(),
-            exchangeMessage: model(),
-            channelPost: model(),
-        },
-        prisma: {
-            exchangeListing: model(),
-            exchangeMessage: model(),
-            channelPost: model(),
-        },
+    const model = () => ({
+        findUnique: (...a: unknown[]) => findUnique(...a),
+        // PROFILE resolves through `FarmBrand` (by handle) and then the farm's
+        // owners — the 2026-12-21 takedown ruling.
+        findFirst: (...a: unknown[]) => findUnique(...a),
+        findMany: (...a: unknown[]) => findMany(...a),
+    });
+    const client = {
+        exchangeListing: model(),
+        exchangeMessage: model(),
+        channelPost: model(),
+        farmBrand: model(),
+        tenantMembership: model(),
     };
+    return { __esModule: true, default: client, prisma: client };
 });
 
 jest.mock('@/lib/observability/logger', () => ({
@@ -53,12 +55,16 @@ beforeEach(() => {
         sellerUserId: 'u1',
         senderUserId: 'u1',
         authorUserId: 'u1',
+        id: 'fb-1',
+        tenantId: 't1',
     });
+    findMany.mockReset();
+    findMany.mockResolvedValue([{ userId: 'u1' }]);
 });
 
 describe('STATEMENT_RECIPIENT_KINDS', () => {
     it('prints its denominator', () => {
-        // [statement-recipient-kinds] subject kinds=7 with an arm=3
+        // [statement-recipient-kinds] subject kinds=7 with an arm=4
         console.log(
             `[statement-recipient-kinds] subject kinds=${ALL_SUBJECT_KINDS.length} with an arm=${STATEMENT_RECIPIENT_KINDS.length}`,
         );
@@ -89,7 +95,7 @@ describe('STATEMENT_RECIPIENT_KINDS', () => {
     });
 
     it('is NOT silently the same list as REMOVABLE_SUBJECT_KINDS', async () => {
-        // They hold the same three values today and answer different
+        // They hold the same four values today and answer different
         // questions. This asserts the RELATIONSHIP #2955's guard establishes —
         // removable is a SUBSET — rather than equality, so a future arm on a
         // non-removable kind is a passing change here and a failing one in any

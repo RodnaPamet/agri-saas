@@ -39,7 +39,7 @@ import { resolveLiveReferral } from './referrals';
  * `referrals.landing.consent` changes meaning — the stored version is what a
  * lead agreed to.
  */
-export const REFERRAL_LEAD_CONSENT_VERSION = 'referral-lead-2026-12-20';
+export const REFERRAL_LEAD_CONSENT_VERSION = 'referral-lead-2026-12-21';
 
 /** How many leads the console lists. */
 export const REFERRAL_LEADS_SHOWN = 200;
