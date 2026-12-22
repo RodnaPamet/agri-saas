@@ -600,6 +600,10 @@ describe('§8 other person references and address-like columns', () => {
         }
     });
 
+    const ACTED_ON_VIA_HELPER: Record<string, string[]> = {
+        PublicFarmProfile: ['withdrawFarmPublicationOnTx'],
+    };
+
     it('every CLEARED / DELETED / REVOKED entry is acted on by the erasure', () => {
         const erasure = blankNonCode(
             readFileSync(join(process.cwd(), 'src/app-layer/usecases/account-erasure.ts'), 'utf8'),
@@ -612,7 +616,10 @@ describe('§8 other person references and address-like columns', () => {
             const viaRegistry = TENANT_SCOPED_BY_MODEL.get(model)?.action === 'DELETE_ROW'
                 || TENANT_SCOPED_BY_MODEL.get(model)?.action === 'REVOKE_SESSION'
                 || PERSONAL_DATA_REGISTRY.some((r) => r.model === model && r.action === 'DELETE_ROW');
-            const named = erasure.includes(`"${model}"`) || erasure.includes(`tx.${delegate}.`)
+            // A model the erasure reaches through a shared helper rather than
+            // by name: the public farm page goes via #3759's takedown helper.
+            const viaHelper = (ACTED_ON_VIA_HELPER[model] ?? []).some((h) => erasure.includes(`${h}(`));
+            const named = viaHelper || erasure.includes(`"${model}"`) || erasure.includes(`tx.${delegate}.`)
                 || (model === 'User' && /tx\.user\.update/.test(erasure));
             // A DELETED row takes every column with it; a CLEARED column must be named.
             const columnNamed = e.decision === 'DELETED' || erasure.includes(column) || viaRegistry || model === 'User';

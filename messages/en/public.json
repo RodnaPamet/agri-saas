@@ -5,7 +5,27 @@
         "logoAlt": "{farm} logo",
         "morePhotos": "{n} more photographs",
         "oblast": "{oblast} oblast",
-        "photoAlt": "Photograph {n} from {farm}"
+        "photoAlt": "Photograph {n} from {farm}",
+        "report": {
+            "trigger": "Report this page",
+            "intro": "If you believe this page is unlawful or breaks our rules, tell us. You do not need an account.",
+            "reasonLabel": "What is the problem?",
+            "reason": {
+                "ILLEGAL_CONTENT": "Against the law",
+                "SCAM_OR_FRAUD": "A scam or fraud",
+                "SPAM": "Spam",
+                "HARASSMENT_OR_HATE": "Harassment or hate speech",
+                "INTELLECTUAL_PROPERTY": "Copyright or trade mark",
+                "PERSONAL_DATA": "Someone's personal data",
+                "OTHER": "Something else"
+            },
+            "detailLabel": "Anything you want to add (optional)",
+            "detailHint": "Do not include anyone's personal data that is not already on the page.",
+            "submit": "Send report",
+            "sending": "Sending…",
+            "sent": "Report sent. We will look at it.",
+            "failed": "The report could not be sent. Please try again."
+        }
     },
     "shareKit": {
         "heading": "Share",

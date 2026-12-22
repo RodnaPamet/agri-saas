@@ -57,6 +57,7 @@ import {
 import { moderatorRefFor, actorUserIdFor, type ModerationActor } from '@/lib/auth/platform-admin';
 import { queueStatementForAction } from './statement-queue';
 import { lockUserRow } from './account-erasure';
+import { withdrawFarmPublicationOnTx } from './public-farm-profile';
 import { sanitizePlainText } from '@/lib/security/sanitize';
 
 /** The chain these entries belong to. Added by this phase's migration. */
@@ -136,6 +137,10 @@ export async function suspendAccountOnTx(
         // Idempotent. Re-suspending must not re-stamp `suspendedAt`: that
         // timestamp is what an appeal and a regulator both date from, and
         // moving it would quietly extend the record.
+        //
+        // The farm-page withdrawal still runs: it is idempotent too, and it
+        // covers an account suspended before that withdrawal existed.
+        await withdrawSoleOwnerFarmPagesOnTx(tx, input.userId);
         return { applied: true, sessionsRevoked: 0, alreadySuspended: true };
     }
 
@@ -153,6 +158,10 @@ export async function suspendAccountOnTx(
         data: { revokedAt: new Date() },
     });
 
+    // Same transaction: a suspension that rolls back must not leave a farm
+    // page withdrawn, and one that commits must not leave it up.
+    await withdrawSoleOwnerFarmPagesOnTx(tx, input.userId);
+
     const result: SuspendAccountResult = {
         applied: true,
         sessionsRevoked: revoked.count,
@@ -160,6 +169,56 @@ export async function suspendAccountOnTx(
     };
     queuePostCommit(input, result);
     return result;
+}
+
+/**
+ * A suspended or terminated owner's farm page stops being public — owner
+ * ruling 2026-12-21.
+ *
+ * Every farm where this person is an ACTIVE OWNER and NO OTHER active owner
+ * remains who is not suspended. That second clause is the decision: a page is
+ * the FARM's, so a co-owner in good standing keeps it up — suspending one
+ * person must not take down the public face of a business somebody else still
+ * answers for. A farm left with no unsuspended owner has nobody accountable
+ * for its page, and that is the farm the ruling is about.
+ *
+ * `unpublish: true`: lifting the suspension does NOT bring the page back. An
+ * owner who returns publishes again deliberately — the same rule a lifted
+ * suspension follows for sessions, which are not un-revoked either.
+ *
+ * `ACCOUNT_TERMINATED` reaches this too, because `actOnNotice` suspends on
+ * that outcome through `suspendAccountOnTx`.
+ */
+async function withdrawSoleOwnerFarmPagesOnTx(tx: TxClient, userId: string): Promise<void> {
+    const owned = await tx.tenantMembership.findMany({
+        where: { userId, role: 'OWNER', status: 'ACTIVE' },
+        select: { tenantId: true },
+        // A person owns a handful of farms; bounded like any other read.
+        take: 100,
+    });
+    if (owned.length === 0) return;
+    const tenantIds = owned.map((m) => m.tenantId);
+    // ONE read for the co-owners of every farm, not one per farm (D1).
+    const others = await tx.tenantMembership.findMany({
+        where: {
+            tenantId: { in: tenantIds },
+            role: 'OWNER',
+            status: 'ACTIVE',
+            userId: { not: userId },
+            // An erased sole owner's row stays ACTIVE (last-OWNER trigger);
+            // nobody answers for the page through it.
+            user: { suspendedAt: null, pseudonymisedAt: null },
+        },
+        select: { tenantId: true },
+        take: 1000,
+    });
+    const covered = new Set(others.map((o) => o.tenantId));
+    for (const tenantId of tenantIds) {
+        if (covered.has(tenantId)) continue;
+        // guardrail-allow: n+1 — bounded by the farms ONE person owns, and
+        // each is a write that must land in this transaction.
+        await withdrawFarmPublicationOnTx(tx, tenantId, { unpublish: true });
+    }
 }
 
 /** Queue the two post-commit effects. Extracted so both verbs share it. */

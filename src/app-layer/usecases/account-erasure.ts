@@ -61,6 +61,7 @@ import { randomUUID } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import { PLATFORM_AUDIENCE_TYPES } from '@/app-layer/notifications/audience';
 import { appendAuditEntry } from '@/lib/audit/audit-writer';
+import { withdrawFarmPublicationOnTx } from './public-farm-profile';
 import { hashForLookupCandidates } from '@/lib/security/encryption';
 import { normaliseEmail } from '@/lib/auth/email-verification-code';
 import { resolveOperationType } from '@/app-layer/usecases/field-operation';
@@ -560,26 +561,27 @@ async function countOrgsLeftWithoutAdmin(tx: TxClient, userId: string): Promise<
  * Withdraw the public page of each farm in `tenantIds` (the farms whose only
  * ACTIVE OWNER is being erased): `FarmBrand.published` off, the projected
  * `PublicFarmProfile` row deleted, `projectedHandle` cleared — the same three
- * writes `projectFarmBrand`'s withdrawal makes, on the erasure's transaction.
- * The handle stays reserved on `FarmBrand`. Returns the farms that had a page.
- *
- * TODO(#3759): call its takedown helper instead once it is on main, so there
- * is one spelling of "take a farm page down".
+ * writes a suspension makes, through the same helper
+ * (`withdrawFarmPublicationOnTx`, #3759), on the erasure's transaction, so
+ * there is one spelling of "take a farm page down". The handle stays reserved
+ * on `FarmBrand`. Returns the farms that had a page.
  */
 async function unpublishFarmPages(tx: TxClient, tenantIds: string[]): Promise<string[]> {
     if (tenantIds.length === 0) return [];
+    // Which of these farms have a page that is public or switched on. Read
+    // first so the per-farm audit row says truthfully whether anything moved.
     const brands = await tx.farmBrand.findMany({
         where: { tenantId: { in: tenantIds }, OR: [{ published: true }, { projectedHandle: { not: null } }] },
-        select: { id: true, tenantId: true, projectedHandle: true },
+        select: { tenantId: true },
         // guardrail-allow: unbounded — at most one brand per farm the person solely owns.
     });
-    if (brands.length === 0) return [];
-    const handles = brands.map((b) => b.projectedHandle).filter((h): h is string => h !== null);
-    if (handles.length > 0) await tx.publicFarmProfile.deleteMany({ where: { handle: { in: handles } } });
-    await tx.farmBrand.updateMany({
-        where: { id: { in: brands.map((b) => b.id) } },
-        data: { published: false, projectedHandle: null },
-    });
+    // #3759's helper, with `unpublish: true`: the owner's switch goes off and
+    // `removedByModerationAt` is NOT written — an erasure is not a moderation
+    // decision, and nothing is being held down that a restore would lift.
+    for (const b of brands) {
+        // guardrail-allow: n+1 — one write per farm the erased person solely owned.
+        await withdrawFarmPublicationOnTx(tx, b.tenantId, { unpublish: true });
+    }
     return brands.map((b) => b.tenantId);
 }
 

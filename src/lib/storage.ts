@@ -41,6 +41,7 @@ export type {
     DownloadUrlOptions,
     UploadUrlOptions,
     SignedUploadTarget,
+    ByteRange,
 } from './storage/types';
 
 export type { StorageDomain } from './storage/index';

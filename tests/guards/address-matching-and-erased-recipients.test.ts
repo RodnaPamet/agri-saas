@@ -111,7 +111,8 @@ const NOT_A_RECIPIENT_READ: Record<string, string> = {
 };
 
 const READ = /\.tenantMembership\.(findMany|findFirst)\s*\(/g;
-const KEYED_ON_ONE_PERSON = /\buserId\s*:\s*(?!\{)/;
+// `userId: x` or the shorthand `{ userId, … }` — one named person's rows.
+const KEYED_ON_ONE_PERSON = /\buserId\s*:\s*(?!\{)|[{,]\s*userId\s*[,}]/;
 const PICKS_BY_ROLE = /role\s*:\s*(\{\s*in\s*:\s*\[[^\]]*'(OWNER|ADMIN)'|'(OWNER|ADMIN)')/;
 
 /** The `where: { … }` object of a call's arguments, or '' when it has none inline. */

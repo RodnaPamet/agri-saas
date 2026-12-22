@@ -47,14 +47,14 @@
  * correctly empty rather than opting farms in by default.
  */
 import type { RequestContext } from '@/app-layer/types';
-import { runInTenantContext } from '@/lib/db-context';
-import { Prisma } from '@prisma/client';
+import { runInTenantContext, type PrismaTx } from '@/lib/db-context';
+import { Prisma, type FarmBrand } from '@prisma/client';
 
 import { runWithoutRls } from '@/lib/db/rls-middleware';
 import { canonicaliseRegionName } from '@/lib/geo/bulgaria-regions';
 import { assertCanAdmin } from '../policies/common';
 import { logEvent } from '../events/audit';
-import { codedBadRequest, codedNotFound } from '@/lib/errors/types';
+import { codedBadRequest, codedConflict, codedNotFound } from '@/lib/errors/types';
 import { sanitizePlainText, stripInvisibleControls } from '@/lib/security/sanitize';
 import { projectionPayload, HIDEABLE_FIELDS } from '../projections/public-farm-profile.allowlist';
 import {
@@ -104,10 +104,20 @@ export async function setFarmBrandPublication(
     await runInTenantContext(ctx, async (db) => {
         const brand = await db.farmBrand.findFirst({
             where: { tenantId: ctx.tenantId },
-            select: { id: true },
+            select: { id: true, removedByModerationAt: true },
         });
         if (!brand) {
             throw codedNotFound('FARM_BRAND_NOT_FOUND', 'This farm has no public profile yet.');
+        }
+        // A moderator took this page down (owner ruling 2026-12-21). Refused
+        // BEFORE the flag is written, so the owner's switch is not left saying
+        // "published" for a page that cannot be. Withdrawing stays allowed: an
+        // owner may always take their own page down further.
+        if (published && brand.removedByModerationAt) {
+            throw codedConflict(
+                'FARM_BRAND_REMOVED_BY_MODERATION',
+                'This farm page was taken down by a moderator and cannot be published again until that decision is reversed.',
+            );
         }
         await db.farmBrand.update({ where: { id: brand.id }, data: { published } });
     });
@@ -135,6 +145,14 @@ export async function projectFarmBrand(ctx: RequestContext): Promise<ProjectionR
     assertCanAdmin(ctx);
 
     return runInTenantContext(ctx, async (db) => {
+        // LOCK THE ROW before reading it. A moderator's takedown writes
+        // `removedByModerationAt` on this row and withdraws the projection in
+        // its own transaction; without the lock an owner's save that read the
+        // row a moment earlier would go on to RE-CREATE the public page after
+        // the takedown committed, leaving a page live while it is marked held.
+        // With it the two serialise: whichever runs second sees the other's
+        // result. The takedown's UPDATE takes the same row lock.
+        await db.$queryRaw`SELECT 1 FROM "FarmBrand" WHERE "tenantId" = ${ctx.tenantId} FOR UPDATE`;
         const brand = await db.farmBrand.findFirst({
             where: { tenantId: ctx.tenantId },
         });
@@ -143,7 +161,13 @@ export async function projectFarmBrand(ctx: RequestContext): Promise<ProjectionR
         }
 
         // ── withdrawal ──
-        if (!brand.published) {
+        //
+        // A moderation takedown withdraws too, whatever the owner's switch
+        // says. This is the path a CONTENT EDIT of a published-but-removed
+        // farm reaches (`updateFarmBrand` reprojects), and it must not bring
+        // the page back — so it withdraws rather than throwing, and the edit
+        // itself still saves.
+        if (!brand.published || brand.removedByModerationAt) {
             const removed = brand.projectedHandle;
             if (removed) {
                 await db.publicFarmProfile.deleteMany({ where: { handle: removed } });
@@ -188,43 +212,8 @@ export async function projectFarmBrand(ctx: RequestContext): Promise<ProjectionR
             );
         }
 
-        // ── a rename leaves a stale row behind unless it is removed here ──
-        const stale =
-            brand.projectedHandle && brand.projectedHandle !== brand.handle
-                ? brand.projectedHandle
-                : null;
-        if (stale) {
-            await db.publicFarmProfile.deleteMany({ where: { handle: stale } });
-        }
-
-        // The thumbnail map, resolved INSIDE the tenant context and inside
-        // this transaction — #2062. RLS-scoped, which is the safety property:
-        // a hash is not unique across tenants, so an unscoped lookup could
-        // pair one farm's projection with another farm's thumbnail, and that
-        // thumbnail would then be publicly servable under the first farm's
-        // handle.
-        const thumbFor = await thumbnailsForOriginals(db, brand.photoMediaHashes);
-        const payload = projectionPayload(brand, { thumbFor });
-        await db.publicFarmProfile.upsert({
-            where: { handle: payload.handle },
-            // `indexable` now crosses in `payload`, on both branches. It was
-            // omitted for one release while `FarmBrand` had no column to read
-            // it from — the brand is the source of truth now (#1850 shipped
-            // the column, v12.34.0 contains it), so a refresh REPRODUCES the
-            // owner's choice rather than preserving whatever the projection
-            // happened to hold. Leaving it alone would mean an owner turning
-            // indexing off saw it turn back on at the next content edit.
-            create: { ...payload, projectedAt: new Date() },
-            update: { ...payload, projectedAt: new Date() },
-        });
-
-        await db.farmBrand.update({
-            where: { id: brand.id },
-            data: {
-                projectedHandle: payload.handle,
-                publishedAt: brand.publishedAt ?? new Date(),
-            },
-        });
+        const { handle: projected, stale } = await writeProjectionOnTx(db, brand);
+        const payload = { handle: projected };
 
         await logEvent(db, ctx, {
             action: 'FARM_BRAND_PUBLISHED',
@@ -243,6 +232,160 @@ export async function projectFarmBrand(ctx: RequestContext): Promise<ProjectionR
 
         return { handle: payload.handle, withdrawn: false, removedHandle: stale };
     });
+}
+
+/**
+ * Write the projection for a brand already known to be publishable, on the
+ * caller's transaction. Shared by the owner's {@link projectFarmBrand} and the
+ * moderation restore ({@link reprojectFarmBrandOnTx}), so a restored page is
+ * the SAME projection the owner's own publish would produce — one writer, not
+ * two that could drift on which fields cross.
+ */
+async function writeProjectionOnTx(
+    db: PrismaTx,
+    brand: FarmBrand,
+): Promise<{ handle: string; stale: string | null }> {
+    // ── a rename leaves a stale row behind unless it is removed here ──
+    const stale =
+        brand.projectedHandle && brand.projectedHandle !== brand.handle
+            ? brand.projectedHandle
+            : null;
+    if (stale) {
+        await db.publicFarmProfile.deleteMany({ where: { handle: stale } });
+    }
+
+    // The thumbnail map — #2062. Scoped to THIS farm twice over: RLS on the
+    // owner's path, and the explicit `tenantId` on the moderation path, which
+    // runs privileged. A hash is not unique across tenants, so an unscoped
+    // lookup could pair one farm's projection with another farm's thumbnail,
+    // and that thumbnail would then be publicly servable under this handle.
+    const thumbFor = await thumbnailsForOriginals(db, brand.photoMediaHashes, brand.tenantId);
+    const payload = projectionPayload(brand, { thumbFor });
+    await db.publicFarmProfile.upsert({
+        where: { handle: payload.handle },
+        // `indexable` crosses in `payload`, on both branches: the brand is the
+        // source of truth (#1850), so a refresh REPRODUCES the owner's choice
+        // rather than preserving whatever the projection happened to hold.
+        create: { ...payload, projectedAt: new Date() },
+        update: { ...payload, projectedAt: new Date() },
+    });
+
+    await db.farmBrand.update({
+        where: { id: brand.id },
+        data: {
+            projectedHandle: payload.handle,
+            publishedAt: brand.publishedAt ?? new Date(),
+        },
+    });
+    return { handle: payload.handle, stale };
+}
+
+/**
+ * The farm a PROFILE notice names — owner ruling 2026-12-21.
+ *
+ * A PROFILE subject's id is the HANDLE a notifier saw in `/f/{handle}`: that
+ * is the only identifier the public page carries, and the projection holds no
+ * tenant id by design. Resolved against BOTH `handle` and `projectedHandle`,
+ * because the two differ between an owner renaming the draft and the rename
+ * being projected — the notice names what was LIVE.
+ *
+ * Called ONCE per notice, at capture, and its answer is pinned as
+ * `ReportSnapshot.resolvedSubjectId`. Nothing later resolves a handle again:
+ * removal, restore and the statement recipients all act on that FarmBrand id,
+ * so a rename after the notice, or another farm claiming the freed address,
+ * cannot redirect a decision.
+ */
+export async function findFarmBrandByPublicHandle(
+    db: PrismaTx,
+    rawHandle: string,
+): Promise<{ id: string; tenantId: string; removedByModerationAt: Date | null } | null> {
+    const handle = rawHandle.trim().toLowerCase();
+    if (!handle) return null;
+    const select = { id: true, tenantId: true, removedByModerationAt: true } as const;
+    // The PROJECTED handle first: it is what was public, and it can briefly
+    // equal another farm's freshly claimed draft handle mid-rename.
+    return (
+        (await db.farmBrand.findFirst({ where: { projectedHandle: handle }, select }))
+        ?? (await db.farmBrand.findUnique({ where: { handle }, select }))
+    );
+}
+
+/**
+ * Take a farm's page out of public view, on a PRIVILEGED transaction —
+ * owner ruling 2026-12-21.
+ *
+ * The platform's own withdrawal, for the three cases where no owner is acting:
+ * a moderator's takedown, a farm soft-deleted, and a sole owner suspended or
+ * terminated. The caller holds the transaction, so the withdrawal commits or
+ * rolls back with the decision that caused it — a suspension that rolled back
+ * must not leave a page withdrawn, and one that committed must not leave it up.
+ *
+ * `unpublish` decides whether the OWNER's switch moves too:
+ *
+ *   takedown         false — the override is `removedByModerationAt`, and the
+ *                    switch is kept so a restore knows the owner still wanted
+ *                    the page up.
+ *   suspension,      true — nothing is being held down that a later decision
+ *   soft-delete      lifts, so the page simply stops being published, and an
+ *                    owner who comes back publishes again deliberately.
+ *
+ * Idempotent: a farm with no brand, or one already out of view, changes
+ * nothing. Returns whether a public row was removed.
+ */
+export async function withdrawFarmPublicationOnTx(
+    tx: PrismaTx,
+    tenantId: string,
+    opts: { unpublish: boolean },
+): Promise<{ withdrawnHandle: string | null }> {
+    const brand = await tx.farmBrand.findUnique({
+        where: { tenantId },
+        select: { id: true, published: true, projectedHandle: true },
+    });
+    if (!brand) return { withdrawnHandle: null };
+
+    const removed = brand.projectedHandle;
+    if (removed) {
+        await tx.publicFarmProfile.deleteMany({ where: { handle: removed } });
+    }
+    if (removed || (opts.unpublish && brand.published)) {
+        await tx.farmBrand.update({
+            where: { id: brand.id },
+            data: {
+                projectedHandle: null,
+                ...(opts.unpublish ? { published: false } : {}),
+            },
+        });
+    }
+    return { withdrawnHandle: removed };
+}
+
+/**
+ * Bring a farm's projection back after a moderation restore, on a PRIVILEGED
+ * transaction — owner ruling 2026-12-21.
+ *
+ * Projects only when the OWNER's switch still says published and every
+ * publication precondition still holds; otherwise it leaves the page out of
+ * view, which is the owner's own state rather than the moderator's. A restore
+ * lifts the moderator's hold and nothing more: it never publishes a page the
+ * owner had withdrawn in the meantime.
+ */
+export async function reprojectFarmBrandOnTx(
+    tx: PrismaTx,
+    tenantId: string,
+): Promise<{ handle: string | null }> {
+    const brand = await tx.farmBrand.findUnique({ where: { tenantId } });
+    if (
+        !brand
+        || !brand.published
+        || brand.removedByModerationAt
+        || !brand.handle
+        || !brand.displayName
+        || !brand.consentedAt
+    ) {
+        return { handle: null };
+    }
+    const { handle } = await writeProjectionOnTx(tx, brand);
+    return { handle };
 }
 
 /**
@@ -690,12 +833,30 @@ export async function claimFarmBrandHandle(
         const outcome = await runInTenantContext(ctx, async (db) => {
             const brand = await db.farmBrand.findFirst({
                 where: { tenantId: ctx.tenantId },
-                select: { id: true, handle: true, published: true },
+                select: {
+                    id: true,
+                    handle: true,
+                    published: true,
+                    removedByModerationAt: true,
+                },
             });
             if (!brand) {
                 throw codedNotFound(
                     'FARM_BRAND_NOT_FOUND',
                     'This farm has no brand record yet.',
+                );
+            }
+            // A page under a moderator's hold keeps its address. A rename
+            // would free the handle the takedown was decided against, and
+            // another farm could claim it while this one waits on an appeal.
+            // Decisions act on the FarmBrand id, so a rename could not
+            // redirect one anyway; this refusal stops the address changing
+            // hands during the hold. Re-submitting the held address is still
+            // an idempotent success below.
+            if (brand.removedByModerationAt && brand.handle !== handle) {
+                throw codedConflict(
+                    'FARM_BRAND_REMOVED_BY_MODERATION',
+                    'This page was taken down by a moderator, so its address cannot change until the decision is reversed.',
                 );
             }
             if (brand.handle === handle) {
@@ -1065,6 +1226,12 @@ export async function readFarmBrandDraft(ctx: RequestContext): Promise<{
      */
     logoUrl: string | null;
     photoUrls: string[];
+    /**
+     * A moderator has taken the page down (owner ruling 2026-12-21). A
+     * boolean, not the timestamp: the editor needs to say why «Публикувай»
+     * is refused, and the Art 17 statement already told the owner when.
+     */
+    removedByModeration: boolean;
 } | null> {
     // Same gate as every write on this model: the public face of a farm is an
     // owner concern, and a read that was looser than the write would let a
@@ -1099,6 +1266,7 @@ export async function readFarmBrandDraft(ctx: RequestContext): Promise<{
                 hideAbout: true,
                 hideOblast: true,
                 hideCrops: true,
+                removedByModerationAt: true,
                 // `projectedHandle` and `tenantId` are deliberately NOT
                 // selected. The first is this writer's bookkeeping and means
                 // nothing to an editor; the second is the coupling the
@@ -1113,9 +1281,10 @@ export async function readFarmBrandDraft(ctx: RequestContext): Promise<{
     // SHARED `PublicFarmBody`, so what it receives must be what the page
     // receives, or the preview could drift from the page it claims to show —
     // the one failure that component exists to prevent.
-    const { logoMediaHash, photoMediaHashes, ...rest } = row;
+    const { logoMediaHash, photoMediaHashes, removedByModerationAt, ...rest } = row;
     return {
         ...rest,
+        removedByModeration: removedByModerationAt !== null,
         logoUrl: logoMediaHash ? publicMediaUrl(logoMediaHash) : null,
         photoUrls: photoMediaHashes.map(publicMediaUrl),
     };
@@ -1157,7 +1326,13 @@ export async function buildFarmShareCard(ctx: RequestContext): Promise<{
     const brand = await runInTenantContext(ctx, (db) =>
         db.farmBrand.findFirst({
             where: { tenantId: ctx.tenantId },
-            select: { handle: true, displayName: true, tagline: true, published: true },
+            select: {
+                handle: true,
+                displayName: true,
+                tagline: true,
+                published: true,
+                removedByModerationAt: true,
+            },
         }),
     );
 
@@ -1176,7 +1351,9 @@ export async function buildFarmShareCard(ctx: RequestContext): Promise<{
             'A public name is required before printing a card.',
         );
     }
-    if (!brand.published) {
+    // A taken-down page is not live, whatever the owner's switch says — and a
+    // printed QR to it would outlive any restore decision.
+    if (!brand.published || brand.removedByModerationAt) {
         throw codedBadRequest(
             'FARM_BRAND_NOT_PUBLISHED',
             'Publish the farm profile first — a printed address that is not published leads nowhere.',
