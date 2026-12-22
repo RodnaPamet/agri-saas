@@ -36,8 +36,10 @@ import {
     latestPoint,
     selectPrimaryGroup,
 } from '@/components/trends/trends-helpers';
+import { assertNotPastDueRestricted } from '@/lib/billing/entitlements';
 import { farmToday } from '@/lib/calendar-day-key';
 import type { Locale } from '@/lib/i18n/locales';
+import type { RequestContext } from '../types';
 
 export interface PriceTodayRow {
     /** Backend source slug; the client names it. */
@@ -76,10 +78,15 @@ const INPUT_RANGE = '1y';
 const CROP_SET: ReadonlySet<string> = new Set(TREND_CROPS);
 
 export async function getPricesToday(
+    ctx: RequestContext,
     commodity: TrendCommodity,
     locale: Locale,
     now: Date = new Date(),
 ): Promise<PricesToday> {
+    // #1325 / #2626: the two reads below are tenant-INDEPENDENT and assert
+    // nothing, so the market-surface gate is this caller's. A PAST_DUE farm
+    // gets the same 403 here that «Тенденции» gives it.
+    await assertNotPastDueRestricted(ctx, 'trends');
     const day = farmToday(now);
     if (CROP_SET.has(commodity)) {
         const refs = await getMarketReferences([commodity], now);

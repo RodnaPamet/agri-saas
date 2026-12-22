@@ -14,6 +14,12 @@ jest.mock('@/app-layer/usecases/trends', () => {
     };
 });
 
+jest.mock('@/lib/billing/entitlements', () => ({
+    assertNotPastDueRestricted: jest.fn(),
+}));
+
+import { assertNotPastDueRestricted } from '@/lib/billing/entitlements';
+import { makeRequestContext } from '../helpers/make-context';
 import { getPricesToday } from '@/app-layer/usecases/prices-today';
 import {
     getMarketReferences,
@@ -27,6 +33,8 @@ const trends = getPriceTrends as jest.MockedFunction<typeof getPriceTrends>;
 
 // 23:30 UTC on the 21st is already the 22nd in Sofia.
 const NOW = new Date('2026-12-21T23:30:00Z');
+const CTX = makeRequestContext('READER');
+const gate = assertNotPastDueRestricted as jest.MockedFunction<typeof assertNotPastDueRestricted>;
 
 function series(over: Partial<TrendSeries>): TrendSeries {
     return {
@@ -47,6 +55,7 @@ function series(over: Partial<TrendSeries>): TrendSeries {
 }
 
 beforeEach(() => {
+    gate.mockReset();
     refs.mockReset();
     trends.mockReset();
 });
@@ -67,7 +76,7 @@ describe('getPricesToday — crops', () => {
                 ],
             ]),
         );
-        const out = await getPricesToday('wheat', 'bg', NOW);
+        const out = await getPricesToday(CTX, 'wheat', 'bg', NOW);
         expect(refs).toHaveBeenCalledWith(['wheat'], NOW);
         expect(trends).not.toHaveBeenCalled();
         expect(out.day).toBe('2026-12-22');
@@ -101,14 +110,14 @@ describe('getPricesToday — crops', () => {
                 ],
             ]),
         );
-        const out = await getPricesToday('maize', 'bg', NOW);
+        const out = await getPricesToday(CTX, 'maize', 'bg', NOW);
         expect(out.prices).toHaveLength(1);
         expect(out.prices[0]).toMatchObject({ observedOn: '2026-12-01', stale: true, price: 170 });
     });
 
     it('answers an empty list when nothing quotes the crop', async () => {
         refs.mockResolvedValue(new Map());
-        const out = await getPricesToday('sunflower', 'bg', NOW);
+        const out = await getPricesToday(CTX, 'sunflower', 'bg', NOW);
         expect(out).toEqual({ commodity: 'sunflower', day: '2026-12-22', prices: [] });
     });
 });
@@ -124,7 +133,7 @@ describe('getPricesToday — inputs', () => {
                 series({ label: 'without duties', points: [{ date: '2026-12-15', price: 700 }] }),
             ],
         });
-        const out = await getPricesToday('diesel', 'bg', NOW);
+        const out = await getPricesToday(CTX, 'diesel', 'bg', NOW);
         expect(trends).toHaveBeenCalledWith('diesel', '1y', 'bg');
         expect(refs).not.toHaveBeenCalled();
         expect(out.prices.map((p) => [p.label, p.price, p.observedOn, p.stale])).toEqual([
@@ -149,7 +158,7 @@ describe('getPricesToday — inputs', () => {
                 }),
             ],
         });
-        const out = await getPricesToday('urea', 'bg', NOW);
+        const out = await getPricesToday(CTX, 'urea', 'bg', NOW);
         expect(out.prices).toEqual([
             expect.objectContaining({ source: 'world-bank', price: 400, stale: true }),
         ]);
@@ -162,7 +171,17 @@ describe('getPricesToday — inputs', () => {
             generatedAt: NOW.toISOString(),
             series: [],
         });
-        expect((await getPricesToday('map', 'bg', NOW)).prices).toEqual([]);
+        expect((await getPricesToday(CTX, 'map', 'bg', NOW)).prices).toEqual([]);
+    });
+});
+
+describe('getPricesToday — PAST_DUE', () => {
+    it('asserts the trends capability BEFORE reading anything', async () => {
+        gate.mockRejectedValue(Object.assign(new Error('restricted'), { code: 'PAST_DUE_RESTRICTED' }));
+        await expect(getPricesToday(CTX, 'wheat', 'bg', NOW)).rejects.toThrow('restricted');
+        expect(gate).toHaveBeenCalledWith(CTX, 'trends');
+        expect(refs).not.toHaveBeenCalled();
+        expect(trends).not.toHaveBeenCalled();
     });
 });
 
