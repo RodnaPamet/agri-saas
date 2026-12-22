@@ -6,7 +6,7 @@ import { isPlatformTenant } from '@/lib/auth/platform-support';
 import { ReferralLeadsConsoleClient } from './ReferralLeadsConsoleClient';
 
 /**
- * «Заявки за достъп» — would-be farm owners who followed an invitation and
+ * «Заявки за обаждане» — would-be farm owners who followed an invitation and
  * asked to be contacted about an access key (P10.5 §1b, owner ruling
  * 2026-12-20).
  *

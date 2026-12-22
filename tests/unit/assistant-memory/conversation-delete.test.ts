@@ -15,6 +15,7 @@ const mockFindMany = jest.fn();
 const mockUpdateMany = jest.fn();
 const mockFindFirst = jest.fn();
 const mockTurnFindMany = jest.fn();
+const mockTurnDeleteMany = jest.fn();
 /** Every tenant a content read was run under, in order. */
 const tenantContexts: string[] = [];
 jest.mock('@/lib/prisma', () => {
@@ -24,6 +25,8 @@ jest.mock('@/lib/prisma', () => {
             updateMany: (...a: unknown[]) => mockUpdateMany(...a),
             findFirst: (...a: unknown[]) => mockFindFirst(...a),
         },
+        assistantTurn: { deleteMany: (...a: unknown[]) => mockTurnDeleteMany(...a) },
+        $transaction: (ops: Array<Promise<unknown>>) => Promise.all(ops),
     };
     return { __esModule: true, default: client, prisma: client };
 });
@@ -64,6 +67,8 @@ beforeEach(() => {
     mockUpdateMany.mockResolvedValue({ count: 1 });
     mockFindFirst.mockResolvedValue(null);
     mockTurnFindMany.mockReset();
+    mockTurnDeleteMany.mockReset();
+    mockTurnDeleteMany.mockResolvedValue({ count: 0 });
     mockTurnFindMany.mockResolvedValue([]);
     tenantContexts.length = 0;
 });
@@ -157,6 +162,10 @@ describe('deleting ONE', () => {
         };
         expect(args.where).toEqual({ id: 'c1', userId: ME, deletedAt: null });
         expect(args.data.deletedAt).toBeInstanceOf(Date);
+        // The words go, scoped to the same person and only once tombstoned.
+        expect(mockTurnDeleteMany).toHaveBeenCalledWith({
+            where: { conversation: { id: 'c1', userId: ME, deletedAt: { not: null } } },
+        });
     });
 
     it('a conversation that is not mine is NOT FOUND, never forbidden', async () => {

@@ -6,8 +6,8 @@
  * `rules.ts` returns both forms and documents the split: English sentences
  * "for AI/audit/notification consumers", codes "for i18n at the UI render
  * layer". Two of those three consumers are right to take English — the
- * copilot builds an English prompt and pins its OUTPUT language separately,
- * and the audit row's only reader is that prompt. The third is not: a push
+ * AI explanation builds an English prompt and pins its OUTPUT language
+ * separately, and nobody reads the audit row's copy. The third is not: a push
  * notification is read by a farmer, and the product is Bulgarian.
  *
  * So this is the render step the notification path was missing, not a new

@@ -9,6 +9,7 @@
  *   - detaches the FileRecord from the entry (the FileRecord survives).
  */
 import { NextRequest } from 'next/server';
+import { UPLOAD_LIMIT } from '@/lib/security/rate-limit';
 import { getTenantCtx } from '@/app-layer/context';
 import { assertModuleEnabled } from '@/app-layer/usecases/modules';
 import {
@@ -60,7 +61,7 @@ export const POST = withApiErrorHandling(async (req: NextRequest, { params: para
     const body = AttachLogEntryFileSchema.parse(raw);
     const link = await attachLogEntryFile(ctx, params.id, body.fileRecordId, body.caption);
     return jsonResponse(link, { status: 201 });
-});
+}, { rateLimit: { config: UPLOAD_LIMIT, scope: 'journal-file-upload' } });
 
 export const DELETE = withApiErrorHandling(async (req: NextRequest, { params: paramsPromise }: { params: Promise<{ tenantSlug: string; id: string }> }) => {
     const params = await paramsPromise;

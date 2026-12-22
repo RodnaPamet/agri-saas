@@ -12,11 +12,12 @@
  * @module usecases/custom-roles
  */
 import { RequestContext } from '../types';
-import { assertCanManageMembers } from '../policies/admin.policies';
+import { assertCanManageMembers, assertMayGrant, permissionsBeyondGrantor } from '../policies/admin.policies';
 import { logEvent } from '../events/audit';
 import { runInTenantContext } from '@/lib/db-context';
-import { badRequest, codedForbidden, codedNotFound, forbidden, notFound } from '@/lib/errors/types';
-import { permissionsExceeding, validatePermissionsJson } from '@/lib/permissions';
+import { badRequest, codedForbidden, codedNotFound, notFound } from '@/lib/errors/types';
+import { getPermissionsForRole, parsePermissionsJson, validatePermissionsJson } from '@/lib/permissions';
+import { appPermissionsFor } from '@/lib/tenant-context';
 import type { Role } from '@prisma/client';
 
 const VALID_BASE_ROLES: Role[] = ['ADMIN', 'EDITOR', 'AUDITOR', 'READER'];
@@ -57,14 +58,15 @@ export interface CreateCustomRoleInput {
  * The comparison is against `ctx.appPermissions`, the caller's EFFECTIVE set,
  * so it also holds transitively: a role granted through a custom role cannot
  * be used to mint a stronger one.
+ *
+ * What is compared is what the role RESOLVES to, base role included: a field
+ * the blob leaves out falls back to the base role's default at read time.
  */
-function assertWithinGrantorPermissions(ctx: RequestContext, permissionsJson: unknown): void {
-    const over = permissionsExceeding(permissionsJson, ctx.appPermissions);
-    if (over.length > 0) {
-        throw forbidden(
-            `You cannot grant permissions you do not hold: ${over.join(', ')}`,
-        );
-    }
+function assertWithinGrantorPermissions(
+    ctx: RequestContext,
+    role: { baseRole: Role; permissionsJson: unknown },
+): void {
+    assertMayGrant(ctx, parsePermissionsJson(role.permissionsJson, role.baseRole));
 }
 
 export async function createCustomRole(ctx: RequestContext, input: CreateCustomRoleInput) {
@@ -86,7 +88,7 @@ export async function createCustomRole(ctx: RequestContext, input: CreateCustomR
         throw badRequest(`Invalid permissions: ${errors.join('; ')}`);
     }
 
-    assertWithinGrantorPermissions(ctx, input.permissionsJson);
+    assertWithinGrantorPermissions(ctx, input);
 
     return runInTenantContext(ctx, async (db) => {
         // Check for duplicate name within tenant
@@ -187,10 +189,17 @@ export async function updateCustomRole(
             if (errors.length > 0) {
                 throw badRequest(`Invalid permissions: ${errors.join('; ')}`);
             }
-            // Same ceiling as create — otherwise an ADMIN could create a
-            // within-bounds role and immediately edit it upward.
-            assertWithinGrantorPermissions(ctx, input.permissionsJson);
             data.permissionsJson = input.permissionsJson as object;
+        }
+
+        // Same ceiling as create — otherwise an ADMIN could create a
+        // within-bounds role and immediately edit it upward, by its blob or
+        // by the base role the blob falls back to.
+        if (input.permissionsJson !== undefined || input.baseRole !== undefined) {
+            assertWithinGrantorPermissions(ctx, {
+                baseRole: input.baseRole ?? existing.baseRole,
+                permissionsJson: input.permissionsJson ?? existing.permissionsJson,
+            });
         }
 
         if (Object.keys(data).length === 0) {
@@ -231,6 +240,17 @@ export async function deleteCustomRole(ctx: RequestContext, roleId: string) {
         });
         if (!existing) {
             throw notFound('Custom role not found.');
+        }
+
+        // Deleting a role clears it from everybody who holds it, so it is
+        // bound exactly as clearing it from each of them would be.
+        const holders = await db.tenantMembership.findMany({
+            where: { tenantId: ctx.tenantId, customRoleId: roleId },
+            select: { role: true },
+            distinct: ['role'],
+        });
+        for (const { role } of holders) {
+            assertMayGrant(ctx, getPermissionsForRole(role), appPermissionsFor({ role, customRole: existing }));
         }
 
         // Soft-delete: deactivate the role
@@ -287,14 +307,34 @@ export async function bulkDeleteCustomRole(
     return runInTenantContext(ctx, async (db) => {
         // One READ to resolve + filter: only ACTIVE roles in this tenant.
         // Already-deleted (inactive) or foreign ids are skipped.
-        const roles = await db.tenantCustomRole.findMany({
+        const candidates = await db.tenantCustomRole.findMany({
             where: {
                 id: { in: input.roleIds },
                 tenantId: ctx.tenantId,
                 isActive: true,
             },
-            select: { id: true, name: true },
+            select: { id: true, name: true, baseRole: true, permissionsJson: true },
         });
+        if (candidates.length === 0) return { deleted: 0 };
+
+        // The bound `deleteCustomRole` applies, as a SKIP: a role whose
+        // holders would come to hold more than the caller does stays.
+        const holders = await db.tenantMembership.findMany({
+            where: { tenantId: ctx.tenantId, customRoleId: { in: candidates.map((r) => r.id) } },
+            select: { role: true, customRoleId: true },
+            distinct: ['customRoleId', 'role'],
+        });
+        const roles = candidates.filter((customRole) =>
+            holders
+                .filter((h) => h.customRoleId === customRole.id)
+                .every(({ role }) =>
+                    permissionsBeyondGrantor(
+                        ctx,
+                        getPermissionsForRole(role),
+                        appPermissionsFor({ role, customRole }),
+                    ).length === 0,
+                ),
+        );
         if (roles.length === 0) return { deleted: 0 };
 
         const roleIds = roles.map((r) => r.id);
@@ -349,7 +389,10 @@ export async function assignCustomRole(
                 tenantId: ctx.tenantId,
                 status: 'ACTIVE',
             },
-            include: { user: { select: { id: true, name: true, email: true } } },
+            include: {
+                user: { select: { id: true, name: true, email: true } },
+                customRole: true,
+            },
         });
 
         if (!membership) {
@@ -363,6 +406,15 @@ export async function assignCustomRole(
                 'MEMBERSHIP_NOT_FOUND',
                 'Membership not found or not active.',
                 { requiredStatus: 'ACTIVE' },
+            );
+        }
+
+        // Nobody picks their own role, in either direction: a custom role is
+        // how a farm limits a person, so it is somebody else's to change.
+        if (membership.userId === ctx.userId) {
+            throw codedForbidden(
+                'CUSTOM_ROLE_SELF_ASSIGN',
+                'You cannot change your own custom role. Ask another admin.',
             );
         }
 
@@ -400,7 +452,11 @@ export async function assignCustomRole(
             // an OWNER may legitimately create a role an ADMIN must not be able
             // to distribute, and a grantor's own permissions can be reduced
             // after the role was written.
-            assertWithinGrantorPermissions(ctx, customRole.permissionsJson);
+            assertWithinGrantorPermissions(ctx, customRole);
+        } else {
+            // Clearing is a grant too: the member falls back to their
+            // built-in role, which may hold what the custom one withheld.
+            assertMayGrant(ctx, getPermissionsForRole(membership.role), appPermissionsFor(membership));
         }
 
         const oldCustomRoleId = membership.customRoleId;

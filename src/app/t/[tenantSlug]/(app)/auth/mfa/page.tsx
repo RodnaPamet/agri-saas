@@ -9,6 +9,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useTranslations } from 'next-intl';
 import { useSearchParams } from 'next/navigation';
 import { getCsrfToken } from 'next-auth/react';
+import { signOutAndPurge } from '@/lib/auth/sign-out';
 import { sanitizeRedirectPath } from '@/lib/auth/safe-redirect';
 import { useTenantApiUrl, useTenantHref } from '@/lib/tenant-context-provider';
 import { Button } from '@/components/ui/button';
@@ -95,6 +96,12 @@ export default function MfaChallengePage() {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ code }),
             });
+            if (res.status === 401) {
+                // This session cannot record a second factor, so no code will
+                // ever clear it. A fresh sign-in can.
+                await signOutAndPurge({ callbackUrl: '/login' });
+                return;
+            }
             const data = await res.json();
 
             if (data.success) {
@@ -105,8 +112,8 @@ export default function MfaChallengePage() {
                 // reads the cookie as it stands, still saw this farm as owed a
                 // factor, and sent the person straight back here after a
                 // correct code, indefinitely. The `jwt` callback recomputes the
-                // pending farms from the database on every pass, so a re-mint
-                // after the challenge stamped `lastChallengeAt` carries the
+                // pending farms from this session's row on every pass, so a
+                // re-mint after the challenge was recorded there carries the
                 // cleared list. This is the documented CSRF POST (CLAUDE.md,
                 // "There is NO <SessionProvider>"), with a JSON body — a
                 // form-encoded one is silently ignored.

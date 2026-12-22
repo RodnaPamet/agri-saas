@@ -1048,9 +1048,12 @@ export function registerGrainPaths(registry: OpenAPIRegistry): void {
         extraResponses: codedErrorResponses({
             411: UPLOAD_LENGTH_REQUIRED_411,
             413:
-                'TWO codes at this status. `INVOICE_SCAN_TOO_LARGE` — the document is '
+                'THREE codes at this status. `INVOICE_SCAN_TOO_LARGE` — the document is '
                 + 'larger than the READER will accept, measured on bytes already stored, '
                 + 'so a retry needs no re-upload.\n\n'
+                + '`INVOICE_SCAN_TOO_MANY_PAGES` — the PDF has more pages than one scan '
+                + 'reads. Params: `limitPages`, `invoiceFileId`. Refused before any AI '
+                + 'budget is spent; the remedy is a PDF holding only the invoice pages.\n\n'
                 + UPLOAD_BODY_LIMIT_413,
             415: 'INVOICE_SCAN_MEDIA_UNSUPPORTED — the RESOLVED type is neither a supported image nor a PDF. The shared upload allowlist is wider than what the model can read, so this is checked on what the bytes ARE, not what the client claimed.',
             422: 'INVOICE_NOT_RECOGNISED — the document could not be read as an invoice, which is an ORDINARY outcome (a photo of a delivery note, or into the sun) and deliberately not a 500: the remedy is "take it again in better light", which a 500 cannot say. `INVOICE_NO_USABLE_LINES` is the separate case where the invoice WAS read but no line can be recorded as a cost. Both carry `invoiceFileId` so a retry needs no re-upload.',

@@ -34,6 +34,10 @@
  * deleted exchange back. A
  * tombstone they all filter is checkable; a hard delete is a claim about every
  * future reader.
+ *
+ * The tombstone is the CONVERSATION row. Its turns are deleted with it: they
+ * are the text the person asked to be rid of, and a reader that forgot the
+ * filter then finds an empty exchange rather than the words.
  */
 import { prisma } from '@/lib/prisma';
 import { readContentPerTenant, readableOrNull } from '@/lib/db/per-tenant-content';
@@ -129,10 +133,15 @@ export async function listPastConversations(userId: string): Promise<PastConvers
  * id exists, which is P5.2b's posture and the one the profile verbs use.
  */
 export async function deletePastConversation(userId: string, id: string): Promise<void> {
-    const { count } = await prisma.assistantConversation.updateMany({
-        where: { id, userId, deletedAt: null },
-        data: { deletedAt: new Date() },
-    });
+    const [{ count }] = await prisma.$transaction([
+        prisma.assistantConversation.updateMany({
+            where: { id, userId, deletedAt: null },
+            data: { deletedAt: new Date() },
+        }),
+        prisma.assistantTurn.deleteMany({
+            where: { conversation: { id, userId, deletedAt: { not: null } } },
+        }),
+    ]);
     if (count === 0) {
         throw codedNotFound('CONVERSATION_NOT_FOUND', 'That conversation was not found.');
     }
@@ -270,10 +279,17 @@ export async function getPastConversation(
  * larger than the person could see is a worse answer than a smaller one.
  */
 export async function deleteAllPastConversations(userId: string): Promise<number> {
-    const { count } = await prisma.assistantConversation.updateMany({
-        where: { userId, deletedAt: null },
-        data: { deletedAt: new Date() },
-    });
+    const [{ count }] = await prisma.$transaction([
+        prisma.assistantConversation.updateMany({
+            where: { userId, deletedAt: null },
+            data: { deletedAt: new Date() },
+        }),
+        // Every DELETED exchange of theirs, not only the ones this call marked:
+        // one deleted before turns went with it still held its text.
+        prisma.assistantTurn.deleteMany({
+            where: { conversation: { userId, deletedAt: { not: null } } },
+        }),
+    ]);
     return count;
 }
 

@@ -12,6 +12,10 @@
  * (silent no-op for unknown / OAuth-only emails, mailer failures
  * swallowed).
  *
+ * The TIME it takes is part of that: the lookup, the token write and the mail
+ * all run after the response, because only a registered address causes the last
+ * two and a caller could otherwise measure them.
+ *
  * Rate-limited by EMAIL_DISPATCH_LIMIT (5/hour per IP) — the classic
  * "email bomb" mitigation for an unauthenticated send-mail endpoint.
  */
@@ -20,6 +24,7 @@ import { z } from 'zod';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { withValidatedBody } from '@/lib/validation/route';
 import { jsonResponse } from '@/lib/api-response';
+import { runAfterResponse } from '@/lib/http/run-after-response';
 import { issuePasswordReset } from '@/lib/auth/password-management';
 import { EMAIL_DISPATCH_LIMIT } from '@/lib/security/rate-limit';
 // Declared ONCE in `@/lib/schemas` so this parse and the OpenAPI entry
@@ -29,8 +34,10 @@ import { ForgotPasswordSchema } from '@/lib/schemas';
 export const POST = withApiErrorHandling(
     withValidatedBody(ForgotPasswordSchema, async (req, _ctx, body) => {
         const requestId = req.headers.get('x-request-id') ?? undefined;
-        // Never throws, never reveals outcome — see the module docstring.
-        await issuePasswordReset(body.email, { requestId }).catch(() => undefined);
+        // After the response, whatever the address — see the module docstring.
+        runAfterResponse('password-reset-issue', () =>
+            issuePasswordReset(body.email, { requestId }),
+        );
         return jsonResponse({ ok: true });
     }),
     { rateLimit: { config: EMAIL_DISPATCH_LIMIT, scope: 'password-reset-request' } },

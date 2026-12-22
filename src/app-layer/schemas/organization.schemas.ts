@@ -53,10 +53,8 @@ export type CreateOrgTenantInputType = z.infer<typeof CreateOrgTenantInput>;
 
 export const AddOrgMemberInput = z
     .object({
-        /** Target user — looked up by email. Created as a placeholder
-         *  if no user row matches yet (mirrors the createTenantWithOwner
-         *  pattern; the user populates the rest of their row on first
-         *  sign-in). */
+        /** The address the invite is sent to and bound to. No account is
+         *  looked up for the caller or created here. */
         userEmail: EmailField,
         role: z.enum(['ORG_ADMIN', 'ORG_READER']),
     })

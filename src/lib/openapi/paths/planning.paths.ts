@@ -293,13 +293,13 @@ const PlantingSoilSchema = z
                 flag: z.enum(['good', 'caution', 'poor', 'unknown']),
                 /** Plain-language, advisory in tone. */
                 reason: z.string(),
-                /** Structured drivers — what the agronomy copilot consumes. */
+                /** The drivers behind the flag, as English sentences. */
                 reasons: z.array(z.string()),
                 /**
                  * The same drivers as CODES, for a client that renders them in
                  * the reader's language (#2509).
                  *
-                 * `reasons` stays English because its consumer is the copilot
+                 * `reasons` stays English because it is written for an AI
                  * prompt and the audit row; `reasonCodes` is the parallel a
                  * person-facing renderer needs. One entry per `reasons` entry.
                  *

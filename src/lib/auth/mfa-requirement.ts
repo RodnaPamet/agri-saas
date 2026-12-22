@@ -19,27 +19,33 @@
  * question with a different answer per mint path, and conflating the two is
  * how a fix here turns into a lockout:
  *
- *   * The cookie session clears itself by comparing the enrollment's
- *     `lastChallengeAt` against the token's `iat` — a later challenge clears
- *     an earlier token. That works because the cookie token is MUTATED across
- *     requests, so its `iat` stays at sign-in time.
- *   * `buildSessionClaims` mints a FRESH token with a NEW `iat`. Applying the
- *     same comparison there would compare a challenge against a timestamp
- *     that is always newer, so the claim could never clear and every refresh
- *     would re-challenge — a permanent loop rather than a gate.
+ *   * `resolveMfaRequirement` says what the policy asks for, and nothing about
+ *     what was presented. Sign-in paths use it before a session exists.
+ *   * `resolveMfaRequirementsForTenants` also takes the SESSION's own record
+ *     of the factors it presented (`UserSession.mfaEnrollmentIds` /
+ *     `mfaByPasskey`, as `SessionFactors`) and answers which farms are still
+ *     owed.
  *
- * So the native flow is gated where the cookie is still authoritative: at
- * auth-code issuance. See `api/auth/native/complete`.
- *
- * That gate decides the session's sign-in, once. The PER-FARM answer for a
- * bearer is resolved again on every request by `resolveBearerSession`
- * (#3199), with `resolveMfaRequirementsForTenants` below, anchored on the
- * `UserSession` row's `createdAt` rather than the access token's `iat`: the
- * row is kept across refreshes, so it plays the role the cookie's sign-in
- * `iat` plays, and a farm that turns MFA on — or that the Apple path never
- * challenged — is held without re-challenging every 15 minutes.
+ * The record is per session because the alternatives both answered about the
+ * wrong thing. `UserMfaEnrollment.lastChallengeAt` is one value per person and
+ * farm, so it says somebody presented the factor, not that this session did.
+ * And a token's `iat` is not its sign-in time: NextAuth stamps a new one every
+ * time it re-encodes a cookie, exactly as a refresh does for a bearer. The row
+ * is the one thing a cookie, its re-mints, every refresh and the webview adopt
+ * share. `lastChallengeAt` is still written, as history.
  */
 import { prisma } from '@/lib/prisma';
+
+/** The second factors ONE session has presented, read from its row. */
+export interface SessionFactors {
+    /** `UserMfaEnrollment` ids whose code this session accepted. */
+    enrollmentIds: readonly string[];
+    /** Signed in with a passkey, which covers every farm (#3478). */
+    byPasskey: boolean;
+}
+
+/** A session with no row to read: nothing is recorded, so nothing is satisfied. */
+export const NO_FACTORS: SessionFactors = { enrollmentIds: [], byPasskey: false };
 
 export interface MfaRequirement {
     /** The tenant's policy obliges this user to present a second factor. */
@@ -147,23 +153,16 @@ export async function resolveMfaRequirement(input: {
  * Answering per tenant is what closes that, and answering it per tenant
  * one-at-a-time would put a query per membership on every claim mint.
  *
- * Returns the tenant IDs that owe a factor AND have not had one presented
- * since `tokenIssuedAt`. Satisfaction is still `lastChallengeAt >= iat`, the
- * existing rule, applied per enrolment instead of once — and it must stay
- * `iat`-relative for the reason the native flow proved: a freshly minted
- * token has a new `iat`, so a rule anchored anywhere else re-challenges
- * forever.
- *
- * @param tokenIssuedAt the token's `iat` in SECONDS, as the JWT carries it.
- *   Undefined means "treat nothing as satisfied", which holds rather than
- *   releases.
+ * Returns the tenant IDs that owe a factor this SESSION has not presented. A
+ * farm is satisfied by its own verified enrolment being on the session's list,
+ * so an enrolment that was removed and set up again is owed again.
  */
 export async function resolveMfaRequirementsForTenants(input: {
     userId: string;
     tenantIds: readonly string[];
-    tokenIssuedAt: number | undefined;
+    factors: SessionFactors;
 }): Promise<{ pendingTenantIds: string[]; failClosed: boolean; dependencyFailure: boolean }> {
-    if (input.tenantIds.length === 0) {
+    if (input.tenantIds.length === 0 || input.factors.byPasskey) {
         return { pendingTenantIds: [], failClosed: false, dependencyFailure: false };
     }
 
@@ -189,7 +188,7 @@ export async function resolveMfaRequirementsForTenants(input: {
                 tenantId: { in: governed.map((s) => s.tenantId) },
                 type: 'TOTP',
             },
-            select: { tenantId: true, isVerified: true, lastChallengeAt: true },
+            select: { id: true, tenantId: true, isVerified: true },
         });
         const byTenant = new Map(enrollments.map((e) => [e.tenantId, e]));
 
@@ -205,12 +204,10 @@ export async function resolveMfaRequirementsForTenants(input: {
             const required = s.mfaPolicy === 'REQUIRED' || enrolled;
             if (!required) continue;
 
-            const challengedAt = enrollment?.lastChallengeAt;
             const satisfied =
-                input.tokenIssuedAt !== undefined &&
-                challengedAt !== null &&
-                challengedAt !== undefined &&
-                Math.floor(challengedAt.getTime() / 1000) >= input.tokenIssuedAt;
+                enrollment !== undefined &&
+                enrolled &&
+                input.factors.enrollmentIds.includes(enrollment.id);
 
             if (!satisfied) pendingTenantIds.push(s.tenantId);
         }

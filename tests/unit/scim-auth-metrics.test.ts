@@ -74,6 +74,16 @@ describe('authenticateScimRequest — scim.auth.count metric', () => {
         expect(mockRecord).toHaveBeenCalledWith({ outcome: 'failure', reason: 'revoked' });
     });
 
+    it('refuses a live token whose farm is deleted, in the words of an unknown token', async () => {
+        mockFindUnique.mockResolvedValue({
+            id: 't1', tenantId: 'ten1', label: 'l', revokedAt: null, tenant: { deletedAt: new Date() },
+        });
+        await expect(authenticateScimRequest(reqWith('Bearer abc'))).rejects.toMatchObject({
+            status: 401, message: 'Invalid SCIM token',
+        });
+        expect(mockRecord).toHaveBeenCalledWith({ outcome: 'failure', reason: 'tenant_deleted' });
+    });
+
     it('success on a live token, and returns the resolved tenant', async () => {
         mockFindUnique.mockResolvedValue({ id: 't1', tenantId: 'ten1', label: 'okta', revokedAt: null });
         const ctx = await authenticateScimRequest(reqWith('Bearer abc'));

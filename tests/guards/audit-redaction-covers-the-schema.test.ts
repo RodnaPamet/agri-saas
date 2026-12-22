@@ -211,6 +211,10 @@ const NOT_A_CREDENTIAL: ReadonlyArray<[reason: string, columns: readonly string[
         ['lastChallengeAt'],
     ],
     [
+        'A yes/no: whether a session was signed in with a passkey. The passkey itself is a `PasskeyCredential` row.',
+        ['mfaByPasskey'],
+    ],
+    [
         'The non-secret handle an operator uses to recognise WHICH key a row is about. Deliberately stored: refusing it makes the trail less useful for no security gain, and it was the one match a whole-expression rule produced across 220 logEvent calls in #1784.',
         ['keyPrefix'],
     ],

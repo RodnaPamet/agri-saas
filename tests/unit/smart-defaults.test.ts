@@ -132,8 +132,31 @@ describe('getLocationSmartDefaults', () => {
         expect(res.byParcel).toEqual({});
         expect(res.defaultUnitId).toBeNull();
         expect(res.sprayWindow).toBeNull();
+        expect(res.diseaseRisk).toBeNull();
         expect(res.nextPlanting).toBeNull();
         // No parcels ⇒ the op-line query is skipped entirely.
         expect(db.operationParcel.findMany).not.toHaveBeenCalled();
+    });
+
+    it('judges disease risk over the recent days, as the notification does (#3773)', async () => {
+        const day = (daysAgo: number) => ({
+            obsDate: new Date(new Date(Date.now() - daysAgo * 86_400_000).toISOString().slice(0, 10)),
+            windMaxKmh: 5,
+            precipMm: 8,
+            tempMeanC: 18,
+            humidityMean: 92,
+            hourlyJson: null,
+            utcOffsetSeconds: 0,
+        });
+        db.parcel.findMany.mockResolvedValue([]);
+        db.planting.findMany.mockResolvedValue([]);
+        db.weatherObservation.findMany.mockResolvedValue([0, 1, 2, 3, 4].map(day));
+        const wet = await getLocationSmartDefaults(ctx, 'loc1');
+        expect(wet.diseaseRisk?.level).toBe('HIGH');
+        expect(wet.diseaseRisk?.reasonCodes[0]?.code).toBe('consecutiveWarmWetDays');
+
+        // Weather that stopped arriving three weeks ago says nothing about today.
+        db.weatherObservation.findMany.mockResolvedValue([21, 22, 23, 24, 25].map(day));
+        expect((await getLocationSmartDefaults(ctx, 'loc1')).diseaseRisk).toBeNull();
     });
 });

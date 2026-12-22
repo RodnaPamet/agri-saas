@@ -108,7 +108,7 @@ describe('agro notifications are written in the recipient language', () => {
         expect(row.message).not.toContain('—');
     });
 
-    it.each(['DISEASE_RISK_RAISED', 'AGRO_COPILOT_READY'] as const)(
+    it.each(['DISEASE_RISK_RAISED', 'FROST_RISK_WARNING'] as const)(
         'resolves every key for %s in both locales — no key leaks into the row',
         async (kind) => {
             for (const locale of LOCALES) {
@@ -140,7 +140,8 @@ describe('the catalogue covers every key the COPY table names', () => {
         // four kinds. This file's own comment predicted the failure — "a
         // fourth AgroNotificationKind added without copy fails here rather
         // than shipping its key as a title" — and that is what it did.
-        expect(keys.length).toBe(12);
+        // 12 -> 9 when the copilot's kind was removed (#3773).
+        expect(keys.length).toBe(9);
         console.log(`[agro-notification-locale] ${locale}: ${keys.length} copy keys checked`);
         for (const key of keys) {
             const value = key.split('.').reduce<unknown>(
@@ -174,7 +175,7 @@ describe('the keys NOT in AGRO_COPY_KEYS also resolve (#3077)', () => {
      */
     it.each(LOCALES)('%s carries a push body for every kind', async (locale) => {
         const messages = await loadMessagesFor(locale);
-        expect(AGRO_PUSH_BODY_KEYS.length).toBe(4);
+        expect(AGRO_PUSH_BODY_KEYS.length).toBe(3);
         console.log(
             `[agro-notification-locale] ${locale}: ${AGRO_PUSH_BODY_KEYS.length} push-body key(s) checked`,
         );
