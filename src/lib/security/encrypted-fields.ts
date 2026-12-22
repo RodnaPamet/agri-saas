@@ -298,6 +298,9 @@ export const ENCRYPTED_FIELDS: Readonly<Record<string, readonly string[]>> = {
     // The «Аренда» register's people (#3636): third parties named on a farm's
     // land records — the `ParcelLease.lessorName` reasoning. No ЕГН is stored.
     LandOwner: ['fullName', 'address', 'phone', 'notes'],
+    // A rent payout (#3636): the name of whoever took the money in the
+    // owner's place, and the farmer's note about it.
+    OwnerRentPayout: ['receivedBy', 'note'],
     // A farm's map marker note (#3661) — farm free text, like a journal note.
     FarmMarker: ['note'],
     // A farm's task template (#3656) — its description is copied from, and

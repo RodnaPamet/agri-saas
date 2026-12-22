@@ -1319,6 +1319,8 @@ All structured logging, tracing, and metrics flow through `src/lib/observability
 
 NextAuth v4.24.15 (stable) is configured in `src/auth.ts`. Providers: Google OAuth, Microsoft Entra ID (via the v4 `azure-ad` provider — same OAuth endpoints, Microsoft renamed the product), Apple (native), and Credentials.
 
+**The web does NOT offer «Вход с Microsoft» (owner ruling 2026-12-21).** Production's Entra app admits a single directory (#2140), so most farmers who tapped it failed. Only the BUTTON is gone: the provider is still registered, and Entra provider rows, group mappings and sign-in role sync keep working. `oauth-buttons-match-registered-providers` records it as deliberately hidden and fails if the button returns without a ruling.
+
 **Tenant SAML / OIDC SSO and SCIM are TURNED OFF — dormant, not removed (owner ruling 2026-11-18).** The code is still there (`src/app/api/auth/sso/{saml,oidc}/{start,callback}`, `/admin/sso`, `/admin/scim`, `/api/scim/v2/**`) and so is every row (`TenantIdentityProvider`, `UserIdentityLink`, `ScimGroup`, SCIM tokens), but each entry point answers 404 while its runtime flag is off: `auth.tenant-sso` and `auth.scim`, both resolved with NO user by `src/lib/auth/tenant-sso-availability.ts`. No row exists in production, so both are off; turning one back on is `enabled = true` with NO cohorts from the flag console — a cohort-gated row answers off for every request, because none of these requests carries a user. SCIM's single choke point is `authenticateScimRequest`, which refuses before it looks at the token so a dormant surface does not confirm a token is live. **Entra is NOT behind either flag** — an `ENTRA_ID` provider row, its group mappings and its sign-in role sync keep working — but SCIM was Entra's push channel, so a person removed in Entra is no longer removed here until somebody does it by hand. People the SSO or SCIM paths created have no password and no OAuth link; while `auth.tenant-sso` is off, `issuePasswordReset` sends such an account (no `passwordHash` AND no `Account` row) a reset link to set a first password. An account with any linked OAuth account stays a no-op — for Entra, a password would bypass the group gate, which is checked only at an Entra sign-in. The E2E specs that exercise the dormant UI turn the flag on for their own duration with `tests/e2e/feature-flag-fixtures.ts`; the off state is asserted in `admin-sso.spec.ts`, `scim-provisioning.spec.ts` and `tests/unit/tenant-sso-turned-off.test.ts`. The JWT carries `tenantId`, `role`, `mfaPending`, `memberships[]`, and the Epic C.3 `userSessionId`. Token refresh logic lives in `src/lib/auth/refresh.ts`.
 
 **Bounded JWT membership payload.** The JWT is a fixed-size cookie credential — `memberships[]` / `orgMemberships[]` are capped at `MAX_JWT_MEMBERSHIPS` (50) in the `jwt` callback. Over the cap, `membershipsTruncated` / `orgMembershipsTruncated` is set and the middleware's `checkTenantAccess` / `checkOrgAccess` defers a slug-miss to the authoritative DB-backed server gate (`TenantLayout` / `getTenantCtx`) instead of denying. UI that needs the COMPLETE list (the `/tenants` picker) does its own server-side DB lookup — the JWT list is a bounded fast-path, not the source of truth. Old sessions (pre-cap, no flag) degrade gracefully: an absent flag reads as `false`, so they behave exactly as before until natural re-mint. Locked by `tests/guardrails/jwt-membership-bound.test.ts`.
@@ -3984,10 +3986,18 @@ because a prompt toward a dark surface advertises it. Funnel counters:
 `profile_prompt_shown`, `profile_published` — no ids.
 ### #2772 — the share kit, and why a listing shares its FARM's page
 
-Owner ruling 2026-12-20: **share kit only**. There is no `/go` resolver, and
-`/f/*` stays withdrawn from the AASA file — the iOS app has no farm screen, so a
-claimed path would hijack a link that works in every browser. Do not add either
-back on the strength of this section.
+Owner ruling 2026-12-20: **share kit only**. There is no `/go` resolver; do not
+add one on the strength of this section.
+
+**`/f/*` IS claimed in the AASA file**, and this paragraph said the opposite
+until 2026-12-21. The claim returned on 2026-11-12 (owner ruling, once
+agrent-ios#538 shipped `PublicFarmView` and its `onOpenURL` route), with
+`/f/*/opengraph-image` excluded first so crawlers still get the image. The live
+document at `https://app.agrent.bg/.well-known/apple-app-site-association`
+lists `/f/*/opengraph-image` (exclude), `/m/*` and `/f/*`, matching
+`APPLINK_COMPONENTS` in `src/lib/ios/app-site-association.ts`, whose docblock
+carries the history. Read that constant, not this sentence, for the current
+claim.
 
 **ONE panel, `src/components/share/ShareKitPanel.tsx`, on three surfaces**: the
 public page `/f/[handle]`, the profile editor once published, and an exchange
@@ -4070,6 +4080,40 @@ is never shown. Attribution happens in `POST /api/me/farms`, at a person's FIRST
 farm, best-effort, never for one's own code, recording `farmTenantId`. The flag
 is resolved for the code's OWNER, not the anonymous visitor — a cohort row
 answers off for a null user.
+
+### P10.4 — two person blocks on «Табло», and why prices and today's work are NOT among them
+
+«Чакат отговор» and «Активни теми» sit at the top of the existing dashboard,
+served by ONE read, `GET /api/t/{slug}/dashboard/home` (`getHomeBlocks`), for
+the web and iOS. They are not a nav destination; «Табло» is the screen's name
+(«Начало» was only the roadmap's working name). No "followed farms". Note:
+`docs/implementation-notes/2026-12-21-p10-4-home-blocks.md`.
+
+**A price block and a «Днес в стопанството» block were built and REMOVED
+before merge** (owner ruling 2026-12-22). «Табло» already shows prices in
+`MarketTrendsWidget` and today's work in `MyFarmTasksCard` /
+`RecentJournalCard`. The copies read from different sources, so a farmer could
+see two different wheat prices, or "3 tasks today" under a greeting saying
+there are none. They were also taken out of the PAYLOAD, not only the page:
+removing a field after iOS decodes it is a breaking change. Extend the
+existing card; do not add a second.
+
+**Every block carries a `state`, and a failing block never fails the read.**
+`off` (a flag says the block does not exist for this person — render NOTHING),
+`unavailable` (could not read; logged) and `ok`. Only an `ok` with an empty
+list may render as "nothing here".
+
+**Two contexts.** DMs and channels are person-scoped (`app.user_id`, #1664), so
+the route resolves a `UserContext` beside the tenant one; an API key is not a
+person and gets both blocks `off` rather than a refused read. The DM block
+depends on NO module (P8.4) — only `social.direct-messages`. Top threads gates
+on `social.channels` and reads ONLY channels the person has joined (unbanned,
+not archived): it never suggests one, which is P9.2's rule.
+
+**Not persisted, `no-store`.** The DM block carries another person's words, so
+`/dashboard/home` is not in `PERSISTABLE_PATHS`. The MECHANISATOR persona never
+reaches it: `/dashboard/` is outside `isOperatorAllowedPath`, and the usecase
+refuses the role too.
 
 ### P10.8 — «Предположение на ИИ», and why the photo is never stored
 
@@ -4796,12 +4840,13 @@ Two things about that which are easy to get wrong. The farm is **supplied by
 the client** as `tenantSlug` and checked against an ACTIVE membership — #2989
 assumed a slug in the path, and there is none, because channel routes are
 person-scoped; an absent slug records NULL rather than guessing. And
-`PersonProfile` has RLS **disabled** (measured, `relrowsecurity` false), so the
-`published: true` clause in `resolveAuthors` is the ONLY thing withholding an
-unpublished name — the inverted posture P5.6a names, which is why the test
-asserts an unpublished profile is not rendered rather than only that a
-published one is. #3007 proposes the policy that would make the database the
-backstop again.
+`PersonProfile` has had RLS **since #3007** (`20261113030000_person_profile_rls`):
+a published row is readable by any signed-in person, your own row by you, and
+only your own row is insertable or updatable; there is no DELETE arm because
+erasure runs privileged. Until then RLS was disabled and the
+`published: true` clause in `resolveAuthors` was the only thing withholding an
+unpublished name. That clause stays — the test still asserts an unpublished
+profile is not rendered — but the database is the backstop again.
 
 **The entry point is part of the feature, not a nicety.** Production held
 **zero** `PersonProfile` rows because nothing ever wrote one, so without a way

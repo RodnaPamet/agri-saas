@@ -14,7 +14,7 @@ import {
     LandPropertyUpdateSchema,
     LeasePropertiesSchema,
 } from '@/app-layer/schemas/land-property.schemas';
-import { RentPriceSchema } from '@/app-layer/schemas/land-rent.schemas';
+import { RentPayoutSchema, RentPriceSchema } from '@/app-layer/schemas/land-rent.schemas';
 
 const TenantParams = z.object({
     tenantSlug: z.string().openapi({ param: { name: 'tenantSlug', in: 'path' }, example: 'acme' }),
@@ -112,6 +112,9 @@ const OwnerRent = z
         paidKg: z.number(),
         dueEur: z.number(),
         dueKg: z.number(),
+        paidToDeceased: z
+            .array(z.object({ ownerId: z.string(), fullName: z.string(), eur: z.number(), kg: z.number() }))
+            .openapi({ description: 'The part of `paid` handed to a deceased owner this person inherits from.' }),
     })
     .openapi('OwnerRent');
 
@@ -142,6 +145,8 @@ const OwnerRentRoll = z
                     cadastralId: z.string().nullable(),
                     ownerId: z.string().nullable(),
                     fullName: z.string().nullable(),
+                    paidEur: z.number().nullable().openapi({ description: 'What the contract already paid for the part not counted.' }),
+                    paidKg: z.number().nullable(),
                 }),
             )
             .openapi({ description: 'What could not be counted, never silently dropped.' }),
@@ -162,6 +167,31 @@ const RentQuery = z.object({
     landCategory: z.string().optional().openapi({ param: { name: 'landCategory', in: 'query' } }),
     format: z.enum(['csv']).optional().openapi({ param: { name: 'format', in: 'query' } }),
 });
+
+const RentPayout = z
+    .object({
+        id: z.string(),
+        number: z.number().int().openapi({ description: 'The receipt number: continuous per farm, never reused.' }),
+        ownerId: z.string(),
+        seasonYear: z.number().int(),
+        amountEur: z.number().openapi({ description: 'Rent in money.' }),
+        amountKg: z.number().openapi({ description: 'Produce handed over.' }),
+        convertedKg: z.number().openapi({ description: 'Produce paid in money instead of handed over.' }),
+        convertedEur: z.number().openapi({ description: 'What was paid for `convertedKg`, worked out by the server.' }),
+        pricePerTonneEur: z.number().nullable().openapi({ description: 'The season\'s price on the day it was recorded.' }),
+        method: z.enum(['CASH', 'BANK']).nullable(),
+        cadastralIds: z.array(z.string()),
+        paidAt: z.string().datetime(),
+        receivedBy: z.string().nullable().openapi({ description: 'Who took it, when that was not the owner.' }),
+        note: z.string().nullable(),
+    })
+    .openapi('RentPayout');
+
+const PayoutParams = TenantParams.extend({
+    payoutId: z.string().openapi({ param: { name: 'payoutId', in: 'path' } }),
+});
+
+const PdfBytes = { 'application/pdf': z.string().openapi({ format: 'binary' }) };
 
 export function registerLandOwnerPaths(registry: OpenAPIRegistry): void {
     op(registry, {
@@ -206,10 +236,10 @@ export function registerLandOwnerPaths(registry: OpenAPIRegistry): void {
         path: '/api/t/{tenantSlug}/arenda/owners/{ownerId}',
         operationId: 'deleteLandOwner',
         summary: 'Remove a person from the register',
-        description: 'Their shares and inheritance links go with them, so the имоти still add up.',
+        description: 'Their shares and inheritance links go with them, so the имоти still add up. Refused while rent paid to them is on record.',
         tags: ['Leases'],
         params: OwnerParams,
-        extraResponses: codedErrorResponses({ 404: 'LAND_OWNER_NOT_FOUND.' }),
+        extraResponses: codedErrorResponses({ 400: 'LAND_OWNER_HAS_PAYOUTS.', 404: 'LAND_OWNER_NOT_FOUND.' }),
         success: { status: 200, description: 'Removed.', schema: Ack },
     });
     op(registry, {
@@ -347,7 +377,7 @@ export function registerLandOwnerPaths(registry: OpenAPIRegistry): void {
         summary: '«Рента за година»: each person\'s rent from the register',
         description:
             'Each имот on a contract × its area × each holder\'s share, read down the heirs, × the contract\'s (or the имот\'s own) rent per дка. '
-            + 'Payments are per contract and are shared out in proportion to each holder\'s rent on it. `format=csv` returns the rows as CSV.',
+            + 'Paid is what was paid out to the person for the season, plus their part of any payment recorded on a contract, in proportion to each holder\'s rent on it. `format=csv` returns the rows as CSV.',
         tags: ['Leases'],
         params: TenantParams,
         query: RentQuery,
@@ -369,5 +399,77 @@ export function registerLandOwnerPaths(registry: OpenAPIRegistry): void {
             description: 'Recorded.',
             schema: z.object({ seasonYear: z.number().int(), pricePerTonneEur: z.number().nullable() }),
         },
+    });
+    op(registry, {
+        method: 'get',
+        path: '/api/t/{tenantSlug}/arenda/rent/payouts',
+        operationId: 'listRentPayouts',
+        summary: 'What was paid out to each person for a season',
+        description: 'Newest first. `ownerId` narrows it to one person.',
+        tags: ['Leases'],
+        params: TenantParams,
+        query: z.object({
+            year: z.string().optional().openapi({ param: { name: 'year', in: 'query' }, example: '2026' }),
+            ownerId: z.string().optional().openapi({ param: { name: 'ownerId', in: 'query' } }),
+        }),
+        extraResponses: codedErrorResponses({ 400: 'REPORT_YEAR_INVALID.' }),
+        success: { status: 200, description: 'The payouts.', schema: z.object({ payouts: z.array(RentPayout) }) },
+    });
+    op(registry, {
+        method: 'post',
+        path: '/api/t/{tenantSlug}/arenda/rent/payouts',
+        operationId: 'recordRentPayout',
+        summary: 'Record rent paid out to a person',
+        description:
+            'Money and produce may be recorded together. `convertedKg` is produce paid in money: state the kg, and the server prices them at the season\'s typed price per tonne. Send that price as `pricePerTonneEur`: one changed since is refused. '
+            + 'More than is due is accepted and shows as overpaid.',
+        tags: ['Leases'],
+        params: TenantParams,
+        headers: z.object({
+            'Idempotency-Key': z.string().min(1).max(128).optional().openapi({
+                description:
+                    'Mint it BEFORE the first attempt and reuse it for every retry of the same payment. Without it, a payment that was recorded but whose answer was lost is recorded twice. A replay returns the ORIGINAL payout.',
+            }),
+        }),
+        body: RentPayoutSchema,
+        extraResponses: codedErrorResponses({
+            400: 'INVALID_JSON, INVALID_BODY, IDEMPOTENCY_KEY_INVALID, RENT_PAYOUT_NO_MONEY_RENT (no rent in money this season), RENT_PAYOUT_NO_RENT_IN_KIND (no rent in kind this season), RENT_PRICE_NOT_SET (`convertedKg` with no price typed for the season), RENT_PRICE_CHANGED (`pricePerTonneEur` is not the season\'s price).',
+            404: 'LAND_OWNER_NOT_FOUND.',
+        }),
+        success: { status: 201, description: 'The payout.', schema: RentPayout },
+    });
+    op(registry, {
+        method: 'delete',
+        path: '/api/t/{tenantSlug}/arenda/rent/payouts/{payoutId}',
+        operationId: 'deleteRentPayout',
+        summary: 'Remove a payout recorded by mistake',
+        description: 'It stops counting. Its receipt number is not reused.',
+        tags: ['Leases'],
+        params: PayoutParams,
+        extraResponses: codedErrorResponses({ 404: 'RENT_PAYOUT_NOT_FOUND.' }),
+        success: { status: 200, description: 'Removed.', schema: z.object({ id: z.string() }) },
+    });
+    op(registry, {
+        method: 'get',
+        path: '/api/t/{tenantSlug}/arenda/rent/payouts/{payoutId}/receipt',
+        operationId: 'getRentPayoutReceipt',
+        summary: '«Разписка» for one payout',
+        description: 'PDF bytes. Needs the plan feature PDF_EXPORTS.',
+        tags: ['Leases'],
+        params: PayoutParams,
+        extraResponses: codedErrorResponses({ 404: 'RENT_PAYOUT_NOT_FOUND.' }),
+        success: { status: 200, description: 'The PDF.', content: PdfBytes },
+    });
+    op(registry, {
+        method: 'get',
+        path: '/api/t/{tenantSlug}/arenda/rent/statement',
+        operationId: 'getRentStatement',
+        summary: '«Ведомост»: the season\'s rent, one row per person, with room to sign',
+        description: 'PDF bytes, for the same filters as the roll. Needs the plan feature PDF_EXPORTS.',
+        tags: ['Leases'],
+        params: TenantParams,
+        query: RentQuery.omit({ format: true }),
+        extraResponses: codedErrorResponses({ 400: 'REPORT_YEAR_INVALID.' }),
+        success: { status: 200, description: 'The PDF.', content: PdfBytes },
     });
 }

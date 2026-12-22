@@ -58,6 +58,11 @@ api() {  # api METHOD PATH [JSON]
    This is the ONLY compliance precondition. A deputy moderator and the
    lawyer's review of the compliance pack are known gaps closed after launch
    (OD40; `docs/compliance/gaps.md` G-16, G-17) and do NOT block this step.
+
+   **A separate, non-compliance precondition (OD42, owner ruling
+   2026-12-21): the iOS build is APPROVED by App Store review.** Submitted or
+   "in review" is not enough. Check the build's status in App Store Connect
+   before any console call; if it is not approved, stop here.
 1. **The build carries P11.8.** `api GET /api/admin/launch` answers `200`
    with `launch.state: "closed"`. A 404 means the image is older.
 2. **The SLOs are readable.** `curl -sS https://app.agrent.bg/api/readyz`
