@@ -45,6 +45,12 @@ export const DELETION_FREEZE_EXEMPT_ACCOUNT_ROUTES: ReadonlyArray<
 > = [
     // The way out (cancel) and asking again (idempotent).
     ['/api/account/deletion', ['POST', 'DELETE']],
+    // Handing a farm over before the erasure (owner decision 2026-12-22). Already
+    // covered by the line above (it matches sub-paths); listed so the decision
+    // is written down: it only gives control away, and it is the one fix for a
+    // farm being left ownerless, so a person who skipped it can still do it
+    // during the 30 days.
+    ['/api/account/deletion/handover', ['POST']],
     // «Моите устройства» — signing a lost device out is lifecycle.
     ['/api/account/sessions', ['DELETE']],
     // Credential lifecycle: add / remove a passkey, and its challenge.

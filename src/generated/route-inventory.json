@@ -80,6 +80,16 @@
       "documented": true
     },
     {
+      "path": "/api/account/deletion/farms",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/account/deletion/handover",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/account/epord-reminder",
       "status": "live",
       "documented": true

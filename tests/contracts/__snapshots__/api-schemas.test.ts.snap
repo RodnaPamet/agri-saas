@@ -13315,6 +13315,31 @@ exports[`API contract — per-schema snapshots schema: FarmDocumentUploader 1`] 
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: FarmHandedOver 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "tenantSlug": {
+      "type": "string"
+    },
+    "newOwnerUserId": {
+      "type": "string"
+    },
+    "previousOwnerRole": {
+      "type": "string",
+      "enum": [
+        "ADMIN"
+      ]
+    }
+  },
+  "required": [
+    "tenantSlug",
+    "newOwnerUserId",
+    "previousOwnerRole"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: FarmIdentityClaimForReview 1`] = `
 "{
   "type": "object",
@@ -13379,6 +13404,35 @@ exports[`API contract — per-schema snapshots schema: FarmIdentityClaimForRevie
     "createdAt",
     "verifiedAt",
     "disputedAt"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: FarmLeftWithoutOwner 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "tenantSlug": {
+      "type": "string"
+    },
+    "farmName": {
+      "type": "string"
+    },
+    "otherActiveMembers": {
+      "type": "integer"
+    },
+    "candidates": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/HandoverCandidate"
+      }
+    }
+  },
+  "required": [
+    "tenantSlug",
+    "farmName",
+    "otherActiveMembers",
+    "candidates"
   ]
 }"
 `;
@@ -14028,6 +14082,23 @@ exports[`API contract — per-schema snapshots schema: FarmTaskTrendPoint 1`] = 
     "date",
     "created",
     "completed"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: FarmsLeftWithoutOwner 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "farms": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/FarmLeftWithoutOwner"
+      }
+    }
+  },
+  "required": [
+    "farms"
   ]
 }"
 `;
@@ -15594,6 +15665,61 @@ exports[`API contract — per-schema snapshots schema: GrainSeasonCostRow 1`] = 
   ],
   "additionalProperties": {},
   "description": "Grain cost rolled up to a season, with cost per harvested hectare and per tonne. Per-unit figures are null when the yield register has no area/tonnage for the season, or when the costs span multiple currencies."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: HandOverFarmRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "tenantSlug": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "newOwnerUserId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    }
+  },
+  "required": [
+    "tenantSlug",
+    "newOwnerUserId"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: HandoverCandidate 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "userId": {
+      "type": "string"
+    },
+    "name": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "role": {
+      "type": "string",
+      "enum": [
+        "OWNER",
+        "ADMIN",
+        "EDITOR",
+        "READER",
+        "AUDITOR",
+        "MECHANISATOR"
+      ]
+    }
+  },
+  "required": [
+    "userId",
+    "name",
+    "role"
+  ]
 }"
 `;
 

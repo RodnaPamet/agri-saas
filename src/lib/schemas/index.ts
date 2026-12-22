@@ -2329,6 +2329,16 @@ export const RevokeOwnSessionSchema = z.object({
 });
 
 /**
+ * Hand a farm over before deleting one's account (owner decision 2026-12-22).
+ * The slug is checked against the caller's OWN active OWNER membership in the
+ * usecase — a body field, because the route is person-scoped.
+ */
+export const HandOverFarmSchema = z.object({
+    tenantSlug: z.string().min(1).max(200),
+    newOwnerUserId: z.string().min(1).max(200),
+});
+
+/**
  * A WebAuthn response as the browser's `@simplewebauthn/browser` or iOS's
  * AuthenticationServices produced it (#3478). Only the envelope is checked
  * here — `id` and `response` present, sizes bounded; SimpleWebAuthn verifies

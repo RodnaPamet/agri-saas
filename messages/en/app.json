@@ -7694,6 +7694,9 @@
         }
     },
     "errors": {
+        "FARM_NOT_OWNED": "You are not an owner of this farm, so you cannot hand its ownership over.",
+        "HANDOVER_CANDIDATE_INELIGIBLE": "This person cannot become the owner: they must be an active member who is not a machine operator and whose account is not suspended or awaiting deletion.",
+        "HANDOVER_INPUT_REQUIRED": "Choose a farm and a new owner.",
         "EPORD_PRODUCT_REQUIRED": "Every product needs a name.",
         "EPORD_TIME_INVALID": "ЕПОРД takes whole hours, an end after the start and at most 24 hours.",
         "EPORD_PARCELS_INVALID": "Choose between 1 and 50 parcels.",
@@ -8748,6 +8751,13 @@
                 "title": "Machine roadworthiness test",
                 "description": "Annual test; documents and due date."
             }
+        }
+    },
+    "accountDeletion": {
+        "handover": {
+            "emailSubject": "You are now the owner of “{farm}”",
+            "emailBody": "{previousOwner} has handed the farm “{farm}” over to you because they are closing their Agrent account. As the owner you can invite people, change roles and manage the farm.",
+            "emailPreviousOwnerFallback": "The previous owner"
         }
     }
 }

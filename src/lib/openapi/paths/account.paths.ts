@@ -30,7 +30,7 @@ import {
     AccountSessionsResponseSchema,
     RevokeOwnSessionResponseSchema,
 } from '@/lib/dto/account-sessions.dto';
-import { FinishPasskeyRegistrationSchema, RevokeOwnSessionSchema } from '@/lib/schemas';
+import { FinishPasskeyRegistrationSchema, HandOverFarmSchema, RevokeOwnSessionSchema } from '@/lib/schemas';
 import {
     ChangePasswordSchema,
     EditRememberedPointSchema,
@@ -1302,6 +1302,89 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
                 .openapi('AccountDeletionCancelled', {
                     description: 'The cleared state.',
                 }),
+        },
+    });
+
+    op(registry, {
+        method: 'get',
+        path: '/api/account/deletion/farms',
+        operationId: 'listFarmsLeftWithoutOwner',
+        summary: 'Account — farms that would be left without an owner',
+        description:
+            'Every live farm where the caller is the ONLY active OWNER, for the deletion screen '
+            + 'to show before the request (owner decision 2026-12-22). Erasure does not touch farm '
+            + 'memberships, so without a handover such a farm keeps an owner nobody can sign in as.'
+            + '\n\nA farm with a second active owner needs nothing and is left out. '
+            + '`otherActiveMembers` 0 means the caller is alone on the farm: worth mentioning, not '
+            + 'a problem. `candidates` are the ACTIVE members who could take over \u2014 never the '
+            + 'caller, a suspended account, an account awaiting deletion, or a МЕХАНИЗАТОР '
+            + '(OWNER would replace that role and lift the operator lockdown; change their role '
+            + 'first).'
+            + '\n\nPerson-scoped: no slug, and only the caller\u2019s own memberships are read. A '
+            + 'read, so the 30-day deletion freeze does not affect it.',
+        tags: ['Account'],
+        success: {
+            status: 200,
+            description: 'The farms, possibly none.',
+            schema: z
+                .object({
+                    farms: z.array(
+                        z.object({
+                            tenantSlug: z.string(),
+                            farmName: z.string(),
+                            otherActiveMembers: z.number().int(),
+                            candidates: z.array(
+                                z.object({
+                                    userId: z.string(),
+                                    name: z.string().nullable(),
+                                    role: z.enum(['OWNER', 'ADMIN', 'EDITOR', 'READER', 'AUDITOR', 'MECHANISATOR']),
+                                }).openapi('HandoverCandidate'),
+                            ),
+                        }).openapi('FarmLeftWithoutOwner'),
+                    ),
+                })
+                .openapi('FarmsLeftWithoutOwner'),
+        },
+    });
+
+    op(registry, {
+        method: 'post',
+        path: '/api/account/deletion/handover',
+        operationId: 'handOverFarm',
+        summary: 'Account — make a colleague the owner before deleting the account',
+        description:
+            'Makes `newOwnerUserId` the OWNER of the caller\u2019s farm and the caller ADMIN: the '
+            + 'new owner is promoted first, so the last-OWNER guard holds throughout. The caller\u2019s '
+            + 'ownership and the candidate are both checked inside the same transaction as the '
+            + 'promotion, so a member suspended in between cannot become owner. Audited as '
+            + '`TENANT_OWNERSHIP_TRANSFERRED`; the new owner is told by email in their own language.'
+            + '\n\nAllowed during the 30-day deletion freeze \u2014 it only gives control away, and '
+            + 'it is the one fix for a farm left ownerless. Refused for a SUSPENDED caller '
+            + '(`ACCOUNT_SUSPENDED`), unlike cancelling the deletion.'
+            + '\n\n**Refusal codes.**\n'
+            + '- `HANDOVER_INPUT_REQUIRED` \u2014 the body is missing `tenantSlug` or `newOwnerUserId`.\n'
+            + '- `FARM_NOT_OWNED` \u2014 the caller is not an active owner of that farm; also the '
+            + 'answer when no such farm exists.\n'
+            + '- `HANDOVER_CANDIDATE_INELIGIBLE` \u2014 that person is not an active member, is '
+            + 'suspended or awaiting deletion, is a МЕХАНИЗАТОР, or is the caller.',
+        tags: ['Account'],
+        body: HandOverFarmSchema.openapi('HandOverFarmRequest'),
+        extraResponses: codedErrorResponses({
+            400: '`HANDOVER_INPUT_REQUIRED` \u2014 the body is missing `tenantSlug` or `newOwnerUserId`.',
+            404: '`FARM_NOT_OWNED` \u2014 the caller is not an active owner of that farm, or no such farm exists.',
+            409: '`HANDOVER_CANDIDATE_INELIGIBLE` \u2014 that person cannot become owner. Retrying the same '
+                + 'person will not work; choose another, or change their role first.',
+        }),
+        success: {
+            status: 200,
+            description: 'The farm has a new owner, and the caller is now ADMIN.',
+            schema: z
+                .object({
+                    tenantSlug: z.string(),
+                    newOwnerUserId: z.string(),
+                    previousOwnerRole: z.literal('ADMIN'),
+                })
+                .openapi('FarmHandedOver'),
         },
     });
 
