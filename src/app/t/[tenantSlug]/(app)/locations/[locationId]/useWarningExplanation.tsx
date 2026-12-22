@@ -1,0 +1,84 @@
+'use client';
+
+import { useState } from 'react';
+import { useTranslations } from 'next-intl';
+import { AiSuggestionCard } from '@/components/ag/ai-suggestion-card';
+import { useAiConsentGate } from '@/components/ai/ai-consent';
+import { Button } from '@/components/ui/button';
+import { ApiClientError, apiPost } from '@/lib/api-client';
+import { usePermissions, useTenantApiUrl } from '@/lib/tenant-context-provider';
+import type { WarningExplanation } from '@/app-layer/usecases/warning-explanation';
+
+type Kind = WarningExplanation['kind'];
+
+/**
+ * «Обясни» beside a block's warning (#3773): the button for each warning, and
+ * the one answer under them. Nothing is sent before the person has agreed to
+ * AI, and nobody without `knowledge.view` is offered it — the server refuses
+ * them anyway.
+ */
+export function useWarningExplanation(locationId: string) {
+    const t = useTranslations('locations.smart');
+    const buildUrl = useTenantApiUrl();
+    const canAsk = usePermissions().knowledge.view;
+    const { ensure, dialog } = useAiConsentGate();
+    const [asking, setAsking] = useState<Kind | null>(null);
+    const [answer, setAnswer] = useState<WarningExplanation | null>(null);
+    const [error, setError] = useState<string | null>(null);
+
+    const ask = async (kind: Kind) => {
+        setError(null);
+        if (!(await ensure())) return;
+        setAsking(kind);
+        setAnswer(null);
+        try {
+            setAnswer(await apiPost<WarningExplanation>(buildUrl(`/locations/${locationId}/warning-explanation`), { kind }));
+        } catch (err) {
+            setError(err instanceof ApiClientError ? err.message : t('explainFailed'));
+        } finally {
+            setAsking(null);
+        }
+    };
+
+    const button = (kind: Kind, warning: string) =>
+        canAsk ? (
+            <Button
+                variant="secondary"
+                size="sm"
+                type="button"
+                className="mt-1"
+                text={t('explain')}
+                aria-label={t('explainLabel', { warning })}
+                loading={asking === kind}
+                disabled={asking !== null}
+                onClick={() => void ask(kind)}
+            />
+        ) : null;
+
+    /** `warnings` names each warning on screen; an answer to one that has gone is not shown. */
+    const result = (warnings: Partial<Record<Kind, string>>) => {
+        const warning = answer ? warnings[answer.kind] : undefined;
+        return (
+            <>
+                <div aria-live="polite">
+                    {error ? <p className="text-sm text-content-error">{error}</p> : null}
+                    {answer && warning ? (
+                        <AiSuggestionCard title={t('explainTitle', { warning })} confidence={answer.confidence}>
+                            <p>{answer.explanation}</p>
+                            {answer.factors.length > 0 ? (
+                                <ul className="list-disc pl-4 space-y-tight">
+                                    {answer.factors.map((f) => (
+                                        <li key={f}>{f}</li>
+                                    ))}
+                                </ul>
+                            ) : null}
+                        </AiSuggestionCard>
+                    ) : null}
+                </div>
+                {dialog}
+            </>
+        );
+    };
+
+    return { button, result };
+}

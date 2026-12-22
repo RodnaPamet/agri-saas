@@ -18,7 +18,8 @@ User.aiConsentAt / aiConsentVersion  (per PERSON, additive, nullable)
         │
         ├─ assertAiConsent(ctx.userId) → 403 AI_CONSENT_REQUIRED
         │     on: assistant/stream, knowledge/ask, grain/costs/invoice-scan,
-        │         reports/field-briefing, POST photo-hint
+        │         reports/field-briefing, POST photo-hint,
+        │         locations/{id}/warning-explanation (2026-12-22, #3773)
         │
         └─ memory-extract job: queue SQL joins User and requires current consent
 ```
@@ -61,7 +62,6 @@ them out:
 | `support-scheme-extractor` | public ДФЗ scheme documents |
 | `promotion-leaflet-reader` | supplier leaflets uploaded by the platform operator |
 | `notice-scorer` | flag `moderation.notice-score`, OFF (OD32) |
-| agronomy copilot | signal-triggered farm briefing; no person's words |
 | `embed-chunks` | knowledge corpus; no embeddings backend in production |
 
 `memory-extract` is NOT in this list: it sends a person's own assistant

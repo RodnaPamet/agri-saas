@@ -940,19 +940,6 @@ executorRegistry.register('reconcile-inventory-ledgers', async (payload) => {
     return result;
 });
 
-// ── agronomy-copilot (AI — on-demand AgroSignal explanation) ─────────
-
-executorRegistry.register('agronomy-copilot', async (payload) => {
-    const { runAgronomyCopilot } = await import('./agronomy-copilot');
-    const { result } = await runAgronomyCopilot({
-        tenantId: payload.tenantId,
-        locationId: payload.locationId,
-        kind: payload.kind,
-        signalDateIso: payload.signalDateIso,
-    });
-    return result;
-});
-
 // ── dem-tile-sync (#3549) ────────────────────────────────────────────
 //
 // Tenantless: elevation is one global catalogue, read for every farm's fields.
