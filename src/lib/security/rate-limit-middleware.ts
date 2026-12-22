@@ -195,7 +195,7 @@ export function buildRateLimitKey(
  * them instead. The caller gets enough info to back off intelligently
  * and nothing extra.
  */
-function buildTooManyRequestsResponse(
+export function buildTooManyRequestsResponse(
     scope: string,
     config: RateLimitConfig,
     result: RateLimitResult,

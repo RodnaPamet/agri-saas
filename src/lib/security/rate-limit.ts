@@ -565,6 +565,20 @@ export const EMAIL_DISPATCH_LIMIT: RateLimitConfig = {
 };
 
 /**
+ * Re-sent verification mail: 3 per hour per ADDRESS.
+ *
+ * Its own preset and its own key. The route used to draw on the sign-in
+ * allowance for the address, and it takes no credential, so asking for mail
+ * could use up the owner's tries at their own password. Three an hour is a
+ * person whose first link went astray; the older links are dead anyway, since
+ * each issue replaces the last.
+ */
+export const VERIFICATION_RESEND_LIMIT: RateLimitConfig = {
+    maxAttempts: 3,
+    windowMs: 60 * 60 * 1000,
+};
+
+/**
  * Platform-admin tenant creation: 5 per hour per calling IP.
  *
  * Threat model: a leaked PLATFORM_ADMIN_API_KEY being used to spin up

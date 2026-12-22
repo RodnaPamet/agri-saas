@@ -4311,9 +4311,13 @@ thing.
 ### «Моите устройства» — the ONE route that can revoke a single session
 
 `GET`/`DELETE /api/account/sessions` (#3271). Every other revocation path in
-this API works by incrementing `User.sessionVersion`, which every session check
-compares against — a single counter per person, so the smallest thing those
-routes can revoke is *all of this person's sessions, in every farm*.
+this API acts on the PERSON: it stamps `revokedAt` on every live `UserSession`
+row and increments `User.sessionVersion`, a single counter per person, so the
+smallest thing those routes can revoke is *all of this person's sessions, in
+every farm*. **Both halves are load-bearing**: a phone is checked by its row
+alone, so a counter bump without the rows leaves it signed in, and
+`trigger === 'update'` keeps the version a cookie was minted with, so
+re-reading claims cannot renew a revoked one.
 `security/sessions/revoke-current` does exactly that **despite its name**, and
 it is the route a client developer reaches for to build "sign out this device".
 So the remedy for a lost phone also signed somebody out of the phone in their

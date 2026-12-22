@@ -862,9 +862,9 @@ export function isMfaAllowedPath(pathname: string): boolean {
     // routes already allowed above.
     //
     // Safe because enrolling does NOT clear the gate: `mfaPending` falls only
-    // when `UserMfaEnrollment.lastChallengeAt >= token.iat`, and the
-    // enrolment usecase never writes `lastChallengeAt` (verified: zero
-    // occurrences in `mfa-enrollment.ts`). So somebody who enrols a fresh
+    // when the enrolment is on this session's own list
+    // (`UserSession.mfaEnrollmentIds`), and only a passed challenge writes
+    // that. So somebody who enrols a fresh
     // authenticator must still complete a challenge afterwards, and cannot
     // use this door to skip one. Found by agrent-ios on #1649.
     if (/^\/t\/[^/]+\/security\/mfa\/?$/.test(pathname)) return true;

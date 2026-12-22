@@ -58,7 +58,7 @@ if a future PR reintroduces them in `src/auth.ts`,
 | `getServerSession(authOptions)` | New code, all server contexts | The canonical v4 helper. Returns `Session \| null`. |
 | `auth()` | Existing 15+ server-component sites | Back-compat shim for the v5 export name. Internally calls `getServerSession(authOptions)`. New code should not use it. |
 | `signOut({ redirectTo })` | The 2 pages that log a user out before showing a "no access" UI | Server-side shim for v5's `signOut`. Redirects to `/api/auth/signout?callbackUrl=…`. |
-| `next-auth/react.signIn` / `signOut` | Client components | The standard NextAuth client API. Unchanged from v5. |
+| `next-auth/react.signIn` / `signOut` | Client components | The standard NextAuth client API. Unchanged from v5. `events.signOut` also ends the `UserSession` row, unless the phone app still holds a live refresh token on it. |
 
 ## Middleware enforcement
 
@@ -168,14 +168,17 @@ exclusively through NextAuth. `AuthLoginSchema` is gone from
                         ├─▶ sha256(raw) → lookup VerificationToken
                         ├─▶ if expired → delete row → 302 ?verifyStatus=expired
                         ├─▶ if not found → 302 ?verifyStatus=invalid
-                        ├─▶ prisma.$transaction: delete token + set
-                        │   User.emailVerified = now()
-                        ├─▶ recordEmailVerified → audit
-                        └─▶ 302 ?verifyStatus=verified
+                        ├─▶ account has a password (typed before anybody
+                        │   proved the address): delete token, mint a reset
+                        │   token → 302 /reset-password?token=…
+                        │   Choosing the password sets emailVerified and
+                        │   ends every earlier session
+                        └─▶ no password: delete token + emailVerified = now()
+                            → recordEmailVerified → 302 ?verifyStatus=verified
 
                POST /api/auth/verify-email/resend  body: { email }
                         │
-                        ├─▶ per-email rate limit (shared with login bucket)
+                        ├─▶ per-email rate limit (3 an hour, its own count)
                         ├─▶ if user exists AND !emailVerified →
                         │   issueEmailVerification (re-issue; prior links
                         │   invalidated by the deleteMany in the transaction)
@@ -185,8 +188,7 @@ exclusively through NextAuth. `AuthLoginSchema` is gone from
 - Token TTL: **24h** (`VERIFICATION_TOKEN_TTL_MS`)
 - Token entropy: **256 bits** (32 bytes / 64 hex chars)
 - Storage: **SHA-256 hash only**; raw lives in the email body, never in the DB
-- Single-use: consume deletes the row inside the same transaction as
-  `User.emailVerified = now()`
+- Single-use: consume deletes the row as it accepts it
 - Maintenance: `issueEmailVerification` opportunistically prunes all
   expired rows on every write. `pruneExpiredVerificationTokens()` is
   also exported for cron/job wiring if issuance ever becomes infrequent

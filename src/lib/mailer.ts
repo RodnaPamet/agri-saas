@@ -46,6 +46,8 @@ export type OutboundPurpose =
     | 'password-reset'
     | 'email-verification'
     | 'registration'
+    /** A passkey was added to or removed from an account, to its owner. */
+    | 'passkey-change'
     | 'notification-outbox'
     | 'mail-canary'
     /** New МЗХ publications, to the owner (agri-saas#3146). */

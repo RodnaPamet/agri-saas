@@ -132,11 +132,9 @@ function assertSecondFactorPresented(session: JwtPayload, tenantId: string): voi
     // Reads the CLAIM rather than re-deriving it, and that is a correction to
     // the first version of this change.
     //
-    // Satisfaction is `lastChallengeAt >= iat`, and `getSession()` narrows the
-    // Auth.js session into a small payload that does not carry `iat` — so
-    // re-deriving here would mean plumbing `iat` through the session callback
-    // purely to recompute what the `jwt` callback already worked out. And the
-    // claim is not hearsay: it is a signed token this server minted, which is
+    // Both producers (`jwt` for a cookie, `resolveBearerSession` for a bearer)
+    // answer it from the session's row on this very request, so re-deriving
+    // here would repeat two queries for the same answer. And the claim is not hearsay: it is a signed token this server minted, which is
     // exactly how `mfaPending` has always been trusted.
     if (session.mfaPendingTenantIds?.includes(tenantId)) {
         throw codedForbidden('MFA_REQUIRED', 'MFA verification required.');
@@ -298,7 +296,23 @@ export async function getUserCtx(
         userId: session.userId,
         email: session.email,
         userSessionId: session.userSessionId,
+        mfaPendingTenantIds: session.mfaPendingTenantIds,
     };
+}
+
+/**
+ * Refuse while ANY of the caller's farms still wants a second factor from this
+ * session.
+ *
+ * For adding a passkey: it signs a person in to every farm with the factor
+ * counted as presented (#3478), so a session that has not presented one may
+ * not create it. A bearer needs this said here, because its session-wide
+ * `mfaPending` stays as minted (see `resolveBearerSession`).
+ */
+export function assertNoSecondFactorOwed(ctx: UserContext): void {
+    if ((ctx.mfaPendingTenantIds?.length ?? 0) > 0) {
+        throw codedForbidden('MFA_REQUIRED', 'MFA verification required.');
+    }
 }
 
 /**
