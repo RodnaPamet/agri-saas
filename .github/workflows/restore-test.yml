@@ -87,6 +87,34 @@
 # second target, and a future reader re-adding one must not inherit the
 # fail-fast DEFAULT by omission. `tests/guards/oi-3-backup-restore.test.ts`
 # asserts that pairing for as long as a matrix exists.
+#
+# ═══ WHERE IT RUNS: OUR PROJECT, IN THE EU — NOT THIS RUNNER (2026-12-22) ═══
+#
+# Owner ruling: the restore drill must not take the backups out of the EU.
+# Until this date the two legs downloaded the newest dump and the base backup
+# plus WAL ONTO THIS RUNNER, and where a GitHub-hosted runner runs is GitHub's
+# choice. Now this workflow only SUBMITS `infra/restore-drill/cloudbuild.yaml`
+# as a regional Cloud Build in europe-west1, running as `agrent-restore-drill`,
+# and waits for it. The two scripts and every assertion they make are the
+# same; only the machine moved.
+#
+# This runner receives exactly three things back: the build's id, its final
+# status, and a small result object the build writes (its own build id, UTC
+# time, the newest dump's object name, the WAL segment recovery reached, the
+# last replayed transaction time, and table COUNTS). Never the build log —
+# the build logs to Cloud Logging only — and never a row.
+#
+# What did NOT change, stated so nobody over-reads it: the identity this
+# workflow runs as can still SUBMIT a build that reads the backups, because
+# that is the job. The residual is that a holder of this identity could
+# submit a different build. It is narrowed rather than removed: the identity
+# is `agrent-restore-trigger`, used by this workflow alone, federated ONLY for
+# this repository on refs/heads/main, and it holds no role on either backup
+# bucket. See docs/backup-restore.md, "Where the drill runs".
+#
+# "Done" is proved, not inferred. The workflow fails unless the build ended
+# in SUCCESS — an unknown, empty, cancelled or timed-out status fails — AND
+# the result object exists, names THIS build, and records both legs passed.
 name: Restore Test
 
 on:
@@ -130,10 +158,20 @@ jobs:
           - target: agrent
             bucket_var: BACKUP_BUCKET
             prefix: agrent/
-    # Image build + container start + a 54 MB restore. Normal runtime is a
-    # few minutes; this is a runaway backstop, not a budget.
-    timeout-minutes: 30
+    # The build carries its own 90-minute timeout; this is the runner's
+    # backstop above it, so the cancel step below can still run.
+    timeout-minutes: 100
     environment: production # gates the GCP identity secrets
+
+    env:
+      DRILL_REGION: europe-west1
+      PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+      TRIGGER_SA: ${{ vars.RESTORE_TRIGGER_SA }}
+      DRILL_SA: ${{ vars.RESTORE_DRILL_SA }}
+      STAGING_BUCKET: ${{ vars.RESTORE_STAGING_BUCKET }}
+      # Unset: the default regional pool. Set only if that pool has no
+      # quota here — see docs/backup-restore.md, "Where the drill runs".
+      WORKER_POOL: ${{ vars.RESTORE_WORKER_POOL }}
 
     steps:
       - uses: actions/checkout@v7
@@ -147,7 +185,6 @@ jobs:
       - name: Preflight — is the drill configured for CI?
         env:
           WIF_PROVIDER: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          WIF_SA: ${{ secrets.GCP_SERVICE_ACCOUNT }}
           # Indirect through the matrix so each leg reads its OWN bucket
           # variable. An unset one arrives EMPTY rather than failing the
           # expression, which is why the check below names which it was.
@@ -157,12 +194,15 @@ jobs:
           WAL_BUCKET: ${{ vars.WAL_BUCKET }}
         run: |
           missing=""
-          [ -n "$WIF_PROVIDER" ] || missing="$missing GCP_WORKLOAD_IDENTITY_PROVIDER"
-          [ -n "$WIF_SA" ]       || missing="$missing GCP_SERVICE_ACCOUNT"
-          [ -n "$BUCKET" ]       || missing="$missing ${BUCKET_VAR}(repo-variable,-for-${TARGET})"
+          [ -n "$WIF_PROVIDER" ]   || missing="$missing GCP_WORKLOAD_IDENTITY_PROVIDER"
+          [ -n "$PROJECT_ID" ]     || missing="$missing GCP_PROJECT_ID(repo-variable)"
+          [ -n "$TRIGGER_SA" ]     || missing="$missing RESTORE_TRIGGER_SA(repo-variable)"
+          [ -n "$DRILL_SA" ]       || missing="$missing RESTORE_DRILL_SA(repo-variable)"
+          [ -n "$STAGING_BUCKET" ] || missing="$missing RESTORE_STAGING_BUCKET(repo-variable)"
+          [ -n "$BUCKET" ]         || missing="$missing ${BUCKET_VAR}(repo-variable,-for-${TARGET})"
           # P11.3 — the WAL archive. Unset is "PITR never checked", which must
           # not read as a pass any more than an unset dump bucket does.
-          [ -n "$WAL_BUCKET" ]   || missing="$missing WAL_BUCKET(repo-variable,-P11.3)"
+          [ -n "$WAL_BUCKET" ]     || missing="$missing WAL_BUCKET(repo-variable,-P11.3)"
           [ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] \
             || missing="$missing id-token:write(permissions-block,-not-a-secret)"
           if [ -n "$missing" ]; then
@@ -183,65 +223,46 @@ jobs:
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
         with:
           workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+          service_account: ${{ vars.RESTORE_TRIGGER_SA }}
 
       - name: Set up gcloud
         uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3
 
-      # The SAME Dockerfile the production `db` service builds from — its own
-      # header names "CI's restore drill" as one of its three consumers. The
-      # dump carries postgis, vector and pg_trgm extension objects, so a stock
-      # postgres image would fail the restore on CREATE EXTENSION and the
-      # failure would look like a corrupt backup.
-      - name: Build the Postgres image production runs
-        run: docker build -t restore-drill-pg:local deploy/postgres
-
-      - name: Restore the newest dump and validate it
+      # The build's SOURCE is the drill's own files — scripts, the build
+      # config, the Postgres Dockerfile — and nothing else: no backup data is
+      # uploaded, because none is on this runner. Staged into the EU bucket;
+      # without `--gcs-source-staging-dir` gcloud would create a US one.
+      #
+      # Runs infra/scripts/restore-test-dump.sh and
+      # infra/scripts/restore-test-pitr.sh, in that order, inside the build.
+      - name: Run the drill in europe-west1 (Cloud Build) and wait for it
         id: drill
         env:
           BACKUP_BUCKET: ${{ vars[matrix.bucket_var] }}
           BACKUP_PREFIX: ${{ matrix.prefix }}
-          PG_IMAGE: restore-drill-pg:local
-          # Distinct per leg. The legs run on separate runners so a shared name
-          # could not actually collide, but a log naming the stack it restored
-          # is worth more than one naming a generic container.
-          RESTORE_CONTAINER: restore-drill-${{ matrix.target }}
-        run: ./infra/scripts/restore-test-dump.sh
+          WAL_BUCKET: ${{ vars.WAL_BUCKET }}
+        run: ./infra/restore-drill/submit-and-wait.sh
 
-      # P11.3 — the OTHER backup: the newest pgBackRest base backup plus every
-      # WAL segment archived after it, replayed into the same image. Runs even
-      # when the dump leg failed (`!cancelled()`), because the two backups are
-      # independent and one red leg must not hide the other's answer.
-      #
-      # The token is minted from the WIF identity above and lives about an
-      # hour. That identity holds objectViewer on the WAL bucket and nothing
-      # that writes: the drill must never be ABLE to push a restored timeline
-      # into production's archive.
-      #
-      # pgBackRest's `token` key type puts the key into the Authorization
-      # header VERBATIM (src/storage/gcs/storage.c: `this->token = strDup(key)`),
-      # so the key must carry its own scheme. A bare access token is sent with
-      # no "Bearer " and GCS answers 401 — the second live drill, 2026-12-21.
-      - name: Restore the WAL archive to its newest point and validate it (PITR)
-        id: pitr
-        if: ${{ !cancelled() }}
+      # A cancelled run must not leave a build running in our project. The
+      # build's own timeout is the backstop when even this step is lost.
+      - name: Cancel the build if this run is cancelled or failed
+        if: ${{ cancelled() || failure() }}
         env:
-          PG_IMAGE: restore-drill-pg:local
-          PITR_CONTAINER: restore-drill-pitr-${{ matrix.target }}
-          PGBACKREST_REPO1_GCS_BUCKET: ${{ vars.WAL_BUCKET }}
-          PGBACKREST_REPO1_GCS_KEY_TYPE: token
-        run: |
-          access_token="$(gcloud auth print-access-token)"
-          echo "::add-mask::${access_token}"
-          PGBACKREST_REPO1_GCS_KEY="Bearer ${access_token}"
-          export PGBACKREST_REPO1_GCS_KEY
-          ./infra/scripts/restore-test-pitr.sh
+          BUILD_ID: ${{ steps.drill.outputs.build_id }}
+        run: ./infra/restore-drill/cancel-if-running.sh
 
       - name: Workflow summary
         if: always()
+        env:
+          PITR: ${{ steps.drill.outputs.pitr }}
+          DUMP: ${{ steps.drill.outputs.dump }}
+          BUILD_ID: ${{ steps.drill.outputs.build_id }}
+          STATUS: ${{ steps.drill.outputs.status }}
         run: |
           {
-            if [ "${{ steps.pitr.outcome }}" = "success" ]; then
+            echo "Cloud Build \`${BUILD_ID:-not submitted}\` in europe-west1 ended **${STATUS:-unknown}**."
+            echo ""
+            if [ "$PITR" = "passed" ]; then
               echo "## ✅ PITR drill passed — ${{ matrix.target }}"
               echo ""
               echo "The newest pgBackRest base backup in \`${{ vars.WAL_BUCKET }}\` was restored and"
@@ -249,13 +270,13 @@ jobs:
               echo "(DirectMessage, Conversation, ChannelPost, ChannelMembership, ContentReport,"
               echo "StatementOfReasons, ReferralLead) are present and countable."
             else
-              echo "## ❌ PITR drill did not pass — ${{ matrix.target }} (${{ steps.pitr.outcome }})"
+              echo "## ❌ PITR drill did not pass — ${{ matrix.target }} (${PITR:-unknown})"
               echo ""
-              echo "The step log names the cause: no base backup, no WAL, a gap in the WAL"
-              echo "stream, or a restored cluster that fails the battery."
+              echo "The build's log in Cloud Logging names the cause: no base backup, no WAL,"
+              echo "a gap in the WAL stream, or a restored cluster that fails the battery."
             fi
             echo ""
-            if [ "${{ steps.drill.outcome }}" = "success" ]; then
+            if [ "$DUMP" = "passed" ]; then
               echo "## ✅ Restore drill passed — ${{ matrix.target }}"
               echo ""
               echo "The newest dump in \`${{ vars[matrix.bucket_var] }}/${{ matrix.prefix }}\` was restored into a"
@@ -266,10 +287,10 @@ jobs:
               echo "This says the backup RESTORES. Whether a recent one EXISTS is the"
               echo "daily \`Backup exists\` probe's question, not this drill's — see #2329."
             else
-              echo "## ❌ Restore drill failed — ${{ matrix.target }}"
+              echo "## ❌ Restore drill failed — ${{ matrix.target }} (${DUMP:-unknown})"
               echo ""
-              echo "The step log carries a named diagnosis. The two causes worth"
-              echo "telling apart:"
+              echo "The build's log in Cloud Logging carries a named diagnosis. The two"
+              echo "causes worth telling apart:"
               echo ""
               echo "- **no dump, or no \`.globals.sql\` sibling** — that is a BACKUP"
               echo "  failure, not a drill failure. \`pg_dump\` omits roles while"
@@ -278,6 +299,8 @@ jobs:
               echo "- **the battery failed** — the dump restored but the result is not"
               echo "  a working database. Policies or grants missing means RLS would be"
               echo "  inert, which is a breach wearing a green tick."
+              echo "- **unknown** — the build never reported a result: it did not start,"
+              echo "  was cancelled, or timed out. That is \"nobody checked\", not a verdict."
             fi
             echo ""
             echo "This leg covers **${{ matrix.target }}** only. The other stack is a"

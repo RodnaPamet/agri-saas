@@ -1,0 +1,83 @@
+# The monthly restore drill, run in OUR project in europe-west1 (owner ruling
+# 2026-12-22): the backups must not leave the EU, and a GitHub-hosted runner
+# is wherever GitHub puts it. `.github/workflows/restore-test.yml` submits
+# this build with `--region=europe-west1` and never sees its log or its data.
+#
+# Two legs, the same scripts as before, unchanged in what they assert:
+#   - infra/scripts/restore-test-dump.sh — newest pg_dump + globals into the
+#     production Postgres image, then the validation battery;
+#   - infra/scripts/restore-test-pitr.sh — newest pgBackRest base backup plus
+#     every archived WAL segment, then the same battery.
+# Both assert the social tables from infra/scripts/restore-battery-social.sh.
+#
+# The build runs as `agrent-restore-drill` (passed with --service-account),
+# which can READ the two backup buckets and WRITE the result object, and
+# nothing else. See docs/backup-restore.md, "Where the drill runs".
+#
+# Substitutions (all required; the workflow passes them):
+#   _BACKUP_BUCKET  the pg_dump bucket, e.g. agrent-db-backups-hazel
+#   _BACKUP_PREFIX  the dump prefix, e.g. agrent/
+#   _WAL_BUCKET     the pgBackRest bucket, e.g. agrent-wal-hazel
+#   _RESULT_URI     gs://<staging>/results/ — the build appends BUILD_ID.json
+
+options:
+  # The log stays in Cloud Logging in this project. No logs bucket, so nothing
+  # is written to the default US-multi-region one, and the workflow has nothing
+  # to stream.
+  logging: CLOUD_LOGGING_ONLY
+  dynamicSubstitutions: false
+
+# A runaway backstop, not a budget: the drill normally takes minutes. When it
+# expires Cloud Build kills the build and its worker; nothing outlives it.
+timeout: 5400s
+
+steps:
+  # gcloud + a docker client, from two digest-pinned bases. No package is
+  # installed at run time.
+  - id: runner
+    name: docker:29.9.3-cli@sha256:5a7af0dcb0e46c803efe9b45371dd21cb500e5b4453250394ac6f06d49b6e6f1
+    args: [build, -t, restore-drill-runner, -f, infra/restore-drill/runner.Dockerfile, infra/restore-drill]
+
+  # The SAME Dockerfile the production `db` service builds from: the dump
+  # carries postgis, vector and pg_trgm objects, so a stock image would fail
+  # the restore on CREATE EXTENSION and look like a corrupt backup.
+  - id: pg-image
+    name: docker:29.9.3-cli@sha256:5a7af0dcb0e46c803efe9b45371dd21cb500e5b4453250394ac6f06d49b6e6f1
+    args: [build, -t, restore-drill-pg:local, deploy/postgres]
+
+  # Fail here, by name, if the runner's docker client cannot reach the
+  # worker's daemon — rather than inside a leg, where it would read as a
+  # restore failure.
+  - id: docker-reachable
+    name: restore-drill-runner
+    entrypoint: docker
+    args: [version, --format, "client {{.Client.Version}} / daemon {{.Server.Version}}"]
+
+  - id: dump
+    name: restore-drill-runner
+    entrypoint: bash
+    args: [infra/restore-drill/run-leg.sh, dump]
+    env:
+      - BACKUP_BUCKET=${_BACKUP_BUCKET}
+      - BACKUP_PREFIX=${_BACKUP_PREFIX}
+      - PG_IMAGE=restore-drill-pg:local
+      - RESTORE_CONTAINER=restore-drill-agrent
+      - DRILL_RESULT_FILE=/workspace/drill-result.env
+
+  - id: pitr
+    name: restore-drill-runner
+    entrypoint: bash
+    args: [infra/restore-drill/run-leg.sh, pitr]
+    env:
+      - PG_IMAGE=restore-drill-pg:local
+      - PITR_CONTAINER=restore-drill-pitr-agrent
+      - PGBACKREST_REPO1_GCS_BUCKET=${_WAL_BUCKET}
+      - DRILL_RESULT_FILE=/workspace/drill-result.env
+
+  # Writes the result object and FAILS the build unless both legs passed.
+  - id: result
+    name: restore-drill-runner
+    entrypoint: bash
+    args: [infra/restore-drill/write-result.sh, "${_RESULT_URI}${BUILD_ID}.json"]
+    env:
+      - DRILL_RESULT_FILE=/workspace/drill-result.env

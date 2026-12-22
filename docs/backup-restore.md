@@ -432,9 +432,10 @@ answer `count(*)`, from one list in `infra/scripts/restore-battery-social.sh`.
 The counts are printed rather than floored: several are legitimately zero
 before launch.
 
-The CI identity needs `roles/storage.objectViewer` on the WAL bucket and
-nothing that writes, and the repo variable `WAL_BUCKET`. The preflight fails
-by name when the variable is missing.
+The build's identity (`agrent-restore-drill`, below) needs
+`roles/storage.objectViewer` on the WAL bucket and nothing that writes there,
+and the workflow needs the repo variable `WAL_BUCKET`. The preflight fails by
+name when the variable is missing.
 
 Runnable by hand against a local `posix` repository, which is how it was
 built:
@@ -445,6 +446,51 @@ PGBACKREST_REPO1_TYPE=posix PGBACKREST_REPO1_PATH=/repo \
 PITR_DOCKER_ARGS="-v my-repo-volume:/repo:ro" \
   ./infra/scripts/restore-test-pitr.sh
 ```
+
+### Where the drill runs (owner ruling 2026-12-22)
+
+**In our project, in the EU — not on the GitHub runner.** Until this ruling
+both legs ran on a GitHub-hosted runner, downloading the newest dump and the
+base backup plus WAL onto it, and where that runner is GitHub's choice. Now
+`.github/workflows/restore-test.yml` submits `infra/restore-drill/cloudbuild.yaml`
+as a **regional Cloud Build in `europe-west1`** (default pool, e2-standard-2)
+and waits for it. The scripts and every assertion are unchanged; only the
+machine moved.
+
+| | |
+|---|---|
+| runs as | `agrent-restore-drill@` — `objectViewer` on the two backup buckets, `objectViewer` + `objectCreator` on the staging bucket, `logging.logWriter`. Nothing else |
+| submitted by | `agrent-restore-trigger@` — this workflow only, federated for `RodnaPamet/agri-saas` on `refs/heads/main` only. `cloudbuild.builds.editor`, `iam.serviceAccountUser` on the drill SA, and the staging bucket. **No role on either backup bucket** |
+| source uploaded | the drill's own files (`infra/scripts`, `infra/restore-drill`, `deploy/postgres`), staged in the EU bucket `RESTORE_STAGING_BUCKET` |
+| logs | Cloud Logging only (`CLOUD_LOGGING_ONLY`), in this project. Never streamed to GitHub |
+| what GitHub receives | the build id, its final status, and `results/<build id>.json`: the build's own id, UTC time, the dump's object name and size, the WAL segment recovery reached and the last replayed transaction time, and table COUNTS. No row contents |
+| when it is green | only when the build ended `SUCCESS` **and** that object exists, names this build, and records both legs passed. An empty or unknown status, a missing object, or an object from another build is red |
+| teardown | Cloud Build workers are ephemeral. A cancelled or failed run cancels its build (`cancel-if-running.sh`), and the build's own 90-minute timeout kills it if even that is lost |
+| cost | about 30-45 build-minutes a run, roughly $0.25, usually inside the default pool's free minutes |
+| a failure | is a red workflow, which `ci-failure-issue.yml` turns into an issue exactly as before |
+
+**What this does NOT remove, stated plainly.** The workflow's identity can
+SUBMIT a build, and a build running as the drill SA can read the backups —
+that is the job. So whoever holds the trigger identity could submit a
+different build that reads them. What changes is that in the normal run the
+data no longer leaves the EU, and that the identity is narrowed: one
+workflow, this repository, `main` only, and no direct role on either bucket.
+`docs/compliance/gaps.md` G-18 carries the residual.
+
+The runner image is built in the first step from two digest-pinned bases
+(`infra/restore-drill/runner.Dockerfile`): the cloud-sdk image no longer ships
+a docker client, so the static binary is copied from the official
+`docker:*-cli` image, and nothing is installed at run time. The PITR leg
+ships its pgBackRest configuration in a docker VOLUME rather than a bind
+mount, because a bind mount names a path on the docker host, which inside a
+build step is the worker, not the checkout.
+
+**Setting it up and undoing it** is a GCP change the owner's coordinator
+makes; the ordered command list, each with its undo, is in the PR that
+introduced this section. The old CI identity `github-restore-test@` loses its
+`objectViewer` on both backup buckets once the first EU run is green. It keeps
+`legacyBucketReader` (list, no object read) on the dump bucket, because the
+daily `Backup exists` probe runs as the same identity and only LISTS it.
 
 ### What it asserts, and what it deliberately does not
 

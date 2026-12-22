@@ -67,6 +67,11 @@ trap cleanup EXIT
 
 say() { echo "  $*"; }
 die() { echo "::error::$1"; exit 1; }
+# A key=value line in "$DRILL_RESULT_FILE", when one is named — see the PITR
+# script. Names, times and counts only, never row contents.
+record() {
+    if [ -n "${DRILL_RESULT_FILE:-}" ]; then printf 'dump_%s=%s\n' "$1" "$2" >> "$DRILL_RESULT_FILE"; fi
+}
 # P11.3 — the social tables' count assertion, shared with the PITR drill.
 # shellcheck source=infra/scripts/restore-battery-social.sh
 . "$(dirname "$0")/restore-battery-social.sh"
@@ -122,6 +127,8 @@ if [ -n "$STAMP" ]; then
     fi
 fi
 say "size    : ${DUMP_BYTES} bytes"
+record object "$(basename "$DUMP")"
+record bytes "$DUMP_BYTES"
 
 echo "── booting a throwaway Postgres on the image production runs ──"
 docker run -d --name "$CONTAINER" \
@@ -275,5 +282,9 @@ else
     die "$EXT_FILE is unreadable; the extension assertion cannot run (#2661)"
 fi
 
+record tenants "$TENANTS"
+record users "$USERS"
+record migrations "$MIGRATIONS"
+record tenant_isolation_policies "$POLICIES"
 echo "── RESTORE DRILL PASSED ──"
 say "restored $(basename "$DUMP") into a clean cluster: ${MIGRATIONS} migrations, ${POLICIES} policies, ${GRANTS} grants, ${TENANTS} tenants"

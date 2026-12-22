@@ -269,7 +269,7 @@ Not running: gated on the runtime flag `moderation.notice-score`, default OFF, u
 | Categories | the database only: a nightly `pg_dump`, plus the continuous WAL archive (P11.3). Neither contains the encryption key file, and uploaded files are not backed up. No disk snapshot exists (owner ruling 2026-12-21) |
 | Recipients | X1 |
 | Retention | dumps 30 days (`gs://agrent-db-backups-hazel` lifecycle); WAL archive 7–14 days plus 30-day soft-delete (`gs://agrent-wal-hazel`) — `docs/backup-restore.md` |
-| Transfers | `eu` multi-region |
+| Transfers | `eu` multi-region. The monthly restore drill reads both backups INSIDE Google Cloud, as a Cloud Build in `europe-west1` (owner ruling 2026-12-22). Until that change it downloaded them onto a GitHub-hosted runner, whose location GitHub chooses: GitHub was a recipient of backup data that this record did not name. It receives only the drill's status and a result object of names, times and counts now — `docs/backup-restore.md`, "Where the drill runs" |
 
 ## Security measures (Art 30(1)(g)), by reference
 
