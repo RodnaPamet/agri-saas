@@ -51,6 +51,9 @@ concurrency:
 
 jobs:
     retry:
+        # Matched by workflow name, so say whose run it must be: this
+        # repository's own, never a fork's.
+        if: github.event.workflow_run.head_repository.full_name == github.repository
         runs-on: ubuntu-latest
         timeout-minutes: 5
 

@@ -1,3 +1,4 @@
+import { notFound } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 import { getTenantCtx } from '@/app-layer/context';
 import {
@@ -18,10 +19,10 @@ export const dynamic = 'force-dynamic';
  * runs. History is reconstructed from the `LEDGER_RECONCILIATION_RUN`
  * audit rows — the audit log is the durable record, no separate table.
  *
- * Server component does the history fetch + a role-bound graceful
- * degrade (a member without read access sees an empty timeline rather
- * than an authorization error); the interactive island lives in the
- * client component.
+ * Server component does the history fetch behind the same `admin.manage`
+ * the route needs: the admin layout is a client component, so rows fetched
+ * here would otherwise be in the response for any member. The interactive
+ * island lives in the client component.
  */
 export default async function LedgerIntegrityPage({
     params,
@@ -30,13 +31,14 @@ export default async function LedgerIntegrityPage({
 }) {
     const { tenantSlug } = await params;
     const ctx = await getTenantCtx({ tenantSlug });
+    if (!ctx.appPermissions.admin.manage) notFound();
     const t = await getTranslations('admin.ledgerIntegrity');
 
     let history: LedgerReconciliationRun[] = [];
     try {
         history = await listLedgerReconciliationHistory(ctx);
     } catch {
-        // Member may lack read access — gracefully degrade to empty.
+        // A failed read leaves the run button usable with an empty timeline.
         history = [];
     }
 

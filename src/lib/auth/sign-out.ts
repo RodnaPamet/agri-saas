@@ -12,20 +12,14 @@
  * is a function instead, and `tests/guards/sign-out-purges.test.ts` bans
  * the raw client call outside this module.
  *
- * ## The two sign-outs this CANNOT cover, stated rather than hidden
+ * ## Every way a session ends on this device
  *
- * `/no-tenant` and `/tenants` are SERVER components. They call the
- * `signOut` compat shim in `src/auth.ts`, which is a server-side
- * `redirect()` to the NextAuth signout endpoint — there is no browser
- * context there, so no client storage can be cleared. A user signing out
- * from either page keeps whatever their device had cached until the
- * retention sweep ages it out.
- *
- * That is a real hole and a small one: both pages are reached only when a
- * user has no tenant access or is choosing between tenants, so the device
- * has little tenant data cached at that point. Closing it properly means
- * making those buttons client components, which is a UI change rather
- * than a storage one, and does not belong in this diff.
+ * `/tenants`, `/no-tenant` and `/suspended` are server components; they mount
+ * `<SignOutButton>`, which calls this. The screens that end the session by
+ * REVOKING it (this device, a password change or reset, "sign out my
+ * sessions") navigate rather than call `signOut`, so they await
+ * `purgeDeviceCaches` first. Until 2026-12-22 all of them left the caches
+ * behind, and `public/sw.js` serves those by URL with no session check.
  *
  * ## What it purges, and what it deliberately does not
  *
@@ -67,8 +61,12 @@ export interface SignOutOptions {
     callbackUrl?: string;
 }
 
-export async function signOutAndPurge(options: SignOutOptions = {}): Promise<void> {
-    const { callbackUrl = '/login' } = options;
+/**
+ * The purge half, for a screen whose session was revoked by an API call and
+ * which then navigates. Bounded and non-throwing, so it can be awaited in
+ * front of the navigation.
+ */
+export async function purgeDeviceCaches(): Promise<void> {
     // P11.5 — the icon badge counts THIS person's unread items, so it goes
     // with them. Synchronous and non-throwing; a phone left signed out must
     // not keep advertising a number from the session that just ended.
@@ -82,5 +80,10 @@ export async function signOutAndPurge(options: SignOutOptions = {}): Promise<voi
         // sweepClientStores never throws, but a wedged browser API might.
         // A failed purge must not block the sign-out it precedes.
     }
+}
+
+export async function signOutAndPurge(options: SignOutOptions = {}): Promise<void> {
+    const { callbackUrl = '/login' } = options;
+    await purgeDeviceCaches();
     await signOut({ callbackUrl });
 }

@@ -7,7 +7,7 @@ import { withApiErrorHandling } from '@/lib/errors/api';
 import { requirePermission } from '@/lib/security/permission-middleware';
 
 /**
- * «Заявки за достъп» — P10.5 §1b. The platform console's list of would-be farm
+ * «Заявки за обаждане» — P10.5 §1b. The platform console's list of would-be farm
  * owners who followed an invitation and asked to be contacted about an
  * access key.
  *

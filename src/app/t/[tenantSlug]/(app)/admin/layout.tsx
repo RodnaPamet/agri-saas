@@ -30,7 +30,8 @@ import { ForbiddenPage } from '@/components/ForbiddenPage';
  *
  * Step 3 is the load-bearing one and it is easy to lose. If an admin page ever
  * renders tenant data server-side instead of fetching it, this guard stops
- * being enough on its own and that page needs its own server check.
+ * being enough on its own and that page needs its own server check, which
+ * `tests/guards/admin-pages-check-server-reads.test.ts` requires.
  */
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
     const t = useTranslations('admin');

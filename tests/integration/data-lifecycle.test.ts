@@ -17,6 +17,7 @@ import {
     purgeSoftDeletedOlderThan,
     runRetentionSweep,
 } from '@/app-layer/jobs/data-lifecycle';
+import { verifyTenantChain } from '@/lib/audit/verify';
 import { DB_URL, DB_AVAILABLE } from './db-helper';
 import { withPiiEncryptionExtension } from '@/lib/security/pii-middleware';
 
@@ -154,6 +155,15 @@ describeFn('Data Lifecycle', () => {
 
             expect(auditLogs.length).toBeGreaterThanOrEqual(1);
             expect(auditLogs[0].details).toContain('soft_delete_grace_expired');
+
+            // The purge entry is the only trace of an irreversible delete, so
+            // it has to be one the chain vouches for: hashed, linked, and with
+            // no unhashed row left for verification to skip over.
+            expect(auditLogs[0].entryHash).toMatch(/^[0-9a-f]{64}$/);
+            const chain = await verifyTenantChain(testTenantId);
+            expect(chain.valid).toBe(true);
+            expect(chain.unhashedEntries).toBe(0);
+            expect(chain.hashedEntries).toBeGreaterThanOrEqual(1);
         });
 
         it('dryRun does not delete anything', async () => {

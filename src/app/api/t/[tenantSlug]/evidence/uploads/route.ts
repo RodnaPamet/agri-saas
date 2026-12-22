@@ -4,16 +4,14 @@
  * Creates FileRecord + Evidence(FILE) in one flow.
  */
 import { NextRequest } from 'next/server';
-import { getTenantCtx } from '@/app-layer/context';
+import { UPLOAD_LIMIT } from '@/lib/security/rate-limit';
 import { uploadEvidenceFile } from '@/app-layer/usecases/evidence';
 import { withApiErrorHandling } from '@/lib/errors/api';
+import { requirePermission } from '@/lib/security/permission-middleware';
 import { jsonResponse } from '@/lib/api-response';
 import { assertRequestBodyWithinProxyLimit } from '@/lib/http/upload-body-limit';
 
-export const POST = withApiErrorHandling(async (req: NextRequest, { params: paramsPromise }: { params: Promise<{ tenantSlug: string }> }) => {
-    const params = await paramsPromise;
-    const ctx = await getTenantCtx(params, req);
-
+export const POST = withApiErrorHandling(requirePermission('evidence.upload', async (req: NextRequest, _routeArgs, ctx) => {
     // Refuse a body the proxy would truncate, BEFORE the form is read
     // (#3316). Past `proxyClientMaxBodySize` Next ends the stream rather
     // than refusing, so `formData()` throws on a partial body and the
@@ -45,4 +43,4 @@ export const POST = withApiErrorHandling(async (req: NextRequest, { params: para
 
     const evidence = await uploadEvidenceFile(ctx, file, metadata);
     return jsonResponse(evidence, { status: 201 });
-});
+}), { rateLimit: { config: UPLOAD_LIMIT, scope: 'evidence-upload' } });

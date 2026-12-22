@@ -6,14 +6,12 @@
  * - Local provider: streams file with correct headers
  */
 import { NextRequest, NextResponse } from 'next/server';
-import { getTenantCtx } from '@/app-layer/context';
 import { downloadEvidenceFile } from '@/app-layer/usecases/evidence';
 import { withApiErrorHandling } from '@/lib/errors/api';
+import { requirePermission } from '@/lib/security/permission-middleware';
 import { contentDisposition } from '@/lib/http/content-disposition';
 
-export const GET = withApiErrorHandling(async (req: NextRequest, { params: paramsPromise }: { params: Promise<{ tenantSlug: string; fileId: string }> }) => {
-    const params = await paramsPromise;
-    const ctx = await getTenantCtx(params, req);
+export const GET = withApiErrorHandling(requirePermission<{ tenantSlug: string; fileId: string }>('evidence.download', async (_req: NextRequest, { params }, ctx) => {
     const result = await downloadEvidenceFile(ctx, params.fileId);
 
     // #1343 — the sanitiser that used to live here replaced every non-ASCII
@@ -57,4 +55,4 @@ export const GET = withApiErrorHandling(async (req: NextRequest, { params: param
             'Cache-Control': 'private, no-cache',
         },
     });
-});
+}));

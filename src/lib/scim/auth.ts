@@ -74,7 +74,7 @@ export async function authenticateScimRequest(req: NextRequest): Promise<ScimCon
 
     const scimToken = await prisma.tenantScimToken.findUnique({
         where: { tokenHash },
-        include: { tenant: { select: { id: true, slug: true } } },
+        include: { tenant: { select: { id: true, slug: true, deletedAt: true } } },
     });
 
     if (!scimToken) {
@@ -87,6 +87,14 @@ export async function authenticateScimRequest(req: NextRequest): Promise<ScimCon
         recordScimAuth({ outcome: 'failure', reason: 'revoked' });
         logger.warn('SCIM auth failed: token revoked', { component: 'scim', tokenId: scimToken.id });
         throw new ScimAuthError('SCIM token has been revoked', 401);
+    }
+
+    // A deleted farm has no directory to provision. `resolveTenantContext`
+    // answers this for every session; an opaque token has to ask for itself.
+    if (scimToken.tenant?.deletedAt) {
+        recordScimAuth({ outcome: 'failure', reason: 'tenant_deleted' });
+        logger.warn('SCIM auth failed: tenant deleted', { component: 'scim', tokenId: scimToken.id });
+        throw new ScimAuthError('Invalid SCIM token', 401);
     }
 
     // Update lastUsedAt (fire-and-forget, don't block the request)

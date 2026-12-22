@@ -253,14 +253,8 @@ export async function fetchFertilizerPrices(
 ): Promise<FertilizerObservation[]> {
     const doFetch = opts.fetchImpl ?? fetch;
     const url = opts.url ?? PINK_SHEET_MONTHLY_URL;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? FETCH_TIMEOUT_MS);
-    let response: Response;
-    try {
-        response = await doFetch(url, { method: 'GET', signal: controller.signal });
-    } finally {
-        clearTimeout(timer);
-    }
+    // Not a timer cleared once headers arrive: the deadline covers the body too.
+    const response = await doFetch(url, { method: 'GET', signal: AbortSignal.timeout(opts.timeoutMs ?? FETCH_TIMEOUT_MS) });
 
     if (response.status === 429) {
         const retryAfter = Number(response.headers?.get?.('retry-after') ?? '');

@@ -11,6 +11,7 @@
  * the row; the photo's own GPS tag would be a second, more precise copy.
  */
 import type { RequestContext } from '../types';
+import { recordingStoredObjects } from '@/lib/upload/storage-quota';
 import { assertCanRead, assertCanWrite } from '../policies/common';
 import { FileRepository } from '../repositories/FileRepository';
 import { logEvent } from '../events/audit';
@@ -161,7 +162,7 @@ export async function attachFarmMarkerPhoto(ctx: RequestContext, markerId: strin
                 : { reason: 'marker_photo', message: 'A marker photo must be a JPEG, PNG or WebP image.' },
     });
 
-    return runInTenantContext(ctx, async (db) => {
+    return recordingStoredObjects(ctx.tenantId, [ingested.pathKey], () => runInTenantContext(ctx, async (db) => {
         const fileRecord = await FileRepository.createPending(db, ctx, {
             pathKey: ingested.pathKey,
             originalName: ingested.originalName,
@@ -185,7 +186,7 @@ export async function attachFarmMarkerPhoto(ctx: RequestContext, markerId: strin
             detailsJson: { category: 'entity_lifecycle', entityName: 'FarmMarker', operation: 'updated', summary: 'Attached a photo to a map marker' },
         });
         return toView(row);
-    });
+    }));
 }
 
 /**

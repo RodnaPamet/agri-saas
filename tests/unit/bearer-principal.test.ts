@@ -94,6 +94,7 @@ jest.mock('@/auth', () => ({
 // tests/integration/bearer-per-farm-mfa.test.ts.
 const resolveMfaRequirementsForTenants = jest.fn();
 jest.mock('@/lib/auth/mfa-requirement', () => ({
+    ...jest.requireActual<Record<string, unknown>>('@/lib/auth/mfa-requirement'),
     resolveMfaRequirementsForTenants: (...a: unknown[]) => resolveMfaRequirementsForTenants(...a),
 }));
 
@@ -279,12 +280,12 @@ describe('resolveBearerSession — the per-farm second factor (#3199)', () => {
             { slug: 'strict', role: 'EDITOR', tenantId: 't-strict' },
         ],
     };
-    const signedIn = new Date('2026-11-18T10:00:00Z');
+    const factors = { enrollmentIds: ['enr-1'], byPasskey: false };
 
-    it('anchors the check on the SESSION sign-in, less the Apple ticket window', async () => {
+    it('asks with the factors THIS session presented', async () => {
         withBearer();
         getToken.mockResolvedValue(structuredClone(MEMBER));
-        verifyAndTouchSession.mockResolvedValue({ revoked: false, rowId: 'r', createdAt: signedIn });
+        verifyAndTouchSession.mockResolvedValue({ revoked: false, rowId: 'r', factors });
         resolveMfaRequirementsForTenants.mockResolvedValue({
             pendingTenantIds: ['t-strict'], failClosed: false, dependencyFailure: false,
         });
@@ -294,19 +295,19 @@ describe('resolveBearerSession — the per-farm second factor (#3199)', () => {
         expect(resolveMfaRequirementsForTenants).toHaveBeenCalledWith({
             userId: 'u-1',
             tenantIds: ['t-open', 't-strict'],
-            tokenIssuedAt: Math.floor(signedIn.getTime() / 1000) - 5 * 60,
+            factors,
         });
         // The list reaches the shared shaper, which is what getTenantCtx reads.
         expect(sessionCallback.mock.calls[0]![0].token.mfaPendingTenantIds).toEqual(['t-strict']);
     });
 
-    it('with no session row to anchor on, treats nothing as satisfied (holds)', async () => {
+    it('with no session row to read, treats nothing as satisfied (holds)', async () => {
         withBearer();
         getToken.mockResolvedValue(structuredClone(MEMBER));
         verifyAndTouchSession.mockResolvedValue({ revoked: false, rowId: null });
         await resolveBearerSession();
         expect(resolveMfaRequirementsForTenants).toHaveBeenCalledWith(
-            expect.objectContaining({ tokenIssuedAt: undefined }),
+            expect.objectContaining({ factors: { enrollmentIds: [], byPasskey: false } }),
         );
     });
 

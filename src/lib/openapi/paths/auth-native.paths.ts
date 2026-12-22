@@ -307,7 +307,7 @@ export function registerAuthNativePaths(registry: OpenAPIRegistry): void {
             'The second half of Apple sign-in at a farm that requires a second factor. `signInWithApple` returned `202` with a ticket; post it here with the six-digit code and the verifier whose challenge you sent. ' +
             '\n\n**Only reachable for Apple.** Google and Microsoft sign-in goes through the system browser, so their code is typed in the sign-in sheet and `completeNativeSignIn` simply withholds the auth code until it clears. There is no sheet in the Apple flow, which is why this endpoint exists at all — it is not a general-purpose MFA endpoint and the web does not use it. ' +
             '\n\n**The ticket is not a credential.** It is opaque, single-use, server-stored hashed, five-minute, and PKCE-bound; it carries no claims and authenticates nothing. `exchangeNativeAuthCode` cannot redeem it — that endpoint looks only for session codes, so a ticket is not found there rather than refused by a check. ' +
-            '\n\n**Five wrong codes burn the ticket.** The cap is on the TICKET, not on an IP or an account, so it bounds exactly one sign-in attempt and cannot be sidestepped by reconnecting. It matches the web challenge\'s allowance, so the number of tries does not depend on which device somebody is holding. Expect `429` with `Retry-After` if the shared per-user limiter trips first. ' +
+            '\n\n**Five wrong codes burn the ticket.** The cap is on the TICKET, not on an IP or an account, so it bounds exactly one sign-in attempt and cannot be sidestepped by reconnecting. It matches the web challenge\'s allowance, so the number of tries does not depend on which device somebody is holding. A person\'s tries are also counted across tickets and the web challenge together: past that allowance this answers `429` `RATE_LIMITED` with `Retry-After`, and the ticket is NOT spent. Keep it and offer the code again after the wait. ' +
             '\n\n**On success you get the ordinary token pair**, with `termsPending` exactly as `signInWithApple` returns it — a first Apple sign-in can owe both a second factor and the terms.',
         tags: ['Auth'],
         security: NO_AUTH,
@@ -400,7 +400,7 @@ export function registerAuthNativePaths(registry: OpenAPIRegistry): void {
             + 'this refuses. Sign in again to get a tracked session.'
             + '\n\n**Two rate limits apply and neither is redundant.** Middleware caps '
             + '`/api/auth/token*` at 10/min per (IP, ua-hash) before the handler runs — the right '
-            + 'key pre-authentication — and `LOGIN_LIMIT` adds a per-(IP, userId) cap for a '
+            + 'key pre-authentication — and `LOGIN_LIMIT` adds a per-person cap for a '
             + 'caller who is already authenticated. The stricter governs; neither key shape alone '
             + 'covers both.'
             + '\n\nUndocumented until #3080, which is worth saying because `/api/auth/token/'

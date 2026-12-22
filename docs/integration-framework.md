@@ -63,11 +63,12 @@ Control.frequency = "DAILY"
 
 ```
 1. POST /api/integrations/webhooks/{provider}
-2. Read raw body (for signature verification)
-3. Compute SHA-256 payload hash → check dedup window (5 min)
-4. Persist IntegrationWebhookEvent (status: received)
-5. Find IntegrationConnection by provider (resolve tenant from DB)
-6. Verify HMAC-SHA256 / provider-specific signature
+2. Per-IP budget (120/min → 429), then read the raw body, up to 1 MB (→ 413)
+3. Verify the signature against each enabled connection that has a webhook
+   secret. The one that matches gives the tenant; none → 401, and no row
+4. Compute SHA-256 payload hash → check dedup window (5 min, per tenant)
+5. Persist IntegrationWebhookEvent (status: received)
+6. Kept 30 days, then deleted by the `data-lifecycle` job
 7. Dispatch to provider.handleWebhook()
 8. Create IntegrationExecution + Evidence for triggered keys
 9. Update event status (processed / ignored / error)
@@ -128,7 +129,7 @@ and silently ignored (returns `{ status: 'ignored', reason: 'duplicate_payload' 
    - Branch: `main`
 4. Enter secrets:
    - Token: GitHub PAT with `repo` scope
-   - Webhook Secret: (optional) for incoming webhooks
+   - Webhook Secret: needed for incoming webhooks; without it every delivery is refused
 5. Click **Create Connection**
 
 ### Control Configuration
@@ -180,7 +181,8 @@ Type: `CONFIGURATION`, auto-approved, linked to the Control.
 ### Webhook not processing
 1. Check `/admin/integrations` — is the connection enabled?
 2. Check diagnostics — any recent errors?
-3. Verify webhook secret matches GitHub webhook config
+3. Verify a webhook secret is stored and matches the GitHub webhook config.
+   A refused delivery leaves no row: look for `Webhook refused` in the logs
 4. Check server logs for `component: 'integrations'`
 
 ### Scheduled check not running

@@ -12,6 +12,21 @@ describe('isPrivateAddress', () => {
         'flags %s as private',
         (ip) => expect(isPrivateAddress(ip)).toBe(true),
     );
+    it.each([
+        // v6 link-local is a /10, so `fe80:` is a sixteenth of it
+        'fe90::1', 'febf::1', 'fe80::1%eth0', 'fec0::1', 'ff02::1',
+        // v4 carried inside v6: NAT64, 6to4, v4-compatible
+        '64:ff9b::a9fe:a9fe', '64:ff9b::10.0.0.5', '2002:a9fe:a9fe::1', '::a00:1',
+        '2001::1', '2001:db8::1', '100::1',
+        '192.0.0.192', '198.18.0.1', '198.19.255.255', '224.0.0.1', '240.0.0.1', '255.255.255.255',
+        '100.64.0.1', '100.127.255.255', '172.31.255.255',
+    ])('flags special-purpose %s', (ip) => expect(isPrivateAddress(ip)).toBe(true));
+    it.each([
+        // each sits just OUTSIDE a range above
+        '100.63.255.255', '100.128.0.1', '172.15.0.1', '172.32.0.1', '198.17.0.1', '198.20.0.1',
+        '192.0.1.1', '223.255.255.255', '64:ff9b::8.8.8.8', '64:ff9b::808:808',
+        '2a00:1450:4001:82a::200a', '2001:4860:4860::8888', '2606:4700::6810:84e5',
+    ])('allows public %s', (ip) => expect(isPrivateAddress(ip)).toBe(false));
     it.each(['8.8.8.8', '93.184.216.34', '1.1.1.1'])('allows public %s', (ip) =>
         expect(isPrivateAddress(ip)).toBe(false),
     );
@@ -131,28 +146,25 @@ describe('host normalisation', () => {
 describe('checkPushEndpoint — the push-specific rule', () => {
     it.each([
         'https://fcm.googleapis.com/fcm/send/abc123',
+        'https://fcm.googleapis.com/wp/abc123',
         'https://updates.push.services.mozilla.com/wpush/v2/abc',
         'https://web.push.apple.com/xyz',
-        'https://abc.notify.windows.com/xyz',
+        'https://wns2-par02p.notify.windows.com/w/?token=xyz',
     ])('allows the real push service %s', (url) => {
         expect(checkPushEndpoint(url).ok).toBe(true);
     });
 
-    it('rejects a single-label host', () => {
-        // Inside the compose network `redis`, `db`, `pgbouncer` and `caddy` all
-        // resolve to 172.18.0.x, and a single-label name is neither an IP
-        // literal nor a blocked name nor a `.internal` suffix — so
-        // `checkWebhookUrl` alone allows it.
-        expect(checkWebhookUrl('https://redis/').ok).toBe(true);
-        expect(checkPushEndpoint('https://redis/').ok).toBe(false);
-        expect(checkPushEndpoint('https://redis/').reason).toMatch(/single-label/);
-    });
-
-    it('rejects the hostless form, which parses to a single-label host', () => {
-        expect(checkPushEndpoint('https:///wpush/v2/abc').ok).toBe(false);
-    });
-
-    it('still allows a bare public IP — that is the DNS layer’s call, not this one', () => {
-        expect(checkPushEndpoint('https://93.184.216.34/x').ok).toBe(true);
+    it.each([
+        'https://hooks.example.com/x', // public, but not a push service
+        'https://93.184.216.34/x',
+        'https://redis/', // resolves inside the compose network
+        'https:///wpush/v2/abc', // host-less form parses to `wpush`
+        // a suffix match must not accept a lookalike or a userinfo trick
+        'https://evilpush.apple.com/x',
+        'https://notify.windows.com.example.com/x',
+        'https://fcm.googleapis.com@example.com/x',
+        'https://fcm.googleapis.com:6379/x',
+    ])('refuses %s', (url) => {
+        expect(checkPushEndpoint(url).ok).toBe(false);
     });
 });

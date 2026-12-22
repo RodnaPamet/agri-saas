@@ -274,6 +274,10 @@ services:
     image: ghcr.io/rodnapamet/agri-saas:latest
     container_name: agrent-app
     restart: always
+    # The image runs as uid 1001 and nothing in it needs a setuid binary, so a
+    # process here can never gain privileges it did not start with.
+    security_opt:
+      - no-new-privileges:true
     deploy:
       resources:
         limits:
@@ -401,6 +405,10 @@ services:
     image: ghcr.io/rodnapamet/agri-saas:latest
     container_name: agrent-worker
     restart: always
+    # Same as `app`: the image runs as uid 1001 and nothing in it needs a setuid binary, so a
+    # process here can never gain privileges it did not start with.
+    security_opt:
+      - no-new-privileges:true
     deploy:
       resources:
         limits:
@@ -599,6 +607,22 @@ services:
     image: agrent-zarnoborsa:local
     container_name: agrent-zarnoborsa
     restart: always
+    # ── The least trusted container here, so the least privileged ──
+    #
+    # It runs a browser over pages somebody else writes. It needs outbound web
+    # access and its two volumes, and nothing else: no root, no capability, no
+    # way to gain one, and (below) a network with no other service on it.
+    #
+    # NUMERIC, not `pwuser`: `up -d` reuses an already-built image, so this has
+    # to hold whatever user the image itself declares. The handoff volume must
+    # be owned by this uid or the read is silently never written;
+    # `deploy/apply.sh` sets that before it recreates anything, and
+    # `deploy/verify-chain.sh` (Q4) asks afterwards.
+    user: "1000:1000"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     deploy:
       resources:
         limits:
@@ -607,9 +631,10 @@ services:
     # Not `always`-on-crash-loop: a failed read must not hammer a subscriber
     # site. The loop below sleeps to the next slot regardless of outcome, so a
     # failure costs one missed read rather than a retry storm.
-    depends_on:
-      - pgbouncer
     environment:
+      # Chromium writes its profile and crash state under HOME. A uid with no
+      # passwd entry gets `/`, which it cannot write.
+      HOME: /tmp
       # NO `TZ` here, deliberately — #3554. It was `Europe/Sofia` and was never
       # honoured: this image ships no tzdata (`/etc/localtime` does not exist),
       # so the zone could not be resolved and the container ran on UTC while
@@ -662,8 +687,10 @@ services:
         sleep $$(( next - now ));
         cd /opt/zarnoborsa && node /opt/zarnoborsa/dist/zarnoborsa-fetch.mjs --out /var/lib/agrent/zarnoborsa/latest.json || true;
       done'
+    # Its own network: nothing here talks to the database, the cache or the
+    # app, and the handoff is a file. Nothing else joins this one.
     networks:
-      - internal
+      - fetch
 
   # ── Watchtower — auto-deploy from GHCR ──
   # Polls ghcr.io/rodnapamet/agri-saas:latest every 5 min and, on a
@@ -824,6 +851,9 @@ services:
 
 networks:
   internal:
+    driver: bridge
+  # Outbound only, for `zarnoborsa` alone.
+  fetch:
     driver: bridge
 
 volumes:

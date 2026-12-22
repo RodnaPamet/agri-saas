@@ -28,7 +28,10 @@ import { blankNonCode } from '../helpers/blank-non-code';
 const ROOT = path.resolve(__dirname, '../..');
 const API_DIR = path.join(ROOT, 'src/app/api');
 
-/** Every `route.ts` under the API tree, filesystem-derived. */
+/**
+ * Every source file under the API tree, filesystem-derived. Not only
+ * `route.ts`: the org invite is issued from a `_lib` helper two routes share.
+ */
 function routeFiles(dir: string, acc: string[] = []): string[] {
     if (!fs.existsSync(dir)) {
         throw new Error(`scan root does not exist: ${dir} — a renamed root would scan zero files and pass (#875)`);
@@ -36,7 +39,7 @@ function routeFiles(dir: string, acc: string[] = []): string[] {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
         const full = path.join(dir, entry.name);
         if (entry.isDirectory()) routeFiles(full, acc);
-        else if (entry.name === 'route.ts') acc.push(full);
+        else if (entry.name.endsWith('.ts')) acc.push(full);
     }
     return acc;
 }
@@ -51,7 +54,8 @@ function inviteSenders(): Array<{ rel: string; src: string }> {
 describe('invite emails resolve the inviter locale at every call site', () => {
     it('finds the senders it is meant to be guarding', () => {
         // Anti-vacuity: an empty set would make every assertion below pass.
-        // Three today — tenant invites, tenant members, org invites.
+        // Three today — tenant invites, tenant members, and the helper both org
+        // routes issue through.
         expect(inviteSenders().length).toBeGreaterThanOrEqual(3);
     });
 

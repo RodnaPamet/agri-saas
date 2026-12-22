@@ -4,6 +4,7 @@
  * GET  — its bytes, through `downloadFarmMarkerPhoto`'s AV egress gate
  */
 import { NextRequest, NextResponse } from 'next/server';
+import { UPLOAD_LIMIT } from '@/lib/security/rate-limit';
 
 import { getTenantCtx } from '@/app-layer/context';
 import { attachFarmMarkerPhoto, downloadFarmMarkerPhoto } from '@/app-layer/usecases/farm-markers';
@@ -24,7 +25,7 @@ export const POST = withApiErrorHandling(async (req: NextRequest, { params }: Ct
         throw codedBadRequest('FILE_REQUIRED', 'A file is required.');
     }
     return jsonResponse(await attachFarmMarkerPhoto(ctx, p.markerId, file), { status: 201 });
-});
+}, { rateLimit: { config: UPLOAD_LIMIT, scope: 'marker-photo-upload' } });
 
 export const GET = withApiErrorHandling(async (req: NextRequest, { params }: Ctx) => {
     const p = await params;

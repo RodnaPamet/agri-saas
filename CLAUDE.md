@@ -700,19 +700,23 @@ Three tiers, each scoped to a different traffic class. Operator runbook:
 [`docs/rate-limiting.md`](docs/rate-limiting.md).
 
 - **Mutation tier** — `API_MUTATION_LIMIT` (60/min) on POST/PUT/DELETE/PATCH
-  for every route wrapped in `withApiErrorHandling`, keyed `(IP, userId)` BY
+  for every route wrapped in `withApiErrorHandling`, keyed on the PERSON BY
   DEFAULT. The wrapper resolves the userId itself; `getUserId` is an OVERRIDE
   for the rare route whose budget should be bounded by a TARGET user. Stricter
   presets (`LOGIN_LIMIT`, `SIGNUP_LIMIT`, `API_KEY_CREATE_LIMIT`,
   `EMAIL_DISPATCH_LIMIT`) are applied per route.
-- **`getBucket` caps a SHARED resource** and REPLACES the `(IP, userId)` portion
+  **The signed-in key carries NO IP**, on the read tier either: a phone changes
+  address all day and each change was a fresh budget. The IP keys only a
+  signed-out caller. Do not add a per-IP ceiling for signed-in traffic —
+  carrier NAT puts thousands of subscribers behind one address.
+- **`getBucket` caps a SHARED resource** and REPLACES the per-caller portion
   of the key — appending it keeps the per-caller split and changes nothing.
   Reach for it when the cost lands on somebody ELSE. **Derive the bucket from
   the URL**: the resolver runs BEFORE the handler, so a database read there is
   work an abusive caller can compel inside the check meant to stop them. It
   fails CLOSED onto the per-caller key.
 - **Read tier** — `API_READ_LIMIT` (120/min) at the Edge for tenant-scoped
-  **GETs AND HEADs**, keyed `(IP, userId, tenantSlug)`. Health probes and
+  **GETs AND HEADs**, keyed `(userId, tenantSlug)`. Health probes and
   `/api/docs` are excluded: operators must keep monitoring access during an
   attack.
   **HEAD is charged since #3315, and the method rule lives in ONE place** —
@@ -735,7 +739,10 @@ Three tiers, each scoped to a different traffic class. Operator runbook:
   holds the count of routes exporting their own `HEAD` at zero — #3310's
   cadastre 405 was a stopgap for this class and was retired by the fix.
 - **Auth tier** — tiered per-endpoint at the Edge, keyed `(IP, ua-hash)`
-  because it runs pre-authentication.
+  because it runs pre-authentication. The caller writes the User-Agent,
+  so a second counter caps ONE IP at ten times the tier.
+- **An in-memory counter is written with `putCounter`** (`bounded-store.ts`),
+  never `map.set`, so no key a caller invents can grow a Map for ever.
 - **Storage is Upstash with an in-process Map fallback**, degrading
   fail-to-local on a Redis error, never fail-open. **The Map is only correct on
   a single node** — behind a load balancer the real limit is `N × preset`, and
@@ -789,11 +796,11 @@ Three seams keep a PWA relaunch cheap on rural LTE — see
     decode, no DB) and passes it down; it namespaces a cache key and is
     never a credential.
   - **Bump `SWR_CACHE_VERSION` to erase what is already on devices.** The
-    24h TTL only fires when that namespace is hydrated, and the IndexedDB
-    tier has no delete path at all, so a phone that never revisits a page
-    keeps its bucket indefinitely. `parseBucket` drops a wrong-version
-    bucket wholesale — that constant is the only lever that removes bytes
-    already written.
+    24h TTL only fires when that namespace is hydrated. `parseBucket` drops
+    a wrong-version bucket wholesale. The IndexedDB tier is aged by the
+    retention sweep and emptied by a sign-out (`purgePersistentCaches`),
+    which also stops every writer: leaving the page fires `pagehide`, and
+    the flush would otherwise put back what the purge removed.
 - **Conditional revalidation.** Every hot list-read GET returns a weak
   ETag via `jsonWithETag(req, payload)` from `src/lib/http/etag.ts`
   (honors `If-None-Match` → 304). Wired into journal / farm-tasks /
@@ -922,6 +929,10 @@ that gets lost, sold or handed to another worker. Two rules:
   routine sweep can run on the very launch Android handed over a photo, so it
   removes only entries older than `SHARE_STASH_MAX_AGE_MS` (1h); a sign-out
   purge removes the bucket.
+- **Every way a session ends here purges**: `signOutAndPurge` for a sign-out
+  (`<SignOutButton>` on a server-rendered page; there is no server-side
+  `signOut`), and `await purgeDeviceCaches()` before a screen that revoked its
+  own session navigates to `/login`. `sign-out-purges` holds both.
 - **The sweep NEVER touches the outbox** — that is what makes it safe. An
   earlier design purged the queue too, and every serious failure it had came
   from that: clearing the manifest without the queue is exactly the shape the
@@ -1255,13 +1266,20 @@ person, tenant access needs an explicit grant.
   `admin.owner_management`). **Any `switch` on `Role` MUST give MECHANISATOR an
   explicit arm** — the switch in `getPermissionsForRole` ends
   `case 'READER': default:`, so a missing arm silently grants the restricted
-  machine-operator persona a view of every screen. Its real confinement is the
-  middleware lockdown in `src/middleware.ts` + `isOperatorAllowedPath`, and it
-  is never an SSO-mappable target.
+  machine-operator persona a view of every screen. Its real confinement is
+  `isOperatorAllowedPath`, asked TWICE: by the middleware from the claim, and
+  by `getTenantCtx` / `getTenantServerContext` from the membership row
+  (`src/lib/auth/session-holds.ts`), which also re-ask the access-key, terms
+  and age holds. It is never an SSO-mappable target.
 - **Membership creation is EXPLICIT and allowlisted.** Only the modules listed
   in `tests/guardrails/no-auto-join.test.ts` may write a `TenantMembership`
   row, each with a written reason; any site not on that list fails CI. There is
-  no auto-join path: no invite ⇒ no membership.
+  no auto-join path: no invite ⇒ no membership. **An ORGANIZATION is no
+  exception**: `POST /api/org/{slug}/members` issues the same `OrgInvite` as
+  `/invites` and writes no `User`, `OrgMembership` or `TenantMembership` until
+  the person accepts, because an ORG_ADMIN is also placed in every farm under
+  the org. The answer and the org ledger are the same whether or not the
+  address has an account.
 - **The tenant-access gate reads `memberships[]`, never the single
   `tenantSlug` claim** — that claim is the oldest membership, kept for
   backward compatibility, and gating on it denies a legitimate member of a
@@ -1324,9 +1342,9 @@ All structured logging, tracing, and metrics flow through `src/lib/observability
 
 NextAuth v4.24.15 (stable) is configured in `src/auth.ts`. Providers: Google OAuth, Microsoft Entra ID (via the v4 `azure-ad` provider — same OAuth endpoints, Microsoft renamed the product), Apple (native), and Credentials.
 
-**The web does NOT offer «Вход с Microsoft» (owner ruling 2026-12-21).** Production's Entra app admits a single directory (#2140), so most farmers who tapped it failed. Only the BUTTON is gone: the provider is still registered, and Entra provider rows, group mappings and sign-in role sync keep working. `oauth-buttons-match-registered-providers` records it as deliberately hidden and fails if the button returns without a ruling.
+**The web does NOT offer «Вход с Microsoft» (owner ruling 2026-12-21).** Production's Entra app admits a single directory (#2140), so most farmers who tapped it failed. Only the BUTTON is gone: the provider is still registered and the Entra provider rows and group mappings are kept. **But nothing starts a Microsoft sign-in while the button is hidden**: the native handoff (`/api/auth/native/start`) redirects to `/login`, which no longer offers it. Reverting the change brings it back. `oauth-buttons-match-registered-providers` records it as deliberately hidden and fails if the button returns without a ruling.
 
-**Tenant SAML / OIDC SSO and SCIM are TURNED OFF — dormant, not removed (owner ruling 2026-11-18).** The code is still there (`src/app/api/auth/sso/{saml,oidc}/{start,callback}`, `/admin/sso`, `/admin/scim`, `/api/scim/v2/**`) and so is every row (`TenantIdentityProvider`, `UserIdentityLink`, `ScimGroup`, SCIM tokens), but each entry point answers 404 while its runtime flag is off: `auth.tenant-sso` and `auth.scim`, both resolved with NO user by `src/lib/auth/tenant-sso-availability.ts`. No row exists in production, so both are off; turning one back on is `enabled = true` with NO cohorts from the flag console — a cohort-gated row answers off for every request, because none of these requests carries a user. SCIM's single choke point is `authenticateScimRequest`, which refuses before it looks at the token so a dormant surface does not confirm a token is live. **Entra is NOT behind either flag** — an `ENTRA_ID` provider row, its group mappings and its sign-in role sync keep working — but SCIM was Entra's push channel, so a person removed in Entra is no longer removed here until somebody does it by hand. People the SSO or SCIM paths created have no password and no OAuth link; while `auth.tenant-sso` is off, `issuePasswordReset` sends such an account (no `passwordHash` AND no `Account` row) a reset link to set a first password. An account with any linked OAuth account stays a no-op — for Entra, a password would bypass the group gate, which is checked only at an Entra sign-in. The E2E specs that exercise the dormant UI turn the flag on for their own duration with `tests/e2e/feature-flag-fixtures.ts`; the off state is asserted in `admin-sso.spec.ts`, `scim-provisioning.spec.ts` and `tests/unit/tenant-sso-turned-off.test.ts`. The JWT carries `tenantId`, `role`, `mfaPending`, `memberships[]`, and the Epic C.3 `userSessionId`. Token refresh logic lives in `src/lib/auth/refresh.ts`.
+**Tenant SAML / OIDC SSO and SCIM are TURNED OFF — dormant, not removed (owner ruling 2026-11-18).** The code is still there (`src/app/api/auth/sso/{saml,oidc}/{start,callback}`, `/admin/sso`, `/admin/scim`, `/api/scim/v2/**`) and so is every row (`TenantIdentityProvider`, `UserIdentityLink`, `ScimGroup`, SCIM tokens), but each entry point answers 404 while its runtime flag is off: `auth.tenant-sso` and `auth.scim`, both resolved with NO user by `src/lib/auth/tenant-sso-availability.ts`. No row exists in production, so both are off; turning one back on is `enabled = true` with NO cohorts from the flag console — a cohort-gated row answers off for every request, because none of these requests carries a user. SCIM's single choke point is `authenticateScimRequest`, which refuses before it looks at the token so a dormant surface does not confirm a token is live. **Entra is NOT behind either flag** — an `ENTRA_ID` provider row, its group mappings and its sign-in role sync are kept (though since 2026-12-21 the web offers no Microsoft sign-in to reach them, see above) — but SCIM was Entra's push channel, so a person removed in Entra is no longer removed here until somebody does it by hand. People the SSO or SCIM paths created have no password and no OAuth link; while `auth.tenant-sso` is off, `issuePasswordReset` sends such an account (no `passwordHash` AND no `Account` row) a reset link to set a first password. An account with any linked OAuth account stays a no-op — for Entra, a password would bypass the group gate, which is checked only at an Entra sign-in. The E2E specs that exercise the dormant UI turn the flag on for their own duration with `tests/e2e/feature-flag-fixtures.ts`; the off state is asserted in `admin-sso.spec.ts`, `scim-provisioning.spec.ts` and `tests/unit/tenant-sso-turned-off.test.ts`. The JWT carries `tenantId`, `role`, `mfaPending`, `memberships[]`, and the Epic C.3 `userSessionId`. Token refresh logic lives in `src/lib/auth/refresh.ts`.
 
 **Bounded JWT membership payload.** The JWT is a fixed-size cookie credential — `memberships[]` / `orgMemberships[]` are capped at `MAX_JWT_MEMBERSHIPS` (50) in the `jwt` callback. Over the cap, `membershipsTruncated` / `orgMembershipsTruncated` is set and the middleware's `checkTenantAccess` / `checkOrgAccess` defers a slug-miss to the authoritative DB-backed server gate (`TenantLayout` / `getTenantCtx`) instead of denying. UI that needs the COMPLETE list (the `/tenants` picker) does its own server-side DB lookup — the JWT list is a bounded fast-path, not the source of truth. Old sessions (pre-cap, no flag) degrade gracefully: an absent flag reads as `false`, so they behave exactly as before until natural re-mint. Locked by `tests/guardrails/jwt-membership-bound.test.ts`.
 
@@ -1365,11 +1383,19 @@ await fetch('/api/auth/session', {
 POST whenever a body is present (`client/_utils.ts`). A form-encoded body is
 silently rejected and the re-mint does nothing.
 
+**A person may OWN at most 10 farms at once** (`MAX_FARMS_PER_PERSON`,
+`farm-limit.ts`), counted under a per-person advisory lock in the transaction
+that writes the OWNER row, on `POST /api/me/farms` and
+`POST /api/org/{slug}/tenants` alike: `403 FARM_LIMIT_REACHED`. Both spend one
+`FARM_CREATE_LIMIT` (10/hour per person). The platform console is not bound by
+the ceiling. A third door that makes a caller OWNER of a new farm calls
+`assertFarmCapacityOnTx` too.
+
 **Any write that grants a membership owes this call**, awaited, before the UI
 offers the new tenant. The sign-up walk is immune only by accident — it ends in
 `signIn`, which mints a token after the membership exists.
 
-**Compat shims.** `auth()` returns `Session | null` and `signOut({ redirectTo })` redirects to `/api/auth/signout?callbackUrl=…`. Both keep the 15+ server-component import sites stable across the v5→v4 migration.
+**Compat shim.** `auth()` returns `Session | null`, which keeps the 15+ server-component import sites stable across the v5→v4 migration. The `signOut` shim is gone: a server cannot clear a device.
 
 **`auth()` stopped being a bare alias for `getServerSession(authOptions)` in #601.** It tries the COOKIE first and returns that session unchanged when one resolves — the web path is bit-for-bit as before — and only with no cookie falls back to `resolveBearerSession()` from `@/lib/auth/native/bearer-principal`. That fallback exists because native clients hold a NON-COOKIE session: `getToken()` accepts an `Authorization: Bearer` header, so middleware authorises a bearer unchanged, but `getServerSession()` reads `sessionStore.value` — cookies ONLY — so without it a bearer clears the Edge and then 401s at `requirePermission → getTenantCtx → getSessionOrThrow → auth()`, the chain every `/api/t/**` route runs. `resolveBearerSession` reuses the same `getToken` locator and the same `authOptions.callbacks.session` shaper, so the two paths cannot disagree on claims; a bearer principal deliberately carries no `email`.
 
@@ -1468,8 +1494,15 @@ The codebase has two billing modes, decided by a single env var:
     `src/lib/billing/entitlements.ts`. **`ai_tokens` is the exception**:
     it is a monthly SUM, not a row count, so it is enforced at the
     MODEL-CALL boundary instead — `assertAiBudget(ctx)` in
-    `src/app-layer/ai/budget.ts`, called unconditionally by
-    `completeWithRouting` in `src/app-layer/ai/routing.ts`. It reads the
+    `src/app-layer/ai/budget.ts`, reached through `withAiBudget`
+    (`budget-reservation.ts`), which every completion path uses:
+    `completeWithRouting`, invoice scan and photo hint. The wrapper reserves
+    an estimate in Redis for the length of the call, so calls started together
+    count each other (`AI_BUDGET_IN_USE`, 409; a lost reservation expires in 5
+    minutes; no Redis means the ledger check alone). The same gate also holds
+    ALL farms together to `AI_DEPLOYMENT_TOKENS_MONTHLY` (default 50M,
+    `AI_DEPLOYMENT_LIMIT_REACHED`, 503, watched as
+    `capabilities.aiDeploymentBudget`). It reads the
     SAME `PLAN_LIMITS` row via `getLimit` + `getAiTokensUsedThisMonth`
     (never a second limits table), but throws
     `codedForbidden('AI_BUDGET_EXCEEDED', …, { plan, limit, used })` — NOT
@@ -1480,9 +1513,12 @@ The codebase has two billing modes, decided by a single env var:
     `BillingAccount` row resolve to `FREE`.
 
   • `STRIPE_SECRET_KEY` unset/empty → **self-hosted mode**.
-    Every tenant resolves to `ENTERPRISE`, and three of the four
-    per-resource limits are unlimited. No DB query happens for plan
-    resolution.
+    Every tenant resolves to `ENTERPRISE`, and `user` and `location` are
+    unlimited. `ai_tokens` and `exchange_listing` keep a mode-scoped
+    ceiling in `getLimit`: the listing one is `EXCHANGE_MAX_ACTIVE_LISTINGS`,
+    default **100** ACTIVE per farm, because the marketplace feed is shared
+    and nothing else bounded one farm's share of it. No DB query happens for
+    plan resolution.
     **`ai_tokens` is NOT unlimited here any more (#2666).** It was,
     and that was the defect: the declared caps bound nobody, so the
     only live bound on assistant spend was a per-minute burst limit.
@@ -1507,12 +1543,14 @@ The codebase has two billing modes, decided by a single env var:
 The decision is read once at module load. Four resources are gated
 today — `user` (FREE 3 / working tiers 25), `location` (5 / 50),
 `exchange_listing` (5 / 50) and `ai_tokens` (a monthly token budget:
-50k / 1M / 5M) — with ENTERPRISE unlimited on three of the four and
-CAPPED on `ai_tokens` in self-hosted mode (see above). The fifth,
+50k / 1M / 5M) — with ENTERPRISE unlimited on SaaS and CAPPED on
+`ai_tokens` and `exchange_listing` in self-hosted mode (see above). The fifth,
 `practice`, went with the GRC teardown.
 Adding a new gated resource is a one-line change in `PLAN_LIMITS`,
 a `switch` arm in `getCurrentCount`, and one
-`await assertWithinLimit(ctx, '<resource>')` call at the create-site.
+`await assertWithinLimit(ctx, '<resource>', db)` call at the create-site,
+inside the create's transaction: the gate takes a per-(tenant, resource)
+advisory lock there, which is what makes the cap exact under concurrency.
 
 **A failed payment is a SECOND, separate gate, and it is not a plan (#1325).**
 `BillingAccount.status = 'PAST_DUE'` keeps full access for **14 days**
@@ -2557,7 +2595,7 @@ nature is exempted in `public-routes-self-authenticate` instead.
 
 **`PUBLIC_NOTICE_LIMIT` is 10/min per IP** — a tuning choice, not a new
 mechanism. `withApiErrorHandling` already defaults every mutation to
-`API_MUTATION_LIMIT` (60/min) keyed on `(IP, userId)` with the userId NULL when
+`API_MUTATION_LIMIT` (60/min) keyed on the person, or on the IP when
 anonymous. 10 rather than 60 because the harm is a flood burying real notices
 in the triage queue; not lower, because carrier-grade NAT puts a village behind
 one IPv4 and a genuine burst about one bad listing is what an incident looks
@@ -2601,7 +2639,8 @@ silence). `amIBlockedByAnyOf` is one-directional and governs visibility (the
 blocked party loses sight, the blocker does not). Both live beside `isBlocked`
 in `exchange-messaging.ts`, and the visibility check sits in `requireParty` —
 the choke point every thread read and write reaches — so one check covers five
-paths instead of five that drift.
+paths instead of five that drift. `createInquiry` is contact WITHOUT a thread,
+so it asks both block tables itself, with `openExchangeThread`'s two answers.
 
 **The thread list filters IN THE QUERY, not after.** That query takes
 `limit + 1` rows to learn whether another page exists, so a post-filter would
@@ -3015,7 +3054,8 @@ carries no user — and delete the rowless entry in the same change.
 ### P5.9 — suspension, and why the check is in `getSessionOrThrow` of all places
 
 `User.suspendedAt` is read on every authenticated request but ONE, so a suspension takes
-effect on the next one (#1600). Policy in `src/lib/auth/suspension.ts`, the
+effect on the next one (#1600), and `verifyApiKey` reads it for a key's creator,
+together with their ACTIVE admin membership. Policy in `src/lib/auth/suspension.ts`, the
 platform verbs in `src/app-layer/usecases/account-suspension.ts`.
 
 **It closes #1635, which is the thing to understand first.**
@@ -3182,8 +3222,8 @@ had to be fixed in the same change.
 
 ### P5.6a — one registry for export and erasure, derived from the DMMF
 
-`src/lib/privacy/personal-data-registry.ts` classifies every tenantless
-person-naming column (#1597). `GET /api/account/export` is its first consumer;
+`src/lib/privacy/personal-data-registry.ts` classifies every person-naming
+column (#1597). `GET /api/account/export` is its first consumer;
 the erasure is the second.
 
 **ONE registry, two consumers, and that is the whole design.** A column
@@ -3193,13 +3233,17 @@ drift, so there is one, and each entry carries a `Disposition` both consumers
 read: `ERASE_AND_EXPORT`, `ERASE_ONLY`, `RETAIN_AND_EXPORT`, `RETAIN_ONLY`.
 
 **It is DERIVED-complete.** `tests/guards/personal-data-registry-complete.test.ts`
-walks `Prisma.dmmf.datamodel.models` and fails when a tenantless model gains a
+walks `Prisma.dmmf.datamodel.models` and fails when a model gains a
 person-naming column that nobody has classified — which is what #1597 asked
 for, because pseudonymisation is an UPDATE across enumerated columns rather
 than a cascade and "a new table holding a person id is a new place to forget".
-Measured: **67 models carry a person column, 18 tenantless** (this registry's
-population) and **49 tenant-scoped** (farm records, out of scope). The guard
-prints both so the split is visible rather than implied.
+**A `tenantId` does not make a row a farm record.** The guard looked only at
+tenantless models until 2026-12-21, so sessions with IP addresses, push
+endpoints, notifications and assistant conversations (all tenant-scoped, all
+one person's own data) outlived an erasure. Every person-naming model is now
+in the registry or in `FARM_RECORD_MODELS` with a reason. Rows that name a
+person by ADDRESS (outbox, invites, verification codes) carry no `*UserId`, so
+`deleteRowsKeyedByEmail` in `account-erasure.ts` handles them.
 
 **The person column is matched by SUFFIX, not by a list of spellings.** The
 schema uses at least seven — `reporterUserId`, `blockerUserId`, `blockedUserId`,
@@ -4178,6 +4222,16 @@ farm, best-effort, never for one's own code, recording `farmTenantId`. The flag
 is resolved for the code's OWNER, not the anonymous visitor — a cohort row
 answers off for a null user.
 
+**The attribution cookie has TWO writers and one helper** (`setReferralCookie`,
+`src/lib/referrals/cookie.ts`): the beacon, and `GET /r/{code}/start` — the
+page's «Регистрирайте стопанство» link, which sets the cookie and 303s to
+`/start` so a tap before the beacon's script has run still credits the
+inviter. The redirect counts NO open (the beacon alone counts «Отворили») and
+sets the cookie for any well-formed code, like the beacon; liveness and one's
+own code are refused at attribution. Staff-facing copy says «Заявки за
+обаждане», not «за достъп»: once registration is open a lead may want a call,
+not a key.
+
 ### P10.4 — two person blocks on «Табло», and why prices and today's work are NOT among them
 
 «Чакат отговор» and «Активни теми» sit at the top of the existing dashboard,
@@ -4217,7 +4271,7 @@ refuses the role too.
 `POST /api/t/{slug}/photo-hint` (multipart `photo`) answers a cautious hint from
 ONE crop photo; `GET` answers `{ available }`. Behind `ai.photo-hint` (default
 OFF), `knowledge.view`, `PHOTO_HINT_LIMIT` (10/hour per caller) and the farm's AI
-budget — `assertAiBudget`, which already carries OD11, so an unverified farm gets
+budget — `withAiBudget`, whose gate already carries OD11, so an unverified farm gets
 `AI_BUDGET_REQUIRES_VERIFIED_FARM` before any scan or model call. Entry point: the
 journal list header. Note: `docs/implementation-notes/2026-12-20-p10-8-ai-photo-hint.md`.
 
@@ -4504,14 +4558,24 @@ thing.
 
 ### «Моите устройства» — the ONE route that can revoke a single session
 
-`GET`/`DELETE /api/account/sessions` (#3271). Every other revocation path in
-this API works by incrementing `User.sessionVersion`, which every session check
-compares against — a single counter per person, so the smallest thing those
-routes can revoke is *all of this person's sessions, in every farm*.
+`GET`/`DELETE /api/account/sessions` (#3271). A person's other way to sign out
+stamps `revokedAt` on every live `UserSession` row and increments
+`User.sessionVersion`, a single counter per person, so the smallest thing it
+can revoke is *all of this person's sessions, in every farm*. **Both halves are
+load-bearing**: a phone is checked by its row alone, so a counter bump without
+the rows leaves it signed in, and `trigger === 'update'` keeps the version a
+cookie was minted with, so re-reading claims cannot renew a revoked one.
 `security/sessions/revoke-current` does exactly that **despite its name**, and
 it is the route a client developer reaches for to build "sign out this device".
 So the remedy for a lost phone also signed somebody out of the phone in their
 hand.
+
+**A FARM never moves that counter.** `revoke-user` / `revoke-all` stamp the
+`UserSession` rows signed in against the farm that asks, plus every row of a
+member who belongs to no other live farm. Anybody can create a farm and invite
+a person into it, so a platform-wide revoke would let one farm sign a person
+out of another. The cost: a session started in another farm of theirs stays,
+and removing the member is what cuts access here.
 
 **This pair is row-level: it stamps `UserSession.revokedAt` and does NOT touch
 `sessionVersion`.** That is the whole mechanism — `verifyAndTouchSession` runs
@@ -5784,9 +5848,8 @@ mechanism.
   `checkWebhookUrl` (structural — scheme + literal host) and
   `assertPublicAddress` (resolves DNS with `{ all: true }`, refuses if ANY
   address is private, bounded at 2s, fails CLOSED on a resolve error, per-host
-  cached). Web Push additionally uses `checkPushEndpoint`, which adds a
-  single-label-host rejection — `https://redis/` resolves inside the compose
-  network, and the host-less `https:///path` form parses to one.
+  cached). Web Push additionally uses `checkPushEndpoint`, an ALLOWLIST of the
+  known push services (FCM, Mozilla, WNS, Apple), at subscribe AND at send.
   **`isPrivateAddress` returns false for anything that is not an IP literal**,
   and that is deliberate: it used to match `startsWith('fc')` on a raw
   hostname, so it classified `fcm.googleapis.com` — every Chrome/Android push
@@ -5798,8 +5861,8 @@ mechanism.
   URL the caller chose while the responder chooses where the request lands.
   Use `fetchPublicUrl` from `@/lib/security/safe-fetch`, which takes the
   redirect loop back (`redirect: 'manual'`) and re-runs both layers per hop.
-  `web-push` did not need this — it uses raw `https.request` and treats any
-  non-2xx as an error, so there is no `Location` handling to abuse.
+  Web Push goes through it too: `web-push` only BUILDS the request, because its
+  own sender has no total deadline and buffers the response without a cap.
   **`maxRedirects: 0` for any request whose BODY carries a credential**: the
   OIDC token exchange POSTs `client_secret`, and following a redirect would
   re-send it to a host the responder named (#708).
@@ -5872,6 +5935,17 @@ mechanism.
   sites — record-backed) and
   `tests/guards/upload-route-scan-reachability.test.ts` (from API routes that
   read `formData()` and handle a `File` — every class, including record-less).
+- **A stored file is counted, budgeted and cleaned up.** Every `FileRecord` is
+  minted through `FileRepository.createPending`, which refuses
+  `413 STORAGE_QUOTA_EXCEEDED` past the farm's ceiling
+  (`TENANT_STORAGE_LIMIT_BYTES`, default 5 GiB, both billing modes) under a
+  per-farm lock. Check what the request names BEFORE writing bytes, wrap the
+  recording transaction in `recordingStoredObjects(tenantId, [pathKey], …)` so a
+  refused or rolled-back write leaves no object, and give the route
+  `UPLOAD_LIMIT` (120/hour) with its own scope. PDFs and KML are parsed in a
+  bounded child process (`src/lib/isolation/run-isolated.ts`) and image decodes
+  take a slot from `withHeavyDecodeSlot`, never inside a transaction.
+  `tests/guards/uploads-are-bounded.test.ts` derives all three populations.
 - **i18n**: UI strings go through `next-intl`. Message files are in
   `messages/`. Server components use `getTranslations()`, client components
   use `useTranslations()`. **Every user-facing string is added to BOTH

@@ -276,7 +276,7 @@ describe('Context Integration', () => {
     });
 
     test('API key auth returns null for non-API-key tokens (no session conflict)', () => {
-        expect(appContext).toContain('isApiKeyToken');
+        expect(appContext).toContain('parseApiKeyHeader(');
         expect(appContext).toContain('return null');
     });
 

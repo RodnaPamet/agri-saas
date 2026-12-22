@@ -11,9 +11,7 @@ import { inviterLocale } from '@/lib/email/inviter-locale';
 import { requirePermission } from '@/lib/security/permission-middleware';
 import { createInviteToken, listPendingInvites } from '@/app-layer/usecases/tenant-invites';
 import { withApiErrorHandling } from '@/lib/errors/api';
-import { TENANT_INVITE_CREATE_LIMIT } from '@/lib/security/rate-limit';
-import { enforceRateLimit, getClientIp } from '@/lib/security/rate-limit-middleware';
-import { isRateLimitBypassed } from '@/lib/security/rate-limit-middleware';
+import { enforceInviteLimit } from '@/lib/invites/invite-rate-limit';
 import { jsonResponse } from '@/lib/api-response';
 import { resolvePublicOrigin } from '@/lib/http/request-origin';
 import { sendInviteEmail } from '@/lib/email/invite-email';
@@ -38,18 +36,9 @@ export const GET = withApiErrorHandling(
 
 export const POST = withApiErrorHandling(
     requirePermission('admin.members', async (req: NextRequest, _routeArgs, ctx) => {
-        // Rate-limit: 20/hr per (tenantId, IP). Keyed on tenant so a
-        // multi-IP attacker with one compromised ADMIN session still burns
-        // the shared tenant budget.
-        if (!isRateLimitBypassed()) {
-            const enforcement = await enforceRateLimit(req, {
-                scope: `invite-create:${ctx.tenantId}`,
-                config: TENANT_INVITE_CREATE_LIMIT,
-                ip: getClientIp(req),
-                userId: ctx.userId,
-            });
-            if (enforcement.response) return enforcement.response;
-        }
+        // 20/hr per PERSON, shared with every other route that sends an invite.
+        const limited = await enforceInviteLimit(req, ctx.userId);
+        if (limited) return limited;
 
         const body = await req.json();
         const input = CreateAdminInviteSchema.parse(body);

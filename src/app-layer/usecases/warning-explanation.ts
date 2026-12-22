@@ -4,8 +4,9 @@
  *
  * The client names the KIND of warning, never its content: the server works
  * out today's warning again from the stored weather, so nobody can have a
- * warning explained that the block does not have. Nothing is stored; asking
- * again within the hour is answered from the router's cache.
+ * warning explained that the block does not have. Nothing is written to the
+ * farm's records; an accepted answer is kept in the router's response cache for
+ * up to an hour, so asking again within it is answered from there.
  */
 import type { RequestContext } from '../types';
 import { assertCanRead } from '../policies/common';
@@ -72,7 +73,12 @@ export async function requestWarningExplanation(
             kind,
             reasons,
             date,
-            days: today.days.filter((d) => d.date <= date).slice(-DISEASE_LOOKBACK_DAYS),
+            // The days each verdict was judged on: the disease verdict counts
+            // tomorrow's forecast when it is stored, so it is sent, labelled.
+            days: kind === 'DISEASE_RISK'
+                ? today.diseaseDays
+                : today.days.filter((d) => d.date <= date).slice(-DISEASE_LOOKBACK_DAYS),
+            ...(kind === 'SPRAY_WINDOW' ? { sprayHours: today.sprayWindow.windows } : {}),
             crops: parcels.map((p) => p.cropType?.trim().slice(0, 60) ?? '').filter(Boolean),
         };
     });

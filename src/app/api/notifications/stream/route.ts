@@ -35,6 +35,7 @@ import { NextRequest } from 'next/server';
 import { getLegacyCtx } from '@/app-layer/context';
 import { isFeatureEnabled } from '@/lib/feature-flags';
 import { createSseResponse } from '@/lib/realtime/sse';
+import { acquireStreamLease } from '@/lib/realtime/stream-lease';
 import {
     subscribeToNotifications,
     type NotificationEvent,
@@ -120,6 +121,11 @@ export async function GET(req: NextRequest): Promise<Response> {
         return new Response(null, { status: 204 });
     }
 
+    // The same per-person cap and session re-check as `/api/me/stream`, counted
+    // together with it. 204 for the reason above.
+    const lease = await acquireStreamLease(req, ctx.userId, HEARTBEAT_INTERVAL_MS);
+    if (!lease) return new Response(null, { status: 204 });
+
     /**
      * The lifecycle lives in `createSseResponse` now — P7.2 (#1991).
      *
@@ -137,12 +143,18 @@ export async function GET(req: NextRequest): Promise<Response> {
      * SSE route cannot reacquire either leak by copying this file.
      */
     const { start, release } = createSseResponse({
-        subscribe: (send) =>
-            subscribeToNotifications({
+        subscribe: (send) => {
+            const stopHolding = lease.hold(release);
+            const unsubscribe = subscribeToNotifications({
                 tenantId: ctx.tenantId,
                 userId: ctx.userId,
                 send: (event) => send(sseFormat(event)),
-            }),
+            });
+            return () => {
+                stopHolding();
+                unsubscribe();
+            };
+        },
         heartbeatMs: HEARTBEAT_INTERVAL_MS,
     });
 

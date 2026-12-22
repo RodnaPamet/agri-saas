@@ -18,7 +18,6 @@ jest.mock('next/navigation', () => ({
 
 jest.mock('@/auth', () => ({
     auth: jest.fn(),
-    signOut: jest.fn(),
 }));
 
 // We need to import `auth` AFTER jest.mock is hoisted.

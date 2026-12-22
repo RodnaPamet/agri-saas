@@ -3,7 +3,7 @@
 import { useMemo, useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { Plus, Mail, UserMinus, Shield, AlertTriangle, X } from 'lucide-react';
+import { Mail, UserMinus, Shield, AlertTriangle, X } from 'lucide-react';
 
 import { ListPageShell } from '@/components/layout/ListPageShell';
 import { DataTable, createColumns } from '@/components/ui/table';
@@ -101,7 +101,6 @@ export function MembersTable({ orgSlug, currentUserId, rows, invites }: Props) {
     const router = useRouter();
     const t = useTranslations('org.members');
 
-    const [addOpen, setAddOpen] = useState(false);
     const [inviteOpen, setInviteOpen] = useState(false);
     const [removeTarget, setRemoveTarget] = useState<MemberRow | null>(null);
     const [roleTarget, setRoleTarget] = useState<MemberRow | null>(null);
@@ -226,23 +225,13 @@ export function MembersTable({ orgSlug, currentUserId, rows, invites }: Props) {
                     <div className="flex gap-tight">
                         <Button
                             type="button"
-                            variant="secondary"
+                            variant="primary"
                             size="sm"
                             onClick={() => setInviteOpen(true)}
                             data-testid="org-members-invite-button"
                         >
                             <Mail className="size-4" aria-hidden="true" />
                             {t('inviteByEmail')}
-                        </Button>
-                        <Button
-                            type="button"
-                            variant="primary"
-                            size="sm"
-                            onClick={() => setAddOpen(true)}
-                            data-testid="org-members-add-button"
-                        >
-                            <Plus className="size-4" aria-hidden="true" />
-                            {t('addMember')}
                         </Button>
                     </div>
                 </div>
@@ -263,8 +252,8 @@ export function MembersTable({ orgSlug, currentUserId, rows, invites }: Props) {
                             description={t('emptyDesc')}
                             icon={<Shield className="size-10" />}
                             action={{
-                                label: t('addMember'),
-                                onClick: () => setAddOpen(true),
+                                label: t('inviteByEmail'),
+                                onClick: () => setInviteOpen(true),
                                 variant: 'primary',
                             }}
                         />
@@ -280,16 +269,6 @@ export function MembersTable({ orgSlug, currentUserId, rows, invites }: Props) {
                     />
                 )}
             </ListPageShell.Body>
-
-            <AddMemberModal
-                orgSlug={orgSlug}
-                open={addOpen}
-                onClose={() => setAddOpen(false)}
-                onSuccess={useCallback(() => {
-                    setAddOpen(false);
-                    router.refresh();
-                }, [router])}
-            />
 
             <InviteMemberModal
                 orgSlug={orgSlug}
@@ -321,179 +300,6 @@ export function MembersTable({ orgSlug, currentUserId, rows, invites }: Props) {
                 }, [router])}
             />
         </ListPageShell>
-    );
-}
-
-// ── Add member ────────────────────────────────────────────────────────
-
-interface AddMemberModalProps {
-    orgSlug: string;
-    open: boolean;
-    onClose: () => void;
-    onSuccess: () => void;
-}
-
-function AddMemberModal({ orgSlug, open, onClose, onSuccess }: AddMemberModalProps) {
-    const t = useTranslations('org.members');
-    const [email, setEmail] = useState('');
-    const [role, setRole] = useState<MemberRow['role']>('ORG_READER');
-    const [submitting, setSubmitting] = useState(false);
-    const [error, setError] = useState<string | null>(null);
-
-    const reset = () => {
-        setEmail('');
-        setRole('ORG_READER');
-        setError(null);
-        setSubmitting(false);
-    };
-
-    const close = () => {
-        reset();
-        onClose();
-    };
-
-    const onSubmit = async (e: React.FormEvent) => {
-        e.preventDefault();
-        const trimmed = email.trim().toLowerCase();
-        if (!EMAIL_RE.test(trimmed)) {
-            setError(t('invalidEmail'));
-            return;
-        }
-        setSubmitting(true);
-        setError(null);
-        try {
-            const res = await fetch(`/api/org/${orgSlug}/members`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                credentials: 'same-origin',
-                body: JSON.stringify({ userEmail: trimmed, role }),
-            });
-            if (!res.ok) {
-                let message = t('addFailed', { status: res.status });
-                try {
-                    const body = (await res.json()) as { error?: { message?: string } };
-                    if (body?.error?.message) message = body.error.message;
-                } catch {
-                    /* not JSON */
-                }
-                setError(message);
-                setSubmitting(false);
-                return;
-            }
-            reset();
-            onSuccess();
-        } catch (err) {
-            setError(
-                err instanceof Error
-                    ? err.message
-                    : 'Unexpected error adding member.',
-            );
-            setSubmitting(false);
-        }
-    };
-
-    return (
-        <Modal showModal={open} setShowModal={(o) => (o ? null : close())}>
-            <Modal.Header title={t('addModalTitle')} />
-            <Modal.Body>
-                <form
-                    id="org-add-member-form"
-                    onSubmit={onSubmit}
-                    noValidate
-                    className="space-y-default"
-                    data-testid="org-add-member-form"
-                >
-                    <FormField
-                        label={t('emailLabel')}
-                        description={t('addEmailDesc')}
-                        required
-                    >
-                        <Input
-                            name="email"
-                            type="email"
-                            value={email}
-                            onChange={(e) => setEmail(e.target.value)}
-                            autoComplete="off"
-                            autoFocus
-                            placeholder={t('emailPlaceholder')}
-                            data-testid="org-add-member-email"
-                        />
-                    </FormField>
-
-                    <fieldset className="space-y-tight" data-testid="org-add-member-role-group">
-                        <legend className="text-sm font-medium text-content-emphasis">
-                            {t('roleLegend')}
-                        </legend>
-                        {(['ORG_READER', 'ORG_ADMIN'] as const).map((opt) => {
-                            const id = `org-add-member-role-${opt}`;
-                            const checked = role === opt;
-                            return (
-                                <label
-                                    key={opt}
-                                    htmlFor={id}
-                                    className={`flex items-start gap-compact rounded-lg border p-3 cursor-pointer transition-colors ${
-                                        checked
-                                            ? 'border-border-emphasis bg-bg-subtle'
-                                            : 'border-border-subtle hover:bg-bg-muted'
-                                    }`}
-                                >
-                                    <input
-                                        id={id}
-                                        type="radio"
-                                        name="role"
-                                        value={opt}
-                                        checked={checked}
-                                        onChange={() => setRole(opt)}
-                                        className="mt-0.5"
-                                        data-testid={id}
-                                    />
-                                    <div className="min-w-0">
-                                        <p className="text-sm font-medium text-content-emphasis">
-                                            {t(ROLE_LABEL_KEY[opt])}
-                                        </p>
-                                        <p className="text-xs text-content-muted">
-                                            {t(ROLE_DESC_KEY[opt])}
-                                        </p>
-                                    </div>
-                                </label>
-                            );
-                        })}
-                    </fieldset>
-
-                    {error && (
-                        <p
-                            className="text-sm text-content-error"
-                            role="alert"
-                            data-testid="org-add-member-error"
-                        >
-                            {error}
-                        </p>
-                    )}
-                </form>
-            </Modal.Body>
-            <Modal.Footer>
-                <Modal.Actions>
-                    <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={close}
-                        data-testid="org-add-member-cancel"
-                    >
-                        {t('cancel')}
-                    </Button>
-                    <Button
-                        type="submit"
-                        form="org-add-member-form"
-                        variant="primary"
-                        loading={submitting}
-                        disabled={submitting}
-                        data-testid="org-add-member-submit"
-                        text={submitting ? t('adding') : t('addMember')}
-                    />
-                </Modal.Actions>
-            </Modal.Footer>
-        </Modal>
     );
 }
 

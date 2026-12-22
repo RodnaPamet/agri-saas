@@ -60,6 +60,9 @@ own flow always hits it), then the subscription's **price id** against the two
 configured prices — and returns `null` when it cannot tell. The callers then
 leave the stored plan alone and log a warning, rather than inventing one.
 
+(Since 2026-12-21 the order is reversed: the price id answers first, because a
+plan switched in Stripe changes the price and leaves the metadata stale.)
+
 ## 3. The API version was unpinned
 
 `new Stripe(key)` with no `apiVersion` adopts whatever the installed SDK
