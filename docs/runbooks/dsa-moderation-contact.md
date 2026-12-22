@@ -125,6 +125,21 @@ action taken but never explained leaves the notifier knowing nothing, so
 neither subsumes the other. Both are reported, separately and each with its own
 denominator; see #1595.
 
+## Reading the saved copy
+
+The queue shows only WHETHER a copy of the reported item was captured. To read
+it, open one notice at a time: «Отвори запазеното копие» in the «Сигнали»
+console, or `GET /api/admin/moderation/notices/{noticeId}/snapshot` with
+`x-platform-admin-key` (#3758). The answer is the captured text, its capture
+time and its subject — never the reporter, never the conversation around it.
+
+Every opening is appended to the `moderation` chain of the platform audit log
+(`MODERATION_EVIDENCE_OPENED`: who, which notice, the subject kind — never the
+text) BEFORE the copy is returned. If that entry cannot be written, the answer
+is 503 `MODERATION_EVIDENCE_UNRECORDED` and no text: retry. A notice with no
+copy answers `state: "not_captured"` and the reason; it still has to be
+answered. Photos and voice notes are not captured (#3758, part 2).
+
 ## The moderator credential
 
 There is **no `MODERATOR` role**, deliberately. Every role in the enum is

@@ -54,6 +54,14 @@ const QueuedNoticeSchema = z
                 description:
                     'For a PROFILE notice, the farm a decision would ACT ON — the one its handle named when the notice was filed — as it stands now: its current public name and address. `handleChanged` is true when that address is no longer the `subjectId` the notifier reported, i.e. the farm renamed and the old address may now belong to a different farm, so a moderator must not judge the page at `/f/{subjectId}`. NULL for every other kind, and for a page that was not live when the notice was filed (a removal of such a notice refuses `MODERATION_SUBJECT_GONE`).',
             }),
+        latestAction: z
+            .object({ id: z.string(), actionKind: z.string() })
+            .nullable()
+            .openapi({
+                description:
+                    'The newest decision recorded on this notice, or NULL while it is undecided. '
+                    + 'Its `id` is the action id the restore and statement forms ask for.',
+            }),
     })
     .openapi('QueuedNotice', { description: 'A notice as the triage queue shows it.' });
 
@@ -129,7 +137,8 @@ export function registerModerationPaths(registry: OpenAPIRegistry): void {
         tags: ['Moderation'],
         body: RestoreContentSchema,
         extraResponses: codedErrorResponses({
-            400: 'MODERATION_ACTION_NOT_FOUND, MODERATION_ACTION_NOT_REVERSIBLE or MODERATION_SUBJECT_GONE.',
+            400: 'MODERATION_ACTION_NOT_REVERSIBLE or MODERATION_SUBJECT_GONE.',
+            404: 'MODERATION_ACTION_NOT_FOUND — no such action.',
         }),
         success: {
             status: 200,
