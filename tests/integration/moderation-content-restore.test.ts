@@ -236,7 +236,7 @@ describeFn('a content removal can be reversed (#2867)', () => {
         it('refuses an action id nothing has', async () => {
             await expect(restoreRemovedContent({
                 actionId: `ma-nope-${randomUUID()}`, rationale: 'r', actor: { kind: 'platform-key', generation: 'current' },
-            })).rejects.toMatchObject({ code: 'MODERATION_ACTION_NOT_FOUND' });
+            })).rejects.toMatchObject({ code: 'MODERATION_ACTION_NOT_FOUND', status: 404 });
         }, 60_000);
 
         it('refuses when the subject is GONE, and the action stands', async () => {

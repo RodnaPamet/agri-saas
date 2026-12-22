@@ -2827,6 +2827,41 @@ would have been unreachable while looking perfectly implemented — the seventh
 instance of that shape in this repo. Every `admin/*` platform route is
 enumerated there individually for the same reason.
 
+### #3758 — a moderator can OPEN the saved copy, one notice at a time
+
+`ReportSnapshot` was written by every notice and read by nothing until
+2026-12-22 (owner ruling on #3758, part 1). It is read now through
+`openNoticeEvidence` (`usecases/moderation-evidence.ts`), behind two doors:
+`GET /api/admin/moderation/notices/{noticeId}/snapshot` (platform key) and its
+session twin under `/api/t/{slug}/admin/moderation/…` (`admin.manage` +
+`assertPlatformSupport`), which the «Сигнали» console calls from «Отвори
+запазеното копие». `no-store`; never the reporter, never the conversation.
+
+**The audit entry is the control, so it is written FIRST and the text is
+withheld without it.** `MODERATION_EVIDENCE_OPENED` (notice id, subject kind,
+`moderatorRefFor` — never the text or the subject id) is appended before
+anything is returned, and a failed append is 503
+`MODERATION_EVIDENCE_UNRECORDED`. That is the OPPOSITE of `actOnNotice`'s
+best-effort append, deliberately: there the write has already committed;
+here the read has not happened yet, and an unrecorded read of a private
+message is what the entry exists to prevent. The queue still ships no bodies.
+A copy this server cannot decrypt goes through `readableOrNull` and answers
+`not_captured` / `COPY_UNREADABLE`, never the `v1:` envelope as the words.
+
+**The console's SESSION door admits a PERSON, never a farm API key.** Every
+`/api/t/{slug}/admin/moderation/*` handler calls `assertModerationConsolePerson`
+(`@/lib/auth/moderation-console-gate`): `assertPlatformSupport`, then a 403
+`API_KEY_FAMILY_NOT_ENABLED` for any `ctx.apiKeyId`. An `iflk_` key on the
+platform farm with `*` resolves to `admin.manage`, and would otherwise record
+its decisions as `user:<the key's creator>`. Machine access is the keyed door.
+`moderation-console-api-key-refused` derives every handler in that directory.
+
+**And the console calls `useTenantApiUrl()`'s builder; it never interpolates
+it.** All five action buttons once requested `` `${apiUrl}/…` ``, which
+stringifies the function's source, so none reached a route while the queue
+(an SWR read) looked fine. `tenant-api-url-is-called` refuses that for every
+binding of the hook.
+
 ### P5.4b — statement dispatch, where the recipient's language is only knowable at send time
 
 `src/app-layer/jobs/statement-dispatch.ts`, every 10 minutes, draining
