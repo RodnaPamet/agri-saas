@@ -291,7 +291,9 @@ describe('Infrastructure Regression Guards', () => {
             // 46 -> 47 by #3653: `referral-lead-retention`, 03:50 UTC daily —
             // deletes «Покани земеделец» contact requests 180 days after the
             // request, the period the privacy notice states.
-            expect(SCHEDULED_JOBS).toHaveLength(47);
+            // 47 -> 48 by #3703: `dsa-recipient-count`, 04:05 UTC daily —
+            // records each closed month's active accounts for DSA Art 24(3).
+            expect(SCHEDULED_JOBS).toHaveLength(48);
         });
 
         test('scheduled job names match expected set', () => {
@@ -327,6 +329,9 @@ describe('Infrastructure Regression Guards', () => {
                 'data-lifecycle',
                 // #3549 — daily fetch of the elevation tiles new fields need.
                 'dem-tile-sync',
+                // #3703 — DSA Art 24(3): each closed month's distinct active
+                // accounts, recorded before the usage events age out.
+                'dsa-recipient-count',
                 // #2495 step 5 — daily 03:45 UTC purge of farm documents whose
                 // retention period has run out. The row SURVIVES as an EXPIRED
                 // tombstone keeping its name, so "destroyed by policy on this

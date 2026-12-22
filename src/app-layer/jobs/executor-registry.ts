@@ -1214,6 +1214,20 @@ executorRegistry.register('account-erasure-sweep', async (payload) => {
     return result;
 });
 
+// ── dsa-recipient-count ──────────────────────────────────────────────
+
+executorRegistry.register('dsa-recipient-count', async () => {
+    const startedAt = new Date().toISOString();
+    const startMs = performance.now();
+    const { runDsaRecipientCount } = await import('./dsa-recipient-count');
+    const r = await runDsaRecipientCount();
+    return makeResult(
+        'dsa-recipient-count', startedAt, startMs,
+        r.recorded.length + r.alreadyRecorded, r.recorded.length, 0,
+        { recorded: r.recorded, alreadyRecorded: r.alreadyRecorded },
+    );
+});
+
 // ── usage-event-retention ────────────────────────────────────────────
 
 executorRegistry.register('usage-event-retention', async (payload) => {
