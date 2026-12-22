@@ -93,6 +93,8 @@ Auth.js v5 has one global cookie config. `SameSite=strict` globally breaks OAuth
 
 This is integrated in `src/middleware.ts` after the admin role check.
 
+Every cookie-authenticated API write is refused when its `Origin` is not the host it was sent to (`src/lib/security/foreign-origin.ts`). `Lax` does not cover a neighbouring host under the same registrable domain.
+
 ---
 
 ## 5. Fail-Closed MFA

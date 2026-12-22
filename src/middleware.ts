@@ -48,6 +48,7 @@ import { isPublicSurface, PUBLIC_SURFACE_HEADER } from '@/lib/i18n/public-surfac
 import { applySecurityHeaders } from '@/lib/security/headers';
 import { resolveCorsConfig, isOriginAllowed, applyCorsHeaders, CORS_PREFLIGHT_HEADERS } from '@/lib/security/cors';
 import { shouldBlockAdminRequest } from '@/lib/security/admin-session-guard';
+import { isForeignCookieWrite } from '@/lib/security/foreign-origin';
 import {
     LOCALE_COOKIE,
     LOCALE_COOKIE_MAX_AGE_SECONDS,
@@ -200,6 +201,16 @@ async function authMiddleware(req: NextRequest): Promise<NextResponse> {
         const rl = await checkApiKeyRateLimit(req);
         if (!rl.ok && rl.response) return rl.response;
         return NextResponse.next();
+    }
+
+    // ── 1c. Cookie-authenticated API write from another origin ──
+    // After the public paths and the API-key carve-out on purpose: webhooks,
+    // anonymous forms, NextAuth and provider callbacks never reach this line.
+    if (
+        isApiRoute(pathname) &&
+        isForeignCookieWrite(req, resolveCorsConfig(env.CORS_ALLOWED_ORIGINS, env.NODE_ENV))
+    ) {
+        return forbiddenJson('CSRF_BLOCKED', 'Requests from another site are not allowed');
     }
 
     // ── 2. Verify JWT cookie ──

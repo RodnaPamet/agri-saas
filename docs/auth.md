@@ -263,10 +263,11 @@ than 500ing a successful login on a Redis blip.
 | Dev / test (`NODE_ENV=development` or `AUTH_TEST_MODE=1`) | `authjs.session-token` | no | lax | yes |
 
 `SameSite=lax` is the NextAuth default and the right choice for OAuth
-callback flows — `strict` breaks the redirect-from-Google step. Since
-every mutating action in the app goes through either NextAuth's CSRF
-token or per-endpoint double-submit patterns, `lax` doesn't weaken CSRF
-protection.
+callback flows — `strict` breaks the redirect-from-Google step. `lax`
+alone does not cover a neighbouring host under the same registrable
+domain, so the middleware also refuses a cookie-authenticated API write
+whose `Origin` is another site (`src/lib/security/foreign-origin.ts`);
+NextAuth's own routes carry NextAuth's CSRF token.
 
 Session is **JWT-only** — no server-side session table. The JWT carries
 `userId`, `tenantId`, `role`, and MFA state (`mfaPending`,

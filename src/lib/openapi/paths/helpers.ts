@@ -286,8 +286,9 @@ export function commonErrorResponses(): RouteConfig['responses'] {
                 'Five of these come from `src/middleware.ts` rather than from any handler, ' +
                 'so they are reachable on EVERY route and are the ones worth switching on:\n\n' +
                 '- `ADMIN_REQUIRED` — the route is admin-only and this role is not.\n' +
-                '- `CSRF_BLOCKED` — a cross-site admin request. Retrying will not help; ' +
-                'the request must originate from the app.\n' +
+                '- `CSRF_BLOCKED` — a cross-site admin request, or a cookie-authenticated write ' +
+                'whose `Origin` is not this app. Retrying will not help; the request must ' +
+                'originate from the app. A bearer client never receives the second.\n' +
                 '- `MFA_REQUIRED` — the session carries a pending MFA challenge. Complete ' +
                 'it and retry; the credential is valid.\n' +
                 '- `TERMS_ACCEPTANCE_REQUIRED` — consent has not been recorded. ' +
