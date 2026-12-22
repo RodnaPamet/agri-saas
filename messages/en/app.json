@@ -749,7 +749,13 @@
             "colEvents": "Events",
             "colPeople": "People",
             "colLastSeen": "Last seen",
-            "windowNote": "Events are kept for {retention} days, so a longer window shows the same data."
+            "windowNote": "Events are kept for {retention} days, so a longer window shows the same data.",
+            "dsaTitle": "DSA monthly active recipients",
+            "dsaIntro": "Distinct signed-in accounts with any recorded use in each calendar month (Sofia time), recorded when the month closes. Art 24(3) of the Digital Services Act requires the six-month average on request.",
+            "dsaAverage": "Six-month average: {average}",
+            "dsaMissing": "Recorded months: {have} of {need}. The average is shown once {need} are recorded.",
+            "dsaNone": "No month has been recorded yet.",
+            "dsaMonthRow": "{month}: {count}"
         },
         "title": "Administration",
         "auditLog": "Audit Log",
