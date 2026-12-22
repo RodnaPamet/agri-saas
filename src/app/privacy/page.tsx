@@ -11,6 +11,7 @@ import { USAGE_EVENT_RETENTION_DAYS } from '@/app-layer/telemetry/usage-events';
 import { RAW_POSITION_RETENTION_DAYS } from '@/lib/machines/fleet-view';
 import { INSURANCE_LEAD_RETENTION_DAYS } from '@/app-layer/jobs/insurance-lead-retention';
 import { REFERRAL_LEAD_RETENTION_DAYS } from '@/app-layer/jobs/referral-lead-retention';
+import { BACKUP_DUMP_RETENTION_DAYS } from '@/lib/privacy/backup-retention';
 
 /**
  * Privacy notice — a PUBLIC route (no tenant, no auth), because the promotions
@@ -89,6 +90,22 @@ export default async function PrivacyPage() {
         // a reader would reasonably infer the other does not happen.
         { key: 'use', body: ['useOperate', 'useSuppliers', 'useInsurance', 'useExchange'] },
         { key: 'protect', body: ['protectEncryption', 'protectIsolation', 'protectConsent'] },
+        // Social features, moderation and backups (owner ruling 2026-12-21:
+        // described BEFORE national registration opens). `socialDmOperator`
+        // states OD6 plainly — encrypted at rest under the platform's key, no
+        // end-to-end encryption — because a reader told only "encrypted" would
+        // reasonably assume nobody but the other person can read a message.
+        // `moderationNotices` says moderators see WHAT was reported and not
+        // WHO, which is the triage queue's `anonymous: boolean` (P5.4a).
+        {
+            key: 'social',
+            body: ['socialDm', 'socialDmOperator', 'socialChannels', 'socialProfile', 'socialReferrals'],
+        },
+        { key: 'moderation', body: ['moderationNotices', 'moderationDecisions'] },
+        // `{backupDays}` comes from `BACKUP_DUMP_RETENTION_DAYS`, pinned to the
+        // dump bucket's lifecycle. `backupsErasure` is the part a person needs
+        // told: an erasure reaches the copies only when they expire.
+        { key: 'backups', body: ['backupsBody', 'backupsErasure'] },
         // AI processing (App Store 5.1.2(i); owner ruling 2026-12-21). Names
         // the provider, what is sent, the no-training term and the way out —
         // the same four facts the one-time consent screen states, so the
@@ -145,7 +162,7 @@ export default async function PrivacyPage() {
         // because uploaded files are the clearest case of the middle ground the
         // section describes: they survive as the farm's record, and stop naming
         // the person because the account that uploaded them does.
-        { key: 'delete', body: ['deleteRequest', 'deleteWhatHappens', 'deleteFiles', 'deleteIncomplete'] },
+        { key: 'delete', body: ['deleteRequest', 'deleteWhatHappens', 'deletePosts', 'deleteFiles', 'deleteIncomplete'] },
     ] as const;
 
     const retentionMonths = Math.round(PROMOTION_LEAD_RETENTION_DAYS / 30);
@@ -167,7 +184,7 @@ export default async function PrivacyPage() {
                                 unused parameter, and a per-line conditional
                                 here is how one paragraph ends up rendering a
                                 literal `{graceDays}` after an edit. */}
-                            {t(line, { graceDays: DELETION_GRACE_DAYS })}
+                            {t(line, { graceDays: DELETION_GRACE_DAYS, backupDays: BACKUP_DUMP_RETENTION_DAYS })}
                         </p>
                     ))}
                 </section>
