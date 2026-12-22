@@ -49,6 +49,7 @@ import { getPermissionsForRole } from '@/lib/permissions';
 import { runInTenantContext } from '@/lib/db-context';
 import { resolveDelivery } from '@/app-layer/notifications/resolve-delivery';
 import { enqueue } from './queue';
+import { jobIdFor } from './job-id';
 import { sendWebPushToUser } from '@/lib/notifications/web-push';
 import { sendApnsToUser } from '@/lib/notifications/apns';
 import { logger } from '@/lib/observability/logger';
@@ -131,7 +132,7 @@ export async function runPushSend(payload: PushSendPayload): Promise<PushSendRes
         await enqueue(
             'push-summary',
             { tenantId, recipientUserId, nightKey },
-            { jobId: `push-summary:${tenantId}:${recipientUserId}:${nightKey}`, delay: Math.max(0, at.getTime() - Date.now()) },
+            { jobId: jobIdFor('push-summary', tenantId, recipientUserId, nightKey), delay: Math.max(0, at.getTime() - Date.now()) },
         );
         logger.info('push.deferred', {
             component: 'push',

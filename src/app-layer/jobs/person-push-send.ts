@@ -71,6 +71,7 @@
  */
 import { resolvePersonDelivery } from '@/app-layer/notifications/person-delivery';
 import { enqueue } from '@/app-layer/jobs/queue';
+import { jobIdFor } from '@/app-layer/jobs/job-id';
 import { runWithoutRls } from '@/lib/db/rls-middleware';
 import { listMyFarms } from '@/app-layer/usecases/my-farms';
 import { sendApnsToPerson } from '@/lib/notifications/apns';
@@ -267,7 +268,7 @@ export async function runPersonPushSend(
             'person-push-summary',
             { recipientUserId, nightKey },
             {
-                jobId: `person-push-summary:${recipientUserId}:${nightKey}`,
+                jobId: jobIdFor('person-push-summary', recipientUserId, nightKey),
                 delay: Math.max(0, at.getTime() - Date.now()),
             },
         );
