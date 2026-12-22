@@ -17,11 +17,14 @@ import {
     BACKUP_WAL_SOFT_DELETE_DAYS,
 } from '@/lib/privacy/backup-retention';
 import { PERSONAL_DATA_REGISTRY } from '@/lib/privacy/personal-data-registry';
+import { blankNonCode } from '../helpers/blank-non-code';
 
 const ROOT = path.resolve(__dirname, '../..');
 const en = (readCatalogue('en') as unknown as Record<string, Record<string, string>>).privacy;
 const bg = (readCatalogue('bg') as unknown as Record<string, Record<string, string>>).privacy;
-const page = fs.readFileSync(path.join(ROOT, 'src/app/privacy/page.tsx'), 'utf8');
+// Comments blanked (#1774): a docblock naming a key or a storage call must not
+// count as the code doing it. Strings are kept, because the keys are strings.
+const page = blankNonCode(fs.readFileSync(path.join(ROOT, 'src/app/privacy/page.tsx'), 'utf8'));
 
 const KEYS = [
     'socialTitle', 'socialDm', 'socialDmOperator', 'socialChannels', 'socialProfile', 'socialReferrals',
@@ -95,7 +98,7 @@ describe('the load-bearing facts', () => {
         // The capture names an attachment by type and size and never reads or
         // stores the file. If it ever does, this fails and the two sentences
         // below must change with it.
-        const capture = fs.readFileSync(path.join(ROOT, 'src/app-layer/usecases/trust-safety.ts'), 'utf8');
+        const capture = blankNonCode(fs.readFileSync(path.join(ROOT, 'src/app-layer/usecases/trust-safety.ts'), 'utf8'));
         expect(capture).not.toMatch(/attachmentKey|getObject|readFile|storage\./);
         expect(capture).toMatch(/attachmentMime: true/);
         expect(en.moderationNotices).toMatch(/only text is copied/i);
