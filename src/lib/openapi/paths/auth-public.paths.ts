@@ -192,7 +192,7 @@ export function registerAuthPublicPaths(registry: OpenAPIRegistry): void {
         summary: 'Consume an email-verification link',
         description:
             'The target of the link in a verification email. Consumes a single-use 256-bit token '
-            + '(24h TTL) and **302-redirects**: to `/reset-password` with a one-hour token when the '
+            + '(24h TTL) and **302-redirects**: to the reset-password page with a one-hour token when the '
             + 'account has a password that was set before the address was proved — the person '
             + 'chooses a new one there, and that is what verifies the address — and otherwise to '
             + 'the login page with a status flag in the query string.'
@@ -212,7 +212,7 @@ export function registerAuthPublicPaths(registry: OpenAPIRegistry): void {
         success: {
             status: 302,
             description:
-                'A redirect to `/reset-password`, or to the login page carrying the outcome as a query flag. No body.',
+                'A redirect to the reset-password page, or to the login page carrying the outcome as a query flag. No body.',
             schema: z.object({}).openapi('EmailVerificationRedirect', {
                 description: 'Empty — the outcome travels in the Location header’s query string.',
             }),

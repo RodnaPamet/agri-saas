@@ -32,7 +32,7 @@ import { hashPassword } from '@/lib/auth/passwords';
 import { prisma } from '@/lib/prisma';
 
 const describeFn = DB_AVAILABLE ? describe : describe.skip;
-const EARLIER_PASSWORD = 'Synthetic-Earlier-Pass-9!';
+const EARLIER_PASSWORD = 'Synthetic-Earlier-Pass-9!'; // pragma: allowlist secret -- synthetic fixture for a user this suite creates
 const userIds: string[] = [];
 
 async function passwordAccount(verified: boolean) {
