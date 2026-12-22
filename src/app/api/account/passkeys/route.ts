@@ -23,7 +23,7 @@ export const GET = withApiErrorHandling(async (req: NextRequest) => {
 
 export const POST = withApiErrorHandling(async (req: NextRequest) => {
     const ctx = await getUserCtx(req);
-    assertNoSecondFactorOwed(ctx);
+    await assertNoSecondFactorOwed(ctx);
     await assertNotSsoSession(ctx.userSessionId);
     const parsed = FinishPasskeyRegistrationSchema.safeParse(await req.json().catch(() => null));
     if (!parsed.success) {

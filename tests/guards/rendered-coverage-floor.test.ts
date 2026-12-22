@@ -479,13 +479,17 @@ const ROOT = path.resolve(__dirname, '../..');
 // copy once, recorded first, and the queue shows a decision's action id.
 // 314 → 315: `field-briefing-consent-reask` — the «Табло» briefing asks again
 // after a refusal and invites the second AI switch with its own words.
-// 315 → 317 (sole-owner handover, owner decision 2026-12-22):
+// 315 → 316: `not-found-offers-sign-out` — the 404 page offers a signed-in
+// person a way to sign out.
+// 316 → 317: `mfa-enrol-page-remove` — «Remove» is not offered to a machine
+// operator, and a refused removal says so, at both viewports.
+// 317 → 319 (sole-owner handover, owner decision 2026-12-22):
 // `account-delete-section` — the deletion screen: the notice's own wording, a
 // farm handed over or explicitly left before the confirm step, the typed word,
 // and the pending state with its cancel; and `account-data-export` —
 // «Изтеглете данните си»: the file under the server's name, one request per
 // press, and the rate-limit, failure and signed-out lines, at both viewports.
-const RENDERED_TEST_FLOOR = 317;
+const RENDERED_TEST_FLOOR = 319;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,

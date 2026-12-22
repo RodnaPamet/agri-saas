@@ -5482,6 +5482,7 @@
             "enrolledSuccess": "MFA enrolled successfully! Your account is now protected.",
             "invalidCodeRetry": "Invalid code. Please try again.",
             "mfaRemoved": "MFA removed.",
+            "removeRefused": "MFA was not removed. Try again, or ask your farm administrator.",
             "setupKeyCopied": "Setup key copied — paste it into your authenticator app.",
             "copyFailed": "Copy failed — select the key and copy manually.",
             "removeConfirmTitle": "Remove multi-factor authentication?",

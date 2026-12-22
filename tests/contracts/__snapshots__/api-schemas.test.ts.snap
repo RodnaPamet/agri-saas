@@ -21251,6 +21251,10 @@ exports[`API contract — per-schema snapshots schema: MfaStatus 1`] = `
     "mfaRequired": {
       "type": "boolean",
       "description": "Whether THIS caller must enrol — the policy combined with their own state, not a copy of the policy."
+    },
+    "secondFactorOwed": {
+      "type": "boolean",
+      "description": "Whether THIS session still owes this farm's code, read from the database rather than from the session credential. \`false\` while the credential still says a code is owed means the hold is stale: refresh the session and continue. A check that could not complete answers \`true\`."
     }
   },
   "required": [
@@ -21259,7 +21263,8 @@ exports[`API contract — per-schema snapshots schema: MfaStatus 1`] = `
     "enrolledAt",
     "verifiedAt",
     "tenantMfaPolicy",
-    "mfaRequired"
+    "mfaRequired",
+    "secondFactorOwed"
   ]
 }"
 `;
