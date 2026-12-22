@@ -326,8 +326,13 @@ drill is what notices that.
 disk that is not the database. `.env` (and with it `DATA_ENCRYPTION_KEY`, the
 #2357 question), uploads, Redis, and the compose files are not covered, except
 that the repo is canonical for compose.
-Restores are drilled monthly by `.github/workflows/restore-test.yml`, in the
-RUNNER rather than on a VM, in two legs: `infra/scripts/restore-test-dump.sh`
+Restores are drilled monthly by `.github/workflows/restore-test.yml`, which
+SUBMITS `infra/restore-drill/cloudbuild.yaml` as a regional Cloud Build in
+europe-west1 and waits (owner ruling 2026-12-22: the backups do not leave the
+EU, and a GitHub-hosted runner is wherever GitHub puts it). The runner gets a
+status and a small result object naming its own build id, never the log or a
+row; it fails on anything but SUCCESS plus that object. Two legs:
+`infra/scripts/restore-test-dump.sh`
 (newest dump + globals into the production image) and
 `infra/scripts/restore-test-pitr.sh` (newest base backup + every archived WAL
 segment, which fails unless recovery fetched through the archive's newest
