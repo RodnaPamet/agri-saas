@@ -6,6 +6,18 @@
  * back and requires it to work again, so a refusal cannot be explained by a
  * key that never authenticated.
  */
+let mockPlatformSlug: string | undefined;
+// API keys exist on the platform farm only (owner ruling 2026-12-22), so the
+// farm under test is it.
+jest.mock('@/env', () => {
+    const actual = jest.requireActual('@/env') as { env: Record<string, unknown> };
+    return {
+        env: new Proxy(actual.env, {
+            get: (t, k) => (k === 'PLATFORM_TENANT_SLUG' ? mockPlatformSlug : t[k as string]),
+        }),
+    };
+});
+
 import { NextRequest } from 'next/server';
 import { randomUUID } from 'crypto';
 import { MembershipStatus, Role } from '@prisma/client';
@@ -43,6 +55,7 @@ const setMembership = (data: { role?: Role; status?: MembershipStatus; customRol
 
 describeFn('API key — the farm and the creator', () => {
     beforeAll(async () => {
+        mockPlatformSlug = SLUG;
         tenantId = (await prisma.tenant.create({ data: { name: SLUG, slug: SLUG } })).id;
         await prisma.tenantMembership.create({
             data: { tenantId, userId: await user(), role: Role.OWNER, status: MembershipStatus.ACTIVE },
