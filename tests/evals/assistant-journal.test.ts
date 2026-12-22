@@ -167,6 +167,7 @@ async function converse(turns: string[]): Promise<Run> {
         const loop = await runToolLoop(
             {
                 ctx,
+                access: { farmData: true },
                 send: () => undefined,
                 complete: (messages, tools) =>
                     completeWithRouting(ctx, 'copilot-chat', { messages, ...(tools ? { tools } : {}) }),
@@ -177,6 +178,7 @@ async function converse(turns: string[]): Promise<Run> {
                 screen: '',
                 today: TODAY,
                 question,
+                farmData: true,
             }),
         );
         const reply = loop.text ?? '';

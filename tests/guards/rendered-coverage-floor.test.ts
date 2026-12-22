@@ -477,7 +477,9 @@ const ROOT = path.resolve(__dirname, '../..');
 // sends one request on a double tap.
 // 313 → 314: `moderation-notice-evidence` — a moderator opens a notice's saved
 // copy once, recorded first, and the queue shows a decision's action id.
-const RENDERED_TEST_FLOOR = 314;
+// 314 → 315: `field-briefing-consent-reask` — the «Табло» briefing asks again
+// after a refusal and invites the second AI switch with its own words.
+const RENDERED_TEST_FLOOR = 315;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,

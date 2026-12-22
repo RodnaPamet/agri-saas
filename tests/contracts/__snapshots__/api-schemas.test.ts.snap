@@ -2618,6 +2618,9 @@ exports[`API contract — per-schema snapshots schema: AiConsentState 1`] = `
     "required": {
       "type": "boolean",
       "description": "True when the one-time consent screen must be shown before any AI feature: no consent, or consent under an older \`version\`. While true, every AI route answers 403 \`AI_CONSENT_REQUIRED\`."
+    },
+    "extraData": {
+      "$ref": "#/components/schemas/AiExtraDataConsentState"
     }
   },
   "required": [
@@ -2625,9 +2628,41 @@ exports[`API contract — per-schema snapshots schema: AiConsentState 1`] = `
     "version",
     "currentVersion",
     "provider",
-    "required"
+    "required",
+    "extraData"
   ],
   "description": "The caller's AI-processing consent (owner ruling 2026-12-21). When \`required\` is true, show the one-time consent screen before any AI feature and record the answer with \`recordAiConsent\`."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: AiExtraDataConsentState 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "enabled": {
+      "type": "boolean",
+      "description": "True when the assistant may read the farm's records, earlier conversations and remembered notes and send them to the provider. Only ever true while the first agreement is current."
+    },
+    "consentedAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "version": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "enabled",
+    "consentedAt",
+    "version"
+  ],
+  "description": "The SECOND switch (owner ruling 2026-12-22), «Асистентът да вижда данните на стопанството». Off until the person turns it on. While off, the assistant is sent the question alone: no farm-record or past-conversation tools, no remembered notes, no conversation window, no screen context."
 }"
 `;
 
@@ -30526,6 +30561,32 @@ exports[`API contract — per-schema snapshots schema: ReadinessReport 1`] = `
 `;
 
 exports[`API contract — per-schema snapshots schema: RecordAiConsentRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "agree": {
+      "type": "boolean",
+      "enum": [
+        true
+      ]
+    },
+    "version": {
+      "type": "string"
+    },
+    "extraData": {
+      "type": "boolean",
+      "description": "The second switch, set in the same call: \`true\` on, \`false\` off. Required — see the operation description."
+    }
+  },
+  "required": [
+    "agree",
+    "version",
+    "extraData"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: RecordAiExtraDataConsentRequest 1`] = `
 "{
   "type": "object",
   "properties": {

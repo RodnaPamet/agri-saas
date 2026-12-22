@@ -527,6 +527,8 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
                 navTrialLayout: null,
                 // A fact about the address the tombstone replaces.
                 isPrivateRelay: null,
+                aiExtraDataConsentAt: null,
+                aiExtraDataConsentVersion: null,
                 deletionRequestedAt: null,
                 pseudonymisedAt: new Date(),
                 // Any live credential is already gone with `Account` and

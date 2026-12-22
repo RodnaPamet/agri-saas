@@ -284,6 +284,8 @@ export async function exportPersonalData(userId: string): Promise<PersonalDataEx
             // processing, and to which wording. Their own decision.
             aiConsentAt: true,
             aiConsentVersion: true,
+            aiExtraDataConsentAt: true,
+            aiExtraDataConsentVersion: true,
             suspendedAt: true,
             createdAt: true,
             updatedAt: true,
