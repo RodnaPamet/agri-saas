@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 
 import { Button } from '@/components/ui/button';
 import { Modal } from '@/components/ui/modal';
+import { Switch } from '@/components/ui/switch';
 import { apiGet, apiPost } from '@/lib/api-client';
 
 /**
@@ -20,9 +21,20 @@ import { apiGet, apiPost } from '@/lib/api-client';
  * Usage: `const { ensure, dialog } = useAiConsentGate();` — render `dialog`,
  * and `if (!(await ensure())) return;` before the AI request. `ensure()`
  * resolves `true` at once when the person already agreed, `true` after they
- * press «Съгласен съм», and `false` on «Не сега» or a closed screen, in which
- * case the caller simply does nothing.
+ * turn «Функции с ИИ» on and press «Запазване», and `false` on «Не сега» or a
+ * closed screen, in which case the caller simply does nothing.
+ *
+ * TWO switches since 2026-12-22 (owner ruling), both OFF when the screen
+ * opens — consent is never pre-ticked. The second, «Агрент да вижда данните
+ * на стопанството», can only be on with the first, and the SERVER enforces it:
+ * the assistant route sends the question alone while it is off.
  */
+
+export interface AiExtraDataStateView {
+    enabled: boolean;
+    consentedAt: string | null;
+    version: string | null;
+}
 
 export interface AiConsentStateView {
     consentedAt: string | null;
@@ -30,9 +42,11 @@ export interface AiConsentStateView {
     currentVersion: string;
     provider: string;
     required: boolean;
+    extraData: AiExtraDataStateView;
 }
 
 export const AI_CONSENT_URL = '/api/account/ai-consent';
+export const AI_EXTRA_DATA_URL = '/api/account/ai-consent/extra-data';
 
 /** Known-agreed in this page's lifetime, so a second feature does not re-fetch. */
 let agreedThisPage = false;
@@ -91,26 +105,62 @@ export function useAiConsentGate(): { ensure: () => Promise<boolean>; dialog: Re
     return { ensure, dialog };
 }
 
+/** A switch with its label and the sentence that says what it means. */
+function ConsentSwitch({
+    id,
+    label,
+    checked,
+    disabled,
+    onChange,
+    children,
+}: {
+    id: string;
+    label: string;
+    checked: boolean;
+    disabled?: boolean;
+    onChange: (next: boolean) => void;
+    children: ReactNode;
+}) {
+    return (
+        <div className="space-y-1">
+            <div className="flex items-center justify-between gap-default">
+                <label htmlFor={id} className="font-medium">
+                    {label}
+                </label>
+                <Switch id={id} checked={checked} disabled={disabled} onCheckedChange={onChange} />
+            </div>
+            <div className="text-content-muted">{children}</div>
+        </div>
+    );
+}
+
 export function AiConsentDialog({
     state,
     onAgreed,
     onDismiss,
 }: {
     state: AiConsentStateView;
-    onAgreed: () => void;
+    onAgreed: (next: AiConsentStateView) => void;
     onDismiss: () => void;
 }) {
     const t = useTranslations('aiConsent.dialog');
     const [saving, setSaving] = useState(false);
     const [failed, setFailed] = useState(false);
+    // Both OFF on open, whatever was agreed before: the person turns each on.
+    const [ai, setAi] = useState(false);
+    const [extra, setExtra] = useState(false);
     const provider = state.provider;
 
-    async function agree() {
+    async function save() {
         setSaving(true);
         setFailed(false);
         try {
-            await apiPost(AI_CONSENT_URL, { agree: true, version: state.currentVersion });
-            onAgreed();
+            const next = await apiPost<AiConsentStateView>(AI_CONSENT_URL, {
+                agree: true,
+                version: state.currentVersion,
+                extraData: extra,
+            });
+            onAgreed(next);
         } catch {
             setFailed(true);
         } finally {
@@ -130,12 +180,36 @@ export function AiConsentDialog({
             <Modal.Body>
                 <div className="space-y-default text-sm" id="ai-consent-body">
                     <p>{t('intro', { provider })}</p>
-                    <div className="space-y-1">
-                        <p className="font-medium">{t('sentTitle')}</p>
-                        <p className="text-content-muted">{t('sentBody')}</p>
-                    </div>
+                    <ConsentSwitch
+                        id="ai-consent-switch-ai"
+                        label={t('aiSwitch')}
+                        checked={ai}
+                        onChange={(on) => {
+                            setAi(on);
+                            if (!on) setExtra(false);
+                        }}
+                    >
+                        <p>{t('aiLead')}</p>
+                        <ul className="list-disc space-y-1 pl-5">
+                            <li>{t('sentAssistant')}</li>
+                            <li>{t('sentPhotoHint')}</li>
+                            <li>{t('sentInvoice')}</li>
+                            <li>{t('sentBriefing')}</li>
+                            <li>{t('sentKnowledge')}</li>
+                        </ul>
+                    </ConsentSwitch>
+                    <ConsentSwitch
+                        id="ai-consent-switch-extra"
+                        label={t('extraSwitch')}
+                        checked={extra}
+                        disabled={!ai}
+                        onChange={setExtra}
+                    >
+                        <p>{t('extraBody', { provider })}</p>
+                        <p>{t('extraNeedsAi')}</p>
+                    </ConsentSwitch>
                     <p className="text-content-muted">{t('training', { provider })}</p>
-                    <p className="text-content-muted">{t('withdraw')}</p>
+                    <p className="text-content-muted">{t('change')}</p>
                     <a href="/privacy" target="_blank" rel="noopener" className="text-xs underline">
                         {t('privacyLink')}
                     </a>
@@ -160,11 +234,12 @@ export function AiConsentDialog({
                     <Button
                         type="button"
                         variant="primary"
-                        onClick={() => void agree()}
+                        onClick={() => void save()}
                         loading={saving}
-                        id="ai-consent-agree"
+                        disabled={!ai}
+                        id="ai-consent-save"
                     >
-                        {t('agree')}
+                        {t('save')}
                     </Button>
                 </Modal.Actions>
             </Modal.Footer>

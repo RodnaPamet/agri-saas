@@ -3,8 +3,12 @@
  * to the external provider (App Store 5.1.2(i); owner ruling 2026-12-21).
  *
  *   GET    → the current state (also on `/api/auth/me` as `user.aiConsent`)
- *   POST   → agree: `{ "agree": true, "version": "<currentVersion>" }`
- *   DELETE → withdraw
+ *   POST   → agree: `{ "agree": true, "version": "<currentVersion>", "extraData"?: boolean }`
+ *            — `extraData` sets the second switch (owner ruling 2026-12-22):
+ *            true on, false off, absent unchanged
+ *   DELETE → withdraw BOTH switches
+ *
+ * The second switch alone is `./extra-data` (POST on, DELETE off).
  *
  * `version` must equal the server's `AI_CONSENT_VERSION`. A client showing an
  * OLDER wording would otherwise record agreement to text the person never saw,
@@ -52,11 +56,17 @@ export const POST = withApiErrorHandling(async (req: NextRequest) => {
             { currentVersion: AI_CONSENT_VERSION },
         );
     }
-    const state = await recordAiConsent(ctx.userId);
+    if (body.extraData !== undefined && typeof body.extraData !== 'boolean') {
+        throw codedBadRequest('AI_CONSENT_NOT_GIVEN', 'extraData must be a boolean.');
+    }
+    const state = await recordAiConsent(ctx.userId, {
+        ...(typeof body.extraData === 'boolean' ? { extraData: body.extraData } : {}),
+    });
     logger.info('ai-consent.recorded', {
         component: 'ai-consent',
         userId: ctx.userId,
         version: AI_CONSENT_VERSION,
+        extraData: state.extraData.enabled,
     });
     return jsonResponse(state, { headers: NO_STORE });
 });

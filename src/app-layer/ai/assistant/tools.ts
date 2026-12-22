@@ -285,6 +285,16 @@ interface AssistantTool {
      */
     readonly keyScopes: readonly string[] | 'person';
     /**
+     * Whether this tool sends the farm's or the person's own records to the
+     * provider — the SECOND AI switch (owner ruling 2026-12-22), «Агрент да
+     * вижда данните на стопанството». A tool marked true is not offered to the
+     * model, and refused if asked for, unless that switch is on. REQUIRED, so
+     * a new tool must answer; `false` only for a tool whose result is the
+     * platform's own (prices, the soil guide, promotions, Agrent's services)
+     * or is built from the question alone (an activity or cost draft).
+     */
+    readonly farmData: boolean;
+    /**
      * How this tool's rows become links the answer can offer.
      *
      * Declared here rather than inferred, and checked against the generated
@@ -717,6 +727,7 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
      */
     agrent_services: {
         keyScopes: [],
+        farmData: false,
         def: {
             name: 'agrent_services',
             description:
@@ -759,6 +770,7 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
      */
     soil_guide: {
         keyScopes: ['knowledge'],
+        farmData: false,
         def: {
             name: 'soil_guide',
             description:
@@ -831,6 +843,7 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
      */
     list_promotions: {
         keyScopes: [],
+        farmData: false,
         def: {
             name: 'list_promotions',
             description:
@@ -872,6 +885,7 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
     },
     list_farm_tasks: {
         keyScopes: ['tasks'],
+        farmData: true,
         def: {
             name: 'list_farm_tasks',
             description:
@@ -953,6 +967,7 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
     },
     search_past_conversations: {
         keyScopes: 'person',
+        farmData: true,
         def: {
             name: 'search_past_conversations',
             description:
@@ -1027,6 +1042,7 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
 
     list_journal_entries: {
         keyScopes: ['journal'],
+        farmData: true,
         def: {
             name: 'list_journal_entries',
             description:
@@ -1127,6 +1143,7 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
     },
     list_cost_entries: {
         keyScopes: ['grain'],
+        farmData: true,
         def: {
             name: 'list_cost_entries',
             description:
@@ -1201,6 +1218,7 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
     },
     list_exchange_listings: {
         keyScopes: ['exchange'],
+        farmData: true,
         def: {
             name: 'list_exchange_listings',
             description:
@@ -1316,6 +1334,7 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
     },
     list_blocks: {
         keyScopes: ['locations'],
+        farmData: true,
         def: {
             name: 'list_blocks',
             description:
@@ -1386,6 +1405,7 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
     },
     analyze_block_risk: {
         keyScopes: ['agro'],
+        farmData: true,
         def: {
             name: 'analyze_block_risk',
             description:
@@ -1460,6 +1480,7 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
     },
     parcel_risk_trend: {
         keyScopes: ['agro'],
+        farmData: true,
         def: {
             name: 'parcel_risk_trend',
             description:
@@ -1525,6 +1546,7 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
     },
     grain_calculator: {
         keyScopes: ['grain'],
+        farmData: true,
         def: {
             name: 'grain_calculator',
             description:
@@ -1608,6 +1630,7 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
     },
     lunar_calendar: {
         keyScopes: [],
+        farmData: false,
         def: {
             name: 'lunar_calendar',
             description:
@@ -1741,6 +1764,7 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
     },
     price_trends: {
         keyScopes: ['trends'],
+        farmData: false,
         def: {
             name: 'price_trends',
             description:
@@ -1848,6 +1872,7 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
     },
     propose_treatment: {
         keyScopes: ['locations'],
+        farmData: true,
         def: {
             name: 'propose_treatment',
             description:
@@ -1948,6 +1973,7 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
     },
     propose_activity: {
         keyScopes: [],
+        farmData: false,
         def: {
             name: 'propose_activity',
             description:
@@ -1979,6 +2005,7 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
     },
     propose_cost_entry: {
         keyScopes: [],
+        farmData: false,
         def: {
             name: 'propose_cost_entry',
             description:
@@ -2030,6 +2057,7 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
     },
     offer_diary_document: {
         keyScopes: ['journal', 'locations'],
+        farmData: true,
         def: {
             name: 'offer_diary_document',
             description:
@@ -2078,9 +2106,21 @@ function assertKeyMayUseTool(ctx: RequestContext, keyScopes: AssistantTool['keyS
     for (const family of keyScopes) enforceApiKeyScope(ctx, family, 'read');
 }
 
-/** The definitions handed to the model. */
-export function toolDefs(): AiToolDef[] {
-    return Object.values(ASSISTANT_TOOLS).map((t) => t.def);
+/** What the person allows the assistant to send (`assertAiConsent`'s grant). */
+export interface ToolAccess {
+    /** The second AI switch: farm records and past conversations. */
+    readonly farmData: boolean;
+}
+
+/**
+ * The definitions handed to the model. Without the second AI switch, only the
+ * tools that read nothing of the farm's — so the model is never even told the
+ * others exist.
+ */
+export function toolDefs(access: ToolAccess): AiToolDef[] {
+    return Object.values(ASSISTANT_TOOLS)
+        .filter((t) => access.farmData || !t.farmData)
+        .map((t) => t.def);
 }
 
 /**
@@ -2096,9 +2136,13 @@ export async function runTool(
     ctx: RequestContext,
     name: string,
     rawArgs: string,
+    access: ToolAccess,
 ): Promise<ToolOutcome> {
     const tool = ASSISTANT_TOOLS[name];
-    if (!tool) {
+    // A farm-data tool the model asked for without being offered it (a
+    // hallucinated name, or a replayed call) answers exactly like a tool that
+    // does not exist: nothing runs, nothing of the farm's is read.
+    if (!tool || (tool.farmData && !access.farmData)) {
         return { ok: false, content: `No such tool: ${name}`, truncated: false, links: [], proposal: null };
     }
     let parsed: unknown;

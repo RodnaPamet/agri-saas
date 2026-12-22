@@ -27,6 +27,31 @@ export interface AssistantMessageInputs {
     readonly today: string;
     /** The sanitised question. */
     readonly question: string;
+    /**
+     * The second AI switch (owner ruling 2026-12-22). False ⇒ the caller sends
+     * no profile, history or screen, and this adds a note telling the model it
+     * cannot see the farm's records and where the person can allow it.
+     */
+    readonly farmData: boolean;
+}
+
+/** Where the person turns the second switch on — named for the model to repeat. */
+export const FARM_DATA_SETTING_NAME = 'Агрент да вижда данните на стопанството';
+
+/**
+ * Said to the model while the second switch is off. A context line rather
+ * than part of the system prefix, so the prefix stays byte-stable and keeps
+ * its one cache entry.
+ */
+export function farmDataOffContext(): string {
+    return 'Context (not from the person): this person has NOT allowed Агрент to read '
+        + 'the farm\'s records, earlier conversations or remembered notes, so you see none '
+        + 'of them and have no tools for them. If answering needs the farm\'s own records '
+        + '(journal, tasks, costs, blocks, listings, field risks, earlier conversations), '
+        + 'say plainly in one sentence that you cannot look at the farm\'s records while '
+        + `the setting «${FARM_DATA_SETTING_NAME}» is off, and that it can be turned on in `
+        + '«Профил» → «Функции с изкуствен интелект». Then answer what you can from the '
+        + 'question alone. Never guess the farm\'s records.';
 }
 
 /**
@@ -42,7 +67,13 @@ export function todayContext(today: string): string {
 }
 
 export function buildAssistantMessages(input: AssistantMessageInputs): AiMessage[] {
-    const { profile, history, screen, today, question } = input;
+    const { today, question, farmData } = input;
+    // Belt and braces: with the switch off nothing farm-derived goes out even
+    // if a caller passed it, because this is the function that builds what is
+    // sent — the route passes empty values too.
+    const profile = farmData ? input.profile : null;
+    const history = farmData ? input.history : '';
+    const screen = farmData ? input.screen : '';
     return [
         {
             role: 'system',
@@ -234,6 +265,7 @@ export function buildAssistantMessages(input: AssistantMessageInputs): AiMessage
         // it on every message.
         ...(history ? [{ role: 'user' as const, content: history }] : []),
         ...(screen ? [{ role: 'user' as const, content: screen }] : []),
+        ...(farmData ? [] : [{ role: 'user' as const, content: farmDataOffContext() }]),
         { role: 'user' as const, content: todayContext(today) },
         { role: 'user' as const, content: question },
     ];

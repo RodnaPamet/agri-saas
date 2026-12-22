@@ -4156,9 +4156,9 @@ before any test, on EBADPLATFORM (measured). A
 `classify-photo` job still queued in Redis at deploy finds no executor and
 fails once, harmlessly — the photo and entry were never touched by it.
 
-### AI consent — asked once, per person, before any AI feature
+### AI consent — two switches, per person, before any AI feature
 
-Owner ruling 2026-12-21 (App Store 5.1.2(i)). `User.aiConsentAt` +
+Owner rulings 2026-12-21 and 2026-12-22 (App Store 5.1.2(i)). `User.aiConsentAt` +
 `aiConsentVersion`; `GET`/`POST`/`DELETE /api/account/ai-consent`; the same
 state on `/api/auth/me` as `user.aiConsent`. Until the person has agreed under
 the CURRENT `AI_CONSENT_VERSION`, every route that sends their data to the
@@ -4174,6 +4174,23 @@ exemption needs a reason saying the route sends no person's data. On the web,
 call `ensure()` from `useAiConsentGate()` before the request, so the refusal
 arrives as a question. Platform jobs over public text are out of scope; the
 list is in `docs/implementation-notes/2026-12-21-ai-consent.md`.
+
+**The SECOND switch, «Агрент да вижда данните на стопанството» (2026-12-22),
+is enforced on the server.** `User.aiExtraDataConsentAt` + `…Version`, counted
+only while the first is current, toggled by `POST`/`DELETE
+/api/account/ai-consent/extra-data` (or `extraData` on the parent `POST`).
+`assertAiConsent` returns `{ extraData }` from the same read, and while it is
+false the assistant route sends the question alone: every tool marked
+`farmData: true` in `ASSISTANT_TOOLS` is neither offered nor run
+(`toolDefs(access)` / `runTool(…, access)`; the field is REQUIRED, so a new
+tool must answer), and no profile, window or screen context is READ, not merely
+dropped. `memory-extract` requires both switches. The 2026-12-21 text said
+«Само това, което изпращате», which was false of the assistant — that is why
+the version moved and everybody is asked again. An installed iPhone build sends
+its OWN wording's version, so it gets `AI_CONSENT_VERSION_MISMATCH` and asks
+for an update rather than recording old words as new consent. Both switches
+start OFF on the screen; never pre-tick either. Note:
+`docs/implementation-notes/2026-12-22-ai-consent-two-switches.md`.
 
 ### P11.5 — the Android share target, the icon badge and «Какво ново»
 

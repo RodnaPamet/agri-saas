@@ -44,6 +44,8 @@ export const GET = withApiErrorHandling(async () => {
             // AI consent (App Store 5.1.2(i)), same query.
             aiConsentAt: true,
             aiConsentVersion: true,
+            aiExtraDataConsentAt: true,
+            aiExtraDataConsentVersion: true,
             // P5.6b / agrent-ios — the pending-deletion state, on the query
             // this handler ALREADY runs, so the field costs no extra round
             // trip. See `deletion` in the response for why it lives here

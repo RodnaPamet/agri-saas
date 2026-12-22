@@ -25,13 +25,31 @@ jest.mock('next/navigation', () => ({
     useSearchParams: () => new URLSearchParams(),
 }));
 
-import { AI_CONSENT_URL, forgetAiConsentThisPage, useAiConsentGate } from '@/components/ai/ai-consent';
+import {
+    AI_CONSENT_URL,
+    AI_EXTRA_DATA_URL,
+    forgetAiConsentThisPage,
+    useAiConsentGate,
+} from '@/components/ai/ai-consent';
 import { AiConsentCard } from '@/app/account/profile/AiConsentCard';
 import messages from '../../messages/en/app.json';
 import { restoreViewport, setViewport } from './viewport';
 
-const REQUIRED = { consentedAt: null, version: null, currentVersion: 'v-test', provider: 'Anthropic', required: true };
+const NO_EXTRA = { enabled: false, consentedAt: null, version: null };
+const REQUIRED = {
+    consentedAt: null,
+    version: null,
+    currentVersion: 'v-test',
+    provider: 'Anthropic',
+    required: true,
+    extraData: NO_EXTRA,
+};
 const GIVEN = { ...REQUIRED, consentedAt: '2026-12-21T10:00:00.000Z', version: 'v-test', required: false };
+const D = messages.aiConsent.dialog;
+const S = messages.aiConsent.settings;
+const aiSwitch = () => screen.getByRole('switch', { name: D.aiSwitch });
+const extraSwitch = () => screen.getByRole('switch', { name: D.extraSwitch });
+const saveButton = () => screen.getByText(D.save).closest('button') as HTMLButtonElement;
 
 function Harness({ onResult }: { onResult: (agreed: boolean) => void }) {
     const { ensure, dialog } = useAiConsentGate();
@@ -75,20 +93,33 @@ describe.each(['mobile', 'desktop'] as const)('on %s', (viewport) => {
     beforeEach(() => setViewport(viewport));
     afterEach(restoreViewport);
 
-    it('asks once: Agree posts the version the screen showed and lets the feature run', async () => {
+    it('asks once: both switches start OFF, Save needs «AI features», and posts the version shown', async () => {
         apiGet.mockResolvedValue(REQUIRED);
         apiPost.mockResolvedValue(GIVEN);
         const onResult = jest.fn();
         wrap(<Harness onResult={onResult} />);
 
         fireEvent.click(screen.getByText('use AI'));
-        const agree = await screen.findByText(messages.aiConsent.dialog.agree);
-        // The screen names the provider.
+        await screen.findByText(D.save);
+        // The screen names the provider and what each feature sends.
         expect(document.body.textContent).toContain('Anthropic');
-        fireEvent.click(agree);
+        expect(document.body.textContent).toContain(D.sentBriefing);
+        // Never pre-ticked, and the second cannot be on without the first.
+        expect(aiSwitch().getAttribute('aria-checked')).toBe('false');
+        expect(extraSwitch().getAttribute('aria-checked')).toBe('false');
+        expect(extraSwitch()).toBeDisabled();
+        expect(saveButton()).toBeDisabled();
+
+        fireEvent.click(aiSwitch());
+        expect(saveButton()).not.toBeDisabled();
+        fireEvent.click(saveButton());
 
         await waitFor(() => expect(onResult).toHaveBeenCalledWith(true));
-        expect(apiPost).toHaveBeenCalledWith(AI_CONSENT_URL, { agree: true, version: 'v-test' });
+        expect(apiPost).toHaveBeenCalledWith(AI_CONSENT_URL, {
+            agree: true,
+            version: 'v-test',
+            extraData: false,
+        });
 
         // Asked ONCE: a second use on the same page neither re-fetches nor re-asks.
         apiGet.mockClear();
@@ -98,13 +129,39 @@ describe.each(['mobile', 'desktop'] as const)('on %s', (viewport) => {
         expect(apiGet).not.toHaveBeenCalled();
     });
 
+    it('the second switch is sent when turned on, and goes off with the first', async () => {
+        apiGet.mockResolvedValue(REQUIRED);
+        apiPost.mockResolvedValue(GIVEN);
+        const onResult = jest.fn();
+        wrap(<Harness onResult={onResult} />);
+
+        fireEvent.click(screen.getByText('use AI'));
+        await screen.findByText(D.save);
+        fireEvent.click(aiSwitch());
+        fireEvent.click(extraSwitch());
+        expect(extraSwitch().getAttribute('aria-checked')).toBe('true');
+        // Turning the first off turns the second off too.
+        fireEvent.click(aiSwitch());
+        expect(extraSwitch().getAttribute('aria-checked')).toBe('false');
+        fireEvent.click(aiSwitch());
+        fireEvent.click(extraSwitch());
+        fireEvent.click(saveButton());
+
+        await waitFor(() => expect(onResult).toHaveBeenCalledWith(true));
+        expect(apiPost).toHaveBeenCalledWith(AI_CONSENT_URL, {
+            agree: true,
+            version: 'v-test',
+            extraData: true,
+        });
+    });
+
     it('«Not now» records nothing and keeps the feature from running', async () => {
         apiGet.mockResolvedValue(REQUIRED);
         const onResult = jest.fn();
         wrap(<Harness onResult={onResult} />);
 
         fireEvent.click(screen.getByText('use AI'));
-        fireEvent.click(await screen.findByText(messages.aiConsent.dialog.notNow));
+        fireEvent.click(await screen.findByText(D.notNow));
 
         await waitFor(() => expect(onResult).toHaveBeenCalledWith(false));
         expect(apiPost).not.toHaveBeenCalled();
@@ -117,31 +174,56 @@ describe.each(['mobile', 'desktop'] as const)('on %s', (viewport) => {
 
         fireEvent.click(screen.getByText('use AI'));
         await waitFor(() => expect(onResult).toHaveBeenCalledWith(true));
-        expect(screen.queryByText(messages.aiConsent.dialog.agree)).toBeNull();
+        expect(screen.queryByText(D.save)).toBeNull();
     });
 
-    it('settings: withdrawing calls DELETE and the next AI use asks again', async () => {
+    it('settings: each switch changes on its own, and switching AI off asks again next time', async () => {
         // Prime the in-page memo with an agreement, as an earlier feature would.
         apiGet.mockResolvedValue(GIVEN);
         const onResult = jest.fn();
         wrap(
             <>
-                <AiConsentCard initialConsentedAt="2026-12-21T10:00:00.000Z" provider="Anthropic" />
+                <AiConsentCard
+                    initialConsentedAt="2026-12-21T10:00:00.000Z"
+                    initialExtraConsentedAt={null}
+                    provider="Anthropic"
+                    currentVersion="v-test"
+                />
                 <Harness onResult={onResult} />
             </>,
         );
         fireEvent.click(screen.getByText('use AI'));
         await waitFor(() => expect(onResult).toHaveBeenCalledWith(true));
 
-        apiDelete.mockResolvedValue(REQUIRED);
+        // The second switch, on its own.
+        expect(await screen.findByText(S.extraOff)).toBeTruthy();
+        apiPost.mockResolvedValue({
+            ...GIVEN,
+            extraData: { enabled: true, consentedAt: '2026-12-22T09:00:00.000Z', version: 'v-test' },
+        });
         await act(async () => {
-            fireEvent.click(screen.getByText(messages.aiConsent.settings.withdraw));
+            fireEvent.click(extraSwitch());
+        });
+        expect(apiPost).toHaveBeenCalledWith(AI_EXTRA_DATA_URL, { agree: true, version: 'v-test' });
+        await waitFor(() => expect(extraSwitch().getAttribute('aria-checked')).toBe('true'));
+
+        apiDelete.mockResolvedValue(undefined);
+        await act(async () => {
+            fireEvent.click(extraSwitch());
+        });
+        expect(apiDelete).toHaveBeenCalledWith(AI_EXTRA_DATA_URL);
+        expect(await screen.findByText(S.extraOff)).toBeTruthy();
+
+        // The first switch off withdraws both, and disables the second.
+        await act(async () => {
+            fireEvent.click(aiSwitch());
         });
         await waitFor(() => expect(apiDelete).toHaveBeenCalledWith(AI_CONSENT_URL));
-        expect(await screen.findByText(messages.aiConsent.settings.agree)).toBeTruthy();
+        expect(await screen.findByText(S.extraNeedsAi)).toBeTruthy();
+        expect(extraSwitch()).toBeDisabled();
 
         apiGet.mockResolvedValue(REQUIRED);
         fireEvent.click(screen.getByText('use AI'));
-        expect(await screen.findByText(messages.aiConsent.dialog.agree)).toBeTruthy();
+        expect(await screen.findByText(D.save)).toBeTruthy();
     });
 });

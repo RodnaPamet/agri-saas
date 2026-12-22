@@ -641,6 +641,13 @@ model User {
   /// agreed to anything yet, and inventing it would file consent nobody gave.
   aiConsentAt      DateTime?
   aiConsentVersion String?
+  /// The SECOND AI choice (owner ruling 2026-12-22): whether the assistant
+  /// may read this farm's records, earlier conversations and remembered notes
+  /// and send them to the provider. Off unless the person turned it on, and
+  /// only counted while `aiConsentAt` is current too. Same shape as the first:
+  /// when, and under which `AI_CONSENT_VERSION`. NULL means off.
+  aiExtraDataConsentAt      DateTime?
+  aiExtraDataConsentVersion String?
   /// When platform moderation withheld this account's access (P5.9, #1600).
   ///
   /// A TIMESTAMP rather than a boolean, because "suspended since when" is a

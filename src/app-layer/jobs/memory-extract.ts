@@ -120,6 +120,10 @@ export async function runMemoryExtract(
           AND c."lastTurnAt" < ${cutoff}
           AND u."aiConsentAt" IS NOT NULL
           AND u."aiConsentVersion" = ${AI_CONSENT_VERSION}
+          -- The second switch too (owner ruling 2026-12-22): remembered notes
+          -- are «extra data», sent to the provider only with it on.
+          AND u."aiExtraDataConsentAt" IS NOT NULL
+          AND u."aiExtraDataConsentVersion" = ${AI_CONSENT_VERSION}
         ORDER BY c."lastTurnAt" ASC
         LIMIT ${take}
     `;

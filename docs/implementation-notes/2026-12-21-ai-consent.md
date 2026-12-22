@@ -2,6 +2,10 @@
 
 **Commit:** see the PR that adds `src/lib/legal/ai-consent.ts` (Refs #1202).
 
+> **Superseded in part on 2026-12-22**: the text was corrected, a second switch
+> was added and the version moved — see
+> `2026-12-22-ai-consent-two-switches.md`.
+
 Owner ruling 2026-12-21, driven by App Store guideline 5.1.2(i): before a
 person's first use of ANY feature that sends their data to the external AI
 provider, show a one-time screen naming the provider and what is sent, with

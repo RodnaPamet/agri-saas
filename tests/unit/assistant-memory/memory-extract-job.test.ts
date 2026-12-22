@@ -132,6 +132,11 @@ describe('the queue', () => {
         expect(sql).toMatch(/u\."aiConsentAt" IS NOT NULL/);
         expect(sql).toMatch(/u\."aiConsentVersion" =\s*,/);
         expect(mockQueryRaw.mock.calls[0]).toContain(AI_CONSENT_VERSION);
+        // And the second switch (owner ruling 2026-12-22): remembered notes
+        // are «extra data», so somebody with only the first switch on is skipped.
+        expect(sql).toMatch(/u\."aiExtraDataConsentAt" IS NOT NULL/);
+        expect(sql).toMatch(/u\."aiExtraDataConsentVersion" =\s*,/);
+        expect(mockQueryRaw.mock.calls[0].filter((v: unknown) => v === AI_CONSENT_VERSION)).toHaveLength(2);
     });
 
     it('is CROSS-tenant — no tenant filter, because the sweep must find every farm’s', async () => {

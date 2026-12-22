@@ -28,6 +28,8 @@ import {
 } from '@/app-layer/ai/assistant/agrent-services';
 import { linkTemplateIsReal, linksFromPages } from '@/app-layer/ai/assistant/links';
 import { runTool, TOOL_RESULT_MAX_CHARS } from '@/app-layer/ai/assistant/tools';
+/** The second AI switch on: these suites test what the tools do once allowed. */
+const FULL_TOOL_ACCESS = { farmData: true } as const;
 import { INSURANCE_PRODUCTS } from '@/lib/insurance/products';
 import { readCatalogue } from '../../helpers/catalogue';
 import { makeRequestContext } from '../../helpers/make-context';
@@ -167,11 +169,11 @@ describe('links to the screens', () => {
     });
 
     it('through the dispatcher: the tool answers and the link reaches the outcome', async () => {
-        const out = await runTool(ctx, 'agrent_services', JSON.stringify({ names: ['Застраховка на посев'] }));
+        const out = await runTool(ctx, 'agrent_services', JSON.stringify({ names: ['Застраховка на посев'] }), FULL_TOOL_ACCESS);
         expect(out.ok).toBe(true);
         expect(out.content).toContain('не е застраховател');
         expect(out.links).toEqual([{ route: '/farm-risk', label: 'Застраховка на посев' }]);
         // And an unknown key is refused, as for every tool.
-        expect((await runTool(ctx, 'agrent_services', '{"topic":"x"}')).ok).toBe(false);
+        expect((await runTool(ctx, 'agrent_services', '{"topic":"x"}', FULL_TOOL_ACCESS)).ok).toBe(false);
     });
 });
