@@ -99,7 +99,8 @@ import { ErrorState } from '@/components/ui/error-state';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Heading } from '@/components/ui/typography';
 import { apiGet, apiPost } from '@/lib/api-client';
-import { useTenantHref } from '@/lib/tenant-context-provider';
+import { useTenantContext, useTenantHref } from '@/lib/tenant-context-provider';
+import { makeAuthorLabel } from '@/lib/channels/author-label';
 
 interface MessageWire {
     id: string;
@@ -115,6 +116,12 @@ interface ConversationWire {
     id: string;
     state: 'REQUEST' | 'ACCEPTED' | 'DECLINED';
     initiatedByUserId: string;
+    /**
+     * The other person (2026-12-22): their PUBLISHED name and the farm they
+     * speak as here. Optional on the wire so a payload from before the field
+     * renders the neutral label rather than failing.
+     */
+    counterparty?: { userId: string | null; displayName: string | null; farmName: string | null } | null;
     lastMessageAt: string | null;
     lastReadAt: string | null;
     messages: MessageWire[];
@@ -147,7 +154,15 @@ export function DmConversationClient({
     // offers «Сигнализирай».
     const tReport = useTranslations('trustSafety.report');
     const tenantHref = useTenantHref();
+    const { tenantSlug } = useTenantContext();
     const router = useRouter();
+    // ONE spelling of «name, farm», the channel author's: same key, same
+    // joiner, so a person reads identically in a channel and in a DM.
+    const tChannels = useTranslations('channels');
+    const personLabel = React.useMemo(
+        () => makeAuthorLabel((vars) => tChannels('authorNameAndFarm', vars)),
+        [tChannels],
+    );
 
     // A LITERAL person-scoped path. Every other fetch on this screen's
     // neighbours builds `/api/t/{tenantSlug}/…`; these policies key on
@@ -374,6 +389,9 @@ export function DmConversationClient({
                     // forwarded, and sending a key the server ignores is the
                     // same class read from the other end.
                     ...(replyingTo ? { replyToMessageId: replyingTo.id } : {}),
+                    // The farm this person speaks as — recorded ONCE per
+                    // conversation, server-side, and only when none is yet.
+                    tenantSlug,
                 });
                 // Cleared on SUCCESS only. A failed send retains the body
                 // (that is `pending`'s contract) and must retain the quote
@@ -411,7 +429,7 @@ export function DmConversationClient({
                 setSending(false);
             }
         },
-        [path, mutate, replyingTo],
+        [path, mutate, replyingTo, tenantSlug],
     );
 
     const respond = React.useCallback(
@@ -465,7 +483,15 @@ export function DmConversationClient({
                     ]}
                 />
                 <div className="flex items-center gap-default">
-                    <Heading level={1}>{t('directConversation')}</Heading>
+                    {/*
+                      * WHO this is with (2026-12-22) — on a request as well,
+                      * which is when it matters most. The neutral label, never
+                      * an id and never an empty heading, when the person has
+                      * published no name and no farm is recorded.
+                      */}
+                    <Heading level={1}>
+                        {personLabel(data.counterparty ?? null) ?? t('personUnknown')}
+                    </Heading>
                     {counterpartyUserId ? (
                         <div className="ml-auto">
                             <BlockPersonButton

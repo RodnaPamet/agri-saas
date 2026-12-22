@@ -131,8 +131,8 @@ the breaking-change contract test green; prevalence noted as unknown (no recorde
   the hybrid figure can be measured against either: self-hosted `intfloat/multilingual-e5-base` behind HuggingFace
   Text Embeddings Inference (`AI_EMBED_BACKEND=tei`, with the `query: ` / `passage: ` prefixes e5 is trained with,
   `AI_EMBED_QUERY_PREFIX` / `AI_EMBED_PASSAGE_PREFIX`), and OpenAI's `text-embedding-3-small` asked for 768
-  dimensions (`AI_EMBED_BACKEND=openai`, the only backend sent `dimensions`). Neither is set in production, which
-  stays keyword-only. The self-hosted one is MEASURED (2026-12-19, a scratch run on the VM: TEI `cpu-1.10.1`
+  dimensions (`AI_EMBED_BACKEND=openai`, the only backend sent `dimensions`). Production was keyword-only until
+  2026-12-21. The self-hosted one is MEASURED (2026-12-19, a scratch run on the VM: TEI `cpu-1.10.1`
   serving e5 in its own container, 1 CPU and 2 GB, beside a scratch database seeded from the image's own corpus;
   nothing in the production stack touched, everything removed afterwards): all 44 passages embedded in 65 s, and
   recall@1 / @3 / @5 in hybrid mode is 0.864 / 1.000 / 1.000 on the 44 questions and 0.800 / 1.000 / 1.000 on the
@@ -144,7 +144,10 @@ the breaking-change contract test green; prevalence noted as unknown (no recorde
   dropped the hosted one, which stays wired but unused and was never measured: production runs e5 in a `tei`
   service on the VM (image pinned by digest, model by revision, 2 GiB, the memory budget raised from 11 to
   12.5 GiB to fit it), and the question path waits at most 3 s for its query embedding before answering
-  keyword-only. Still open: the production recall figures, measured once the corpus is embedded there. See
+  keyword-only. Deployed 2026-12-21 (#3734, applied with `deploy/apply.sh`; drift check in sync): the 44 passages
+  embedded in production, and recall there, measured read-only in the app container, is the scratch figure exactly:
+  0.864 / 1.000 / 1.000 on the 44 questions and 0.800 / 1.000 / 1.000 on the holdout, with no embedding timeout or
+  failure logged. TEI holds 1.68 GiB of its 2 GiB at rest. See
   `docs/implementation-notes/2026-12-13-advisor-routing.md`,
   `docs/implementation-notes/2026-12-17-retrieval-recall.md`,
   `docs/implementation-notes/2026-12-18-rag-keyword-tokens.md`,

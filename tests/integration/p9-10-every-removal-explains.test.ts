@@ -59,7 +59,7 @@ const SFX = randomUUID().slice(0, 8);
 const made: Record<string, string[]> = {
     ModerationAction: [], StatementOfReasons: [], ContentReport: [],
     ChannelPost: [], Channel: [], ExchangeMessage: [], ExchangeThread: [], ExchangeListing: [],
-    User: [],
+    PublicFarmProfile: [], User: [],
 };
 const track = (table: string, id: string) => { made[table].push(id); return id; };
 
@@ -85,6 +85,14 @@ interface Subject {
     readonly ownerUserId: string;
     /** Where `removedByModerationAt` is stamped. */
     readonly table: string;
+    /** The column `subjectId` is matched on — `id`, except a PROFILE's handle. */
+    readonly idColumn?: string;
+    /**
+     * A PROFILE notice names a HANDLE, and a decision acts on the FarmBrand id
+     * the capture pinned (`ReportSnapshot.resolvedSubjectId`). A notice filed
+     * raw here has no capture, so the fixture records the pin itself.
+     */
+    readonly pinnedTarget?: string;
 }
 
 async function makeListing(): Promise<Subject> {
@@ -145,13 +153,70 @@ async function makeChannelPost(): Promise<Subject> {
     return { subjectId: id, ownerUserId, table: 'ChannelPost' };
 }
 
+/**
+ * A published farm page (owner ruling 2026-12-21). The subject id is the
+ * HANDLE, the hold is on `FarmBrand`, and the recipient is the farm's ACTIVE
+ * OWNER — one owner here, so exactly one statement; the several-owner case is
+ * `profile-takedown.test.ts`'s.
+ *
+ * The tenant, its owner and the membership stay behind, as in
+ * `p6-1-projection-writer`: the removal writes a `FarmBrand` audit row,
+ * `AuditLog_tenantId_fkey` is ON DELETE RESTRICT, and the last-OWNER trigger
+ * refuses deleting the membership.
+ */
+async function makeProfile(): Promise<Subject> {
+    const tenantId = `t-p910-${SFX}-farm-${randomUUID().slice(0, 8)}`;
+    const handle = `p910-${SFX}-${randomUUID().slice(0, 8)}`;
+    // NOT through `makeOwner`, which tracks the row for deletion: the
+    // membership below cannot be deleted (LAST_OWNER_GUARD) and holds the
+    // user, so the owner stays with its tenant.
+    const ownerUserId = `u-p910-${SFX}-owner-${randomUUID().slice(0, 8)}`;
+    await db.$executeRawUnsafe(
+        `INSERT INTO "User"("id","emailEncrypted","emailHash","updatedAt") VALUES ($1,$2,$3,NOW())`,
+        ownerUserId, encryptField(`${ownerUserId}@example.test`),
+        hashForLookup(`${ownerUserId}@example.test`),
+    );
+    await db.$executeRawUnsafe(
+        `INSERT INTO "Tenant"("id","name","slug","updatedAt") VALUES ($1,'Ферма',$1,NOW())`,
+        tenantId,
+    );
+    await db.$executeRawUnsafe(
+        `INSERT INTO "TenantMembership"("id","tenantId","userId","role","status","updatedAt")
+         VALUES ($1,$2,$3,'OWNER'::"Role",'ACTIVE'::"MembershipStatus",NOW())`,
+        `tm-p910-${SFX}-${randomUUID().slice(0, 8)}`, tenantId, ownerUserId,
+    );
+    const brandId = `fb-p910-${SFX}-${randomUUID().slice(0, 8)}`;
+    await db.$executeRawUnsafe(
+        `INSERT INTO "FarmBrand"("id","tenantId","handle","displayName","published",
+                                 "projectedHandle","consentedAt","updatedAt")
+         VALUES ($1,$2,$3,'Ферма Победа',true,$3,NOW(),NOW())`,
+        brandId, tenantId, handle,
+    );
+    await db.$executeRawUnsafe(
+        `INSERT INTO "PublicFarmProfile"("handle","displayName") VALUES ($1,'Ферма Победа')`,
+        track('PublicFarmProfile', handle),
+    );
+    return {
+        subjectId: handle,
+        ownerUserId,
+        table: 'FarmBrand',
+        idColumn: 'handle',
+        pinnedTarget: brandId,
+    };
+}
+
 const FIXTURES: Record<string, () => Promise<Subject>> = {
     LISTING: makeListing,
     MESSAGE: makeMessage,
     CHANNEL_POST: makeChannelPost,
+    PROFILE: makeProfile,
 };
 
-async function fileNotice(subjectKind: string, subjectId: string): Promise<string> {
+async function fileNotice(
+    subjectKind: string,
+    subjectId: string,
+    pinnedTarget?: string,
+): Promise<string> {
     const id = track('ContentReport', `cr-p910-${SFX}-${randomUUID().slice(0, 8)}`);
     await db.$executeRawUnsafe(
         `INSERT INTO "ContentReport"
@@ -160,6 +225,15 @@ async function fileNotice(subjectKind: string, subjectId: string): Promise<strin
                  'RECEIVED',$4,NULL)`,
         id, subjectKind, subjectId, encryptField('a complaint'),
     );
+    if (pinnedTarget) {
+        await db.$executeRawUnsafe(
+            `INSERT INTO "ReportSnapshot"
+               ("id","reportId","subjectKind","subjectId","body","resolvedSubjectId")
+             VALUES ($1,$2,$3::"ReportSubjectKind",$4,$5,$6)`,
+            `rs-p910-${SFX}-${randomUUID().slice(0, 8)}`, id, subjectKind, subjectId,
+            encryptField('captured'), pinnedTarget,
+        );
+    }
     return id;
 }
 
@@ -177,19 +251,21 @@ describeFn('P9.10 — every removal carries a statement of reasons (#2944)', () 
     afterAll(async () => {
         // FK order, and `StatementOfReasons` before `ModerationAction`.
         for (const table of [
-            'StatementOfReasons', 'ModerationAction', 'ContentReport',
+            'StatementOfReasons', 'ModerationAction', 'ReportSnapshot', 'ContentReport',
             'ChannelPost', 'Channel', 'ExchangeMessage', 'ExchangeThread', 'ExchangeListing',
-            'User',
+            'PublicFarmProfile', 'User',
         ]) {
             const ids = made[table];
-            if (table === 'StatementOfReasons' || table === 'ModerationAction') {
+            if (table === 'StatementOfReasons' || table === 'ModerationAction'
+                || table === 'ReportSnapshot') {
                 await db.$executeRawUnsafe(
                     `DELETE FROM "${table}" WHERE "id" LIKE $1`, `%-p910-${SFX}-%`);
                 continue;
             }
             if (ids.length) {
+                const col = table === 'PublicFarmProfile' ? 'handle' : 'id';
                 await db.$executeRawUnsafe(
-                    `DELETE FROM "${table}" WHERE "id" = ANY($1::text[])`, ids);
+                    `DELETE FROM "${table}" WHERE "${col}" = ANY($1::text[])`, ids);
             }
         }
         await db.$disconnect();
@@ -212,7 +288,7 @@ describeFn('P9.10 — every removal carries a statement of reasons (#2944)', () 
         '%s — removing it queues a statement, to the content OWNER',
         async (kind) => {
             const subject = await FIXTURES[kind]();
-            const reportId = await fileNotice(kind, subject.subjectId);
+            const reportId = await fileNotice(kind, subject.subjectId, subject.pinnedTarget);
 
             const result = await actOnNotice({
                 reportId,
@@ -225,7 +301,8 @@ describeFn('P9.10 — every removal carries a statement of reasons (#2944)', () 
             // (a) PERFORMED — #2865's half. A statement about a removal that
             // did not happen is the defect this criterion's sibling closed.
             const removed = await db.$queryRawUnsafe<Array<{ t: Date | null }>>(
-                `SELECT "removedByModerationAt" AS t FROM "${subject.table}" WHERE "id" = $1`,
+                `SELECT "removedByModerationAt" AS t FROM "${subject.table}"
+                  WHERE "${subject.idColumn ?? 'id'}" = $1`,
                 subject.subjectId,
             );
             expect(removed[0]?.t).toBeInstanceOf(Date);

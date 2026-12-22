@@ -9628,6 +9628,58 @@
           "reason"
         ]
       },
+      "DmCounterparty": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/DmPersonIdentity"
+          },
+          {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "userId": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "NULL while the caller opened the conversation and the other person has not written in it — so opening a conversation from a farm’s page does not hand a stranger the owner’s id (and with it their photo). Once they write, their id is on their messages anyway. Take a block target from a message’s `senderUserId`, not from here."
+              }
+            },
+            "required": [
+              "userId"
+            ]
+          }
+        ],
+        "description": "Who a DM row is with: the other person’s published name and the farm they speak as there. NULL on an exchange row, whose counterpart is a listing rather than a person."
+      },
+      "DmPersonIdentity": {
+        "type": "object",
+        "properties": {
+          "displayName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The person’s PUBLISHED display name, or null when they have not published one, or while they await deletion (they were told they stop being visible at once). Never their account name.",
+            "example": "Иван Петров"
+          },
+          "farmName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The farm they speak AS in this conversation, or null. The farm is recorded once per conversation and never changed afterwards, so a person who leaves a farm is not relabelled. It is NAMED by its PUBLISHED public name whenever its page is live; otherwise by its registered name only once this person has written in the conversation; otherwise null. A recipient reached through a farm’s page who has not answered is therefore never shown by the registered name, which for a sole trader is often a person’s own.",
+            "example": "ЗК Победа"
+          }
+        },
+        "required": [
+          "displayName",
+          "farmName"
+        ],
+        "description": "Render «{displayName}, {farmName}» when both are present, the one that is present otherwise, and a NEUTRAL label («Потребител» / \"Member\") when both are null. Never an id, never an empty header. The same rules as a channel post’s author."
+      },
       "EditDirectMessage": {
         "type": "object",
         "properties": {
@@ -12233,6 +12285,10 @@
           },
           "hideCrops": {
             "type": "boolean"
+          },
+          "removedByModeration": {
+            "type": "boolean",
+            "description": "True while a moderator has taken the public page down (DSA; owner ruling 2026-12-21). The page is out of public view and `PUT .../publication` with `published: true` refuses `FARM_BRAND_REMOVED_BY_MODERATION` until the decision is reversed. `published` keeps the owner’s own switch, so it may read `true` here while nothing is public."
           }
         },
         "required": [
@@ -12250,7 +12306,8 @@
           "hideTagline",
           "hideAbout",
           "hideOblast",
-          "hideCrops"
+          "hideCrops",
+          "removedByModeration"
         ]
       },
       "FarmBrandHandleClaimResult": {
@@ -13980,7 +14037,8 @@
           "subjectId": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 200
+            "maxLength": 200,
+            "description": "The id of the thing being reported. For `PROFILE` it is the farm HANDLE as it appears in `/f/{handle}` — the only identifier a public page carries."
           },
           "reasonCode": {
             "type": "string",
@@ -21082,6 +21140,11 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 100
+          },
+          "tenantSlug": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
           }
         },
         "required": [
@@ -27574,6 +27637,35 @@
           "subjectNoticeCount": {
             "type": "integer",
             "description": "How many notices name this subject, this one included. DISPLAY ONLY: nothing may order the queue by it. `notice-score-is-shadow-only` covers this field for the reason it covers the AI score — \"order the triage queue by report count\" looks like an improvement and is a number a brigade can drive."
+          },
+          "farm": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "displayName": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "handle": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "handleChanged": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "displayName",
+              "handle",
+              "handleChanged"
+            ],
+            "description": "For a PROFILE notice, the farm a decision would ACT ON — the one its handle named when the notice was filed — as it stands now: its current public name and address. `handleChanged` is true when that address is no longer the `subjectId` the notifier reported, i.e. the farm renamed and the old address may now belong to a different farm, so a moderator must not judge the page at `/f/{subjectId}`. NULL for every other kind, and for a page that was not live when the notice was filed (a removal of such a notice refuses `MODERATION_SUBJECT_GONE`)."
           }
         },
         "required": [
@@ -27586,7 +27678,8 @@
           "anonymous",
           "detail",
           "snapshot",
-          "subjectNoticeCount"
+          "subjectNoticeCount",
+          "farm"
         ]
       },
       "QueuedNotice": {
@@ -27650,6 +27743,35 @@
               "captureError"
             ],
             "description": "Whether evidence was captured and, if not, why. `SUBJECT_NOT_FOUND` means the content was gone before the capture ran — the normal case for a notice about something real — and `SUBJECT_KIND_NOT_CAPTURABLE` means that surface has no capture path yet. The two are distinct so a deleted listing is not confused with a gap in our own code. `SUBJECT_NOT_VISIBLE` means a LISTING exists but was hidden when the notice arrived — withdrawn, expired, suppressed for its seller’s account deletion, or removed by a moderator — so its content was deliberately NOT copied: the notifier could not have seen it."
+          },
+          "farm": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "displayName": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "handle": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "handleChanged": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "displayName",
+              "handle",
+              "handleChanged"
+            ],
+            "description": "For a PROFILE notice, the farm a decision would ACT ON — the one its handle named when the notice was filed — as it stands now: its current public name and address. `handleChanged` is true when that address is no longer the `subjectId` the notifier reported, i.e. the farm renamed and the old address may now belong to a different farm, so a moderator must not judge the page at `/f/{subjectId}`. NULL for every other kind, and for a page that was not live when the notice was filed (a removal of such a notice refuses `MODERATION_SUBJECT_GONE`)."
           }
         },
         "required": [
@@ -27661,7 +27783,8 @@
           "status",
           "anonymous",
           "detail",
-          "snapshot"
+          "snapshot",
+          "farm"
         ],
         "description": "A notice as the triage queue shows it."
       },
@@ -29370,6 +29493,11 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 200
+          },
+          "tenantSlug": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
           }
         },
         "required": [
@@ -83164,65 +83292,73 @@
         ],
         "responses": {
           "200": {
-            "description": "The leases.",
+            "description": "The leases, wrapped in `{ leases }`.",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "allOf": [
-                      {
-                        "$ref": "#/components/schemas/ParcelLease"
-                      },
-                      {
-                        "type": "object",
-                        "properties": {
-                          "parcel": {
+                  "type": "object",
+                  "properties": {
+                    "leases": {
+                      "type": "array",
+                      "items": {
+                        "allOf": [
+                          {
+                            "$ref": "#/components/schemas/ParcelLease"
+                          },
+                          {
                             "type": "object",
                             "properties": {
-                              "id": {
-                                "type": "string"
-                              },
-                              "name": {
-                                "type": "string"
-                              },
-                              "location": {
-                                "type": [
-                                  "object",
-                                  "null"
-                                ],
+                              "parcel": {
+                                "type": "object",
                                 "properties": {
                                   "id": {
                                     "type": "string"
                                   },
                                   "name": {
                                     "type": "string"
+                                  },
+                                  "location": {
+                                    "type": [
+                                      "object",
+                                      "null"
+                                    ],
+                                    "properties": {
+                                      "id": {
+                                        "type": "string"
+                                      },
+                                      "name": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "name"
+                                    ]
                                   }
                                 },
                                 "required": [
                                   "id",
-                                  "name"
+                                  "name",
+                                  "location"
                                 ]
+                              },
+                              "paidPerPerson": {
+                                "type": "boolean",
+                                "description": "Its парцели and their owners are in the register, so its rent is paid out per person (`recordRentPayout`) and `recordLeasePayment` refuses it."
                               }
                             },
                             "required": [
-                              "id",
-                              "name",
-                              "location"
+                              "paidPerPerson"
                             ]
-                          },
-                          "paidPerPerson": {
-                            "type": "boolean",
-                            "description": "Its парцели and their owners are in the register, so its rent is paid out per person (`recordRentPayout`) and `recordLeasePayment` refuses it."
                           }
-                        },
-                        "required": [
-                          "paidPerPerson"
-                        ]
+                        ],
+                        "description": "One tenancy over one parcel. rentUnit is canonical and decides whether the obligation is settled in MONEY or in GRAIN — the two are not convertible, so a client must never sum across them. rentUnitRaw preserves what a person actually wrote."
                       }
-                    ],
-                    "description": "One tenancy over one parcel. rentUnit is canonical and decides whether the obligation is settled in MONEY or in GRAIN — the two are not convertible, so a client must never sum across them. rentUnitRaw preserves what a person actually wrote."
-                  }
+                    }
+                  },
+                  "required": [
+                    "leases"
+                  ]
                 }
               }
             }
@@ -83436,7 +83572,7 @@
           }
         },
         "responses": {
-          "200": {
+          "201": {
             "description": "The created lease.",
             "content": {
               "application/json": {
@@ -83582,45 +83718,53 @@
         ],
         "responses": {
           "200": {
-            "description": "The options.",
+            "description": "The options, wrapped in `{ parcels }`.",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "id": {
-                        "type": "string"
-                      },
-                      "name": {
-                        "type": "string"
-                      },
-                      "location": {
-                        "type": [
-                          "object",
-                          "null"
-                        ],
+                  "type": "object",
+                  "properties": {
+                    "parcels": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
                         "properties": {
                           "id": {
                             "type": "string"
                           },
                           "name": {
                             "type": "string"
+                          },
+                          "location": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name"
+                            ]
                           }
                         },
                         "required": [
                           "id",
-                          "name"
+                          "name",
+                          "location"
                         ]
                       }
-                    },
-                    "required": [
-                      "id",
-                      "name",
-                      "location"
-                    ]
-                  }
+                    }
+                  },
+                  "required": [
+                    "parcels"
+                  ]
                 }
               }
             }
@@ -84111,7 +84255,7 @@
       "get": {
         "operationId": "listLeasePayments",
         "summary": "Payments against a lease",
-        "description": "Newest settlement first.\n\nRaises NO lease-specific refusal, and that is worth knowing rather than discovering: an unknown `leaseId` returns an EMPTY ARRAY, not a 404. So a client cannot tell \"this lease has no payments\" from \"there is no such lease\" on this operation, and must not render the empty case as proof the lease exists. The write operations below do distinguish them.",
+        "description": "Newest settlement first.\n\nRaises NO lease-specific refusal, and that is worth knowing rather than discovering: an unknown `leaseId` answers with an EMPTY `payments`, not a 404. So a client cannot tell \"this lease has no payments\" from \"there is no such lease\" on this operation, and must not render the empty case as proof the lease exists. The write operations below do distinguish them.",
         "tags": [
           "Leases"
         ],
@@ -84144,14 +84288,22 @@
         ],
         "responses": {
           "200": {
-            "description": "The payments.",
+            "description": "The payments, wrapped in `{ payments }`.",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/LeasePayment"
-                  }
+                  "type": "object",
+                  "properties": {
+                    "payments": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/LeasePayment"
+                      }
+                    }
+                  },
+                  "required": [
+                    "payments"
+                  ]
                 }
               }
             }
@@ -84336,7 +84488,7 @@
           }
         },
         "responses": {
-          "200": {
+          "201": {
             "description": "The recorded payment.",
             "content": {
               "application/json": {
@@ -90217,6 +90369,17 @@
               }
             }
           },
+          "206": {
+            "description": "One byte range of the object. `Content-Range: bytes <start>-<end>/<size>` and `Content-Length` describe the slice.",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
           "400": {
             "description": "Invalid request body or query parameters.",
             "content": {
@@ -90256,6 +90419,9 @@
                 }
               }
             }
+          },
+          "416": {
+            "description": "Range Not Satisfiable: the range starts past the end of the object. No body; `Content-Range: bytes */<size>` gives the size."
           },
           "426": {
             "description": "Client too old — the declared `x-agrent-client-version` is below the supported floor. The request was not processed; it is NOT a payload rejection.",
@@ -91017,7 +91183,7 @@
       "get": {
         "operationId": "readChannelAttachment",
         "summary": "Serve a channel post's photograph or voice note",
-        "description": "MEMBERSHIP, which is NARROWER than the post itself. `channel_post_select` is public to any authenticated caller — nobody joins a channel they cannot look into first — so the post's text and even its storage key are readable by anybody signed in. The bytes are not, and the reason is the voice note rather than the photograph: a recording carries the speaker's VOICE, which is a different class of personal data from their words.\n\nSo a NON-MEMBER reading a channel gets a post whose text is there and whose media is 404. A client must not render a broken player or a placeholder for them.\n\nA REMOVED post serves nothing, for all three removal columns — the author's retraction, a moderator's decision and the auto-hide threshold — and the refusal is the same 404 a missing post gives, so neither answer says which.\n\n`Cache-Control: no-store`, so there is no ETag: these bytes must not sit in a shared cache on a phone that may be lost, sold or handed on, and no entry is added to the persistent-SWR allowlist. The content type is the SNIFFED one recorded at upload, served with `X-Content-Type-Options: nosniff`.",
+        "description": "MEMBERSHIP, which is NARROWER than the post itself. `channel_post_select` is public to any authenticated caller — nobody joins a channel they cannot look into first — so the post's text and even its storage key are readable by anybody signed in. The bytes are not, and the reason is the voice note rather than the photograph: a recording carries the speaker's VOICE, which is a different class of personal data from their words.\n\nSo a NON-MEMBER reading a channel gets a post whose text is there and whose media is 404. A client must not render a broken player or a placeholder for them.\n\nA REMOVED post serves nothing, for all three removal columns — the author's retraction, a moderator's decision and the auto-hide threshold — and the refusal is the same 404 a missing post gives, so neither answer says which.\n\n`Cache-Control: no-store`, so there is no ETag: these bytes must not sit in a shared cache on a phone that may be lost, sold or handed on, and no entry is added to the persistent-SWR allowlist. The content type is the SNIFFED one recorded at upload, served with `X-Content-Type-Options: nosniff`.\n\n**Byte ranges.** A single `Range: bytes=a-b` (or `a-`, or the suffix `-n`) is answered with `206 Partial Content`, `Content-Range` and that slice's `Content-Length` — what a media player needs to SEEK, and what iOS Safari's `bytes=0-1` probe needs before it will play audio at all. Every answer carries `Accept-Ranges: bytes` and `Content-Length`. Several ranges, or a malformed header, are answered with the whole object (a 200). `HEAD` returns the same status and headers with no body. Access is decided BEFORE any of this, so a refused caller gets the same 404 with or without a `Range`, and the cache headers are the same on every status.",
         "tags": [
           "Channels"
         ],
@@ -92257,6 +92423,9 @@
                               "null"
                             ],
                             "description": "A row preview: the newest message for a DM, or commodity and region for an exchange thread. NULL when the newest message was deleted, so a client renders an absence rather than an empty string."
+                          },
+                          "counterparty": {
+                            "$ref": "#/components/schemas/DmCounterparty"
                           }
                         },
                         "required": [
@@ -92266,7 +92435,8 @@
                           "lastReadAt",
                           "unread",
                           "awaitingMyAnswer",
-                          "title"
+                          "title",
+                          "counterparty"
                         ]
                       }
                     },
@@ -92464,7 +92634,7 @@
             }
           },
           "403": {
-            "description": "Signed in, but not permitted.\n\nFive of these come from `src/middleware.ts` rather than from any handler, so they are reachable on EVERY route and are the ones worth switching on:\n\n- `ADMIN_REQUIRED` — the route is admin-only and this role is not.\n- `CSRF_BLOCKED` — a cross-site admin request. Retrying will not help; the request must originate from the app.\n- `MFA_REQUIRED` — the session carries a pending MFA challenge. Complete it and retry; the credential is valid.\n- `TERMS_ACCEPTANCE_REQUIRED` — consent has not been recorded. `POST /api/auth/accept-terms` is the way out, and the session must be re-minted afterwards because `termsPending` is a JWT claim.\n- `AGE_CONFIRMATION_REQUIRED` — an account made before the 18+ declaration existed has not made it yet, and the `auth.age-confirmation` flag is on for it (OD33). `POST /api/auth/confirm-age` with `{ \"ageConfirmed\": true }` is the way out; re-mint the session afterwards because `agePending` is a JWT claim.\n\nEach carries a `message`. Since #1677 the SERVER translates it, into the language on the signed-in person's profile (`User.uiLanguage`, default Bulgarian) — NOT negotiated from `Accept-Language`, which this API deliberately ignores.\n\n  That migration is COMPLETE: every refusal code this server raises has a Bulgarian entry, with documented exceptions that keep their English developer-facing sentence on purpose — `BLOCK_SELLER_ONLY` and `THREAD_BLOCKED`. So `message` is safe to render to a user.\n\n  Switch on `code` and hold your own copy anyway — not because `message` is unreliable, which it no longer is, but because the wording, the tone and the offline case are yours. A client that renders only the server's sentence cannot phrase a refusal in its own voice, and can say nothing at all when the request never reached a server. Route-level 403s carry their own codes and are described on the operation that returns them.\n\nOne route-level code is described HERE rather than per-operation. MOST operations cannot return it — it is confined to the five capability families named below — but it means the same thing on each of them, and one of the five (`upload`) is gated at a choke point that many unrelated routes reach, so an exhaustive per-operation list would be the kind that is wrong by omission:\n\n- `ACCOUNT_DELETION_PENDING` — this person asked to delete their account and is inside the 30-day grace period, so the account creates nothing new. It is NOT a moderator action and NOT a permission problem: do not offer an appeal. Reachable on any MUTATION outside `/api/auth/**` and `/api/account/**`, which stay open precisely so the way out stays open — `DELETE /api/account/deletion` cancels it, and the person recovers their account and their listings in full. Reads are unaffected, and `GET /api/account/export` keeps working, because a right of access does not lapse because a right of erasure was invoked.\n\n- `AI_CONSENT_REQUIRED` — the caller has not agreed to AI processing (owner ruling 2026-12-21; App Store 5.1.2(i)). Reachable ONLY on the routes that send the person's data to the external AI provider: the assistant stream, `knowledge/ask`, `grain/costs/invoice-scan`, `reports/field-briefing` and `POST photo-hint`. It is a QUESTION, not a failure: show the one-time consent screen naming `params.provider`, and on Agree call `POST /api/account/ai-consent` with `{ \"agree\": true, \"version\": params.currentVersion }`, then retry. `GET /api/auth/me` carries the same state as `user.aiConsent`, so a client can ask before the first request rather than after a refusal.\n\n- `PAST_DUE_RESTRICTED` — a payment on this tenant failed and the 14-day grace period has elapsed. It is NOT a quota or a plan ceiling: the plan is untouched and nothing was exceeded. The withheld capabilities are exactly `exchange`, `trends`, `task.create`, `upload` and `journal.create`; every other surface, including reading everything already recorded, is unaffected. The tenant's own ACTIVE exchange listings stay visible to other farms and inbound threads keep arriving — this is the unpaid tenant's own view closing, not a withdrawal.\n\n  The restriction is COMPUTED per request, with no sweep and nothing to settle, so a cleared balance lifts it on the very next request — a client can honestly tell the user to resolve it and refresh. This description deliberately names no remedy beyond that: App Store guideline 3.1.1 keeps the native client from pointing anyone to pay outside the app, so a prescribed destination would be unreachable for one of the two clients (#1490). What both clients CAN do is distinguish this from `PLAN_LIMIT_EXCEEDED` and say which happened.\n\nFive billing and capability codes are described here for the same reason and with the same caveat: each is confined to the routes that reach one gate, those gates sit below many operations, and an exhaustive per-operation list would be wrong by omission. Each carries `params` so a client composes its own sentence rather than rendering ours (#1679):\n\n- `PLAN_LIMIT_EXCEEDED` — a per-plan ceiling on a COUNT was reached. Params: `plan`, `resource`, `limit`, `current`. Reachable wherever `assertWithinLimit` guards a create. It is NOT a payment problem and NOT a permission shortfall: nothing failed and no role lifts it. The remedy is a higher plan or deleting something, and this description names no destination for the same reason `PAST_DUE_RESTRICTED` does not.\n- `AI_BUDGET_EXCEEDED` — the tenant has spent its monthly AI token budget. Params: `plan`, `limit`, `used`. It resets at the start of the next **UTC** month with nothing to settle, so a client can honestly say \"next month\" — which is what distinguishes it from the one above, where waiting changes nothing. UTC is stated because it is not local: for a Bulgarian user the reset lands at 02:00 or 03:00 on the 1st (EET/EEST), so copy naming a DAY would be wrong for a few hours each month. Raised by agrent-ios, which got this right before the spec said it.\n- `AI_TIER_NOT_ALLOWED` — the requested model TIER is above this plan's ceiling. Params: `plan`, `tier`, `ceiling`. Distinct from the budget code on purpose: the refusal is on capability, not on spend, so retrying at `ceiling` succeeds immediately and retrying the same tier never will.\n- `MODULE_DISABLED` — a product module is off for this tenant. Params: `module` and `reason`. AVAILABLE is a conjunction (plan-allowed AND tenant-enabled) and `reason` says which half failed, because the remedies differ: `\"tenant\"` means an administrator of THIS farm can turn it on, `\"plan\"` means the plan does not include it and no administrator can. Do NOT name an administrator without reading `reason` — telling somebody to ask an admin who cannot help is the defect agrent-ios#241 is about, and an earlier draft of this paragraph said exactly that. A client that ignores `reason` should stay neutral; the code alone only means \"off\".\n- `BILLING_UNAVAILABLE` — this deployment runs self-hosted and exposes no in-app checkout at all. Params: `mode`. Nothing the client or the user can do lifts it; do not offer a retry or a plan picker.\n\n  TWO of the five are TRANSLATED by the server (#1677) — `MODULE_DISABLED` and `BILLING_UNAVAILABLE` — so their `message` is renderable to a user. The other three still carry an English developer-facing sentence: their Bulgarian needs ICU plural agreement, which the server-side renderer does not yet do, and shipping copy that interpolated a wire identifier (`exchange_listing`, `deep`, `FREE`) into a farmer's screen would have been worse than the English. They are tracked on #1677 (closed).\n\n  All five carried a legacy `lower_snake:` prefix at the start of `message` until #1677; that prefix is GONE for all of them. If you are reading a cached copy of this spec and your client matches on `plan_limit_exceeded:` or a sibling, switch to `code` — the prefix was removed once the only client depending on it had shipped the codes.\n\nTHREE PERMISSION codes are described here, and they are the most diffuse of all of them — 106, 51 and 1 call sites respectively, under most mutating and administrative operations in this document:\n\n- `WRITE_FORBIDDEN_FOR_ROLE` — the caller's role in THIS farm may not modify records. Params: `role`. It refuses exactly three of the six roles — READER, MECHANISATOR and AUDITOR — and no other condition produces it: it is NOT a plan ceiling, NOT a payment problem, and NOT a moderator action, so retrying, paying or waiting all change nothing. The remedy is a different role, which only an administrator of that farm can grant, and `params.role` is there so a client can name the role the person actually holds rather than guessing.\n\n  Distinguish it from `ADMIN_REQUIRED` above, which comes from the Edge and means the ROUTE is admin-only. This one comes from a usecase and means the OPERATION needs write. A role can pass the Edge and still meet this.\n\n  Uncoded until #1767, which is why a client reading a cached copy of this spec should treat its absence as \"this server predates the code\" rather than \"this server cannot refuse a write\".\n\n- `OPERATOR_SCOPE` — the caller is a MECHANISATOR (machine operator) and this route is outside that persona's scope. The Edge refuses the same persona on farm routes with `operator_scope`; this coded form comes from the routes that carry no farm in the URL.\n\n- `ADMIN_FORBIDDEN_FOR_ROLE` — the caller's role in THIS farm may not perform this ADMINISTRATIVE action. Params: `role`. 51 call sites, and it refuses four of the six roles — EDITOR, AUDITOR, READER and MECHANISATOR.\n\n  **Distinguish it from `ADMIN_REQUIRED` above, which is a different condition and not a variant of this one.** That one comes from the Edge and means the ROUTE is admin-only: the whole area is closed to this role. This one comes from a usecase and means the route is NOT admin-only — the caller reached the handler legitimately — and this particular OPERATION needs admin. A role can pass the Edge and still meet this check, so a client that shows one sentence for both will tell an EDITOR they lack access to a screen they are looking at.\n\n  Uncoded until #1779. `ADMIN_REQUIRED` was deliberately NOT renamed to make room for it: that code is one of the four reachable on every route and the most likely of all of them to be live in a shipped client, and a clearer name is not worth a breaking change to it.\n\n- `AUDIT_FORBIDDEN_FOR_ROLE` — the caller's role may not perform AUDIT actions. Params: `role`. ONE call site, refusing EDITOR, READER and MECHANISATOR. Coded in the same change as its sibling rather than on its own merits: three sibling helpers raising two coded refusals and one bare string is the state that invites a reader to assume the bare one is deliberate.\n\nTwo more are described here rather than per-operation, and their scope is NARROWER than the four above: they come from `getUserCtx`, so they are reachable on the PERSON-scoped routes only — `/api/account/**`, `/api/me/**` and `/api/social/**`. No tenant route can answer either. They are here because that one function is the choke point all of those routes reach and three of their paths are not in this document yet, so a per-operation list would be wrong by omission:\n\n- `API_KEY_NOT_PERSON_SCOPED` — an `iflk_` API key was presented on a route about a PERSON. A key belongs to a farm and authorises nobody in particular, so this is a category error rather than a permission shortfall: retrying with a wider-scoped key cannot work. Use a user session or a bearer token minted for one.\n- `OPERATOR_SCOPE` — the signed-in user is a MECHANISATOR and the route is a social surface. Deliberately narrower than the Edge lockdown of the same persona: an operator reaches their own account and security pages normally, because a lockdown that locks somebody out of their own credentials is a defect (owner ruling, 2026-10-02). Nothing the client can do lifts it; do not offer a retry.\n\nBoth carried their code in `error.message` with a generic `error.code` until #1645. If you are reading a cached copy of this spec, check that it carries this sentence before switching on either.",
+            "description": "NOT_A_MEMBER_OF_THAT_FARM — `tenantSlug` names a farm the caller is not an ACTIVE member of. One code also covers \"no such farm\", deliberately: two would make this an enumeration oracle for farm slugs.",
             "content": {
               "application/json": {
                 "schema": {
@@ -92614,6 +92784,16 @@
                     "initiatedByUserId": {
                       "type": "string"
                     },
+                    "counterparty": {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/DmCounterparty"
+                        },
+                        {
+                          "description": "The other person, for the header — on a REQUEST as well, which is when a recipient most needs to know who is writing. Null only if the other participant cannot be found, which a 1:1 conversation does not produce."
+                        }
+                      ]
+                    },
                     "lastMessageAt": {
                       "type": [
                         "string",
@@ -92650,6 +92830,16 @@
                           },
                           "senderUserId": {
                             "type": "string"
+                          },
+                          "sender": {
+                            "allOf": [
+                              {
+                                "$ref": "#/components/schemas/DmPersonIdentity"
+                              },
+                              {
+                                "description": "Who sent this message. KEPT on a deleted message — the sender is already named in the conversation header, so withholding it would hide nothing."
+                              }
+                            ]
                           },
                           "body": {
                             "type": [
@@ -92797,6 +92987,7 @@
                         "required": [
                           "id",
                           "senderUserId",
+                          "sender",
                           "body",
                           "createdAt",
                           "editedAt",
@@ -92814,6 +93005,7 @@
                     "id",
                     "state",
                     "initiatedByUserId",
+                    "counterparty",
                     "lastMessageAt",
                     "olderCursor",
                     "hasOlder",
@@ -93040,7 +93232,7 @@
             }
           },
           "403": {
-            "description": "Signed in, but not permitted.\n\nFive of these come from `src/middleware.ts` rather than from any handler, so they are reachable on EVERY route and are the ones worth switching on:\n\n- `ADMIN_REQUIRED` — the route is admin-only and this role is not.\n- `CSRF_BLOCKED` — a cross-site admin request. Retrying will not help; the request must originate from the app.\n- `MFA_REQUIRED` — the session carries a pending MFA challenge. Complete it and retry; the credential is valid.\n- `TERMS_ACCEPTANCE_REQUIRED` — consent has not been recorded. `POST /api/auth/accept-terms` is the way out, and the session must be re-minted afterwards because `termsPending` is a JWT claim.\n- `AGE_CONFIRMATION_REQUIRED` — an account made before the 18+ declaration existed has not made it yet, and the `auth.age-confirmation` flag is on for it (OD33). `POST /api/auth/confirm-age` with `{ \"ageConfirmed\": true }` is the way out; re-mint the session afterwards because `agePending` is a JWT claim.\n\nEach carries a `message`. Since #1677 the SERVER translates it, into the language on the signed-in person's profile (`User.uiLanguage`, default Bulgarian) — NOT negotiated from `Accept-Language`, which this API deliberately ignores.\n\n  That migration is COMPLETE: every refusal code this server raises has a Bulgarian entry, with documented exceptions that keep their English developer-facing sentence on purpose — `BLOCK_SELLER_ONLY` and `THREAD_BLOCKED`. So `message` is safe to render to a user.\n\n  Switch on `code` and hold your own copy anyway — not because `message` is unreliable, which it no longer is, but because the wording, the tone and the offline case are yours. A client that renders only the server's sentence cannot phrase a refusal in its own voice, and can say nothing at all when the request never reached a server. Route-level 403s carry their own codes and are described on the operation that returns them.\n\nOne route-level code is described HERE rather than per-operation. MOST operations cannot return it — it is confined to the five capability families named below — but it means the same thing on each of them, and one of the five (`upload`) is gated at a choke point that many unrelated routes reach, so an exhaustive per-operation list would be the kind that is wrong by omission:\n\n- `ACCOUNT_DELETION_PENDING` — this person asked to delete their account and is inside the 30-day grace period, so the account creates nothing new. It is NOT a moderator action and NOT a permission problem: do not offer an appeal. Reachable on any MUTATION outside `/api/auth/**` and `/api/account/**`, which stay open precisely so the way out stays open — `DELETE /api/account/deletion` cancels it, and the person recovers their account and their listings in full. Reads are unaffected, and `GET /api/account/export` keeps working, because a right of access does not lapse because a right of erasure was invoked.\n\n- `AI_CONSENT_REQUIRED` — the caller has not agreed to AI processing (owner ruling 2026-12-21; App Store 5.1.2(i)). Reachable ONLY on the routes that send the person's data to the external AI provider: the assistant stream, `knowledge/ask`, `grain/costs/invoice-scan`, `reports/field-briefing` and `POST photo-hint`. It is a QUESTION, not a failure: show the one-time consent screen naming `params.provider`, and on Agree call `POST /api/account/ai-consent` with `{ \"agree\": true, \"version\": params.currentVersion }`, then retry. `GET /api/auth/me` carries the same state as `user.aiConsent`, so a client can ask before the first request rather than after a refusal.\n\n- `PAST_DUE_RESTRICTED` — a payment on this tenant failed and the 14-day grace period has elapsed. It is NOT a quota or a plan ceiling: the plan is untouched and nothing was exceeded. The withheld capabilities are exactly `exchange`, `trends`, `task.create`, `upload` and `journal.create`; every other surface, including reading everything already recorded, is unaffected. The tenant's own ACTIVE exchange listings stay visible to other farms and inbound threads keep arriving — this is the unpaid tenant's own view closing, not a withdrawal.\n\n  The restriction is COMPUTED per request, with no sweep and nothing to settle, so a cleared balance lifts it on the very next request — a client can honestly tell the user to resolve it and refresh. This description deliberately names no remedy beyond that: App Store guideline 3.1.1 keeps the native client from pointing anyone to pay outside the app, so a prescribed destination would be unreachable for one of the two clients (#1490). What both clients CAN do is distinguish this from `PLAN_LIMIT_EXCEEDED` and say which happened.\n\nFive billing and capability codes are described here for the same reason and with the same caveat: each is confined to the routes that reach one gate, those gates sit below many operations, and an exhaustive per-operation list would be wrong by omission. Each carries `params` so a client composes its own sentence rather than rendering ours (#1679):\n\n- `PLAN_LIMIT_EXCEEDED` — a per-plan ceiling on a COUNT was reached. Params: `plan`, `resource`, `limit`, `current`. Reachable wherever `assertWithinLimit` guards a create. It is NOT a payment problem and NOT a permission shortfall: nothing failed and no role lifts it. The remedy is a higher plan or deleting something, and this description names no destination for the same reason `PAST_DUE_RESTRICTED` does not.\n- `AI_BUDGET_EXCEEDED` — the tenant has spent its monthly AI token budget. Params: `plan`, `limit`, `used`. It resets at the start of the next **UTC** month with nothing to settle, so a client can honestly say \"next month\" — which is what distinguishes it from the one above, where waiting changes nothing. UTC is stated because it is not local: for a Bulgarian user the reset lands at 02:00 or 03:00 on the 1st (EET/EEST), so copy naming a DAY would be wrong for a few hours each month. Raised by agrent-ios, which got this right before the spec said it.\n- `AI_TIER_NOT_ALLOWED` — the requested model TIER is above this plan's ceiling. Params: `plan`, `tier`, `ceiling`. Distinct from the budget code on purpose: the refusal is on capability, not on spend, so retrying at `ceiling` succeeds immediately and retrying the same tier never will.\n- `MODULE_DISABLED` — a product module is off for this tenant. Params: `module` and `reason`. AVAILABLE is a conjunction (plan-allowed AND tenant-enabled) and `reason` says which half failed, because the remedies differ: `\"tenant\"` means an administrator of THIS farm can turn it on, `\"plan\"` means the plan does not include it and no administrator can. Do NOT name an administrator without reading `reason` — telling somebody to ask an admin who cannot help is the defect agrent-ios#241 is about, and an earlier draft of this paragraph said exactly that. A client that ignores `reason` should stay neutral; the code alone only means \"off\".\n- `BILLING_UNAVAILABLE` — this deployment runs self-hosted and exposes no in-app checkout at all. Params: `mode`. Nothing the client or the user can do lifts it; do not offer a retry or a plan picker.\n\n  TWO of the five are TRANSLATED by the server (#1677) — `MODULE_DISABLED` and `BILLING_UNAVAILABLE` — so their `message` is renderable to a user. The other three still carry an English developer-facing sentence: their Bulgarian needs ICU plural agreement, which the server-side renderer does not yet do, and shipping copy that interpolated a wire identifier (`exchange_listing`, `deep`, `FREE`) into a farmer's screen would have been worse than the English. They are tracked on #1677 (closed).\n\n  All five carried a legacy `lower_snake:` prefix at the start of `message` until #1677; that prefix is GONE for all of them. If you are reading a cached copy of this spec and your client matches on `plan_limit_exceeded:` or a sibling, switch to `code` — the prefix was removed once the only client depending on it had shipped the codes.\n\nTHREE PERMISSION codes are described here, and they are the most diffuse of all of them — 106, 51 and 1 call sites respectively, under most mutating and administrative operations in this document:\n\n- `WRITE_FORBIDDEN_FOR_ROLE` — the caller's role in THIS farm may not modify records. Params: `role`. It refuses exactly three of the six roles — READER, MECHANISATOR and AUDITOR — and no other condition produces it: it is NOT a plan ceiling, NOT a payment problem, and NOT a moderator action, so retrying, paying or waiting all change nothing. The remedy is a different role, which only an administrator of that farm can grant, and `params.role` is there so a client can name the role the person actually holds rather than guessing.\n\n  Distinguish it from `ADMIN_REQUIRED` above, which comes from the Edge and means the ROUTE is admin-only. This one comes from a usecase and means the OPERATION needs write. A role can pass the Edge and still meet this.\n\n  Uncoded until #1767, which is why a client reading a cached copy of this spec should treat its absence as \"this server predates the code\" rather than \"this server cannot refuse a write\".\n\n- `OPERATOR_SCOPE` — the caller is a MECHANISATOR (machine operator) and this route is outside that persona's scope. The Edge refuses the same persona on farm routes with `operator_scope`; this coded form comes from the routes that carry no farm in the URL.\n\n- `ADMIN_FORBIDDEN_FOR_ROLE` — the caller's role in THIS farm may not perform this ADMINISTRATIVE action. Params: `role`. 51 call sites, and it refuses four of the six roles — EDITOR, AUDITOR, READER and MECHANISATOR.\n\n  **Distinguish it from `ADMIN_REQUIRED` above, which is a different condition and not a variant of this one.** That one comes from the Edge and means the ROUTE is admin-only: the whole area is closed to this role. This one comes from a usecase and means the route is NOT admin-only — the caller reached the handler legitimately — and this particular OPERATION needs admin. A role can pass the Edge and still meet this check, so a client that shows one sentence for both will tell an EDITOR they lack access to a screen they are looking at.\n\n  Uncoded until #1779. `ADMIN_REQUIRED` was deliberately NOT renamed to make room for it: that code is one of the four reachable on every route and the most likely of all of them to be live in a shipped client, and a clearer name is not worth a breaking change to it.\n\n- `AUDIT_FORBIDDEN_FOR_ROLE` — the caller's role may not perform AUDIT actions. Params: `role`. ONE call site, refusing EDITOR, READER and MECHANISATOR. Coded in the same change as its sibling rather than on its own merits: three sibling helpers raising two coded refusals and one bare string is the state that invites a reader to assume the bare one is deliberate.\n\nTwo more are described here rather than per-operation, and their scope is NARROWER than the four above: they come from `getUserCtx`, so they are reachable on the PERSON-scoped routes only — `/api/account/**`, `/api/me/**` and `/api/social/**`. No tenant route can answer either. They are here because that one function is the choke point all of those routes reach and three of their paths are not in this document yet, so a per-operation list would be wrong by omission:\n\n- `API_KEY_NOT_PERSON_SCOPED` — an `iflk_` API key was presented on a route about a PERSON. A key belongs to a farm and authorises nobody in particular, so this is a category error rather than a permission shortfall: retrying with a wider-scoped key cannot work. Use a user session or a bearer token minted for one.\n- `OPERATOR_SCOPE` — the signed-in user is a MECHANISATOR and the route is a social surface. Deliberately narrower than the Edge lockdown of the same persona: an operator reaches their own account and security pages normally, because a lockdown that locks somebody out of their own credentials is a defect (owner ruling, 2026-10-02). Nothing the client can do lifts it; do not offer a retry.\n\nBoth carried their code in `error.message` with a generic `error.code` until #1645. If you are reading a cached copy of this spec, check that it carries this sentence before switching on either.",
+            "description": "NOT_A_MEMBER_OF_THAT_FARM — `tenantSlug` names a farm the caller is not an ACTIVE member of. One code also covers \"no such farm\", deliberately: two would make this an enumeration oracle for farm slugs.",
             "content": {
               "application/json": {
                 "schema": {
@@ -94004,6 +94196,10 @@
                   "body": {
                     "type": "string",
                     "description": "Optional caption."
+                  },
+                  "tenantSlug": {
+                    "type": "string",
+                    "description": "The farm the sender speaks as, by slug — the JSON send’s `tenantSlug` as a form field. Recorded ONCE per conversation if none is recorded yet; refused with 403 `NOT_A_MEMBER_OF_THAT_FARM` when the caller is not an ACTIVE member."
                   }
                 },
                 "required": [
@@ -94058,7 +94254,7 @@
             }
           },
           "403": {
-            "description": "Signed in, but not permitted.\n\nFive of these come from `src/middleware.ts` rather than from any handler, so they are reachable on EVERY route and are the ones worth switching on:\n\n- `ADMIN_REQUIRED` — the route is admin-only and this role is not.\n- `CSRF_BLOCKED` — a cross-site admin request. Retrying will not help; the request must originate from the app.\n- `MFA_REQUIRED` — the session carries a pending MFA challenge. Complete it and retry; the credential is valid.\n- `TERMS_ACCEPTANCE_REQUIRED` — consent has not been recorded. `POST /api/auth/accept-terms` is the way out, and the session must be re-minted afterwards because `termsPending` is a JWT claim.\n- `AGE_CONFIRMATION_REQUIRED` — an account made before the 18+ declaration existed has not made it yet, and the `auth.age-confirmation` flag is on for it (OD33). `POST /api/auth/confirm-age` with `{ \"ageConfirmed\": true }` is the way out; re-mint the session afterwards because `agePending` is a JWT claim.\n\nEach carries a `message`. Since #1677 the SERVER translates it, into the language on the signed-in person's profile (`User.uiLanguage`, default Bulgarian) — NOT negotiated from `Accept-Language`, which this API deliberately ignores.\n\n  That migration is COMPLETE: every refusal code this server raises has a Bulgarian entry, with documented exceptions that keep their English developer-facing sentence on purpose — `BLOCK_SELLER_ONLY` and `THREAD_BLOCKED`. So `message` is safe to render to a user.\n\n  Switch on `code` and hold your own copy anyway — not because `message` is unreliable, which it no longer is, but because the wording, the tone and the offline case are yours. A client that renders only the server's sentence cannot phrase a refusal in its own voice, and can say nothing at all when the request never reached a server. Route-level 403s carry their own codes and are described on the operation that returns them.\n\nOne route-level code is described HERE rather than per-operation. MOST operations cannot return it — it is confined to the five capability families named below — but it means the same thing on each of them, and one of the five (`upload`) is gated at a choke point that many unrelated routes reach, so an exhaustive per-operation list would be the kind that is wrong by omission:\n\n- `ACCOUNT_DELETION_PENDING` — this person asked to delete their account and is inside the 30-day grace period, so the account creates nothing new. It is NOT a moderator action and NOT a permission problem: do not offer an appeal. Reachable on any MUTATION outside `/api/auth/**` and `/api/account/**`, which stay open precisely so the way out stays open — `DELETE /api/account/deletion` cancels it, and the person recovers their account and their listings in full. Reads are unaffected, and `GET /api/account/export` keeps working, because a right of access does not lapse because a right of erasure was invoked.\n\n- `AI_CONSENT_REQUIRED` — the caller has not agreed to AI processing (owner ruling 2026-12-21; App Store 5.1.2(i)). Reachable ONLY on the routes that send the person's data to the external AI provider: the assistant stream, `knowledge/ask`, `grain/costs/invoice-scan`, `reports/field-briefing` and `POST photo-hint`. It is a QUESTION, not a failure: show the one-time consent screen naming `params.provider`, and on Agree call `POST /api/account/ai-consent` with `{ \"agree\": true, \"version\": params.currentVersion }`, then retry. `GET /api/auth/me` carries the same state as `user.aiConsent`, so a client can ask before the first request rather than after a refusal.\n\n- `PAST_DUE_RESTRICTED` — a payment on this tenant failed and the 14-day grace period has elapsed. It is NOT a quota or a plan ceiling: the plan is untouched and nothing was exceeded. The withheld capabilities are exactly `exchange`, `trends`, `task.create`, `upload` and `journal.create`; every other surface, including reading everything already recorded, is unaffected. The tenant's own ACTIVE exchange listings stay visible to other farms and inbound threads keep arriving — this is the unpaid tenant's own view closing, not a withdrawal.\n\n  The restriction is COMPUTED per request, with no sweep and nothing to settle, so a cleared balance lifts it on the very next request — a client can honestly tell the user to resolve it and refresh. This description deliberately names no remedy beyond that: App Store guideline 3.1.1 keeps the native client from pointing anyone to pay outside the app, so a prescribed destination would be unreachable for one of the two clients (#1490). What both clients CAN do is distinguish this from `PLAN_LIMIT_EXCEEDED` and say which happened.\n\nFive billing and capability codes are described here for the same reason and with the same caveat: each is confined to the routes that reach one gate, those gates sit below many operations, and an exhaustive per-operation list would be wrong by omission. Each carries `params` so a client composes its own sentence rather than rendering ours (#1679):\n\n- `PLAN_LIMIT_EXCEEDED` — a per-plan ceiling on a COUNT was reached. Params: `plan`, `resource`, `limit`, `current`. Reachable wherever `assertWithinLimit` guards a create. It is NOT a payment problem and NOT a permission shortfall: nothing failed and no role lifts it. The remedy is a higher plan or deleting something, and this description names no destination for the same reason `PAST_DUE_RESTRICTED` does not.\n- `AI_BUDGET_EXCEEDED` — the tenant has spent its monthly AI token budget. Params: `plan`, `limit`, `used`. It resets at the start of the next **UTC** month with nothing to settle, so a client can honestly say \"next month\" — which is what distinguishes it from the one above, where waiting changes nothing. UTC is stated because it is not local: for a Bulgarian user the reset lands at 02:00 or 03:00 on the 1st (EET/EEST), so copy naming a DAY would be wrong for a few hours each month. Raised by agrent-ios, which got this right before the spec said it.\n- `AI_TIER_NOT_ALLOWED` — the requested model TIER is above this plan's ceiling. Params: `plan`, `tier`, `ceiling`. Distinct from the budget code on purpose: the refusal is on capability, not on spend, so retrying at `ceiling` succeeds immediately and retrying the same tier never will.\n- `MODULE_DISABLED` — a product module is off for this tenant. Params: `module` and `reason`. AVAILABLE is a conjunction (plan-allowed AND tenant-enabled) and `reason` says which half failed, because the remedies differ: `\"tenant\"` means an administrator of THIS farm can turn it on, `\"plan\"` means the plan does not include it and no administrator can. Do NOT name an administrator without reading `reason` — telling somebody to ask an admin who cannot help is the defect agrent-ios#241 is about, and an earlier draft of this paragraph said exactly that. A client that ignores `reason` should stay neutral; the code alone only means \"off\".\n- `BILLING_UNAVAILABLE` — this deployment runs self-hosted and exposes no in-app checkout at all. Params: `mode`. Nothing the client or the user can do lifts it; do not offer a retry or a plan picker.\n\n  TWO of the five are TRANSLATED by the server (#1677) — `MODULE_DISABLED` and `BILLING_UNAVAILABLE` — so their `message` is renderable to a user. The other three still carry an English developer-facing sentence: their Bulgarian needs ICU plural agreement, which the server-side renderer does not yet do, and shipping copy that interpolated a wire identifier (`exchange_listing`, `deep`, `FREE`) into a farmer's screen would have been worse than the English. They are tracked on #1677 (closed).\n\n  All five carried a legacy `lower_snake:` prefix at the start of `message` until #1677; that prefix is GONE for all of them. If you are reading a cached copy of this spec and your client matches on `plan_limit_exceeded:` or a sibling, switch to `code` — the prefix was removed once the only client depending on it had shipped the codes.\n\nTHREE PERMISSION codes are described here, and they are the most diffuse of all of them — 106, 51 and 1 call sites respectively, under most mutating and administrative operations in this document:\n\n- `WRITE_FORBIDDEN_FOR_ROLE` — the caller's role in THIS farm may not modify records. Params: `role`. It refuses exactly three of the six roles — READER, MECHANISATOR and AUDITOR — and no other condition produces it: it is NOT a plan ceiling, NOT a payment problem, and NOT a moderator action, so retrying, paying or waiting all change nothing. The remedy is a different role, which only an administrator of that farm can grant, and `params.role` is there so a client can name the role the person actually holds rather than guessing.\n\n  Distinguish it from `ADMIN_REQUIRED` above, which comes from the Edge and means the ROUTE is admin-only. This one comes from a usecase and means the OPERATION needs write. A role can pass the Edge and still meet this.\n\n  Uncoded until #1767, which is why a client reading a cached copy of this spec should treat its absence as \"this server predates the code\" rather than \"this server cannot refuse a write\".\n\n- `OPERATOR_SCOPE` — the caller is a MECHANISATOR (machine operator) and this route is outside that persona's scope. The Edge refuses the same persona on farm routes with `operator_scope`; this coded form comes from the routes that carry no farm in the URL.\n\n- `ADMIN_FORBIDDEN_FOR_ROLE` — the caller's role in THIS farm may not perform this ADMINISTRATIVE action. Params: `role`. 51 call sites, and it refuses four of the six roles — EDITOR, AUDITOR, READER and MECHANISATOR.\n\n  **Distinguish it from `ADMIN_REQUIRED` above, which is a different condition and not a variant of this one.** That one comes from the Edge and means the ROUTE is admin-only: the whole area is closed to this role. This one comes from a usecase and means the route is NOT admin-only — the caller reached the handler legitimately — and this particular OPERATION needs admin. A role can pass the Edge and still meet this check, so a client that shows one sentence for both will tell an EDITOR they lack access to a screen they are looking at.\n\n  Uncoded until #1779. `ADMIN_REQUIRED` was deliberately NOT renamed to make room for it: that code is one of the four reachable on every route and the most likely of all of them to be live in a shipped client, and a clearer name is not worth a breaking change to it.\n\n- `AUDIT_FORBIDDEN_FOR_ROLE` — the caller's role may not perform AUDIT actions. Params: `role`. ONE call site, refusing EDITOR, READER and MECHANISATOR. Coded in the same change as its sibling rather than on its own merits: three sibling helpers raising two coded refusals and one bare string is the state that invites a reader to assume the bare one is deliberate.\n\nTwo more are described here rather than per-operation, and their scope is NARROWER than the four above: they come from `getUserCtx`, so they are reachable on the PERSON-scoped routes only — `/api/account/**`, `/api/me/**` and `/api/social/**`. No tenant route can answer either. They are here because that one function is the choke point all of those routes reach and three of their paths are not in this document yet, so a per-operation list would be wrong by omission:\n\n- `API_KEY_NOT_PERSON_SCOPED` — an `iflk_` API key was presented on a route about a PERSON. A key belongs to a farm and authorises nobody in particular, so this is a category error rather than a permission shortfall: retrying with a wider-scoped key cannot work. Use a user session or a bearer token minted for one.\n- `OPERATOR_SCOPE` — the signed-in user is a MECHANISATOR and the route is a social surface. Deliberately narrower than the Edge lockdown of the same persona: an operator reaches their own account and security pages normally, because a lockdown that locks somebody out of their own credentials is a defect (owner ruling, 2026-10-02). Nothing the client can do lifts it; do not offer a retry.\n\nBoth carried their code in `error.message` with a generic `error.code` until #1645. If you are reading a cached copy of this spec, check that it carries this sentence before switching on either.",
+            "description": "NOT_A_MEMBER_OF_THAT_FARM — `tenantSlug` names a farm the caller is not an ACTIVE member of. One code also covers \"no such farm\", deliberately: two would make this an enumeration oracle for farm slugs.",
             "content": {
               "application/json": {
                 "schema": {
@@ -94161,7 +94357,7 @@
       "get": {
         "operationId": "readDirectPhoto",
         "summary": "Serve a conversation photograph",
-        "description": "Streams the stored image, as the type recorded at upload. **The gate is RLS, not a check in the route**: the storage key is resolved under a person context where `direct_message_select` admits a participant's rows and nobody else's, so a non-participant's lookup returns nothing and the empty result becomes the not-found. That is also what makes an orphaned object unreachable — the bytes are written before the row, and a key is only ever reached through a row.\n\n`no-store` and no ETag, unlike the avatar route: an avatar is low-sensitivity and shown across member lists, while a photograph sent privately must not sit in a shared cache on a phone that may be lost, sold or handed on.\n\nA RETRACTED message serves nothing. Deleting clears the attachment columns and removes the object, in that order, so the key stops resolving before the bytes go.",
+        "description": "Streams the stored image, as the type recorded at upload. **The gate is RLS, not a check in the route**: the storage key is resolved under a person context where `direct_message_select` admits a participant's rows and nobody else's, so a non-participant's lookup returns nothing and the empty result becomes the not-found. That is also what makes an orphaned object unreachable — the bytes are written before the row, and a key is only ever reached through a row.\n\n`no-store` and no ETag, unlike the avatar route: an avatar is low-sensitivity and shown across member lists, while a photograph sent privately must not sit in a shared cache on a phone that may be lost, sold or handed on.\n\nA RETRACTED message serves nothing. Deleting clears the attachment columns and removes the object, in that order, so the key stops resolving before the bytes go.\n\n**Byte ranges.** A single `Range: bytes=a-b` (or `a-`, or the suffix `-n`) is answered with `206 Partial Content`, `Content-Range` and that slice's `Content-Length` — what a media player needs to SEEK, and what iOS Safari's `bytes=0-1` probe needs before it will play audio at all. Every answer carries `Accept-Ranges: bytes` and `Content-Length`. Several ranges, or a malformed header, are answered with the whole object (a 200). `HEAD` returns the same status and headers with no body. Access is decided BEFORE any of this, so a refused caller gets the same 404 with or without a `Range`, and the cache headers are the same on every status.",
         "tags": [
           "Direct messages"
         ],
@@ -94178,6 +94374,17 @@
             "description": "The image bytes, as `image/jpeg`, `image/png` or `image/webp` — whichever the upload sniffed.",
             "content": {
               "application/json": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "One byte range of the object. `Content-Range: bytes <start>-<end>/<size>` and `Content-Length` describe the slice.",
+            "content": {
+              "application/octet-stream": {
                 "schema": {
                   "type": "string",
                   "format": "binary"
@@ -94224,6 +94431,9 @@
                 }
               }
             }
+          },
+          "416": {
+            "description": "Range Not Satisfiable: the range starts past the end of the object. No body; `Content-Range: bytes */<size>` gives the size."
           },
           "426": {
             "description": "Client too old — the declared `x-agrent-client-version` is below the supported floor. The request was not processed; it is NOT a payload rejection.",
@@ -95416,7 +95626,7 @@
       "post": {
         "operationId": "actOnModerationNotice",
         "summary": "Moderation — record a decision on a notice",
-        "description": "Writes a `ModerationAction` and moves the notice’s status, in ONE transaction. A notice marked ACTIONED with no action row, or an action whose notice still reads RECEIVED, are both states a queue cannot tell from a crash — so neither is reachable.\n\n`actionKind: \"NONE\"` is a real outcome, not a no-op: \"looked and did nothing\" must be distinguishable from \"never looked\", and it moves the notice to REJECTED — the judgement.\n\n**The moderator is taken from the verified key and is never read from the body.** It records which key GENERATION authorised the action (current or previous), which narrows a compromise window to one side of a rotation. It is deliberately **not a person**: there is one platform key for every operator, so a regulator asking \"who decided this\" gets \"somebody holding the key\". Per-moderator attribution needs per-moderator credentials — tracked in #2735. (P5.8 was expected to own this and closed without it: `verifyPlatformApiKey` still returns a key generation and no person.)\n\nThe subject is denormalised from the notice, so an action cannot be recorded against content it was not about. `rationale` is REQUIRED — unlike a notice’s `detail`, because a decision without a reason is what Art 17 exists to prevent, and it is the text the statement is built from.\n\n**`CONTENT_REMOVED` REMOVES THE CONTENT**, in the same transaction as the decision (#2865). It did not until then: the action row was written, the notice read ACTIONED, and `statement-dispatch` delivered an Art 17 statement saying «Премахнахме съдържанието.» while the listing or message stayed live and visible. The rule P5.9 set for the account kinds applies here verbatim — the outcome cannot be recorded without being performed.\n\nSo three outcomes can be REFUSED, and a refusal writes nothing at all:\n- `MODERATION_ACTION_NOT_PERFORMABLE` — `CONTENT_REMOVED` on a `PROFILE` or `THREAD`, whose removable surface nobody has decided. It is a property of the action/subject PAIR, which is why no enum can express it. `NONE` is always available and is what \"looked and could do nothing\" means.\n- `MODERATION_SUBJECT_GONE` — the notice names content that is not there. A notice may name an id nothing has (`captureSnapshot` records `SUBJECT_NOT_FOUND` for exactly that, and the reporter cannot tell it from success), and recording a removal against it would deliver a statement about content we never had.\n- `SUSPEND_TARGET_NOT_FOUND` — `ACCOUNT_SUSPENDED` naming a `suspendUserId` no account has. Recording it would mark the notice ACTIONED and queue a statement to nobody while suspending nobody (P11.9).\n\nRemoving twice is IDEMPOTENT: two notices about one listing is the ordinary case and the second moderator must be able to close theirs. A removal is a nullable timestamp rather than a delete, because an Art 17 statement carries redress — the restore ROUTE is #2867.\n\n404 when the notice does not exist. Unlike the public notice route, a platform admin is entitled to that difference — there it would be an enumeration oracle.\n\n**A notice is decided ONCE.** One already ACTIONED or REJECTED is refused with 409 `NOTICE_ALREADY_DECIDED` and nothing is written — a double submit, or two moderators on one notice, used to record a second action and queue a second statement of reasons about one decision. The check is repeated inside the transaction, so two concurrent decisions record exactly one. Reversing a removal is the restore route, which is its own decision.\n\n**Platform-admin key**, not a tenant permission. Every role in the enum is tenant-scoped, so `admin.manage` would let an ADMIN of any one farm read every other farm’s notices — which is also why the underlying tables deny `app_user` outright rather than relying on this route to filter.",
+        "description": "Writes a `ModerationAction` and moves the notice’s status, in ONE transaction. A notice marked ACTIONED with no action row, or an action whose notice still reads RECEIVED, are both states a queue cannot tell from a crash — so neither is reachable.\n\n`actionKind: \"NONE\"` is a real outcome, not a no-op: \"looked and did nothing\" must be distinguishable from \"never looked\", and it moves the notice to REJECTED — the judgement.\n\n**The moderator is taken from the verified key and is never read from the body.** It records which key GENERATION authorised the action (current or previous), which narrows a compromise window to one side of a rotation. It is deliberately **not a person**: there is one platform key for every operator, so a regulator asking \"who decided this\" gets \"somebody holding the key\". Per-moderator attribution needs per-moderator credentials — tracked in #2735. (P5.8 was expected to own this and closed without it: `verifyPlatformApiKey` still returns a key generation and no person.)\n\nThe subject is denormalised from the notice, so an action cannot be recorded against content it was not about. `rationale` is REQUIRED — unlike a notice’s `detail`, because a decision without a reason is what Art 17 exists to prevent, and it is the text the statement is built from.\n\n**`CONTENT_REMOVED` REMOVES THE CONTENT**, in the same transaction as the decision (#2865). It did not until then: the action row was written, the notice read ACTIONED, and `statement-dispatch` delivered an Art 17 statement saying «Премахнахме съдържанието.» while the listing or message stayed live and visible. The rule P5.9 set for the account kinds applies here verbatim — the outcome cannot be recorded without being performed.\n\nSo three outcomes can be REFUSED, and a refusal writes nothing at all:\n- `MODERATION_ACTION_NOT_PERFORMABLE` — `CONTENT_REMOVED` on a `THREAD` or `DIRECT_MESSAGE`, whose removable surface nobody has decided (or, for a direct message, the owner ruled suspension the remedy). It is a property of the action/subject PAIR, which is why no enum can express it. `NONE` is always available and is what \"looked and could do nothing\" means.\n- `MODERATION_SUBJECT_GONE` — the notice names content that is not there. A notice may name an id nothing has (`captureSnapshot` records `SUBJECT_NOT_FOUND` for exactly that, and the reporter cannot tell it from success), and recording a removal against it would deliver a statement about content we never had.\n- `SUSPEND_TARGET_NOT_FOUND` — `ACCOUNT_SUSPENDED` naming a `suspendUserId` no account has. Recording it would mark the notice ACTIONED and queue a statement to nobody while suspending nobody (P11.9).\n\n**A `PROFILE` is a public farm page, named by its HANDLE** (owner ruling 2026-12-21). Removing it takes `/f/{handle}` down at commit — the public projection, its images and its directory entry together — and holds it down: the owner cannot publish over it (`FARM_BRAND_REMOVED_BY_MODERATION`) until a restore lifts the hold, which brings the page back only if the owner had left it published. Every ACTIVE OWNER of the farm receives their own Art 17 statement, in their own language.\n\nRemoving twice is IDEMPOTENT: two notices about one listing is the ordinary case and the second moderator must be able to close theirs. A removal is a nullable timestamp rather than a delete, because an Art 17 statement carries redress — the restore ROUTE is #2867.\n\n404 when the notice does not exist. Unlike the public notice route, a platform admin is entitled to that difference — there it would be an enumeration oracle.\n\n**A notice is decided ONCE.** One already ACTIONED or REJECTED is refused with 409 `NOTICE_ALREADY_DECIDED` and nothing is written — a double submit, or two moderators on one notice, used to record a second action and queue a second statement of reasons about one decision. The check is repeated inside the transaction, so two concurrent decisions record exactly one. Reversing a removal is the restore route, which is its own decision.\n\n**Platform-admin key**, not a tenant permission. Every role in the enum is tenant-scoped, so `admin.manage` would let an ADMIN of any one farm read every other farm’s notices — which is also why the underlying tables deny `app_user` outright rather than relying on this route to filter.",
         "tags": [
           "Moderation"
         ],
@@ -102045,7 +102255,7 @@
       "get": {
         "operationId": "listDecisionsWithoutStatementFromConsole",
         "summary": "Moderation decisions that produced no statement of reasons",
-        "description": "Newest first — unlike the undelivered queue next door, which reads oldest-first because it is measuring LAG. An unexplained decision is an incident, and the most recent is the one somebody still has time to answer.\n\n**The MIRROR of the statements queue, and necessarily a separate query.** That one ranges over `StatementOfReasons`, so it cannot see a decision that produced none.\n\n**Why this still exists after #2955.** That change closed both CAUSES — a derived guard makes a removable kind with no recipient arm unshippable, and a `warn` fires when a supported kind’s row has since been deleted. What is left is durability and queryability: a log line is searchable until it rotates, and an auditor wants a query over rows. #2996 states its own priority as low for that reason.\n\n**The filter is DERIVED**, from `ACCOUNT_ACTION_KINDS` and `STATEMENT_RECIPIENT_KINDS`, so a subject kind is covered the moment it gains a recipient arm. It is deliberately NOT derived from `REMOVABLE_SUBJECT_KINDS`, which holds the same three values today and answers a different question.\n\n**`rationale` is never returned.** It is encrypted at rest and this view reads rows raw, so selecting it would hand back a `v1:`/`v2:` envelope that looks like a value. The question is WHICH decisions went unexplained; `id` is enough to go and read one properly.\n\n**Two doors, and the door decides the ATTRIBUTION.** `/api/admin/moderation/notices` is gated by the one shared `PLATFORM_ADMIN_API_KEY` and sits in `PUBLIC_PATH_PREFIXES`, because the Edge calls `getToken()` and understands only a session cookie. A decision made through it can be attributed no further than `platform-key:<generation>` — so a regulator asking \"who decided this\" gets \"somebody holding the key\", and `PlatformAuditLog.actorUserId` is NULL. THIS route is session-gated — `admin.manage` AND the platform-support tenant, so it 404s everywhere else — and records `user:<userId>` from the verified session in both `moderatorRef` and `actorUserId`. The keyed route stays for scripts, and for an incident in which the session path is the broken thing.",
+        "description": "Newest first — unlike the undelivered queue next door, which reads oldest-first because it is measuring LAG. An unexplained decision is an incident, and the most recent is the one somebody still has time to answer.\n\n**The MIRROR of the statements queue, and necessarily a separate query.** That one ranges over `StatementOfReasons`, so it cannot see a decision that produced none.\n\n**Why this still exists after #2955.** That change closed both CAUSES — a derived guard makes a removable kind with no recipient arm unshippable, and a `warn` fires when a supported kind’s row has since been deleted. What is left is durability and queryability: a log line is searchable until it rotates, and an auditor wants a query over rows. #2996 states its own priority as low for that reason.\n\n**The filter is DERIVED**, from `ACCOUNT_ACTION_KINDS` and `STATEMENT_RECIPIENT_KINDS`, so a subject kind is covered the moment it gains a recipient arm. It is deliberately NOT derived from `REMOVABLE_SUBJECT_KINDS`, which holds the same four values today and answers a different question.\n\n**`rationale` is never returned.** It is encrypted at rest and this view reads rows raw, so selecting it would hand back a `v1:`/`v2:` envelope that looks like a value. The question is WHICH decisions went unexplained; `id` is enough to go and read one properly.\n\n**Two doors, and the door decides the ATTRIBUTION.** `/api/admin/moderation/notices` is gated by the one shared `PLATFORM_ADMIN_API_KEY` and sits in `PUBLIC_PATH_PREFIXES`, because the Edge calls `getToken()` and understands only a session cookie. A decision made through it can be attributed no further than `platform-key:<generation>` — so a regulator asking \"who decided this\" gets \"somebody holding the key\", and `PlatformAuditLog.actorUserId` is NULL. THIS route is session-gated — `admin.manage` AND the platform-support tenant, so it 404s everywhere else — and records `user:<userId>` from the verified session in both `moderatorRef` and `actorUserId`. The keyed route stays for scripts, and for an incident in which the session path is the broken thing.",
         "tags": [
           "Admin"
         ],
@@ -102100,7 +102310,7 @@
                           },
                           "subjectKind": {
                             "type": "string",
-                            "description": "Always a kind `resolveContentRecipient` has an arm for, or an account-level outcome. PROFILE and THREAD are recipientless by design (#1690), so their statements were never possible and their absence is not reported here."
+                            "description": "Always a kind `resolveContentRecipients` has an arm for, or an account-level outcome. THREAD is recipientless by design (#1690), so its statements were never possible and their absence is not reported here. PROFILE resolves to every ACTIVE OWNER of the farm since the 2026-12-21 takedown ruling, so a PROFILE decision with no statement IS reported."
                           },
                           "subjectId": {
                             "type": "string"
@@ -106080,7 +106290,7 @@
       "put": {
         "operationId": "setFarmBrandPublication",
         "summary": "Publish the farm’s public profile, or withdraw it",
-        "description": "`PUT` because the body IS the desired state: sending the same value twice leaves the same result, which is what makes it safe to retry on a flaky connection. `published` has no default — a client that omits it is refused rather than publishing a farm by accident, because publication is the direction that is hard to take back.\n\nWithdrawing DELETES the public row rather than flagging it, so `/f/{handle}` stops answering outright. A rename is handled in the same call: the profile appears at the new address and the old row is removed, which is why `removedHandle` comes back alongside `handle`.\n\n**This operation does not make a farm findable by search engines.** The projection carries an `indexable` flag which is always `false` today and is deliberately left alone by a refresh, so a republish cannot change it. The control belongs to the editor (P6.6, #1815), because \"publish my page\" and \"let search engines index it\" are different decisions.\n\n**Refusal codes.**\n- `FARM_BRAND_NOT_FOUND` (404) — this farm has no brand record to publish. A farm that has never opened the editor is in this state, so a client should offer to create one rather than reporting an error.\n- `FARM_BRAND_HANDLE_REQUIRED` — no public address has been chosen. `/f/{handle}` has no other key, so there is nowhere to serve the page from.\n- `FARM_BRAND_DISPLAY_NAME_REQUIRED` — no public name. Structural rather than editorial: the projection’s `displayName` is NOT NULL, so a farm without one cannot be represented at all.\n- `FARM_BRAND_CONSENT_REQUIRED` — no consent has been recorded. Publishing identifiable information about a real farm without a record that somebody agreed is refused, and the consent sheet that records it is P6.6’s.\n\nAll three publication refusals are fail-closed and apply only to `published: true`. A withdrawal never fails on them — a farm must always be able to take its page down, including one whose brand record has since become incomplete.",
+        "description": "`PUT` because the body IS the desired state: sending the same value twice leaves the same result, which is what makes it safe to retry on a flaky connection. `published` has no default — a client that omits it is refused rather than publishing a farm by accident, because publication is the direction that is hard to take back.\n\nWithdrawing DELETES the public row rather than flagging it, so `/f/{handle}` stops answering outright. A rename is handled in the same call: the profile appears at the new address and the old row is removed, which is why `removedHandle` comes back alongside `handle`.\n\n**This operation does not make a farm findable by search engines.** The projection carries an `indexable` flag which is always `false` today and is deliberately left alone by a refresh, so a republish cannot change it. The control belongs to the editor (P6.6, #1815), because \"publish my page\" and \"let search engines index it\" are different decisions.\n\n**Refusal codes.**\n- `FARM_BRAND_NOT_FOUND` (404) — this farm has no brand record to publish. A farm that has never opened the editor is in this state, so a client should offer to create one rather than reporting an error.\n- `FARM_BRAND_HANDLE_REQUIRED` — no public address has been chosen. `/f/{handle}` has no other key, so there is nowhere to serve the page from.\n- `FARM_BRAND_DISPLAY_NAME_REQUIRED` — no public name. Structural rather than editorial: the projection’s `displayName` is NOT NULL, so a farm without one cannot be represented at all.\n- `FARM_BRAND_CONSENT_REQUIRED` — no consent has been recorded. Publishing identifiable information about a real farm without a record that somebody agreed is refused, and the consent sheet that records it is P6.6’s.\n- `FARM_BRAND_REMOVED_BY_MODERATION` (409) — a moderator took the page down (DSA Art 16 notice; the owners received an Art 17 statement of reasons). Publishing stays refused until the decision is reversed; the draft can still be edited, and `GET .../farm-brand` reports `removedByModeration: true`. A reversal brings the page back by itself if the owner had left it published.\n\nAll four publication refusals are fail-closed and apply only to `published: true`. A withdrawal never fails on them — a farm must always be able to take its page down, including one whose brand record has since become incomplete.",
         "tags": [
           "Farm profile"
         ],
@@ -106236,7 +106446,7 @@
       "put": {
         "operationId": "claimFarmBrandHandle",
         "summary": "Claim the farm’s public address",
-        "description": "The address in `/f/{handle}`, reserved in a namespace shared with EVERY other tenant — so this is the one brand field that can be refused for a reason about somebody else.\n\n`PUT` because the body is the desired state: submitting the address you already hold is a success, not a collision with yourself, which makes a retry on a dropped connection safe.\n\n**The address is normalised, and the result tells you how.** Input is transliterated from Cyrillic and lower-cased, so `Победа` is stored as `pobeda`. The `@unique` index is case-sensitive while the public reader lower-cases, so without this normalisation `Pobeda` and `pobeda` would be two reservations collapsing onto one page — the second farm to publish would take over the first one’s. Render `handle` from the response, never the submitted string.\n\n**A rename moves a published page immediately.** When the farm is already public, `reprojected` is true and the OLD address stops answering in the same call. Worth surfacing before the owner confirms: the old address may be printed on a card or sitting in a chat message nobody can edit.\n\n**Refusal codes.**\n- `FARM_BRAND_NOT_FOUND` (404) — this farm has no brand record yet. Offer to create one rather than reporting an error.\n- `FARM_HANDLE_TAKEN` — another farm holds it. `details.suggestions` carries up to three alternatives DERIVED from this farm (its oblast and public name, e.g. `pobeda-dobrich`), because a farmer can act on that where `pobeda-2` only tells them they were second. The list may be EMPTY when nothing is derivable, and an empty list is a real answer: refuse plainly rather than inventing a counter. The suggestions are advisory — two owners can be told the same name is free in the same second, and the unique index is what actually decides.\n- `FARM_HANDLE_RESERVED` — reserved against platform impersonation (`support`, `admin`, `agrent`…). Checked on the TRANSLITERATED form, so the Cyrillic spelling of a reserved word is refused too.\n- `FARM_HANDLE_TOO_SHORT` — under three characters after normalisation. Note it is the normalised length: `я` is one character that becomes `ya`, and is still refused.\n- `FARM_HANDLE_TOO_LONG` — over forty characters after normalisation. Refused rather than truncated, so nobody is handed a silently cut-off address.\n- `FARM_HANDLE_UNUSABLE` — nothing usable survives normalisation, e.g. punctuation only.\n\nThis operation does NOT publish the farm. `PUT .../farm-brand/publication` does, and it refuses with `FARM_BRAND_HANDLE_REQUIRED` until this call has succeeded.",
+        "description": "The address in `/f/{handle}`, reserved in a namespace shared with EVERY other tenant — so this is the one brand field that can be refused for a reason about somebody else.\n\n`PUT` because the body is the desired state: submitting the address you already hold is a success, not a collision with yourself, which makes a retry on a dropped connection safe.\n\n**The address is normalised, and the result tells you how.** Input is transliterated from Cyrillic and lower-cased, so `Победа` is stored as `pobeda`. The `@unique` index is case-sensitive while the public reader lower-cases, so without this normalisation `Pobeda` and `pobeda` would be two reservations collapsing onto one page — the second farm to publish would take over the first one’s. Render `handle` from the response, never the submitted string.\n\n**A rename moves a published page immediately.** When the farm is already public, `reprojected` is true and the OLD address stops answering in the same call. Worth surfacing before the owner confirms: the old address may be printed on a card or sitting in a chat message nobody can edit.\n\n**Refusal codes.**\n- `FARM_BRAND_NOT_FOUND` (404) — this farm has no brand record yet. Offer to create one rather than reporting an error.\n- `FARM_HANDLE_TAKEN` — another farm holds it. `details.suggestions` carries up to three alternatives DERIVED from this farm (its oblast and public name, e.g. `pobeda-dobrich`), because a farmer can act on that where `pobeda-2` only tells them they were second. The list may be EMPTY when nothing is derivable, and an empty list is a real answer: refuse plainly rather than inventing a counter. The suggestions are advisory — two owners can be told the same name is free in the same second, and the unique index is what actually decides.\n- `FARM_HANDLE_RESERVED` — reserved against platform impersonation (`support`, `admin`, `agrent`…). Checked on the TRANSLITERATED form, so the Cyrillic spelling of a reserved word is refused too.\n- `FARM_HANDLE_TOO_SHORT` — under three characters after normalisation. Note it is the normalised length: `я` is one character that becomes `ya`, and is still refused.\n- `FARM_HANDLE_TOO_LONG` — over forty characters after normalisation. Refused rather than truncated, so nobody is handed a silently cut-off address.\n- `FARM_HANDLE_UNUSABLE` — nothing usable survives normalisation, e.g. punctuation only.\n- `FARM_BRAND_REMOVED_BY_MODERATION` (409) — a moderator has taken the page down, and the address cannot change until the decision is reversed, so it cannot pass to another farm during an appeal. Re-submitting the address the farm already holds still succeeds.\n\nThis operation does NOT publish the farm. `PUT .../farm-brand/publication` does, and it refuses with `FARM_BRAND_HANDLE_REQUIRED` until this call has succeeded.",
         "tags": [
           "Farm profile"
         ],

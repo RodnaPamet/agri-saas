@@ -18,7 +18,7 @@ describe('requestLandscapeScan', () => {
     it("queues the parcel's scan under its own job id", async () => {
         mocked.mockResolvedValue({ id: 'landscape-scan-p1' });
         await expect(requestLandscapeScan(ctx, 'p1')).resolves.toBe(true);
-        expect(mocked).toHaveBeenCalledWith('landscape-feature-scan', { tenantId: 't1', parcelId: 'p1' }, { jobId: 'landscape-scan-p1' });
+        expect(mocked).toHaveBeenCalledWith('landscape-feature-scan', { tenantId: 't1', parcelId: 'p1' }, { jobId: 'landscape-scan/p1' });
     });
 
     it('a queue that cannot be reached answers false, never throws', async () => {

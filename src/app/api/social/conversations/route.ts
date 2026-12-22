@@ -67,7 +67,11 @@ export const POST = withApiErrorHandling(
             throw codedBadRequest('INVALID_BODY', 'handle is required.');
         }
 
-        const opened = await openConversationFromHandle(ctx, parsed.data.handle);
+        const opened = await openConversationFromHandle(
+            ctx,
+            parsed.data.handle,
+            parsed.data.tenantSlug,
+        );
         return jsonResponse(opened, { status: 201 });
     },
     { rateLimit: { config: DM_OPEN_LIMIT, scope: 'dm-open' } },

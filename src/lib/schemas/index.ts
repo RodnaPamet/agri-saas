@@ -2017,7 +2017,11 @@ export const REPORT_DETAIL_MAX = 4000;
 export const FileReportSchema = z.object({
     subjectKind: z.enum(REPORT_SUBJECT_KINDS),
     /** The id of the thing being reported. Opaque here; the server resolves it. */
-    subjectId: z.string().min(1, 'subjectId is required').max(200),
+    subjectId: z.string().min(1, 'subjectId is required').max(200).openapi({
+        description:
+            'The id of the thing being reported. For `PROFILE` it is the farm HANDLE as it '
+            + 'appears in `/f/{handle}` — the only identifier a public page carries.',
+    }),
     reasonCode: z.enum(REPORT_REASON_CODES),
     /**
      * The notifier's own words. OPTIONAL — Art 16 does not require a
@@ -2066,6 +2070,15 @@ export const OpenConversationSchema = z.object({
     // identifier — and the resolution to a person happens server-side, which
     // is what keeps the farm's owner from being enumerable.
     handle: z.string().min(1, 'handle is required').max(100),
+    /**
+     * The farm the caller speaks AS, by slug (owner ruling 2026-12-22) — shown
+     * to the other person beside the caller's published name. Optional; an
+     * absent value records nothing rather than guessing. Checked server-side
+     * against an ACTIVE membership, refused otherwise with
+     * `NOT_A_MEMBER_OF_THAT_FARM`. Recorded ONCE per conversation: a later
+     * value never replaces it.
+     */
+    tenantSlug: z.string().min(1).max(100).optional(),
 }).strip().openapi('OpenConversation', {
     description:
         'The farm handle to open a conversation with. The recipient is '
@@ -2095,6 +2108,15 @@ export const SendDirectMessageSchema = z.object({
     // a cross-conversation target is refused with the same answer a nonexistent
     // one gets, so the field cannot be used to probe for message ids.
     replyToMessageId: z.string().min(1).max(200).optional(),
+    /**
+     * The farm the caller speaks AS, by slug (owner ruling 2026-12-22) — shown
+     * to the other person beside the caller's published name. Optional; an
+     * absent value records nothing rather than guessing. Checked server-side
+     * against an ACTIVE membership, refused otherwise with
+     * `NOT_A_MEMBER_OF_THAT_FARM`. Recorded ONCE per conversation: a later
+     * value never replaces it.
+     */
+    tenantSlug: z.string().min(1).max(100).optional(),
 }).strip().openapi('SendDirectMessage', {
     description:
         'A message to send. The sender is the authenticated caller. Repeating '
