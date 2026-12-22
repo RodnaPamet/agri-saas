@@ -94,9 +94,18 @@ Precedence:
 2. Otherwise the route's natural order (primary + failover) is used.
 
 This is **best-effort and behind the existing routing**: if the local
-target hard-fails, the normal cross-provider failover chain still runs
+target hard-fails, the route's normal failover chain still runs
 (redaction applies to those external fallbacks), so resilience is never
 sacrificed for the preference.
+
+**Every external target in the route table is Claude** (2026-12-22). The
+chain used to fail over to OpenRouter and run `cheap-bulk` on Groq; neither
+was configured, so on an Anthropic failure the prompt was posted to
+openrouter.ai with the placeholder `AI_API_KEY` before a 401. Failover now
+goes between Claude models (and a local `ollama` where a route has one), and
+`providerForTarget` refuses OpenRouter, Groq and Together without their own
+configuration before any request. Held by
+`tests/unit/ai-routing-contracted-provider.test.ts`, derived from `routeTable()`.
 
 ## Caching
 

@@ -143,10 +143,11 @@ describe('routeTask', () => {
         }
     });
 
-    it('maps cheap-bulk to the cheap tier on Groq', () => {
+    it('maps cheap-bulk to the cheap tier on Claude Haiku', () => {
         const r = routeTask('cheap-bulk');
         expect(r.tier).toBe('cheap');
-        expect(r.backend).toBe('groq');
+        expect(r.backend).toBe('claude');
+        expect(r.model).toBe('claude-haiku-4-5');
     });
 
     it('every route carries timeout, retries, and a failover chain', () => {
@@ -204,7 +205,7 @@ describe('retry + failover', () => {
         const ctx = makeRequestContext('ADMIN');
 
         // spray-explanation: primary = claude haiku (retries:1),
-        // failover[0] = openrouter haiku. Primary hard-fails (a
+        // failover[0] = claude sonnet. Primary hard-fails (a
         // non-transient AiProviderError → no same-target retry benefit,
         // straight to failover); failover succeeds.
         completeQueue = [
@@ -217,11 +218,13 @@ describe('retry + failover', () => {
         });
 
         expect(result.text).toBe('failover-ok');
-        // Primary (claude) tried once; failover (openrouter) succeeded.
+        // Primary (Haiku) tried once; failover (Sonnet) succeeded — and no
+        // other provider was ever constructed.
         expect(claudeInstances[0].complete).toHaveBeenCalledTimes(1);
-        expect(openaiInstances.length).toBe(1);
-        expect(openaiInstances[0].backend).toBe('openrouter');
-        expect(openaiInstances[0].complete).toHaveBeenCalledTimes(1);
+        expect(claudeInstances[0].model).toBe('claude-haiku-4-5');
+        expect(claudeInstances[1].model).toBe('claude-sonnet-4-6');
+        expect(claudeInstances[1].complete).toHaveBeenCalledTimes(1);
+        expect(openaiInstances.length).toBe(0);
     });
 
     it('retries the SAME target on a transient (429) failure before failover', async () => {
@@ -256,7 +259,7 @@ describe('retry + failover', () => {
         // prefer and the most recent failure is the only thing to report.
         completeQueue = [
             jest.fn().mockRejectedValue(new AiProviderError('claude', 'down')),
-            jest.fn().mockRejectedValue(new AiProviderError('openrouter', 'also down')),
+            jest.fn().mockRejectedValue(new AiProviderError('claude', 'also down')),
         ];
 
         await expect(

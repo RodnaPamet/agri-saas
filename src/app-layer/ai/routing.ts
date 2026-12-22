@@ -129,16 +129,19 @@ const CLAUDE_HAIKU = 'claude-haiku-4-5';
 const CLAUDE_SONNET = 'claude-sonnet-4-6';
 const CLAUDE_OPUS = 'claude-opus-4-8';
 
-// OpenRouter / Groq failover model slugs.
-const OPENROUTER_SONNET = 'anthropic/claude-sonnet-4-6';
-const OPENROUTER_HAIKU = 'anthropic/claude-haiku-4-5';
-const GROQ_FAST = 'llama-3.3-70b-versatile';
 
 /**
- * The route table. The primary target on the premium/standard tiers is
- * native Claude (prompt caching + tool-use); the cheap tier defaults to
- * Groq for high-volume throughput. Every tier fails over across
- * provider boundaries.
+ * The route table. Every EXTERNAL target is native Claude — the provider the
+ * AI consent screen names (`AI_PROVIDER_NAME`), and the only one a person has
+ * agreed to send data to. Failover goes between Claude models (Sonnet ⇄ Haiku,
+ * Opus → Sonnet), and to a LOCAL `ollama` where a route has one.
+ *
+ * It used to fail over to OpenRouter and to run cheap work on Groq. Neither
+ * was ever configured in production, so on an Anthropic failure the whole
+ * prompt went to openrouter.ai and came back 401: a failover that could not
+ * succeed, sending data to a company nobody agreed to.
+ * `tests/unit/ai-routing-contracted-provider.test.ts` derives the targets from
+ * `routeTable()` and refuses any external target that is not Claude.
  */
 const ROUTES: Record<AiTask, AiRoute> = {
     /*
@@ -204,8 +207,8 @@ const ROUTES: Record<AiTask, AiRoute> = {
             { backend: 'ollama', model: env.AI_MODEL },
         ],
     },
-    // Interactive chat — standard reasoning on Sonnet, fail over to
-    // OpenRouter's Sonnet, then Haiku.
+    // Interactive chat — standard reasoning on Sonnet, fail over to Haiku.
+    // Every failover stays with the contracted provider (see `routeTable`).
     'copilot-chat': {
         tier: 'standard',
         backend: 'claude',
@@ -213,10 +216,7 @@ const ROUTES: Record<AiTask, AiRoute> = {
         maxTokens: 4096,
         timeoutMs: 60_000,
         retries: 1,
-        failover: [
-            { backend: 'openrouter', model: OPENROUTER_SONNET },
-            { backend: 'claude', model: CLAUDE_HAIKU },
-        ],
+        failover: [{ backend: 'claude', model: CLAUDE_HAIKU }],
     },
     /*
      * The assistant's TOOL-PICKING rounds — #2670 item 2.
@@ -240,7 +240,7 @@ const ROUTES: Record<AiTask, AiRoute> = {
      *
      * ## The failover is INVERTED relative to copilot-chat, deliberately
      *
-     * `copilot-chat` degrades Sonnet -> OpenRouter Sonnet -> Haiku. This one
+     * `copilot-chat` degrades Sonnet -> Haiku. This one
      * escalates Haiku -> Sonnet, because a tool-picking round that Haiku
      * cannot complete is better answered by the stronger model than refused:
      * the whole turn depends on getting a tool call out of it, and the
@@ -265,13 +265,10 @@ const ROUTES: Record<AiTask, AiRoute> = {
         maxTokens: 1024,
         timeoutMs: 30_000,
         retries: 1,
-        failover: [
-            { backend: 'claude', model: CLAUDE_SONNET },
-            { backend: 'openrouter', model: OPENROUTER_SONNET },
-        ],
+        failover: [{ backend: 'claude', model: CLAUDE_SONNET }],
     },
     // Spray explanation — cheap/standard; Haiku is plenty, fail over to
-    // OpenRouter Haiku.
+    // Sonnet.
     'spray-explanation': {
         tier: 'standard',
         backend: 'claude',
@@ -279,10 +276,10 @@ const ROUTES: Record<AiTask, AiRoute> = {
         maxTokens: 2048,
         timeoutMs: 45_000,
         retries: 1,
-        failover: [{ backend: 'openrouter', model: OPENROUTER_HAIKU }],
+        failover: [{ backend: 'claude', model: CLAUDE_SONNET }],
     },
     // Dosage — premium; correctness critical → Opus, fail over to
-    // Sonnet (still strong) then OpenRouter Sonnet.
+    // Sonnet (still strong).
     'dosage-calc': {
         tier: 'premium',
         backend: 'claude',
@@ -290,10 +287,7 @@ const ROUTES: Record<AiTask, AiRoute> = {
         maxTokens: 4096,
         timeoutMs: 90_000,
         retries: 2,
-        failover: [
-            { backend: 'claude', model: CLAUDE_SONNET },
-            { backend: 'openrouter', model: OPENROUTER_SONNET },
-        ],
+        failover: [{ backend: 'claude', model: CLAUDE_SONNET }],
     },
     // Regulatory — premium; same shape as dosage.
     regulatory: {
@@ -303,10 +297,7 @@ const ROUTES: Record<AiTask, AiRoute> = {
         maxTokens: 8192,
         timeoutMs: 120_000,
         retries: 2,
-        failover: [
-            { backend: 'claude', model: CLAUDE_SONNET },
-            { backend: 'openrouter', model: OPENROUTER_SONNET },
-        ],
+        failover: [{ backend: 'claude', model: CLAUDE_SONNET }],
     },
     // Long-horizon planning — premium; large token budget + long
     // timeout for multi-step reasoning.
@@ -319,18 +310,24 @@ const ROUTES: Record<AiTask, AiRoute> = {
         retries: 1,
         failover: [{ backend: 'claude', model: CLAUDE_SONNET }],
     },
-    // Cheap bulk — Groq for cheap/fast high volume, fail over to
-    // OpenRouter Haiku.
+    // Cheap bulk — Haiku, failing over to Sonnet. It was Groq with an
+    // OpenRouter failover: two providers nobody agreed to send data to. No
+    // caller uses this task today.
     'cheap-bulk': {
         tier: 'cheap',
-        backend: 'groq',
-        model: GROQ_FAST,
+        backend: 'claude',
+        model: CLAUDE_HAIKU,
         maxTokens: 1024,
         timeoutMs: 30_000,
         retries: 1,
-        failover: [{ backend: 'openrouter', model: OPENROUTER_HAIKU }],
+        failover: [{ backend: 'claude', model: CLAUDE_SONNET }],
     },
 };
+
+/** Every task's route, for the guard that holds the table to the contracted provider. */
+export function routeTable(): Readonly<Record<AiTask, AiRoute>> {
+    return ROUTES;
+}
 
 /** Resolve the routing policy for a task. */
 export function routeTask(task: AiTask): AiRoute {
@@ -348,10 +345,12 @@ export function routeTask(task: AiTask): AiRoute {
  * ClaudeProvider (ANTHROPIC_API_KEY); every OpenAI-compatible target
  * uses OpenAiCompatibleProvider configured for that backend.
  *
- * Backend → base URL / key mapping is read from env. OpenRouter and
- * Groq are the documented prod failover hosts; their keys live in
- * AI_API_KEY (single configured OpenAI-compatible key) unless the
- * target's host already matches the configured AI_BASE_URL.
+ * An external OpenAI-compatible backend is REFUSED, before any request, unless
+ * it has its own explicit configuration: OpenRouter needs `OPENROUTER_API_KEY`,
+ * and Groq and Together have none in this deployment. It used to fall through
+ * to `AI_API_KEY`, which defaults to `'ollama'`, so a request was POSTed with a
+ * placeholder key and the provider read the whole prompt before answering 401.
+ * `ollama` / `openai-compatible` use the operator's own `AI_BASE_URL`.
  */
 export function providerForTarget(target: AiRouteTarget): AiProvider {
     if (target.backend === 'claude') {
@@ -366,14 +365,40 @@ export function providerForTarget(target: AiRouteTarget): AiProvider {
         });
     }
 
+    const apiKey = apiKeyForBackend(target.backend);
+    if (apiKey === null) {
+        throw new AiProviderError(
+            target.backend,
+            `Route target "${target.backend}" has no configuration of its own; nothing was sent.`,
+        );
+    }
     const baseURL = baseUrlForBackend(target.backend);
     return new OpenAiCompatibleProvider({
         backend: target.backend,
         baseURL,
-        apiKey: env.AI_API_KEY,
+        apiKey,
         model: target.model,
         embedModel: env.AI_EMBED_MODEL,
     });
+}
+
+/**
+ * The key an OpenAI-compatible backend may use, or null when it has no
+ * configuration of its own — never the shared `AI_API_KEY` for a hosted
+ * provider.
+ */
+function apiKeyForBackend(backend: AiBackend): string | null {
+    switch (backend) {
+        case 'openrouter':
+            return env.OPENROUTER_API_KEY || null;
+        case 'groq':
+        case 'together':
+            return null;
+        case 'ollama':
+        case 'openai-compatible':
+        default:
+            return env.AI_API_KEY;
+    }
 }
 
 /** Canonical base URL per OpenAI-compatible backend. */
