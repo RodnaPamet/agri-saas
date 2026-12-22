@@ -26,11 +26,17 @@
  * to prevent. So a document older than the window is `unaudited`.
  */
 import { readFileSync, openSync, fstatSync, closeSync } from 'fs';
+import { dirname, join } from 'path';
 
 import { logger } from '@/lib/observability/logger';
 import { recordFeedHealth } from '@/lib/market/feed-health-record';
 import { getRedis } from '@/lib/redis';
 import { ZarnoBorsaRow } from '@/lib/market/zarnoborsa-parse';
+import {
+    ZARNOBORSA_FETCH_STATUS_FILE,
+    parseFetchStatus,
+    type ZarnoBorsaFetchStatus,
+} from '@/lib/market/zarnoborsa-fetch-status';
 
 import { ingestZarnoBorsaRows, ZarnoBorsaIngestResult } from './zarnoborsa-ingest';
 
@@ -50,7 +56,12 @@ export const ZARNOBORSA_MAX_AGE_HOURS = 9;
 
 export interface ZarnoBorsaPullResult extends ZarnoBorsaIngestResult {
     /** Why a run wrote nothing, when it wrote nothing. */
-    reason: 'ok' | 'no-file' | 'stale' | 'unreadable';
+    /**
+     * `login_refused` (#3081) replaces `stale` or `no-file` when the fetch's
+     * own outcome file says the newest run was refused at the login AFTER the
+     * handoff was written — the account, not the site's schedule.
+     */
+    reason: 'ok' | 'no-file' | 'stale' | 'unreadable' | 'login_refused';
     handoffAgeMinutes: number | null;
     /**
      * Whether the fetched pages were behind the paywall — #3551.
@@ -135,8 +146,11 @@ async function pull(
     } catch (err) {
         const code = (err as { code?: string } | null)?.code;
         if (code === 'ENOENT') {
-            const out = blank('no-file', null);
-            logger.warn('zarnoborsa_pull.reading', { component: 'zarnoborsa-pull', ...out });
+            const refusal = refusalNewerThan(path, null, now.getTime());
+            const out = blank(refusal ? 'login_refused' : 'no-file', null);
+            logger.warn('zarnoborsa_pull.reading', {
+                component: 'zarnoborsa-pull', ...out, ...refusalFields(refusal),
+            });
             return out;
         }
         // A truncated write, a permissions failure, or malformed JSON is
@@ -150,8 +164,12 @@ async function pull(
     }
 
     if (ageMinutes > ZARNOBORSA_MAX_AGE_HOURS * 60) {
-        const out = blank('stale', ageMinutes);
-        logger.warn('zarnoborsa_pull.reading', { component: 'zarnoborsa-pull', ...out });
+        const handoffWrittenAt = now.getTime() - ageMinutes * 60_000;
+        const refusal = refusalNewerThan(path, handoffWrittenAt, now.getTime());
+        const out = blank(refusal ? 'login_refused' : 'stale', ageMinutes);
+        logger.warn('zarnoborsa_pull.reading', {
+            component: 'zarnoborsa-pull', ...out, ...refusalFields(refusal),
+        });
         return out;
     }
 
@@ -195,6 +213,59 @@ async function pull(
     else logger.warn('zarnoborsa_pull.reading', line);
 
     return out;
+}
+
+/**
+ * The fetch's own outcome, when it says the login was REFUSED after the
+ * handoff was last written (#3081) — otherwise null.
+ *
+ * Only ever an UPGRADE of a verdict already reached (`stale` / `no-file`),
+ * never a reason to refuse a fresh handoff: a fresh document is this run's
+ * whatever the status file says. "After the handoff" is what keeps a refusal
+ * that was followed by a successful run from being reported: that run wrote
+ * both files, and its `ok` replaced the refusal anyway.
+ *
+ * A refusal must also be RECENT — no older than `ZARNOBORSA_MAX_AGE_HOURS`,
+ * the same window that makes a handoff stale. An old refusal is not the
+ * current reason: a sidecar that has stopped running altogether writes no
+ * status at all, and reporting its last refusal for ever would send an
+ * operator to the account when the problem is the container. And a later run
+ * that failed for another reason writes `failed` over it (the fetch's generic
+ * catch), so it is only ever the NEWEST outcome that can say `login_refused`.
+ *
+ * Unreadable or malformed means null, so the verdict stays what it was before
+ * this file existed rather than a guess about why the fetch failed.
+ *
+ * No words from the site exist to report: the fetch records the HTTP status
+ * and a category from a closed set, and only those reach the log.
+ */
+function refusalNewerThan(
+    handoffPath: string,
+    handoffWrittenAtMs: number | null,
+    nowMs: number,
+): ZarnoBorsaFetchStatus | null {
+    let status: ZarnoBorsaFetchStatus | null;
+    try {
+        status = parseFetchStatus(
+            readFileSync(join(dirname(handoffPath), ZARNOBORSA_FETCH_STATUS_FILE), 'utf8'),
+        );
+    } catch {
+        return null;
+    }
+    if (!status || status.outcome !== 'login_refused') return null;
+    const refusedAtMs = Date.parse(status.at);
+    if (handoffWrittenAtMs !== null && refusedAtMs <= handoffWrittenAtMs) return null;
+    if (nowMs - refusedAtMs > ZARNOBORSA_MAX_AGE_HOURS * 3_600_000) return null;
+    return status;
+}
+
+function refusalFields(refusal: ZarnoBorsaFetchStatus | null): Record<string, unknown> {
+    if (!refusal) return {};
+    return {
+        refusedAt: refusal.at,
+        loginStatus: refusal.loginStatus ?? null,
+        refusalCategory: refusal.refusalCategory ?? 'unknown',
+    };
 }
 
 /**
