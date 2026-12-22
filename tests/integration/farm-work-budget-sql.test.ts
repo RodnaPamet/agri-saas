@@ -75,6 +75,8 @@ describeFn('farm-work-budget.sql runs against the real schema', () => {
         for (const expected of [
             'rls_bypassed',
             'after_window_complete',
+            'usage_events_before_window_retained',
+            'cohort_farms_deleted_since_launch',
             'cohort_farms',
             'journal_entries_before',
             'journal_entries_after',
@@ -89,6 +91,7 @@ describeFn('farm-work-budget.sql runs against the real schema', () => {
         // Launch in 2099: the AFTER window cannot be complete, and with no rows
         // in either window the verdict has no baseline rather than passing.
         expect(all.find((r) => r.item === 'after_window_complete')?.value).toBe('false');
+        expect(all.find((r) => r.item === 'usage_events_before_window_retained')?.value).toBe('true');
         expect(all.find((r) => r.item === 'journal_within_budget')?.value).toBe('no_baseline');
         expect(all.find((r) => r.item === 'tasks_within_budget')?.value).toBe('no_baseline');
     }, 60_000);
