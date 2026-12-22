@@ -89,3 +89,20 @@ describe('parseFetchStatus', () => {
         }
     });
 });
+
+describe('sanitiseSiteMessage — markup cannot survive (CodeQL #561/#562)', () => {
+    it('drops a script whose end tag carries whitespace', () => {
+        expect(sanitiseSiteMessage('<script>steal()</script >Грешен вход')).toBe('Грешен вход');
+    });
+
+    it('decodes entities in ONE pass, never double-unescaping', () => {
+        // `&amp;lt;` is the text «&lt;», not a «<».
+        expect(sanitiseSiteMessage('a &amp;lt;b&amp;gt; c')).toBe('a &lt;b&gt; c');
+    });
+
+    it('lets no angle bracket through, decoded or not', () => {
+        const out = sanitiseSiteMessage('&lt;img src=x onerror=alert(1)&gt; Грешка') ?? '';
+        expect(out).not.toMatch(/[<>]/);
+        expect(out).toContain('Грешка');
+    });
+});

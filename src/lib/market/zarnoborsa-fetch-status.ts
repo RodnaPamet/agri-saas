@@ -58,21 +58,34 @@ export const SITE_MESSAGE_MAX = 160;
  * Returns null for an empty result, so "the site said nothing" is not
  * reported as an empty string that reads like a cut-off message.
  */
+const ENTITIES: Readonly<Record<string, string>> = {
+    nbsp: ' ',
+    amp: '&',
+    lt: ' ',
+    gt: ' ',
+    quot: '"',
+    '#39': "'",
+};
+
 export function sanitiseSiteMessage(
     raw: string | null | undefined,
     secrets: readonly (string | null | undefined)[] = [],
 ): string | null {
     if (!raw) return null;
     let text = raw
-        .replace(/<script[\s\S]*?<\/script>/gi, ' ')
-        .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+        // `[^>]*` before the `>`: an end tag may carry whitespace or junk
+        // (`</script >`), and missing it would keep the script's body.
+        .replace(/<script\b[\s\S]*?<\/script[^>]*>/gi, ' ')
+        .replace(/<style\b[\s\S]*?<\/style[^>]*>/gi, ' ')
         .replace(/<[^>]*>/g, ' ')
-        .replace(/&nbsp;/gi, ' ')
-        .replace(/&amp;/gi, '&')
-        .replace(/&lt;/gi, '<')
-        .replace(/&gt;/gi, '>')
-        .replace(/&quot;/gi, '"')
-        .replace(/&#39;/gi, "'");
+        // ONE pass over the entities, so `&amp;lt;` decodes to `&lt;` and
+        // stops there — decoding `&amp;` first and then `&lt;` would turn it
+        // into `<`, which is double-unescaping.
+        .replace(/&(nbsp|amp|lt|gt|quot|#39);/gi, (_m, name: string) => ENTITIES[name.toLowerCase()] ?? ' ')
+        // And no angle bracket survives: a decoded `&lt;b&gt;` must not come
+        // back as markup. This text goes to a log, not a page, but the rule is
+        // cheap and makes the output plain text whatever it is shown in.
+        .replace(/[<>]/g, ' ');
     for (const secret of secrets) {
         if (!secret) continue;
         const escaped = secret.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
