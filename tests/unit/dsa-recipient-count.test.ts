@@ -42,7 +42,7 @@ describe('completeClosedMonths', () => {
     });
 
     it('on 2027-01-02: December is recorded, which is the month that must not age out', () => {
-        expect(completeClosedMonths(new Date('2027-01-02T04:05:00Z'), 90)).toEqual(['2026-10', '2026-11', '2026-12']);
+        expect(completeClosedMonths(new Date('2027-01-02T04:05:00Z'), 90)).toEqual(['2026-11', '2026-12']); // October began >90 days earlier
     });
 
     it('never includes the current month', () => {

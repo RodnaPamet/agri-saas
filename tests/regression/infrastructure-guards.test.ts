@@ -329,9 +329,6 @@ describe('Infrastructure Regression Guards', () => {
                 'data-lifecycle',
                 // #3549 — daily fetch of the elevation tiles new fields need.
                 'dem-tile-sync',
-                // #3703 — DSA Art 24(3): each closed month's distinct active
-                // accounts, recorded before the usage events age out.
-                'dsa-recipient-count',
                 // #2495 step 5 — daily 03:45 UTC purge of farm documents whose
                 // retention period has run out. The row SURVIVES as an EXPIRED
                 // tombstone keeping its name, so "destroyed by policy on this
@@ -342,6 +339,9 @@ describe('Infrastructure Regression Guards', () => {
                 // tombstone honest.
                 'document-drive-copy-sweep',
                 'document-retention-sweep',
+                // #3703 — DSA Art 24(3): each closed month's distinct active
+                // accounts, recorded before the usage events age out.
+                'dsa-recipient-count',
                 // #3654 — daily 07:30 Sofia: the ЕПОРД notice question for
                 // planned sprayings 3–15 days ahead.
                 'epord-reminder',
