@@ -26,7 +26,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { randomUUID } from 'crypto';
 
 import {
-    RETENTION_ENFORCE_FLAG,
+    RETENTION_FLAGS,
     runPersonalDataRetention,
 } from '@/app-layer/jobs/personal-data-retention';
 import { encryptField, hashForLookup } from '@/lib/security/encryption';
@@ -123,7 +123,9 @@ describeFn('personal-data retention sweep', () => {
         mockFlag.mockResolvedValue(false);
         const r = await runPersonalDataRetention({ db, now: NOW });
         expect(r.dryRun).toBe(true);
-        expect(mockFlag).toHaveBeenCalledWith(RETENTION_ENFORCE_FLAG, null);
+        for (const key of new Set(Object.values(RETENTION_FLAGS))) {
+            expect(mockFlag).toHaveBeenCalledWith(key, null);
+        }
         // At least this suite's own eligible rows (the database is shared).
         expect(r.sessions).toBeGreaterThanOrEqual(2);
         expect(r.emailCopies).toBeGreaterThanOrEqual(2);
@@ -154,6 +156,18 @@ describeFn('personal-data retention sweep', () => {
         });
         expect(ai.find((a) => a.id === ids.aiOld)).toMatchObject({ userId: null, totalTokens: 3 });
         expect(ai.find((a) => a.id === ids.aiRecent)).toMatchObject({ userId });
+    });
+
+    it('each kind has its own switch: sessions ON changes sessions only', async () => {
+        mockFlag.mockImplementation(async (key) => key === RETENTION_FLAGS.sessions);
+        await session('sessOnlyKind', { revokedAt: daysAgo(100), expiresAt: daysAgo(99) });
+        await outbox('outOnlyKind', 'SENT', { createdAt: daysAgo(101), sendAfter: daysAgo(101), sentAt: daysAgo(100) });
+        const r = await runPersonalDataRetention({ db, now: NOW });
+        expect(r.enforced).toEqual(['sessions']);
+        expect(r.dryRun).toBe(false);
+        expect(await exists('sessOnlyKind')).toBe(false);
+        expect(await exists('outOnlyKind')).toBe(true);
+        mockFlag.mockReset();
     });
 
     it('is bounded: a chunk of 1 and a cap of 1 stops and says so', async () => {

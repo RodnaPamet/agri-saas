@@ -20,23 +20,27 @@ points, and a zero count throws, which rolls the points back. Recall
 (`searchPastConversations`) and the window replay read rows that no longer
 exist, so they need no change.
 
-**`personal-data-retention`**, daily 04:35 UTC, one job and one switch:
+**`personal-data-retention`**, daily 04:35 UTC, one job and one switch per
+kind:
 
-| kind | rule | constant |
-|---|---|---|
-| `UserSession` | deleted N days after it ended (revoked, or expired unrevoked); never a live one | `SESSION_RETENTION_DAYS` |
-| `NotificationOutbox` | deleted N days after SENT (`sentAt`) or FAILED (later of `createdAt`, `sendAfter`); never PENDING | `EMAIL_COPY_RETENTION_DAYS` |
-| `AiUsageEvent` | `userId` set NULL N calendar months after `createdAt`; totals kept | `AI_USAGE_PERSON_LINK_MONTHS` |
-| assistant tombstones | `AssistantConversation` / `AssistantMemoryFact` with `deletedAt` set, any age | — |
+| kind | rule | constant | flag |
+|---|---|---|---|
+| `UserSession` | deleted N days after it ended (revoked, or expired unrevoked); never a live one | `SESSION_RETENTION_DAYS` (90) | `privacy.retention-sessions` |
+| `NotificationOutbox` | deleted N days after SENT (`sentAt`) or finally FAILED (later of `createdAt`, `sendAfter`); never PENDING | `EMAIL_COPY_RETENTION_DAYS` (90) | `privacy.retention-email-copies` |
+| `AiUsageEvent` | `userId` set NULL N calendar months after `createdAt`; the row and totals kept, nothing deleted later | `AI_USAGE_PERSON_LINK_MONTHS` (12) | `privacy.retention-ai-usage` |
+| assistant tombstones | `AssistantConversation` / `AssistantMemoryFact` with `deletedAt` set, any age | — | `privacy.retention-assistant-tombstones` |
 
 The constants live in `src/lib/privacy/retention-periods.ts`, import-free, so
 the privacy notice can interpolate them.
 
-`privacy.retention-enforce` absent or OFF is a DRY RUN: each kind is counted
-with the same SQL predicate it would delete with, and the counts go to the log
-line `personal-data-retention.dry_run`. ON deletes. A payload `dryRun` can
-force a dry run, never enforcement. The key sits in
-`DELIBERATELY_ROWLESS_FLAG_KEYS` until the owner turns it on.
+A kind whose flag is absent or OFF is a DRY RUN: it is counted with the same
+SQL predicate it would delete with, and the count goes to the log line
+(`personal-data-retention.dry_run` when nothing was enforced,
+`personal-data-retention.applied` otherwise, with `enforced` naming the kinds).
+ON deletes that kind only. A payload `dryRun` can force a dry run, never
+enforcement. The four keys sit in `DELIBERATELY_ROWLESS_FLAG_KEYS` until the
+owner turns each on, which is what lets the owner read each production count
+before acting on it.
 
 ## Files
 
@@ -45,7 +49,7 @@ force a dry run, never enforcement. The key sits in
 | `src/lib/privacy/retention-periods.ts` | the three periods |
 | `src/app-layer/jobs/personal-data-retention.ts` | the sweep |
 | `src/app-layer/jobs/{executor-registry,schedules,types}.ts` | registration, 04:35 UTC, payload |
-| `src/lib/feature-flag-keys.ts` | `privacy.retention-enforce`, rowless |
+| `src/lib/feature-flag-keys.ts` | the four `privacy.retention-*` keys, rowless |
 | `src/app-layer/usecases/assistant-conversations-control.ts` | real delete |
 | `src/app-layer/usecases/assistant-memory.ts` | real delete |
 | `src/app-layer/jobs/memory-extract.ts` | conditional stamp |

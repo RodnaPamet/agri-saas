@@ -509,7 +509,7 @@ export type DsaRecipientCountPayload = Record<string, never>;
 
 /** Personal-data retention (owner rulings 2026-12-22). */
 export interface PersonalDataRetentionPayload {
-    /** Force a dry run. Enforcement is the `privacy.retention-enforce` flag alone. */
+    /** Force a dry run. Enforcement is each kind's `privacy.retention-*` flag alone. */
     dryRun?: boolean;
 }
 

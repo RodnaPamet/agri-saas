@@ -35,10 +35,12 @@
  *
  * ## Dry run by default
  *
- * `privacy.retention-enforce` absent or OFF: every kind is COUNTED with the
- * same predicate it would delete with, and the counts are logged; nothing
- * changes. The owner reads the production counts and only then turns it on.
- * A payload `dryRun` can force a dry run but never force enforcement.
+ * Each kind has its OWN flag (`RETENTION_FLAGS`). A kind whose flag is
+ * absent or OFF is COUNTED with the same predicate it would delete with, and
+ * the count is logged; nothing changes. So with no rows at all the whole job
+ * is a dry run, and the owner turns kinds on one at a time after reading the
+ * production counts. A payload `dryRun` can force a dry run but never force
+ * enforcement.
  *
  * ## Bounded
  *
@@ -64,8 +66,18 @@ import {
 } from '@/lib/privacy/retention-periods';
 import type { JobRunResult, PersonalDataRetentionPayload } from './types';
 
-/** The switch. Absent or OFF is a dry run. */
-export const RETENTION_ENFORCE_FLAG = 'privacy.retention-enforce';
+/**
+ * One switch per kind. Absent or OFF is a dry run for that kind. The two
+ * assistant tombstone kinds share one: they are one cleanup of the rows the
+ * old «Изтрий» left behind.
+ */
+export const RETENTION_FLAGS = {
+    sessions: 'privacy.retention-sessions',
+    emailCopies: 'privacy.retention-email-copies',
+    aiUsage: 'privacy.retention-ai-usage',
+    hiddenConversations: 'privacy.retention-assistant-tombstones',
+    hiddenFacts: 'privacy.retention-assistant-tombstones',
+} as const;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Rows per statement. */
@@ -117,7 +129,10 @@ const TABLE: Record<Kind, string> = {
 };
 
 export interface PersonalDataRetentionResult {
+    /** True when no kind was enforced. */
     dryRun: boolean;
+    /** Kinds whose rows were changed this run; every other kind was counted. */
+    enforced: Kind[];
     /** Rows deleted, or in a dry run the rows that WOULD be. */
     sessions: number;
     emailCopies: number;
@@ -171,26 +186,29 @@ export async function runPersonalDataRetention(
     const now = opts.now ?? new Date();
     const chunk = opts.chunk ?? CHUNK;
     const maxChunks = opts.maxChunks ?? MAX_CHUNKS;
-    // The flag decides enforcement; a payload can only make it safer.
-    const enforce = (await isFeatureEnabled(RETENTION_ENFORCE_FLAG, null)) && opts.dryRun !== true;
     const where = predicates(retentionCutoffs(now));
 
     const result: PersonalDataRetentionResult = {
-        dryRun: !enforce,
+        dryRun: true,
+        enforced: [],
         sessions: 0, emailCopies: 0, aiUsage: 0, hiddenConversations: 0, hiddenFacts: 0,
         reachedCap: [],
     };
     for (const kind of Object.keys(where) as Kind[]) {
+        // The kind's flag decides; a payload can only make it safer.
+        const enforce = opts.dryRun !== true && (await isFeatureEnabled(RETENTION_FLAGS[kind], null));
         if (!enforce) {
             result[kind] = await countKind(db, kind, where[kind]);
             continue;
         }
         const { n, capped } = await applyKind(db, kind, where[kind], chunk, maxChunks);
+        result.enforced.push(kind);
+        result.dryRun = false;
         result[kind] = n;
         if (capped) result.reachedCap.push(kind);
     }
 
-    logger.info(enforce ? 'personal-data-retention.applied' : 'personal-data-retention.dry_run', {
+    logger.info(result.dryRun ? 'personal-data-retention.dry_run' : 'personal-data-retention.applied', {
         component: 'personal-data-retention',
         ...result,
         periods: {
@@ -210,6 +228,7 @@ export async function runPersonalDataRetentionJob(
     const startedAt = new Date();
     const r = await runPersonalDataRetention({ dryRun: payload.dryRun });
     const touched = r.sessions + r.emailCopies + r.aiUsage + r.hiddenConversations + r.hiddenFacts;
+    const actioned = r.enforced.reduce((sum, k) => sum + r[k], 0);
     const completedAt = new Date();
     return {
         result: {
@@ -220,7 +239,7 @@ export async function runPersonalDataRetentionJob(
             completedAt: completedAt.toISOString(),
             durationMs: completedAt.getTime() - startedAt.getTime(),
             itemsScanned: touched,
-            itemsActioned: r.dryRun ? 0 : touched,
+            itemsActioned: actioned,
             itemsSkipped: 0,
             details: { ...r },
         },

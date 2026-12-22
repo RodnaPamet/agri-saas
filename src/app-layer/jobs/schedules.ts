@@ -345,7 +345,7 @@ export const ALL_SCHEDULES: ScheduleDefinition[] = [
          * Owner rulings 2026-12-22: sessions 90 days after they end, e-mail
          * copies 90 days after sent or failed, AI usage unlinked after 12
          * months, plus the assistant tombstones from before «Изтрий» became a
-         * real delete. A DRY RUN until `privacy.retention-enforce` is on.
+         * real delete. Each kind is a DRY RUN until its own `privacy.retention-*` flag is on.
          * 04:35 UTC, inside the retention chain after `usage-event-retention`
          * (04:30) and before `dsa-record-retention` (04:40).
          */

@@ -297,7 +297,7 @@ describe('Infrastructure Regression Guards', () => {
             // ends DSA trust & safety records six years on (owner, 2026-12-21).
             // 49 -> 50: `personal-data-retention`, 04:35 UTC daily — sessions,
             // e-mail copies and AI usage (owner, 2026-12-22); a dry run until
-            // `privacy.retention-enforce` is on.
+            // its own `privacy.retention-*` flag is on.
             expect(SCHEDULED_JOBS).toHaveLength(50);
         });
 
