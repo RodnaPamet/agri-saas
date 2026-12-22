@@ -70868,7 +70868,7 @@
             }
           },
           "403": {
-            "description": "The farm requires a second factor this request cannot collect.\n\n`error.code` is `MFA_REQUIRED` whenever **no `code_challenge` was sent**. A client that did not opt in cannot show a code screen and does not know the enrolment code either, so it gets the one code it understands — the same opt-in rule as the 202 above. Use Google or Microsoft, or the web.\n\nIt is `MFA_ENROLLMENT_REQUIRED` only for a client that DID send a `code_challenge` and whose account has no verified authenticator. There is no shared secret to check a code against, so the remedy is enrolment on the web rather than another provider — two codes because the two remedies differ, and gated on the opt-in so an older build never receives one it would render as a generic refusal.",
+            "description": "The farm requires a second factor this request cannot collect.\n\n`error.code` is `MFA_REQUIRED` whenever **no `code_challenge` was sent**. A client that did not opt in cannot show a code screen and does not know the enrolment code either, so it gets the one code it understands — the same opt-in rule as the 202 above. Use Google, or the web.\n\nIt is `MFA_ENROLLMENT_REQUIRED` only for a client that DID send a `code_challenge` and whose account has no verified authenticator. There is no shared secret to check a code against, so the remedy is enrolment on the web rather than another provider — two codes because the two remedies differ, and gated on the opt-in so an older build never receives one it would render as a generic refusal.",
             "content": {
               "application/json": {
                 "schema": {
