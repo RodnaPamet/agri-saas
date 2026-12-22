@@ -2,7 +2,7 @@ import { NextRequest } from 'next/server';
 
 import { restoreRemovedContent } from '@/app-layer/usecases/moderation';
 import { jsonResponse } from '@/lib/api-response';
-import { assertPlatformSupport } from '@/lib/auth/platform-support';
+import { assertModerationConsolePerson } from '@/lib/auth/moderation-console-gate';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { codedBadRequest, codedNotFound } from '@/lib/errors/types';
 import { RestoreContentSchema } from '@/lib/schemas';
@@ -48,7 +48,7 @@ export const POST = withApiErrorHandling(
     requirePermission<{ tenantSlug: string }>(
         'admin.manage',
         async (req: NextRequest, _routeArgs, ctx) => {
-            assertPlatformSupport(ctx);
+            assertModerationConsolePerson(ctx);
 
             let raw: unknown;
             try {

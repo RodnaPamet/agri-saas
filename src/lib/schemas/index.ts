@@ -2485,6 +2485,25 @@ export const ActOnNoticeSchema = z.object({
             + 'which member to lock out is a judgement rather than a lookup.',
     });
 
+/**
+ * Suspend an account — the body BOTH suspension doors parse (keyed
+ * `/api/admin/moderation/suspensions` and the console's session twin). One
+ * spelling, so the console's payload is checked against what the route reads.
+ *
+ * `reason` is REQUIRED since #1667: it is the `rationale` of the
+ * `ModerationAction` the route records, encrypted at rest and what the Art 17
+ * statement is composed from. It used to be optional and was discarded.
+ */
+export const SuspendAccountSchema = z.object({
+    userId: z.string().min(1).max(200),
+    reason: z.string().min(1).max(MODERATION_RATIONALE_MAX),
+}).strip();
+
+/** Lift a suspension. A BODY rather than a path parameter, so a third party's id stays out of URLs. */
+export const LiftSuspensionSchema = z.object({
+    userId: z.string().min(1).max(200),
+}).strip();
+
 export const QueueStatementSchema = z.object({
     actionId: z.string().min(1).max(200),
     recipientUserId: z.string().min(1).max(200),
