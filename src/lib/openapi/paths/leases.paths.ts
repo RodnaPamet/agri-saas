@@ -111,22 +111,24 @@ export function registerLeasePaths(registry: OpenAPIRegistry): void {
         params: TenantParams,
         success: {
             status: 200,
-            description: 'The leases.',
-            schema: z.array(
-                LeaseSchema.extend({
-                    parcel: z
-                        .object({
-                            id: z.string(),
-                            name: z.string(),
-                            location: z.object({ id: z.string(), name: z.string() }).nullable(),
-                        })
-                        .optional(),
-                    paidPerPerson: z.boolean().openapi({
-                        description:
-                            'Its парцели and their owners are in the register, so its rent is paid out per person (`recordRentPayout`) and `recordLeasePayment` refuses it.',
+            description: 'The leases, wrapped in `{ leases }`.',
+            schema: z.object({
+                leases: z.array(
+                    LeaseSchema.extend({
+                        parcel: z
+                            .object({
+                                id: z.string(),
+                                name: z.string(),
+                                location: z.object({ id: z.string(), name: z.string() }).nullable(),
+                            })
+                            .optional(),
+                        paidPerPerson: z.boolean().openapi({
+                            description:
+                                'Its парцели and their owners are in the register, so its rent is paid out per person (`recordRentPayout`) and `recordLeasePayment` refuses it.',
+                        }),
                     }),
-                }),
-            ),
+                ),
+            }),
         },
     });
 
@@ -142,7 +144,7 @@ export function registerLeasePaths(registry: OpenAPIRegistry): void {
         tags: ['Leases'],
         params: TenantParams,
         body: TenantLeaseCreateSchema,
-        success: { status: 200, description: 'The created lease.', schema: LeaseSchema },
+        success: { status: 201, description: 'The created lease.', schema: LeaseSchema },
     });
 
     op(registry, {
@@ -156,14 +158,16 @@ export function registerLeasePaths(registry: OpenAPIRegistry): void {
         params: TenantParams,
         success: {
             status: 200,
-            description: 'The options.',
-            schema: z.array(
-                z.object({
-                    id: z.string(),
-                    name: z.string(),
-                    location: z.object({ id: z.string(), name: z.string() }).nullable(),
-                }),
-            ),
+            description: 'The options, wrapped in `{ parcels }`.',
+            schema: z.object({
+                parcels: z.array(
+                    z.object({
+                        id: z.string(),
+                        name: z.string(),
+                        location: z.object({ id: z.string(), name: z.string() }).nullable(),
+                    }),
+                ),
+            }),
         },
     });
 
@@ -206,7 +210,7 @@ export function registerLeasePaths(registry: OpenAPIRegistry): void {
         description:
             'Newest settlement first.\n\n'
             + 'Raises NO lease-specific refusal, and that is worth knowing rather than '
-            + 'discovering: an unknown `leaseId` returns an EMPTY ARRAY, not a 404. So a '
+            + 'discovering: an unknown `leaseId` answers with an EMPTY `payments`, not a 404. So a '
             + 'client cannot tell "this lease has no payments" from "there is no such '
             + 'lease" on this operation, and must not render the empty case as proof the '
             + 'lease exists. The write operations below do distinguish them.',
@@ -214,8 +218,8 @@ export function registerLeasePaths(registry: OpenAPIRegistry): void {
         params: LeaseParams,
         success: {
             status: 200,
-            description: 'The payments.',
-            schema: z.array(LeasePaymentRowSchema),
+            description: 'The payments, wrapped in `{ payments }`.',
+            schema: z.object({ payments: z.array(LeasePaymentRowSchema) }),
         },
     });
 
@@ -232,7 +236,7 @@ export function registerLeasePaths(registry: OpenAPIRegistry): void {
         tags: ['Leases'],
         params: LeaseParams,
         body: LeasePaymentSchema,
-        success: { status: 200, description: 'The recorded payment.', schema: LeasePaymentRowSchema },
+        success: { status: 201, description: 'The recorded payment.', schema: LeasePaymentRowSchema },
     });
 
     op(registry, {
