@@ -129,7 +129,7 @@ describe('the budget reservation counts and never carries an answer', () => {
         let seen: string[] = [];
         const [ra, rb] = await Promise.all([
             withAiBudget(a, 100, async () => {
-                seen = await (mockRedis as RedisMock).zrange(reservationKey('t1'), 0, -1);
+                seen = await (mockRedis as InstanceType<typeof RedisMock>).zrange(reservationKey('t1'), 0, -1);
                 return 'answer for u-a';
             }),
             withAiBudget(b, 100, async () => 'answer for u-b'),
