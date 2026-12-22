@@ -4068,6 +4068,16 @@ farm, best-effort, never for one's own code, recording `farmTenantId`. The flag
 is resolved for the code's OWNER, not the anonymous visitor — a cohort row
 answers off for a null user.
 
+**The attribution cookie has TWO writers and one helper** (`setReferralCookie`,
+`src/lib/referrals/cookie.ts`): the beacon, and `GET /r/{code}/start` — the
+page's «Регистрирайте стопанство» link, which sets the cookie and 303s to
+`/start` so a tap before the beacon's script has run still credits the
+inviter. The redirect counts NO open (the beacon alone counts «Отворили») and
+sets the cookie for any well-formed code, like the beacon; liveness and one's
+own code are refused at attribution. Staff-facing copy says «Заявки за
+обаждане», not «за достъп»: once registration is open a lead may want a call,
+not a key.
+
 ### P10.8 — «Предположение на ИИ», and why the photo is never stored
 
 `POST /api/t/{slug}/photo-hint` (multipart `photo`) answers a cautious hint from
