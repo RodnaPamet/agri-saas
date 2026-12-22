@@ -560,9 +560,11 @@ describe('a typed (platform) price wins in Trends (owner ruling #1587)', () => {
         expect(selectPrimaryGroup(groupSeriesByRegionUnit([bulletin, empty]))?.unit).toBe('EUR/1000l');
     });
 
-    it('is labelled and aged as typing, never as "Other source"', () => {
+    it('is labelled as the team\'s typing and aged like it, never as "Other source"', () => {
         const t = typed(SOURCE_PLATFORM, 'EUR/t', [['2025-06-01', 700]]);
-        expect(sourceLabelKey(SOURCE_PLATFORM)).toBe('manual');
+        expect(sourceLabelKey(SOURCE_PLATFORM)).toBe('platform');
+        expect(sourceLabelKey('zarnoborsa')).toBe('zarnoborsa');
+        expect(sourceLabelKey('mzh')).toBe('mzh');
         expect(isManualSeries(t)).toBe(true);
         expect(staleAfterDaysForSource(SOURCE_PLATFORM)).toBe(staleAfterDaysForSource(SOURCE_MANUAL));
     });

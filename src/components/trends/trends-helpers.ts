@@ -34,6 +34,10 @@ export const SOURCE_MANUAL = 'manual';
  * Trends payload already omits a cleared override.
  */
 export const SOURCE_PLATFORM = 'platform';
+/** ZarnoBorsa — the Bulgarian grain exchange's daily EXW/FOB quotes (#3081). */
+export const SOURCE_ZARNOBORSA = 'zarnoborsa';
+/** МЗХ weekly purchase-price bulletin (#3136). */
+export const SOURCE_MZH = 'mzh';
 /** EC Weekly Oil Bulletin — road diesel. */
 export const SOURCE_OIL_BULLETIN = 'oil-bulletin';
 /** World Bank Pink Sheet — urea + DAP. */
@@ -55,6 +59,9 @@ export type SourceLabelKey =
     | 'manual'
     | 'oilBulletin'
     | 'worldBank'
+    | 'zarnoborsa'
+    | 'mzh'
+    | 'platform'
     | 'other';
 
 export function sourceLabelKey(source: string): SourceLabelKey {
@@ -68,10 +75,15 @@ export function sourceLabelKey(source: string): SourceLabelKey {
         case SOURCE_BARCHART:
             return 'futures';
         case SOURCE_MANUAL:
-        case SOURCE_PLATFORM:
-            // Both are somebody's typing, and say so — «Въведена ръчно» rather
-            // than "Other source", which is where a typed override landed.
             return 'manual';
+        case SOURCE_PLATFORM:
+            // «Въведена от екипа на Agrent» — a typed override, named as the
+            // team's typing rather than "Other source", where it used to land.
+            return 'platform';
+        case SOURCE_ZARNOBORSA:
+            return 'zarnoborsa';
+        case SOURCE_MZH:
+            return 'mzh';
         case SOURCE_OIL_BULLETIN:
             return 'oilBulletin';
         case SOURCE_WORLD_BANK:

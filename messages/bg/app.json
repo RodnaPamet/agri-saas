@@ -6560,7 +6560,10 @@
             "futures": "Фючърси (със закъснение)",
             "manual": "Въведено ръчно",
             "oilBulletin": "Петролен бюлетин на ЕС",
-            "worldBank": "Световна банка"
+            "worldBank": "Световна банка",
+            "zarnoborsa": "ЗърноБорса",
+            "mzh": "МЗХ",
+            "platform": "Въведена от екипа на Agrent"
         },
         "chartAria": "Ценова тенденция за {commodity} ({unit})",
         "empty": {
