@@ -72,7 +72,13 @@ import { makeAuthorLabel } from '@/lib/channels/author-label';
 import { commodityLabel } from '@/lib/market/commodity-label';
 import { formatDate } from '@/lib/format-date';
 import { cardOpenHref, composeCardText, type CardCopy } from '@/lib/channels/card-text';
+import {
+    channelAttachmentView,
+    type AttachmentLabels,
+    type ChannelAttachmentWire,
+} from '@/lib/channels/attachment-view';
 
+import { useChannelPostSafety } from '../channel-post-safety';
 import { DisplayNamePrompt } from './DisplayNamePrompt';
 
 interface PostWire {
@@ -100,6 +106,11 @@ interface PostWire {
      * every future reader.
      */
     card: { kind: string; payload: Record<string, unknown> | null; unavailable?: boolean } | null;
+    /**
+     * P9.6's photograph or voice note — metadata only; the bytes come from the
+     * membership-checked egress route. Null on text-only and hidden posts.
+     */
+    attachment?: ChannelAttachmentWire | null;
 }
 
 interface FeedWire {
@@ -121,12 +132,24 @@ export function ChannelFeedClient({
     tenantSlug,
     channelId,
     myUserId,
+    personBlocksEnabled = false,
 }: {
     tenantSlug: string;
     channelId: string;
     myUserId: string;
+    /** `social.person-blocks`, resolved on the server page. */
+    personBlocksEnabled?: boolean;
 }) {
     const t = useTranslations('channels');
+    const tChat = useTranslations('chat');
+    const attachmentLabels: AttachmentLabels = React.useMemo(
+        () => ({
+            photo: tChat('photoAttachment'),
+            voice: tChat('voiceAttachment'),
+            membersOnly: tChat('attachmentMembersOnly'),
+        }),
+        [tChat],
+    );
     // The SAME namespace the exchange resolves commodity names from, so a
     // crop is called one thing across the product.
     const tCommodity = useTranslations('trends.commodities');
@@ -316,13 +339,42 @@ export function ChannelFeedClient({
         [authorLabel, cardCopy, t],
     );
 
-    const messages: TimelineMessage[] = React.useMemo(() => {
-        const newestFirst = [
+    const allPosts: PostWire[] = React.useMemo(
+        () => [
             ...(data?.posts ?? []),
             ...(sameChannel ? older!.rows.filter(
                 (p) => !(data?.posts ?? []).some((q) => q.id === p.id),
             ) : []),
-        ];
+        ],
+        [data, older, sameChannel],
+    );
+
+    // Reporting and blocking — the rules live in the hook, shared with the
+    // permalink/thread page.
+    const safety = useChannelPostSafety({
+        posts: allPosts,
+        myUserId,
+        personBlocksEnabled,
+        // The blocked person's posts leave this feed in the QUERY
+        // (`blockedByMe`), so the loaded older pages are stale too: drop them
+        // and refetch rather than filter here, which would be a second
+        // spelling of the server's rule.
+        onBlocked: () => {
+            setOlder(null);
+            void mutate();
+        },
+    });
+    const { isBlockable } = safety;
+    const channelKnown = Boolean(channel);
+    const joined = channel?.joined === true;
+    const banned = channel?.banned === true;
+    const membership = React.useMemo(
+        () => (channelKnown ? { joined, banned } : undefined),
+        [channelKnown, joined, banned],
+    );
+
+    const messages: TimelineMessage[] = React.useMemo(() => {
+        const newestFirst = allPosts;
         // ONE reversal, here. See the header: the API is newest-first and the
         // timeline is oldest-first, and this is where the two orders meet.
         return newestFirst
@@ -346,8 +398,10 @@ export function ChannelFeedClient({
                 // `authorTenantId`), so this is the label the reader sees
                 // rather than an override of one.
                 ...cardOrAuthor(p),
+                attachment: channelAttachmentView(p, membership, attachmentLabels),
+                blockable: isBlockable(p),
             }));
-    }, [data, older, sameChannel, cardOrAuthor]);
+    }, [allPosts, cardOrAuthor, membership, attachmentLabels, isBlockable]);
 
 
     const canPost = channel?.joined === true && channel?.banned !== true;
@@ -425,8 +479,10 @@ export function ChannelFeedClient({
                             messages={messages}
                             myUserId={myUserId}
                             className="min-h-0 flex-1"
+                            {...safety.timelineProps}
                         />
                     )}
+                    {safety.dialogs}
                     {canPost ? (
                         <div className="shrink-0 space-y-default pt-default">
                             {/*
