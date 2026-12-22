@@ -459,9 +459,9 @@ const ROOT = path.resolve(__dirname, '../..');
 // notice already decided refreshes the queue and says so, not a generic error.
 // 305 → 306 (AI consent): `ai-consent-gate` — the consent question before the
 // first AI request, at both viewports.
-// 305 → 306 (P10.4): `home-blocks.test.tsx` — the «Начало» blocks on «Табло»,
-// banked for an `off` block rendering nothing and `restricted`/`unavailable`
-// never reading as an empty list, at both viewports.
+// 305 → 306 (P10.4): `home-blocks.test.tsx` — the person blocks on «Табло»,
+// banked for an `off` block rendering nothing and `unavailable` never reading
+// as an empty list, at both viewports.
 // Lowered 306 → 305 before that, when the bottom-bar trial was retired (owner
 // ruling 2026-12-21): `nav-trial-card.test.tsx` went with the layout switch it
 // rendered, which nothing mounts any more.
