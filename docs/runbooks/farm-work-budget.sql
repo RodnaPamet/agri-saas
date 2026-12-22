@@ -18,8 +18,10 @@
 --
 -- WINDOWS: `launch` is a UTC timestamp — the moment `LAUNCH_OPENED` was
 -- appended to the `launch` chain. BEFORE is [launch − 30 days, launch),
--- AFTER is [launch, launch + 30 days). Do not run it before launch + 30 days:
--- a short AFTER window reads as a drop.
+-- AFTER is [launch, launch + 30 days). Run it between launch + 30 days and
+-- launch + 60 days: earlier, a short AFTER window reads as a drop; later,
+-- `UsageEvent` rows from the BEFORE window (deleted after 90 days) are gone
+-- and section 3 reads as a rise.
 --
 --   sudo docker exec -i agrent-db sh -c 'psql -v ON_ERROR_STOP=1 \
 --     -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
@@ -40,6 +42,12 @@ SELECT '0.1' AS section, 'rls_bypassed' AS item,
 SELECT '0.2' AS section, 'after_window_complete' AS item,
        (now() AT TIME ZONE 'UTC' >= (:'launch'::timestamp + interval '30 days'))::text AS value;
 
+-- 0.2b The BEFORE window's UsageEvent rows still exist. They are deleted after
+-- 90 days, so past launch + 60 days section 3 loses its baseline. If `false`,
+-- read sections 2 and 4 only.
+SELECT '0.2b' AS section, 'usage_events_before_window_retained' AS item,
+       (now() AT TIME ZONE 'UTC' < (:'launch'::timestamp + interval '60 days'))::text AS value;
+
 -- 0.3 Denominators, so an empty table is not read as "no work".
 SELECT '0.3' AS section, 'log_entry_rows_all_time' AS item, count(*)::text AS value FROM "LogEntry"
 UNION ALL
@@ -51,9 +59,13 @@ SELECT '0.3', 'usage_event_rows_all_time', count(*)::text FROM "UsageEvent";
 -- SAME-FARM comparison: farms that already existed when the BEFORE window
 -- opened. New farms arriving after launch would otherwise inflate AFTER and
 -- hide a drop among the farms that were already working.
+-- A farm soft-deleted AFTER launch stays in the cohort: dropping it would
+-- remove its BEFORE work too and hide exactly the loss the budget measures.
+-- `cohort_farms_deleted_since_launch` says how many such farms there are.
 -- Inlined into every query below rather than a temp table: a READ ONLY
 -- transaction refuses every CREATE, temporary ones included.
-SELECT '1' AS section, 'cohort_farms' AS item, count(*)::text AS value FROM (SELECT id FROM "Tenant" WHERE "createdAt" < (:'launch'::timestamp - interval '30 days') AND "deletedAt" IS NULL) cohort;
+SELECT '1' AS section, 'cohort_farms_deleted_since_launch' AS item, count(*)::text AS value FROM "Tenant" WHERE "createdAt" < (:'launch'::timestamp - interval '30 days') AND "deletedAt" >= :'launch'::timestamp;
+SELECT '1' AS section, 'cohort_farms' AS item, count(*)::text AS value FROM (SELECT id FROM "Tenant" WHERE "createdAt" < (:'launch'::timestamp - interval '30 days') AND ("deletedAt" IS NULL OR "deletedAt" >= :'launch'::timestamp)) cohort;
 
 -- ── 2. Rows created, per window ───────────────────────────────────────────────
 -- Journal entries as the JOURNAL counts them: what a person wrote, so not the
@@ -67,27 +79,27 @@ WITH w AS (
 )
 SELECT '2' AS section, 'journal_entries_before' AS item, count(*)::text AS value
 FROM "LogEntry" e, w
-WHERE e."tenantId" IN (SELECT id FROM "Tenant" WHERE "createdAt" < (:'launch'::timestamp - interval '30 days') AND "deletedAt" IS NULL)
+WHERE e."tenantId" IN (SELECT id FROM "Tenant" WHERE "createdAt" < (:'launch'::timestamp - interval '30 days') AND ("deletedAt" IS NULL OR "deletedAt" >= :'launch'::timestamp))
   AND e."isSampleData" = false
   AND NOT (e."operationParcelId" IS NOT NULL AND e."recordedInDiary" = false)
   AND e."createdAt" >= w.b0 AND e."createdAt" < w.b1
 UNION ALL
 SELECT '2', 'journal_entries_after', count(*)::text
 FROM "LogEntry" e, w
-WHERE e."tenantId" IN (SELECT id FROM "Tenant" WHERE "createdAt" < (:'launch'::timestamp - interval '30 days') AND "deletedAt" IS NULL)
+WHERE e."tenantId" IN (SELECT id FROM "Tenant" WHERE "createdAt" < (:'launch'::timestamp - interval '30 days') AND ("deletedAt" IS NULL OR "deletedAt" >= :'launch'::timestamp))
   AND e."isSampleData" = false
   AND NOT (e."operationParcelId" IS NOT NULL AND e."recordedInDiary" = false)
   AND e."createdAt" >= w.b1 AND e."createdAt" < w.b2
 UNION ALL
 SELECT '2', 'farm_tasks_before', count(*)::text
 FROM "Task" t, w
-WHERE t."tenantId" IN (SELECT id FROM "Tenant" WHERE "createdAt" < (:'launch'::timestamp - interval '30 days') AND "deletedAt" IS NULL)
+WHERE t."tenantId" IN (SELECT id FROM "Tenant" WHERE "createdAt" < (:'launch'::timestamp - interval '30 days') AND ("deletedAt" IS NULL OR "deletedAt" >= :'launch'::timestamp))
   AND t."type" IN ('FARM_TASK', 'FIELD_OPERATION')
   AND t."createdAt" >= w.b0 AND t."createdAt" < w.b1
 UNION ALL
 SELECT '2', 'farm_tasks_after', count(*)::text
 FROM "Task" t, w
-WHERE t."tenantId" IN (SELECT id FROM "Tenant" WHERE "createdAt" < (:'launch'::timestamp - interval '30 days') AND "deletedAt" IS NULL)
+WHERE t."tenantId" IN (SELECT id FROM "Tenant" WHERE "createdAt" < (:'launch'::timestamp - interval '30 days') AND ("deletedAt" IS NULL OR "deletedAt" >= :'launch'::timestamp))
   AND t."type" IN ('FARM_TASK', 'FIELD_OPERATION')
   AND t."createdAt" >= w.b1 AND t."createdAt" < w.b2;
 
@@ -104,7 +116,7 @@ SELECT '3' AS section,
        u."name" || CASE WHEN u."at" < w.b1 THEN '_before' ELSE '_after' END AS item,
        count(*)::text AS value
 FROM "UsageEvent" u, w
-WHERE u."tenantId" IN (SELECT id FROM "Tenant" WHERE "createdAt" < (:'launch'::timestamp - interval '30 days') AND "deletedAt" IS NULL)
+WHERE u."tenantId" IN (SELECT id FROM "Tenant" WHERE "createdAt" < (:'launch'::timestamp - interval '30 days') AND ("deletedAt" IS NULL OR "deletedAt" >= :'launch'::timestamp))
   AND u."name" IN ('treatment_saved', 'activity_saved', 'task_created', 'task_closed')
   AND u."at" >= w.b0 AND u."at" < w.b2
 GROUP BY u."name", (u."at" < w.b1)
@@ -119,18 +131,18 @@ WITH w AS (
            (:'launch'::timestamp + interval '30 days') AS b2
 ), c AS (
     SELECT
-        (SELECT count(*) FROM "LogEntry" e, w WHERE e."tenantId" IN (SELECT id FROM "Tenant" WHERE "createdAt" < (:'launch'::timestamp - interval '30 days') AND "deletedAt" IS NULL)
+        (SELECT count(*) FROM "LogEntry" e, w WHERE e."tenantId" IN (SELECT id FROM "Tenant" WHERE "createdAt" < (:'launch'::timestamp - interval '30 days') AND ("deletedAt" IS NULL OR "deletedAt" >= :'launch'::timestamp))
             AND e."isSampleData" = false
             AND NOT (e."operationParcelId" IS NOT NULL AND e."recordedInDiary" = false)
             AND e."createdAt" >= w.b0 AND e."createdAt" < w.b1) AS jb,
-        (SELECT count(*) FROM "LogEntry" e, w WHERE e."tenantId" IN (SELECT id FROM "Tenant" WHERE "createdAt" < (:'launch'::timestamp - interval '30 days') AND "deletedAt" IS NULL)
+        (SELECT count(*) FROM "LogEntry" e, w WHERE e."tenantId" IN (SELECT id FROM "Tenant" WHERE "createdAt" < (:'launch'::timestamp - interval '30 days') AND ("deletedAt" IS NULL OR "deletedAt" >= :'launch'::timestamp))
             AND e."isSampleData" = false
             AND NOT (e."operationParcelId" IS NOT NULL AND e."recordedInDiary" = false)
             AND e."createdAt" >= w.b1 AND e."createdAt" < w.b2) AS ja,
-        (SELECT count(*) FROM "Task" t, w WHERE t."tenantId" IN (SELECT id FROM "Tenant" WHERE "createdAt" < (:'launch'::timestamp - interval '30 days') AND "deletedAt" IS NULL)
+        (SELECT count(*) FROM "Task" t, w WHERE t."tenantId" IN (SELECT id FROM "Tenant" WHERE "createdAt" < (:'launch'::timestamp - interval '30 days') AND ("deletedAt" IS NULL OR "deletedAt" >= :'launch'::timestamp))
             AND t."type" IN ('FARM_TASK', 'FIELD_OPERATION')
             AND t."createdAt" >= w.b0 AND t."createdAt" < w.b1) AS tb,
-        (SELECT count(*) FROM "Task" t, w WHERE t."tenantId" IN (SELECT id FROM "Tenant" WHERE "createdAt" < (:'launch'::timestamp - interval '30 days') AND "deletedAt" IS NULL)
+        (SELECT count(*) FROM "Task" t, w WHERE t."tenantId" IN (SELECT id FROM "Tenant" WHERE "createdAt" < (:'launch'::timestamp - interval '30 days') AND ("deletedAt" IS NULL OR "deletedAt" >= :'launch'::timestamp))
             AND t."type" IN ('FARM_TASK', 'FIELD_OPERATION')
             AND t."createdAt" >= w.b1 AND t."createdAt" < w.b2) AS ta
 )

@@ -316,7 +316,7 @@ describe('deliberately-rowless flag keys (#2841)', () => {
     });
 
     it('the list is tiny, and each entry is a ruling somebody made', () => {
-        // Two today. A growing list means absences are being excused rather
+        // Four today. A growing list means absences are being excused rather
         // than decided, which is how this stops meaning anything.
         expect(DELIBERATELY_ROWLESS_FLAG_KEYS.length).toBeLessThanOrEqual(4);
         // CONTROL: and it is not empty, so the assertion above is not

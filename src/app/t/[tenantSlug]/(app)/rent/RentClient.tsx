@@ -56,6 +56,8 @@ interface LeaseRow {
     endDate: string | null;
     documentRef: string | null;
     notes: string | null;
+    /** Its rent is paid out per person on «Рента за година» (#3636). */
+    paidPerPerson: boolean;
     parcel: {
         id: string;
         name: string;
@@ -465,7 +467,17 @@ export function RentClient({
                 </div>
             </ListPageShell.Body>
 
-            {parcelsFor ? <LeaseParcelsModal lease={parcelsFor} onClose={() => setParcelsFor(null)} /> : null}
+            {parcelsFor ? (
+                <LeaseParcelsModal
+                    lease={parcelsFor}
+                    // Which парцели a contract lists decides whether it is paid per person.
+                    onSaved={() => {
+                        void leasesQ.mutate();
+                        void rentRollQ.mutate();
+                    }}
+                    onClose={() => setParcelsFor(null)}
+                />
+            ) : null}
             <Modal
                 showModal={showModal}
                 setShowModal={setShowModal}
@@ -519,6 +531,7 @@ export function RentClient({
                                     leaseId={editingId}
                                     rentUnit={form.rentUnit || null}
                                     canWrite={permissions.canWrite}
+                                    paidPerPerson={leases.find((l) => l.id === editingId)?.paidPerPerson}
                                     onChanged={() => { void rentRollQ.mutate(); }}
                                 />
                             ) : null}

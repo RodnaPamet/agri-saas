@@ -277,7 +277,80 @@ const FieldBriefingPayload = z
             '`briefing: null` alone cannot tell these apart.',
     });
 
+// ─── /dashboard/home (P10.4) ──────────────────────────────────────────
+
+const HomeBlockState = z.enum(['ok', 'off', 'unavailable']).openapi({
+    description:
+        '`ok` — read; an empty list then means "nothing to show". `off` — a flag ' +
+        'says this block does not exist for the caller: render NOTHING, not an empty card. ' +
+        '`unavailable` — the server could not read this block; the other block is ' +
+        'unaffected. Treat an unrecognised value as `unavailable`.',
+});
+
+const HomeAwaitingAnswer = z
+    .object({
+        state: HomeBlockState,
+        items: z.array(
+            z.object({
+                conversationId: z.string().openapi({ description: 'A direct conversation id; open it at the DM thread.' }),
+                lastMessageAt: z.string().datetime(),
+                preview: z.string().nullable().openapi({ description: 'The newest message text, or null when it was deleted.' }),
+            }),
+        ),
+        truncated: z.boolean().openapi({
+            description: 'True when only the caller\'s newest 20 conversations were checked and more exist.',
+        }),
+    })
+    .openapi('HomeAwaitingAnswerBlock');
+
+const HomeTopThreads = z
+    .object({
+        state: HomeBlockState,
+        items: z.array(
+            z.object({
+                postId: z.string(),
+                channelId: z.string(),
+                channelNameBg: z.string(),
+                channelNameEn: z.string(),
+                kind: z.string(),
+                body: z.string().openapi({ description: 'Empty for a photo-only post.' }),
+                replyCount: z.number().int(),
+                createdAt: z.string().datetime(),
+                resolved: z.boolean(),
+            }),
+        ),
+    })
+    .openapi('HomeTopThreadsBlock');
+
+const HomeBlocksPayload = z
+    .object({
+        generatedAt: z.string().datetime(),
+        awaitingAnswer: HomeAwaitingAnswer,
+        topThreads: HomeTopThreads,
+    })
+    .openapi('HomeBlocks');
+
 export function registerDashboardPaths(registry: OpenAPIRegistry): void {
+    op(registry, {
+        method: 'get',
+        path: '/api/t/{tenantSlug}/dashboard/home',
+        operationId: 'getHomeBlocks',
+        summary: 'The person blocks on the farm dashboard («Табло»)',
+        description:
+            'P10.4. One read for two blocks: direct-message requests awaiting the caller\'s ' +
+            'answer («Чакат отговор»), and the busiest threads in channels the caller has ' +
+            'JOINED («Активни теми»).\n\n' +
+            '**Each block carries its own `state`, and one block failing never fails the ' +
+            'other.** `off` means render nothing for that block. A block is `off` when its flag ' +
+            '(`social.direct-messages`, `social.channels`) is off for the caller, or when the ' +
+            'credential is an API key. `awaitingAnswer` depends on no module. Top threads never ' +
+            'suggests a channel the caller has not joined. `Cache-Control: no-store` — the DM ' +
+            'block carries message text.',
+        tags: ['Dashboard'],
+        params: TenantParams,
+        success: { status: 200, description: 'The two blocks.', schema: HomeBlocksPayload },
+    });
+
     op(registry, {
         method: 'get',
         path: '/api/t/{tenantSlug}/dashboard/ag',
