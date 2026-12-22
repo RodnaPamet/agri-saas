@@ -148,7 +148,7 @@ them) or for ever.
 | Registry models | `ReferralCode`, `ReferralAttribution` (`ReferralLead` is tenantless but names no user — see gap G-09) |
 | Basis | Art 6(1)(a) consent captured on `/r/{code}` |
 | Recipients | platform OWNER/ADMINs; X3/X4 for the count-only alert |
-| Retention | **no automated deletion** of leads — staff delete by hand (`deleteReferralLead`); tracked in #3653. Code and attributions deleted on the inviter's erasure |
+| Retention | leads deleted 180 days after the request (`referral-lead-retention`, #3696; #3653 closed), or earlier by staff (`deleteReferralLead`). Code and attributions deleted on the inviter's erasure |
 | Transfers | none beyond X1 |
 
 ### P7 — AI photo hint
