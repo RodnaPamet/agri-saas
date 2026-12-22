@@ -278,7 +278,10 @@ describeFn('erasure reaches tenant-scoped personal data', () => {
         });
 
         await db.user.update({
-            where: { id: erased.userId }, data: { aiConsentAt: new Date(), aiConsentVersion: 'v-test' },
+            where: { id: erased.userId }, data: {
+                aiConsentAt: new Date(), aiConsentVersion: 'v-test',
+                aiExtraDataConsentAt: new Date(), aiExtraDataConsentVersion: 'v-test',
+            },
         });
         const turnsBefore = await db.assistantTurn.count({ where: { conversationId: seeded.a!.AssistantConversation! } });
         expect(turnsBefore).toBe(1);
@@ -291,8 +294,14 @@ describeFn('erasure reaches tenant-scoped personal data', () => {
         expect(await db.assistantTurn.count({ where: { conversationId: seeded.b!.AssistantConversation! } })).toBe(1);
         // A consent records nothing about anyone once the person is gone.
         expect(await db.user.findUnique({
-            where: { id: erased.userId }, select: { aiConsentAt: true, aiConsentVersion: true },
-        })).toEqual({ aiConsentAt: null, aiConsentVersion: null });
+            where: { id: erased.userId }, select: {
+                aiConsentAt: true, aiConsentVersion: true,
+                aiExtraDataConsentAt: true, aiExtraDataConsentVersion: true,
+            },
+        })).toEqual({
+            aiConsentAt: null, aiConsentVersion: null,
+            aiExtraDataConsentAt: null, aiExtraDataConsentVersion: null,
+        });
 
         const gone: string[] = [];
         const kept: string[] = [];

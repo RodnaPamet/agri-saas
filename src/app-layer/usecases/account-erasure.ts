@@ -501,6 +501,8 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
                 // records nothing about anyone (screening, 2026-12-22).
                 aiConsentAt: null,
                 aiConsentVersion: null,
+                aiExtraDataConsentAt: null,
+                aiExtraDataConsentVersion: null,
                 deletionRequestedAt: null,
                 pseudonymisedAt: new Date(),
                 // Any live credential is already gone with `Account` and
