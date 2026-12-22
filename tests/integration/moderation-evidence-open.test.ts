@@ -25,6 +25,7 @@ jest.mock('@/lib/audit/platform-audit-writer', () => {
 });
 
 import prisma from '@/lib/prisma';
+import { actOnNotice, listNotices } from '@/app-layer/usecases/moderation';
 import { openNoticeEvidence, NO_SNAPSHOT, COPY_UNREADABLE } from '@/app-layer/usecases/moderation-evidence';
 import { encryptField } from '@/lib/security/encryption';
 import { DB_URL, DB_AVAILABLE } from './db-helper';
@@ -84,6 +85,8 @@ describeFn('#3758 — opening a notice’s saved copy', () => {
     afterEach(() => { mockFailAppend = false; });
     afterAll(async () => {
         if (reports.length) {
+            await raw.$executeRawUnsafe(`DELETE FROM "StatementOfReasons" WHERE "actionId" IN (SELECT "id" FROM "ModerationAction" WHERE "reportId" = ANY($1::text[]))`, reports);
+            await raw.$executeRawUnsafe(`DELETE FROM "ModerationAction" WHERE "reportId" = ANY($1::text[])`, reports);
             await raw.$executeRawUnsafe(`DELETE FROM "ReportSnapshot" WHERE "reportId" = ANY($1::text[])`, reports);
             await raw.$executeRawUnsafe(`DELETE FROM "ContentReport" WHERE "id" = ANY($1::text[])`, reports);
         }
@@ -217,5 +220,17 @@ describeFn('#3758 — opening a notice’s saved copy', () => {
             code: 'MODERATION_NOTICE_NOT_FOUND', status: 404,
         });
         expect(await openings(noticeId)).toHaveLength(0);
+    });
+
+    it('the queue shows a decided notice’s action id — what restore and statements ask for', async () => {
+        const noticeId = await fileNotice(`el-${randomUUID()}`, `u-r-${randomUUID()}`);
+        const before = (await listNotices({ status: 'RECEIVED', limit: 200 })).find((n) => n.id === noticeId);
+        expect(before?.latestAction).toBeNull();
+
+        const { actionId } = await actOnNotice({
+            reportId: noticeId, actionKind: 'NONE', rationale: 'nothing to act on', actor: KEY,
+        });
+        const after = (await listNotices({ status: 'REJECTED', limit: 200 })).find((n) => n.id === noticeId);
+        expect(after?.latestAction).toEqual({ id: actionId, actionKind: 'NONE' });
     });
 });

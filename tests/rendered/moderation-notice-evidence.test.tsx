@@ -36,6 +36,7 @@ const notice = (id: string, snapshot: { capturedAt: string; captureError: string
     snapshot,
     subjectNoticeCount: 1,
     farm: null,
+    latestAction: id === 'cr-failed' ? { id: 'ma-decided-1', actionKind: 'NONE' } : null,
 });
 
 jest.mock('@/lib/hooks/use-tenant-swr', () => ({
@@ -58,9 +59,10 @@ jest.mock('@/lib/tenant-context-provider', () => ({
     useTenantApiUrl: () => (p: string) => `/api/t/platform${p}`,
 }));
 const apiGet = jest.fn();
+const apiPost = jest.fn();
 jest.mock('@/lib/api-client', () => ({
     apiGet: (...a: unknown[]) => apiGet(...a),
-    apiPost: jest.fn(),
+    apiPost: (...a: unknown[]) => apiPost(...a),
 }));
 
 import { ModerationQueueClient } from '@/app/t/[tenantSlug]/(app)/admin/moderation/ModerationQueueClient';
@@ -77,7 +79,7 @@ function renderQueue() {
     );
 }
 
-beforeEach(() => apiGet.mockReset());
+beforeEach(() => { apiGet.mockReset(); apiPost.mockReset(); });
 
 describe('opening a notice’s saved copy', () => {
     it('is offered only where a copy was captured, and fetches nothing until asked', () => {
@@ -128,3 +130,30 @@ describe('opening a notice’s saved copy', () => {
         expect(within(retry.parentElement as HTMLElement).getByText(E.failure.UNRECORDED)).toBeInTheDocument();
     });
 });
+
+const QQ = messages.moderationQueue as unknown as {
+    decide: string; record: string; rationaleLabel: string; copyActionId: string;
+    outcome: Record<string, string>;
+};
+
+describe('the action id the restore and statement forms ask for', () => {
+    it('is shown, with a copy button, on a decided notice', () => {
+        renderQueue();
+        expect(screen.getByText('Action id: ma-decided-1')).toBeInTheDocument();
+        expect(screen.getAllByRole('button', { name: QQ.copyActionId })).toHaveLength(1);
+    });
+
+    it('is shown after a decision, from the POST’s answer', async () => {
+        apiPost.mockResolvedValueOnce({ actionId: 'ma-just-now', status: 'REJECTED' });
+        renderQueue();
+        fireEvent.click(screen.getAllByRole('button', { name: QQ.decide })[0]);
+        fireEvent.change(screen.getByRole('textbox', { name: new RegExp(QQ.rationaleLabel) }), {
+            target: { value: 'nothing to act on' },
+        });
+        fireEvent.click(screen.getByRole('button', { name: QQ.record }));
+        expect(await screen.findByText(QQ.outcome.ACTED)).toBeInTheDocument();
+        expect(screen.getByText('Action id: ma-just-now')).toBeInTheDocument();
+        expect(screen.getAllByRole('button', { name: QQ.copyActionId })).toHaveLength(2);
+    });
+});
+

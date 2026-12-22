@@ -8295,6 +8295,10 @@
         "noticeCount": "notices about this subject: {count}",
         "evidenceNone": "no evidence captured",
         "evidenceFailed": "evidence capture failed ({reason})",
+        "actionId": "Action id: {id}",
+        "copyActionId": "Copy the action id",
+        "actionIdCopied": "Action id copied",
+        "actionIdCopyFailed": "The action id could not be copied",
         "evidenceCaptured": "evidence captured",
         "evidence": {
             "open": "Open the saved copy",

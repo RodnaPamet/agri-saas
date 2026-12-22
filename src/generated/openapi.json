@@ -27763,6 +27763,25 @@
               "handleChanged"
             ],
             "description": "For a PROFILE notice, the farm a decision would ACT ON — the one its handle named when the notice was filed — as it stands now: its current public name and address. `handleChanged` is true when that address is no longer the `subjectId` the notifier reported, i.e. the farm renamed and the old address may now belong to a different farm, so a moderator must not judge the page at `/f/{subjectId}`. NULL for every other kind, and for a page that was not live when the notice was filed (a removal of such a notice refuses `MODERATION_SUBJECT_GONE`)."
+          },
+          "latestAction": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "actionKind": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "actionKind"
+            ],
+            "description": "The newest decision recorded on this notice, or NULL while it is undecided. Its `id` is the action id the restore and statement forms ask for."
           }
         },
         "required": [
@@ -27776,7 +27795,8 @@
           "detail",
           "snapshot",
           "subjectNoticeCount",
-          "farm"
+          "farm",
+          "latestAction"
         ]
       },
       "QueuedNotice": {
@@ -27869,6 +27889,25 @@
               "handleChanged"
             ],
             "description": "For a PROFILE notice, the farm a decision would ACT ON — the one its handle named when the notice was filed — as it stands now: its current public name and address. `handleChanged` is true when that address is no longer the `subjectId` the notifier reported, i.e. the farm renamed and the old address may now belong to a different farm, so a moderator must not judge the page at `/f/{subjectId}`. NULL for every other kind, and for a page that was not live when the notice was filed (a removal of such a notice refuses `MODERATION_SUBJECT_GONE`)."
+          },
+          "latestAction": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "actionKind": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "actionKind"
+            ],
+            "description": "The newest decision recorded on this notice, or NULL while it is undecided. Its `id` is the action id the restore and statement forms ask for."
           }
         },
         "required": [
@@ -27881,7 +27920,8 @@
           "anonymous",
           "detail",
           "snapshot",
-          "farm"
+          "farm",
+          "latestAction"
         ],
         "description": "A notice as the triage queue shows it."
       },
@@ -96164,7 +96204,7 @@
             }
           },
           "400": {
-            "description": "MODERATION_ACTION_NOT_FOUND, MODERATION_ACTION_NOT_REVERSIBLE or MODERATION_SUBJECT_GONE.",
+            "description": "MODERATION_ACTION_NOT_REVERSIBLE or MODERATION_SUBJECT_GONE.",
             "content": {
               "application/json": {
                 "schema": {
@@ -96194,7 +96234,7 @@
             }
           },
           "404": {
-            "description": "Not found, or not visible to this tenant.\n\nTwo codes here come from the TENANT RESOLVER rather than from any handler, so they are reachable on every `/api/t/**` route and are the ones worth switching on (#1712):\n\n- `TENANT_NOT_FOUND` — no such farm, OR a farm this caller may not see, OR one removed from the organisation. The three are DELIBERATELY indistinguishable and share one code: a response that told them apart would let a caller enumerate farms by slug. So do not offer \"check the address\" as though the farm were certainly absent — the honest message is that it is not available to this account.\n- `TENANT_IDENTIFIER_REQUIRED` — the request reached the resolver with neither a slug nor an id. In practice this means a session carrying no tenant, so re-authenticating or picking a farm is the way out rather than retrying. The 404 status is historical and kept on purpose: changing it would break a client that already handles 404 here, and the #1712 migration is about the LANGUAGE a farmer reads.\n\nBoth carried an English sentence and no code until #1712. The iOS client resolves display from `error.message` and has no `NOT_FOUND` entry, so an uncoded 404 reached a Bulgarian farmer as English — which is the whole reason these are coded rather than merely translated.",
+            "description": "MODERATION_ACTION_NOT_FOUND — no such action.",
             "content": {
               "application/json": {
                 "schema": {
@@ -101693,7 +101733,7 @@
       "post": {
         "operationId": "restoreRemovedContentFromConsole",
         "summary": "Reverse a content removal",
-        "description": "Writes a SECOND `ModerationAction` (`CONTENT_RESTORED`) rather than editing the first, and leaves `ContentReport.status` at ACTIONED: the notice WAS acted on and the action was later reversed, which is what the second row records. Moving the notice back to RECEIVED would put a decided notice into the triage queue and ask a moderator to decide it again.\n\n**`restored: false` is a SUCCESS.** The usecase is idempotent, so restoring something already visible reports `false` with a real `restoreActionId` — a client treating that as an error would make a double submit read as a failure. A NULL `restoreActionId` is the error, and it is a 404.\n\n**Two doors, and the door decides the ATTRIBUTION.** `/api/admin/moderation/notices` is gated by the one shared `PLATFORM_ADMIN_API_KEY` and sits in `PUBLIC_PATH_PREFIXES`, because the Edge calls `getToken()` and understands only a session cookie. A decision made through it can be attributed no further than `platform-key:<generation>` — so a regulator asking \"who decided this\" gets \"somebody holding the key\", and `PlatformAuditLog.actorUserId` is NULL. THIS route is session-gated — `admin.manage` AND the platform-support tenant, so it 404s everywhere else — and records `user:<userId>` from the verified session in both `moderatorRef` and `actorUserId`. The keyed route stays for scripts, and for an incident in which the session path is the broken thing.",
+        "description": "Writes a SECOND `ModerationAction` (`CONTENT_RESTORED`) rather than editing the first, and leaves `ContentReport.status` at ACTIONED: the notice WAS acted on and the action was later reversed, which is what the second row records. Moving the notice back to RECEIVED would put a decided notice into the triage queue and ask a moderator to decide it again.\n\n**`restored: false` is a SUCCESS.** The usecase is idempotent, so restoring something already visible answers 200 with `restored: false` and a NULL `restoreActionId` (nothing was written) — a client treating that as an error would make a double submit read as a failure. An action that does not exist is 404 `MODERATION_ACTION_NOT_FOUND`.\n\n**Two doors, and the door decides the ATTRIBUTION.** `/api/admin/moderation/notices` is gated by the one shared `PLATFORM_ADMIN_API_KEY` and sits in `PUBLIC_PATH_PREFIXES`, because the Edge calls `getToken()` and understands only a session cookie. A decision made through it can be attributed no further than `platform-key:<generation>` — so a regulator asking \"who decided this\" gets \"somebody holding the key\", and `PlatformAuditLog.actorUserId` is NULL. THIS route is session-gated — `admin.manage` AND the platform-support tenant, so it 404s everywhere else — and records `user:<userId>` from the verified session in both `moderatorRef` and `actorUserId`. The keyed route stays for scripts, and for an incident in which the session path is the broken thing.",
         "tags": [
           "Admin"
         ],
@@ -101767,7 +101807,7 @@
             }
           },
           "400": {
-            "description": "INVALID_JSON or INVALID_BODY.",
+            "description": "INVALID_JSON, INVALID_BODY, MODERATION_ACTION_NOT_REVERSIBLE or MODERATION_SUBJECT_GONE.",
             "content": {
               "application/json": {
                 "schema": {
