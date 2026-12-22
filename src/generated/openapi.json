@@ -12285,6 +12285,10 @@
           },
           "hideCrops": {
             "type": "boolean"
+          },
+          "removedByModeration": {
+            "type": "boolean",
+            "description": "True while a moderator has taken the public page down (DSA; owner ruling 2026-12-21). The page is out of public view and `PUT .../publication` with `published: true` refuses `FARM_BRAND_REMOVED_BY_MODERATION` until the decision is reversed. `published` keeps the owner’s own switch, so it may read `true` here while nothing is public."
           }
         },
         "required": [
@@ -12302,7 +12306,8 @@
           "hideTagline",
           "hideAbout",
           "hideOblast",
-          "hideCrops"
+          "hideCrops",
+          "removedByModeration"
         ]
       },
       "FarmBrandHandleClaimResult": {
@@ -14032,7 +14037,8 @@
           "subjectId": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 200
+            "maxLength": 200,
+            "description": "The id of the thing being reported. For `PROFILE` it is the farm HANDLE as it appears in `/f/{handle}` — the only identifier a public page carries."
           },
           "reasonCode": {
             "type": "string",
@@ -27631,6 +27637,35 @@
           "subjectNoticeCount": {
             "type": "integer",
             "description": "How many notices name this subject, this one included. DISPLAY ONLY: nothing may order the queue by it. `notice-score-is-shadow-only` covers this field for the reason it covers the AI score — \"order the triage queue by report count\" looks like an improvement and is a number a brigade can drive."
+          },
+          "farm": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "displayName": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "handle": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "handleChanged": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "displayName",
+              "handle",
+              "handleChanged"
+            ],
+            "description": "For a PROFILE notice, the farm a decision would ACT ON — the one its handle named when the notice was filed — as it stands now: its current public name and address. `handleChanged` is true when that address is no longer the `subjectId` the notifier reported, i.e. the farm renamed and the old address may now belong to a different farm, so a moderator must not judge the page at `/f/{subjectId}`. NULL for every other kind, and for a page that was not live when the notice was filed (a removal of such a notice refuses `MODERATION_SUBJECT_GONE`)."
           }
         },
         "required": [
@@ -27643,7 +27678,8 @@
           "anonymous",
           "detail",
           "snapshot",
-          "subjectNoticeCount"
+          "subjectNoticeCount",
+          "farm"
         ]
       },
       "QueuedNotice": {
@@ -27707,6 +27743,35 @@
               "captureError"
             ],
             "description": "Whether evidence was captured and, if not, why. `SUBJECT_NOT_FOUND` means the content was gone before the capture ran — the normal case for a notice about something real — and `SUBJECT_KIND_NOT_CAPTURABLE` means that surface has no capture path yet. The two are distinct so a deleted listing is not confused with a gap in our own code. `SUBJECT_NOT_VISIBLE` means a LISTING exists but was hidden when the notice arrived — withdrawn, expired, suppressed for its seller’s account deletion, or removed by a moderator — so its content was deliberately NOT copied: the notifier could not have seen it."
+          },
+          "farm": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "displayName": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "handle": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "handleChanged": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "displayName",
+              "handle",
+              "handleChanged"
+            ],
+            "description": "For a PROFILE notice, the farm a decision would ACT ON — the one its handle named when the notice was filed — as it stands now: its current public name and address. `handleChanged` is true when that address is no longer the `subjectId` the notifier reported, i.e. the farm renamed and the old address may now belong to a different farm, so a moderator must not judge the page at `/f/{subjectId}`. NULL for every other kind, and for a page that was not live when the notice was filed (a removal of such a notice refuses `MODERATION_SUBJECT_GONE`)."
           }
         },
         "required": [
@@ -27718,7 +27783,8 @@
           "status",
           "anonymous",
           "detail",
-          "snapshot"
+          "snapshot",
+          "farm"
         ],
         "description": "A notice as the triage queue shows it."
       },
@@ -95560,7 +95626,7 @@
       "post": {
         "operationId": "actOnModerationNotice",
         "summary": "Moderation — record a decision on a notice",
-        "description": "Writes a `ModerationAction` and moves the notice’s status, in ONE transaction. A notice marked ACTIONED with no action row, or an action whose notice still reads RECEIVED, are both states a queue cannot tell from a crash — so neither is reachable.\n\n`actionKind: \"NONE\"` is a real outcome, not a no-op: \"looked and did nothing\" must be distinguishable from \"never looked\", and it moves the notice to REJECTED — the judgement.\n\n**The moderator is taken from the verified key and is never read from the body.** It records which key GENERATION authorised the action (current or previous), which narrows a compromise window to one side of a rotation. It is deliberately **not a person**: there is one platform key for every operator, so a regulator asking \"who decided this\" gets \"somebody holding the key\". Per-moderator attribution needs per-moderator credentials — tracked in #2735. (P5.8 was expected to own this and closed without it: `verifyPlatformApiKey` still returns a key generation and no person.)\n\nThe subject is denormalised from the notice, so an action cannot be recorded against content it was not about. `rationale` is REQUIRED — unlike a notice’s `detail`, because a decision without a reason is what Art 17 exists to prevent, and it is the text the statement is built from.\n\n**`CONTENT_REMOVED` REMOVES THE CONTENT**, in the same transaction as the decision (#2865). It did not until then: the action row was written, the notice read ACTIONED, and `statement-dispatch` delivered an Art 17 statement saying «Премахнахме съдържанието.» while the listing or message stayed live and visible. The rule P5.9 set for the account kinds applies here verbatim — the outcome cannot be recorded without being performed.\n\nSo three outcomes can be REFUSED, and a refusal writes nothing at all:\n- `MODERATION_ACTION_NOT_PERFORMABLE` — `CONTENT_REMOVED` on a `PROFILE` or `THREAD`, whose removable surface nobody has decided. It is a property of the action/subject PAIR, which is why no enum can express it. `NONE` is always available and is what \"looked and could do nothing\" means.\n- `MODERATION_SUBJECT_GONE` — the notice names content that is not there. A notice may name an id nothing has (`captureSnapshot` records `SUBJECT_NOT_FOUND` for exactly that, and the reporter cannot tell it from success), and recording a removal against it would deliver a statement about content we never had.\n- `SUSPEND_TARGET_NOT_FOUND` — `ACCOUNT_SUSPENDED` naming a `suspendUserId` no account has. Recording it would mark the notice ACTIONED and queue a statement to nobody while suspending nobody (P11.9).\n\nRemoving twice is IDEMPOTENT: two notices about one listing is the ordinary case and the second moderator must be able to close theirs. A removal is a nullable timestamp rather than a delete, because an Art 17 statement carries redress — the restore ROUTE is #2867.\n\n404 when the notice does not exist. Unlike the public notice route, a platform admin is entitled to that difference — there it would be an enumeration oracle.\n\n**A notice is decided ONCE.** One already ACTIONED or REJECTED is refused with 409 `NOTICE_ALREADY_DECIDED` and nothing is written — a double submit, or two moderators on one notice, used to record a second action and queue a second statement of reasons about one decision. The check is repeated inside the transaction, so two concurrent decisions record exactly one. Reversing a removal is the restore route, which is its own decision.\n\n**Platform-admin key**, not a tenant permission. Every role in the enum is tenant-scoped, so `admin.manage` would let an ADMIN of any one farm read every other farm’s notices — which is also why the underlying tables deny `app_user` outright rather than relying on this route to filter.",
+        "description": "Writes a `ModerationAction` and moves the notice’s status, in ONE transaction. A notice marked ACTIONED with no action row, or an action whose notice still reads RECEIVED, are both states a queue cannot tell from a crash — so neither is reachable.\n\n`actionKind: \"NONE\"` is a real outcome, not a no-op: \"looked and did nothing\" must be distinguishable from \"never looked\", and it moves the notice to REJECTED — the judgement.\n\n**The moderator is taken from the verified key and is never read from the body.** It records which key GENERATION authorised the action (current or previous), which narrows a compromise window to one side of a rotation. It is deliberately **not a person**: there is one platform key for every operator, so a regulator asking \"who decided this\" gets \"somebody holding the key\". Per-moderator attribution needs per-moderator credentials — tracked in #2735. (P5.8 was expected to own this and closed without it: `verifyPlatformApiKey` still returns a key generation and no person.)\n\nThe subject is denormalised from the notice, so an action cannot be recorded against content it was not about. `rationale` is REQUIRED — unlike a notice’s `detail`, because a decision without a reason is what Art 17 exists to prevent, and it is the text the statement is built from.\n\n**`CONTENT_REMOVED` REMOVES THE CONTENT**, in the same transaction as the decision (#2865). It did not until then: the action row was written, the notice read ACTIONED, and `statement-dispatch` delivered an Art 17 statement saying «Премахнахме съдържанието.» while the listing or message stayed live and visible. The rule P5.9 set for the account kinds applies here verbatim — the outcome cannot be recorded without being performed.\n\nSo three outcomes can be REFUSED, and a refusal writes nothing at all:\n- `MODERATION_ACTION_NOT_PERFORMABLE` — `CONTENT_REMOVED` on a `THREAD` or `DIRECT_MESSAGE`, whose removable surface nobody has decided (or, for a direct message, the owner ruled suspension the remedy). It is a property of the action/subject PAIR, which is why no enum can express it. `NONE` is always available and is what \"looked and could do nothing\" means.\n- `MODERATION_SUBJECT_GONE` — the notice names content that is not there. A notice may name an id nothing has (`captureSnapshot` records `SUBJECT_NOT_FOUND` for exactly that, and the reporter cannot tell it from success), and recording a removal against it would deliver a statement about content we never had.\n- `SUSPEND_TARGET_NOT_FOUND` — `ACCOUNT_SUSPENDED` naming a `suspendUserId` no account has. Recording it would mark the notice ACTIONED and queue a statement to nobody while suspending nobody (P11.9).\n\n**A `PROFILE` is a public farm page, named by its HANDLE** (owner ruling 2026-12-21). Removing it takes `/f/{handle}` down at commit — the public projection, its images and its directory entry together — and holds it down: the owner cannot publish over it (`FARM_BRAND_REMOVED_BY_MODERATION`) until a restore lifts the hold, which brings the page back only if the owner had left it published. Every ACTIVE OWNER of the farm receives their own Art 17 statement, in their own language.\n\nRemoving twice is IDEMPOTENT: two notices about one listing is the ordinary case and the second moderator must be able to close theirs. A removal is a nullable timestamp rather than a delete, because an Art 17 statement carries redress — the restore ROUTE is #2867.\n\n404 when the notice does not exist. Unlike the public notice route, a platform admin is entitled to that difference — there it would be an enumeration oracle.\n\n**A notice is decided ONCE.** One already ACTIONED or REJECTED is refused with 409 `NOTICE_ALREADY_DECIDED` and nothing is written — a double submit, or two moderators on one notice, used to record a second action and queue a second statement of reasons about one decision. The check is repeated inside the transaction, so two concurrent decisions record exactly one. Reversing a removal is the restore route, which is its own decision.\n\n**Platform-admin key**, not a tenant permission. Every role in the enum is tenant-scoped, so `admin.manage` would let an ADMIN of any one farm read every other farm’s notices — which is also why the underlying tables deny `app_user` outright rather than relying on this route to filter.",
         "tags": [
           "Moderation"
         ],
@@ -102189,7 +102255,7 @@
       "get": {
         "operationId": "listDecisionsWithoutStatementFromConsole",
         "summary": "Moderation decisions that produced no statement of reasons",
-        "description": "Newest first — unlike the undelivered queue next door, which reads oldest-first because it is measuring LAG. An unexplained decision is an incident, and the most recent is the one somebody still has time to answer.\n\n**The MIRROR of the statements queue, and necessarily a separate query.** That one ranges over `StatementOfReasons`, so it cannot see a decision that produced none.\n\n**Why this still exists after #2955.** That change closed both CAUSES — a derived guard makes a removable kind with no recipient arm unshippable, and a `warn` fires when a supported kind’s row has since been deleted. What is left is durability and queryability: a log line is searchable until it rotates, and an auditor wants a query over rows. #2996 states its own priority as low for that reason.\n\n**The filter is DERIVED**, from `ACCOUNT_ACTION_KINDS` and `STATEMENT_RECIPIENT_KINDS`, so a subject kind is covered the moment it gains a recipient arm. It is deliberately NOT derived from `REMOVABLE_SUBJECT_KINDS`, which holds the same three values today and answers a different question.\n\n**`rationale` is never returned.** It is encrypted at rest and this view reads rows raw, so selecting it would hand back a `v1:`/`v2:` envelope that looks like a value. The question is WHICH decisions went unexplained; `id` is enough to go and read one properly.\n\n**Two doors, and the door decides the ATTRIBUTION.** `/api/admin/moderation/notices` is gated by the one shared `PLATFORM_ADMIN_API_KEY` and sits in `PUBLIC_PATH_PREFIXES`, because the Edge calls `getToken()` and understands only a session cookie. A decision made through it can be attributed no further than `platform-key:<generation>` — so a regulator asking \"who decided this\" gets \"somebody holding the key\", and `PlatformAuditLog.actorUserId` is NULL. THIS route is session-gated — `admin.manage` AND the platform-support tenant, so it 404s everywhere else — and records `user:<userId>` from the verified session in both `moderatorRef` and `actorUserId`. The keyed route stays for scripts, and for an incident in which the session path is the broken thing.",
+        "description": "Newest first — unlike the undelivered queue next door, which reads oldest-first because it is measuring LAG. An unexplained decision is an incident, and the most recent is the one somebody still has time to answer.\n\n**The MIRROR of the statements queue, and necessarily a separate query.** That one ranges over `StatementOfReasons`, so it cannot see a decision that produced none.\n\n**Why this still exists after #2955.** That change closed both CAUSES — a derived guard makes a removable kind with no recipient arm unshippable, and a `warn` fires when a supported kind’s row has since been deleted. What is left is durability and queryability: a log line is searchable until it rotates, and an auditor wants a query over rows. #2996 states its own priority as low for that reason.\n\n**The filter is DERIVED**, from `ACCOUNT_ACTION_KINDS` and `STATEMENT_RECIPIENT_KINDS`, so a subject kind is covered the moment it gains a recipient arm. It is deliberately NOT derived from `REMOVABLE_SUBJECT_KINDS`, which holds the same four values today and answers a different question.\n\n**`rationale` is never returned.** It is encrypted at rest and this view reads rows raw, so selecting it would hand back a `v1:`/`v2:` envelope that looks like a value. The question is WHICH decisions went unexplained; `id` is enough to go and read one properly.\n\n**Two doors, and the door decides the ATTRIBUTION.** `/api/admin/moderation/notices` is gated by the one shared `PLATFORM_ADMIN_API_KEY` and sits in `PUBLIC_PATH_PREFIXES`, because the Edge calls `getToken()` and understands only a session cookie. A decision made through it can be attributed no further than `platform-key:<generation>` — so a regulator asking \"who decided this\" gets \"somebody holding the key\", and `PlatformAuditLog.actorUserId` is NULL. THIS route is session-gated — `admin.manage` AND the platform-support tenant, so it 404s everywhere else — and records `user:<userId>` from the verified session in both `moderatorRef` and `actorUserId`. The keyed route stays for scripts, and for an incident in which the session path is the broken thing.",
         "tags": [
           "Admin"
         ],
@@ -102244,7 +102310,7 @@
                           },
                           "subjectKind": {
                             "type": "string",
-                            "description": "Always a kind `resolveContentRecipient` has an arm for, or an account-level outcome. PROFILE and THREAD are recipientless by design (#1690), so their statements were never possible and their absence is not reported here."
+                            "description": "Always a kind `resolveContentRecipients` has an arm for, or an account-level outcome. THREAD is recipientless by design (#1690), so its statements were never possible and their absence is not reported here. PROFILE resolves to every ACTIVE OWNER of the farm since the 2026-12-21 takedown ruling, so a PROFILE decision with no statement IS reported."
                           },
                           "subjectId": {
                             "type": "string"
@@ -106224,7 +106290,7 @@
       "put": {
         "operationId": "setFarmBrandPublication",
         "summary": "Publish the farm’s public profile, or withdraw it",
-        "description": "`PUT` because the body IS the desired state: sending the same value twice leaves the same result, which is what makes it safe to retry on a flaky connection. `published` has no default — a client that omits it is refused rather than publishing a farm by accident, because publication is the direction that is hard to take back.\n\nWithdrawing DELETES the public row rather than flagging it, so `/f/{handle}` stops answering outright. A rename is handled in the same call: the profile appears at the new address and the old row is removed, which is why `removedHandle` comes back alongside `handle`.\n\n**This operation does not make a farm findable by search engines.** The projection carries an `indexable` flag which is always `false` today and is deliberately left alone by a refresh, so a republish cannot change it. The control belongs to the editor (P6.6, #1815), because \"publish my page\" and \"let search engines index it\" are different decisions.\n\n**Refusal codes.**\n- `FARM_BRAND_NOT_FOUND` (404) — this farm has no brand record to publish. A farm that has never opened the editor is in this state, so a client should offer to create one rather than reporting an error.\n- `FARM_BRAND_HANDLE_REQUIRED` — no public address has been chosen. `/f/{handle}` has no other key, so there is nowhere to serve the page from.\n- `FARM_BRAND_DISPLAY_NAME_REQUIRED` — no public name. Structural rather than editorial: the projection’s `displayName` is NOT NULL, so a farm without one cannot be represented at all.\n- `FARM_BRAND_CONSENT_REQUIRED` — no consent has been recorded. Publishing identifiable information about a real farm without a record that somebody agreed is refused, and the consent sheet that records it is P6.6’s.\n\nAll three publication refusals are fail-closed and apply only to `published: true`. A withdrawal never fails on them — a farm must always be able to take its page down, including one whose brand record has since become incomplete.",
+        "description": "`PUT` because the body IS the desired state: sending the same value twice leaves the same result, which is what makes it safe to retry on a flaky connection. `published` has no default — a client that omits it is refused rather than publishing a farm by accident, because publication is the direction that is hard to take back.\n\nWithdrawing DELETES the public row rather than flagging it, so `/f/{handle}` stops answering outright. A rename is handled in the same call: the profile appears at the new address and the old row is removed, which is why `removedHandle` comes back alongside `handle`.\n\n**This operation does not make a farm findable by search engines.** The projection carries an `indexable` flag which is always `false` today and is deliberately left alone by a refresh, so a republish cannot change it. The control belongs to the editor (P6.6, #1815), because \"publish my page\" and \"let search engines index it\" are different decisions.\n\n**Refusal codes.**\n- `FARM_BRAND_NOT_FOUND` (404) — this farm has no brand record to publish. A farm that has never opened the editor is in this state, so a client should offer to create one rather than reporting an error.\n- `FARM_BRAND_HANDLE_REQUIRED` — no public address has been chosen. `/f/{handle}` has no other key, so there is nowhere to serve the page from.\n- `FARM_BRAND_DISPLAY_NAME_REQUIRED` — no public name. Structural rather than editorial: the projection’s `displayName` is NOT NULL, so a farm without one cannot be represented at all.\n- `FARM_BRAND_CONSENT_REQUIRED` — no consent has been recorded. Publishing identifiable information about a real farm without a record that somebody agreed is refused, and the consent sheet that records it is P6.6’s.\n- `FARM_BRAND_REMOVED_BY_MODERATION` (409) — a moderator took the page down (DSA Art 16 notice; the owners received an Art 17 statement of reasons). Publishing stays refused until the decision is reversed; the draft can still be edited, and `GET .../farm-brand` reports `removedByModeration: true`. A reversal brings the page back by itself if the owner had left it published.\n\nAll four publication refusals are fail-closed and apply only to `published: true`. A withdrawal never fails on them — a farm must always be able to take its page down, including one whose brand record has since become incomplete.",
         "tags": [
           "Farm profile"
         ],
@@ -106380,7 +106446,7 @@
       "put": {
         "operationId": "claimFarmBrandHandle",
         "summary": "Claim the farm’s public address",
-        "description": "The address in `/f/{handle}`, reserved in a namespace shared with EVERY other tenant — so this is the one brand field that can be refused for a reason about somebody else.\n\n`PUT` because the body is the desired state: submitting the address you already hold is a success, not a collision with yourself, which makes a retry on a dropped connection safe.\n\n**The address is normalised, and the result tells you how.** Input is transliterated from Cyrillic and lower-cased, so `Победа` is stored as `pobeda`. The `@unique` index is case-sensitive while the public reader lower-cases, so without this normalisation `Pobeda` and `pobeda` would be two reservations collapsing onto one page — the second farm to publish would take over the first one’s. Render `handle` from the response, never the submitted string.\n\n**A rename moves a published page immediately.** When the farm is already public, `reprojected` is true and the OLD address stops answering in the same call. Worth surfacing before the owner confirms: the old address may be printed on a card or sitting in a chat message nobody can edit.\n\n**Refusal codes.**\n- `FARM_BRAND_NOT_FOUND` (404) — this farm has no brand record yet. Offer to create one rather than reporting an error.\n- `FARM_HANDLE_TAKEN` — another farm holds it. `details.suggestions` carries up to three alternatives DERIVED from this farm (its oblast and public name, e.g. `pobeda-dobrich`), because a farmer can act on that where `pobeda-2` only tells them they were second. The list may be EMPTY when nothing is derivable, and an empty list is a real answer: refuse plainly rather than inventing a counter. The suggestions are advisory — two owners can be told the same name is free in the same second, and the unique index is what actually decides.\n- `FARM_HANDLE_RESERVED` — reserved against platform impersonation (`support`, `admin`, `agrent`…). Checked on the TRANSLITERATED form, so the Cyrillic spelling of a reserved word is refused too.\n- `FARM_HANDLE_TOO_SHORT` — under three characters after normalisation. Note it is the normalised length: `я` is one character that becomes `ya`, and is still refused.\n- `FARM_HANDLE_TOO_LONG` — over forty characters after normalisation. Refused rather than truncated, so nobody is handed a silently cut-off address.\n- `FARM_HANDLE_UNUSABLE` — nothing usable survives normalisation, e.g. punctuation only.\n\nThis operation does NOT publish the farm. `PUT .../farm-brand/publication` does, and it refuses with `FARM_BRAND_HANDLE_REQUIRED` until this call has succeeded.",
+        "description": "The address in `/f/{handle}`, reserved in a namespace shared with EVERY other tenant — so this is the one brand field that can be refused for a reason about somebody else.\n\n`PUT` because the body is the desired state: submitting the address you already hold is a success, not a collision with yourself, which makes a retry on a dropped connection safe.\n\n**The address is normalised, and the result tells you how.** Input is transliterated from Cyrillic and lower-cased, so `Победа` is stored as `pobeda`. The `@unique` index is case-sensitive while the public reader lower-cases, so without this normalisation `Pobeda` and `pobeda` would be two reservations collapsing onto one page — the second farm to publish would take over the first one’s. Render `handle` from the response, never the submitted string.\n\n**A rename moves a published page immediately.** When the farm is already public, `reprojected` is true and the OLD address stops answering in the same call. Worth surfacing before the owner confirms: the old address may be printed on a card or sitting in a chat message nobody can edit.\n\n**Refusal codes.**\n- `FARM_BRAND_NOT_FOUND` (404) — this farm has no brand record yet. Offer to create one rather than reporting an error.\n- `FARM_HANDLE_TAKEN` — another farm holds it. `details.suggestions` carries up to three alternatives DERIVED from this farm (its oblast and public name, e.g. `pobeda-dobrich`), because a farmer can act on that where `pobeda-2` only tells them they were second. The list may be EMPTY when nothing is derivable, and an empty list is a real answer: refuse plainly rather than inventing a counter. The suggestions are advisory — two owners can be told the same name is free in the same second, and the unique index is what actually decides.\n- `FARM_HANDLE_RESERVED` — reserved against platform impersonation (`support`, `admin`, `agrent`…). Checked on the TRANSLITERATED form, so the Cyrillic spelling of a reserved word is refused too.\n- `FARM_HANDLE_TOO_SHORT` — under three characters after normalisation. Note it is the normalised length: `я` is one character that becomes `ya`, and is still refused.\n- `FARM_HANDLE_TOO_LONG` — over forty characters after normalisation. Refused rather than truncated, so nobody is handed a silently cut-off address.\n- `FARM_HANDLE_UNUSABLE` — nothing usable survives normalisation, e.g. punctuation only.\n- `FARM_BRAND_REMOVED_BY_MODERATION` (409) — a moderator has taken the page down, and the address cannot change until the decision is reversed, so it cannot pass to another farm during an appeal. Re-submitting the address the farm already holds still succeeds.\n\nThis operation does NOT publish the farm. `PUT .../farm-brand/publication` does, and it refuses with `FARM_BRAND_HANDLE_REQUIRED` until this call has succeeded.",
         "tags": [
           "Farm profile"
         ],

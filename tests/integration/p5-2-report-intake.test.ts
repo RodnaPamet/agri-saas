@@ -289,10 +289,12 @@ describeFn('P5.2 — report intake and the reporter read arm (#1593)', () => {
         });
 
         it('records an UNCAPTURABLE subject kind distinctly from a missing one', async () => {
-            // PROFILE has no surface until P6. "Nothing to capture" and
-            // "nobody implemented this" must not read the same, or the queue
-            // cannot tell a deleted listing from a gap in our own code.
-            const filed = await file(REPORTER, { subjectKind: 'PROFILE' });
+            // THREAD has no capture shape. "Nothing to capture" and "nobody
+            // implemented this" must not read the same, or the queue cannot
+            // tell a deleted listing from a gap in our own code. (PROFILE was
+            // the example here until the 2026-12-21 takedown ruling gave it a
+            // capture; `profile-takedown.test.ts` covers it.)
+            const filed = await file(REPORTER, { subjectKind: 'THREAD' });
             const rows = await globalPrisma.$queryRawUnsafe<Array<{ e: string | null }>>(
                 `SELECT "captureError" AS e FROM "ReportSnapshot" WHERE "reportId" = $1`,
                 filed.id,
