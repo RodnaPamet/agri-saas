@@ -79,6 +79,22 @@ export const RETENTION_FLAGS = {
     hiddenFacts: 'privacy.retention-assistant-tombstones',
 } as const;
 
+/**
+ * Each kind's switch, read with a LITERAL key: the flag guard requires an
+ * operator to be able to find the flag that gates a job by reading it, which
+ * an index into `RETENTION_FLAGS` defeats. The literals and that map name the
+ * same keys; the integration test drives the switches through the map.
+ */
+async function retentionSwitches(): Promise<Record<Kind, boolean>> {
+    const [sessions, emailCopies, aiUsage, tombstones] = await Promise.all([
+        isFeatureEnabled('privacy.retention-sessions', null),
+        isFeatureEnabled('privacy.retention-email-copies', null),
+        isFeatureEnabled('privacy.retention-ai-usage', null),
+        isFeatureEnabled('privacy.retention-assistant-tombstones', null),
+    ]);
+    return { sessions, emailCopies, aiUsage, hiddenConversations: tombstones, hiddenFacts: tombstones };
+}
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Rows per statement. */
 const CHUNK = 5_000;
@@ -194,9 +210,10 @@ export async function runPersonalDataRetention(
         sessions: 0, emailCopies: 0, aiUsage: 0, hiddenConversations: 0, hiddenFacts: 0,
         reachedCap: [],
     };
+    // A payload can only make it safer: with `dryRun` the flags are not read.
+    const switches = opts.dryRun === true ? null : await retentionSwitches();
     for (const kind of Object.keys(where) as Kind[]) {
-        // The kind's flag decides; a payload can only make it safer.
-        const enforce = opts.dryRun !== true && (await isFeatureEnabled(RETENTION_FLAGS[kind], null));
+        const enforce = switches?.[kind] === true;
         if (!enforce) {
             result[kind] = await countKind(db, kind, where[kind]);
             continue;
