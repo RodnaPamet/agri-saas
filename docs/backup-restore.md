@@ -460,8 +460,8 @@ machine moved.
 | | |
 |---|---|
 | runs as | `agrent-restore-drill@` — `objectViewer` on the two backup buckets, `objectViewer` + `objectCreator` on the staging bucket, `logging.logWriter`. Nothing else |
-| submitted by | `agrent-restore-trigger@` — this workflow only, federated for `RodnaPamet/agri-saas` on `refs/heads/main` only. `cloudbuild.builds.editor`, `iam.serviceAccountUser` on the drill SA, and the staging bucket. **No role on either backup bucket** |
-| source uploaded | the drill's own files (`infra/scripts`, `infra/restore-drill`, `deploy/postgres`), staged in the EU bucket `RESTORE_STAGING_BUCKET` |
+| submitted by | `agrent-restore-trigger@` — federated for ONE workflow file: the token's `workflow_ref` must be `RodnaPamet/agri-saas/.github/workflows/restore-test.yml@refs/heads/main`, and the provider's condition also requires the `production` environment. `cloudbuild.builds.editor`, `iam.serviceAccountUser` on the drill SA, and the staging bucket. **No role on either backup bucket** |
+| source uploaded | the drill's own files (`infra/scripts`, `infra/restore-drill`, `deploy/postgres`), staged in the EU bucket `agrent-drill-staging-eu` (7-day lifecycle) |
 | logs | Cloud Logging only (`CLOUD_LOGGING_ONLY`), in this project. Never streamed to GitHub |
 | what GitHub receives | the build id, its final status, and `results/<build id>.json`: the build's own id, UTC time, the dump's object name and size, the WAL segment recovery reached and the last replayed transaction time, and table COUNTS. No row contents |
 | when it is green | only when the build ended `SUCCESS` **and** that object exists, names this build, and records both legs passed. An empty or unknown status, a missing object, or an object from another build is red |
@@ -474,7 +474,8 @@ SUBMIT a build, and a build running as the drill SA can read the backups —
 that is the job. So whoever holds the trigger identity could submit a
 different build that reads them. What changes is that in the normal run the
 data no longer leaves the EU, and that the identity is narrowed: one
-workflow, this repository, `main` only, and no direct role on either bucket.
+workflow file on `main`, in the `production` environment, and no direct role
+on either bucket.
 `docs/compliance/gaps.md` G-18 carries the residual.
 
 The runner image is built in the first step from two digest-pinned bases
@@ -491,6 +492,16 @@ introduced this section. The old CI identity `github-restore-test@` loses its
 `objectViewer` on both backup buckets once the first EU run is green. It keeps
 `legacyBucketReader` (list, no object read) on the dump bucket, because the
 daily `Backup exists` probe runs as the same identity and only LISTS it.
+
+**Its project roles are already gone (2026-12-22, owner-approved, done by the
+coordinator):** `roles/compute.instanceAdmin.v1`, `roles/compute.storageAdmin`
+and `roles/iap.tunnelResourceAccessor` — left over from the snapshot drill
+that booted a VM. The audit log showed only token generation by that identity
+in the 30 days before, no compute call. Undo:
+`gcloud projects add-iam-policy-binding hazel-design-419410
+--member=serviceAccount:github-restore-test@hazel-design-419410.iam.gserviceaccount.com
+--role=<each of the three> --condition=None`. Its `objectViewer` on the two
+agrent backup buckets stays until the first EU run is green (above).
 
 ### What it asserts, and what it deliberately does not
 

@@ -66,7 +66,13 @@ cleanup() {
 trap cleanup EXIT
 
 say() { echo "  $*"; }
-die() { echo "::error::$1"; exit 1; }
+# A failure prints the redacted error lines of any psql/pg_restore stderr kept
+# in $WORK, then its own message — never the raw output (restore-log-redact.sh).
+die() {
+    local f
+    for f in "$WORK"/*.err; do [ -e "$f" ] && redact_errors_file "$f" 5; done
+    echo "::error::$1"; exit 1
+}
 # A key=value line in "$DRILL_RESULT_FILE", when one is named — see the PITR
 # script. Names, times and counts only, never row contents.
 record() {
@@ -75,6 +81,8 @@ record() {
 # P11.3 — the social tables' count assertion, shared with the PITR drill.
 # shellcheck source=infra/scripts/restore-battery-social.sh
 . "$(dirname "$0")/restore-battery-social.sh"
+# shellcheck source=infra/scripts/restore-log-redact.sh
+. "$(dirname "$0")/restore-log-redact.sh"
 
 echo "── locating the newest dump in gs://${BUCKET}/${PREFIX} ──"
 
@@ -138,7 +146,8 @@ for _ in $(seq 1 60); do
     sleep 2
 done
 docker exec "$CONTAINER" pg_isready -U postgres >/dev/null 2>&1 || {
-    echo "throwaway cluster never became ready — log:"; docker logs --tail 50 "$CONTAINER"; exit 1; }
+    echo "throwaway cluster never became ready — its error lines:"
+    docker logs --tail 50 "$CONTAINER" 2>&1 | redact_errors 20; exit 1; }
 
 echo "── restoring: GLOBALS FIRST, then the database ──"
 # Order is not a preference. The globals create the roles the dump's GRANTs
@@ -170,7 +179,8 @@ docker exec -i "$CONTAINER" psql -U postgres -d postgres -q -f - \
 UNEXPECTED="$(grep -E '^(psql:.*)?ERROR:' "$WORK/globals.err" 2>/dev/null \
     | grep -vE 'already exists' || true)"
 if [ -n "$UNEXPECTED" ]; then
-    echo "$UNEXPECTED" | head -5
+    printf '%s\n' "$UNEXPECTED" | redact_errors 5
+    rm -f "$WORK/globals.err"   # printed above; die would repeat it
     die "the globals did not restore cleanly — see the ERROR line(s) above. Only 'already exists' is tolerated here, because the target cluster has its own postgres role."
 fi
 say "✓ globals applied (already-exists on pre-initialised roles is expected)"
@@ -181,7 +191,10 @@ docker exec -i "$CONTAINER" psql -U postgres -d postgres -q -v ON_ERROR_STOP=1 -
 # that failed 142 GRANTs would still "succeed". Counting stderr lines is the
 # weaker version of this check and it is what I used by hand before writing
 # the drill; the flag is what makes the shell's own exit status mean something.
-docker exec -i "$CONTAINER" pg_restore -U postgres -d restored --no-owner --exit-on-error < "$WORK/db.dump"
+# Its stderr goes to a file: on failure it can quote the ROW it was loading.
+docker exec -i "$CONTAINER" pg_restore -U postgres -d restored --no-owner --exit-on-error \
+    < "$WORK/db.dump" 2> "$WORK/pg_restore.err" \
+    || die "pg_restore failed — the error lines above, values masked"
 
 echo "── validation battery ──"
 
@@ -189,7 +202,7 @@ echo "── validation battery ──"
 # assuming a name. Carried over from the old drill, whose comment is still
 # the reason: a drill that mis-parses the database reports "does not exist",
 # which reads like a corrupt backup when the backup is fine.
-q() { docker exec "$CONTAINER" psql -U postgres -d restored -tAc "$1"; }
+q() { docker exec "$CONTAINER" psql -U postgres -d restored -tAc "$1" 2>> "$WORK/q.err"; }
 
 ONE="$(q 'SELECT 1')"
 [ "$ONE" = "1" ] || die "SELECT 1 failed on the restored database"

@@ -68,8 +68,12 @@ status=""
 failures=0
 deadline=$(( $(date +%s) + POLL_DEADLINE_S ))
 while :; do
+    # An EMPTY answer is not a status: it counts toward the retries exactly
+    # like a failed call, or a describe that keeps answering nothing would
+    # poll until the deadline and then read as a timeout.
     if now_status="$("$GCLOUD" builds describe "$BUILD_ID" --project="$PROJECT_ID" \
-            --region="$DRILL_REGION" --format='value(status)' 2>/dev/null)"; then
+            --region="$DRILL_REGION" --format='value(status)' 2>/dev/null)" \
+            && [ -n "$now_status" ]; then
         failures=0
         status="$now_status"
     else

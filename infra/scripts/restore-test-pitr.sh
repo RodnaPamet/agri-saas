@@ -82,7 +82,13 @@ cleanup() {
 trap cleanup EXIT
 
 say() { echo "  $*"; }
-die() { echo "::error::$1"; exit 1; }
+# A failure prints the redacted error lines of any stderr kept in $WORK, then
+# its own message — never the raw output (restore-log-redact.sh).
+die() {
+    local f
+    for f in "$WORK"/*.err; do [ -e "$f" ] && redact_errors_file "$f" 5; done
+    echo "::error::$1"; exit 1
+}
 # A key=value line in "$DRILL_RESULT_FILE", when one is named: the facts the
 # Cloud Build run reports back (#restore-drill-eu). Names, times and counts
 # only — never row contents.
@@ -91,6 +97,8 @@ record() {
 }
 # shellcheck source=infra/scripts/restore-battery-social.sh
 . "$(dirname "$0")/restore-battery-social.sh"
+# shellcheck source=infra/scripts/restore-log-redact.sh
+. "$(dirname "$0")/restore-log-redact.sh"
 
 [ -r "$CONF" ] || die "$CONF is unreadable — the drill restores with production's own pgBackRest configuration"
 docker volume create "$CONF_VOLUME" >/dev/null
@@ -114,7 +122,7 @@ pgbr() {
 echo "── reading the archive: newest base backup and newest WAL segment ──"
 docker volume create "$VOLUME" >/dev/null
 if ! pgbr --output=json info > "$WORK/info.json" 2> "$WORK/info.err"; then
-    die "pgbackrest info failed — this drill could not READ the archive, which is not a statement about the backup: $(tr '\n' ' ' < "$WORK/info.err" | cut -c1-300)"
+    die "pgbackrest info failed — this drill could not READ the archive, which is not a statement about the backup (its error lines above)"
 fi
 # `info` exits 0 even when it could NOT read the repository: since pgBackRest
 # grew multi-repo support it reports a repo error as the stanza's `status`
@@ -160,8 +168,8 @@ say "archive max   : ${ARCHIVE_MAX}"
 
 echo "── restoring the newest backup, archiving OFF ──"
 if ! pgbr --archive-mode=off restore > "$WORK/restore.log" 2>&1; then
-    tail -20 "$WORK/restore.log"
-    die "pgbackrest restore failed — see the lines above"
+    redact_errors 20 < "$WORK/restore.log"
+    die "pgbackrest restore failed — its error lines above, values masked"
 fi
 say "✓ base backup restored into a clean volume"
 
@@ -171,7 +179,7 @@ docker run -d --name "$CONTAINER" "${ENV_ARGS[@]}" "${EXTRA_ARGS[@]}" \
     -v "$VOLUME:/var/lib/postgresql/data" \
     "$PG_IMAGE" postgres -c archive_mode=off >/dev/null
 
-q() { docker exec -u postgres "$CONTAINER" psql -U "$PG_SUPERUSER" -d "$DB" -tAc "$1"; }
+q() { docker exec -u postgres "$CONTAINER" psql -U "$PG_SUPERUSER" -d "$DB" -tAc "$1" 2>> "$WORK/q.err"; }
 
 DEADLINE=$(( $(date +%s) + READY_TIMEOUT_S ))
 PROMOTED=""
@@ -181,13 +189,13 @@ while [ "$(date +%s)" -lt "$DEADLINE" ]; do
     STATE="$(docker exec -u postgres "$CONTAINER" psql -U "$PG_SUPERUSER" -d postgres -tAc 'SELECT pg_is_in_recovery()' 2>/dev/null || true)"
     if [ "$STATE" = "f" ]; then PROMOTED=1; break; fi
     if [ "$(docker inspect -f '{{.State.Running}}' "$CONTAINER")" != "true" ]; then
-        docker logs --tail 40 "$CONTAINER"
+        docker logs --tail 40 "$CONTAINER" 2>&1 | redact_errors 20
         die "the restored postmaster EXITED during recovery — see the log above"
     fi
     sleep 5
 done
 if [ -z "$PROMOTED" ]; then
-    docker logs --tail 40 "$CONTAINER"
+    docker logs --tail 40 "$CONTAINER" 2>&1 | redact_errors 20
     die "recovery did not finish within ${READY_TIMEOUT_S}s (or role ${PG_SUPERUSER} does not exist — set PITR_PG_SUPERUSER)"
 fi
 docker logs "$CONTAINER" > "$WORK/pg.log" 2>&1

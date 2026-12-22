@@ -20,7 +20,8 @@
 # history records: 2026-09-01 reported `exit 75 — NOT TESTED` because BOTH
 # targets hit `ZONE_RESOURCE_POOL_EXHAUSTED` for a pd-balanced disk. A drill
 # that cannot get hardware cannot report on backups. This one needs none —
-# a container in the runner is the whole environment — so the EX_TEMPFAIL
+# a container on a Cloud Build worker is the whole environment (see "WHERE
+# IT RUNS" below) — so the EX_TEMPFAIL
 # path that existed for that case is deliberately NOT carried over. It is
 # unreachable now, and a branch for an impossible state is a lie in waiting.
 #
@@ -109,8 +110,9 @@
 # that is the job. The residual is that a holder of this identity could
 # submit a different build. It is narrowed rather than removed: the identity
 # is `agrent-restore-trigger`, used by this workflow alone, federated ONLY for
-# this repository on refs/heads/main, and it holds no role on either backup
-# bucket. See docs/backup-restore.md, "Where the drill runs".
+# THIS workflow file at refs/heads/main (the token's `workflow_ref`), in the
+# `production` environment, and it holds no role on either backup bucket.
+# See docs/backup-restore.md, "Where the drill runs".
 #
 # "Done" is proved, not inferred. The workflow fails unless the build ended
 # in SUCCESS — an unknown, empty, cancelled or timed-out status fails — AND
@@ -163,15 +165,18 @@ jobs:
     timeout-minutes: 100
     environment: production # gates the GCP identity secrets
 
+    # Constants, not repository variables: none is a secret (all four are
+    # named in docs/backup-restore.md), and a variable is one more thing
+    # somebody has to set before the drill can run.
     env:
       DRILL_REGION: europe-west1
-      PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
-      TRIGGER_SA: ${{ vars.RESTORE_TRIGGER_SA }}
-      DRILL_SA: ${{ vars.RESTORE_DRILL_SA }}
-      STAGING_BUCKET: ${{ vars.RESTORE_STAGING_BUCKET }}
-      # Unset: the default regional pool. Set only if that pool has no
-      # quota here — see docs/backup-restore.md, "Where the drill runs".
-      WORKER_POOL: ${{ vars.RESTORE_WORKER_POOL }}
+      PROJECT_ID: hazel-design-419410
+      TRIGGER_SA: agrent-restore-trigger@hazel-design-419410.iam.gserviceaccount.com
+      DRILL_SA: agrent-restore-drill@hazel-design-419410.iam.gserviceaccount.com
+      STAGING_BUCKET: agrent-drill-staging-eu
+      # Empty: the default regional pool. Set to a private pool's name only if
+      # that pool has no quota here — see docs/backup-restore.md.
+      WORKER_POOL: ""
 
     steps:
       - uses: actions/checkout@v7
@@ -195,10 +200,6 @@ jobs:
         run: |
           missing=""
           [ -n "$WIF_PROVIDER" ]   || missing="$missing GCP_WORKLOAD_IDENTITY_PROVIDER"
-          [ -n "$PROJECT_ID" ]     || missing="$missing GCP_PROJECT_ID(repo-variable)"
-          [ -n "$TRIGGER_SA" ]     || missing="$missing RESTORE_TRIGGER_SA(repo-variable)"
-          [ -n "$DRILL_SA" ]       || missing="$missing RESTORE_DRILL_SA(repo-variable)"
-          [ -n "$STAGING_BUCKET" ] || missing="$missing RESTORE_STAGING_BUCKET(repo-variable)"
           [ -n "$BUCKET" ]         || missing="$missing ${BUCKET_VAR}(repo-variable,-for-${TARGET})"
           # P11.3 — the WAL archive. Unset is "PITR never checked", which must
           # not read as a pass any more than an unset dump bucket does.
@@ -223,7 +224,7 @@ jobs:
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
         with:
           workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.RESTORE_TRIGGER_SA }}
+          service_account: ${{ env.TRIGGER_SA }}
 
       - name: Set up gcloud
         uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3

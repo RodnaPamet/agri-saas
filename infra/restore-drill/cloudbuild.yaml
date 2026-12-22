@@ -46,12 +46,14 @@ steps:
     args: [build, -t, restore-drill-pg:local, deploy/postgres]
 
   # Fail here, by name, if the runner's docker client cannot reach the
-  # worker's daemon — rather than inside a leg, where it would read as a
-  # restore failure.
-  - id: docker-reachable
+  # worker's daemon, or `python3` is not on PATH — rather than inside a leg,
+  # where either would read as a restore failure.
+  - id: runner-ready
     name: restore-drill-runner
-    entrypoint: docker
-    args: [version, --format, "client {{.Client.Version}} / daemon {{.Server.Version}}"]
+    entrypoint: bash
+    args:
+      - -c
+      - docker version --format 'client {{.Client.Version}} / daemon {{.Server.Version}}' && python3 --version
 
   - id: dump
     name: restore-drill-runner
@@ -80,4 +82,8 @@ steps:
     entrypoint: bash
     args: [infra/restore-drill/write-result.sh, "${_RESULT_URI}${BUILD_ID}.json"]
     env:
+      # A step's environment holds NO built-in substitution unless it is
+      # declared (automapSubstitutions is opt-in), and the object must name
+      # this build — so it is passed here explicitly.
+      - BUILD_ID=$BUILD_ID
       - DRILL_RESULT_FILE=/workspace/drill-result.env

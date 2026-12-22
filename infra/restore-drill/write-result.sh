@@ -26,12 +26,11 @@ pitr_code="$(leg_code pitr)"
 DRILL_RESULT_FILE="${DRILL_RESULT_FILE:-/workspace/drill-result.env}"
 if [ ! -r "$DRILL_RESULT_FILE" ]; then : > "$DRILL_RESULT_FILE"; fi
 
-# The runner image has no python3 on PATH — the cloud-sdk build asserts
-# `! command -v python3` — only gcloud's bundled interpreter, at this path.
-PY="${DRILL_PYTHON:-/usr/lib/google-cloud-sdk/platform/bundledpythonunix/bin/python3}"
-command -v "$PY" >/dev/null || { echo "::error::no Python at ${PY}; the result object cannot be written"; exit 1; }
+# `python3` is gcloud's bundled interpreter, linked onto PATH by
+# runner.Dockerfile (the cloud-sdk image ships no other).
+command -v python3 >/dev/null || { echo "::error::no python3 on PATH; the result object cannot be written"; exit 1; }
 
-"$PY" - "$build_id" "$dump_code" "$pitr_code" "$DRILL_RESULT_FILE" > /workspace/drill-result.json <<'PY'
+python3 - "$build_id" "$dump_code" "$pitr_code" "$DRILL_RESULT_FILE" > /workspace/drill-result.json <<'PY'
 import json, sys, datetime
 build_id, dump_code, pitr_code, facts_path = sys.argv[1:5]
 facts = {}

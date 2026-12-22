@@ -13,3 +13,9 @@ FROM docker:29.9.3-cli@sha256:5a7af0dcb0e46c803efe9b45371dd21cb500e5b4453250394a
 
 FROM gcr.io/google.com/cloudsdktool/cloud-sdk:595.0.0@sha256:f2276a9305b41f79068662663acb222d9ab0bd8af081059dfccf3e6700b9b868
 COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
+
+# The cloud-sdk build asserts `! command -v python3`: it ships ONLY gcloud's
+# bundled interpreter. The drill scripts call `python3` (restore-test-pitr.sh
+# parses `pgbackrest info`; write-result.sh builds the result object), so the
+# bundled one is put on PATH. A link, not a package: nothing is installed.
+RUN ln -s /usr/lib/google-cloud-sdk/platform/bundledpythonunix/bin/python3 /usr/local/bin/python3

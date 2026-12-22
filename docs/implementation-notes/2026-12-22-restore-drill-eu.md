@@ -17,7 +17,7 @@ restore-test.yml (GitHub runner, no backup data)
 infra/restore-drill/cloudbuild.yaml (Cloud Build worker, europe-west1)
   runner            docker build runner.Dockerfile  (cloud-sdk + static docker, both by digest)
   pg-image          docker build deploy/postgres
-  docker-reachable  docker version  (fails by name if the client cannot reach the daemon)
+  runner-ready      docker version && python3 --version  (fails by name, before the legs)
   dump              run-leg.sh dump  → infra/scripts/restore-test-dump.sh   (records exit, exits 0)
   pitr              run-leg.sh pitr  → infra/scripts/restore-test-pitr.sh   (records exit, exits 0)
   result            write-result.sh  → results/<BUILD_ID>.json, then FAILS unless both legs 0
@@ -62,9 +62,24 @@ infra/restore-drill/cloudbuild.yaml (Cloud Build worker, europe-west1)
   rather than a Cloud Build branch.
 - **The residual is stated, not argued away.** The trigger identity can submit
   any build, and a build can read the backups. It is narrowed (one workflow,
-  this repository, `refs/heads/main`, no bucket role), and
+  one workflow file on `refs/heads/main`, the `production` environment, no bucket role), and
   `docs/compliance/gaps.md` G-18 carries the rest.
 - **Not executed end to end before merge.** This container has no docker
   daemon and this session makes no GCP calls, so the first dispatch after the
   GCP setup is the first real run of `cloudbuild.yaml`, the runner image and
   the PITR volume change.
+- **Failure output is redacted.** A drill log is not private (Cloud Build's
+  log bucket here is `global`; before the move it was a public GitHub log),
+  and pg_restore's DETAIL/CONTEXT lines can quote rows. Every psql,
+  pg_restore and pgBackRest stderr goes to a file in `$WORK`; on failure only
+  its ERROR/FATAL/PANIC lines are printed, with quoted and parenthesised
+  values masked (`infra/scripts/restore-log-redact.sh`), and `docker logs`
+  goes through the same filter.
+- **Constants, not repository variables.** The project, both service
+  accounts and the staging bucket are written into the workflow: none is a
+  secret, and a variable is one more thing to set before the drill can run.
+- **The test runs a step as Cloud Build would**: its args and env from
+  `cloudbuild.yaml` with the substitutions applied and nothing else in the
+  environment, on a PATH of the image's tools. That is how a missing
+  `BUILD_ID` (substitutions are not in a step's env unless declared) and a
+  missing `python3` were found: a test that injected both could not see it.

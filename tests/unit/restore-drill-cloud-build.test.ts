@@ -18,6 +18,64 @@ const ROOT = path.resolve(__dirname, '..', '..');
 const DRILL = path.join(ROOT, 'infra', 'restore-drill');
 const BUILD_ID = '0f8c1a2b-3c4d-4e5f-8a9b-0c1d2e3f4a5b';
 
+const jsYaml = require('js-yaml') as { load: (s: string) => unknown };
+type BuildStep = { id?: string; name?: string; entrypoint?: string; args?: string[]; env?: string[] };
+const BUILD_STEPS = (jsYaml.load(fs.readFileSync(path.join(DRILL, 'cloudbuild.yaml'), 'utf8')) as {
+    steps: BuildStep[];
+}).steps;
+const resultStep = () => BUILD_STEPS.find((s) => s.id === 'result')!;
+
+/** What Cloud Build does to an arg or env value before the step sees it. */
+const SUBSTITUTIONS: Record<string, string> = {
+    BUILD_ID,
+    _RESULT_URI: 'gs://staging-eu/results/',
+    _BACKUP_BUCKET: 'dumps',
+    _BACKUP_PREFIX: 'agrent/',
+    _WAL_BUCKET: 'wal',
+};
+function cloudBuildSubstitute(v: string): string {
+    return v.replace(/\$\{?([A-Z_][A-Z0-9_]*)\}?/g, (m, k: string) => {
+        if (!(k in SUBSTITUTIONS)) throw new Error(`cloudbuild.yaml uses an unknown substitution ${m}`);
+        return SUBSTITUTIONS[k]!;
+    });
+}
+
+/**
+ * An environment holding exactly these keys. The cast only satisfies the
+ * project's ProcessEnv augmentation (it declares NODE_ENV required); adding a
+ * NODE_ENV would put something in the step's environment that Cloud Build
+ * does not.
+ */
+const exactEnv = (e: Record<string, string>): NodeJS.ProcessEnv => e as NodeJS.ProcessEnv;
+
+const which = (tool: string): string => {
+    const r = spawnSync('bash', ['-c', `command -v ${tool}`], { encoding: 'utf8' });
+    if (r.status !== 0) throw new Error(`test host lacks ${tool}`);
+    return r.stdout.trim();
+};
+const BASH = which('bash');
+
+/**
+ * A PATH of the runner image's tools as this test needs them: coreutils, the
+ * stub gcloud and docker, and `python3` ONLY when asked — the image has it
+ * solely through runner.Dockerfile's link.
+ */
+function imagePath(dir: string, python3: boolean): string {
+    const bin = path.join(dir, 'image-bin');
+    fs.mkdirSync(bin, { recursive: true });
+    for (const t of ['bash', 'env', 'tr', 'cat', 'cp', 'head', 'wc', 'sed', 'date', 'mkdir', 'rm', 'touch', 'grep']) {
+        const dest = path.join(bin, t);
+        if (!fs.existsSync(dest)) fs.symlinkSync(which(t), dest);
+    }
+    for (const t of ['gcloud', 'docker']) {
+        const dest = path.join(bin, t);
+        if (!fs.existsSync(dest)) fs.symlinkSync(path.join(dir, t === 'gcloud' ? 'gcloud' : 'docker'), dest);
+    }
+    const py = path.join(bin, 'python3');
+    if (python3 && !fs.existsSync(py)) fs.symlinkSync(which('python3'), py);
+    return bin;
+}
+
 /** A stub gcloud: statuses popped from a file, a result object from a file. */
 const STUB = `#!/usr/bin/env bash
 set -euo pipefail
@@ -45,7 +103,9 @@ interface Run {
 
 function stubDir(statuses: string[], result?: object): string {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'drill-stub-'));
-    fs.writeFileSync(path.join(dir, 'gcloud'), STUB, { mode: 0o755 });
+    // The directory is baked in, so the stub needs nothing from the environment.
+    fs.writeFileSync(path.join(dir, 'gcloud'), STUB.replace('d="$STUB_DIR"', `d=${JSON.stringify(dir)}`), { mode: 0o755 });
+    fs.writeFileSync(path.join(dir, 'docker'), '#!/usr/bin/env bash\necho "client 29.9.3 / daemon 29.9.3"\n', { mode: 0o755 });
     fs.writeFileSync(path.join(dir, 'statuses'), statuses.join('\n') + '\n');
     if (result) fs.writeFileSync(path.join(dir, 'result.json'), JSON.stringify(result));
     return dir;
@@ -57,7 +117,7 @@ function run(script: string, dir: string, env: Record<string, string> = {}): Run
     const r = spawnSync('bash', [path.join(DRILL, script), ...(env.ARGS ? env.ARGS.split(' ') : [])], {
         cwd: ROOT,
         encoding: 'utf8',
-        env: {
+        env: exactEnv({
             PATH: process.env.PATH ?? '',
             GCLOUD: path.join(dir, 'gcloud'),
             STUB_DIR: dir,
@@ -73,7 +133,7 @@ function run(script: string, dir: string, env: Record<string, string> = {}): Run
             POLL_INTERVAL_S: '0',
             DESCRIBE_RETRIES: '3',
             ...env,
-        },
+        }),
     });
     const out: Record<string, string> = {};
     for (const line of fs.readFileSync(outFile, 'utf8').split('\n')) {
@@ -122,11 +182,26 @@ describe('submit-and-wait.sh: green only when the build proves it ran', () => {
         },
     );
 
-    it('an EMPTY status is not "still running" forever: it fails after the retries', () => {
+    it('a status read that keeps FAILING ends after the retries, as "could not look"', () => {
         const r = run('submit-and-wait.sh', stubDir(['ERR']));
         expect(r.code).not.toBe(0);
         expect(r.out.status).toBe('unknown');
         expect(r.stdout).toMatch(/could not look/);
+    });
+
+    it('an EMPTY status with exit 0 counts toward the same retries — not polled until the deadline', () => {
+        // Three empty answers take no time; reaching the 3 s deadline instead
+        // would be the bug.
+        const r = run('submit-and-wait.sh', stubDir(['']), { POLL_DEADLINE_S: '3' });
+        expect(r.code).not.toBe(0);
+        expect(r.out.status).toBe('unknown');
+        expect(r.stdout).toMatch(/could not read the build's status 3 times/);
+        expect(r.stdout).not.toMatch(/had not finished/);
+    });
+
+    it('an empty answer between real ones is retried, not fatal (the control)', () => {
+        const r = run('submit-and-wait.sh', stubDir(['WORKING', '', 'SUCCESS'], passed()));
+        expect(r.code).toBe(0);
     });
 
     it('a transient status read failure is retried, not fatal', () => {
@@ -179,25 +254,40 @@ describe('write-result.sh: the build\'s verdict and the object the workflow chec
         return { dir, ws };
     }
 
-    // The script reads /workspace; point it at a temp one through a copy whose
-    // only change is that path.
-    function runWriter(dir: string, ws: string): Run {
-        const src = fs.readFileSync(path.join(DRILL, 'write-result.sh'), 'utf8').split('/workspace').join(ws);
+    // The step is run the way Cloud Build runs it: its args and env come from
+    // cloudbuild.yaml with Cloud Build's substitutions applied, and NOTHING
+    // else is in the environment — no BUILD_ID unless the step declares it
+    // (automapSubstitutions is opt-in), and a PATH holding only the tools the
+    // runner image has, with `python3` present only because runner.Dockerfile
+    // links it. /workspace is rewritten to a temp directory, nothing else.
+    function runWriter(dir: string, ws: string, opts: { python3?: boolean } = {}): Run {
+        const step = resultStep();
+        const sub = (v: string) => cloudBuildSubstitute(v).split('/workspace').join(ws);
+        const env: Record<string, string> = { PATH: imagePath(dir, opts.python3 ?? true), HOME: dir };
+        for (const kv of step.env ?? []) {
+            const i = kv.indexOf('=');
+            env[kv.slice(0, i)] = sub(kv.slice(i + 1));
+        }
+        const [script, ...args] = (step.args ?? []).map(sub);
+        const src = fs.readFileSync(path.join(ROOT, script!), 'utf8').split('/workspace').join(ws);
         const copy = path.join(dir, 'write-result.sh');
         fs.writeFileSync(copy, src, { mode: 0o755 });
-        const r = spawnSync('bash', [copy, `gs://staging-eu/results/${BUILD_ID}.json`], {
-            encoding: 'utf8',
-            env: {
-                PATH: process.env.PATH ?? '',
-                GCLOUD: path.join(dir, 'gcloud'),
-                STUB_DIR: dir,
-                BUILD_ID,
-                DRILL_PYTHON: 'python3',
-                DRILL_RESULT_FILE: path.join(ws, 'drill-result.env'),
-            },
-        });
+        const r = spawnSync(BASH, [copy, ...args], { encoding: 'utf8', env: exactEnv(env) });
         return { code: r.status ?? -1, out: {}, dir, stdout: `${r.stdout}${r.stderr}` };
     }
+
+    it('BUILD_ID reaches the step only because the step DECLARES it', () => {
+        expect(resultStep().env).toContain('BUILD_ID=$BUILD_ID');
+    });
+
+    it('without python3 on PATH the result step fails — which is why the runner image links it', () => {
+        const { dir, ws } = inWorkspace({ dump: '0', pitr: '0' }, '');
+        const r = runWriter(dir, ws, { python3: false });
+        expect(r.code).not.toBe(0);
+        expect(r.stdout).toMatch(/no python3 on PATH/);
+        expect(fs.readFileSync(path.join(DRILL, 'runner.Dockerfile'), 'utf8'))
+            .toMatch(/^RUN ln -s \/usr\/lib\/google-cloud-sdk\/platform\/bundledpythonunix\/bin\/python3 \/usr\/local\/bin\/python3$/m);
+    });
 
     it('both legs 0: passes, and the object names this build and carries facts by leg', () => {
         const { dir, ws } = inWorkspace({ dump: '0', pitr: '0' },
@@ -249,8 +339,7 @@ describe('cancel-if-running.sh: nothing outlives a cancelled run', () => {
 });
 
 describe('the chain is wired: workflow → submit-and-wait → cloudbuild.yaml → both legs', () => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const yaml = require('js-yaml') as { load: (s: string) => unknown };
+        const yaml = require('js-yaml') as { load: (s: string) => unknown };
     type Step = { id?: string; name?: string; run?: string; args?: string[]; if?: string; env?: string[] };
     const wf = yaml.load(fs.readFileSync(path.join(ROOT, '.github/workflows/restore-test.yml'), 'utf8')) as {
         jobs: Record<string, { steps: Step[] }>;
@@ -295,10 +384,21 @@ describe('the chain is wired: workflow → submit-and-wait → cloudbuild.yaml �
         expect(pins.size).toBe(1);
     });
 
+    it('runner-ready fails by name without python3, and passes with the image\'s link', () => {
+        const step = BUILD_STEPS.find((s) => s.id === 'runner-ready')!;
+        expect(step.entrypoint).toBe('bash');
+        const args = (step.args ?? []).map(cloudBuildSubstitute);
+        for (const python3 of [false, true]) {
+            const dir = stubDir([]);
+            const r = spawnSync(BASH, args, { encoding: 'utf8', env: exactEnv({ PATH: imagePath(dir, python3) }) });
+            expect(r.status === 0).toBe(python3);
+        }
+    });
+
     it('runs dump, then PITR, then the result step that decides the build', () => {
         const ids = build.steps.map((s) => s.id);
-        expect(ids.indexOf('docker-reachable')).toBeGreaterThan(-1);
-        expect(ids.indexOf('docker-reachable')).toBeLessThan(ids.indexOf('dump'));
+        expect(ids.indexOf('runner-ready')).toBeGreaterThan(-1);
+        expect(ids.indexOf('runner-ready')).toBeLessThan(ids.indexOf('dump'));
         expect(ids.indexOf('dump')).toBeLessThan(ids.indexOf('pitr'));
         expect(ids[ids.length - 1]).toBe('result');
         expect(build.steps.find((s) => s.id === 'dump')?.args).toEqual(['infra/restore-drill/run-leg.sh', 'dump']);
@@ -306,5 +406,48 @@ describe('the chain is wired: workflow → submit-and-wait → cloudbuild.yaml �
         const leg = fs.readFileSync(path.join(DRILL, 'run-leg.sh'), 'utf8');
         expect(leg).toMatch(/script=\.\/infra\/scripts\/restore-test-dump\.sh/);
         expect(leg).toMatch(/script=\.\/infra\/scripts\/restore-test-pitr\.sh/);
+    });
+});
+
+describe('restore-log-redact.sh: a failure never prints a row', () => {
+    const redact = (input: string) =>
+        spawnSync(BASH, ['-c', `. ${JSON.stringify(path.join(ROOT, 'infra/scripts/restore-log-redact.sh'))}; redact_errors 20`], {
+            input,
+            encoding: 'utf8',
+        }).stdout;
+
+    it('keeps the ERROR line, drops DETAIL and CONTEXT, and masks every quoted or parenthesised value', () => {
+        const out = redact([
+            'pg_restore: error: could not execute query: ERROR:  duplicate key value violates unique constraint "User_email_key"',
+            'DETAIL:  Key (email)=(ivan@example.test) already exists.',
+            'CONTEXT:  COPY User, line 3: "cuid1\tivan@example.test\tИван"',
+            "ERROR:  invalid input syntax for type uuid: 'not-a-uuid-secret'",
+            '2026-12-22 04:01:02 UTC [1] FATAL:  role "app_user" does not exist',
+            'LOG:  database system is ready to accept connections',
+            // A context line can carry "error" and an UNQUOTED value: only the
+            // line filter stops it, not the masking.
+            'CONTEXT:  ERROR:  while loading row 42 for Петров',
+        ].join('\n'));
+        expect(out).toMatch(/duplicate key value violates unique constraint "…"/);
+        expect(out).toMatch(/FATAL:  role "…" does not exist/);
+        expect(out).toMatch(/uuid: '…'/);
+        for (const leak of ['ivan@example.test', 'Иван', 'Петров', 'not-a-uuid-secret', 'User_email_key', 'DETAIL', 'CONTEXT', 'LOG:']) {
+            expect(out).not.toContain(leak);
+        }
+    });
+
+    it('both drills route stderr through it and never print a raw log', () => {
+        for (const f of ['restore-test-dump.sh', 'restore-test-pitr.sh']) {
+            const src = fs.readFileSync(path.join(ROOT, 'infra/scripts', f), 'utf8');
+            expect(src).toMatch(/\. "\$\(dirname "\$0"\)\/restore-log-redact\.sh"/);
+            // Every `docker logs --tail` is filtered; no raw tail of a log file.
+            for (const line of src.split('\n').filter((l) => /docker logs --tail/.test(l))) {
+                expect(line).toMatch(/\| redact_errors/);
+            }
+            expect(src).not.toMatch(/^\s*tail -\d+ "\$WORK/m);
+            expect(src).not.toMatch(/\$\(tr '\\n' ' ' < "\$WORK\/[a-z.]+\.err"/);
+        }
+        const dump = fs.readFileSync(path.join(ROOT, 'infra/scripts/restore-test-dump.sh'), 'utf8');
+        expect(dump).toMatch(/pg_restore[^\n]*\\\n[^\n]*2> "\$WORK\/pg_restore\.err"/);
     });
 });
