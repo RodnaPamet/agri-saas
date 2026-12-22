@@ -104,6 +104,18 @@ A pending deletion is also visible outside that screen:
   over first) may follow a committed handover. The row says it does not know
   and re-reads `/deletion/farms`: a farm no longer listed was handed over,
   one still listed was not, and a failed re-read offers to check again.
+- **A settled row names only the person sent.** The row remembers who each
+  unsettled attempt went to, never what the picker shows when it settles. It
+  names nobody — «Стопанството вече има друг собственик или не изисква
+  действие.», the phone's sentence — after `FARM_NOT_OWNED`, or when a second
+  attempt went to someone else before the first settled.
+- **A 401 is a session that is over.** The farms check, the handover
+  re-check and the cancel (also on `/suspended`) offer signing in again, not
+  a retry.
+- **The rows mount only once the list is ready.** An empty list reports
+  every farm decided, and mounted while loading or failing it left that
+  verdict for the first render of the real list. The final button also waits
+  for every farm.
 - **The new owner's email does not hold the answer.** It is sent after the
   commit and awaited for at most `NEW_OWNER_MAIL_WAIT_MS` (3 s); past that
   it goes on in the background, and its failure is logged as before.
