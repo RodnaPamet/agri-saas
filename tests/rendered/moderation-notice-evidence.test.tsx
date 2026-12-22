@@ -1,0 +1,159 @@
+/**
+ * @jest-environment jsdom
+ *
+ * «Отвори запазеното копие» in the moderation console (#3758, part 1).
+ *
+ * Mounted through the real queue, because WHERE the control appears is part
+ * of the contract: only on a notice with a captured copy (opening nothing
+ * would write an audit entry for no reason), fetched only on a click (the
+ * queue carries no bodies), and the server's `MODERATION_EVIDENCE_UNRECORDED`
+ * must read as "not shown", never as an empty copy.
+ */
+import { readCatalogue } from '../helpers/catalogue';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { NextIntlClientProvider } from 'next-intl';
+
+const messages = readCatalogue('en');
+
+jest.mock('next/navigation', () => ({
+    useRouter: () => ({
+        push: jest.fn(), replace: jest.fn(), back: jest.fn(),
+        forward: jest.fn(), refresh: jest.fn(), prefetch: jest.fn(),
+    }),
+    usePathname: () => '/t/platform/admin/moderation',
+    useSearchParams: () => new URLSearchParams(),
+}));
+
+const notice = (id: string, snapshot: { capturedAt: string; captureError: string | null } | null) => ({
+    id,
+    createdAt: '2026-12-20T08:00:00.000Z',
+    subjectKind: 'DIRECT_MESSAGE',
+    subjectId: `dm-${id}`,
+    reasonCode: 'HARASSMENT_OR_HATE',
+    status: 'RECEIVED',
+    anonymous: false,
+    detail: null,
+    snapshot,
+    subjectNoticeCount: 1,
+    farm: null,
+    latestAction: id === 'cr-failed' ? { id: 'ma-decided-1', actionKind: 'NONE' } : null,
+});
+
+jest.mock('@/lib/hooks/use-tenant-swr', () => ({
+    useTenantSWR: () => ({
+        data: {
+            notices: [
+                notice('cr-captured', { capturedAt: '2026-12-20T08:00:01.000Z', captureError: null }),
+                notice('cr-failed', { capturedAt: '2026-12-20T08:00:01.000Z', captureError: 'SUBJECT_NOT_FOUND' }),
+                notice('cr-none', null),
+            ],
+        },
+        error: undefined,
+        isLoading: false,
+        mutate: jest.fn(),
+    }),
+}));
+jest.mock('@/lib/tenant-context-provider', () => ({
+    // The REAL shape: a builder function. A string here is what hid the
+    // console's broken action URLs.
+    useTenantApiUrl: () => (p: string) => `/api/t/platform${p}`,
+}));
+const apiGet = jest.fn();
+const apiPost = jest.fn();
+jest.mock('@/lib/api-client', () => ({
+    apiGet: (...a: unknown[]) => apiGet(...a),
+    apiPost: (...a: unknown[]) => apiPost(...a),
+}));
+
+import { ModerationQueueClient } from '@/app/t/[tenantSlug]/(app)/admin/moderation/ModerationQueueClient';
+
+const E = (messages.moderationQueue as unknown as {
+    evidence: { open: string; recordedNote: string; hide: string; failure: Record<string, string> };
+}).evidence;
+
+function renderQueue() {
+    return render(
+        <NextIntlClientProvider locale="en" messages={messages}>
+            <ModerationQueueClient tenantSlug="platform" />
+        </NextIntlClientProvider>,
+    );
+}
+
+beforeEach(() => { apiGet.mockReset(); apiPost.mockReset(); });
+
+describe('opening a notice’s saved copy', () => {
+    it('is offered only where a copy was captured, and fetches nothing until asked', () => {
+        renderQueue();
+        const buttons = screen.getAllByRole('button', { name: E.open });
+        expect(buttons).toHaveLength(1);
+        expect(buttons[0]).toHaveAttribute('id', 'evidence-open-cr-captured');
+        // The moderator is told before pressing that the opening is recorded.
+        expect(screen.getByText(E.recordedNote)).toBeInTheDocument();
+        expect(apiGet).not.toHaveBeenCalled();
+        // A notice whose capture failed shows WHY, for the runbook's note.
+        expect(screen.getByText(/SUBJECT_NOT_FOUND/)).toBeInTheDocument();
+    });
+
+    it('shows the copy on request, from the session door, and hides it again', async () => {
+        apiGet.mockResolvedValue({
+            state: 'captured', noticeId: 'cr-captured', subjectKind: 'DIRECT_MESSAGE',
+            subjectId: 'dm-cr-captured', capturedAt: '2026-12-20T08:00:01.000Z',
+            captureError: null, body: 'the reported words\nsecond line',
+        });
+        renderQueue();
+        fireEvent.click(screen.getByRole('button', { name: E.open }));
+
+        await waitFor(() => expect(screen.getByText(/the reported words/)).toBeInTheDocument());
+        expect(apiGet).toHaveBeenCalledWith(
+            '/api/t/platform/admin/moderation/notices/cr-captured/snapshot');
+
+        // Focus moves to the copy it opened…
+        await waitFor(() =>
+            expect(document.activeElement?.id).toBe('evidence-copy-cr-captured'));
+
+        fireEvent.click(screen.getByRole('button', { name: E.hide }));
+        expect(screen.queryByText(/the reported words/)).toBeNull();
+        // …and back to the button that opened it, not to <body>.
+        const reopen = screen.getByRole('button', { name: E.open });
+        await waitFor(() => expect(document.activeElement).toBe(reopen));
+    });
+
+    it('says the copy was NOT shown when the opening could not be recorded', async () => {
+        apiGet.mockRejectedValue(Object.assign(new Error('x'), { code: 'MODERATION_EVIDENCE_UNRECORDED' }));
+        renderQueue();
+        fireEvent.click(screen.getByRole('button', { name: E.open }));
+
+        await waitFor(() => expect(screen.getByText(E.failure.UNRECORDED)).toBeInTheDocument());
+        // Still closed, and still offered for a retry.
+        expect(screen.queryByRole('button', { name: E.hide })).toBeNull();
+        const retry = screen.getByRole('button', { name: E.open });
+        expect(within(retry.parentElement as HTMLElement).getByText(E.failure.UNRECORDED)).toBeInTheDocument();
+    });
+});
+
+const QQ = messages.moderationQueue as unknown as {
+    decide: string; record: string; rationaleLabel: string; copyActionId: string;
+    outcome: Record<string, string>;
+};
+
+describe('the action id the restore and statement forms ask for', () => {
+    it('is shown, with a copy button, on a decided notice', () => {
+        renderQueue();
+        expect(screen.getByText('Action id: ma-decided-1')).toBeInTheDocument();
+        expect(screen.getAllByRole('button', { name: QQ.copyActionId })).toHaveLength(1);
+    });
+
+    it('is shown after a decision, from the POST’s answer', async () => {
+        apiPost.mockResolvedValueOnce({ actionId: 'ma-just-now', status: 'REJECTED' });
+        renderQueue();
+        fireEvent.click(screen.getAllByRole('button', { name: QQ.decide })[0]);
+        fireEvent.change(screen.getByRole('textbox', { name: new RegExp(QQ.rationaleLabel) }), {
+            target: { value: 'nothing to act on' },
+        });
+        fireEvent.click(screen.getByRole('button', { name: QQ.record }));
+        expect(await screen.findByText(QQ.outcome.ACTED)).toBeInTheDocument();
+        expect(screen.getByText('Action id: ma-just-now')).toBeInTheDocument();
+        expect(screen.getAllByRole('button', { name: QQ.copyActionId })).toHaveLength(2);
+    });
+});
+

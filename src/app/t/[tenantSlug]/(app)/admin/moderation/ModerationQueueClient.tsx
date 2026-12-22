@@ -45,6 +45,7 @@ import * as React from 'react';
 import { ListPageShell } from '@/components/layout/ListPageShell';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
 import { Button } from '@/components/ui/button';
+import { CopyButton } from '@/components/ui/copy-button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorState } from '@/components/ui/error-state';
 import { FormField } from '@/components/ui/form-field';
@@ -61,6 +62,7 @@ import { formatDate } from '@/lib/format-date';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useTenantApiUrl } from '@/lib/tenant-context-provider';
 
+import { NoticeEvidencePanel } from './NoticeEvidencePanel';
 import { refusalReason } from './refusal-reason';
 
 interface NoticeWire {
@@ -75,6 +77,7 @@ interface NoticeWire {
     snapshot: { capturedAt: string; captureError: string | null } | null;
     subjectNoticeCount: number;
     farm: { displayName: string | null; handle: string | null; handleChanged: boolean } | null;
+    latestAction: { id: string; actionKind: string } | null;
 }
 
 const STATUSES = ['RECEIVED', 'TRIAGED', 'ACTIONED', 'REJECTED'] as const;
@@ -112,6 +115,11 @@ export function ModerationQueueClient({ tenantSlug }: { tenantSlug: string }) {
     const [suspendUserId, setSuspendUserId] = React.useState('');
     const [busy, setBusy] = React.useState(false);
     const [outcome, setOutcome] = React.useState<Outcome | null>(null);
+    /**
+     * The id the decision just recorded. «Възстанови» and the statement form
+     * ask for an action id, and nothing else on the page had shown one.
+     */
+    const [lastActionId, setLastActionId] = React.useState<string | null>(null);
     /** The server's own sentence for a refusal this console has no arm for. */
     const [refusal, setRefusal] = React.useState<string | null>(null);
 
@@ -140,12 +148,13 @@ export function ModerationQueueClient({ tenantSlug }: { tenantSlug: string }) {
         setBusy(true);
         setOutcome(null);
         try {
-            await apiPost(apiUrl('/admin/moderation/notices'), {
+            const res = await apiPost<{ actionId: string; status: string }>(apiUrl('/admin/moderation/notices'), {
                 reportId,
                 actionKind: kind,
                 rationale: rationale.trim(),
                 ...(needsAccount ? { suspendUserId: suspendUserId.trim() } : {}),
             });
+            setLastActionId(res?.actionId ?? null);
             setOutcome('ACTED');
             setOpenId(null);
             await mutate();
@@ -217,7 +226,10 @@ export function ModerationQueueClient({ tenantSlug }: { tenantSlug: string }) {
                 />
 
                 {outcome === 'ACTED' ? (
-                    <InlineNotice variant="success">{t('outcome.ACTED')}</InlineNotice>
+                    <InlineNotice variant="success">
+                        <span>{t('outcome.ACTED')}</span>
+                        {lastActionId ? <ActionIdLine id={lastActionId} /> : null}
+                    </InlineNotice>
                 ) : null}
                 {/* At the TOP, like ACTED: the refresh removes the decided
                     notice, and its panel with it. */}
@@ -266,7 +278,9 @@ export function ModerationQueueClient({ tenantSlug }: { tenantSlug: string }) {
                                     {n.snapshot === null
                                         ? t('evidenceNone')
                                         : n.snapshot.captureError
-                                            ? t('evidenceFailed')
+                                            // With its REASON: the runbooks ask the
+                                            // moderator to note why nothing was kept.
+                                            ? t('evidenceFailed', { reason: n.snapshot.captureError })
                                             : t('evidenceCaptured')}
                                 </span>
                             </div>
@@ -292,6 +306,18 @@ export function ModerationQueueClient({ tenantSlug }: { tenantSlug: string }) {
                             ) : null}
 
                             {n.detail ? <p>{n.detail}</p> : null}
+
+                            {/* A decided notice shows the id of its newest decision —
+                                what «Възстанови» and the statement form ask for. */}
+                            {n.latestAction ? <ActionIdLine id={n.latestAction.id} /> : null}
+
+                            {/* The saved copy is fetched only on request, and the
+                                server records each opening (#3758). Offered only
+                                where a copy exists — opening nothing would still
+                                write an audit entry for no reason. */}
+                            {n.snapshot && !n.snapshot.captureError ? (
+                                <NoticeEvidencePanel apiUrl={apiUrl} noticeId={n.id} />
+                            ) : null}
 
                             {openId === n.id ? (
                                 <div className="space-y-default">
@@ -394,5 +420,21 @@ export function ModerationQueueClient({ tenantSlug }: { tenantSlug: string }) {
                 </div>
             </ListPageShell.Body>
         </ListPageShell>
+    );
+}
+
+/** «Номер на решението: ma-…» with a copy button — the id the other forms ask for. */
+function ActionIdLine({ id }: { id: string }) {
+    const t = useTranslations('moderationQueue');
+    return (
+        <span className="flex flex-wrap items-center gap-tight text-content-muted">
+            <span>{t('actionId', { id })}</span>
+            <CopyButton
+                value={id}
+                label={t('copyActionId')}
+                successMessage={t('actionIdCopied')}
+                errorMessage={t('actionIdCopyFailed')}
+            />
+        </span>
     );
 }

@@ -475,13 +475,15 @@ const ROOT = path.resolve(__dirname, '../..');
 // 308 → 309: `warning-explanation-errors` — «Обясни» says offline, timeout,
 // a rate limit and a bare 502 in Bulgarian, waits for the server's chain, and
 // sends one request on a double tap.
-// 313 → 315 (sole-owner handover, owner decision 2026-12-22):
+// 313 → 314: `moderation-notice-evidence` — a moderator opens a notice's saved
+// copy once, recorded first, and the queue shows a decision's action id.
+// 314 → 316 (sole-owner handover, owner decision 2026-12-22):
 // `account-delete-section` — the deletion screen: the notice's own wording, a
 // farm handed over or explicitly left before the confirm step, the typed word,
 // and the pending state with its cancel; and `account-data-export` —
 // «Изтеглете данните си»: the file under the server's name, one request per
 // press, and the rate-limit, failure and signed-out lines, at both viewports.
-const RENDERED_TEST_FLOOR = 315;
+const RENDERED_TEST_FLOOR = 316;
 // Raised 287 → 288 for `filter-search-no-replace-on-mount.test.tsx` (#1700):
 // an unchanged search writes no URL. The filter dropdown forwards its empty
 // search on mount and the toolbar debounces it by 250ms into `setSearch`,

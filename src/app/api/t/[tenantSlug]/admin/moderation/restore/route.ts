@@ -4,7 +4,7 @@ import { restoreRemovedContent } from '@/app-layer/usecases/moderation';
 import { jsonResponse } from '@/lib/api-response';
 import { assertModerationConsolePerson } from '@/lib/auth/moderation-console-gate';
 import { withApiErrorHandling } from '@/lib/errors/api';
-import { codedBadRequest, codedNotFound } from '@/lib/errors/types';
+import { codedBadRequest } from '@/lib/errors/types';
 import { RestoreContentSchema } from '@/lib/schemas';
 import { requirePermission } from '@/lib/security/permission-middleware';
 
@@ -40,9 +40,10 @@ import { requirePermission } from '@/lib/security/permission-middleware';
  * ## `restored: false` is a SUCCESS
  *
  * The usecase is idempotent: restoring something already visible reports
- * `restored: false` with a real `restoreActionId`. A console that treated that
- * as an error would make a double-click read as a failure. What IS an error is
- * a `restoreActionId` of null — no such action — which is a 404 here.
+ * `restored: false` with a NULL `restoreActionId` (nothing was written). A
+ * console that treated that as an error would make a double-click read as a
+ * failure. An action that does not exist is a 404 the usecase THROWS
+ * (`MODERATION_ACTION_NOT_FOUND`), on this door and the keyed one alike.
  */
 export const POST = withApiErrorHandling(
     requirePermission<{ tenantSlug: string }>(
@@ -73,18 +74,11 @@ export const POST = withApiErrorHandling(
                 actor: { kind: 'user', userId: ctx.userId },
             });
 
-            if (!result.restoreActionId) {
-                // A 404, not a 400: the body was well-formed and the id simply
-                // names nothing. `restoreRemovedContent` reports that as a NULL
-                // `restoreActionId` rather than throwing, so a route returning
-                // its result unexamined would answer 200 over a restore that
-                // never happened.
-                throw codedNotFound(
-                    'MODERATION_ACTION_NOT_FOUND',
-                    'That moderation action no longer exists.',
-                );
-            }
-
+            // Returned as is. An unknown action is a 404 THROWN by the usecase;
+            // a NULL `restoreActionId` with `restored: false` means the content
+            // was ALREADY visible — a success the console words as such. This
+            // route used to turn that into a 404, so «Възстанови» on visible
+            // content read as "no such action".
             return jsonResponse(result, { status: 200 });
         },
     ),
