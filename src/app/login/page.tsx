@@ -85,9 +85,9 @@ function LoginForm() {
      * Is Sign in with Apple actually available? (#1673)
      *
      * Asked rather than assumed, which is what separates this button from its
-     * two neighbours. Google and Microsoft are hardcoded because their
-     * credentials have always been present; Apple's four `APPLE_*` variables
-     * are genuinely optional, and `src/auth.ts` registers the provider ONLY
+     * neighbour. Google is hardcoded because its credentials have always been
+     * present (Microsoft was too, until the 2026-12-21 ruling hid it); Apple's
+     * four `APPLE_*` variables are genuinely optional, and `src/auth.ts` registers the provider ONLY
      * when `mintAppleClientSecret()` succeeds AND `APPLE_SERVICES_ID` is set.
      *
      * Resolved from the `getProviders()` call the effect below ALREADY makes —
@@ -98,8 +98,8 @@ function LoginForm() {
      * reintroduce that for one button.
      *
      * Defaults to false, so a failed lookup HIDES it. A sign-in option that
-     * cannot complete is worse than one that is absent, and the other two
-     * remain either way.
+     * cannot complete is worse than one that is absent, and Google and the
+     * password form remain either way.
      */
     const [appleAvailable, setAppleAvailable] = useState(false);
     /** #3478 — the server offers passkeys AND this browser can make one. */
@@ -368,15 +368,13 @@ function LoginForm() {
                             >
                                 {t('continueWithGoogle')}
                             </Button>
-                            <Button
-                                type="button"
-                                variant="secondary"
-                                onClick={() => handleOAuthSignIn('microsoft-entra-id')}
-                                disabled={loading}
-                                className="w-full"
-                            >
-                                {t('continueWithMicrosoft')}
-                            </Button>
+                            {/* No «Вход с Microsoft» (owner ruling 2026-12-21).
+                                Production's Entra app admits ONE directory
+                                (#2140), so most farmers who tapped it failed.
+                                The provider stays registered in `src/auth.ts`
+                                — Entra provider rows, group mappings and role
+                                sync keep working for whoever reaches it — but
+                                the web no longer offers it. */}
                             {/* Apple (#1673). Rendered only when the provider
                                 is registered — see `appleAvailable` above.
 

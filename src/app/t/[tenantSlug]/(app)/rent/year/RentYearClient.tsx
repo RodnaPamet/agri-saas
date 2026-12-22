@@ -6,9 +6,10 @@
  * one season, narrowed by contract, местност and land category, with a CSV.
  *
  * Rent in kind stays in kg; the farm may type its own price per tonne for the
- * season to see it in EUR as well (never a market price). Payments are entered
- * per contract, so «Платено» is each person's share of them — said so under
- * the table. Whatever could not be counted is listed, never dropped.
+ * season to see it in EUR as well (never a market price). A person's row opens
+ * their payouts (owner, 2026-12-22); a payment recorded on a contract before
+ * that counts here by each person's share — said so under the table. Whatever
+ * could not be counted is listed, never dropped.
  *
  * Not on the SWR disk cache: the names are third parties' (the
  * `persistent-cache.ts` allowlist does not include this path).
@@ -18,69 +19,22 @@ import { useTranslations } from 'next-intl';
 import { ListPageShell } from '@/components/layout/ListPageShell';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
 import { DataTable, createColumns } from '@/components/ui/table';
+import { ActionCluster } from '@/components/ui/ActionCluster';
 import { Button } from '@/components/ui/button';
-import { buttonVariants } from '@/components/ui/button-variants';
 import { Combobox, type ComboboxOption } from '@/components/ui/combobox';
 import { EmptyState } from '@/components/ui/empty-state';
 import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
+import { FileContent, Lock, TableIcon } from '@/components/ui/icons/nucleo';
 import { StatusBadge } from '@/components/ui/status-badge';
+import { useDownloadFanfare } from '@/components/ui/hooks';
 import { Heading } from '@/components/ui/typography';
 import { apiPut } from '@/lib/api-client';
+import { hasFeature } from '@/lib/entitlements';
 import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
-import { useTenantApiUrl, useTenantHref } from '@/lib/tenant-context-provider';
-
-interface RentLine {
-    leaseId: string;
-    cadastralId: string;
-}
-
-export interface OwnerRentRow {
-    ownerId: string;
-    fullName: string;
-    deceased: boolean;
-    lines: RentLine[];
-    areaDca: number;
-    rentEur: number;
-    rentKg: number;
-    rentKgInEur: number | null;
-    paidEur: number;
-    paidKg: number;
-    dueEur: number;
-    dueKg: number;
-}
-
-type Totals = Omit<OwnerRentRow, 'ownerId' | 'fullName' | 'deceased' | 'lines'>;
-
-interface Unresolved {
-    reason: 'NO_RATE' | 'UNIT_NOT_PER_DCA' | 'NO_AREA' | 'SHARES_INCOMPLETE' | 'NO_HEIRS';
-    leaseId: string | null;
-    lessorName: string | null;
-    cadastralId: string | null;
-    ownerId: string | null;
-    fullName: string | null;
-}
-
-export interface OwnerRentRollData {
-    seasonYear: number;
-    producePricePerTonneEur: number | null;
-    owners: OwnerRentRow[];
-    totals: Totals;
-    unresolved: Unresolved[];
-    options: { leases: Array<{ id: string; lessorName: string }>; localities: string[]; landCategories: string[] };
-    truncated: boolean;
-    leaseCap: number;
-}
-
-const num = (n: number) => new Intl.NumberFormat('bg-BG', { maximumFractionDigits: 2 }).format(n);
-
-/** EUR and kg side by side, never blended: «1 200 EUR · 450 кг». An empty side is left out. */
-export function moneyAndKg(eur: number, kg: number): string {
-    const parts: string[] = [];
-    if (eur !== 0 || kg === 0) parts.push(`${num(eur)} EUR`);
-    if (kg !== 0) parts.push(`${num(kg)} кг`);
-    return parts.join(' · ');
-}
+import { useTenantApiUrl, useTenantContext, useTenantHref } from '@/lib/tenant-context-provider';
+import { RentPayoutSheet } from './RentPayoutSheet';
+import { moneyAndKg, num, type OwnerRentRollData, type OwnerRentRow, type RentUnresolvedRow } from './rent-roll-data';
 
 const ALL = '';
 
@@ -89,11 +43,26 @@ export function RentYearClient({ canWrite }: { canWrite: boolean }) {
     const tr = useTranslations('ag.rent');
     const tenantHref = useTenantHref();
     const apiUrl = useTenantApiUrl();
+    const { plan } = useTenantContext();
+    const fanfare = useDownloadFanfare();
     const thisYear = new Date().getFullYear();
     const [year, setYear] = useState(thisYear);
     const [leaseId, setLeaseId] = useState(ALL);
     const [locality, setLocality] = useState(ALL);
     const [landCategory, setLandCategory] = useState(ALL);
+    const [open, setOpen] = useState<{ ownerId: string; fullName: string } | null>(null);
+    const [removedPayouts, setRemovedPayouts] = useState<ReadonlySet<string>>(new Set());
+    // A removal goes out seconds after the click, when its sheet may be closed.
+    const [removeFailed, setRemoveFailed] = useState<{ ownerId: string; message: string } | null>(null);
+
+    // The filters offer what the year holds: one kept from another year would
+    // empty the page, and the «Ведомост» with it.
+    const changeYear = (next: number) => {
+        setYear(next);
+        setLeaseId(ALL);
+        setLocality(ALL);
+        setLandCategory(ALL);
+    };
 
     const query = useMemo(() => {
         const q = new URLSearchParams({ year: String(year) });
@@ -103,7 +72,9 @@ export function RentYearClient({ canWrite }: { canWrite: boolean }) {
         return q.toString();
     }, [year, leaseId, locality, landCategory]);
     const rollQ = useTenantSWR<OwnerRentRollData>(`/arenda/rent?${query}`);
-    const roll = rollQ.data;
+    // The previous answer stays while the next loads, and for good if that
+    // fails: another year's figures are not this one's.
+    const roll = rollQ.data?.seasonYear === year ? rollQ.data : undefined;
 
     const yearOptions: ComboboxOption[] = useMemo(
         () => Array.from({ length: 6 }, (_, i) => thisYear + 1 - i).map((y) => ({ value: String(y), label: String(y) })),
@@ -177,7 +148,10 @@ export function RentYearClient({ canWrite }: { canWrite: boolean }) {
         [t],
     );
 
-    const unresolvedText = (u: Unresolved): string => {
+    // The same rule as <UpgradeGate>: no plan means nothing is gated.
+    const pdfAllowed = !plan || hasFeature(plan, 'PDF_EXPORTS');
+
+    const unresolvedText = (u: RentUnresolvedRow): string => {
         switch (u.reason) {
             case 'NO_RATE':
                 return t('reasonRate', { lessor: u.lessorName ?? '' });
@@ -186,7 +160,10 @@ export function RentYearClient({ canWrite }: { canWrite: boolean }) {
             case 'NO_AREA':
                 return t('reasonArea', { parcel: u.cadastralId ?? '' });
             case 'SHARES_INCOMPLETE':
-                return t('sharesIncomplete', { parcel: u.cadastralId ?? '' });
+                return [
+                    t('sharesIncomplete', { parcel: u.cadastralId ?? '' }),
+                    u.paidEur || u.paidKg ? t('sharesIncompletePaid', { paid: moneyAndKg(u.paidEur ?? 0, u.paidKg ?? 0) }) : '',
+                ].filter(Boolean).join(' ');
             case 'NO_HEIRS':
                 return t('reasonHeirs', { name: u.fullName ?? '' });
         }
@@ -213,13 +190,28 @@ export function RentYearClient({ canWrite }: { canWrite: boolean }) {
                             </p>
                         ) : null}
                     </div>
-                    <a
-                        href={apiUrl(`/arenda/rent?${query}&format=csv`)}
-                        className={buttonVariants({ variant: 'secondary', size: 'sm' })}
-                        id="rent-year-csv"
-                    >
-                        CSV
-                    </a>
+                    <ActionCluster
+                        data-testid="rent-year-actions"
+                        overflow={[
+                            {
+                                label: t('statement'),
+                                icon: pdfAllowed ? FileContent : Lock,
+                                'data-testid': 'rent-year-statement',
+                                onClick: () => {
+                                    if (pdfAllowed) fanfare();
+                                    window.location.assign(
+                                        pdfAllowed ? apiUrl(`/arenda/rent/statement?${query}`) : tenantHref('/admin/billing'),
+                                    );
+                                },
+                            },
+                            {
+                                label: t('csv'),
+                                icon: TableIcon,
+                                'data-testid': 'rent-year-csv',
+                                onClick: () => window.location.assign(apiUrl(`/arenda/rent?${query}&format=csv`)),
+                            },
+                        ]}
+                    />
                 </div>
             </ListPageShell.Header>
             <ListPageShell.Filters>
@@ -229,7 +221,7 @@ export function RentYearClient({ canWrite }: { canWrite: boolean }) {
                             id="rent-year-year"
                             options={yearOptions}
                             selected={yearOptions.find((o) => o.value === String(year)) ?? null}
-                            setSelected={(o) => o && setYear(Number(o.value))}
+                            setSelected={(o) => o && changeYear(Number(o.value))}
                         />
                     </FormField>
                     <FormField label={t('lease')}>
@@ -257,11 +249,11 @@ export function RentYearClient({ canWrite }: { canWrite: boolean }) {
                         />
                     </FormField>
                 </div>
-                {canWrite ? (
+                {canWrite && roll ? (
                     <ProducePrice
-                        key={`${year}:${roll?.producePricePerTonneEur ?? ''}`}
+                        key={`${year}:${roll.producePricePerTonneEur ?? ''}`}
                         year={year}
-                        current={roll?.producePricePerTonneEur ?? null}
+                        current={roll.producePricePerTonneEur}
                         onSaved={() => void rollQ.mutate()}
                     />
                 ) : roll?.producePricePerTonneEur != null ? (
@@ -272,6 +264,12 @@ export function RentYearClient({ canWrite }: { canWrite: boolean }) {
             </ListPageShell.Filters>
             <ListPageShell.Body>
                 <div className="flex h-full min-h-0 flex-col gap-section">
+                    {rollQ.error && roll ? (
+                        <p role="alert" className="shrink-0 text-sm text-content-error">{t('loadFailed')}</p>
+                    ) : null}
+                    {removeFailed && removeFailed.ownerId !== open?.ownerId ? (
+                        <p role="alert" className="shrink-0 text-sm text-content-error">{removeFailed.message}</p>
+                    ) : null}
                     <DataTable
                         fillBody
                         mobileFallback="card"
@@ -279,7 +277,11 @@ export function RentYearClient({ canWrite }: { canWrite: boolean }) {
                         data={roll?.owners ?? []}
                         columns={columns}
                         getRowId={(o) => o.ownerId}
-                        loading={rollQ.isLoading && !roll}
+                        // Nothing to do with a selection here, and with one on, a
+                        // row would open only on a double click.
+                        selectionEnabled={false}
+                        onRowClick={(row) => setOpen(row.original)}
+                        loading={!roll && !rollQ.error}
                         error={rollQ.error && !roll ? t('loadFailed') : undefined}
                         emptyState={<EmptyState size="sm" variant="no-records" title={t('emptyTitle')} description={t('emptyBody')} />}
                     />
@@ -320,6 +322,25 @@ export function RentYearClient({ canWrite }: { canWrite: boolean }) {
                         </section>
                     ) : null}
                 </div>
+                {open ? (
+                    <RentPayoutSheet
+                        key={`${open.ownerId}:${year}`}
+                        person={open}
+                        year={year}
+                        canWrite={canWrite}
+                        removed={removedPayouts}
+                        onRemoved={(id) => {
+                            setRemoveFailed(null);
+                            setRemovedPayouts((s) => new Set(s).add(id));
+                        }}
+                        onRestored={(id) => setRemovedPayouts((s) => new Set([...s].filter((r) => r !== id)))}
+                        removeFailed={removeFailed?.ownerId === open.ownerId ? removeFailed.message : null}
+                        onRemoveFailed={(message) => setRemoveFailed({ ownerId: open.ownerId, message })}
+                        onOpenPerson={setOpen}
+                        onClose={() => setOpen(null)}
+                        onChanged={() => void rollQ.mutate()}
+                    />
+                ) : null}
             </ListPageShell.Body>
         </ListPageShell>
     );

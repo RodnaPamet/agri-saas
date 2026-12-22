@@ -8,16 +8,20 @@
  * Payments default to the lease's own rent unit, so rent settled in grain never
  * books against a money obligation. `onChanged` lets the parent revalidate the
  * roll (the KPI card) after a settlement is added or removed.
+ *
+ * A contract whose парцели and owners are in the register is paid out per
+ * person on «Рента за година» instead (#3636; owner, 2026-12-22): the form
+ * gives way to a link there, and payments already recorded here stay.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { useTenantApiUrl } from '@/lib/tenant-context-provider';
+import { useTenantApiUrl, useTenantHref } from '@/lib/tenant-context-provider';
 import { apiPost, apiDelete } from '@/lib/api-client';
 import { useToastWithUndo } from '@/components/ui/hooks';
 import { Button } from '@/components/ui/button';
 import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
-import { Heading } from '@/components/ui/typography';
+import { Heading, TextLink } from '@/components/ui/typography';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { rentTotalSuffix } from '@/lib/agro/rent-units';
 
@@ -34,17 +38,20 @@ export function LeasePaymentsPanel({
     leaseId,
     rentUnit,
     canWrite,
+    paidPerPerson = false,
     onChanged,
 }: {
     leaseId: string;
     rentUnit: string | null;
     canWrite: boolean;
+    paidPerPerson?: boolean;
     onChanged?: () => void;
 }) {
     const { formatDate } = useDateFormat();
     const t = useTranslations('ag.leasePayments');
     const triggerUndoToast = useToastWithUndo();
     const buildUrl = useTenantApiUrl();
+    const tenantHref = useTenantHref();
     const [rows, setRows] = useState<LeasePaymentRow[]>([]);
     const [loading, setLoading] = useState(true);
     const [amount, setAmount] = useState('');
@@ -189,7 +196,12 @@ export function LeasePaymentsPanel({
                 </ul>
             )}
 
-            {canWrite ? (
+            {paidPerPerson ? (
+                <p className="text-sm text-content-muted" id="lease-paid-per-person">
+                    {t('perPerson')}{' '}
+                    <TextLink href={tenantHref('/rent/year')}>{t('perPersonLink')}</TextLink>
+                </p>
+            ) : canWrite ? (
                 <>
                     {error ? <p className="text-sm text-content-error" role="alert">{error}</p> : null}
                     <div className="grid grid-cols-3 gap-default">

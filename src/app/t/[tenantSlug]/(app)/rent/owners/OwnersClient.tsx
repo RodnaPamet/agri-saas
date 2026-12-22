@@ -28,6 +28,7 @@ import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useTenantApiUrl, useTenantHref } from '@/lib/tenant-context-provider';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { cn } from '@/lib/cn';
+import { refusalMessage } from '../refusal-message';
 import { PropertiesSection, propertyLabel, type LandPropertyRow } from './PropertiesSection';
 
 export interface LandOwnerRow {
@@ -90,6 +91,7 @@ export function OwnersClient({ canWrite }: { canWrite: boolean }) {
     const triggerUndoToast = useToastWithUndo();
 
     const remove = (owner: LandOwnerRow) => {
+        setError(null);
         setHidden((s) => new Set(s).add(owner.id));
         triggerUndoToast({
             message: t('removed', { name: owner.fullName }),
@@ -99,9 +101,9 @@ export function OwnersClient({ canWrite }: { canWrite: boolean }) {
                 await ownersQ.mutate();
             },
             onUndo: () => setHidden((s) => { const n = new Set(s); n.delete(owner.id); return n; }),
-            onError: () => {
+            onError: (e) => {
                 setHidden((s) => { const n = new Set(s); n.delete(owner.id); return n; });
-                setError(t('saveFailed'));
+                setError(refusalMessage(e) ?? t('saveFailed'));
             },
         });
     };
@@ -124,7 +126,7 @@ export function OwnersClient({ canWrite }: { canWrite: boolean }) {
                     </Button>
                 ) : null}
             />
-            {error ? <p className="text-content-error">{error}</p> : null}
+            {error ? <p role="alert" className="text-content-error">{error}</p> : null}
             <PropertiesSection
                 properties={propertiesQ.data?.properties ?? []}
                 canWrite={canWrite}
@@ -298,7 +300,7 @@ function PersonModal({ owner, onClose, onSaved }: { owner: LandOwnerRow | null; 
             else await apiPost(apiUrl('/arenda/owners'), body);
             onSaved();
         } catch (e) {
-            setError(e instanceof Error ? e.message : t('saveFailed'));
+            setError(refusalMessage(e) ?? t('saveFailed'));
         } finally {
             setBusy(false);
         }
@@ -332,7 +334,7 @@ function PersonModal({ owner, onClose, onSaved }: { owner: LandOwnerRow | null; 
                         />
                     </FormField>
                 </div>
-                {error ? <p className="text-content-error">{error}</p> : null}
+                {error ? <p role="alert" className="text-content-error">{error}</p> : null}
                 <Modal.Footer>
                     <Button variant="secondary" type="button" onClick={onClose}>{t('cancel')}</Button>
                     <Button variant="primary" type="submit" disabled={busy || !fullName.trim()} id="land-owner-save">{t('save')}</Button>
@@ -371,7 +373,7 @@ function FractionsModal({
         try {
             await save(rows.filter((r) => r.target));
         } catch (e) {
-            setError(e instanceof Error ? e.message : t('saveFailed'));
+            setError(refusalMessage(e) ?? t('saveFailed'));
         } finally {
             setBusy(false);
         }
@@ -408,7 +410,7 @@ function FractionsModal({
                         {t('row')}
                     </Button>
                 </div>
-                {error ? <p className="text-content-error">{error}</p> : null}
+                {error ? <p role="alert" className="text-content-error">{error}</p> : null}
                 <Modal.Footer>
                     <Button variant="secondary" type="button" onClick={onClose}>{t('cancel')}</Button>
                     <Button variant="primary" type="submit" disabled={busy || !valid} id="land-fractions-save">{t('save')}</Button>
