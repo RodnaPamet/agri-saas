@@ -26,6 +26,7 @@
 import { readFileSync, existsSync, statSync } from 'fs';
 import path from 'path';
 
+import { blankNonCode } from '../helpers/blank-non-code';
 import { collectSourceFiles, REPO_ROOT } from '../helpers/collect-files';
 
 const CLIENT_DIRECTIVE = /^(?:\s|\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)*['"]use client['"]/;
@@ -110,7 +111,10 @@ describe('server modules import no values from client modules', () => {
     it('no server module takes a non-component value from a client module', () => {
         const offenders: string[] = [];
         for (const f of servers) {
-            for (const { spec, names } of namedValueImports(readFileSync(f, 'utf8'))) {
+            // Comments blanked, string literals kept — the module specifier IS
+            // a string — so an import quoted in a docblock is not counted.
+            const code = blankNonCode(readFileSync(f, 'utf8'), { strings: false });
+            for (const { spec, names } of namedValueImports(code)) {
                 const target = resolveLocal(f, spec);
                 if (!target || !isClient.get(target)) continue;
                 const values = names.filter((n) => !isComponentName(n));
