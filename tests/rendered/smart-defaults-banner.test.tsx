@@ -219,7 +219,13 @@ describe('SmartDefaultsBanner — «Обясни» (#3773)', () => {
 
     it('shows the server\'s own words when it refuses', async () => {
         mockApiPost.mockRejectedValue(
-            Object.assign(Object.create(ApiClientError.prototype), { message: 'Месечният бюджет е изчерпан.' }),
+            // A refusal from our server carries its code; only that kind keeps its
+            // own (translated) words — a codeless failure is said from the catalogue.
+            Object.assign(Object.create(ApiClientError.prototype), {
+                message: 'Месечният бюджет е изчерпан.',
+                code: 'AI_BUDGET_EXHAUSTED',
+                status: 403,
+            }),
         );
         show({ diseaseRisk: disease('HIGH') });
         await userEvent.click(screen.getByRole('button'));
