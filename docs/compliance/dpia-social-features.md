@@ -226,16 +226,28 @@ Scored **likelihood × severity**, each Low / Medium / High, BEFORE mitigation.
    identifying columns are cleared or replaced with a random pseudonym that is
    stored nowhere. Notices a person FILED stay linked to them, and the platform
    audit chain is never rewritten (Art 17(3)(b), owner ruling 2026-10-11).
-4. **Backups keep erased data for up to 30 days** (nightly dumps; the WAL archive for 7–14).
+4. **Backups keep erased data for up to 44 days**: the WAL archive covers 7–14
+   days and its bucket keeps expired objects recoverable for 30 more; a nightly
+   dump is kept 30 days plus a 7-day soft-delete (`docs/backup-restore.md`).
+   After a restore, later deletions are re-applied from the old cluster (OD64);
+   after a total loss of the server, deletions from the last minutes (up to a
+   day if the archive had also failed) may be unknown — accepted for launch
+   (OD69), closed post-launch by #3762.
 5. **One person moderates** — the managing director / owner (OD35). A notice flood, or that person's absence, can push handling beyond 24h.
 6. **The age gate is a self-declaration.** OD33 sets 18+, and every new account declares it (#3675); nothing verifies it, by design (no date of birth).
-7. **Photos and notice text go to a US AI provider** under terms that are
-   **TO CONFIRM**.
-8. **Several retention periods are undefined** — DMs, channel posts, notices,
-   moderation actions, statements, snapshots and referral attributions are
-   kept until erasure or for ever (see `records-of-processing.md` and
-   `gaps.md`). Referral leads are deleted after 180 days (#3696); DSA records
-   have a decided six-year period with its sweep in review (#3755).
+7. **Photos and assistant prompts go to a US AI provider (Anthropic).** Its
+   DPA is accepted under standard commercial terms, NOT zero data retention
+   (OD38; see R5 and §6). Notice text would go too, but notice scoring is off
+   until a legitimate-interest assessment exists (OD32). What remains open is
+   the transfer mechanism (SCCs or DPF), for the lawyer (G-03, #3674).
+8. **Retention periods are decided but most sweeps are not built yet**
+   (owner rulings 2026-12-22, OD65–OD68, #3676): DMs 24 months after a
+   conversation's last message; channel content for the life of the channel;
+   DSA records six years, held cases until resolved (sweep in PR #3755);
+   sessions, outbox, AI usage and notice scores per OD67, each shipping
+   dry-run first. Until each sweep deletes, those rows are kept. Referral
+   leads are deleted after 180 days (#3696). Referral attributions remain
+   undecided.
 
 ## 8. Conclusion (to be completed by the controller)
 
