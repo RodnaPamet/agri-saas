@@ -61,7 +61,9 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { randomUUID } from 'crypto';
 
 import { runChannelPushTrailing } from '@/app-layer/jobs/channel-push-trailing';
+import * as pushSendModule from '@/app-layer/jobs/person-push-send';
 import { runPersonPushSend } from '@/app-layer/jobs/person-push-send';
+import { runPersonPushSummary } from '@/app-layer/jobs/person-push-summary';
 import type { ChannelPushTrailingPayload, PersonPushSendPayload } from '@/app-layer/jobs/types';
 import { joinChannel, postToChannel, replyToPost } from '@/app-layer/usecases/channels';
 import {
@@ -431,4 +433,95 @@ describeFn('channel pushes: at most one per person per channel per 30 s', () => 
         expect(retry.outcome).toBe('superseded');
         expect(sentWeb).toHaveBeenCalledTimes(1);
     }, 60_000);
+    describe('the coordinator\'s five corrections (2026-12-22)', () => {
+        // 05:59:50 and 06:00:20 Sofia (EET, UTC+2).
+        const BEFORE_SIX = new Date('2026-11-15T03:59:50Z');
+        const AFTER_SIX = new Date('2026-11-15T04:00:20Z');
+
+        async function closeWindow(): Promise<ChannelPushTrailingPayload> {
+            const t = trailingFor(DEVICE_READER);
+            expect(t.length).toBeGreaterThan(0);
+            await mockThrottleRedis.del(`channel-push:${DEVICE_READER}:${channelA}`);
+            return t[0]!.payload;
+        }
+
+        it('1. a held REPLY survives a later read cursor: the feed never shows replies', async () => {
+            fakeNow(DAY);
+            const parent = await postToChannel(ctxFor(DEVICE_READER), channelA, { body: 'Въпрос' });
+            await postToChannel(ctxFor(AUTHOR), channelA, { body: 'Спомен', mentionUserIds: [DEVICE_READER] });
+            await replyToPost(ctxFor(SECOND_AUTHOR), parent.postId, { body: 'Отговор' });
+            const payload = await closeWindow();
+            // The person opened the channel after both: the cursor is past the reply.
+            await prisma.channelMembership.updateMany({
+                where: { userId: DEVICE_READER, channelId: channelA },
+                data: { lastReadAt: new Date(Date.now() + 60_000) },
+            });
+            expect((await runChannelPushTrailing(payload)).outcome).toBe('sent');
+            expect(sentWeb).toHaveBeenCalledTimes(1);
+        }, 60_000);
+
+        it('2. a send that throws gives the window back, and the retry sends', async () => {
+            fakeNow(DAY);
+            await postToChannel(ctxFor(AUTHOR), channelA, { body: 'Първо', mentionUserIds: [DEVICE_READER] });
+            await postToChannel(ctxFor(SECOND_AUTHOR), channelA, { body: 'Второ', mentionUserIds: [DEVICE_READER] });
+            const payload = await closeWindow();
+            const spy = jest.spyOn(pushSendModule, 'runPersonPushSend')
+                .mockRejectedValueOnce(new Error('send blew up'));
+            try {
+                await expect(runChannelPushTrailing(payload)).rejects.toThrow('send blew up');
+            } finally {
+                spy.mockRestore();
+            }
+            expect(sentWeb).not.toHaveBeenCalled();
+            expect((await runChannelPushTrailing(payload)).outcome).toBe('sent');
+            expect(sentWeb).toHaveBeenCalledTimes(1);
+        }, 60_000);
+
+        it('3. at night the summary is enqueued even when every held post already has its row', async () => {
+            fakeNow(NIGHT);
+            await postToChannel(ctxFor(AUTHOR), channelA, { body: 'Първо', mentionUserIds: [DEVICE_READER] });
+            await postToChannel(ctxFor(SECOND_AUTHOR), channelA, { body: 'Второ', mentionUserIds: [DEVICE_READER] });
+            const held = sendsFor(DEVICE_READER).find((p) => p.throttled)!;
+            await runPersonPushSend(held);
+            const payload = await closeWindow();
+            const rowsBefore = await prisma.personPushDeferral.count({ where: { recipientUserId: DEVICE_READER } });
+            enqueueMock.mockClear();
+            expect((await runChannelPushTrailing(payload)).outcome).toBe('held_for_quiet_hours');
+            expect(enqueueMock.mock.calls.filter((c) => c[0] === 'person-push-summary')).toHaveLength(1);
+            // …and writes no second row for a post that has one.
+            expect(await prisma.personPushDeferral.count({ where: { recipientUserId: DEVICE_READER } }))
+                .toBe(rowsBefore);
+        }, 60_000);
+
+        it('4. a window straddling 06:00 does not add «Има още» about a post already in the summary', async () => {
+            fakeNow(BEFORE_SIX);
+            await postToChannel(ctxFor(AUTHOR), channelA, { body: 'Първо', mentionUserIds: [DEVICE_READER] });
+            await postToChannel(ctxFor(SECOND_AUTHOR), channelA, { body: 'Второ', mentionUserIds: [DEVICE_READER] });
+            const held = sendsFor(DEVICE_READER).find((p) => p.throttled)!;
+            await runPersonPushSend(held);
+            expect(await prisma.personPushDeferral.count({ where: { recipientUserId: DEVICE_READER } })).toBe(1);
+            fakeNow(AFTER_SIX);
+            const payload = await closeWindow();
+            expect((await runChannelPushTrailing(payload)).outcome).toBe('nothing_left');
+            expect(sentWeb).not.toHaveBeenCalled();
+        }, 60_000);
+
+        it('5. the summary counts distinct posts, not rows', async () => {
+            fakeNow(DAY);
+            const post = await postToChannel(ctxFor(AUTHOR), channelA, { body: 'Едно' });
+            const nightKey = '2026-11-14';
+            await prisma.personPushDeferral.createMany({
+                data: [
+                    // One post, two rows: its throttled send and the trailing job.
+                    { recipientUserId: DEVICE_READER, nightKey, kind: 'CHANNEL_MENTION', channelId: channelA, postId: post.postId },
+                    { recipientUserId: DEVICE_READER, nightKey, kind: 'CHANNEL_MENTION', channelId: channelA, postId: post.postId },
+                ],
+            });
+            const r = await runPersonPushSummary({ recipientUserId: DEVICE_READER, nightKey });
+            expect(r.count).toBe(1);
+            // One item links to the item itself, not to the «За Вас» list.
+            const [summaryPush] = sendsFor(DEVICE_READER);
+            expect(summaryPush!.farmRelativePath).toContain(post.postId);
+        }, 60_000);
+    });
 });

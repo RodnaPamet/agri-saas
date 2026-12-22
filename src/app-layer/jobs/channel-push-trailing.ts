@@ -15,8 +15,8 @@
  *
  *   - the person is still a member, and not muted or banned;
  *   - each held post is still visible (not retracted, removed or auto-hidden);
- *   - the person has not already READ it (the membership's `lastReadAt`) —
- *     telling somebody about a post they have open is noise;
+ *   - a top-level post has not already been READ (the membership's `lastReadAt`;
+ *     replies are not in the feed, so the cursor says nothing about them);
  *   - its author is not in a block relationship with the person, in either
  *     direction — `blockedAmong`, the same bidirectional predicate the
  *     producer uses, because a push is CONTACT (#3065).
@@ -42,9 +42,22 @@
  *
  * The held set is read without clearing it and cleared only once the run has
  * acted. An unreadable set THROWS (never "nothing held"), so the job retries.
- * A retry after a send that succeeded finds the next window claimed by that
- * send and stands down; a retry after the night rows were written finds them
- * and writes none again.
+ *   - A send that throws gives its claimed window back before rethrowing, so
+ *     the retry can claim it again rather than find its own claim and stand
+ *     down. The locale lookup runs BEFORE the claim, so only the send is
+ *     inside that window.
+ *   - A send that succeeded holds the next window, so a retry after it (say
+ *     the clear failed) stands down rather than sending twice.
+ *   - At night the summary is enqueued even when every row already exists:
+ *     the id dedupes it, and a retry after a failed enqueue needs it.
+ *
+ * ## Already in the summary
+ *
+ * A post that already has a `PersonPushDeferral` row belongs to the 06:00
+ * summary, so by day it is not told again: a window that straddles 06:00
+ * would otherwise give the summary AND «Има още» about the same post. And
+ * the read cursor covers top-level posts only, because the feed never shows
+ * replies.
  *
  * ## What it says
  *
@@ -60,6 +73,7 @@ import {
     claimChannelPushSlot,
     clearHeldChannelPushes,
     readHeldChannelPushes,
+    releaseChannelPushSlot,
 } from '@/lib/channels/push-throttle';
 import { runWithoutRls } from '@/lib/db/rls-middleware';
 import { resolveRecipientLocale } from '@/lib/email/recipient-locale';
@@ -138,14 +152,18 @@ async function decide(
                 removedByModerationAt: null,
                 autoHiddenAt: null,
             },
-            select: { id: true, authorUserId: true, createdAt: true },
+            select: { id: true, authorUserId: true, createdAt: true, parentPostId: true },
             take: MAX_HELD_POSTS,
         }),
     ]);
     if (!membership) return { delivered: 0, outcome: 'not_reachable' };
 
+    // The read cursor covers TOP-LEVEL posts only: the feed never shows
+    // replies, so opening the channel says nothing about a held reply.
     const lastReadAt = membership.lastReadAt;
-    const unread = posts.filter((p) => !lastReadAt || p.createdAt > lastReadAt);
+    const unread = posts.filter(
+        (p) => p.parentPostId !== null || !lastReadAt || p.createdAt > lastReadAt,
+    );
     const blocked = await blockedAmong(
         prisma,
         recipientUserId,
@@ -158,20 +176,25 @@ async function decide(
     );
     if (surviving.size === 0) return { delivered: 0, outcome: 'nothing_left' };
 
+    // Asked BEFORE the day/night branch: a post that already has a deferral
+    // row is the 06:00 summary's. By day that matters for a window straddling
+    // 06:00 — without it the person gets the summary AND «Има още» about the
+    // same post. At night it decides which rows are still missing.
+    const existing = await runWithoutRls({ reason: 'person-push-deferral' }, (db) =>
+        db.personPushDeferral.findMany({
+            where: { recipientUserId, postId: { in: [...surviving] } },
+            select: { postId: true },
+            take: MAX_HELD_POSTS,
+        }),
+    );
+    const recorded = new Set(existing.map((r) => r.postId));
+
     const decision = await resolvePersonDelivery(recipientUserId, new Date());
     if (decision.deferral !== null) {
         // Rows only for posts that have none yet: an event held after 22:00
         // wrote its own when its `throttled` send ran, one held before 22:00
-        // did not.
-        const ids = [...surviving];
-        const existing = await runWithoutRls({ reason: 'person-push-deferral' }, (db) =>
-            db.personPushDeferral.findMany({
-                where: { recipientUserId, postId: { in: ids } },
-                select: { postId: true },
-                take: MAX_HELD_POSTS,
-            }),
-        );
-        const recorded = new Set(existing.map((r) => r.postId));
+        // did not. The summary is enqueued EVEN when every row exists — the
+        // id dedupes it, and a retry after a failed enqueue needs it.
         const subjects: PersonPushSubject[] = held
             .filter((h) => surviving.has(h.postId) && !recorded.has(h.postId))
             .map((h) => ({
@@ -183,26 +206,45 @@ async function decide(
         return { delivered: 0, outcome: 'held_for_quiet_hours' };
     }
 
-    const claim = await claimChannelPushSlot(recipientUserId, channelId);
-    if (!claim.send) return { delivered: 0, outcome: 'superseded' };
+    if ([...surviving].every((id) => recorded.has(id))) {
+        return { delivered: 0, outcome: 'nothing_left' };
+    }
 
+    // Everything that can fail on its own is asked BEFORE the claim, so a
+    // claimed window is held only across the send itself.
     const user = await prisma.user.findUnique({
         where: { id: recipientUserId },
         select: { uiLanguage: true },
     });
     const locale = resolveRecipientLocale(user?.uiLanguage);
     const channelName = locale === 'bg' ? membership.channel.nameBg : membership.channel.nameEn;
-    const r = await runPersonPushSend({
-        recipientUserId,
-        title: await translateFor(locale, 'notifications.social.channelMore.title'),
-        body: await translateFor(locale, 'notifications.social.channelMore.pushBody', {
-            channel: channelName,
-        }),
-        farmRelativePath: '/channels/for-you',
-        collapseKey: `channel-${channelId}-more`,
-        trailing: true,
+    const title = await translateFor(locale, 'notifications.social.channelMore.title');
+    const body = await translateFor(locale, 'notifications.social.channelMore.pushBody', {
+        channel: channelName,
     });
-    return r.delivered > 0
-        ? { delivered: 1, outcome: 'sent' }
-        : { delivered: 0, outcome: 'not_delivered' };
+
+    const claim = await claimChannelPushSlot(recipientUserId, channelId);
+    if (!claim.send) return { delivered: 0, outcome: 'superseded' };
+
+    try {
+        const r = await runPersonPushSend({
+            recipientUserId,
+            title,
+            body,
+            farmRelativePath: '/channels/for-you',
+            collapseKey: `channel-${channelId}-more`,
+            trailing: true,
+        });
+        return r.delivered > 0
+            ? { delivered: 1, outcome: 'sent' }
+            : { delivered: 0, outcome: 'not_delivered' };
+    } catch (err) {
+        // Give the window back before the retry: otherwise the retry finds
+        // this run's own claim, answers 'superseded', and the held set is
+        // cleared with nobody told.
+        if (claim.windowId) {
+            await releaseChannelPushSlot(recipientUserId, channelId, claim.windowId);
+        }
+        throw err;
+    }
 }

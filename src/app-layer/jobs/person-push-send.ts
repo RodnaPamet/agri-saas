@@ -229,8 +229,10 @@ export async function holdPersonPushes(
     deferral: { at: Date; nightKey: string },
 ): Promise<void> {
     const { at, nightKey } = deferral;
-    if (subjects.length === 0) return;
-    await runWithoutRls({ reason: 'person-push-deferral' }, (db) =>
+    // No rows to write still schedules the summary: a caller whose rows all
+    // exist may be retrying after a summary enqueue that failed, and the id
+    // makes a second enqueue a no-op.
+    if (subjects.length > 0) await runWithoutRls({ reason: 'person-push-deferral' }, (db) =>
         db.personPushDeferral.createMany({
             data: subjects.map((subject) => ({
                 recipientUserId,

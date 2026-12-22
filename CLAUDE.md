@@ -5380,7 +5380,10 @@ ONE `channel-push-trailing` per (person, channel, window) runs after the window
 closes. Its id comes from `jobIdFor`, and the id is what dedupes it. The job:
 - reads the set without clearing it;
 - re-checks mute, ban, block (`blockedAmong`), post visibility and the read
-  cursor (`lastReadAt`), so a post already read is not pushed about;
+  cursor (`lastReadAt`) — for TOP-LEVEL posts only, since the feed never shows
+  replies;
+- drops a post that already has a deferral row: it belongs to the 06:00
+  summary, so a window straddling 06:00 does not tell the person twice;
 - in quiet hours, writes the deferral rows still missing, through
   `holdPersonPushes` (the one writer). This covers a window held before 22:00
   that closes after it;
@@ -5388,8 +5391,11 @@ closes. Its id comes from `jobIdFor`, and the id is what dedupes it. The job:
   pushed, and sends «Има още за Вас в {channel}» linking to «За Вас».
 
 It clears the set only after acting. An unreadable set throws and the job
-retries (3 attempts). A retry after a successful send finds the next window
-held and stands down.
+retries (3 attempts). A send that throws gives its window back first, so the
+retry can send; a retry after a successful send finds the next window held and
+stands down. At night the summary is enqueued even when every row exists (the
+id dedupes it). One post can carry two rows (its own throttled send and the
+trailing job), so the summary counts DISTINCT posts.
 
 Each recipient is enqueued in its own try/catch:
 - one failure costs nobody else their push;
