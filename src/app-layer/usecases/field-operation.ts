@@ -20,6 +20,7 @@ import { traceAgUsecase } from '@/lib/observability';
 import { logger } from '@/lib/observability/logger';
 import { trace } from '@opentelemetry/api';
 import { enqueue } from '@/app-layer/jobs/queue';
+import { jobIdFor } from '@/app-layer/jobs/job-id';
 import { sanitizePlainText } from '@/lib/security/sanitize';
 import type { FieldOperationType } from '@prisma/client';
 import { appliesAProduct } from '@/lib/operations/line-kind';
@@ -1308,7 +1309,7 @@ async function markOperationParcelImpl(
                     await enqueue(
                         'farm-record-pdf',
                         { tenantId: ctx.tenantId, taskId },
-                        { jobId: `farm-record-${taskId}` },
+                        { jobId: jobIdFor('farm-record', taskId) },
                     );
                 } catch (err) {
                     logger.warn('farm-record-pdf enqueue failed (task completion unaffected)', {
