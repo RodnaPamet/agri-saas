@@ -13,6 +13,7 @@ import { INSURANCE_LEAD_RETENTION_DAYS } from '@/app-layer/jobs/insurance-lead-r
 import { REFERRAL_LEAD_RETENTION_DAYS } from '@/app-layer/jobs/referral-lead-retention';
 import {
     BACKUP_DUMP_RETENTION_DAYS,
+    BACKUP_DUMP_SOFT_DELETE_DAYS,
     BACKUP_LONGEST_COPY_DAYS,
     BACKUP_PITR_WINDOW_MAX_DAYS,
 } from '@/lib/privacy/backup-retention';
@@ -194,6 +195,7 @@ export default async function PrivacyPage() {
                             {t(line, {
                                 graceDays: DELETION_GRACE_DAYS,
                                 backupDays: BACKUP_DUMP_RETENTION_DAYS,
+                                backupSoftDays: BACKUP_DUMP_SOFT_DELETE_DAYS,
                                 restoreDays: BACKUP_PITR_WINDOW_MAX_DAYS,
                                 backupMaxDays: BACKUP_LONGEST_COPY_DAYS,
                             })}

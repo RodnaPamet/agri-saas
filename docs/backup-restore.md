@@ -51,6 +51,7 @@ the daily probe exists.
 | Destination | `gs://agrent-db-backups-hazel/agrent/YYYY/MM/DD/agrent-<UTC>.dump` **and** `…<UTC>.globals.sql` — see [why two](#why-two-objects-pg_dump-does-not-dump-roles) |
 | Format | `pg_dump -Fc` (custom — `pg_restore` takes it directly) |
 | Retention | **30 days**, by bucket lifecycle rule. Nothing else deletes. |
+| Soft-delete | soft-delete 7 days (604800 s, effective 2026-10-25, read from GCP 2026-12-22): a dump the lifecycle deletes stays recoverable for 7 more days, so a dump exists for at most **37 days**. Nothing in this repository sets or checks it; `src/lib/privacy/backup-retention.ts` and the privacy notice restate it |
 | Location | `eu` multi-region — survives the loss of `europe-west1-b` |
 | Size | ~2.3 MB + ~900 B per night (54 MB database) |
 | Identity | `agrent-db-backup@…` — `objectCreator` + `objectViewer` on this ONE bucket, **nothing at project level** |
@@ -304,7 +305,7 @@ approved and required before the national launch (#1202).
 |---|---|
 | Tool | **pgBackRest**, from PGDG, installed in `deploy/postgres/Dockerfile`, so the archiver, production and the drill run one version |
 | Config | `deploy/postgres/pgbackrest.conf`, mounted read-only at `/etc/pgbackrest/pgbackrest.conf` in `agrent-db`. It holds no secret |
-| Repository | `gs://agrent-wal-hazel/agrent`, `eu` multi-region, uniform access, public access prevention enforced, soft-delete 30 days |
+| Repository | `gs://agrent-wal-hazel/agrent`, `eu` multi-region, uniform access, public access prevention enforced, soft-delete 30 days (2592000 s, read from GCP 2026-12-22) |
 | WAL push | `archive_command = pgbackrest --stanza=agrent archive-push %p`, `archive_timeout = 300`, both on the db service's command line |
 | Base backups | `agrent-pgbackrest-backup.timer`, 02:45 UTC daily: **full on Sunday, differential otherwise**. Tracked in `deploy/backup/`, drift-checked by `deploy/check-drift.sh` |
 | Retention | `repo1-retention-full=2`, so two fulls and the WAL to replay from the older: a **7 to 14 day** point-in-time window |

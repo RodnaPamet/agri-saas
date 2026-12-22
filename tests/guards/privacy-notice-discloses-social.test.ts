@@ -11,6 +11,7 @@ import * as path from 'path';
 import { readCatalogue } from '../helpers/catalogue';
 import {
     BACKUP_DUMP_RETENTION_DAYS,
+    BACKUP_DUMP_SOFT_DELETE_DAYS,
     BACKUP_LONGEST_COPY_DAYS,
     BACKUP_PITR_WINDOW_MAX_DAYS,
     BACKUP_WAL_SOFT_DELETE_DAYS,
@@ -107,10 +108,13 @@ describe('the load-bearing facts', () => {
         for (const cat of [en, bg]) {
             expect(cat.backupsBody).toContain('{backupDays}');
             expect(cat.backupsBody).toContain('{restoreDays}');
+            // A dump is not gone at 30 days: the bucket keeps it recoverable.
+            expect(cat.backupsBody).toContain('{backupSoftDays}');
             expect(cat.backupsErasure).toContain('{backupMaxDays}');
         }
         expect(page).toContain('backupDays: BACKUP_DUMP_RETENTION_DAYS');
         expect(page).toContain('restoreDays: BACKUP_PITR_WINDOW_MAX_DAYS');
+        expect(page).toContain('backupSoftDays: BACKUP_DUMP_SOFT_DELETE_DAYS');
         expect(page).toContain('backupMaxDays: BACKUP_LONGEST_COPY_DAYS');
         // A deleted archive object is still recoverable; the notice must not
         // read as though expiry ends the copy.
@@ -132,7 +136,15 @@ describe('the load-bearing facts', () => {
         expect(pgbr).toMatch(/^repo1-retention-full=2$/m);
         expect(pgbr).toContain(`recovery window of 7 to ${BACKUP_PITR_WINDOW_MAX_DAYS} days`);
         expect(pgbr).toContain(`further\n# ${BACKUP_WAL_SOFT_DELETE_DAYS} days`);
-        expect(BACKUP_LONGEST_COPY_DAYS).toBe(BACKUP_PITR_WINDOW_MAX_DAYS + BACKUP_WAL_SOFT_DELETE_DAYS);
-        expect(BACKUP_LONGEST_COPY_DAYS).toBeGreaterThanOrEqual(BACKUP_DUMP_RETENTION_DAYS);
+        // The longest period is the longer of the two paths, each with its
+        // bucket's soft-delete; neither may be dropped from the derivation.
+        expect(BACKUP_LONGEST_COPY_DAYS).toBe(Math.max(
+            BACKUP_PITR_WINDOW_MAX_DAYS + BACKUP_WAL_SOFT_DELETE_DAYS,
+            BACKUP_DUMP_RETENTION_DAYS + BACKUP_DUMP_SOFT_DELETE_DAYS,
+        ));
+        // The runbook records both bucket soft-deletes, which nothing here enforces.
+        const runbook = fs.readFileSync(path.join(ROOT, 'docs/backup-restore.md'), 'utf8');
+        expect(runbook).toContain(`soft-delete ${BACKUP_DUMP_SOFT_DELETE_DAYS} days`);
+        expect(runbook).toContain(`soft-delete ${BACKUP_WAL_SOFT_DELETE_DAYS} days`);
     });
 });
