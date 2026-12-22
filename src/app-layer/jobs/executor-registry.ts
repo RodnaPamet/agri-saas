@@ -1214,6 +1214,17 @@ executorRegistry.register('account-erasure-sweep', async (payload) => {
     return result;
 });
 
+// ── dsa-record-retention ─────────────────────────────────────────────
+
+executorRegistry.register('dsa-record-retention', async (payload) => {
+    const startedAt = new Date().toISOString();
+    const startMs = performance.now();
+    const { runDsaRecordRetention } = await import('./dsa-record-retention');
+    const r = await runDsaRecordRetention({ dryRun: payload.dryRun });
+    const deleted = r.actions + r.statements + r.reports + r.snapshots + r.scores;
+    return makeResult('dsa-record-retention', startedAt, startMs, deleted, deleted, 0, { ...r });
+});
+
 // ── usage-event-retention ────────────────────────────────────────────
 
 executorRegistry.register('usage-event-retention', async (payload) => {

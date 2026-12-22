@@ -342,6 +342,18 @@ export const ALL_SCHEDULES: ScheduleDefinition[] = [
     },
     {
         /**
+         * #3676 (owner, 2026-12-21): DSA trust & safety records end six years
+         * on. 04:40 UTC, after the rest of the 03:45-04:30 retention chain, so
+         * it never queues them behind it on the pool. Weekly would do; daily
+         * keeps each run small and makes a missed run cost a day.
+         */
+        name: 'dsa-record-retention',
+        pattern: '40 4 * * *',
+        description: 'Delete DSA notices, actions and statements of reasons older than six years (#3676)',
+        defaultPayload: {},
+    },
+    {
+        /**
          * P9.3d (#2937) — the cadence, and why it is not `notice-score`'s.
          *
          * Every ten minutes, matching `statement-dispatch` rather than the

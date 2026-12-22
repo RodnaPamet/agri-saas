@@ -268,6 +268,8 @@ describe('Executor Registry — structural tenant-scope guards', () => {
         'insurance-lead-retention',
         // ReferralLead has no tenant at all (#3653): one global pass.
         'referral-lead-retention',
+        // DSA trust & safety tables are tenantless (#3676): one global pass.
+        'dsa-record-retention',
         // The outbox holds every tenant's queued mail in one table and must be
         // drained in one pass; a per-tenant sweep would need a schedule per
         // tenant to reach them all. The tenant axis is PER ROW, not per
