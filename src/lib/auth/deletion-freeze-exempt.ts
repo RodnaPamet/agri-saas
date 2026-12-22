@@ -65,9 +65,27 @@ export const DELETION_FREEZE_EXEMPT_ACCOUNT_ROUTES: ReadonlyArray<
     ['/api/account/avatar', ['DELETE']],
 ];
 
+/**
+ * The three farm second-factor steps a REQUIRED policy demands before anything
+ * else works: presenting a code, and enrolling one (#3792, item 16).
+ *
+ * A person asks for deletion, signs back in to cancel or hand a farm over, and
+ * that farm requires a factor: `DELETE /api/account/deletion` and the handover
+ * both refuse `MFA_REQUIRED` until the code is presented, and presenting it is
+ * a POST under `/api/t/{slug}/`, which the freeze refused with
+ * `ACCOUNT_DELETION_PENDING`. So nobody in that state could ever cancel.
+ *
+ * ANCHORED to exactly these three, POST only, one segment for the slug. Not a
+ * prefix on `/security/mfa/`: the farm's policy (`PUT …/mfa/policy`) and
+ * removing an enrolment (`DELETE …/mfa/enroll`) change the farm or weaken the
+ * account, and stay frozen.
+ */
+export const DELETION_FREEZE_EXEMPT_SECOND_FACTOR = /^\/api\/t\/[^/]+\/security\/mfa\/(?:challenge\/verify|enroll\/start|enroll\/verify)$/;
+
 export function isDeletionFreezeExempt(route: string, method: string): boolean {
     if (DELETION_FREEZE_EXEMPT_PREFIXES.some((p) => route.startsWith(p))) return true;
     const m = method.toUpperCase();
+    if (m === 'POST' && DELETION_FREEZE_EXEMPT_SECOND_FACTOR.test(route)) return true;
     return DELETION_FREEZE_EXEMPT_ACCOUNT_ROUTES.some(
         ([path, methods]) =>
             (route === path || route.startsWith(`${path}/`)) && methods.includes(m),
