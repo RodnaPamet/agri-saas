@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/button';
 import { Modal } from '@/components/ui/modal';
 import { Switch } from '@/components/ui/switch';
+import { Label } from '@/components/ui/label';
 import { ApiClientError, apiGet, apiPost } from '@/lib/api-client';
 
 /**
@@ -46,7 +47,7 @@ export const AI_CONSENT_TEXT_VERSION = '2026-12-22';
 /**
  * The touch target for a consent switch: 14px each side of the 20×36px track,
  * so 48×64px — clear of the 44px floor with room for the track's own border.
- * The label beside it is a <label> for the same control, so a tap on the words
+ * The label beside it is a `<Label>` for the same control, so a tap on the words
  * toggles it too.
  */
 export const CONSENT_SWITCH_TARGET = "after:absolute after:-inset-3.5 after:content-['']";
@@ -150,9 +151,9 @@ function ConsentSwitch({
     return (
         <div className="space-y-1">
             <div className="flex items-center justify-between gap-default">
-                <label htmlFor={id} className="font-medium cursor-pointer">
+                <Label htmlFor={id} className="font-medium cursor-pointer">
                     {label}
-                </label>
+                </Label>
                 <Switch
                     id={id}
                     aria-label={label}

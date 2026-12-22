@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 
 import { Heading } from '@/components/ui/typography';
 import { Switch } from '@/components/ui/switch';
+import { Label } from '@/components/ui/label';
 import { useToast } from '@/components/ui/hooks';
 import {
     AI_CONSENT_TEXT_VERSION,
@@ -116,9 +117,9 @@ export function AiConsentCard({
             </Heading>
             <div className="space-y-1">
                 <div className="flex items-center justify-between gap-default">
-                    <label htmlFor="ai-consent-card-ai" className="text-sm font-medium cursor-pointer">
+                    <Label htmlFor="ai-consent-card-ai" className="text-sm font-medium cursor-pointer">
                         {tDialog('aiSwitch')}
-                    </label>
+                    </Label>
                     <Switch
                         id="ai-consent-card-ai"
                         aria-label={tDialog('aiSwitch')}
@@ -137,9 +138,9 @@ export function AiConsentCard({
             </div>
             <div className="space-y-1">
                 <div className="flex items-center justify-between gap-default">
-                    <label htmlFor="ai-consent-card-extra" className="text-sm font-medium cursor-pointer">
+                    <Label htmlFor="ai-consent-card-extra" className="text-sm font-medium cursor-pointer">
                         {tDialog('extraSwitch')}
-                    </label>
+                    </Label>
                     <Switch
                         id="ai-consent-card-extra"
                         aria-label={tDialog('extraSwitch')}
