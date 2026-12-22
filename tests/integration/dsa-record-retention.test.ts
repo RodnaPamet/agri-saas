@@ -32,7 +32,7 @@ const VERY_OLD = new Date('2020-01-01T00:00:00.000Z');
 
 const SFX = randomUUID().slice(0, 8);
 const id = (p: string) => `dsa-ret-${p}-${SFX}-${randomUUID().slice(0, 6)}`;
-const made = { reports: [] as string[], actions: [] as string[], statements: [] as string[], listings: [] as string[] };
+const made = { reports: [] as string[], actions: [] as string[], statements: [] as string[], listings: [] as string[], users: [] as string[] };
 
 async function report(createdAt: Date, status = 'ACTIONED', subjectId = id('subject')): Promise<string> {
     const rid = id('r');
@@ -78,6 +78,16 @@ async function statement(createdAt: Date, actionId: string, delivered = true, re
     return sid;
 }
 
+async function user(suspended: boolean): Promise<string> {
+    const uid = id('u');
+    await db.$executeRawUnsafe(
+        `INSERT INTO "User"("id","emailEncrypted","emailHash","updatedAt","suspendedAt") VALUES ($1,$2,$3,NOW(),$4)`,
+        uid, `enc-${uid}`, `hash-${uid}`, suspended ? VERY_OLD : null,
+    );
+    made.users.push(uid);
+    return uid;
+}
+
 const exists = async (table: string, rowId: string) =>
     (await db.$queryRawUnsafe<{ n: bigint }[]>(`SELECT count(*) AS n FROM "${table}" WHERE id = $1`, rowId))[0]!.n > 0n;
 
@@ -88,6 +98,7 @@ afterAll(async () => {
         await db.$executeRawUnsafe(`DELETE FROM "ReportSnapshot" WHERE "reportId" = ANY($1)`, made.reports);
         await db.$executeRawUnsafe(`DELETE FROM "ContentReport" WHERE id = ANY($1)`, made.reports);
         await db.$executeRawUnsafe(`DELETE FROM "ExchangeListing" WHERE id = ANY($1)`, made.listings);
+        await db.$executeRawUnsafe(`DELETE FROM "User" WHERE id = ANY($1)`, made.users);
     }
     await db.$disconnect();
 });
@@ -190,6 +201,42 @@ describeFn('dsa-record-retention (real Postgres)', () => {
         expect(r.held.undelivered).toBeGreaterThanOrEqual(1);
         expect(await exists('ContentReport', rInForce)).toBe(true);
         expect(r.held.inForce).toBeGreaterThanOrEqual(1);
+    });
+
+    it('an account action is in force while that account is still suspended, and goes once it is lifted', async () => {
+        const stillSuspended = await user(true);
+        const lifted = await user(false);
+
+        // Proactive (no notice): the subject IS the person. With no statement,
+        // the subject is what decides, not the missing recipient.
+        const proSuspended = await action(VERY_OLD, null, 'ACCOUNT_SUSPENDED', 'ACCOUNT', stillSuspended);
+        const proLifted = await action(VERY_OLD, null, 'ACCOUNT_SUSPENDED', 'ACCOUNT', lifted);
+        const proLiftedWithStatement = await action(VERY_OLD, null, 'ACCOUNT_SUSPENDED', 'ACCOUNT', lifted);
+        const proLiftedSt = await statement(VERY_OLD, proLiftedWithStatement, true, lifted);
+
+        // On a notice: the subject is the CONTENT, and the person is only the
+        // statement's recipient.
+        const rSuspended = await report(VERY_OLD);
+        const rSuspendedAct = await action(VERY_OLD, rSuspended, 'ACCOUNT_TERMINATED', 'LISTING');
+        await statement(VERY_OLD, rSuspendedAct, true, stillSuspended);
+        const rLifted = await report(VERY_OLD);
+        const rLiftedAct = await action(VERY_OLD, rLifted, 'ACCOUNT_SUSPENDED', 'LISTING');
+        await statement(VERY_OLD, rLiftedAct, true, lifted);
+        // No statement and a content subject: nobody can be shown to be
+        // unsuspended, so it is kept.
+        const rNoStatement = await report(VERY_OLD);
+        await action(VERY_OLD, rNoStatement, 'ACCOUNT_SUSPENDED', 'LISTING');
+
+        const r = await runDsaRecordRetention({ now: NOW, db: db as never });
+
+        expect(await exists('ModerationAction', proSuspended)).toBe(true);
+        expect(await exists('ModerationAction', proLifted)).toBe(false);
+        expect(await exists('ModerationAction', proLiftedWithStatement)).toBe(false);
+        expect(await exists('StatementOfReasons', proLiftedSt)).toBe(false);
+        expect(await exists('ContentReport', rSuspended)).toBe(true);
+        expect(await exists('ContentReport', rLifted)).toBe(false);
+        expect(await exists('ContentReport', rNoStatement)).toBe(true);
+        expect(r.held.inForce).toBeGreaterThanOrEqual(3);
     });
 
     it('a dry run reports what a real run then deletes, and deletes nothing', async () => {

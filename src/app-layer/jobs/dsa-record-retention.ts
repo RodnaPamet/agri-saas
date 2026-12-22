@@ -39,9 +39,12 @@
  *     delivered (including one that failed terminally);
  *   - **in force** — a removal whose content is still hidden, an auto-hide
  *     still hiding its post, or a suspension or termination whose account is
- *     still suspended (read through the statement's recipient, the only place
- *     the suspended person is recorded; an account action with NO statement is
- *     treated as in force, because it cannot be shown not to be).
+ *     still suspended. A proactive action (`subjectKind` ACCOUNT) names the
+ *     person as its subject, so that is read. An account action taken on a
+ *     notice names the CONTENT as its subject, and the person is recorded only
+ *     as the statement's recipient; such an action with NO statement is
+ *     treated as in force, because it cannot be shown not to be. Lifting a
+ *     suspension clears `suspendedAt`, so a lifted case becomes deletable.
  *
  * Six CALENDAR years, not 6 × 365 days. Runs on the base client (the tables
  * are tenantless and bypass-only under RLS) and reads ids, timestamps and
@@ -118,9 +121,15 @@ const inForce = Prisma.sql`(
  OR (a."actionKind"::text = 'CONTENT_AUTO_HIDDEN' AND EXISTS (SELECT 1 FROM "ChannelPost" x
         WHERE x.id = a."subjectId" AND x."autoHiddenAt" IS NOT NULL))
  OR (a."actionKind"::text IN ('ACCOUNT_SUSPENDED', 'ACCOUNT_TERMINATED') AND (
-        NOT EXISTS (SELECT 1 FROM "StatementOfReasons" s WHERE s."actionId" = a.id)
-     OR EXISTS (SELECT 1 FROM "StatementOfReasons" s JOIN "User" u ON u.id = s."recipientUserId"
-            WHERE s."actionId" = a.id AND u."suspendedAt" IS NOT NULL)))
+        -- A proactive account action names the person as its subject.
+        (a."subjectKind"::text = 'ACCOUNT' AND EXISTS (SELECT 1 FROM "User" u
+            WHERE u.id = a."subjectId" AND u."suspendedAt" IS NOT NULL))
+        -- An account action taken on a notice names CONTENT as its subject; the
+        -- person is recorded only as the statement's recipient.
+     OR (a."subjectKind"::text <> 'ACCOUNT' AND (
+            NOT EXISTS (SELECT 1 FROM "StatementOfReasons" s WHERE s."actionId" = a.id)
+         OR EXISTS (SELECT 1 FROM "StatementOfReasons" s JOIN "User" u ON u.id = s."recipientUserId"
+                WHERE s."actionId" = a.id AND u."suspendedAt" IS NOT NULL)))))
 )`;
 
 /** Report `r` is past the cutoff, decided, and nothing about it holds it. */

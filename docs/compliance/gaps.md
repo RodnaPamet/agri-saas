@@ -14,7 +14,7 @@
 | G-04 | Privacy notice's deletion text omits channel posts, which survive erasure in plaintext, readable by every signed-in user | notice claim | #3673 |
 | G-05 | Privacy notice does not say erased data persists in backups — nightly dumps 30 days, WAL archive 7–14 days | notice claim | #3673 |
 | G-06 | ~~OD20 minimum age 16+ is neither stated in the Terms nor checked at sign-up~~ Superseded by OD33 (18+, 2026-12-21): stated in the Terms (awaiting legal review) and declared at every sign-up; existing accounts asked once behind `auth.age-confirmation` — see `docs/implementation-notes/2026-12-21-age-18-declaration.md` | product + Terms | #3675 |
-| G-07 | Trust & safety records: period DECIDED, 6 years (OD34), but no job enforces it; `NoticeScore` period still open | jobs | #3676 |
+| G-07 | Trust & safety records: 6 years (OD34), enforced by `dsa-record-retention`, which keeps undecided, undelivered and still-in-force cases (so permanent removals and terminations are kept while in force). `NoticeScore`'s own 90-day period (OD67, owner 2026-12-22) has no job yet | jobs | #3676 |
 | G-08 | No retention period for DMs, channels, `AiUsageEvent`, `NotificationOutbox`, audit logs; expired and revoked `UserSession` rows (IP, user agent) are swept by no job | policy + jobs | #3676 |
 | G-09 | `ReferralLead` (name, phone) has no automatic retention | jobs | #3653 (already open) |
 | G-10 | Privacy notice silent on public farm/person profiles, referral leads and moderation (snapshots, statements, suspension) | notice claim | #3673 |
