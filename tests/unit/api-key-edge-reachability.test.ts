@@ -69,6 +69,21 @@ describe('an API-key request passes the Edge', () => {
         expect(res.headers.get('x-middleware-next')).toBe('1');
     });
 
+    it.each(['bearer iflk_abc', 'Bearer  iflk_abc', 'Bearer iflk_abc extra'])(
+        'claims and budgets %p, which the handler reads with the same parser',
+        async (authorization) => {
+            await middleware(get('/api/t/acme-corp/journal', { authorization }));
+            expect(checkApiKeyRateLimit).toHaveBeenCalledTimes(1);
+        },
+    );
+
+    it('states the served path to the app, over anything the client sent', async () => {
+        const res = await middleware(
+            get('/api/t/acme-corp/journal', { authorization: KEY, 'x-agrent-pathname': '/t/acme-corp/my-work' }),
+        );
+        expect(res.headers.get('x-middleware-request-x-agrent-pathname')).toBe('/api/t/acme-corp/journal');
+    });
+
     it('the same request WITHOUT the bearer is still refused', async () => {
         // Negative control. Without it, a middleware that stopped refusing
         // anything would satisfy the assertion above.

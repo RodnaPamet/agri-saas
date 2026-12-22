@@ -162,8 +162,8 @@ describe('parseKml', () => {
   </Placemark>
 </Document></kml>`;
 
-    it('parses a KML polygon placemark', () => {
-        const { parcels } = parseKml(kmlDoc);
+    it('parses a KML polygon placemark', async () => {
+        const { parcels } = await parseKml(kmlDoc);
         expect(parcels).toHaveLength(1);
         expect(parcels[0].name).toBe('Field A');
         expect(parcels[0].geometry.type).toBe('MultiPolygon');

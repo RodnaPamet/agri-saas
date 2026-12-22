@@ -71,6 +71,7 @@ import { codedForbidden } from '@/lib/errors/types';
 import { resolveMfaRequirement } from '@/lib/auth/mfa-requirement';
 import { hashForLookup, hashForLookupCandidates } from '@/lib/security/encryption';
 import { verifyAppleIdentityToken, type AppleIdentity } from '@/lib/auth/apple';
+import { markEmailVerifiedByIdp } from '@/lib/auth/email-verified-by-idp';
 import { redeemPendingInvites } from '@/lib/auth/invite-redemption';
 import { recordNewSession } from '@/lib/security/session-tracker';
 import { issueAuthCode } from '@/lib/auth/native/auth-codes';
@@ -101,7 +102,7 @@ function refused(): NextResponse {
  */
 async function resolveAppleUser(
     identity: AppleIdentity,
-): Promise<{ userId: string } | { error: 'email_required' }> {
+): Promise<{ userId: string } | { error: 'email_required' | 'invalid_grant' }> {
     const existing = await prisma.account.findUnique({
         where: {
             provider_providerAccountId: {
@@ -125,8 +126,18 @@ async function resolveAppleUser(
         select: { id: true },
     });
 
+    // An address match is a claim to somebody's existing account, so it counts
+    // only when Apple says the address is verified — the rule `signIn` applies
+    // to the browser providers. The answer is the uniform refusal: a code of
+    // its own would say that the address has an account here.
+    if (linkTo && !identity.emailVerified) return { error: 'invalid_grant' };
+
     try {
         if (linkTo) {
+            // Before the link, so a failure leaves nothing attached and the
+            // next attempt starts from the same place. It retires a password
+            // set before the address was ever proved; see the helper.
+            await markEmailVerifiedByIdp(linkTo.id);
             await prisma.account.create({
                 data: {
                     userId: linkTo.id,

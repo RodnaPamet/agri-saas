@@ -107,6 +107,8 @@ model AiUsageEvent {
 
   // Layer A (tenantId-leading) + backs the monthly-sum budget aggregate.
   @@index([tenantId, createdAt])
+  // The same sum over every farm (`ai/deployment-usage.ts`).
+  @@index([createdAt])
 }
 
 // ─── Assistant memory (#2671) ──────────────────────────────────────────
@@ -138,9 +140,9 @@ model AiUsageEvent {
 model AssistantConversation {
   id          String    @id @default(cuid())
   tenantId    String
-  /// The person. No FK: a conversation is kept as history even if the user row
-  /// is later pseudonymised by the erasure sweep, which rewrites columns rather
-  /// than cascading.
+  /// The person. No FK, so nothing cascades from `User`: the erasure deletes
+  /// these rows itself, through the personal-data registry, and the turns go
+  /// with them.
   userId      String
   startedAt   DateTime  @default(now())
   /// Touched on every turn, so an idle timeout can decide a conversation ENDED
@@ -161,7 +163,9 @@ model AssistantConversation {
   /// Set when the PERSON deletes this exchange from «Какво помни асистентът»
   /// (#2695). The row SURVIVES — rule 5's reason, one level up from a profile
   /// point: a hard delete would let the next thing that reads turns bring the
-  /// conversation back, and there are four such readers.
+  /// conversation back, and there are four such readers. Its TURNS do not: they
+  /// are deleted in the same transaction, because they are the text the person
+  /// asked to be rid of.
   ///
   /// Every reader must filter it, and they are not in one place: the window
   /// replay, the id resolver, the extraction sweep and recall. The sweep is

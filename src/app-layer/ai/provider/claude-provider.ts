@@ -33,6 +33,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { z, type ZodType } from 'zod';
 import { zodToJsonSchema } from 'zod-to-json-schema';
 import { logger } from '@/lib/observability/logger';
+import { addUsage, noteSpent } from './spent-usage';
 import { AiProviderError } from './openai-compatible-provider';
 import { estimateTokens, estimateMessageTokens } from '../token-estimate';
 import type {
@@ -253,23 +254,34 @@ export class ClaudeProvider implements AiProvider {
                     `Call the "${toolName}" tool again with the corrected structured input.`,
             },
         ];
-        const repaired = await this.runStructuredTool({
-            model,
-            maxTokens,
-            system,
-            messages: repairMessages,
-            tool,
-            signal: opts.signal,
-        });
+        // Both calls were paid for, so both are reported, whichever way the
+        // second one goes.
+        let repaired: { input: unknown; usage: AiUsage };
+        try {
+            repaired = await this.runStructuredTool({
+                model,
+                maxTokens,
+                system,
+                messages: repairMessages,
+                tool,
+                signal: opts.signal,
+            });
+        } catch (err) {
+            noteSpent(err, first.usage);
+            throw err;
+        }
+        const usage = addUsage(first.usage, repaired.usage);
         const repairedParse = this.tryParse(schema, repaired.input);
         if (repairedParse.ok) {
-            return { text: JSON.stringify(repaired.input), parsed: repairedParse.value, usage: repaired.usage };
+            return { text: JSON.stringify(repaired.input), parsed: repairedParse.value, usage };
         }
 
-        throw new AiProviderError(
+        const invalid = new AiProviderError(
             this.backend,
             `Structured output failed validation after repair attempt: ${repairedParse.error}`,
         );
+        noteSpent(invalid, usage);
+        throw invalid;
     }
 
     async embed(_opts: AiEmbedOptions): Promise<AiEmbedding[]> {
@@ -452,7 +464,8 @@ export class ClaudeProvider implements AiProvider {
         tool: ToolParam;
         signal?: AbortSignal;
     }): Promise<{ input: unknown; usage: AiUsage }> {
-        const response = await this.client.messages.create(
+        const response = await this.createCharged(
+            args.messages,
             {
                 model: args.model,
                 max_tokens: args.maxTokens,
@@ -461,7 +474,7 @@ export class ClaudeProvider implements AiProvider {
                 tools: [args.tool],
                 tool_choice: { type: 'tool', name: args.tool.name },
             },
-            args.signal ? { signal: args.signal } : undefined,
+            args.signal,
         );
 
         for (const block of response.content) {
@@ -470,10 +483,33 @@ export class ClaudeProvider implements AiProvider {
                 return { input: block.input, usage };
             }
         }
-        throw new AiProviderError(
+        const missing = new AiProviderError(
             this.backend,
             `Forced tool "${args.tool.name}" produced no tool_use block (stop_reason: ${response.stop_reason}).`,
         );
+        noteSpent(missing, this.toUsage(response.usage, args.messages, ''));
+        throw missing;
+    }
+
+    /**
+     * `messages.create`, with the prompt noted as spent when WE gave up on it.
+     *
+     * A non-streamed call reports nothing until it is finished, so one ended by
+     * our timeout or by the reader leaving has only an estimate. A call the
+     * provider refused, or that never connected, costs nothing and notes none.
+     */
+    private async createCharged(
+        messages: MessageParam[],
+        body: Anthropic.Messages.MessageCreateParamsNonStreaming,
+        signal: AbortSignal | undefined,
+    ): Promise<Anthropic.Messages.Message> {
+        const sent = signal?.aborted !== true;
+        try {
+            return await this.client.messages.create(body, signal ? { signal } : undefined);
+        } catch (err) {
+            if (sent && signal?.aborted) noteSpent(err, this.toUsage(undefined, messages, ''));
+            throw err;
+        }
     }
 
     /**
@@ -504,51 +540,74 @@ export class ClaudeProvider implements AiProvider {
             let text = '';
             // Accumulate tool_use blocks by content-block index.
             const toolAcc = new Map<number, { id: string; name: string; input: string }>();
-            // Streaming usage: input_tokens lands on message_start,
-            // output_tokens accumulates on message_delta.
-            let inputTokens: number | undefined;
+            // Streaming usage: the input figures, cached ones included, land on
+            // message_start, and output_tokens accumulates on message_delta.
+            let startUsage: Anthropic.Messages.Usage | undefined;
             let outputTokens: number | undefined;
+            const sent = args.signal?.aborted !== true;
 
-            for await (const event of stream) {
-                if (event.type === 'message_start') {
-                    inputTokens = event.message.usage?.input_tokens;
-                    outputTokens = event.message.usage?.output_tokens;
-                } else if (event.type === 'message_delta') {
-                    if (typeof event.usage?.output_tokens === 'number') {
-                        outputTokens = event.usage.output_tokens;
-                    }
-                } else if (event.type === 'content_block_start') {
-                    const block = event.content_block;
-                    if (block.type === 'tool_use') {
-                        toolAcc.set(event.index, { id: block.id, name: block.name, input: '' });
-                    }
-                } else if (event.type === 'content_block_delta') {
-                    const delta = event.delta;
-                    if (delta.type === 'text_delta') {
-                        text += delta.text;
-                        // Beside the accumulation rather than instead of it:
-                        // the returned `text` stays authoritative, so a
-                        // caller that ignores this sees no change at all.
-                        args.onTextDelta?.(delta.text);
-                    } else if (delta.type === 'input_json_delta') {
-                        const slot = toolAcc.get(event.index);
-                        if (slot) slot.input += delta.partial_json;
+            try {
+                for await (const event of stream) {
+                    if (event.type === 'message_start') {
+                        startUsage = event.message.usage;
+                        outputTokens = event.message.usage?.output_tokens;
+                    } else if (event.type === 'message_delta') {
+                        if (typeof event.usage?.output_tokens === 'number') {
+                            outputTokens = event.usage.output_tokens;
+                        }
+                    } else if (event.type === 'content_block_start') {
+                        const block = event.content_block;
+                        if (block.type === 'tool_use') {
+                            toolAcc.set(event.index, { id: block.id, name: block.name, input: '' });
+                        }
+                    } else if (event.type === 'content_block_delta') {
+                        const delta = event.delta;
+                        if (delta.type === 'text_delta') {
+                            text += delta.text;
+                            // Beside the accumulation rather than instead of it:
+                            // the returned `text` stays authoritative, so a
+                            // caller that ignores this sees no change at all.
+                            args.onTextDelta?.(delta.text);
+                        } else if (delta.type === 'input_json_delta') {
+                            const slot = toolAcc.get(event.index);
+                            if (slot) slot.input += delta.partial_json;
+                        }
                     }
                 }
+            } catch (err) {
+                // The reader left, we timed out, or the connection broke. What
+                // was read and written so far is billed. The running output
+                // count comes only at the end, so the text received stands in
+                // for it when it is larger.
+                if (startUsage || (sent && args.signal?.aborted)) {
+                    const written = text + [...toolAcc.values()].map((t) => t.input).join('');
+                    noteSpent(
+                        err,
+                        this.toUsage(
+                            startUsage && {
+                                ...startUsage,
+                                output_tokens: Math.max(outputTokens ?? 0, estimateTokens(written)),
+                            },
+                            args.messages,
+                            written,
+                        ),
+                    );
+                }
+                throw err;
             }
 
             const toolCalls = [...toolAcc.values()]
                 .filter((t) => t.name)
                 .map((t): AiToolCall => ({ id: t.id, name: t.name, arguments: t.input }));
             const usage = this.toUsage(
-                { input_tokens: inputTokens, output_tokens: outputTokens },
+                { ...startUsage, output_tokens: outputTokens },
                 args.messages,
                 text,
             );
             return { text, toolCalls, usage };
         }
 
-        const response = await this.client.messages.create(base, reqOpts);
+        const response = await this.createCharged(args.messages, base, args.signal);
         let text = '';
         const toolCalls: AiToolCall[] = [];
         for (const block of response.content) {

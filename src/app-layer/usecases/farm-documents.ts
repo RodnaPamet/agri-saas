@@ -31,6 +31,7 @@
  * the reason uploads may hit disk unscanned.
  */
 import type { DocumentRetention } from '@prisma/client';
+import { recordingStoredObjects } from '@/lib/upload/storage-quota';
 
 import type { RequestContext } from '../types';
 import { assertCanAdmin, assertCanRead, assertCanWrite } from '../policies/common';
@@ -444,7 +445,7 @@ async function uploadFarmDocumentImpl(
         component: 'farm-documents',
     });
 
-    return runInTenantContext(ctx, async (db) => {
+    return recordingStoredObjects(ctx.tenantId, [ingested.pathKey], () => runInTenantContext(ctx, async (db) => {
         const settings = await db.tenantDocumentSettings.findUnique({
             where: { tenantId: ctx.tenantId },
             select: { retention: true, driveSync: true },
@@ -541,7 +542,7 @@ async function uploadFarmDocumentImpl(
         });
 
         return toRow(ctx, created);
-    });
+    }));
 }
 
 /**

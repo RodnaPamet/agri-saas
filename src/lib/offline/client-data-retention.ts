@@ -49,6 +49,7 @@
  */
 import { FIELD_SNAPSHOT_PREFIX, fieldSnapshotWrittenAt } from './field-snapshot';
 import { getOutboxStore } from './outbox';
+import { purgePersistentCaches, sweepIdbBuckets } from '@/lib/swr/persistent-cache';
 import { SHARE_CACHE_SUFFIX, SHARE_STASH_MAX_AGE_MS, stashAge } from '@/lib/pwa/share-stash';
 
 /** Default retention for cached farm data on the device. */
@@ -394,6 +395,13 @@ export async function sweepClientStores(options: SweepOptions = {}): Promise<Swe
         swrBucketsRemoved: 0,
         cachesRemoved: 0,
     };
+
+    // A purge stops the SWR writers FIRST, before anything is awaited: the page
+    // that is signing out flushes its in-memory cache on the way out, and that
+    // write would put back what the lines below remove. The routine sweep only
+    // ages the spilled buckets, which nothing else ever deleted.
+    if (maxAgeMs === 0) await purgePersistentCaches(now);
+    else await sweepIdbBuckets(cutoff);
 
     const ls = safeLocalStorage();
     if (ls) {

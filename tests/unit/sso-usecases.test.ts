@@ -33,6 +33,12 @@ jest.mock('@/lib/prisma', () => ({
             deleteMany: jest.fn(),
             findMany: jest.fn(),
         },
+        // `markEmailVerifiedByIdp` throws on a failed write, so a double that
+        // could not run it would read as a refused sign-in. Nothing to retire
+        // here; `idp-first-verification-retires-credentials` runs the rule.
+        $transaction: jest.fn(async (fn: (tx: unknown) => unknown) =>
+            fn({ user: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) } }),
+        ),
     },
 }));
 

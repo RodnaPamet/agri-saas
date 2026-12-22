@@ -8,6 +8,7 @@ import { FormField } from '@/components/ui/form-field';
 import { InlineNotice } from '@/components/ui/inline-notice';
 import { Input } from '@/components/ui/input';
 import { Heading } from '@/components/ui/typography';
+import { purgeDeviceCaches } from '@/lib/auth/sign-out';
 
 export function ChangePasswordForm() {
     const t = useTranslations('account.changePassword');
@@ -48,6 +49,8 @@ export function ChangePasswordForm() {
             });
             if (res.ok) {
                 setSuccess(true);
+                // Every session of this account just ended, this one included.
+                await purgeDeviceCaches();
                 setTimeout(() => {
                     // A FULL navigation, deliberately: the session just changed, so the
                     // client's cached session state must be discarded rather than
@@ -60,7 +63,10 @@ export function ChangePasswordForm() {
                 return;
             }
             const data = await res.json().catch(() => ({}));
-            setError(typeof data?.error === 'string' ? data.error : 'Could not change your password.');
+            // A bare string from the route, or the coded envelope (a second
+            // factor owed, too many tries), whose message is already localised.
+            const reason = typeof data?.error === 'string' ? data.error : data?.error?.message;
+            setError(typeof reason === 'string' ? reason : 'Could not change your password.');
         } catch {
             setError('Could not change your password.');
         }

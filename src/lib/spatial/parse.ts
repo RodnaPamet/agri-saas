@@ -28,6 +28,9 @@
  *                                   holds no polygons.
  *   • `SPATIAL_COORDINATES_OUT_OF_RANGE` — neither WGS84 degrees nor Bulgarian
  *                                   cadastre metres.
+ *   • `SPATIAL_FILE_TOO_COMPLEX`  — a KML that needs more memory to read than
+ *                                   one import may use.
+ *   • `SPATIAL_PARSE_TIMEOUT`     — a KML still being read after 30 s.
  *   • `SPATIAL_UPLOAD_TOO_LARGE`  — a KMZ whose KML is over the KML cap once
  *                                   unpacked (`limits.ts`).
  * Before that, the class thrown here carried no code at all, so every one of
@@ -42,10 +45,10 @@
  * licensed; no GPL/AGPL farm-repo code is used here.
  */
 import bbox from '@turf/bbox';
-import { DOMParser } from '@xmldom/xmldom';
 import type JSZip from 'jszip';
 import { DOC_AREA_DCA_KEY } from '@/lib/agriculture/cadastre';
 import { isCodedFailure } from '@/lib/errors/coded-failure';
+import { IsolatedRunError, runIsolated } from '@/lib/isolation/run-isolated';
 import {
     declaredUncompressedSize,
     inflateWithinCap,
@@ -60,6 +63,8 @@ import type {
 
 import {
     archiveUnpacksTooLargeError,
+    parseTimeoutError,
+    SPATIAL_PARSE_TIMEOUT_MS,
     SPATIAL_SHAPEFILE_UNPACKED_LIMIT,
     SPATIAL_UPLOAD_LIMITS,
     SpatialLimitError,
@@ -484,28 +489,85 @@ export function parseGeoJson(text: string): { parcels: ParsedParcel[]; skipped: 
     return normalizeToParcels(json);
 }
 
-/** togeojson, loaded on first use. Lazy require keeps the CJS build out of the module's static graph. */
-function loadTogeojson(): typeof import('@tmcw/togeojson') {
-    return require('@tmcw/togeojson') as typeof import('@tmcw/togeojson');
-}
+/**
+ * Heap for one KML parse. A document tree costs far more than its text: 4 MB of
+ * empty elements took close to a gigabyte. The largest file of real polygons
+ * the upload cap admits needs well under this.
+ */
+const KML_HEAP_MB = 512;
+/** The features handed back, as JSON. Larger than the text they came from can need. */
+const KML_MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
 
-export function parseKml(text: string): { parcels: ParsedParcel[]; skipped: number } {
-    const { kml } = loadTogeojson();
-    // togeojson needs a DOM Document; @xmldom/xmldom provides one in Node.
-    //
-    // `onError` is passed to SILENCE xmldom, not to change what it refuses:
-    // with no handler it writes every warning and error to `console`, which in
-    // the worker is log noise from a farmer's file. A FATAL error still throws
-    // `ParseError` whatever the handler does — that is the "not XML" case
-    // below. Recoverable ones (an undefined entity, a stray character) are
-    // tolerated exactly as before, so no file that imported stops importing.
-    let doc: ReturnType<DOMParser['parseFromString']>;
+/**
+ * What the child runs: XML to a DOM, DOM to GeoJSON.
+ *
+ * `onError` SILENCES xmldom rather than changing what it refuses: with no
+ * handler it writes every warning to the console. A FATAL error still throws
+ * `ParseError`, which is the "not XML" case. Recoverable ones (an undefined
+ * entity, a stray character) are tolerated, so no file that imported stops
+ * importing.
+ *
+ * Features with no polygon are COUNTED here instead of being sent back. They
+ * would only be counted on the other side, and a flood of them is exactly what
+ * this process exists to keep out of the worker.
+ */
+const KML_PROGRAM = `
+    const input = await readInput();
+    const { DOMParser } = load('@xmldom/xmldom');
+    const { kml } = load('@tmcw/togeojson');
+    let doc;
     try {
-        doc = new DOMParser({ onError: () => undefined }).parseFromString(text, 'text/xml');
+        doc = new DOMParser({ onError: () => undefined }).parseFromString(input.toString('utf8'), 'text/xml');
     } catch (err) {
-        throw unreadable('kml', err, 'File is not valid XML, so it could not be read as KML.');
+        return unreadable(err);
     }
-    const fc = kml(doc as unknown as Document);
+    const root = doc.documentElement && doc.documentElement.localName;
+    const { features } = kml(doc);
+    const areal = features.filter((f) =>
+        f.geometry && ['Polygon', 'MultiPolygon', 'GeometryCollection'].includes(f.geometry.type));
+    respond(JSON.stringify({
+        root: String(root || '').toLowerCase(),
+        total: features.length,
+        features: areal,
+    }));
+`;
+
+/**
+ * Read KML text into parcels.
+ *
+ * In a child process, because both libraries are synchronous: nothing else in
+ * the worker runs while they do, so the 30 s budget could never fire, and a
+ * small archive holding millions of empty elements exhausted the heap of the
+ * process every other job runs in.
+ */
+export async function parseKml(text: string): Promise<{ parcels: ParsedParcel[]; skipped: number }> {
+    const outcome = await runIsolated(Buffer.from(text, 'utf8'), {
+        program: KML_PROGRAM,
+        limits: {},
+        heapMb: KML_HEAP_MB,
+        timeoutMs: SPATIAL_PARSE_TIMEOUT_MS,
+        maxOutputBytes: KML_MAX_OUTPUT_BYTES,
+    });
+    if (outcome.kind === 'over-limit') {
+        if (outcome.bound === 'time') throw parseTimeoutError();
+        throw new SpatialLimitError(
+            'The file holds more elements than the server can read at once. Export only the parcel layer, or split it.',
+            'SPATIAL_FILE_TOO_COMPLEX',
+            422,
+        );
+    }
+    if (outcome.kind === 'unreadable') {
+        throw unreadable(
+            'kml',
+            new Error(outcome.detail),
+            'File is not valid XML, so it could not be read as KML.',
+        );
+    }
+    const { root, total, features } = JSON.parse(outcome.output.toString('utf8')) as {
+        root: string;
+        total: number;
+        features: Feature[];
+    };
     // Well-formed XML is not the same as KML. A GPX saved as `.kml`, or the HTML
     // page a download link returns in place of the file (Google Drive's virus
     // scan warning is well-formed), parses without error and has no placemarks.
@@ -519,14 +581,15 @@ export function parseKml(text: string): { parcels: ParsedParcel[]; skipped: numb
     // togeojson reads its polygons (measured), and it imported before this, so
     // it must still import now. A real `<kml>` with no placemarks is still
     // `SPATIAL_NO_POLYGONS`.
-    if (fc.features.length === 0 && doc.documentElement?.localName?.toLowerCase() !== 'kml') {
+    if (total === 0 && root !== 'kml') {
         throw unreadable(
             'kml',
             undefined,
             'The file is XML but not KML, so it could not be read. Export the layer as KML and upload it again.',
         );
     }
-    return normalizeToParcels(fc);
+    const { parcels, skipped } = normalizeToParcels({ type: 'FeatureCollection', features });
+    return { parcels, skipped: skipped + (total - features.length) };
 }
 
 /**
@@ -839,22 +902,22 @@ type Extraction = { parcels: ParsedParcel[]; skipped: number; srid?: SupportedSo
  */
 async function readParcels(format: SpatialFormat, buffer: Buffer): Promise<Extraction> {
     if (format === 'shapefile') await Promise.all([loadShpjs(), import('jszip')]);
-    if (format === 'kml') {
-        loadTogeojson();
-        await import('jszip');
-    }
+    if (format === 'kml') await import('jszip');
 
     let extraction: Extraction;
     try {
         if (format === 'geojson') {
             extraction = parseGeoJson(decodeText(buffer));
         } else if (format === 'kml') {
-            extraction = isZipArchive(buffer) ? await parseKmz(buffer) : parseKml(decodeText(buffer));
+            extraction = isZipArchive(buffer) ? await parseKmz(buffer) : await parseKml(decodeText(buffer));
         } else {
             extraction = await parseShapefileZip(buffer);
         }
     } catch (err) {
         if (isCodedFailure(err)) throw err;
+        // The KML reader codes every verdict about the FILE itself, so anything
+        // else from it is the server failing to run it.
+        if (err instanceof IsolatedRunError) throw err;
         throw unreadable(format, err);
     }
     if (!extraction.parcels.every((p) => isWellFormed(p.geometry))) {

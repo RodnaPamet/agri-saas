@@ -114,4 +114,22 @@ describe('fetchFeed', () => {
         const fetchImpl = jest.fn().mockResolvedValue(new Response('nope', { status: 503 }));
         await expect(fetchFeed('https://agri.bg/rss', { fetchImpl })).rejects.toThrow(/503/);
     });
+
+    it('gives up on a body that never finishes, not only on slow headers', async () => {
+        // Headers arrive at once; the body then waits on the signal, as a real
+        // response does.
+        const fetchImpl = jest.fn(async (_url: string, init: RequestInit) =>
+            ({
+                ok: true,
+                status: 200,
+                text: () =>
+                    new Promise<string>((_, reject) => {
+                        init.signal!.addEventListener('abort', () => reject(new Error('aborted')));
+                    }),
+            }) as unknown as Response,
+        );
+        await expect(
+            fetchFeed('https://agri.bg/rss', { fetchImpl: fetchImpl as never, timeoutMs: 20 }),
+        ).rejects.toThrow('aborted');
+    }, 2_000);
 });

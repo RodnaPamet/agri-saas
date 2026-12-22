@@ -154,6 +154,24 @@ describeFn('P8.6 — conversation photographs (#2800)', () => {
             expect(afterMeta.exif).toBeUndefined();
         }, 60_000);
 
+        it('fits a large photograph inside 2048 px, and never enlarges a small one', async () => {
+            // The recipient's phone pays for the pixels, not for the file size.
+            const large = await sharp({
+                create: { width: 4000, height: 3000, channels: 3, background: { r: 10, g: 120, b: 40 } },
+            }).jpeg().toBuffer();
+            const dims = async (bytes: Buffer) => {
+                const sent = await sendDirectPhoto(ctxFor(ALICE), { conversationId: CONV, bytes });
+                const row = await prisma.directMessage.findUniqueOrThrow({ where: { id: sent.messageId } });
+                const { width, height } = await sharp(
+                    await drain(getStorageProvider().readStream(row.attachmentKey!)),
+                ).metadata();
+                return { width, height };
+            };
+            expect(await dims(large)).toEqual({ width: 2048, height: 1536 });
+            // The control: the cap is a ceiling, not a target size.
+            expect(await dims(await jpegWithExif())).toEqual({ width: 64, height: 48 });
+        }, 60_000);
+
         it('accepts a photograph with NO caption — a photo alone is a message', async () => {
             const sent = await sendDirectPhoto(ctxFor(BORIS), {
                 conversationId: CONV,

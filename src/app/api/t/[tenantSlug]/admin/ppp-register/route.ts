@@ -41,6 +41,7 @@
  * @module app/api/t/[tenantSlug]/admin/ppp-register
  */
 import { NextRequest } from 'next/server';
+import { UPLOAD_LIMIT } from '@/lib/security/rate-limit';
 import { requirePermission } from '@/lib/security/permission-middleware';
 import { assertPlatformSupport } from '@/lib/auth/platform-support';
 import { withApiErrorHandling } from '@/lib/errors/api';
@@ -133,6 +134,7 @@ export const POST = withApiErrorHandling(
         const result = await importPppRegister(ctx, { parsed, sourceName });
         return jsonResponse(result, { status: 201 });
     }),
+    { rateLimit: { config: UPLOAD_LIMIT, scope: 'ppp-register-upload' } },
 );
 
 export const GET = withApiErrorHandling(

@@ -15,10 +15,15 @@ data leaves the box and whether PII redaction runs.
 |---|---|---|---|---|
 | `ollama` | LOCAL | self-hosted Ollama (localhost) | **No** — stays on the box | n/a (no egress) |
 | `claude` | EXTERNAL | Anthropic Messages API | Yes (Anthropic) | **Yes** |
-| `openrouter` | EXTERNAL | OpenRouter (proxies upstream models) | Yes (OpenRouter + upstream) | **Yes** |
-| `groq` | EXTERNAL | Groq | Yes (Groq) | **Yes** |
-| `together` | EXTERNAL | Together AI | Yes (Together) | **Yes** |
-| `openai-compatible` | EXTERNAL | operator-configured host | Yes (that host) | **Yes** |
+
+**Those are the only two a route may name.** A person agrees to one named
+provider (`AI_PROVIDER_NAME` in `src/lib/legal/ai-consent.ts`), so a routed
+prompt goes to Anthropic or stays on the operator's own machine, and a chain
+fails over to another Claude model rather than to another company. The table's
+type (`AiRouteBackend`) refuses anything else at compile time. The `ollama`
+target takes its address from `AI_BASE_URL`, and `providerForTarget` skips it
+unless that is a host on the operator's own machine or network (`isOwnHostUrl`):
+pointed at a hosted endpoint it is not used at all.
 
 "EXTERNAL" means the prompt content is transmitted off-box to a hosted
 third party. "LOCAL" means it never leaves the operator's infrastructure.
@@ -89,32 +94,22 @@ request is considered sensitive when **either**:
 Precedence:
 
 1. If sensitive **and** a local backend (`ollama`) is configured
-   (`AI_BACKEND=ollama` or `AI_BASE_URL` infers to localhost), the local
+   (`AI_BASE_URL` is a host on the operator's own machine or network), the local
    target is tried **first**, ahead of the route's natural chain.
 2. Otherwise the route's natural order (primary + failover) is used.
 
 This is **best-effort and behind the existing routing**: if the local
-target hard-fails, the route's normal failover chain still runs
+target hard-fails, the route's own chain of Claude models still runs
 (redaction applies to those external fallbacks), so resilience is never
 sacrificed for the preference.
-
-**Every external target in the route table is Claude** (2026-12-22). The
-chain used to fail over to OpenRouter and run `cheap-bulk` on Groq; neither
-was configured, so on an Anthropic failure the prompt was posted to
-openrouter.ai with the placeholder `AI_API_KEY` before a 401. Failover now
-goes between Claude models (and a local `ollama` where a route has one), and
-`providerForTarget` refuses OpenRouter, Groq and Together without their own
-configuration before any request. Held by
-`tests/unit/ai-routing-contracted-provider.test.ts`, derived from `routeTable()`.
 
 ## Caching
 
 `src/lib/cache/ai-cache.ts` caches **deterministic** completions
 (temperature ≤ 0.2, non-streaming, non-tool) and embeddings in Redis. The
 cache key is a sha256 over the normalised prompt + model; the cached
-VALUE is the model's generic answer. No tenant id is in the key — an
-identical prompt yields an identical answer regardless of tenant, and
-nothing tenant-private is derivable from the cache. Cache hits charge **0
+VALUE is the model's answer. A COMPLETION key carries the tenant id, so one
+farm's cached answer is never served to another. Cache hits charge **0
 new tokens/cost** to the budget but still write the audit + usage rows
 with `cacheHit: true`. When Redis is absent the cache is a transparent
 no-op (provider is called every time).
@@ -139,3 +134,11 @@ endpoint** the operator stands up themselves.
 > endpoint — it stays compliant even if the model's licence is
 > non-permissive / non-commercial. If you intend to *deploy* Dhenu2 (not
 > just eval it), do your own licence review first.
+
+## What is kept of an assistant conversation
+
+`AssistantConversation` and its `AssistantTurn` rows hold the questions and
+answers, encrypted under the farm's key, readable only by the person who asked.
+They stay until that person deletes the conversation (the turns are removed at
+once; an empty marker row remains) or their account is erased, and they are
+part of the personal-data export.

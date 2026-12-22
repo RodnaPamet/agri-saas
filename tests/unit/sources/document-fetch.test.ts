@@ -30,14 +30,28 @@ function reply(
     init: { status?: number; headers?: Record<string, string> } = {},
 ): Response {
     const status = init.status ?? 200;
+    // A stream in small chunks, because WHERE the read stops is a property here.
+    let at = 0;
+    const stream = new ReadableStream<Uint8Array>({
+        pull(controller) {
+            if (at >= body.byteLength) return controller.close();
+            pulled += 1;
+            controller.enqueue(new Uint8Array(body.subarray(at, (at += CHUNK))));
+        },
+    }, { highWaterMark: 0 });
     return {
         ok: status >= 200 && status < 300,
         status,
         headers: new Headers(init.headers ?? {}),
-        arrayBuffer: async () =>
-            body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength),
+        body: stream,
     } as unknown as Response;
 }
+const CHUNK = 4;
+/** Chunks the reader asked for since the last reset. */
+let pulled = 0;
+beforeEach(() => {
+    pulled = 0;
+});
 
 function fetcher(res: Response | (() => Promise<Response>)) {
     // The `url` parameter is declared even though the double ignores it:
@@ -184,12 +198,11 @@ describe('measureDocument', () => {
         const huge = reply(BODY, {
             headers: { 'content-length': String(MAX_DOCUMENT_BYTES + 1) },
         });
-        // `arrayBuffer` must not be reached: the point of the header check is
-        // that the body is never buffered.
-        const spy = jest.spyOn(huge, 'arrayBuffer');
+        // Nothing may be read: the point of the header check is that the body
+        // is never buffered.
         const r = await measure(fetcher(huge));
         expect(r).toMatchObject({ ok: false, failure: 'too-large' });
-        expect(spy).not.toHaveBeenCalled();
+        expect(pulled).toBe(0);
     });
 
     it('refuses on the MEASUREMENT when the header lied about being small', async () => {
@@ -200,7 +213,15 @@ describe('measureDocument', () => {
             maxBytes: 4,
         });
         expect(r).toMatchObject({ ok: false, failure: 'too-large' });
-        expect((r as { detail: string }).detail).toContain('measured');
+    });
+
+    it('stops reading AT the cap rather than measuring what it already buffered', async () => {
+        const r = await measureDocument('https://www.mzh.government.bg/x.pdf', {
+            fetchImpl: fetcher(reply(Buffer.alloc(400 * CHUNK, 1))) as never,
+            maxBytes: 3 * CHUNK,
+        });
+        expect(r).toMatchObject({ ok: false, failure: 'too-large' });
+        expect(pulled).toBe(4);
     });
 
     it('a 2xx with ZERO bytes is `empty`, not a document', async () => {
@@ -239,7 +260,13 @@ describe('measureDocument', () => {
 
     it('a body that fails mid-stream is `unreachable`, not `empty`', async () => {
         const res = reply(BODY);
-        jest.spyOn(res, 'arrayBuffer').mockRejectedValue(new Error('aborted'));
+        Object.assign(res, {
+            body: new ReadableStream({
+                pull(controller) {
+                    controller.error(new Error('aborted'));
+                },
+            }),
+        });
         const r = await measure(fetcher(res));
         expect(r).toMatchObject({ ok: false, failure: 'unreachable' });
     });

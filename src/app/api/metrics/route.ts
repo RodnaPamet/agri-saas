@@ -2,6 +2,10 @@ import { NextRequest } from 'next/server';
 import type { Metric } from 'web-vitals';
 
 import { logger } from '@/lib/observability/logger';
+import { readTextCapped } from '@/lib/http/capped-body';
+
+/** A beacon is a few hundred bytes. Past this it is not one, and it is dropped. */
+const MAX_BEACON_BYTES = 16 * 1024;
 
 /**
  * Anonymous web-vitals RUM sink. Public (see `isPublicPath`) and bare (no
@@ -116,7 +120,7 @@ function allowed<K extends string>(registry: Record<K, true>, value: unknown): K
 
 export async function POST(req: NextRequest) {
     try {
-        const m = (await req.json()) as Record<string, unknown> | null;
+        const m = JSON.parse(await readTextCapped(req, MAX_BEACON_BYTES)) as Record<string, unknown> | null;
         const metric = allowed(METRIC_NAMES, m?.name);
         const value = m?.value;
 

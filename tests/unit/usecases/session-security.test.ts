@@ -1,10 +1,11 @@
 /**
  * Unit tests for src/app-layer/usecases/session-security.ts
  *
- * Wave 4 of GAP-02. JWT revocation works by incrementing
- * `User.sessionVersion`. The auth callback compares the JWT's stamped
- * version against the DB on every request. A regression here breaks
- * the only mechanism we have to force-logout a compromised user.
+ * Wave 4 of GAP-02. Revocation stamps `revokedAt` on every live
+ * `UserSession` row and increments `User.sessionVersion`. A regression here
+ * breaks the only mechanism we have to force-logout a compromised user; that
+ * it reaches a phone is executed by
+ * `tests/integration/session-revocation-reaches-native.test.ts`.
  *
  * Behaviours protected:
  *   1. revokeUserSessions: self-revoke is always allowed (no admin
@@ -13,8 +14,10 @@
  *   2. The membership lookup keys on `tenantId_userId` — a refactor
  *      that lookups by `userId` alone would let admin in tenant A
  *      revoke admin in tenant B.
- *   3. revokeAllTenantSessions is canAdmin-only and bulk-increments
- *      every member's sessionVersion.
+ *   3. revokeAllTenantSessions is canAdmin-only and, like revoking one
+ *      other person, never moves `sessionVersion` — that counter is
+ *      platform-wide. `tests/integration/farm-session-revocation.test.ts`
+ *      executes which rows end.
  *   4. Audit emit is best-effort (failure NEVER blocks the revoke).
  *   5. getUserSessionVersion returns 0 when the user row is absent
  *      (safe default — auth callback treats this as "no session has
@@ -32,6 +35,8 @@ jest.mock('@/lib/prisma', () => ({
             findUnique: jest.fn(),
             findMany: jest.fn(),
         },
+        userSession: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+        $transaction: (ops: Promise<unknown>[]) => Promise.all(ops),
     },
 }));
 
@@ -54,11 +59,14 @@ const mockUserUpdate = prisma.user.update as jest.MockedFunction<typeof prisma.u
 const mockUserUpdateMany = prisma.user.updateMany as jest.MockedFunction<typeof prisma.user.updateMany>;
 const mockMembershipFindUnique = prisma.tenantMembership.findUnique as jest.MockedFunction<typeof prisma.tenantMembership.findUnique>;
 const mockMembershipFindMany = prisma.tenantMembership.findMany as jest.MockedFunction<typeof prisma.tenantMembership.findMany>;
+const mockSessionUpdateMany = prisma.userSession.updateMany as jest.MockedFunction<typeof prisma.userSession.updateMany>;
 const mockLog = logEvent as jest.MockedFunction<typeof logEvent>;
 
 beforeEach(() => {
     jest.clearAllMocks();
     mockUserUpdate.mockResolvedValue({ id: 'user-1', sessionVersion: 2 } as never);
+    mockMembershipFindMany.mockResolvedValue([] as never);
+    mockSessionUpdateMany.mockResolvedValue({ count: 1 } as never);
 });
 
 describe('revokeUserSessions — self vs other', () => {
@@ -111,10 +119,11 @@ describe('revokeUserSessions — self vs other', () => {
                 tenantId_userId: { tenantId: 'tenant-1', userId: 'other' },
             },
         });
+        expect(mockUserUpdate).not.toHaveBeenCalled();
     });
 
     it.each(['REMOVED', 'DEACTIVATED'])(
-        '#3214 — REFUSES a %s member: the bump is platform-wide and they are no longer this farm’s to sign out',
+        '#3214 — REFUSES a %s member: they are no longer this farm’s to sign out',
         async (status) => {
             mockMembershipFindUnique.mockResolvedValueOnce({
                 id: 'm1', tenantId: 'tenant-1', userId: 'former', status,
@@ -163,22 +172,19 @@ describe('revokeAllTenantSessions', () => {
         const result = await revokeAllTenantSessions(makeRequestContext('ADMIN'));
 
         expect(result.usersAffected).toBe(0);
-        expect(mockUserUpdateMany).not.toHaveBeenCalled();
+        expect(mockSessionUpdateMany).not.toHaveBeenCalled();
     });
 
-    it('bulk-increments sessionVersion for every member of the tenant', async () => {
+    it('acts on every member of the tenant without moving sessionVersion', async () => {
         mockMembershipFindMany.mockResolvedValueOnce([
             { userId: 'u1' }, { userId: 'u2' }, { userId: 'u3' },
         ] as never);
-        mockUserUpdateMany.mockResolvedValueOnce({ count: 3 } as never);
+        mockSessionUpdateMany.mockResolvedValueOnce({ count: 5 } as never);
 
         const result = await revokeAllTenantSessions(makeRequestContext('ADMIN'));
 
-        expect(mockUserUpdateMany).toHaveBeenCalledWith({
-            where: { id: { in: ['u1', 'u2', 'u3'] } },
-            data: { sessionVersion: { increment: 1 } },
-        });
-        expect(result.usersAffected).toBe(3);
+        expect(mockUserUpdateMany).not.toHaveBeenCalled();
+        expect(result).toEqual({ usersAffected: 3, sessionsRevoked: 5 });
         // #3214: ACTIVE members only — a former member's other farms are not
         // this farm's to sign out.
         expect(mockMembershipFindMany).toHaveBeenCalledWith(expect.objectContaining({

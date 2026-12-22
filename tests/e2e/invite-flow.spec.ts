@@ -138,8 +138,11 @@ test.describe('Invitation journey (Epic 1)', () => {
             );
 
             expect(result.status).toBe(201);
-            expect(result.invite?.token).toBeTruthy();
-            expect(result.url).toContain('/invite/');
+            // Only a digest is stored, so the token exists in the link alone
+            // and the invite itself carries neither of them.
+            expect(result.invite?.id).toBeTruthy();
+            expect(result.invite).not.toHaveProperty('token');
+            expect(result.url).toMatch(/^\/invite\/[\w-]{20,}$/);
             invitePath = result.url as string;
         });
 

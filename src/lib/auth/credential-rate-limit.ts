@@ -23,6 +23,7 @@ import { Ratelimit } from '@upstash/ratelimit';
 import { Redis } from '@upstash/redis';
 import { env } from '@/env';
 import { edgeLogger } from '@/lib/observability/edge-logger';
+import { putCounter } from '@/lib/rate-limit/bounded-store';
 
 // ── Policy ─────────────────────────────────────────────────────────────
 
@@ -135,7 +136,7 @@ export async function checkCredentialsAttempt(
             bucket = { count: 0, expiresAt: now + windowMs };
         }
         bucket.count += 1;
-        _memoryAttempts.set(key, bucket);
+        putCounter(_memoryAttempts, key, bucket, (b) => b.expiresAt);
         if (bucket.count <= CREDENTIALS_RATE_LIMIT.maxAttempts) {
             return { ok: true };
         }

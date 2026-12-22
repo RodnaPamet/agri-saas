@@ -12,9 +12,9 @@
  *   1. the TABLE — derived from `routeTable()`, so a new task or target is
  *      covered the day it exists: every external target is the contracted
  *      provider, and Claude models still back each other up;
- *   2. `providerForTarget` — an external backend without its own explicit
- *      configuration throws BEFORE any provider is constructed, so even a
- *      target added past the table guard sends nothing.
+ *   2. `providerForTarget` — since #3766 every non-Claude target is built
+ *      against the operator's own `AI_BASE_URL` and refused unless that is
+ *      local, so a target named for a hosted service sends it nothing.
  */
 const constructed: string[] = [];
 const mockEnv: Record<string, unknown> = {
@@ -23,7 +23,6 @@ const mockEnv: Record<string, unknown> = {
     AI_API_KEY: 'ollama',
     AI_BASE_URL: 'http://localhost:11434/v1',
     AI_EMBED_MODEL: 'nomic-embed-text',
-    OPENROUTER_API_KEY: undefined,
 };
 jest.mock('@/env', () => ({ env: mockEnv }));
 jest.mock('@/app-layer/ai/provider/openai-compatible-provider', () => {
@@ -35,8 +34,8 @@ jest.mock('@/app-layer/ai/provider/openai-compatible-provider', () => {
     return {
         AiProviderError,
         OpenAiCompatibleProvider: class {
-            constructor(cfg: { backend: string }) {
-                constructed.push(cfg.backend);
+            constructor(cfg: { backend: string; baseURL: string }) {
+                constructed.push(`${cfg.backend} ${cfg.baseURL}`);
             }
         },
     };
@@ -64,7 +63,7 @@ const targetsOf = (r: (typeof entries)[number][1]): AiRouteTarget[] => [
 
 beforeEach(() => {
     constructed.length = 0;
-    mockEnv.OPENROUTER_API_KEY = undefined;
+    mockEnv.AI_BASE_URL = 'http://localhost:11434/v1';
 });
 
 describe('the route table', () => {
@@ -98,21 +97,37 @@ describe('the route table', () => {
     });
 });
 
-describe('providerForTarget refuses an external backend with no configuration of its own', () => {
-    it.each(['openrouter', 'groq', 'together'] as const)('%s: throws, and constructs nothing', (backend) => {
-        expect(() => providerForTarget({ backend, model: 'x' })).toThrow(/no configuration of its own/);
-        expect(constructed).toEqual([]);
-    });
+/**
+ * `AiRouteTarget` admits only `claude` | `ollama` since #3766, so the type
+ * already refuses a hosted name in the table; these cases go past the type to
+ * pin what the code does if one arrived anyway.
+ */
+const asTarget = (backend: string): AiRouteTarget => ({ backend, model: 'x' }) as unknown as AiRouteTarget;
 
-    it('OpenRouter is refused even if a key of its own were present', () => {
-        mockEnv.OPENROUTER_API_KEY = 'sk-or-explicit';
-        expect(() => providerForTarget({ backend: 'openrouter', model: 'x' })).toThrow(/no configuration of its own/);
-        expect(constructed).toEqual([]);
-    });
+describe('providerForTarget sends nothing to a hosted service by any other name', () => {
+    // Since #3766 every non-Claude target is the operator's OWN host: whatever
+    // backend a target names, it is built against `AI_BASE_URL`, and refused
+    // unless that address is this machine or network.
+    it.each(['openrouter', 'groq', 'together', 'ollama'] as const)(
+        '%s with a hosted AI_BASE_URL: throws, and constructs nothing',
+        (backend) => {
+            mockEnv.AI_BASE_URL = 'https://openrouter.ai/api/v1';
+            expect(() => providerForTarget(asTarget(backend))).toThrow(/AI_BASE_URL/);
+            expect(constructed).toEqual([]);
+        },
+    );
+
+    it.each(['openrouter', 'groq', 'together'] as const)(
+        '%s with a local AI_BASE_URL goes to that local host, never to its own service',
+        (backend) => {
+            providerForTarget(asTarget(backend));
+            expect(constructed).toEqual(['ollama http://localhost:11434/v1']);
+        },
+    );
 
     it('the local backend and Claude still construct', () => {
         providerForTarget({ backend: 'ollama', model: 'qwen3:1.7b' });
         providerForTarget({ backend: 'claude', model: 'claude-haiku-4-5' });
-        expect(constructed).toEqual(['ollama', 'claude']);
+        expect(constructed).toEqual(['ollama http://localhost:11434/v1', 'claude']);
     });
 });

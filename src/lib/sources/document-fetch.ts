@@ -20,12 +20,12 @@
  * never trusted as the answer: it may be absent, and #3147 is the whole story
  * of a client that inferred emptiness from that header's absence. The
  * authoritative length is `byteLength` of what actually arrived, which is also
- * what gets stored and hashed. So a server that lies about the header is
- * caught by the post-read check, and a server that omits it costs one buffered
- * body bounded by the same cap.
+ * what gets stored and hashed. The body is read through the capped reader, so a
+ * server that lies about the header, or omits it, is cut off at the cap.
  */
 import { createHash } from 'node:crypto';
 
+import { BodyTooLargeError, readBytesCapped } from '@/lib/http/capped-body';
 import { BlockedRequestError, fetchPublicUrl } from '@/lib/security/safe-fetch';
 import { htmlToText } from '@/lib/sources/mzh-document-text';
 
@@ -158,22 +158,18 @@ export async function measureDocument(
 
     let buffer: Buffer;
     try {
-        buffer = Buffer.from(await response.arrayBuffer());
+        buffer = await readBytesCapped(response, maxBytes);
     } catch (err) {
+        // Stopped while reading, so a server that under-declares its
+        // Content-Length costs at most `maxBytes` of memory.
+        if (err instanceof BodyTooLargeError) {
+            return { ok: false, failure: 'too-large', detail: err.message };
+        }
         // A body that fails mid-stream reached us as a 2xx and is still not a
         // document, so it is `unreachable` rather than `empty`.
         return { ok: false, failure: 'unreachable', detail: `body: ${String(err)}` };
     }
 
-    // The authoritative length. A server that under-declares its
-    // Content-Length is caught here and nowhere else.
-    if (buffer.byteLength > maxBytes) {
-        return {
-            ok: false,
-            failure: 'too-large',
-            detail: `measured ${buffer.byteLength} > ${maxBytes}`,
-        };
-    }
     if (buffer.byteLength === 0) {
         return { ok: false, failure: 'empty', detail: '0 bytes' };
     }

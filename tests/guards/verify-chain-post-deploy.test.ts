@@ -48,6 +48,8 @@ interface Scenario {
     fetchImport?: 'resolves' | 'fails' | 'none';
     /** can the worker read the handoff dir? */
     workerReads?: boolean;
+    /** can the fetch container's own user write the handoff dir? */
+    fetchWrites?: boolean;
     /** make a container unanswerable, to exercise the "could not look" path */
     silent?: 'app' | 'zarnoborsa' | 'worker';
     /** mount the bundle read-only, as the canonical compose file does (#3192) */
@@ -107,6 +109,9 @@ svc=""
 for a in "$@"; do case "$a" in app|zarnoborsa|worker) svc="$a"; break;; esac; done
 if [ "$svc" = "${s.silent ?? '__none__'}" ]; then exit 0; fi
 script="\${@: -1}"
+# chmod cannot stop root, so the service user's refused write is simulated at
+# the one call that asks for it: the zarnoborsa exec WITHOUT a user override.
+case " $* " in *" -u 0 "*) ;; *) [ "$svc" = zarnoborsa ] && [ "${s.fetchWrites === false ? 'no' : 'yes'}" = no ] && script="\${script// -w / -e /dev/null/}" ;; esac
 cd ${JSON.stringify(mode === 'resolves' ? pkgRoot : root)} 2>/dev/null || true
 bash -c "$script"
 `);
@@ -161,7 +166,7 @@ describe('deploy/verify-chain.sh — the post-deploy half (#3099)', () => {
         expect(r.out).toContain('chain OK');
         // The DENOMINATOR: a green run over one check and over three are the
         // same line without it.
-        expect(r.out).toContain('3 check(s)');
+        expect(r.out).toContain('4 check(s)');
     });
 
     it('Q1 — EXIT 2 when the share is EMPTY (#3113, the root-owned volume)', async () => {
@@ -235,6 +240,16 @@ describe('deploy/verify-chain.sh — the post-deploy half (#3099)', () => {
         expect(r.code).toBe(2);
         expect(r.err).toContain('cannot read');
         expect(r.err).toContain('unaudited');
+    });
+
+    it('Q4 — EXIT 2 when the fetch container cannot write its own handoff', async () => {
+        // It runs unprivileged, and a volume owned by another uid makes every
+        // read end in a refused write that the command swallows.
+        const r = await run(scenario({ fetchWrites: false }));
+        expect(r.code).toBe(2);
+        expect(r.err).toContain('Q4 FAIL');
+        // Q2 is asked as root, so it is not what failed here.
+        expect(r.out).toContain('Q2 OK');
     });
 
     it('a DEGRADED verdict says DO NOT ROLL BACK, in those words', async () => {
