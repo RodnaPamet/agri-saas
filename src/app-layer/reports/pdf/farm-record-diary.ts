@@ -1127,6 +1127,36 @@ interface CertSnapshot {
     applicationTechnique?: string | null;
 }
 
+interface MemberCerts {
+    applicatorCertNo: string | null;
+    agronomistCertNo: string | null;
+    agronomistName: string | null;
+}
+
+/**
+ * The certificates one spray line prints (#3801; owner decision, 2026-12-22).
+ *
+ * What was saved with the treatment never changes. Where nothing was saved,
+ * that person's CURRENT membership fills it in: an empty snapshot means the
+ * number was not in the app that day, not that the person had none. The
+ * agronomist's name and number are one person's, so the membership completes
+ * that pair only when it names the same agronomist.
+ */
+export function lineCertificates(
+    cond: CertSnapshot | undefined,
+    member: MemberCerts | undefined,
+): { operatorCertNo: string | null; agronomistName: string | null; agronomistCertNo: string | null } {
+    const name = cond?.agronomistName || null;
+    const certNo = cond?.agronomistCertNo || null;
+    const sameAgronomist =
+        (!name || name === member?.agronomistName) && (!certNo || certNo === member?.agronomistCertNo);
+    return {
+        operatorCertNo: cond?.operatorCertNo || member?.applicatorCertNo || null,
+        agronomistName: name ?? (sameAgronomist ? member?.agronomistName || null : null),
+        agronomistCertNo: certNo ?? (sameAgronomist ? member?.agronomistCertNo || null : null),
+    };
+}
+
 const EMPTY_PROFILE: FarmProfileData = {
     producerName: null,
     eik: null,
@@ -1327,8 +1357,8 @@ export async function gatherFarmRecord(
         // diary-allow: soft-deleted — deliberate. The spray line itself prints
         // from OperationParcel regardless of the journal entry's lifecycle, and
         // the snapshot frozen at completion is the factual record of who held
-        // which certificate at that moment; falling back to LIVE membership
-        // certs (which may have changed since) would be LESS accurate.
+        // which certificate at that moment; preferring LIVE membership certs
+        // (which may have changed since) would be LESS accurate.
         const lineIds = lines.map((l) => l.id);
         const logs = lineIds.length
             ? await db.logEntry.findMany({
@@ -1337,29 +1367,35 @@ export async function gatherFarmRecord(
                       type: 'INPUT_APPLICATION',
                       operationParcelId: { in: lineIds },
                   },
-                  select: { operationParcelId: true, conditionsJson: true },
+                  select: { operationParcelId: true, conditionsJson: true, createdByUserId: true },
               })
             : [];
         const condByLine = new Map<string, CertSnapshot>();
+        const markedBy = new Map<string, string>();
         for (const le of logs) {
+            if (le.operationParcelId && le.createdByUserId) markedBy.set(le.operationParcelId, le.createdByUserId);
             if (le.operationParcelId && le.conditionsJson && typeof le.conditionsJson === 'object') {
                 condByLine.set(le.operationParcelId, le.conditionsJson as CertSnapshot);
             }
         }
 
-        // Live-membership fallback for legacy lines with no snapshot.
+        // Live membership for EVERY line with a gap, so what a line prints does
+        // not depend on which other lines are in the document (#3801). The person
+        // is the one the snapshot was taken from: the assignee, else whoever
+        // marked the line.
+        const applicatorOf = (l: (typeof lines)[number]) => l.task.assigneeUserId ?? markedBy.get(l.id) ?? null;
         const fallbackUserIds = [
             ...new Set(
                 lines
-                    .filter((l) => !condByLine.get(l.id))
-                    .map((l) => l.task.assigneeUserId)
+                    .filter((l) => {
+                        const c = condByLine.get(l.id);
+                        return !c?.operatorCertNo || !c.agronomistName || !c.agronomistCertNo;
+                    })
+                    .map(applicatorOf)
                     .filter((v): v is string => Boolean(v)),
             ),
         ];
-        const memberByUser = new Map<
-            string,
-            { applicatorCertNo: string | null; agronomistCertNo: string | null; agronomistName: string | null }
-        >();
+        const memberByUser = new Map<string, MemberCerts>();
         if (fallbackUserIds.length) {
             const members = await db.tenantMembership.findMany({
                 where: { tenantId: ctx.tenantId, userId: { in: fallbackUserIds } },
@@ -1403,7 +1439,7 @@ export async function gatherFarmRecord(
         for (const l of lines) {
             const opType = resolveOperationType(l.task);
             const cond = condByLine.get(l.id);
-            const fb = l.task.assigneeUserId ? memberByUser.get(l.task.assigneeUserId) : undefined;
+            const fb = memberByUser.get(applicatorOf(l) ?? '');
             const dose = `${Number(l.doseValue)} ${l.doseUnit?.symbol ?? ''}`.trim();
             const areaHa = l.parcel?.areaHa != null ? Number(l.parcel.areaHa) : null;
             const treatedAreaHa = l.treatedAreaHa != null ? Number(l.treatedAreaHa) : null;
@@ -1473,9 +1509,7 @@ export async function gatherFarmRecord(
                     // line means "not captured", never zero.
                     quarantineDays:
                         l.quarantinePeriodDays ?? l.product?.quarantinePeriodDays ?? null,
-                    operatorCertNo: cond?.operatorCertNo ?? fb?.applicatorCertNo ?? null,
-                    agronomistName: cond?.agronomistName ?? fb?.agronomistName ?? null,
-                    agronomistCertNo: cond?.agronomistCertNo ?? fb?.agronomistCertNo ?? null,
+                    ...lineCertificates(cond, fb),
                 });
             }
         }
