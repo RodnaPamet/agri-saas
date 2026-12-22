@@ -28,6 +28,7 @@ import {
     getDiaryTreatmentDefinition,
     correctDiaryTreatment,
 } from '@/app-layer/usecases/diary-treatment';
+import { markOperationParcel } from '@/app-layer/usecases/field-operation';
 
 const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: DB_URL }) });
 const describeFn = DB_AVAILABLE ? describe : describe.skip;
@@ -868,5 +869,38 @@ describeFn('ДНЕВНИК certificates entered after the treatment', () => {
             data: { assigneeUserId: null },
         });
         expect(await columns(GROUP)).toEqual([['APP-9', 'Нов Агроном', 'AGR-9']]);
+    });
+
+    it('fills in for whoever completed a reopened line last, not its first marker (#3809)', async () => {
+        await enterCertificates();
+        const mail = `${T}-colleague@example.test`;
+        const colleague = (await prisma.user.create({ data: { email: mail, emailHash: hashForLookup(mail) } })).id;
+        await prisma.tenantMembership.create({
+            data: { tenantId: TENANT_ID, userId: colleague, role: Role.EDITOR, status: MembershipStatus.ACTIVE },
+        });
+        const { taskId } = await prisma.operationParcel.findUniqueOrThrow({
+            where: { id: lineId },
+            select: { taskId: true },
+        });
+        await prisma.task.update({ where: { id: taskId }, data: { assigneeUserId: null } });
+        await markOperationParcel(ctx(), taskId, lineId, 'PENDING');
+        await markOperationParcel(
+            makeRequestContext('EDITOR', { userId: colleague, tenantId: TENANT_ID, tenantSlug: TAG }),
+            taskId, lineId, 'DONE', null, undefined, { occurredAt: new Date('2026-05-12T00:00:00Z') },
+        );
+        // The premise: one entry, still the first marker's.
+        const entries = await prisma.logEntry.findMany({
+            where: { tenantId: TENANT_ID, operationParcelId: lineId, type: 'INPUT_APPLICATION' },
+            select: { createdByUserId: true },
+        });
+        expect(entries).toEqual([{ createdByUserId: ownerId }]);
+
+        // The colleague has no number: the first marker's is not theirs.
+        expect(await columns(GROUP)).toEqual([[null, null, null]]);
+        await prisma.tenantMembership.updateMany({
+            where: { tenantId: TENANT_ID, userId: colleague },
+            data: { applicatorCertNo: 'COL-2' },
+        });
+        expect(await columns(GROUP)).toEqual([['COL-2', null, null]]);
     });
 });

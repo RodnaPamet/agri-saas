@@ -1367,13 +1367,11 @@ export async function gatherFarmRecord(
                       type: 'INPUT_APPLICATION',
                       operationParcelId: { in: lineIds },
                   },
-                  select: { operationParcelId: true, conditionsJson: true, createdByUserId: true },
+                  select: { operationParcelId: true, conditionsJson: true },
               })
             : [];
         const condByLine = new Map<string, CertSnapshot>();
-        const markedBy = new Map<string, string>();
         for (const le of logs) {
-            if (le.operationParcelId && le.createdByUserId) markedBy.set(le.operationParcelId, le.createdByUserId);
             if (le.operationParcelId && le.conditionsJson && typeof le.conditionsJson === 'object') {
                 condByLine.set(le.operationParcelId, le.conditionsJson as CertSnapshot);
             }
@@ -1382,8 +1380,10 @@ export async function gatherFarmRecord(
         // Live membership for EVERY line with a gap, so what a line prints does
         // not depend on which other lines are in the document (#3801). The person
         // is the one the snapshot was taken from: the assignee, else whoever
-        // marked the line.
-        const applicatorOf = (l: (typeof lines)[number]) => l.task.assigneeUserId ?? markedBy.get(l.id) ?? null;
+        // completed the line LAST. Completing a reopened line retakes the
+        // snapshot but keeps the journal entry, so that entry's author can be
+        // somebody else (#3809).
+        const applicatorOf = (l: (typeof lines)[number]) => l.task.assigneeUserId ?? l.completedByUserId;
         const fallbackUserIds = [
             ...new Set(
                 lines
