@@ -657,7 +657,7 @@ export async function createFieldOperation(
         // (tenantId, clientMutationId) index. Finish THIS one.
         //
         // Bound to a const because the closure below outlives the narrowing:
-        // `repairTaskId` is a reassignable `let` (the P2002 arm sets it too),
+        // `repairTaskId` is a reassignable `let`,
         // so TypeScript cannot prove it is still non-null inside the callback.
         const taskIdToRepair = repairTaskId;
         const found = await runInTenantContext(ctx, (db) =>
@@ -695,7 +695,6 @@ export async function createFieldOperation(
                 const existing = await findFieldOperationByMutationKey(ctx, locationId, idempotencyKey);
                 if (existing && !existing.deleted) {
                     if (existing.result.parcelCount > 0) return existing.result;
-                    repairTaskId = existing.result.taskId;
                     task = { id: existing.result.taskId, key: existing.result.taskKey };
                 } else {
                     throw err;
