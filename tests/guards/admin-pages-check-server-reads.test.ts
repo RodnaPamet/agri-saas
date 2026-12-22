@@ -11,6 +11,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 
 import { blankNonCode } from '../helpers/blank-non-code';
+import { collectSourceFiles } from '../helpers/collect-files';
 
 const ROOT = path.resolve(__dirname, '../..');
 const ADMIN = 'src/app/t/[tenantSlug]/(app)/admin';
@@ -20,15 +21,6 @@ const EXEMPT: Readonly<Record<string, string>> = {
     [`${ADMIN}/audit-log/page.tsx`]:
         '`listAuditLogs` asserts `assertCanAudit` itself, and an AUDITOR is meant to read it.',
 };
-
-function pages(dir: string, acc: string[] = []): string[] {
-    for (const e of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
-        const rel = `${dir}/${e.name}`;
-        if (e.isDirectory()) pages(rel, acc);
-        else if (e.name === 'page.tsx') acc.push(rel);
-    }
-    return acc;
-}
 
 function readsData(src: string): boolean {
     if (/^\s*['"]use client['"]/.test(src)) return false;
@@ -41,7 +33,11 @@ function checksCaller(src: string): boolean {
 }
 
 describe('admin pages that read on the server check the caller there', () => {
-    const all = pages(ADMIN);
+    const all = collectSourceFiles({
+        roots: [ADMIN],
+        exclude: (rel) => path.basename(rel) !== 'page.tsx',
+        floor: 20,
+    }).map((abs) => path.relative(ROOT, abs));
     const readers = all.filter((rel) => readsData(fs.readFileSync(path.join(ROOT, rel), 'utf8')));
 
     it('sees the pages it is about', () => {

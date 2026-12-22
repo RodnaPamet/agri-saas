@@ -9,7 +9,7 @@
  * IndexedDB, because jsdom has none.
  */
 type Sweep = typeof import('@/lib/offline/client-data-retention');
-type Cache = typeof import('@/lib/swr/persistent-cache');
+type CacheModule = typeof import('@/lib/swr/persistent-cache');
 
 let idb: Map<string, unknown>;
 
@@ -75,8 +75,8 @@ function hide() {
 }
 
 /** A fresh module graph = a fresh page load, so the flag cannot leak across cases. */
-function load(): { cache: Cache; sweep: Sweep } {
-    let cache!: Cache;
+function load(): { cache: CacheModule; sweep: Sweep } {
+    let cache!: CacheModule;
     let sweep!: Sweep;
     jest.isolateModules(() => {
         cache = require('@/lib/swr/persistent-cache');

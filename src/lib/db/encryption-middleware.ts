@@ -632,7 +632,7 @@ function decryptResultNodeAllModels(
  * semantics as `{ primary: null, previous: null }` (callers that
  * passed plain `null` before the dual-DEK refactor still work).
  *
- * `shape` is the model the node really is, tracked separately from
+ * `shape` is the model the node really is, kept apart from
  * `modelName` because an included relation is still DECRYPTED by the `'*'`
  * fan-out: narrowing that to the manifest would strand any ciphertext left on
  * an undeclared field, which needs a measurement first (`preflight:fanout`).
