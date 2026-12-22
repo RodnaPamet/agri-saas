@@ -91968,8 +91968,8 @@
     "/api/public/referrals/lead": {
       "post": {
         "operationId": "submitReferralLead",
-        "summary": "Ask to be contacted about an access key",
-        "description": "Anonymous: the referral welcome page's form. A farm-owner invitation lets nobody in, so a would-be farm owner leaves a name and phone number for platform staff to call about an access key. `consent` must be the literal `true`. A stale or unknown `code` is dropped silently rather than refused, so the answer never says which codes are live. 5 per hour per IP.",
+        "summary": "Ask to be called",
+        "description": "Anonymous: the referral welcome page's form. A farm-owner invitation lets nobody in, so a would-be farm owner leaves a name and phone number for platform staff to call — about an access key while registration is closed, or simply to help once it is open. `consent` must be the literal `true`. A stale or unknown `code` is dropped silently rather than refused, so the answer never says which codes are live. 5 per hour per IP.",
         "tags": [
           "Referrals"
         ],
@@ -92157,7 +92157,7 @@
     "/api/t/{tenantSlug}/admin/referral-leads": {
       "get": {
         "operationId": "listReferralLeads",
-        "summary": "Referral leads awaiting a call",
+        "summary": "Call-back requests awaiting a call",
         "description": "Newest first, at most 200.\n\nPlatform tenant only: `admin.manage` plus `assertPlatformSupport`, 404 everywhere else.",
         "tags": [
           "Admin"

@@ -69,7 +69,7 @@
         "platformModeration": "Notices",
         "platformFeatures": "Features",
         "platformAccessKeys": "Access keys",
-        "platformReferralLeads": "Access requests",
+        "platformReferralLeads": "Call-back requests",
         "platformPrices": "Manage prices",
         "inviteFarmer": "Invite a farmer"
     },
@@ -1563,7 +1563,7 @@
             "riskAppetite": "Risk Appetite",
             "usage": "Usage",
             "agriEvents": "Event catalogue",
-            "referralLeads": "Access requests",
+            "referralLeads": "Call-back requests",
             "publicProfile": "Public profile",
             "notifications": "Notifications",
             "ledgerIntegrity": "Ledger Integrity"
@@ -7440,8 +7440,8 @@
         }
     },
     "referralLeadAlert": {
-        "subject": "Agrent — access-key requests: {total}",
-        "intro": "New requests from invited farmers who want to be contacted about an access key: {total}.",
+        "subject": "Agrent — call-back requests: {total}",
+        "intro": "New requests from invited farmers who would like a call: {total}.",
         "consoleHint": "Open the console to see names and phone numbers. They are deliberately left out of this message:"
     },
     "noticeTriage": {
@@ -7585,9 +7585,9 @@
     },
     "referralLeadsConsole": {
         "breadcrumbAdmin": "Administration",
-        "breadcrumbCurrent": "Access requests",
-        "title": "Access requests",
-        "description": "Invited farmers who want to be contacted about an access key. Once you have reached them, mark the request and delete it.",
+        "breadcrumbCurrent": "Call-back requests",
+        "title": "Call-back requests",
+        "description": "Invited farmers who would like a call. Once you have reached them, mark the request and delete it.",
         "colName": "Name",
         "colPhone": "Phone",
         "colEmail": "Email",
@@ -7603,7 +7603,7 @@
         "actionFailed": "That did not work. Please try again.",
         "loadFailed": "The requests could not be loaded.",
         "emptyTitle": "No requests",
-        "emptyDescription": "Farmers who ask for an access key through an invitation will appear here.",
+        "emptyDescription": "Farmers who ask for a call through an invitation will appear here.",
         "lead": "request",
         "leads": "requests"
     },

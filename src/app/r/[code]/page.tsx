@@ -77,6 +77,7 @@ export default async function ReferralLandingPage({ params }: PageProps) {
         isFeatureEnabled(OPEN_REGISTRATION_FLAG, null),
     ]);
     const open = canRegister && registrationOpen;
+    const startHref = `/r/${encodeURIComponent(referral.code)}/start`;
 
     return (
         <main className="min-h-screen bg-bg-page flex items-center justify-center p-4">
@@ -93,13 +94,19 @@ export default async function ReferralLandingPage({ params }: PageProps) {
                 {open ? (
                     <>
                         <p id="referral-open">{t('openBody')}</p>
-                        <Link
-                            href="/start"
+                        {/* A plain <a> to `/r/{code}/start`, which sets the
+                            attribution cookie and redirects to /start — so the
+                            inviter keeps the credit even when the beacon script
+                            has not run yet. Not <Link>: a route handler is not
+                            a page, and prefetching it would set the cookie for
+                            a tap nobody made. */}
+                        <a
+                            href={startHref}
                             id="referral-register"
                             className={buttonVariants({ variant: 'primary', className: 'w-full' })}
                         >
                             {t('register')}
-                        </Link>
+                        </a>
                         <p className="text-content-muted" id="referral-call-back">
                             {t('callBackInstead')}
                         </p>
@@ -122,13 +129,13 @@ export default async function ReferralLandingPage({ params }: PageProps) {
                     }}
                 />
                 {canRegister && !open ? (
-                    <Link
-                        href="/start"
+                    <a
+                        href={startHref}
                         id="referral-register"
                         className="block text-center text-sm underline underline-offset-2"
                     >
                         {t('haveKey')}
-                    </Link>
+                    </a>
                 ) : null}
                 <Link
                     href="/login"
