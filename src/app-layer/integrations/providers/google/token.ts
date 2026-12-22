@@ -62,6 +62,9 @@ import { refreshGoogleToken, isTokenExpired, type TokenRefreshResult } from '@/l
 /** `IntegrationConnection.provider` value. ONE row covering both products. */
 export const GOOGLE_PROVIDER = 'google';
 
+/** The consent callback waits on this exchange with a person at the browser. */
+const TOKEN_TIMEOUT_MS = 15_000;
+
 /** The products a grant can cover, keyed to the scope that enables each. */
 export const GOOGLE_DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 export const GOOGLE_CALENDAR_SCOPE = 'https://www.googleapis.com/auth/calendar.app.created';
@@ -229,6 +232,7 @@ export async function exchangeCodeForGoogleToken(
             code: opts.code,
             redirect_uri: opts.redirectUri,
         }),
+        signal: AbortSignal.timeout(TOKEN_TIMEOUT_MS),
     });
     if (!res.ok) throw new Error(`Google code exchange failed: ${res.status}`);
     const data = (await res.json()) as {

@@ -122,7 +122,12 @@ export const MAX_TOTAL_VERTICES = 500_000;
 /** Max parcels in one import. */
 export const MAX_PARCEL_COUNT = 10_000;
 
-/** A 30s wall-clock budget for the off-thread parse job (BullMQ job timeout). */
+/**
+ * How long one file may take to read. For KML it is a real deadline: the parse
+ * runs in a child process that is killed when it passes. For a shapefile it is
+ * a timer beside an asynchronous reader, and `parseWithBudget` in the job says
+ * what that does and does not bound.
+ */
 export const SPATIAL_PARSE_TIMEOUT_MS = 30_000;
 
 /**
@@ -187,6 +192,17 @@ export class SpatialLimitError extends CodedFailureError {
  */
 function mb(bytes: number): string {
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/** The refusal for a file still being read after `SPATIAL_PARSE_TIMEOUT_MS`. */
+export function parseTimeoutError(): SpatialLimitError {
+    const seconds = SPATIAL_PARSE_TIMEOUT_MS / 1000;
+    return new SpatialLimitError(
+        `Parsing exceeded the ${seconds}s budget. Simplify or split the upload.`,
+        'SPATIAL_PARSE_TIMEOUT',
+        422,
+        { seconds },
+    );
 }
 
 /**

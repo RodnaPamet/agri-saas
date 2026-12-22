@@ -236,12 +236,16 @@ export async function recordTurn(
 ): Promise<void> {
     try {
         await runInTenantContext(ctx, async (db) => {
+            // The conversation FIRST, and only a live one: an answer still
+            // streaming when the person deleted the exchange must not write
+            // its text back into it.
+            const { count } = await db.assistantConversation.updateMany({
+                where: { id: conversationId, tenantId: ctx.tenantId, deletedAt: null },
+                data: { lastTurnAt: new Date() },
+            });
+            if (count === 0) return;
             await db.assistantTurn.create({
                 data: { tenantId: ctx.tenantId, conversationId, role, content },
-            });
-            await db.assistantConversation.updateMany({
-                where: { id: conversationId, tenantId: ctx.tenantId },
-                data: { lastTurnAt: new Date() },
             });
         });
     } catch (err) {

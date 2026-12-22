@@ -7,6 +7,12 @@ import { NextResponse } from 'next/server';
 import { CSP_REPORT_PATH } from '@/lib/security/csp';
 import { sanitizeRedirectPath } from './safe-redirect';
 
+/**
+ * The path being served, stated by the middleware for server components, which
+ * are given no request. Always overwritten there, so a client cannot supply it.
+ */
+export const REQUEST_PATHNAME_HEADER = 'x-agrent-pathname';
+
 // ─── Public path allowlist ───
 
 export const PUBLIC_PATH_PREFIXES = [
@@ -836,6 +842,25 @@ export function isOrgPath(pathname: string): boolean {
 }
 
 /**
+ * Paths the three person-level holds apply to: the access key, the terms and
+ * the age declaration.
+ *
+ * Everything that is USING the product — a farm, one's own account, and the
+ * organization layer above the farms. `/api/org` itself is named because
+ * `isOrgPath` wants the trailing slash (it exists to find a slug) and creating
+ * an organization is a use of the product like any other. The public
+ * organization-invite routes never get here: `isPublicPath` answers first.
+ */
+export function isPersonHoldPath(pathname: string): boolean {
+    return (
+        isTenantPath(pathname) ||
+        isPersonPath(pathname) ||
+        isOrgPath(pathname) ||
+        pathname === '/api/org'
+    );
+}
+
+/**
  * Check if a path should remain accessible when MFA is pending.
  * These routes are allowed so users can complete MFA enrollment/challenge.
  */
@@ -862,9 +887,9 @@ export function isMfaAllowedPath(pathname: string): boolean {
     // routes already allowed above.
     //
     // Safe because enrolling does NOT clear the gate: `mfaPending` falls only
-    // when `UserMfaEnrollment.lastChallengeAt >= token.iat`, and the
-    // enrolment usecase never writes `lastChallengeAt` (verified: zero
-    // occurrences in `mfa-enrollment.ts`). So somebody who enrols a fresh
+    // when the enrolment is on this session's own list
+    // (`UserSession.mfaEnrollmentIds`), and only a passed challenge writes
+    // that. So somebody who enrols a fresh
     // authenticator must still complete a challenge afterwards, and cannot
     // use this door to skip one. Found by agrent-ios on #1649.
     if (/^\/t\/[^/]+\/security\/mfa\/?$/.test(pathname)) return true;

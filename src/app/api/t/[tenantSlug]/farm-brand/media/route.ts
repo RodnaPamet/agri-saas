@@ -36,6 +36,7 @@
  * by hash even though the same tenant owns it. See `STORAGE_DOMAINS`.
  */
 import { NextRequest } from 'next/server';
+import { UPLOAD_LIMIT } from '@/lib/security/rate-limit';
 
 import { getTenantCtx } from '@/app-layer/context';
 import { uploadFarmBrandMedia } from '@/app-layer/usecases/farm-brand-media';
@@ -83,4 +84,5 @@ export const POST = withApiErrorHandling(
         const result = await uploadFarmBrandMedia(ctx, file);
         return jsonResponse(result, { status: 201 });
     },
+    { rateLimit: { config: UPLOAD_LIMIT, scope: 'farm-brand-media-upload' } },
 );

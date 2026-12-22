@@ -20,6 +20,7 @@ import type { RateLimitConfig } from '@/lib/security/rate-limit';
 import { reportCiphertextEgress } from '@/lib/security/ciphertext-egress';
 import { resolveRequestUserId, resolveRequestIdentity } from '@/lib/security/rate-limit-identity';
 import { API_VERSION, API_VERSION_HEADER } from '@/lib/api-version';
+import { maskPathTokens } from '@/lib/observability/mask-path-tokens';
 
 // Depending on the Node.js / Edge runtime version, crypto.randomUUID() is natively available globally.
 // If it fails (e.g. extremely old runtimes), fallback to a simple Math.random() based ID.
@@ -61,7 +62,7 @@ export interface ApiWrapperOptions {
          * OVERRIDE the default identity resolution.
          *
          * Rarely needed: the wrapper resolves the caller's user id itself
-         * (`resolveRequestUserId`), so a route gets a `(IP, userId)` key with
+         * (`resolveRequestUserId`), so a route gets a per-person key with
          * no opt-in. Pass this only when the id that should bound the budget
          * is NOT the authenticated caller — e.g. a route acting on a TARGET
          * user, where keying by the admin would let one admin exhaust the
@@ -249,7 +250,9 @@ export function withApiErrorHandling<Context = unknown>(
         // `await params` resolves a non-thenable to itself.)
         const ctx = ctxIn as Context;
         const requestId = req.headers.get('x-request-id') || generateRequestId();
-        const route = req.nextUrl.pathname;
+        // Masked: a token-in-path route would otherwise put a live credential
+        // into every log line and span below.
+        const route = maskPathTokens(req.nextUrl.pathname);
         // P0.5 — resolved ONCE here rather than at each recordRequestMetrics call,
         // so a rate-limited request and a completed one cannot be attributed to
         // different clients. Both are low-cardinality enums and neither can fail

@@ -10,7 +10,8 @@
 import { NextRequest } from 'next/server';
 
 const getOrgCtxMock = jest.fn();
-const addOrgMemberMock = jest.fn();
+const createOrgInviteTokenMock = jest.fn();
+const sendInviteEmailMock = jest.fn();
 const changeOrgMemberRoleMock = jest.fn();
 const removeOrgMemberMock = jest.fn();
 
@@ -21,12 +22,24 @@ jest.mock('@/app-layer/context', () => ({
 
 jest.mock('@/app-layer/usecases/org-members', () => ({
     __esModule: true,
-    addOrgMember: (...a: unknown[]) => addOrgMemberMock(...a),
     changeOrgMemberRole: (...a: unknown[]) => changeOrgMemberRoleMock(...a),
     removeOrgMember: (...a: unknown[]) => removeOrgMemberMock(...a),
 }));
 
-import { PUT } from '@/app/api/org/[orgSlug]/members/route';
+jest.mock('@/app-layer/usecases/org-invites', () => ({
+    __esModule: true,
+    createOrgInviteToken: (...a: unknown[]) => createOrgInviteTokenMock(...a),
+}));
+jest.mock('@/lib/email/invite-email', () => ({
+    __esModule: true,
+    sendInviteEmail: (...a: unknown[]) => sendInviteEmailMock(...a),
+}));
+jest.mock('@/lib/email/inviter-locale', () => ({
+    __esModule: true,
+    inviterLocale: async () => 'bg',
+}));
+
+import { POST, PUT } from '@/app/api/org/[orgSlug]/members/route';
 
 function ctxFor(canManageMembers: boolean) {
     return {
@@ -55,9 +68,51 @@ function makeRequest(body: unknown): NextRequest {
 
 beforeEach(() => {
     getOrgCtxMock.mockReset();
-    addOrgMemberMock.mockReset();
+    createOrgInviteTokenMock.mockReset();
+    sendInviteEmailMock.mockReset();
     changeOrgMemberRoleMock.mockReset();
     removeOrgMemberMock.mockReset();
+});
+
+describe('POST /api/org/[orgSlug]/members', () => {
+    const post = (body: unknown) =>
+        POST(
+            new NextRequest('http://localhost/api/org/acme-org/members', {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify(body),
+            }),
+            { params: Promise.resolve({ orgSlug: 'acme-org' }) },
+        );
+
+    it('issues an invite, and its answer names no account', async () => {
+        getOrgCtxMock.mockResolvedValue(ctxFor(true));
+        const at = new Date('2026-01-01T00:00:00Z');
+        createOrgInviteTokenMock.mockResolvedValue({
+            invite: { id: 'inv-1', email: 'a@example.com', role: 'ORG_ADMIN', expiresAt: at, createdAt: at },
+            url: '/invite/org/tok',
+        });
+        sendInviteEmailMock.mockResolvedValue({ sent: true });
+
+        const res = await post({ userEmail: 'a@example.com', role: 'ORG_ADMIN' });
+
+        expect(res.status).toBe(201);
+        // The whole key set: a `user` or `membership` here would tell the
+        // caller whether the address is registered.
+        expect(Object.keys(await res.json()).sort()).toEqual(['emailSent', 'invite', 'url']);
+        expect(createOrgInviteTokenMock).toHaveBeenCalledWith(
+            expect.objectContaining({ organizationId: 'org-1' }),
+            { email: 'a@example.com', role: 'ORG_ADMIN' },
+        );
+        expect(sendInviteEmailMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('refuses a caller without canManageMembers before issuing anything', async () => {
+        getOrgCtxMock.mockResolvedValue(ctxFor(false));
+        const res = await post({ userEmail: 'a@example.com', role: 'ORG_READER' });
+        expect(res.status).toBe(403);
+        expect(createOrgInviteTokenMock).not.toHaveBeenCalled();
+    });
 });
 
 describe('PUT /api/org/[orgSlug]/members', () => {

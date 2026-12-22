@@ -268,6 +268,49 @@ describeFn('P5.6a — the personal-data export (#1597)', () => {
         expect(Object.keys(out)).not.toContain('machinePositions');
     });
 
+    it('includes the caller\u2019s assistant conversations with their text, and nobody else\u2019s', async () => {
+        const me = await makeUser('asks');
+        const other = await makeUser('asks-too');
+        const slug = `t-p56-${randomUUID()}`;
+        const tenant = await globalPrisma.tenant.create({ data: { name: 'P56', slug } });
+        const seed = (userId: string, text: string, deletedAt: Date | null = null) =>
+            globalPrisma.assistantConversation.create({
+                data: {
+                    tenantId: tenant.id, userId, deletedAt,
+                    turns: { create: [
+                        { tenantId: tenant.id, role: 'user', content: encryptField(text), createdAt: new Date(1000) },
+                        { tenantId: tenant.id, role: 'assistant', content: encryptField('отговор'), createdAt: new Date(2000) },
+                    ] },
+                },
+            });
+        try {
+            await seed(me, 'моят въпрос');
+            await seed(me, 'изтрит въпрос', new Date());
+            await seed(other, 'чужд въпрос');
+            await globalPrisma.userInterest.create({
+                data: { tenantId: tenant.id, userId: me, keyword: 'пшеница' },
+            });
+
+            const out = await exportPersonalData(me);
+
+            expect(out.assistantConversations.rows).toHaveLength(2);
+            const json = JSON.stringify(out);
+            expect(json).toContain('моят въпрос');
+            expect(json).not.toContain('изтрит въпрос');
+            expect(json).not.toContain('чужд въпрос');
+            const [live] = out.assistantConversations.rows.filter((r) => r.deletedAt === null);
+            expect((live.turns as Array<{ role: string }>).map((t) => t.role))
+                .toEqual(['user', 'assistant']);
+            expect(out.followedKeywords.rows).toEqual([
+                expect.objectContaining({ keyword: 'пшеница' }),
+            ]);
+        } finally {
+            await globalPrisma.assistantConversation.deleteMany({ where: { tenantId: tenant.id } });
+            await globalPrisma.userInterest.deleteMany({ where: { tenantId: tenant.id } });
+            await globalPrisma.tenant.delete({ where: { id: tenant.id } });
+        }
+    });
+
     it('represents every EXPORTED model from the registry', async () => {
         // Completeness against the derived registry rather than against a list
         // here: the guard proves the registry covers the schema, and this
@@ -323,6 +366,10 @@ describeFn('P5.6a — the personal-data export (#1597)', () => {
             // the inviter.
             ReferralCode: out.referralCode,
             ReferralAttribution: out.referredRegistration,
+            // The person's own rows inside a farm.
+            AssistantConversation: out.assistantConversations,
+            UserInterest: out.followedKeywords,
+            UserNotificationPreference: out.notificationPreferences,
         };
 
         const unrepresented = EXPORTED_MODELS.filter((m) => !(m in collections));

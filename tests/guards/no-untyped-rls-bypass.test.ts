@@ -313,7 +313,10 @@ describe('the typed bypass is actually USED — not a control that only exists',
         // it in. It reuses `person-push-deferral` because it is the same
         // table for the same purpose, and the write goes through
         // `holdPersonPushes`, the one writer.
-        expect(callers.length).toBeLessThanOrEqual(16);
+        // 16 -> 17: `ai/deployment-budget.ts` (`ai-deployment-usage`), one SUM
+        // of AI tokens over every farm, compared with the deployment ceiling.
+        // The question is about the sum, so no single tenant context can ask it.
+        expect(callers.length).toBeLessThanOrEqual(17);
 
         // ── and the SITES, because the file count hid five of them ──
         //
@@ -468,7 +471,8 @@ describe('the typed bypass is actually USED — not a control that only exists',
         // `jobs/channel-push-trailing.ts` — the read of which held posts
         // already have a deferral row (see the file ceiling above). The WRITE
         // stays the one site in `person-push-send.ts`, now `holdPersonPushes`.
-        expect(sites.length).toBeLessThanOrEqual(36);
+        // 36 -> 37: the deployment-wide AI token SUM (see the file count above).
+        expect(sites.length).toBeLessThanOrEqual(37);
 
         // The floor, and it is an INVARIANT rather than a second hardcoded
         // number: every file that bypasses contains at least one call, so

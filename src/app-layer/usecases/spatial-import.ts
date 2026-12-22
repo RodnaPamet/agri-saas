@@ -1,4 +1,5 @@
 import { RequestContext } from '../types';
+import { assertTenantStorageRoom, recordingStoredObjects } from '@/lib/upload/storage-quota';
 import { assertTenantNotPastDueRestricted } from '@/lib/billing/entitlements';
 import { assertCanWrite } from '../policies/common';
 import { badRequest, codedNotFound } from '@/lib/errors/types';
@@ -92,12 +93,14 @@ export async function stageLocationSpatialImport(
         if (!location) throw codedNotFound('LOCATION_NOT_FOUND', 'Location not found');
     });
 
+    // A full farm is told so before its file is scanned and written;
+    // `createPending` asks again under a lock, and that answer decides.
+    await assertTenantStorageRoom(ctx.tenantId, file.buffer.length);
+
     // 3 — stage the original upload through the storage abstraction.
     const storage = getStorageProvider();
     const mimeType = file.mimeType || 'application/octet-stream';
     const pathKey = buildTenantObjectKey(ctx.tenantId, 'spatial', file.filename);
-    const writeResult = await storage.write(pathKey, Readable.from(file.buffer), { mimeType });
-
     // A REAL verdict, not the absent argument this used to pass.
     //
     // `markStored`'s `scanStatus` carried a `= 'SKIPPED'` default, and this
@@ -112,9 +115,11 @@ export async function stageLocationSpatialImport(
     // this adds no I/O the request was not already doing.
     const scanStatus = await scanUploadedBuffer(file.buffer);
 
+    const writeResult = await storage.write(pathKey, Readable.from(file.buffer), { mimeType });
+
     // 4 — record the FileRecord (becomes the Location's canonical spatial
     //     file on success; the job stamps it onto Location.spatialFileId).
-    const fileRecord = await runInTenantContext(ctx, async (db) => {
+    const fileRecord = await recordingStoredObjects(ctx.tenantId, [pathKey], () => runInTenantContext(ctx, async (db) => {
         const fr = await FileRepository.createPending(db, ctx, {
             pathKey,
             originalName: file.filename,
@@ -127,7 +132,7 @@ export async function stageLocationSpatialImport(
         });
         await FileRepository.markStored(db, ctx, fr.id, scanStatus);
         return fr;
-    });
+    }));
 
     // 5 — enqueue the off-thread parse + validate + persist job.
     const job = await enqueue('spatial-import', {

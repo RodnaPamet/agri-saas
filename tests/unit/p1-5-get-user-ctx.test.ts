@@ -82,7 +82,10 @@ describe('the happy path, so the refusals below are not vacuous', () => {
         // surface can tell THIS device from the caller's others
         // (`GET /api/account/sessions`). It says nothing about a tenant, which
         // is what this list exists to keep out.
-        expect(Object.keys(ctx).sort()).toEqual(['email', 'requestId', 'userId', 'userSessionId']);
+        //
+        // `mfaPendingTenantIds` is ids the SESSION still owes a factor to, so
+        // adding a passkey can be refused. It picks no farm to act in.
+        expect(Object.keys(ctx).sort()).toEqual(['email', 'mfaPendingTenantIds', 'requestId', 'userId', 'userSessionId']);
     });
 
     it('enriches the log context with the user and NOT a tenant', async () => {

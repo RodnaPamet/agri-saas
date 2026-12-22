@@ -131,9 +131,13 @@ describe('verifyAndTouchSession', () => {
             revokedAt: null,
             lastActiveAt: new Date(),
             expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+            mfaEnrollmentIds: ['enr-1'],
+            mfaByPasskey: false,
         });
         const out = await verifyAndTouchSession('sid');
-        expect(out).toEqual({ revoked: false, rowId: 'row-1' });
+        expect(out).toEqual({
+            revoked: false, rowId: 'row-1', factors: { enrollmentIds: ['enr-1'], byPasskey: false },
+        });
         expect(mockUserSession.update).not.toHaveBeenCalled();
     });
 
@@ -154,7 +158,7 @@ describe('verifyAndTouchSession', () => {
     it('fails-open on DB error — returns revoked=false so a transient blip does not sign everyone out', async () => {
         mockUserSession.findUnique.mockRejectedValue(new Error('boom'));
         const out = await verifyAndTouchSession('sid');
-        expect(out).toEqual({ revoked: false, rowId: null });
+        expect(out).toEqual({ revoked: false, rowId: null, unavailable: true });
     });
 });
 

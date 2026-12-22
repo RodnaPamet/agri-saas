@@ -28,6 +28,7 @@ import { StatusBadge } from '@/components/ui/status-badge';
 import { Heading } from '@/components/ui/typography';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 import type { AccountSession, AccountSessionsResponse } from '@/lib/dto/account-sessions.dto';
+import { purgeDeviceCaches } from '@/lib/auth/sign-out';
 
 export function DeviceList() {
     const t = useTranslations('account.security.devices');
@@ -88,6 +89,7 @@ export function DeviceList() {
                 // This was the session doing the asking. A full navigation, not
                 // a refresh: every cached server render belongs to a session
                 // that no longer exists.
+                await purgeDeviceCaches();
                 window.location.href = '/login';
                 return;
             }

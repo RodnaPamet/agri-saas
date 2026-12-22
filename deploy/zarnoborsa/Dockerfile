@@ -44,6 +44,14 @@ RUN npm init -y >/dev/null \
     && npm install --omit=optional --no-fund --no-audit playwright@1.64.1 \
     && npm cache clean --force
 
+# The handoff directory, owned by the user the compose file runs this as. A
+# NEW named volume takes its ownership from the image, so a fresh host needs no
+# chown; an existing volume keeps the owner it has, which is why
+# `deploy/apply.sh` sets it too.
+RUN mkdir -p /var/lib/agrent/zarnoborsa \
+    && chown 1000:1000 /var/lib/agrent/zarnoborsa
+USER 1000:1000
+
 # The bundle is MOUNTED, not copied: `app`'s entrypoint publishes it into a
 # shared volume on every start, so a Watchtower update to the app refreshes
 # the script without rebuilding this image. A `COPY` here would pin it to

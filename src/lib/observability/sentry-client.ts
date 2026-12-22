@@ -20,6 +20,7 @@
  * this adds ONLY the client error channel, not a second copy of those.
  */
 import * as Sentry from '@sentry/nextjs';
+import { maskEventPathTokens } from './mask-path-tokens';
 import { SENTRY_DATA_COLLECTION } from './sentry-data-collection';
 
 let _clientInitialized = false;
@@ -61,6 +62,10 @@ export function initClientSentry(dsn: string | undefined, opts: ClientSentryOpti
         tracesSampleRate: opts.tracesSampleRate ?? 0.02,
         replaysSessionSampleRate: 0,
         replaysOnErrorSampleRate: 0,
+        // An invite page is opened by a token in its path, and the browser SDK
+        // attaches the page URL to every event.
+        beforeSend: (event) => maskEventPathTokens(event),
+        beforeSendTransaction: (event) => maskEventPathTokens(event),
     });
 }
 

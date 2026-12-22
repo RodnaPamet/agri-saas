@@ -29,12 +29,10 @@ for (const route of routes) {
     const content = fs.readFileSync(route, 'utf-8');
     // Regex for robust checking, accounting for different quote styles and spacing
     const hasPrismaImport = /import\s+prisma\s+from\s+['"]@\/lib\/prisma['"]/.test(content);
-    const hasLogAuditImport = /import\s+\{\s*logAudit\s*\}\s+from\s+['"]@\/lib\/audit-log['"]/.test(content);
 
-    if (hasPrismaImport || hasLogAuditImport) {
+    if (hasPrismaImport) {
         console.error(`Architecture Violation in ${route}:`);
         if (hasPrismaImport) console.error('  - Direct prisma import found. Use Repositories instead.');
-        if (hasLogAuditImport) console.error('  - Direct logAudit import found. Use logEvent from Usecases instead.');
         failed = true;
     }
 }
@@ -43,5 +41,5 @@ if (failed) {
     console.error('Architecture enforcement failed.');
     process.exit(1);
 } else {
-    console.log('Architecture checks passed: No direct prisma or logAudit imports in API controllers.');
+    console.log('Architecture checks passed: No direct prisma imports in API controllers.');
 }

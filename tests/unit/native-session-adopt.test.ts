@@ -170,6 +170,9 @@ describe('adopt — the redirect cannot be aimed off-origin', () => {
         ['https://evil.example/x', 'absolute URL'],
         ['//evil.example/x', 'protocol-relative — the one naive checks miss'],
         ['http://evil.example', 'plain http absolute'],
+        ['/\\evil.example', 'a backslash a browser reads as a second slash'],
+        ['/%5Cevil.example', 'the same, escaped once more'],
+        ['/\t/evil.example', 'a tab a URL parser drops'],
     ])('rejects %s (%s) and lands on the root instead', async (next) => {
         const res = await call(
             `http://localhost/api/auth/native/adopt?next=${encodeURIComponent(next)}`,
@@ -180,5 +183,11 @@ describe('adopt — the redirect cannot be aimed off-origin', () => {
     it('allows a same-origin path', async () => {
         const res = await call('http://localhost/api/auth/native/adopt?next=%2Ft%2Facme%2Fjournal');
         expect(res.headers.get('location')).toBe('http://localhost/t/acme/journal');
+    });
+
+    it('keeps the path\'s own query as it was written', async () => {
+        const next = '/t/acme/journal?q=a%26b&page=2';
+        const res = await call(`http://localhost/api/auth/native/adopt?next=${encodeURIComponent(next)}`);
+        expect(res.headers.get('location')).toBe(`http://localhost${next}`);
     });
 });

@@ -7,7 +7,7 @@
 import { NextRequest } from 'next/server';
 
 jest.mock('@/auth', () => ({
-    auth: jest.fn(async () => ({ user: { id: 'u1', tenantId: 't-primary' } })),
+    auth: jest.fn(async () => ({ user: { id: 'u1', tenantId: 't-primary', userSessionId: 's1' } })),
 }));
 const findFirst = jest.fn();
 jest.mock('@/lib/prisma', () => {
@@ -18,6 +18,10 @@ jest.mock('@/lib/security/rate-limit-middleware', () => ({
     ...jest.requireActual('@/lib/security/rate-limit-middleware'),
     checkRateLimitDistributed: jest.fn(async () => ({ allowed: true, remaining: 4, retryAfterMs: 0 })),
     resetRateLimitDistributed: jest.fn(async () => undefined),
+}));
+const recordSecondFactor = jest.fn();
+jest.mock('@/lib/security/session-tracker', () => ({
+    recordSecondFactor: (...a: unknown[]) => recordSecondFactor(...a),
 }));
 const verifyMfaChallenge = jest.fn();
 jest.mock('@/app-layer/usecases/mfa-challenge', () => ({
@@ -44,7 +48,9 @@ describe('MFA challenge verify (#3186)', () => {
     beforeEach(() => {
         findFirst.mockReset();
         verifyMfaChallenge.mockReset();
-        verifyMfaChallenge.mockResolvedValue({ success: true, message: 'ok' });
+        verifyMfaChallenge.mockResolvedValue({ success: true, message: 'ok', enrollmentId: 'enr-second' });
+        recordSecondFactor.mockReset();
+        recordSecondFactor.mockResolvedValue(true);
     });
 
     it('verifies against the farm in the URL, not the primary one', async () => {
@@ -54,9 +60,23 @@ describe('MFA challenge verify (#3186)', () => {
 
         expect(res.status).toBe(200);
         expect(verifyMfaChallenge).toHaveBeenCalledWith('u1', 't-second', '123456', 4);
+        // On the session that called, and no other.
+        expect(recordSecondFactor).toHaveBeenCalledWith({
+            sessionId: 's1', userId: 'u1', enrollmentId: 'enr-second',
+        });
         expect(findFirst).toHaveBeenCalledWith(expect.objectContaining({
             where: expect.objectContaining({ userId: 'u1', status: 'ACTIVE', tenant: expect.objectContaining({ slug: 'second-farm' }) }),
         }));
+    });
+
+    it('asks for a new sign-in when the session cannot keep the answer', async () => {
+        findFirst.mockResolvedValue({ tenantId: 't-second' });
+        recordSecondFactor.mockResolvedValue(false);
+
+        const res = await call('second-farm');
+
+        expect(res.status).toBe(401);
+        expect(await res.json()).toMatchObject({ success: false, error: 'session_not_tracked' });
     });
 
     it('refuses a farm the caller is not an ACTIVE member of, without verifying anything', async () => {

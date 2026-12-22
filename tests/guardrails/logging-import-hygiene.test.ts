@@ -216,9 +216,6 @@ describe('Dynamic require() usage is minimized', () => {
      * Conditional providers:
      * - storage/index.ts → require('./s3-provider') / require('./local-provider')
      *
-     * CJS-only dependency:
-     * - spatial/parse.ts → require('@tmcw/togeojson') on the KML parse path
-     *
      * Conditional health check:
      * - readyz/route.ts, health/route.ts → require('@/lib/redis')
      *
@@ -237,9 +234,6 @@ describe('Dynamic require() usage is minimized', () => {
         'lib/mailer.ts': ['@/env'],
         'lib/observability/instrumentation.ts': ['./logger'],
         'lib/storage/index.ts': ['./s3-provider', './local-provider'],
-        // Feature 1 — @tmcw/togeojson is CJS; lazy-required to keep it out
-        // of the spatial parser's static graph (the KML parse path).
-        'lib/spatial/parse.ts': ['@tmcw/togeojson'],
         'app/api/readyz/route.ts': ['@/lib/redis'],
         // GAP-13 — same conditional Redis check pattern as readyz.
         'app/api/health/route.ts': ['@/lib/redis'],

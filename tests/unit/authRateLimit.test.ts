@@ -93,6 +93,30 @@ describe('Auth Rate Limit Module', () => {
         expect(resultB.ok).toBe(true);
     });
 
+    describe('the ceiling on one address', () => {
+        const as = (agent: string, ip: string) => {
+            const req = createMockRequest('/api/auth/signin', ip);
+            req.headers.set('user-agent', agent);
+            return checkAuthRateLimit(req);
+        };
+
+        it('holds however many User-Agents one address presents', async () => {
+            let allowed = 0;
+            for (let i = 0; i < 1000; i++) {
+                if ((await as(`agent-${i}`, '7.7.7.1')).ok) allowed++;
+            }
+            // Ten clients' worth, not one: the address may be a carrier's.
+            expect(allowed).toBe(100);
+            // Control: another address is untouched.
+            expect((await as('agent-0', '7.7.7.2')).ok).toBe(true);
+        });
+
+        it('is not spent by one client stuck retrying', async () => {
+            for (let i = 0; i < 500; i++) await as('stuck', '7.7.7.3');
+            expect((await as('neighbour', '7.7.7.3')).ok).toBe(true);
+        });
+    });
+
     it('disables completely if RATE_LIMIT_ENABLED is 0', async () => {
         process.env.RATE_LIMIT_ENABLED = '0';
         const req = createMockRequest('/api/auth/signin', '6.6.6.6');

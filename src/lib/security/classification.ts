@@ -106,19 +106,19 @@ export const DATA_CLASSIFICATION: readonly FieldClassification[] = [
         model: 'Account',
         field: 'access_token',
         tier: 'DB_ENCRYPTED',
-        reason: 'OAuth token — managed by Auth.js, relies on DB encryption',
+        reason: 'OAuth token — no longer stored on write; older rows rely on DB encryption',
     },
     {
         model: 'Account',
         field: 'refresh_token',
         tier: 'DB_ENCRYPTED',
-        reason: 'OAuth token — managed by Auth.js, relies on DB encryption',
+        reason: 'OAuth token — no longer stored on write; older rows rely on DB encryption',
     },
     {
         model: 'Account',
         field: 'id_token',
         tier: 'DB_ENCRYPTED',
-        reason: 'OAuth token — managed by Auth.js, relies on DB encryption',
+        reason: 'OAuth token — no longer stored on write; older rows rely on DB encryption',
     },
     {
         model: 'TenantIdentityProvider',
