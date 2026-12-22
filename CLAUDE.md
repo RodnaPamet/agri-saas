@@ -4342,9 +4342,13 @@ farm's public name to other farms.
 
 **Automatic withdrawal is `unpublish: true`** (`withdrawFarmPublicationOnTx`, on
 the caller's transaction): a farm soft-deleted (`deleteTenantUnderOrg`), and a
-farm left with NO unsuspended ACTIVE OWNER when one is suspended or terminated
-(`suspendAccountOnTx`). A co-owner in good standing keeps the page up; lifting a
-suspension does not republish.
+farm left with no ACTIVE OWNER who is neither suspended nor leaving. That second
+case is `withdrawPagesWithoutAccountableOwnerOnTx`, called by `suspendAccountOnTx`
+and, since 2026-12-22, by `requestAccountDeletionOnTx`, so #1655's "stops being
+visible straight away" covers the farm page too. A co-owner in good standing
+keeps the page up. Lifting a suspension or cancelling a deletion does not
+republish. The logo and photos go with the page in every case, because
+`/api/public/media` serves a hash only while a projection references it.
 
 **A notice names a HANDLE; a decision acts on the FARM.** The handle is the
 owner's to change and, once freed, another farm's to claim, so capture pins the

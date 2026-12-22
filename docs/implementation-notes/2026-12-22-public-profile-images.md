@@ -34,6 +34,7 @@ editor preview ── GET /farm-brand/media/{hash} (owner, by ownership)
 | `src/app-layer/projections/public-farm-profile.allowlist.ts` | withholds both image columns under an older consent |
 | `src/app-layer/usecases/public-farm-profile.ts` | consent reprojects; draft gains hashes + `imagesWithheld` |
 | `src/app-layer/usecases/farm-brand-media.ts` | `readOwnFarmBrandMedia` |
+| `src/app-layer/usecases/account-erasure.ts`, `account-suspension.ts` | a deletion request withdraws a sole owner's farm page; the shared helper moved to `public-farm-profile.ts` |
 | `src/app/api/t/[tenantSlug]/farm-brand/media/[hash]/route.ts` | the owner preview route |
 | `src/app/t/[tenantSlug]/(app)/admin/public-profile/PublicProfileMediaField.tsx` | upload / remove (undo) / reorder |
 | `src/app/t/[tenantSlug]/(app)/admin/public-profile/PublicProfileClient.tsx` | mounts it, previews through the owner route, withheld notice |
@@ -58,5 +59,15 @@ editor preview ── GET /farm-brand/media/{hash} (owner, by ownership)
 - **Owner route caching is `private`.** It sits behind a session, so a shared
   cache must not keep it. It is still immutable, because the name is the
   content.
+- **The images leave public view with the page, in every case.** A moderator
+  takedown, a farm soft-delete, the suspension of the farm's last accountable
+  owner, and that owner's own deletion request all remove the projection. The
+  public media route serves only hashes a projection references. The deletion
+  request is new here: `requestAccountDeletionOnTx` now calls the
+  sole-owner withdrawal that suspension already used (moved to
+  `withdrawPagesWithoutAccountableOwnerOnTx`). Before this, a sole owner's farm
+  page and its images stayed public for the 30-day grace period. The bytes
+  themselves stay in the farm's storage, because they are farm data and the
+  farm may outlive the person.
 - **Production has 0 published pages**, so nobody needs re-asking today. The
   mechanism exists for the next bump.

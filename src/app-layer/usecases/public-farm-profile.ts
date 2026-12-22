@@ -312,6 +312,57 @@ export async function findFarmBrandByPublicHandle(
 }
 
 /**
+ * A farm page with nobody left to answer for it stops being public — owner
+ * rulings 2026-12-21 (suspension) and 2026-12-22 (a deletion request).
+ *
+ * Every farm where this person is an ACTIVE OWNER and NO OTHER active owner
+ * remains who is neither suspended nor leaving (`deletionRequestedAt`). That
+ * second clause is the decision: a page is the FARM's, so a co-owner in good
+ * standing keeps it up — one person's suspension or departure must not take
+ * down the public face of a business somebody else still answers for.
+ *
+ * Called by `suspendAccountOnTx` (which `ACCOUNT_TERMINATED` reaches) and by
+ * `requestAccountDeletionOnTx`. The page's logo and photos go with it: the
+ * public media route serves a hash only while a published projection
+ * references it, so withdrawing the projection is what stops them answering.
+ *
+ * `unpublish: true`: lifting a suspension or cancelling a deletion does NOT
+ * bring the page back. An owner who returns publishes again deliberately.
+ */
+export async function withdrawPagesWithoutAccountableOwnerOnTx(
+    tx: PrismaTx,
+    userId: string,
+): Promise<void> {
+    const owned = await tx.tenantMembership.findMany({
+        where: { userId, role: 'OWNER', status: 'ACTIVE' },
+        select: { tenantId: true },
+        // A person owns a handful of farms; bounded like any other read.
+        take: 100,
+    });
+    if (owned.length === 0) return;
+    const tenantIds = owned.map((m) => m.tenantId);
+    // ONE read for the co-owners of every farm, not one per farm (D1).
+    const others = await tx.tenantMembership.findMany({
+        where: {
+            tenantId: { in: tenantIds },
+            role: 'OWNER',
+            status: 'ACTIVE',
+            userId: { not: userId },
+            user: { suspendedAt: null, deletionRequestedAt: null },
+        },
+        select: { tenantId: true },
+        take: 1000,
+    });
+    const covered = new Set(others.map((o) => o.tenantId));
+    for (const tenantId of tenantIds) {
+        if (covered.has(tenantId)) continue;
+        // guardrail-allow: n+1 — bounded by the farms ONE person owns, and
+        // each is a write that must land in this transaction.
+        await withdrawFarmPublicationOnTx(tx, tenantId, { unpublish: true });
+    }
+}
+
+/**
  * Take a farm's page out of public view, on a PRIVILEGED transaction —
  * owner ruling 2026-12-21.
  *

@@ -25,6 +25,11 @@ import {
     updateFarmBrand,
 } from '@/app-layer/usecases/public-farm-profile';
 import { readOwnFarmBrandMedia } from '@/app-layer/usecases/farm-brand-media';
+import { resolvePublicMedia } from '@/app-layer/usecases/public-farm-media';
+import { fileNotice } from '@/app-layer/usecases/trust-safety';
+import { actOnNotice } from '@/app-layer/usecases/moderation';
+import { suspendAccount } from '@/app-layer/usecases/account-suspension';
+import { requestAccountDeletion } from '@/app-layer/usecases/account-erasure';
 import { publicMediaUrl } from '@/app-layer/usecases/public-farm-media';
 import { CONSENT_TEXT_VERSION } from '@/lib/public-profile/consent';
 import { buildTenantObjectKey, getStorageProvider } from '@/lib/storage';
@@ -201,5 +206,82 @@ describeIfDb('public-profile images and the consent text that names them', () =>
             const reader = makeRequestContext('READER', { tenantId: ctx.tenantId, userId: ctx.userId });
             await expect(readOwnFarmBrandMedia(reader, hashes[0])).rejects.toBeTruthy();
         });
+    });
+
+    /**
+     * The coordinator's condition for shipping uploads (2026-12-22): every way
+     * a page leaves public view must take its IMAGES with it, not only its
+     * text. The public media route serves a hash only while a published
+     * projection references it, so each case asserts on `resolvePublicMedia`
+     * — the function behind `/api/public/media/{hash}` — with a positive
+     * control first, because "null" also describes a route that never served
+     * anything.
+     */
+    describe('the images leave public view with the page', () => {
+        const ACTOR = { kind: 'platform-key', generation: 'current' } as const;
+
+        async function aLiveFarmWithImages() {
+            const { ctx, hashes } = await aFarm(2);
+            await prisma.tenantMembership.create({
+                data: { tenantId: ctx.tenantId, userId: ctx.userId, role: 'OWNER', status: 'ACTIVE' },
+            });
+            const handle = await publishUnder(ctx, 'v3');
+            await updateFarmBrand(ctx, { logoMediaHash: hashes[0], photoMediaHashes: [hashes[1]] });
+            for (const h of hashes) {
+                const served = await resolvePublicMedia(h);
+                expect(served).not.toBeNull(); // the control
+                served?.stream.destroy();
+            }
+            return { ctx, hashes, handle };
+        }
+
+        async function expectUnservable(hashes: string[]) {
+            for (const h of hashes) expect(await resolvePublicMedia(h)).toBeNull();
+        }
+
+        it('a moderator takedown', async () => {
+            const { hashes, handle } = await aLiveFarmWithImages();
+            const notice = await fileNotice(
+                { subjectKind: 'PROFILE', subjectId: handle, reasonCode: 'SCAM_OR_FRAUD', detail: null },
+                null,
+            );
+            await actOnNotice({
+                reportId: notice.id,
+                actionKind: 'CONTENT_REMOVED',
+                rationale: 'Снимките подвеждат.',
+                actor: ACTOR,
+            });
+            await expectUnservable(hashes);
+        }, 60_000);
+
+        it("the sole owner's account deletion request — at once, not after the 30 days", async () => {
+            const { ctx, hashes, handle } = await aLiveFarmWithImages();
+            await requestAccountDeletion(ctx.userId);
+            expect(await readPublicFarmProfile(handle)).toBeNull();
+            await expectUnservable(hashes);
+            const brand = await prisma.farmBrand.findUniqueOrThrow({ where: { tenantId: ctx.tenantId } });
+            expect(brand.published).toBe(false);
+        }, 60_000);
+
+        it('CONTROL: a co-owner who stays keeps the page and its images up', async () => {
+            const { ctx, hashes, handle } = await aLiveFarmWithImages();
+            const other = `u-${randomUUID()}`;
+            const email = `${other}@example.test`;
+            await prisma.user.create({ data: { id: other, email, emailHash: hashForLookup(email) } });
+            await prisma.tenantMembership.create({
+                data: { tenantId: ctx.tenantId, userId: other, role: 'OWNER', status: 'ACTIVE' },
+            });
+            await requestAccountDeletion(ctx.userId);
+            expect(await readPublicFarmProfile(handle)).not.toBeNull();
+            const served = await resolvePublicMedia(hashes[0]);
+            expect(served).not.toBeNull();
+            served?.stream.destroy();
+        }, 60_000);
+
+        it("the sole owner's suspension", async () => {
+            const { ctx, hashes } = await aLiveFarmWithImages();
+            await suspendAccount({ userId: ctx.userId, actor: ACTOR, reason: 'измама' });
+            await expectUnservable(hashes);
+        }, 60_000);
     });
 });

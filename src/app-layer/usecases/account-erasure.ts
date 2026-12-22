@@ -55,6 +55,7 @@ import type { DeletionInitiator } from '@prisma/client';
 import { codedForbidden } from '@/lib/errors/types';
 import { getStorageProvider } from '@/lib/storage';
 import { avatarStorageKey } from '@/lib/account/avatar';
+import { withdrawPagesWithoutAccountableOwnerOnTx } from './public-farm-profile';
 
 /** How long a person has to change their mind. Owner ruling: 30 days. */
 export const DELETION_GRACE_DAYS = 30;
@@ -599,6 +600,10 @@ export async function requestAccountDeletionOnTx(
     // In the SAME transaction as the request, so a rolled-back request cannot
     // leave listings hidden with nothing recording why.
     const listingsSuppressed = await suppressListingsForDeletion(tx, userId, now);
+    // The other half of "stops being visible to other farms straight away"
+    // (2026-12-22): a farm page this person alone answers for — its text, its
+    // logo and its photos — leaves public view in the same transaction.
+    await withdrawPagesWithoutAccountableOwnerOnTx(tx, userId);
 
     return {
         applied: true,
