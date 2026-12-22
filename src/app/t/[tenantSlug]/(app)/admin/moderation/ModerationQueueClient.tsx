@@ -256,7 +256,9 @@ export function ModerationQueueClient({ tenantSlug }: { tenantSlug: string }) {
                                     {n.snapshot === null
                                         ? t('evidenceNone')
                                         : n.snapshot.captureError
-                                            ? t('evidenceFailed')
+                                            // With its REASON: the runbooks ask the
+                                            // moderator to note why nothing was kept.
+                                            ? t('evidenceFailed', { reason: n.snapshot.captureError })
                                             : t('evidenceCaptured')}
                                 </span>
                             </div>

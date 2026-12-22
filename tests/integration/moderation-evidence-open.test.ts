@@ -25,7 +25,7 @@ jest.mock('@/lib/audit/platform-audit-writer', () => {
 });
 
 import prisma from '@/lib/prisma';
-import { openNoticeEvidence, NO_SNAPSHOT } from '@/app-layer/usecases/moderation-evidence';
+import { openNoticeEvidence, NO_SNAPSHOT, COPY_UNREADABLE } from '@/app-layer/usecases/moderation-evidence';
 import { encryptField } from '@/lib/security/encryption';
 import { DB_URL, DB_AVAILABLE } from './db-helper';
 
@@ -183,6 +183,23 @@ describeFn('#3758 — opening a notice’s saved copy', () => {
         await expect(openNoticeEvidence({ noticeId, actor: KEY })).resolves.toMatchObject({
             state: 'not_captured', captureError: 'SUBJECT_NOT_FOUND', body: null,
         });
+        const [row] = await openings(noticeId);
+        expect(JSON.parse(row.d).captured).toBe(false);
+    });
+
+    it('a copy this server cannot decrypt is NOT shown as the reported words', async () => {
+        const noticeId = await fileNotice(`el-${randomUUID()}`, `u-r-${randomUUID()}`);
+        // An envelope the extension cannot open, written raw — the shape a
+        // lost or rotated-away key leaves behind.
+        const envelope = 'v1:' + Buffer.from(randomUUID()).toString('base64');
+        await raw.$executeRawUnsafe(
+            `INSERT INTO "ReportSnapshot"("id","reportId","subjectKind","subjectId","body")
+             VALUES ($1,$2,'LISTING','x',$3)`,
+            `rs-${randomUUID()}`, noticeId, envelope,
+        );
+        const ev = await openNoticeEvidence({ noticeId, actor: KEY });
+        expect(ev).toMatchObject({ state: 'not_captured', captureError: COPY_UNREADABLE, body: null });
+        expect(JSON.stringify(ev)).not.toContain(envelope);
         const [row] = await openings(noticeId);
         expect(JSON.parse(row.d).captured).toBe(false);
     });

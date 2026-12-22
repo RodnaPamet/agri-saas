@@ -88,6 +88,8 @@ describe('opening a notice’s saved copy', () => {
         // The moderator is told before pressing that the opening is recorded.
         expect(screen.getByText(E.recordedNote)).toBeInTheDocument();
         expect(apiGet).not.toHaveBeenCalled();
+        // A notice whose capture failed shows WHY, for the runbook's note.
+        expect(screen.getByText(/SUBJECT_NOT_FOUND/)).toBeInTheDocument();
     });
 
     it('shows the copy on request, from the session door, and hides it again', async () => {
@@ -103,9 +105,15 @@ describe('opening a notice’s saved copy', () => {
         expect(apiGet).toHaveBeenCalledWith(
             '/api/t/platform/admin/moderation/notices/cr-captured/snapshot');
 
+        // Focus moves to the copy it opened…
+        await waitFor(() =>
+            expect(document.activeElement?.id).toBe('evidence-copy-cr-captured'));
+
         fireEvent.click(screen.getByRole('button', { name: E.hide }));
         expect(screen.queryByText(/the reported words/)).toBeNull();
-        expect(screen.getByRole('button', { name: E.open })).toBeInTheDocument();
+        // …and back to the button that opened it, not to <body>.
+        const reopen = screen.getByRole('button', { name: E.open });
+        await waitFor(() => expect(document.activeElement).toBe(reopen));
     });
 
     it('says the copy was NOT shown when the opening could not be recorded', async () => {

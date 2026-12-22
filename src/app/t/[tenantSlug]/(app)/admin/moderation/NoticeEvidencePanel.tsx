@@ -18,7 +18,7 @@ import * as React from 'react';
 import { Button } from '@/components/ui/button';
 import { InlineNotice } from '@/components/ui/inline-notice';
 import { apiGet } from '@/lib/api-client';
-import { formatDateTime } from '@/lib/format-date';
+import { useDateFormat } from '@/lib/i18n/use-date-format';
 
 export interface NoticeEvidenceWire {
     state: 'captured' | 'not_captured';
@@ -44,6 +44,22 @@ export function NoticeEvidencePanel({
     const [evidence, setEvidence] = React.useState<NoticeEvidenceWire | null>(null);
     const [failure, setFailure] = React.useState<Failure | null>(null);
     const [busy, setBusy] = React.useState(false);
+    // Locale-aware, so a Bulgarian moderator reads a Bulgarian month.
+    const { formatDateTime } = useDateFormat();
+    // Focus follows the act: to the copy when it opens, back to the button
+    // that opened it on «Скрий», so a keyboard or screen-reader user is not
+    // left on a control that no longer exists.
+    const copyRef = React.useRef<HTMLDivElement>(null);
+    const openRef = React.useRef<HTMLButtonElement>(null);
+    const returnFocus = React.useRef(false);
+
+    React.useEffect(() => {
+        if (evidence) copyRef.current?.focus();
+        else if (returnFocus.current) {
+            returnFocus.current = false;
+            openRef.current?.focus();
+        }
+    }, [evidence]);
 
     async function open() {
         setBusy(true);
@@ -73,7 +89,13 @@ export function NoticeEvidencePanel({
                         {t(`failure.${failure}`)}
                     </InlineNotice>
                 ) : null}
-                <Button variant="secondary" disabled={busy} onClick={open} id={`evidence-open-${noticeId}`}>
+                <Button
+                    ref={openRef}
+                    variant="secondary"
+                    disabled={busy}
+                    onClick={open}
+                    id={`evidence-open-${noticeId}`}
+                >
                     {t('open')}
                 </Button>
             </div>
@@ -81,7 +103,12 @@ export function NoticeEvidencePanel({
     }
 
     return (
-        <div className="space-y-tight rounded-lg border border-border-subtle p-default">
+        <div
+            ref={copyRef}
+            tabIndex={-1}
+            id={`evidence-copy-${noticeId}`}
+            className="space-y-tight rounded-lg border border-border-subtle p-default"
+        >
             {evidence.state === 'captured' ? (
                 <>
                     <p className="text-content-muted">
@@ -94,7 +121,13 @@ export function NoticeEvidencePanel({
                     {t('notCaptured', { reason: evidence.captureError ?? '' })}
                 </InlineNotice>
             )}
-            <Button variant="ghost" onClick={() => setEvidence(null)}>
+            <Button
+                variant="ghost"
+                onClick={() => {
+                    returnFocus.current = true;
+                    setEvidence(null);
+                }}
+            >
                 {t('hide')}
             </Button>
         </div>

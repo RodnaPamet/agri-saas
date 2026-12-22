@@ -35,7 +35,8 @@ const NoticeEvidence = z
             description:
                 'NULL when captured. Otherwise the capture path\'s reason '
                 + '(`SUBJECT_NOT_FOUND`, `SUBJECT_NOT_VISIBLE`, `SUBJECT_KIND_NOT_CAPTURABLE`, …), '
-                + 'or `NO_SNAPSHOT` when no capture row exists.',
+                + '`NO_SNAPSHOT` when no capture row exists, or `COPY_UNREADABLE` when a copy '
+                + 'exists and this server cannot decrypt it (its envelope is never returned).',
         }),
         body: z.string().nullable().openapi({
             description:

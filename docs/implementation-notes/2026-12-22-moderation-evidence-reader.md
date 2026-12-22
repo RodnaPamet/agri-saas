@@ -46,5 +46,8 @@ console «Отвори запазеното копие»          script / opera
   deliberate, attributed act.
 - **Newest snapshot wins** when a capture was retried; `NO_SNAPSHOT` is a
   distinct reason from the capture path's own codes.
+- **An undecryptable copy is not a copy.** `readableOrNull` turns a passed-through
+  envelope into `not_captured` / `COPY_UNREADABLE`, so `v1:…` is never shown as the
+  reported words.
 - **Client state only.** The panel uses `apiGet`, not `useTenantSWR`, so the
   text never enters the persistent SWR cache, and «Скрий» drops it.

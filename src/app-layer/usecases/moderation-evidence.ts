@@ -51,6 +51,7 @@
 import prisma from '@/lib/prisma';
 import { appendPlatformAuditEntry } from '@/lib/audit/platform-audit-writer';
 import { AppError, codedNotFound } from '@/lib/errors/types';
+import { readableOrNull } from '@/lib/db/per-tenant-content';
 import { logger } from '@/lib/observability/logger';
 import {
     actorUserIdFor,
@@ -91,6 +92,14 @@ export type NoticeEvidence =
 /** `captureError` when a notice has no snapshot row at all. */
 export const NO_SNAPSHOT = 'NO_SNAPSHOT';
 
+/**
+ * `captureError` when a copy exists and this server cannot decrypt it — a key
+ * that is gone or a lookup that failed. The extension then passes the envelope
+ * through, and showing `v1:…` as the reported words would be both wrong and a
+ * leak of the storage format, so it is answered as "no readable copy".
+ */
+export const COPY_UNREADABLE = 'COPY_UNREADABLE';
+
 export async function openNoticeEvidence(input: {
     noticeId: string;
     actor: ModerationActor;
@@ -113,7 +122,11 @@ export async function openNoticeEvidence(input: {
         select: { capturedAt: true, captureError: true, body: true },
     });
 
-    const captured = !!snapshot && snapshot.captureError === null;
+    const body =
+        snapshot && snapshot.captureError === null
+            ? readableOrNull(snapshot.body, 'moderation-evidence', notice.id)
+            : null;
+    const captured = body !== null;
 
     try {
         await appendPlatformAuditEntry({
@@ -140,14 +153,14 @@ export async function openNoticeEvidence(input: {
         );
     }
 
-    if (!snapshot || snapshot.captureError !== null) {
+    if (!snapshot || body === null) {
         return {
             state: 'not_captured',
             noticeId: notice.id,
             subjectKind: notice.subjectKind,
             subjectId: notice.subjectId,
             capturedAt: snapshot?.capturedAt ?? null,
-            captureError: snapshot?.captureError ?? NO_SNAPSHOT,
+            captureError: !snapshot ? NO_SNAPSHOT : (snapshot.captureError ?? COPY_UNREADABLE),
             body: null,
         };
     }
@@ -158,6 +171,6 @@ export async function openNoticeEvidence(input: {
         subjectId: notice.subjectId,
         capturedAt: snapshot.capturedAt,
         captureError: null,
-        body: snapshot.body,
+        body,
     };
 }

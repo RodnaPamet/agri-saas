@@ -496,10 +496,12 @@ check for it.
 
 **Setting it up and undoing it** is a GCP change the owner's coordinator
 makes; the ordered command list, each with its undo, is in the PR that
-introduced this section. The old CI identity `github-restore-test@` loses its
-`objectViewer` on both backup buckets once the first EU run is green. It keeps
-`legacyBucketReader` (list, no object read) on the dump bucket, because the
-daily `Backup exists` probe runs as the same identity and only LISTS it.
+introduced this section. The old CI identity `github-restore-test@` LOST its
+`objectViewer` on both backup buckets at 12:42 UTC on 2026-12-22, after the
+first EU run was green on both legs (run 51050689369, Cloud Build `32de6860`
+in europe-west1). It kept `legacyBucketReader` (list, no object read) on the
+dump bucket, because the daily `Backup exists` probe runs as the same identity
+and only LISTS it — and the probe was green with only that (run 51060326812).
 
 **Its project roles were removed on 2026-12-22** (owner-approved, done by the
 coordinator): `roles/compute.instanceAdmin.v1`, `roles/compute.storageAdmin`
@@ -521,10 +523,10 @@ same morning with a custom role holding only that permission,
 identity.
 
 So what the probe needs is exactly: `agrentSnapshotList` on the project, and
-list access on the dump bucket (`legacyBucketReader` after step 11 of the
-setup, `objectViewer` until then). Its `objectViewer` on the two agrent backup
-buckets stays until the first EU run is green (above), and a probe run follows
-step 11.
+list access on the dump bucket (`legacyBucketReader`). Step 11 of the setup
+removed its `objectViewer` on the two agrent backup buckets on 2026-12-22,
+after the first EU run was green (run 51050689369), and the probe run that
+followed it passed (run 51060326812).
 
 ### What it asserts, and what it deliberately does not
 

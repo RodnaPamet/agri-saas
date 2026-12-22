@@ -2798,6 +2798,8 @@ anything is returned, and a failed append is 503
 best-effort append, deliberately: there the write has already committed;
 here the read has not happened yet, and an unrecorded read of a private
 message is what the entry exists to prevent. The queue still ships no bodies.
+A copy this server cannot decrypt goes through `readableOrNull` and answers
+`not_captured` / `COPY_UNREADABLE`, never the `v1:` envelope as the words.
 
 ### P5.4b — statement dispatch, where the recipient's language is only knowable at send time
 

@@ -8294,7 +8294,7 @@
         "anonymousNo": "Notifier has an account",
         "noticeCount": "notices about this subject: {count}",
         "evidenceNone": "no evidence captured",
-        "evidenceFailed": "evidence capture failed",
+        "evidenceFailed": "evidence capture failed ({reason})",
         "evidenceCaptured": "evidence captured",
         "evidence": {
             "open": "Open the saved copy",
