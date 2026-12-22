@@ -158,12 +158,12 @@ model AssistantConversation {
   /// `statement-dispatch`'s rule, for its reason: the queue IS the unstamped
   /// set, so leaving it unstamped is the retry.
   extractedAt DateTime?
-  /// Set when the PERSON deletes this exchange from «Какво помни асистентът»
-  /// (#2695). The row SURVIVES — rule 5's reason, one level up from a profile
-  /// point: a hard delete would let the next thing that reads turns bring the
-  /// conversation back, and there are four such readers.
+  /// Set on rows the PERSON deleted from «Какво помни асистентът» BEFORE
+  /// 2026-12-22 (#2695). Since the owner ruling, «Изтрий» deletes the
+  /// conversation and its turns; `personal-data-retention` removes the rows
+  /// still carrying this.
   ///
-  /// Every reader must filter it, and they are not in one place: the window
+  /// Every reader must still filter it, and they are not in one place: the window
   /// replay, the id resolver, the extraction sweep and recall. The sweep is
   /// the one that is easy to miss — extracting from a deleted exchange would
   /// learn a profile point from something the person asked to forget, which is
@@ -236,10 +236,10 @@ model AssistantTurn {
 ///     sentence, and a fact with no quote cannot be created. This is what makes
 ///     the cross-farm leak structurally impossible: «Блок 3 has mana» came from
 ///     TOOL output, so it has no quote and can never become a fact.
-///   · rule 5 — forgotten stays forgotten. A delete sets `deletedAt` and KEEPS
-///     the row, so the extractor can refuse to re-learn the same point from the
-///     same evidence. Hard-deleting would make «Изтрий» undone by the next
-///     conversation that mentioned it.
+///   · rule 5 — forgotten is deleted (owner ruling 2026-12-22). «Изтрий»
+///     deletes the row, and a supersede deletes the older version. `deletedAt`
+///     and `supersededAt` remain only on rows written before the ruling;
+///     nothing sends them to the model, and the retention sweep removes them.
 ///   · rule 6 — a point the person EDITED is theirs. `editedByPerson` stops the
 ///     extractor rewriting it.
 ///   · rule 7 — evidence kept server-side. `sourceQuote` + `sourceAt` are what
@@ -263,7 +263,8 @@ model AssistantMemoryFact {
   sourceAt       DateTime
   /// Set when the person edits the point. Rule 6.
   editedByPerson Boolean   @default(false)
-  /// Set when the EXTRACTOR replaces this point with a newer one — rule 4.
+  /// Set when the EXTRACTOR replaced this point with a newer one — rule 4 —
+  /// BEFORE 2026-12-22. A supersede now deletes the older row.
   ///
   /// A SEPARATE column from `deletedAt` on purpose. That one means "the person
   /// said «Изтрий»" and carries rule 5's promise; this one means "a later
@@ -272,7 +273,8 @@ model AssistantMemoryFact {
   /// from two producers — at which point neither reader can tell what it was
   /// told. Rule 5 is a promise to a person; a supersede is bookkeeping.
   supersededAt   DateTime?
-  /// Set by «Изтрий». The row SURVIVES — rule 5.
+  /// Set by «Изтрий» before 2026-12-22, when it kept the row. «Изтрий» now
+  /// deletes it.
   deletedAt      DateTime?
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt

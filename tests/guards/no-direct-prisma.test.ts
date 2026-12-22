@@ -827,8 +827,8 @@ describe('CI Guard: No direct prisma in tenant-scoped code', () => {
         // verified session and never from a request, and every statement here
         // carries it. A function here taking a userId from a request body is the
         // defect this exemption could hide, and is the thing to check in review.
-        // Deletes are TOMBSTONES for rule 5's reason — four separate readers
-        // touch turns, so a hard delete would be a claim about all of them.
+        // «Изтрий» deletes the conversation (owner ruling 2026-12-22); rows
+        // tombstoned before the ruling are still filtered by every reader.
         'assistant-conversations-control.ts',
     ];
 

@@ -215,10 +215,14 @@ export async function runMemoryExtract(
                 continue;
             }
 
-            // Every point the person has, including tombstoned and superseded
-            // ones: rules 4, 5 and 6 and the idempotence check all need them.
+            // The person's CURRENT points only (2026-12-22). A superseded
+            // version, or a row deleted before «Изтрий» became a real delete,
+            // still holds the person's own sentence, and sending it to the
+            // provider again would contradict the deletion; the retention
+            // sweep removes both kinds. So nothing here is `refused` any more
+            // in practice: a deleted point no longer exists to be passed.
             const facts = await prisma.assistantMemoryFact.findMany({
-                where: { userId: conv.userId },
+                where: { userId: conv.userId, deletedAt: null, supersededAt: null },
                 select: {
                     id: true,
                     text: true,
@@ -248,9 +252,12 @@ export async function runMemoryExtract(
             await prisma.$transaction(async (tx) => {
                 for (const point of outcome.points) {
                     if (point.supersedesId) {
-                        await tx.assistantMemoryFact.update({
-                            where: { id: point.supersedesId },
-                            data: { supersededAt: now },
+                        // The older version is DELETED, not kept beside the new
+                        // one (2026-12-22): it holds the person's sentence, and
+                        // «Изтрий» on the new point would otherwise leave it.
+                        // `userId` in the WHERE keeps the delete to this person.
+                        await tx.assistantMemoryFact.deleteMany({
+                            where: { id: point.supersedesId, userId: conv.userId },
                         });
                     }
                     await tx.assistantMemoryFact.create({

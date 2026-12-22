@@ -98,6 +98,12 @@ async function retentionSwitches(): Promise<Record<Kind, boolean>> {
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Rows per statement. */
 const CHUNK = 5_000;
+/**
+ * Rows per statement for sessions: deleting one cascades to its refresh
+ * tokens and native auth codes, so a statement touches several rows per
+ * session and holds its locks longer.
+ */
+const SESSION_CHUNK = 500;
 /** Statements per kind per run. */
 const MAX_CHUNKS = 20;
 
@@ -107,9 +113,23 @@ export interface RetentionCutoffs {
     aiUsage: Date;
 }
 
+/**
+ * `months` calendar months before `now`, with the day CLAMPED to the target
+ * month's last day: `setUTCMonth` alone turns 29 February minus twelve months
+ * into 1 March, and 31 March minus one month into 3 March.
+ */
+export function monthsBefore(now: Date, months: number): Date {
+    const d = new Date(now.getTime());
+    const day = d.getUTCDate();
+    d.setUTCDate(1);
+    d.setUTCMonth(d.getUTCMonth() - months);
+    const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+    d.setUTCDate(Math.min(day, last));
+    return d;
+}
+
 export function retentionCutoffs(now: Date): RetentionCutoffs {
-    const aiUsage = new Date(now.getTime());
-    aiUsage.setUTCMonth(aiUsage.getUTCMonth() - AI_USAGE_PERSON_LINK_MONTHS);
+    const aiUsage = monthsBefore(now, AI_USAGE_PERSON_LINK_MONTHS);
     return {
         sessions: new Date(now.getTime() - SESSION_RETENTION_DAYS * DAY_MS),
         emailCopies: new Date(now.getTime() - EMAIL_COPY_RETENTION_DAYS * DAY_MS),
@@ -130,7 +150,10 @@ function predicates(c: RetentionCutoffs) {
         )`,
         aiUsage: Prisma.sql`("userId" IS NOT NULL AND "createdAt" < ${c.aiUsage})`,
         hiddenConversations: Prisma.sql`("deletedAt" IS NOT NULL)`,
-        hiddenFacts: Prisma.sql`("deletedAt" IS NOT NULL)`,
+        // Superseded versions too: since 2026-12-22 a supersede deletes the
+        // older row, and the ones written before still hold the person's
+        // sentence.
+        hiddenFacts: Prisma.sql`("deletedAt" IS NOT NULL OR "supersededAt" IS NOT NULL)`,
     };
 }
 
@@ -158,6 +181,18 @@ export interface PersonalDataRetentionResult {
     hiddenFacts: number;
     /** Kinds that hit the per-run cap and have more to do tomorrow. */
     reachedCap: Kind[];
+    /** Kinds whose statement failed this run; the others still ran. */
+    failed: Kind[];
+    /**
+     * Refresh tokens and native auth codes hanging from the sessions counted
+     * above, which their deletion removes by cascade (or would, in a dry run).
+     */
+    sessionCredentialsCascaded: number;
+    /**
+     * E-mail copies still PENDING past the e-mail retention period. Counted,
+     * never deleted: a row waiting to be sent is mail somebody is owed.
+     */
+    pendingEmailsPastRetention: number;
 }
 
 export interface PersonalDataRetentionOptions {
@@ -166,7 +201,18 @@ export interface PersonalDataRetentionOptions {
     /** Force a dry run. Cannot force enforcement: only the flag can. */
     dryRun?: boolean;
     chunk?: number;
+    /** Rows per statement for sessions; never more than `chunk`. */
+    sessionChunk?: number;
     maxChunks?: number;
+}
+
+async function countCascaded(db: typeof defaultPrisma, where: Prisma.Sql): Promise<number> {
+    const rows = await db.$queryRaw<{ n: bigint }[]>(Prisma.sql`
+        SELECT (
+            (SELECT count(*) FROM "NativeRefreshToken" WHERE "userSessionId" IN (SELECT id FROM "UserSession" WHERE ${where}))
+          + (SELECT count(*) FROM "NativeAuthCode" WHERE "userSessionId" IN (SELECT id FROM "UserSession" WHERE ${where}))
+        )::bigint AS n`);
+    return Number(rows[0]?.n ?? 0);
 }
 
 async function countKind(db: typeof defaultPrisma, kind: Kind, where: Prisma.Sql): Promise<number> {
@@ -202,27 +248,52 @@ export async function runPersonalDataRetention(
     const now = opts.now ?? new Date();
     const chunk = opts.chunk ?? CHUNK;
     const maxChunks = opts.maxChunks ?? MAX_CHUNKS;
-    const where = predicates(retentionCutoffs(now));
+    const cutoffs = retentionCutoffs(now);
+    const where = predicates(cutoffs);
 
     const result: PersonalDataRetentionResult = {
         dryRun: true,
         enforced: [],
         sessions: 0, emailCopies: 0, aiUsage: 0, hiddenConversations: 0, hiddenFacts: 0,
         reachedCap: [],
+        failed: [],
+        sessionCredentialsCascaded: 0,
+        pendingEmailsPastRetention: 0,
     };
     // A payload can only make it safer: with `dryRun` the flags are not read.
     const switches = opts.dryRun === true ? null : await retentionSwitches();
+    // Each kind on its own: one table's failure must not stop the others, and
+    // the summary below is written whatever happened, with the counts reached.
     for (const kind of Object.keys(where) as Kind[]) {
-        const enforce = switches?.[kind] === true;
-        if (!enforce) {
-            result[kind] = await countKind(db, kind, where[kind]);
-            continue;
+        try {
+            if (kind === 'sessions') result.sessionCredentialsCascaded = await countCascaded(db, where.sessions);
+            const enforce = switches?.[kind] === true;
+            if (!enforce) {
+                result[kind] = await countKind(db, kind, where[kind]);
+                continue;
+            }
+            const size = kind === 'sessions' ? Math.min(chunk, opts.sessionChunk ?? SESSION_CHUNK) : chunk;
+            const { n, capped } = await applyKind(db, kind, where[kind], size, maxChunks);
+            result.enforced.push(kind);
+            result.dryRun = false;
+            result[kind] = n;
+            if (capped) result.reachedCap.push(kind);
+        } catch (err) {
+            result.failed.push(kind);
+            logger.error('personal-data-retention.kind_failed', {
+                component: 'personal-data-retention',
+                kind,
+                error: err instanceof Error ? err.name : 'unknown',
+            });
         }
-        const { n, capped } = await applyKind(db, kind, where[kind], chunk, maxChunks);
-        result.enforced.push(kind);
-        result.dryRun = false;
-        result[kind] = n;
-        if (capped) result.reachedCap.push(kind);
+    }
+    try {
+        const rows = await db.$queryRaw<{ n: bigint }[]>(Prisma.sql`
+            SELECT count(*)::bigint AS n FROM "NotificationOutbox"
+            WHERE "status" = 'PENDING' AND "createdAt" < ${cutoffs.emailCopies}`);
+        result.pendingEmailsPastRetention = Number(rows[0]?.n ?? 0);
+    } catch {
+        // A reading, not a duty: the summary is still written.
     }
 
     logger.info(result.dryRun ? 'personal-data-retention.dry_run' : 'personal-data-retention.applied', {
@@ -251,7 +322,8 @@ export async function runPersonalDataRetentionJob(
         result: {
             jobName: 'personal-data-retention',
             jobRunId,
-            success: true,
+            // A failed kind fails the run, after every other kind has run.
+            success: r.failed.length === 0,
             startedAt: startedAt.toISOString(),
             completedAt: completedAt.toISOString(),
             durationMs: completedAt.getTime() - startedAt.getTime(),

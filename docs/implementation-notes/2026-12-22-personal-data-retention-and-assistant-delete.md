@@ -12,6 +12,12 @@ person, superseded versions included, and still returns the VISIBLE count.
 Tombstones written before the ruling (`deletedAt` set) stay unaddressable and
 are removed by the sweep below.
 
+A supersede now DELETES the older version rather than setting `supersededAt`
+(screening): the older row held the person's own sentence, survived «Изтрий»
+on the newer point, and was sent to the provider on every later extraction.
+`memory-extract` reads current points only, so no row deleted or superseded
+before the ruling reaches the model either.
+
 The only reader that can still hold deleted text afterwards is an extraction
 already in flight: `memory-extract` read the turns, sent them to the model,
 and the person pressed «Изтрий» meanwhile. Its stamp is now a conditional
@@ -28,7 +34,7 @@ kind:
 | `UserSession` | deleted N days after it ended (revoked, or expired unrevoked); never a live one | `SESSION_RETENTION_DAYS` (90) | `privacy.retention-sessions` |
 | `NotificationOutbox` | deleted N days after SENT (`sentAt`) or finally FAILED (later of `createdAt`, `sendAfter`); never PENDING | `EMAIL_COPY_RETENTION_DAYS` (90) | `privacy.retention-email-copies` |
 | `AiUsageEvent` | `userId` set NULL N calendar months after `createdAt`; the row and totals kept, nothing deleted later | `AI_USAGE_PERSON_LINK_MONTHS` (12) | `privacy.retention-ai-usage` |
-| assistant tombstones | `AssistantConversation` / `AssistantMemoryFact` with `deletedAt` set, any age | — | `privacy.retention-assistant-tombstones` |
+| assistant tombstones | `AssistantConversation` with `deletedAt` set; `AssistantMemoryFact` with `deletedAt` or `supersededAt` set; any age | — | `privacy.retention-assistant-tombstones` |
 
 The constants live in `src/lib/privacy/retention-periods.ts`, import-free, so
 the privacy notice can interpolate them.
@@ -73,7 +79,20 @@ before acting on it.
   by person, so clearing `userId` changes no budget.
 - **Bounded.** Each kind deletes in `LIMIT`ed chunks (5,000 × 20 per run),
   the `usage-event-retention` shape; a kind that hits the cap reports it in
-  `reachedCap` and continues tomorrow.
+  `reachedCap` and continues tomorrow. Sessions use 500-row chunks, because a
+  session delete cascades to its refresh tokens and native auth codes;
+  `sessionCredentialsCascaded` reports how many, in the dry run too.
+- **One kind failing does not stop the others.** Each runs in its own
+  try/catch; the summary is always written with the counts reached, `failed`
+  names the kinds that failed, and the run ends as failed.
+- **A session row outlives every token.** The per-request session check
+  accepts a token whose row is missing, so `SESSION_RETENTION_DAYS` (90) must
+  stay longer than the longest token or session window (30 days);
+  `personal-data-retention-periods.test.ts` holds it.
+- **PENDING mail is counted, never deleted.** `pendingEmailsPastRetention`
+  reports PENDING rows older than the e-mail period.
+- **Months are calendar months, clamped.** `monthsBefore` takes 29 February
+  minus twelve months to 28 February, not 1 March.
 - **The cost of a real «Изтрий»** is stated in `assistant-memory.ts`: the
   extractor no longer sees a forgotten point, so a LATER conversation in which
   the person says the same thing can teach it again. The conversation the

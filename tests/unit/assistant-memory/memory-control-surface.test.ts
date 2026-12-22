@@ -4,11 +4,10 @@
  * The assertions here are about the two rules that are easiest to break by
  * writing the obvious code:
  *
- *   · rule 5 — «Изтрий» must TOMBSTONE, not delete. `delete` is what a reader
- *     writes for "forget this", and it would let the next conversation that
- *     mentioned the same thing re-learn it from the same evidence, so the
- *     person's decision would not stick. The call SHAPE is the property, which
- *     is why this is asserted on the query rather than on a row count.
+ *   · rule 5 — «Изтрий» DELETES the row (owner ruling 2026-12-22; it used
+ *     to tombstone). The call SHAPE is the property: a delete scoped by
+ *     `userId`, which is the authorisation, asserted on the query rather than
+ *     on a row count.
  *   · rule 6 — an edit must set `editedByPerson`. Without it the extractor
  *     overwrites the correction and correcting a point is pointless, so the
  *     flag is the real effect of the verb and the new text is the side effect.
@@ -76,8 +75,9 @@ describe('listRememberedPoints', () => {
             orderBy: { sourceAt: string };
             take: number;
         };
-        // BOTH columns. `deletedAt` is the person's «Изтрий» (rule 5);
-        // `supersededAt` is the extractor retiring a point under rule 4. They
+        // BOTH columns. `deletedAt` was the person's «Изтрий» (rule 5) and
+        // `supersededAt` the extractor retiring a point under rule 4, before
+        // both became real deletes (2026-12-22); rows from then remain. They
         // are separate facts and separate columns, and a filter naming only
         // one shows points that have already been replaced.
         expect(args.where).toEqual({ userId: ME, deletedAt: null, supersededAt: null });

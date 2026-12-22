@@ -178,4 +178,51 @@ describeFn('personal-data retention sweep', () => {
         expect(r.sessions).toBe(1);
         expect(r.reachedCap).toContain('sessions');
     });
+
+    it('counts the refresh tokens a session delete cascades to, in the dry run too', async () => {
+        await session('sessWithToken', { revokedAt: daysAgo(120), expiresAt: daysAgo(119) });
+        await db.nativeRefreshToken.create({
+            data: { tokenHash: `th-${SFX}`, userSessionId: ids.sessWithToken!, userId, familyId: `f-${SFX}`, expiresAt: daysAgo(100) },
+        });
+        mockFlag.mockResolvedValue(false);
+        const dry = await runPersonalDataRetention({ db, now: NOW });
+        expect(dry.sessionCredentialsCascaded).toBeGreaterThanOrEqual(1);
+        expect(await db.nativeRefreshToken.count({ where: { tokenHash: `th-${SFX}` } })).toBe(1);
+        mockFlag.mockResolvedValue(true);
+        const applied = await runPersonalDataRetention({ db, now: NOW });
+        expect(applied.sessionCredentialsCascaded).toBeGreaterThanOrEqual(1);
+        expect(await db.nativeRefreshToken.count({ where: { tokenHash: `th-${SFX}` } })).toBe(0);
+    });
+
+    it('counts PENDING mail past the retention period and never deletes it', async () => {
+        mockFlag.mockResolvedValue(true);
+        const r = await runPersonalDataRetention({ db, now: NOW });
+        expect(r.pendingEmailsPastRetention).toBeGreaterThanOrEqual(1);
+        expect(await exists('outPendingAncient')).toBe(true);
+    });
+
+    it('a kind that fails does not stop a later one, and the run says which failed', async () => {
+        mockFlag.mockResolvedValue(true);
+        await session('sessFailing', { revokedAt: daysAgo(100), expiresAt: daysAgo(99) });
+        ids.factFailing = (await db.assistantMemoryFact.create({
+            data: { userId, text: 'gone', sourceQuote: 'q', sourceAt: daysAgo(5), deletedAt: daysAgo(1) },
+        })).id;
+        // `sessions` is the FIRST kind; every statement naming its table throws.
+        const sqlOf = (q: unknown) => String((q as { sql?: string })?.sql ?? '');
+        const failing = new Proxy(db, {
+            get(target, prop, recv) {
+                const v = Reflect.get(target, prop, recv);
+                if (prop !== '$queryRaw' && prop !== '$executeRaw') return v;
+                return (q: unknown, ...rest: unknown[]) => {
+                    if (sqlOf(q).includes('"UserSession"')) throw new Error('boom');
+                    return (v as (...a: unknown[]) => unknown).call(target, q, ...rest);
+                };
+            },
+        });
+        const r = await runPersonalDataRetention({ db: failing, now: NOW });
+        expect(r.failed).toEqual(['sessions']);
+        expect(r.enforced).toEqual(['emailCopies', 'aiUsage', 'hiddenConversations', 'hiddenFacts']);
+        expect(await exists('sessFailing')).toBe(true);
+        expect(await exists('factFailing')).toBe(false);
+    });
 });

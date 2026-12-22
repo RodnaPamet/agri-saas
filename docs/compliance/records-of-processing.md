@@ -170,7 +170,7 @@ them) or for ever.
 | Categories | prompts, farm context, assistant memory facts (`AssistantMemoryFact`, exported and erased), invoice images |
 | Basis | Art 6(1)(b) — **lawyer**. Every person-facing AI route, and memory extraction, waits for the one-time AI consent (`User.aiConsentAt`, versioned; withdrawable) |
 | Recipients | X2 (`AI_BACKEND=claude` in production) |
-| Retention | memory facts until erased; usage ledger **no automated deletion** |
+| Retention | memory facts until the person deletes one («Изтрий» deletes the row; a replaced version is deleted when the newer one is written) or the account is erased; conversations the person deleted are deleted. `AiUsageEvent`: the person (`userId`) is cleared 12 months after the event, and the row and its token totals stay (OD70), dry run until `privacy.retention-ai-usage` is on. Points and conversations hidden before 2026-12-22 are removed by `personal-data-retention`, dry run until `privacy.retention-assistant-tombstones` is on |
 | Transfers | USA via X2 — mechanism **TO CONFIRM** |
 
 ### P9 — Trust & safety: notices, moderation, statements, suspension
