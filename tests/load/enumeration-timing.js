@@ -147,6 +147,7 @@ export function setup() {
             name: 'k6 probe',
             acceptedTerms: true,
             termsVersion: 'deliberately-not-the-current-version',
+            ageConfirmed: true,
         }),
         { headers: HEADERS, tags: { name: 'terms-version-probe' } },
     );
@@ -186,6 +187,9 @@ function probe(email, termsVersion) {
             name: 'k6 probe',
             acceptedTerms: true,
             termsVersion,
+            // OD33: every new account declares 18+, or the route answers 400
+            // before the hash and the timings mean nothing.
+            ageConfirmed: true,
         }),
         { headers: HEADERS, tags: { name: 'register-start' } },
     );

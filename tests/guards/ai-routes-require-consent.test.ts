@@ -33,7 +33,7 @@ const EXEMPT: Record<string, string> = {
     'src/app/api/t/[tenantSlug]/admin/promotions/leaflet-scan/route.ts':
         'Platform-operator console (assertPlatformSupport): a supplier leaflet is read, not a person\'s data.',
     'src/app/api/t/[tenantSlug]/mzh/documents/[id]/key-points/route.ts':
-        'Summarises a public МЗХ document, written once onto the row and shared by every reader; nothing of the person is sent.',
+        'Summarises a public МЗХ document, written once onto the row and shared by every reader; nothing of the person is sent. Stays ungated: owner ruling 2026-12-21.',
 };
 
 const rel = (p: string) => path.relative(ROOT, p).split(path.sep).join('/');
