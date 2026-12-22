@@ -22,6 +22,7 @@ highest-traffic authenticated paths against documented SLOs.
 | `mutations.js`    | Authenticated mutations: practice creation + multipart evidence upload.      |
 | `realtime-streams.js` | Concurrent SSE streams held open on `/api/me/stream` + TTFB under load. |
 | `realtime-delivery.js` | DM **delivery** p95: write → frame on an already-open stream (#2881). Needs the `xk6-sse` binary, which `load-test.yml` builds. |
+| `dashboard-home.js` | The «Начало» blocks on «Табло» (P10.4): one read for four blocks, p95 < 500ms, and no block `unavailable` under load. Scenario `home`. |
 
 - `realtime-streams.js` and `realtime-delivery.js` answer DIFFERENT
   questions and neither subsumes the other. The first measures stream

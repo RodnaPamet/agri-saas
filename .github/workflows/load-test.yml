@@ -18,6 +18,7 @@ on:
           - streams
           - delivery
           - channels
+          - home
         default: both
       vus:
         description: Virtual users (concurrency target)
@@ -339,6 +340,16 @@ jobs:
             -e VUS=${{ steps.params.outputs.vus }} \
             -e DURATION=${{ steps.params.outputs.duration }} \
             tests/load/lists.js
+
+      # ── home scenario (P10.4 / P10.10) ─────────────────────────────────
+      # The «Начало» blocks: one read for four, held to the list-read p95.
+      - name: Run k6 — home scenario
+        if: steps.params.outputs.scenario == 'home'
+        run: |
+          k6 run \
+            -e VUS=${{ steps.params.outputs.vus }} \
+            -e DURATION=${{ steps.params.outputs.duration }} \
+            tests/load/dashboard-home.js
 
       # ── streams scenario (#1999) ───────────────────────────────────────
       #
