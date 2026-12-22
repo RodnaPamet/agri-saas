@@ -52,35 +52,17 @@ const DELIBERATELY_EXCLUDED: readonly string[] = [
     // a PERSON using the app — `screen_opened` on a phone, a treatment saved by
     // somebody standing in a field. An `iflk_` key is not a person and carries
     // no `uiLanguage`, no device and no session, so a machine client recording
-    // "a screen was opened" is incoherent in the same way the assistant case
-    // below is.
+    // "a screen was opened" is incoherent.
     //
     // It would also be the one write path on the platform where a key could
     // manufacture data about human behaviour, which is precisely the data the
     // closed name vocabulary exists to keep trustworthy. Fail-closed is the
     // right default here and there is no use case to withhold.
     'usage-events',
-    // «Асистент» (#2578). Excluded, and for a reason the other two do not
-    // cover: this surface SPENDS. Every request is a model call charged against
-    // the tenant's monthly AI budget, so a key that could reach it could drain
-    // a farm's whole allowance without a person ever asking a question —
-    // `ASSISTANT_ASK_LIMIT` bounds the rate, not the total, and the monthly cap
-    // is the thing being consumed rather than a defence against this.
-    //
-    // There is also no machine use case to withhold. The assistant answers
-    // about the SCREEN a person is on: its page context names a route, its
-    // phase-2 path hands somebody a prefilled form to confirm, and #1677's
-    // ruling resolves its sentences from the caller's `uiLanguage` — which an
-    // `iflk_` context deliberately does not carry, because a key is not a
-    // person. A machine client asking "what is on my screen" is incoherent.
-    //
-    // The refusal is already the behaviour (fail-closed); this records that it
-    // is a decision. Revisit only with an answer for what a machine would ask
-    // it and who pays for the answer.
-    'assistant',
-    // «Предположение на ИИ» (P10.8). Excluded for the assistant's reason: every
-    // POST is a paid vision call against the farm's monthly AI budget, so a key
-    // could drain it with no person asking. And the hint is written in the
+    // «Предположение на ИИ» (P10.8). Excluded because every POST is a paid
+    // vision call against the farm's monthly AI budget, so a key could drain it
+    // with no person asking. The assistant spends the same way and was allowed
+    // by the owner on 2026-12-21; that ruling did not cover this surface. And the hint is written in the
     // caller's `uiLanguage`, which an `iflk_` context does not carry.
     'photo-hint',
     // «Документи» (#2495 Decision 4). The library holds the farm's own
