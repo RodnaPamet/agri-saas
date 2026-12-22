@@ -5466,6 +5466,66 @@ fails on it. Recipient languages are ONE `in:` read; a per-recipient lookup is
 the N+1 the push half's docblock names, and it fails the test too. Measured:
 8 statements for an ordinary post, 14 with five mentions, at either size.
 
+**At most ONE push per person per channel per 30 seconds** (owner ruling
+2026-12-21): `claimChannelPushSlot` in `src/lib/channels/push-throttle.ts`
+takes a `SET … EX 30 NX` key per (recipient, channel) on the DURABLE Redis
+before `person-push-send` is enqueued. The SSE frame is never throttled, and
+the claim fails OPEN (no Redis, an error, or >250 ms) — a missed throttle costs
+one extra push, a failed push costs the message. Banner replacement
+(`collapseKey`) and `CHANNEL_POST_LIMIT` were the only bounds before it.
+
+**A held event is HELD, never dropped.** The first version skipped it, so «A
+mentions you at 0 s, B answers your question at 8 s» never told you about B.
+A held event is noted in a per-window Redis set, with its reason. Its own
+`person-push-send` runs `throttled: true`: at night it writes its
+`PersonPushDeferral` row; by day it sends nothing.
+
+ONE `channel-push-trailing` per (person, channel, window) runs after the window
+closes. Its id comes from `jobIdFor`, and the id is what dedupes it. The job:
+- reads the set without clearing it;
+- re-checks mute, ban, block (`blockedAmong`), post visibility and the read
+  cursor (`lastReadAt`) — for TOP-LEVEL posts only, since the feed never shows
+  replies;
+- drops a post that already has a deferral row: it belongs to the 06:00
+  summary, so a window straddling 06:00 does not tell the person twice;
+- in quiet hours, writes the deferral rows still missing, through
+  `holdPersonPushes` (the one writer). This covers a window held before 22:00
+  that closes after it;
+- otherwise claims the NEXT window under an id derived from the one it
+  drains, and sends «Има още за Вас в {channel}» linking to «За Вас».
+- **If a fresh event already opened that window, it CARRIES its posts into
+  it** — notes them there and schedules that window's trailing job, throwing
+  if either fails. That event's push named only ITS post; standing down
+  instead lost a reply held between two mentions (0 s / 8 s / 30.2 s), which
+  main had pushed.
+
+It clears only the members it READ (SREM, never DEL), and only after acting.
+An unreadable set throws and the job retries (3 attempts); the set lives 24
+hours, because an expired one reads as "nothing held" and the job would
+succeed having told nobody. **A window id is never proof of a send**: a
+failed send gives its window back, so a successful send writes a SENT
+marker (2 h) for the drained window, and every run checks it before
+anything else. Each attempt claims under its own id (`<drained>.t.<hex>`):
+an open window that is an earlier attempt without a marker means "nobody was
+told, send"; the drained window itself still open means the job ran early,
+and it throws. The carry is one SADD and throws if its target window closed
+before it was written. Worker-side Redis calls wait 5 s, not 250 ms. A send
+that meets quiet hours at the 22:00 instant throws, so the retry writes the
+deferral rows. At
+night the summary is enqueued even when every row exists (the id dedupes it).
+One post can carry two rows (its own throttled send and the trailing job), so
+the summary counts DISTINCT posts.
+
+Recipients are handled IN PARALLEL, each in its own try/catch — a sequential
+loop made a Redis outage cost every recipient's 5 s command timeout in turn:
+- one failure costs nobody else their push;
+- a recipient whose push was not enqueued gives its window back;
+- a held event whose note or trailing job cannot be written, or whose note
+  landed after its window closed, is sent as an ordinary push instead (fail
+  open).
+
+`tests/integration/channel-push-throttle.test.ts` executes all of this.
+
 `tests/load/channel-feed.js` refuses a production `BASE_URL` in `setup()`.
 Measured p95 262.3ms over 13,935 trips against 2,000 members, on the load-test
 workflow's runner. Runbook: `tests/load/README.md`. Note:
