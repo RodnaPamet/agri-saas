@@ -292,6 +292,7 @@ describe('МЗХ is SELECTED with its real unit (owner rulings 2026-11-16, 2026-
             currency: 'EUR',
             observedAt: '2026-12-02',
             source: 'mzh',
+            stage: 'PURCHASE',
         });
     });
 
@@ -305,6 +306,49 @@ describe('МЗХ is SELECTED with its real unit (owner rulings 2026-11-16, 2026-
             feedRows(rows);
             expect((await getMarketReferences(['wheat'], NOW)).get('wheat')?.source).toBe('mzh');
         }
+    });
+});
+
+describe('ZarnoBorsa: EXW (farm gate) before FOB (port)', () => {
+    // A FOB price is what a buyer pays at the port, not what a farmer is paid.
+    // Ranked equal, the newer date used to win.
+    const NOW = d('2026-12-18');
+    const exw = (date: string, price = 188.65) =>
+        series({ id: `exw-${date}`, stage: 'EXW', price, source: 'zarnoborsa', date });
+    const fob = (date: string, price = 205) =>
+        series({ id: `fob-${date}`, stage: 'FOB', price, source: 'zarnoborsa', date });
+
+    it('a live EXW beats a NEWER live FOB, in either row order', async () => {
+        for (const rows of [[exw('2026-12-15'), fob('2026-12-17')], [fob('2026-12-17'), exw('2026-12-15')]]) {
+            feedRows(rows);
+            expect((await getMarketReferences(['wheat'], NOW)).get('wheat')).toMatchObject({
+                pricePerTonne: 188.65,
+                stage: 'EXW',
+                source: 'zarnoborsa',
+            });
+        }
+    });
+
+    it('FOB is used when there is no live EXW — and says it is FOB', async () => {
+        feedRows([exw('2026-11-19'), fob('2026-12-17')]);
+        expect((await getMarketReferences(['wheat'], NOW)).get('wheat')).toMatchObject({ pricePerTonne: 205, stage: 'FOB' });
+        feedRows([fob('2026-12-17')]);
+        expect((await getMarketReferences(['wheat'], NOW)).get('wheat')).toMatchObject({ stage: 'FOB' });
+    });
+
+    it('between a stale EXW and a stale newer FOB, EXW still wins', async () => {
+        feedRows([fob('2026-11-25'), exw('2026-11-19')]);
+        expect((await getMarketReferences(['wheat'], NOW)).get('wheat')?.stage).toBe('EXW');
+    });
+
+    it('every reference carries its stage — EC national, МЗХ purchase', async () => {
+        feedRows([
+            series({ id: 'ec', stage: NATIONAL, price: 183.29, source: 'ec-agrifood', commodity: 'wheat', date: '2026-12-14' }),
+            series({ id: 'mzh', stage: 'PURCHASE', price: 190, source: 'mzh', commodity: 'maize', date: '2026-12-14' }),
+        ]);
+        const refs = await getMarketReferences(['wheat', 'maize'], NOW);
+        expect(refs.get('wheat')?.stage).toBe(NATIONAL);
+        expect(refs.get('maize')?.stage).toBe('PURCHASE');
     });
 });
 
@@ -498,15 +542,17 @@ describe('#3081 — ZarnoBorsa LEADS the benchmark set', () => {
         });
     });
 
-    it('prefers the NATIONAL stage WITHIN ZarnoBorsa, so the old rule still bites', () => {
+    it('ranks by stage WITHIN ZarnoBorsa — EXW before FOB, not the EC national rule', () => {
         // Stage did not stop mattering; it was demoted to a tie-break inside a
-        // source. Two ZarnoBorsa rows must still rank by stage.
+        // source. ZarnoBorsa has no national-average stage (it quotes EXW and
+        // FOB only), so its own order is the one that bites — see the EXW/FOB
+        // suite below.
         feedRows([
+            series({ id: 'zb-fob', stage: 'FOB', price: 205, source: 'zarnoborsa' }),
             series({ id: 'zb-exw', stage: 'EXW', price: 188.65, source: 'zarnoborsa' }),
-            series({ id: 'zb-nat', stage: NATIONAL, price: 191, source: 'zarnoborsa' }),
         ]);
         return getMarketReferences(['wheat']).then((refs) => {
-            expect(refs.get('wheat')?.pricePerTonne).toBe(191);
+            expect(refs.get('wheat')).toMatchObject({ pricePerTonne: 188.65, stage: 'EXW' });
         });
     });
 

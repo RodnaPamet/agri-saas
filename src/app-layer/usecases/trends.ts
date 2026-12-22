@@ -793,6 +793,25 @@ function isFresh(source: string, observedAt: Date, now: Date): boolean {
     return now.getTime() - observedAt.getTime() <= days * 86_400_000;
 }
 
+/**
+ * Rank of a series' STAGE within its source — lower is better.
+ *
+ * EC: the national average first, then any delivery point (see
+ * NATIONAL_AVERAGE_STAGE).
+ *
+ * ZarnoBorsa quotes EXW (ex-farm) and FOB (Black Sea port), and the two are
+ * separated by haulage to the port: FOB is what a buyer pays at Varna, not
+ * what a farmer is paid at the farm gate. Ranked equal, the newer date won,
+ * so a port price could become a farmer's benchmark. EXW leads; FOB is used
+ * only when no live EXW exists — `isBetter` compares freshness before stage,
+ * so a fresh FOB still beats a stale EXW, and a stale FOB never beats a stale
+ * EXW from the same source, whatever its date. iOS is EXW-only already.
+ */
+function stageRank(source: string, stage: string | null): number {
+    if (source === SOURCE_ZARNOBORSA) return stage === 'EXW' ? 0 : 1;
+    return stage === NATIONAL_AVERAGE_STAGE ? 0 : 1;
+}
+
 function isBetter(
     candidate: { source: number; stage: number; observedAt: Date; fresh: boolean },
     incumbent: { source: number; stage: number; observedAt: Date; fresh: boolean },
@@ -901,9 +920,9 @@ export async function getMarketReferences(
         // no-conversion invariant forbids making it look like the same one.
         if (!isPerTonneUnit(s.unit)) continue;
 
-        // National figure first, then a named delivery point. See
-        // NATIONAL_AVERAGE_STAGE.
-        const rank = s.stage === NATIONAL_AVERAGE_STAGE ? 0 : 1;
+        // National figure first for EC; EXW before FOB for ZarnoBorsa. See
+        // `stageRank`.
+        const rank = stageRank(s.source, s.stage);
 
         const candidate: MarketReference = {
             commodity: s.commodity as MarketReference['commodity'],
@@ -911,6 +930,7 @@ export async function getMarketReferences(
             currency: s.currency,
             observedAt: latest.date.toISOString().slice(0, 10),
             source: s.source,
+            stage: s.stage,
         };
         const mine = {
             source: sourceRank(s.source),
@@ -961,6 +981,7 @@ export async function getMarketReferences(
             source: true,
             currency: true,
             unit: true,
+            stage: true,
             points: {
                 where: { clearedAt: null },
                 // LATEST by observation DATE, not by write time: a superuser
@@ -991,6 +1012,7 @@ export async function getMarketReferences(
             // overridden price that looks like a market price is worse than no
             // override — a farmer is entitled to know which they are seeing.
             source: o.source,
+            stage: o.stage,
         });
     }
 

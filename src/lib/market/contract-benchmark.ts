@@ -51,6 +51,11 @@ export interface MarketReference {
     observedAt: string;
     /** Backend source slug, so the UI can name it (never "some market"). */
     source: string;
+    /**
+     * The series' stage, so a screen can name it: `EXW` (ex-farm) or `FOB`
+     * (port) for ZarnoBorsa, EC's stage text, `PURCHASE` for МЗХ, or null.
+     */
+    stage: string | null;
 }
 
 export interface ContractPricing {

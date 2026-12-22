@@ -31,6 +31,7 @@ function refs(over: Partial<MarketReference> = {}): ReadonlyMap<string, MarketRe
                 currency: 'EUR',
                 observedAt: daysBefore(3),
                 source: 'ec-agrifood',
+                stage: 'National Average - Not Specified',
                 ...over,
             },
         ],

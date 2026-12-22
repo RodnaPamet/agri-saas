@@ -20445,6 +20445,12 @@ exports[`API contract — per-schema snapshots schema: MarketReference 1`] = `
     },
     "source": {
       "type": "string"
+    },
+    "stage": {
+      "type": [
+        "string",
+        "null"
+      ]
     }
   },
   "required": [
@@ -20452,7 +20458,8 @@ exports[`API contract — per-schema snapshots schema: MarketReference 1`] = `
     "pricePerTonne",
     "currency",
     "observedAt",
-    "source"
+    "source",
+    "stage"
   ],
   "additionalProperties": {},
   "description": "The market observation a benchmark was computed against — carried so a client can attribute and date the claim instead of presenting it as an unsourced fact."

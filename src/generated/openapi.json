@@ -19343,6 +19343,12 @@
           },
           "source": {
             "type": "string"
+          },
+          "stage": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -19350,7 +19356,8 @@
           "pricePerTonne",
           "currency",
           "observedAt",
-          "source"
+          "source",
+          "stage"
         ],
         "additionalProperties": {},
         "description": "The market observation a benchmark was computed against — carried so a client can attribute and date the claim instead of presenting it as an unsourced fact."
