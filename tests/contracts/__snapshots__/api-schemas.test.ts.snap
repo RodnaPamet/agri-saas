@@ -22138,6 +22138,63 @@ exports[`API contract — per-schema snapshots schema: NitrateZoneInsideGeometry
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: NoticeEvidence 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "state": {
+      "type": "string",
+      "enum": [
+        "captured",
+        "not_captured"
+      ],
+      "description": "\`captured\` — \`body\` is the copy. \`not_captured\` — there is nothing to read, and \`captureError\` says why; the notice still has to be answered."
+    },
+    "noticeId": {
+      "type": "string"
+    },
+    "subjectKind": {
+      "type": "string"
+    },
+    "subjectId": {
+      "type": "string"
+    },
+    "capturedAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time",
+      "description": "When the server captured the copy — not when the notice was filed. NULL when no capture exists at all."
+    },
+    "captureError": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "NULL when captured. Otherwise the capture path's reason (\`SUBJECT_NOT_FOUND\`, \`SUBJECT_NOT_VISIBLE\`, \`SUBJECT_KIND_NOT_CAPTURABLE\`, …), \`NO_SNAPSHOT\` when no capture row exists, or \`COPY_UNREADABLE\` when a copy exists and this server cannot decrypt it (its envelope is never returned)."
+    },
+    "body": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The reported item's text as captured when the notice was filed — a COPY, so it still reads after the live item was edited, retracted or removed. NULL unless \`state\` is \`captured\`."
+    }
+  },
+  "required": [
+    "state",
+    "noticeId",
+    "subjectKind",
+    "subjectId",
+    "capturedAt",
+    "captureError",
+    "body"
+  ],
+  "description": "One notice's saved copy. Never the reporter's identity, never the surrounding conversation."
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: Notification 1`] = `
 "{
   "type": "object",
@@ -29560,6 +29617,25 @@ exports[`API contract — per-schema snapshots schema: QueuedModerationNotice 1`
         "handleChanged"
       ],
       "description": "For a PROFILE notice, the farm a decision would ACT ON — the one its handle named when the notice was filed — as it stands now: its current public name and address. \`handleChanged\` is true when that address is no longer the \`subjectId\` the notifier reported, i.e. the farm renamed and the old address may now belong to a different farm, so a moderator must not judge the page at \`/f/{subjectId}\`. NULL for every other kind, and for a page that was not live when the notice was filed (a removal of such a notice refuses \`MODERATION_SUBJECT_GONE\`)."
+    },
+    "latestAction": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "actionKind": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "actionKind"
+      ],
+      "description": "The newest decision recorded on this notice, or NULL while it is undecided. Its \`id\` is the action id the restore and statement forms ask for."
     }
   },
   "required": [
@@ -29573,7 +29649,8 @@ exports[`API contract — per-schema snapshots schema: QueuedModerationNotice 1`
     "detail",
     "snapshot",
     "subjectNoticeCount",
-    "farm"
+    "farm",
+    "latestAction"
   ]
 }"
 `;
@@ -29669,6 +29746,25 @@ exports[`API contract — per-schema snapshots schema: QueuedNotice 1`] = `
         "handleChanged"
       ],
       "description": "For a PROFILE notice, the farm a decision would ACT ON — the one its handle named when the notice was filed — as it stands now: its current public name and address. \`handleChanged\` is true when that address is no longer the \`subjectId\` the notifier reported, i.e. the farm renamed and the old address may now belong to a different farm, so a moderator must not judge the page at \`/f/{subjectId}\`. NULL for every other kind, and for a page that was not live when the notice was filed (a removal of such a notice refuses \`MODERATION_SUBJECT_GONE\`)."
+    },
+    "latestAction": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "actionKind": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "actionKind"
+      ],
+      "description": "The newest decision recorded on this notice, or NULL while it is undecided. Its \`id\` is the action id the restore and statement forms ask for."
     }
   },
   "required": [
@@ -29681,7 +29777,8 @@ exports[`API contract — per-schema snapshots schema: QueuedNotice 1`] = `
     "anonymous",
     "detail",
     "snapshot",
-    "farm"
+    "farm",
+    "latestAction"
   ],
   "description": "A notice as the triage queue shows it."
 }"

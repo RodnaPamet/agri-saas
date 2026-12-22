@@ -30,12 +30,16 @@ police" outcome, and none is proposed: how often this happens is expected to be
 rarely or never, and a button that sends data to an authority is a surface
 someone can press by mistake. The procedure is manual.
 
-**The evidence the product keeps is limited, and you cannot read it from the
-console.** A notice gets a `ReportSnapshot` of the TEXT when it is filed, but
-the console (`GET /api/admin/moderation/notices`) shows only WHETHER evidence
-was captured (`capturedAt`, `captureError`), never what it says. Photos and
-voice notes are not captured at all. A reader for the snapshot and media
-capture are #3758. Until then the live content is your evidence — which is why
+**The evidence the product keeps is limited.** A notice gets a
+`ReportSnapshot` of the reported item's TEXT when it is filed. Open it from the
+«Сигнали» console with «Отвори запазеното копие» on the notice, or with
+`GET /api/admin/moderation/notices/{noticeId}/snapshot` and the platform key
+(#3758). Every opening is recorded in the `moderation` chain of the platform
+audit log — who, and which notice, never the text — and if that record cannot
+be written the copy is not shown; retry. The copy is what the server captured
+when the notice arrived, so it still reads after the live item was edited,
+retracted or removed. Photos and voice notes are NOT captured at all (#3758,
+part 2), so for those the live content is your only evidence — which is why
 step 3 says to save it before anything else.
 
 ## What to do
@@ -48,16 +52,16 @@ step 3 says to save it before anything else.
    is triggered by suspicion, and the cost of an unnecessary notification is far
    smaller than the cost of a missed one.
 3. **Preserve before acting, AT ONCE.** Before removing anything, save the
-   content as the reporter saw it. The product keeps no copy of media, and its
-   text snapshot is not readable from the console (see above). How depends on
-   where it is:
-   - **A listing or a channel post** is visible to any signed-in user: open it
-     and save the text, and download every photo or voice note.
+   content as the reporter saw it. The product keeps a copy of the TEXT only
+   (see above) and no copy of media. How depends on where it is:
+   - **Any kind:** open the saved copy from the console and save what it
+     shows, with its capture time. If it says there is no saved copy, note the
+     reason it gives.
+   - **A listing or a channel post** is also visible to any signed-in user:
+     open it and download every photo or voice note.
    - **A direct message or an exchange message** has no operator route that
-     opens it. Ask the reporter for screenshots (and the files, if they can
-     save them). If more is needed, an engineer reads the message and its
-     snapshot through the application's own database client, which decrypts
-     them; plain SQL returns only ciphertext.
+     opens it live, and its photos and voice notes are not in the saved copy.
+     Ask the reporter for screenshots and the files, if they can save them.
 
    Note the subject's id and kind (from the notice), the timestamps, and the
    account and farm it belongs to. Keep this in the operator's private records,
@@ -103,6 +107,7 @@ step 3 says to save it before anything else.
   update. If a preservation request ever arrives for a self-requested
   deletion, it needs an engineer and a direct database change, so open an
   issue for a hold mechanism at once.
-- **No snapshot reader, no media capture** (#3758).
+- **No media capture** (#3758, part 2): photos and voice notes are not in the
+  saved copy.
 - **The authority and channel** (step 4) and the **statement-of-reasons
   question** (step 5) wait on the lawyer (#3678).
