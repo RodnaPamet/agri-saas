@@ -9556,7 +9556,8 @@ exports[`API contract — per-schema snapshots schema: CurrentUser 1`] = `
             "HUBS",
             null
           ],
-          "description": "The bottom-bar layout under trial (ADR 0003), or \`null\` when the \`nav.hub-trial\` flag is off for the caller. Non-null means: draw THIS layout instead of resolving \`bottomTabOrder\`, which is neither applied nor changed while the trial is on and comes back untouched when it ends. \`USAGE\` is Layout A (\`/locations\`, \`/journal\`, \`/exchange\`, \`/grain/calculator\`, \`/dashboard\`); \`HUBS\` is Layout B (\`/hubs/home\`, \`/hubs/field\`, \`/exchange\`, \`/hubs/conversations\`, \`/hubs/profile\`). A cohort member who never chose reads \`USAGE\`. Write it with \`setNavTrialLayout\`."
+          "description": "DEPRECATED — always \`null\`. The bottom-bar trial (ADR 0003) was retired on 2026-12-21: draw the bar from \`bottomTabOrder\`. Kept only so a shipped client that still reads it keeps decoding; it will be removed in a later release. \`setNavTrialLayout\` no longer exists.",
+          "deprecated": true
         },
         "ageConfirmedAt": {
           "type": [
@@ -30881,24 +30882,6 @@ exports[`API contract — per-schema snapshots schema: SetInterestsRequest 1`] =
   },
   "required": [
     "keywords"
-  ]
-}"
-`;
-
-exports[`API contract — per-schema snapshots schema: SetNavTrialLayoutRequest 1`] = `
-"{
-  "type": "object",
-  "properties": {
-    "layout": {
-      "type": "string",
-      "enum": [
-        "USAGE",
-        "HUBS"
-      ]
-    }
-  },
-  "required": [
-    "layout"
   ]
 }"
 `;
