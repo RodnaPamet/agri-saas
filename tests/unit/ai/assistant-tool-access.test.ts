@@ -29,7 +29,7 @@ const COVERED_BY: Record<string, readonly [string, string]> = {
     list_journal_entries: ['дневник', 'diary'],
     offer_diary_document: ['дневник', 'diary'],
     list_cost_entries: ['разходи', 'costs'],
-    list_exchange_listings: ['обявите на Борса', 'Exchange listings'],
+    list_exchange_listings: ['обявите в „Борса“', 'listings in “Exchange”'],
     list_blocks: ['блокове и складове', 'blocks and stores'],
     propose_treatment: ['блокове', 'blocks'],
     analyze_block_risk: ['рисковете за полетата', 'field risks'],

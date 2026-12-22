@@ -90,8 +90,12 @@ like an unknown tool, so a hallucinated or replayed call reads nothing.
 - **The field briefing moved under switch 2** (owner ruling 2026-12-22). It is
   made automatically when «Табло» opens, from block names, crops, areas,
   satellite readings, yields, task and diary counts and matching articles —
-  nothing the person handed it — so «само това, което дадете» is now true of
-  switch 1. It refuses with its own code, `AI_EXTRA_DATA_CONSENT_REQUIRED`,
+  nothing the person handed it. Even so, «само това, което дадете» was not
+  literally true of switch 1: «Обясни» sends crops and weather the server reads
+  itself, and the knowledge answer sends catalogue excerpts it finds. So the
+  lead says «Изпраща се само следното:» / "Only the following is sent:" and
+  lists each feature's payload, and `privacy.aiSent` says the same (review of
+  b792ce39). It refuses with its own code, `AI_EXTRA_DATA_CONSENT_REQUIRED`,
   because `AI_CONSENT_REQUIRED` would send a person who already agreed to AI
   features back to a question they answered. Its line moved from the switch 1
   list to `extraBody`, and from `privacy.aiSent` to `aiExtra`.
