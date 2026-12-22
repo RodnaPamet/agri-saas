@@ -89,7 +89,7 @@ them) or for ever.
 | Registry models | `Account`, `AuthSession`, `PasskeyCredential`, `PasskeyChallenge`, `PasswordResetToken`, `OrgMembership` |
 | Basis | Art 6(1)(b) — **lawyer** |
 | Recipients | X1, X3/X4 (verification and reset mail), X6/X7/X8 (sign-in) |
-| Retention | while the account exists; unverified accounts swept after 7 days (`UNVERIFIED_GRACE_DAYS`); reset tokens expire after 1 hour; erasure 30 days after request (`DELETION_GRACE_DAYS`). Sessions are valid while active: web 14 days (`SESSION_MAX_AGE_DAYS`), native 30 days idle, sliding (`SESSION_IDLE_MAX_AGE_DAYS`). **Expired and revoked `UserSession` rows (IP, user agent) are swept by no job** — they stay until the account is erased (gap G-08) |
+| Retention | while the account exists; unverified accounts swept after 7 days (`UNVERIFIED_GRACE_DAYS`); reset tokens expire after 1 hour; erasure 30 days after request (`DELETION_GRACE_DAYS`). Sessions are valid while active: web 14 days (`SESSION_MAX_AGE_DAYS`), native 30 days idle, sliding (`SESSION_IDLE_MAX_AGE_DAYS`). Expired and revoked `UserSession` rows (IP, user agent) are deleted 90 days after they ended by `personal-data-retention` (OD67), which runs as a dry run until `privacy.retention-sessions` is on; until then they stay until the account is erased (G-08) |
 | Transfers | X6/X7/X8 — **TO CONFIRM** |
 
 ### P2 — Farm records (tenant data)
@@ -159,7 +159,7 @@ them) or for ever.
 | Categories | one image (metadata stripped, downscaled), locale; `AiUsageEvent` (token counts, model, random correlation id, `userId`) |
 | Basis | Art 6(1)(b) at the user's request — **lawyer**. Not sent until the person has agreed on the one-time AI screen (`User.aiConsentAt`, versioned; withdrawable on `/account/profile`) |
 | Recipients | X2 |
-| Retention | photo and hint: not stored. `AiUsageEvent`: **no automated deletion** — **TO CONFIRM** intended period |
+| Retention | photo and hint: not stored. `AiUsageEvent`: the person (`userId`) is cleared 12 months after the event; the row and its token totals stay as the farm's budget record (OD70). Dry run until `privacy.retention-ai-usage` is on |
 | Transfers | USA via X2 — **TO CONFIRM** mechanism |
 
 ### P8 — AI assistant, memory and document readers
@@ -207,7 +207,7 @@ Not running: gated on the runtime flag `moderation.notice-score`, default OFF, u
 | Registry models | `PersonPushDeferral` (ERASE_ONLY) |
 | Basis | Art 6(1)(b) |
 | Recipients | X3/X4, X7, X9 |
-| Retention | deferrals until the 06:00 summary; outbox **TO CONFIRM** |
+| Retention | deferrals until the 06:00 summary; outbox copies deleted 90 days after sending or final failure, never while pending (OD70), dry run until `privacy.retention-email-copies` is on |
 | Transfers | X7/X9 |
 
 ### P12 — Usage telemetry
