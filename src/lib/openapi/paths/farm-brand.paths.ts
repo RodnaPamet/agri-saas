@@ -278,6 +278,7 @@ export function registerFarmBrandPaths(registry: OpenAPIRegistry): void {
             + '`textVersion` is what makes the record checkable. "They consented" is unfalsifiable once the wording changes; "they consented to v2" can be held against the v2 text. Send the version of the text the sheet actually displayed, not the newest one you know of.\n\n'
             + '**Re-consenting MOVES the timestamp.** A first-consent-wins rule would leave a farm published against a text nobody alive agreed to.\n\n'
             + '**Refusal codes.**\n'
+            + '- `FARM_BRAND_CONSENT_VERSION_UNKNOWN` (400) — `textVersion` is NEWER than the text this server serves. An agreement to wording nobody was shown is not recorded; send the version of the text the person actually read.\n'
             + '- `FARM_BRAND_NOT_FOUND` (404) — there is no draft to consent to. Consent to publish a farm with no public profile is consent to nothing, so save content first.',
         tags: ['Farm profile'],
         params: TenantParams,
@@ -368,7 +369,7 @@ export function registerFarmBrandPaths(registry: OpenAPIRegistry): void {
         description:
             'The bytes of an image THIS farm uploaded for its public page, for its own admins — the editor\u2019s preview (OD53). `/api/public/media/{hash}` answers only once a published page references a hash, so an image just uploaded, on an unpublished page, or withheld under an older consent can only be seen here.\n\n'
             + 'Authorised by OWNERSHIP: a hash this farm did not upload for its public profile answers `404 FARM_BRAND_MEDIA_NOT_FOUND` exactly like a made-up, malformed or quarantined one. AV-scan gated and raster-only, like the public route.\n\n'
-            + '`Cache-Control: private, max-age=31536000, immutable` and `ETag` = the hash: the name is the content, but the response is behind a session, so no shared cache may keep it.',
+            + '`Cache-Control: private, no-cache` and `ETag` = the hash. The name is the content, so a revalidation is cheap (`304` on a match) — but it IS a revalidation: the authorising read runs first, so an image this farm no longer owns, or whose scan verdict stopped being servable, answers `404` rather than a stale copy. `private` because the response is behind a session.',
         tags: ['Farm profile'],
         params: TenantParams.extend({
             hash: z.string().openapi({

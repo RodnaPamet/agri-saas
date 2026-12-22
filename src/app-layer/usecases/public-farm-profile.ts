@@ -73,7 +73,7 @@ import {
     suggestHandles,
 } from '@/lib/public-profile/handle';
 import { publicProfileUrl } from '@/lib/public-profile/share-links';
-import { consentCoversLogo, photosAvailable } from '@/lib/public-profile/consent';
+import { consentCoversLogo, consentVersionIsFromTheFuture, photosAvailable } from '@/lib/public-profile/consent';
 import { getAppBaseUrl } from '@/lib/auth/app-base-url';
 
 export interface ProjectionResult {
@@ -1202,6 +1202,12 @@ export async function recordFarmBrandConsent(
     input: RecordFarmBrandConsentInput,
 ): Promise<{ consentedAt: Date; textVersion: string }> {
     assertCanAdmin(ctx);
+    if (consentVersionIsFromTheFuture(input.textVersion)) {
+        throw codedBadRequest(
+            'FARM_BRAND_CONSENT_VERSION_UNKNOWN',
+            'That consent text version does not exist yet.',
+        );
+    }
 
     const recorded = await runInTenantContext(ctx, async (db) => {
         const brand = await db.farmBrand.findFirst({

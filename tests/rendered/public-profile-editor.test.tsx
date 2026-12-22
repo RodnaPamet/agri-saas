@@ -238,6 +238,28 @@ describe('the public-profile editor', () => {
         expect(String(calls[consentAt].init?.body)).toContain('"v3"');
     });
 
+    it('confirming consent keeps text the owner has typed but not saved (#3802)', async () => {
+        const calls = mockFetch([
+            { ok: true, body: DRAFT },
+            { ok: true, body: { consentedAt: '2026-10-15T00:00:00Z', textVersion: CONSENT_TEXT_VERSION } },
+            { ok: true, body: { handle: 'pobeda', withdrawn: false, removedHandle: null } },
+            // The re-read still holds the OLD tagline.
+            { ok: true, body: { ...DRAFT, published: true, consentTextVersion: CONSENT_TEXT_VERSION } },
+        ]);
+        render(<PublicProfileClient baseUrl={BASE} />);
+        const tagline = await screen.findByDisplayValue('Зърно от Добруджа');
+        await userEvent.clear(tagline);
+        await userEvent.type(tagline, 'Нов лозунг');
+
+        await userEvent.click(await visibilitySwitch());
+        await userEvent.click(screen.getByRole('checkbox'));
+        await userEvent.click(screen.getByRole('button', { name: 'consentConfirm' }));
+
+        await waitFor(() => expect(calls).toHaveLength(4));
+        await waitFor(() => expect(visibilitySwitch()).resolves.toBeChecked());
+        expect(screen.getByDisplayValue('Нов лозунг')).toBeInTheDocument();
+    });
+
     it('cancelling leaves the page private and sends nothing', async () => {
         const calls = mockFetch([{ ok: true, body: DRAFT }]);
         render(<PublicProfileClient baseUrl={BASE} />);
@@ -752,6 +774,72 @@ describe('the public-profile editor', () => {
             for (const c of calls) {
                 expect(String(c.init?.body ?? '')).not.toContain('"logoMediaHash":null');
             }
+        });
+
+        it('a new logo whose SAVE fails does not cancel a pending removal of the old one (#3802)', async () => {
+            const NEW = 'e'.repeat(64);
+            const calls = mockFetch([
+                { ok: true, body: { ...DRAFT, logoMediaHash: LOGO } },
+                { ok: true, body: { hash: NEW, mimeType: 'image/png', sizeBytes: 10, fileRecordId: 'f1' } },
+                { ok: false, status: 500, body: {} }, // the save of the new logo
+                { ok: true, body: { created: false, reprojected: false } }, // the removal
+                { ok: true, body: DRAFT },
+            ]);
+            render(<PublicProfileClient baseUrl={BASE} />);
+            await screen.findByTestId('public-farm-logo');
+
+            lastUndo = null;
+            await userEvent.click(screen.getByRole('button', { name: 'logoRemove' }));
+            await userEvent.upload(logoInput(), new File(['x'], 'logo.png', { type: 'image/png' }));
+            await waitFor(() => expect(calls.filter((c) => c.init?.method === 'PUT')).toHaveLength(1));
+            await waitFor(() => expect(logoInput()).not.toBeDisabled());
+
+            await lastUndo!.action(); // the window closes
+            const puts = calls.filter((c) => c.init?.method === 'PUT').map((c) => JSON.parse(String(c.init?.body)));
+            // The old logo is still public, so the removal goes through.
+            expect(puts).toEqual([{ logoMediaHash: NEW }, { logoMediaHash: null }]);
+        });
+
+        it('a removal committing while a new logo is SAVING never takes the new logo down (#3802)', async () => {
+            const NEW = 'e'.repeat(64);
+            const calls: Array<{ url: string; init?: RequestInit }> = [];
+            let releaseSave: () => void = () => {};
+            let serverLogo: string | null = LOGO;
+            const json = (body: unknown) => ({ ok: true, status: 200, json: async () => body }) as Response;
+            global.fetch = jest.fn(async (url: unknown, init?: RequestInit) => {
+                calls.push({ url: String(url), init });
+                const u = String(url);
+                if (u.endsWith('/farm-brand/media')) {
+                    return json({ hash: NEW, mimeType: 'image/png', sizeBytes: 10, fileRecordId: 'f1' });
+                }
+                if (u.endsWith('/farm-brand') && init?.method === 'PUT') {
+                    const { logoMediaHash } = JSON.parse(String(init.body)) as { logoMediaHash: string | null };
+                    if (logoMediaHash === NEW) await new Promise<void>((r) => { releaseSave = r; });
+                    serverLogo = logoMediaHash;
+                    return json({ created: false, reprojected: false });
+                }
+                return json({ ...DRAFT, logoMediaHash: serverLogo });
+            }) as unknown as typeof fetch;
+
+            render(<PublicProfileClient baseUrl={BASE} />);
+            await screen.findByTestId('public-farm-logo');
+            lastUndo = null;
+            await userEvent.click(screen.getByRole('button', { name: 'logoRemove' }));
+            await userEvent.upload(logoInput(), new File(['x'], 'logo.png', { type: 'image/png' }));
+            await waitFor(() => expect(calls.some((c) => c.init?.method === 'PUT')).toBe(true));
+
+            // The window closes while the new logo's PUT is still in flight.
+            const committed = lastUndo!.action();
+            releaseSave();
+            await committed;
+
+            await waitFor(() => expect(logoInput()).not.toBeDisabled());
+            expect(serverLogo).toBe(NEW);
+            for (const c of calls) {
+                expect(String(c.init?.body ?? '')).not.toContain('"logoMediaHash":null');
+            }
+            expect(await screen.findByTestId('public-farm-logo')).toBeInTheDocument();
+            expect(screen.queryByText('logoNone')).toBeNull();
         });
 
         it('keeps the file input out of the tab order and the accessibility tree, and disables it mid-upload', async () => {

@@ -418,9 +418,11 @@ export function PublicProfileClient({ baseUrl }: { baseUrl: string }) {
             setConsentPending(false);
             setSuccess(t('saved'));
         }
-        // Reload either way: the consent is recorded even when the publication
-        // that followed it was refused, and the form must show that.
-        await load();
+        // Re-read either way: the consent is recorded even when the publication
+        // that followed it was refused, and the form must show that. The draft
+        // only — confirming consent must not reset text the owner has typed
+        // and not yet saved (#3802).
+        await refreshDraft();
     };
 
     /**
@@ -439,7 +441,7 @@ export function PublicProfileClient({ baseUrl }: { baseUrl: string }) {
         const ok = await send('/farm-brand', { [column]: hidden });
         if (ok) {
             setSuccess(t('saved'));
-            await load();
+            await refreshDraft();
         }
     };
 
@@ -447,7 +449,7 @@ export function PublicProfileClient({ baseUrl }: { baseUrl: string }) {
         const ok = await send('/farm-brand', { indexable: next });
         if (ok) {
             setSuccess(t('saved'));
-            await load();
+            await refreshDraft();
         }
     };
 

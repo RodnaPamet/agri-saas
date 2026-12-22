@@ -29,6 +29,7 @@ import {
     updateFarmBrand,
 } from '@/app-layer/usecases/public-farm-profile';
 import sharp from 'sharp';
+import * as avScan from '@/lib/storage/av-scan';
 
 import { readOwnFarmBrandMedia, uploadFarmBrandMedia } from '@/app-layer/usecases/farm-brand-media';
 import { resolvePublicMedia } from '@/app-layer/usecases/public-farm-media';
@@ -221,6 +222,23 @@ describeIfDb('public-profile images and the consent text that names them', () =>
         expect((await readPublicFarmProfile(handle))?.logoUrl).toBeNull();
     });
 
+    it('refuses consent to a text NEWER than the one this server serves, and records nothing', async () => {
+        // A v4 recorded today would pre-approve whatever a future v4 names.
+        const { ctx, hashes } = await aFarm(1);
+        const handle = await publishUnder(ctx, 'v2');
+        await updateFarmBrand(ctx, { logoMediaHash: hashes[0] });
+
+        await expect(recordFarmBrandConsent(ctx, { textVersion: 'v4' })).rejects.toMatchObject({
+            code: 'FARM_BRAND_CONSENT_VERSION_UNKNOWN',
+        });
+        expect((await readFarmBrandDraft(ctx))?.consentTextVersion).toBe('v2');
+        expect((await readPublicFarmProfile(handle))?.logoUrl).toBeNull();
+
+        // The control: the CURRENT text is accepted.
+        await recordFarmBrandConsent(ctx, { textVersion: CONSENT_TEXT_VERSION });
+        expect((await readPublicFarmProfile(handle))?.logoUrl).toBe(publicMediaUrl(hashes[0]));
+    });
+
     it('an unpublished farm is not "withheld" — there is no live page missing anything', async () => {
         const { ctx, hashes } = await aFarm(1);
         await updateFarmBrand(ctx, { displayName: 'Чернова', logoMediaHash: hashes[0] });
@@ -231,6 +249,33 @@ describeIfDb('public-profile images and the consent text that names them', () =>
 
     describe('the upload refuses an image it could not publish safely (#3802)', () => {
         const TAG = 'p3802-animated-exif';
+
+        it('refuses bytes NOTHING scanned (SKIPPED), and stores nothing', async () => {
+            // This suite runs with no scanner, so the verdict here is the real
+            // SKIPPED. A logo becomes public, so unscanned bytes are refused —
+            // the rule `scanOrRefuse` applies to an `exposure: 'public'` surface.
+            const bytes = await sharp({
+                create: { width: 16, height: 16, channels: 3, background: { r: 9, g: 9, b: 9 } },
+            }).png().toBuffer();
+            const { ctx } = await aFarm(0);
+            const write = jest.spyOn(getStorageProvider(), 'write');
+            try {
+                await expect(
+                    uploadFarmBrandMedia(ctx, new File([new Uint8Array(bytes)], 'logo.png', { type: 'image/png' })),
+                ).rejects.toMatchObject({ code: 'UPLOAD_UNSCANNED_ON_PUBLIC_SURFACE' });
+                expect(write).not.toHaveBeenCalled();
+            } finally {
+                write.mockRestore();
+            }
+        });
+
+        describe('with a scanner that answers CLEAN', () => {
+            beforeEach(() => {
+                jest.spyOn(avScan, 'scanUploadedBuffer').mockResolvedValue('CLEAN');
+            });
+            afterEach(() => {
+                jest.restoreAllMocks();
+            });
 
         it('refuses a 2-frame WebP carrying EXIF, and stores nothing', async () => {
             // `stripImageMetadata` passes a multi-page image through UNSTRIPPED
@@ -276,6 +321,7 @@ describeIfDb('public-profile images and the consent text that names them', () =>
             const chunks: Buffer[] = [];
             for await (const c of object!.stream) chunks.push(Buffer.from(c as Buffer));
             expect(Buffer.concat(chunks).includes(Buffer.from(TAG))).toBe(false);
+        });
         });
     });
 

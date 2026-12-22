@@ -96,6 +96,18 @@ export function photosAvailable(): boolean {
     return FIRST_CONSENT_VERSION_NAMING_PHOTOS !== null;
 }
 
+/**
+ * True for a version NEWER than the text this build serves. Recording one
+ * would file an agreement to wording nobody was shown — and, since a higher
+ * version is what lets more cross onto the page, it would also pre-approve
+ * whatever a future text names. Refused at the consent write (#3802).
+ */
+export function consentVersionIsFromTheFuture(textVersion: string): boolean {
+    const n = consentVersionNumber(textVersion);
+    const current = consentVersionNumber(CONSENT_TEXT_VERSION);
+    return n !== null && current !== null && n > current;
+}
+
 function versionAtLeast(textVersion: string | null | undefined, first: string): boolean {
     const n = consentVersionNumber(textVersion);
     const min = consentVersionNumber(first);

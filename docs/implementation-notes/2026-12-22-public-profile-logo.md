@@ -50,6 +50,11 @@ editor preview ── GET /farm-brand/media/{hash} (owner, by ownership)
 | `src/app/t/[tenantSlug]/(app)/admin/public-profile/PublicProfileClient.tsx` | mounts it, previews through the owner route, withheld notice |
 | `messages/{bg,en}/app.json` | consent body names the logo; logo copy; the refusal code |
 | `src/lib/openapi/paths/farm-brand.paths.ts` | draft fields, owner route, consent + upload notes, the refusal |
+| `src/lib/upload/ingest.ts`, `src/lib/storage/av-scan.ts` | `refuseMultiPage`, `refuseUnservable` (incl. SKIPPED); `servableScanStatuses()` |
+| `src/app-layer/usecases/public-farm-media.ts` | the public read selects servable scan statuses only |
+| `src/app/api/public/media/[hash]/route.ts` | `public, no-cache` + ETag, 304 after the authorising read |
+| `next.config.js` | `images.unoptimized` |
+| `scripts/seed-lighthouse-media.mjs`, `.github/workflows/lighthouse.yml` | seed and verify a logo and no photographs |
 
 ## Decisions
 
@@ -62,22 +67,49 @@ editor preview ── GET /farm-brand/media/{hash} (owner, by ownership)
   photographs under an agreement that never mentioned them.
 - **The gallery mechanism stays.** Thumbnails, order and the eager first row
   are unchanged and pinned by unit tests that switch the constant on locally.
-  The Lighthouse seeder still measures the six-photograph page, which keeps the
-  LCP budget measuring the heavier page.
+  The Lighthouse seeder now seeds the logo and no photographs, so the budget
+  measures the page the product serves.
 - **Enforced in the projection, not in the publish precondition.** Refusing to
   publish under v2 would take every existing page down, or stop it publishing,
   over a logo it may not even have.
 - **Numeric version compare, unknown means not covered.** `null` or an
   unparseable string covers nothing, the safe default for a legal record.
-- **Consent is still not refused for an old version.** A stale client that
-  shows v2 records v2 truthfully, and the logo stays withheld.
-- **A removal commits only if the logo is still the one removed.** A logo
-  uploaded inside the undo window must not be cleared by its predecessor's
-  removal. The pending hash is state (it renders) and a ref (the deferred
-  commit reads it), because the page reloads the draft after every save.
-- **Owner route caching is `private`.** It sits behind a session, so a shared
-  cache must not keep it. It is still immutable, because the name is the
-  content.
+- **Consent is not refused for an old version, and IS for a future one.** A
+  stale client that shows v2 records v2 truthfully, and the logo stays
+  withheld. A version newer than `CONSENT_TEXT_VERSION` is refused
+  (`FARM_BRAND_CONSENT_VERSION_UNKNOWN`): recording it would pre-approve
+  whatever a future text names.
+- **Logo writes run one at a time, and each re-reads the current logo when it
+  runs.** A removal's deferred commit and a new logo's save otherwise race,
+  and the PUT that lands last decides the page. A removal commits only if the
+  logo is still the one removed. A new logo supersedes a pending removal only
+  once its save SUCCEEDS: if it fails, the old logo is still public and the
+  removal the owner asked for still happens. The pending hash is state (it
+  renders) and a ref (the deferred commit reads it).
+- **A logo save, a consent confirmation and the eye/indexing toggles re-read
+  the draft only** (`refreshDraft`), never the form fields, so text the owner
+  has typed and not saved survives them.
+- **Both media routes answer `no-cache` with the hash ETag**, the public one
+  `public`, the owner one `private`. The name is the content, so a revalidation
+  is cheap, but it runs the authorising read first: a withdrawn image answers
+  404 rather than a cached copy. `immutable` for a year would have outlived any
+  withdrawal.
+- **`images.unoptimized: true`.** With Next's optimiser on, `/_next/image`
+  fetched `/api/public/media/{hash}` and cached its own copy, which outlived
+  the withdrawal of the logo. The optimiser now answers 404 (checked under
+  `next start` against a control build with it on).
+- **The upload refuses, before any write, what a public page could not show
+  safely**: multi-page images (the stripper passes them through unstripped),
+  INFECTED, a verdict the download gate refuses, and SKIPPED — nothing scanned
+  the bytes, which `scanOrRefuse` already refuses for a public surface.
+  Production runs `AV_SCAN_MODE=strict`. Both readers also select only
+  servable scan statuses.
+- **The logo is published as its thumbnail**, falling back to the original,
+  the same mapping photographs use.
+- **An erased co-owner is not accountable** for a farm page, beside a
+  suspended or leaving one.
+- **The upload route has its own rate limit**, `SOCIAL_MEDIA_UPLOAD_LIMIT` in
+  scope `farm-media-upload`.
 - **The logo leaves public view with the page, in every case.** A moderator
   takedown, a farm soft-delete, the suspension of the farm's last accountable
   owner, and that owner's own deletion request all remove the projection. The
@@ -88,3 +120,21 @@ editor preview ── GET /farm-brand/media/{hash} (owner, by ownership)
   page stayed public for the 30-day grace period. The bytes stay in the farm's
   storage, because they are farm data and the farm may outlive the person.
 - **Production has 0 published pages**, so nobody needs re-asking today.
+
+## Rollback
+
+The code before this change publishes `logoMediaHash` and `photoMediaHashes`
+whatever the consent says. So before reverting, clear what this change
+withholds: every stored photograph, and the logo wherever the consent is older
+than v3.
+
+```sql
+UPDATE "FarmBrand" SET "photoMediaHashes" = '{}' WHERE cardinality("photoMediaHashes") > 0;
+UPDATE "FarmBrand" SET "logoMediaHash" = NULL
+ WHERE "logoMediaHash" IS NOT NULL AND "consentTextVersion" IS DISTINCT FROM 'v3';
+```
+
+No reprojection is needed: the current projection already holds neither for
+those farms, and the reverted code reprojects from the cleared rows on the next
+edit. Production held 0 farm brands on 2026-12-22, so this is a procedure, not
+a pending task.

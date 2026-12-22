@@ -307,6 +307,27 @@ describe('ingestUploadedFile', () => {
             expect(mockWrite).not.toHaveBeenCalled();
         });
 
+        it('refuses SKIPPED (nothing scanned it) with UPLOAD_UNSCANNED_ON_PUBLIC_SURFACE, even where the gate would serve it', async () => {
+            scanVerdict = 'SKIPPED';
+            const av = jest.requireMock('@/lib/storage/av-scan') as { isDownloadAllowed: (s: string) => boolean };
+            const original = av.isDownloadAllowed;
+            av.isDownloadAllowed = () => true; // permissive / disabled mode
+            try {
+                const err = await rejection(ingestUploadedFile('t-1', fakeFile(), { ...OPTS, refuseUnservable: true }));
+                expect(err.code).toBe('UPLOAD_UNSCANNED_ON_PUBLIC_SURFACE');
+            } finally {
+                av.isDownloadAllowed = original;
+            }
+            expect(mockWrite).not.toHaveBeenCalled();
+        });
+
+        it('CONTROL: a CLEAN verdict is stored under the option', async () => {
+            scanVerdict = 'CLEAN';
+            const out = await ingestUploadedFile('t-1', fakeFile(), { ...OPTS, refuseUnservable: true });
+            expect(out.scanStatus).toBe('CLEAN');
+            expect(mockWrite).toHaveBeenCalled();
+        });
+
         it('CONTROL: without the option the same verdict is stored and returned', async () => {
             scanVerdict = 'PENDING';
             const out = await ingestUploadedFile('t-1', fakeFile(), OPTS);

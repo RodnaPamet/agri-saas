@@ -87,6 +87,18 @@ export function PublicProfileLogoField({
 
     const shown = logo !== null && logo === pending ? null : logo;
 
+    // Logo writes run ONE AT A TIME, in the order they were asked for. A
+    // removal's deferred commit and a new logo's save can otherwise race, and
+    // whichever PUT lands last decides the page — a removal landing after a
+    // new logo's save would take the new logo down. Each step re-reads
+    // `current` when it actually runs, never when it was queued.
+    const queue = useRef<Promise<unknown>>(Promise.resolve());
+    const serially = <T,>(step: () => Promise<T>): Promise<T> => {
+        const run = queue.current.then(step, step);
+        queue.current = run.catch(() => undefined);
+        return run;
+    };
+
     const save = async (hash: string | null): Promise<void> => {
         const res = await fetch(apiUrl('/farm-brand'), {
             method: 'PUT',
@@ -120,11 +132,15 @@ export function PublicProfileLogoField({
         void (async () => {
             try {
                 const hash = await upload(file);
-                // A new logo supersedes a removal still in its window.
-                markPending(null);
-                current.current = hash;
-                setLogo(hash);
-                await save(hash);
+                await serially(async () => {
+                    await save(hash);
+                    // Only a SAVED logo supersedes a removal still in its
+                    // window. If the save fails the old logo is still public,
+                    // so the removal the owner asked for must still happen.
+                    markPending(null);
+                    current.current = hash;
+                    setLogo(hash);
+                });
             } catch (err) {
                 setError(err instanceof Error && err.message ? err.message : t('saveFailed'));
             } finally {
@@ -140,15 +156,21 @@ export function PublicProfileLogoField({
         triggerUndoToast({
             message: t('logoRemoved'),
             undoMessage: t('undo'),
-            action: async () => {
-                if (pendingRef.current !== hash) return; // superseded or undone
-                if (current.current === hash) {
-                    await save(null);
-                    current.current = null;
-                    setLogo(null);
-                }
-                markPending(null);
-            },
+            action: () =>
+                serially(async () => {
+                    if (pendingRef.current !== hash) return; // superseded or undone
+                    // Re-read when the step RUNS: a new logo saved meanwhile
+                    // is what the page shows, and removing it is not what was
+                    // asked for.
+                    if (current.current === hash) {
+                        await save(null);
+                        if (current.current === hash) {
+                            current.current = null;
+                            setLogo(null);
+                        }
+                    }
+                    if (pendingRef.current === hash) markPending(null);
+                }),
             undoAction: () => {
                 if (pendingRef.current === hash) markPending(null);
             },
