@@ -161,7 +161,7 @@ export function getClientIp(req: NextRequest | Request): string {
  * makes the address redundant.
  *
  * There is deliberately no extra per-IP ceiling for signed-in traffic. The
- * next paragraph is why: any number low enough to notice several accounts on
+ * next paragraph is why. A number low enough to notice several accounts on
  * one address is a number a carrier's egress can reach honestly.
  *
  * CGNAT rationale — DO NOT "simplify" the authenticated key to IP-only.

@@ -13,6 +13,8 @@ spray attack does not consume the read budget for legitimate users.
 | **Auth** | tiered (10/30/60 per min) | 10/min for sign-in callbacks, `/api/auth/token*` and every `/api/auth/native/` leg; 30/min for session probes; 60/min for `/csrf` and `/providers`; ten times each per address | Edge middleware | `(IP, ua-hash)`, and `(IP)` for the ceiling |
 | **Mutation** | `API_MUTATION_LIMIT` | 60 per minute | Node route handlers via `withApiErrorHandling` | `userId`; IP when signed out |
 | **Read** | `API_READ_LIMIT` | 120 per minute | Edge middleware | `(userId, tenantSlug)`; IP when signed out |
+| **Farm / organization creation** | `FARM_CREATE_LIMIT` | 10 per **hour** | `POST /api/me/farms` and `POST /api/org/{slug}/tenants` (one scope), `POST /api/org` | `userId` |
+| **Invite emails** | `TENANT_INVITE_CREATE_LIMIT` | 20 per **hour** | every route that emails an invite, through `enforceInviteLimit` | `userId` |
 | **Insurance lead** | `INSURANCE_LEAD_LIMIT` | 20 per **hour** | `POST /t/{slug}/insurance/leads`, scope `insurance-lead` | `userId` |
 
 ### Why the native handoff legs are Edge-only

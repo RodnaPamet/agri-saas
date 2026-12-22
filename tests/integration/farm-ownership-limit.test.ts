@@ -84,7 +84,7 @@ describeFn('farms one person may own', () => {
             where: { userId: { in: people } },
             select: { tenantId: true },
         });
-        await hardDeleteTenants(prisma, owned.map((m) => m.tenantId));
+        await hardDeleteTenants(prisma, owned.map((m: { tenantId: string }) => m.tenantId));
         await hardDeleteOrganizations(prisma, orgs);
         await prisma.$disconnect();
     });
