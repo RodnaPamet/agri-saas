@@ -52,7 +52,13 @@ describe('awaitingAnswer', () => {
             nextCursor: 'n',
         });
         const out = await getHomeBlocks(ctx, person(), NOW);
-        expect(inbox).toHaveBeenCalledWith(expect.objectContaining({ userId: ctx.userId }), { sources: ['dm'], limit: 20 });
+        expect(inbox).toHaveBeenCalledWith(expect.objectContaining({ userId: ctx.userId }), {
+            sources: ['dm'],
+            limit: 20,
+            // A request from somebody the caller blocked can never be
+            // answered; the inbox query leaves it out (p8-5-one-inbox).
+            hideBlockedByMe: true,
+        });
         expect(out.awaitingAnswer).toEqual({
             state: 'ok',
             items: [

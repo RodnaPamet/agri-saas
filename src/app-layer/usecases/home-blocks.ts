@@ -121,7 +121,8 @@ async function awaitingAnswerBlock(person: UserContext | null): Promise<Awaiting
     if (!person || !(await isFeatureEnabled('social.direct-messages', person.userId))) {
         return { state: 'off', items: [], truncated: false };
     }
-    const page = await listInbox(person, { sources: ['dm'], limit: INBOX_PAGE_SIZE });
+    // Nor somebody the caller blocked: that request can never be answered.
+    const page = await listInbox(person, { sources: ['dm'], limit: INBOX_PAGE_SIZE, hideBlockedByMe: true });
     const items = page.items
         .filter((i) => i.awaitingMyAnswer === true)
         .slice(0, HOME_BLOCK_LIMIT)
