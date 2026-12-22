@@ -503,7 +503,9 @@ describe('DeleteAccountSection', () => {
         mockRefresh.mockImplementation(() => serverRerender?.());
         function Page() {
             const [pending, setPending] = React.useState(true);
-            serverRerender = () => setPending(false);
+            React.useEffect(() => {
+                serverRerender = () => setPending(false);
+            }, []);
             return (
                 <>
                     {pending ? <DeletionPendingBanner message="banner" linkLabel="cancel it" /> : null}
