@@ -353,6 +353,11 @@ function missingRow(subjectKind: string, subjectId: string): null {
  */
 export const STATEMENT_RECIPIENT_KINDS = ['LISTING', 'MESSAGE', 'CHANNEL_POST', 'PROFILE'] as const;
 
+/** A single resolved recipient as the plural's list shape. */
+function one(id: string | null): string[] {
+    return id ? [id] : [];
+}
+
 export async function resolveContentRecipient(
     subjectKind: string,
     subjectId: string,
@@ -377,7 +382,6 @@ export async function resolveContentRecipients(
     subjectKind: string,
     subjectId: string,
 ): Promise<string[]> {
-    const one = (id: string | null): string[] => (id ? [id] : []);
     try {
         if (subjectKind === 'LISTING') {
             const row = await prisma.exchangeListing.findUnique({

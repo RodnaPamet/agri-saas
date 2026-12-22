@@ -14,26 +14,13 @@
  * Comments are blanked first, so a docblock EXPLAINING the rule is not read as
  * a reader of it.
  */
-import { readFileSync, readdirSync, statSync } from 'fs';
+import { readFileSync } from 'fs';
 import * as path from 'path';
 
 import { blankNonCode } from '../helpers/blank-non-code';
+import { collectSourceFiles } from '../helpers/collect-files';
 
 const ROOT = path.resolve(__dirname, '../..');
-const SRC = path.join(ROOT, 'src');
-
-function walk(dir: string, out: string[] = []): string[] {
-    for (const name of readdirSync(dir)) {
-        const p = path.join(dir, name);
-        if (statSync(p).isDirectory()) {
-            if (name === 'generated' || name === 'node_modules') continue;
-            walk(p, out);
-        } else if (/\.(ts|tsx)$/.test(name)) {
-            out.push(p);
-        }
-    }
-    return out;
-}
 
 /** The argument text of every `farmBrand.findX(` call, bounded by paren depth. */
 function farmBrandReads(code: string): string[] {
@@ -84,7 +71,13 @@ function violations(code: string): string[] {
 }
 
 describe('FarmBrand readers respect a moderation takedown (2026-12-21)', () => {
-    const files = walk(SRC);
+    const files = collectSourceFiles({
+        roots: ['src'],
+        // `coverage` / `dist` are NOT skipped: under `src` they are real
+        // directory names (see DEFAULT_SKIP_DIRS' note).
+        skipDirs: ['node_modules', 'generated'],
+        floor: 500,
+    });
     const sources = files.map((f) => ({ f, code: blankNonCode(readFileSync(f, 'utf8')) }));
     const gated = sources.flatMap(({ f, code }) =>
         farmBrandReads(code)
