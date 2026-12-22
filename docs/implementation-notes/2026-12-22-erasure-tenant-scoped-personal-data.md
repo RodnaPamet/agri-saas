@@ -106,6 +106,11 @@ an ordering and an exception:
 - **A line with no journal entry has nowhere to hold the copy.** It prints
   blank afterwards. Counted as `diary.linesWithoutEntry` in the outcome and the
   `account-erasure.completed` log line, never hidden.
+- **Measured in production 2026-12-22 (read only, by the coordinator):** 17
+  DONE treatment lines, 1 of them with no `INPUT_APPLICATION` entry, and 0
+  memberships carrying any certificate number or agronomist name. So an
+  erasure today loses nothing from any ДНЕВНИК; the `diary.linesWithoutEntry`
+  counter stays in the `account-erasure.completed` log for when that changes.
 - **Then remove.** The three columns are cleared on every membership and each
   is set `REMOVED` — except a farm's only ACTIVE OWNER, whose row stays ACTIVE
   with the fields cleared, because the last-OWNER trigger would raise P0001 and
@@ -121,3 +126,47 @@ Retention for people who do NOT delete their account is out of scope (the
 owner is being asked separately).
 
 No migration.
+
+## Screening fixes (same PR)
+
+- **Address matches are EXACT.** `mode: 'insensitive'` compiles to ILIKE, where
+  `_` and `%` are wildcards: erasing `ivan_petrov@…` also deleted
+  `ivan.petrov@…`'s outbox. Erasure now runs `lower(col) = lower($1)` in SQL
+  for the outbox, `TenantInvite`, `OrgInvite` and `VerificationToken`, and
+  `address-matching-and-audit-addresses` §1 refuses an insensitive filter in
+  any write in `src/`. Platform-audience mail (`PLATFORM_AUDIENCE_TYPES`) is
+  about a farm and is excluded from the outbox delete.
+- **Sessions are revoked and KEPT, not deleted** (`REVOKE_SESSION`). The
+  session check reads a missing row as not revoked, so deleting rows would
+  have weakened revocation. IP and user agent are cleared; the session
+  retention sweep removes the row later. Native refresh tokens and auth codes
+  stay `DELETE_ROW`: their checks refuse a missing row (`unknown`).
+- **An erased account is refused** by `isAccountSuspended` (cookie and bearer
+  both pass through it) and by `/api/auth/me`; the suspension cache is
+  invalidated after COMMIT. It answers `ACCOUNT_SUSPENDED`: the account cannot
+  be used, which is the true statement.
+- **Exchange contact text** (`sellerDisplayName`, `sellerContact`,
+  `inquirerContact`) is cleared before the registry pseudonymises the columns
+  it is selected by. `ExchangeInquiry.message` stays, as the seller's record of
+  the enquiry — the same class as an exchange thread message.
+- **API keys the person created are revoked.** `authenticateApiKey` builds its
+  context with `userId: createdById`, so a key would otherwise go on acting in
+  an erased name.
+- **`OTHER_PERSON_REFERENCES`** classifies the columns the `…UserId` suffix
+  misses: FKs to `User` spelled otherwise, `…ById` ids with no FK, and
+  address-like columns. Derived from the schema TEXT, because Prisma 7's DMMF
+  carries no `relationFromFields`.
+- **No address in an audit row from now on.** Member events name the member by
+  id, invitation events the invitation by id or invited domain. Older rows keep
+  theirs (hash chain); the `AuditLog` / `OrgAuditLog` reasons say so.
+- **Recipient reads skip erased accounts.** Every membership-picked recipient
+  in jobs and notifiers filters `user.pseudonymisedAt: null` (an erased sole
+  owner's row stays ACTIVE), and so do the task-due assignee, the field
+  owner on agro signals, the digest and the SharePoint sync's actor. Held by §3
+  of the same guard.
+- **The outbox sender marks with `updateMany`**, so a row erased mid-send is a
+  zero count rather than an exception that aborts the batch.
+- **The erasure transaction has an explicit budget**: 60 s, 10 s to acquire.
+- **The export caps assistant turns** (`TURN_LIMIT`) with `turnsTruncated` on
+  each conversation, and splits the usage line: product events go after their
+  own 90 days, AI usage loses the name at erasure.

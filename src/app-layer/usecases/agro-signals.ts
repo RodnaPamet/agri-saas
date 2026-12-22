@@ -139,7 +139,7 @@ export async function evaluateLocationSignals(
                 // second query: this runs inside the claim transaction, and
                 // a read that needs its own connection is #1191's P0.8
                 // deadlock at `PG_POOL_MAX`.
-                owner: { select: { uiLanguage: true } },
+                owner: { select: { uiLanguage: true, pseudonymisedAt: true } },
             },
         });
         if (!location) return null;
@@ -330,7 +330,8 @@ export async function evaluateLocationSignals(
         let sprayNotification: { title: string; message: string; pushBody: string; linkUrl: string } | null = null;
         let sprayRecipientUserId: string | null = null;
         if (sprayNew) {
-            const recipient = location.ownerUserId ?? ctx.userId;
+            // An erased owner is no owner: the field record stays, they are not told.
+            const recipient = (location.owner?.pseudonymisedAt ? null : location.ownerUserId) ?? ctx.userId;
             sprayRecipientUserId = recipient;
             const sprayOut = await createAgroSignalNotification(db, 'SPRAY_WINDOW_WARNING', {
                 tenantId: ctx.tenantId,
@@ -415,7 +416,8 @@ export async function evaluateLocationSignals(
                     where: { tenantId: ctx.tenantId, locationId, kind: 'DISEASE_RISK', signalDate },
                     data: { notified: true },
                 });
-                const recipient = phase1.location.ownerUserId ?? ctx.userId;
+                // An erased owner is no owner: the field record stays, they are not told.
+                const recipient = (phase1.location.owner?.pseudonymisedAt ? null : phase1.location.ownerUserId) ?? ctx.userId;
                 await createAgroSignalNotification(db, 'DISEASE_RISK_RAISED', {
                     tenantId: ctx.tenantId,
                     recipientUserId: recipient,
@@ -469,7 +471,8 @@ export async function evaluateLocationSignals(
                     },
                     data: { notified: true },
                 });
-                const recipient = phase1.location.ownerUserId ?? ctx.userId;
+                // An erased owner is no owner: the field record stays, they are not told.
+                const recipient = (phase1.location.owner?.pseudonymisedAt ? null : phase1.location.ownerUserId) ?? ctx.userId;
                 await createAgroSignalNotification(db, 'FROST_RISK_WARNING', {
                     tenantId: ctx.tenantId,
                     recipientUserId: recipient,

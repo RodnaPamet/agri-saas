@@ -55,7 +55,7 @@ export async function runAgronomyCopilot(payload: AgronomyCopilotPayload): Promi
                 select: {
                     name: true,
                     ownerUserId: true,
-                    owner: { select: { uiLanguage: true } },
+                    owner: { select: { uiLanguage: true, pseudonymisedAt: true } },
                     tenant: { select: { slug: true } },
                 },
             });
@@ -109,7 +109,8 @@ export async function runAgronomyCopilot(payload: AgronomyCopilotPayload): Promi
                     });
                     explained = true;
 
-                    const recipient = location.ownerUserId;
+                    // An erased owner is no owner: they are not told.
+                    const recipient = location.owner?.pseudonymisedAt ? null : location.ownerUserId;
                     if (recipient) {
                         await createAgroSignalNotification(
                             prisma,

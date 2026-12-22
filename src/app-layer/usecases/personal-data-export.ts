@@ -25,13 +25,16 @@
  * erased is a promise broken one way and a column erased but not exported is
  * data destroyed without ever being shown. `personal-data-registry-complete`
  * derives the population from the DMMF, so a new tenantless model carrying a
- * person id cannot slip past unclassified.
+ * person id cannot slip past unclassified. The tenant-scoped half
+ * (`TENANT_SCOPED_PERSONAL_DATA`, 2026-12-22) is classified the same way, and
+ * its `exported` entries are read here — the assistant conversations, with
+ * their turns decrypted per farm and capped at `TURN_LIMIT`.
  *
  * ## What is deliberately NOT here
  *
- *   - **Farm records.** 49 of the 67 person-naming columns sit on tenant-scoped
- *     models — a journal entry, a task someone closed. The person's name there
- *     is authorship; the record belongs to a farm with its own retention duty
+ *   - **Farm records.** Most tenant-scoped person columns are authorship — a
+ *     journal entry, a task someone closed. The person's name there is
+ *     authorship; the record belongs to a farm with its own retention duty
  *     (БАБХ ДНЕВНИК), and a farmer's own compliance diary is not theirs to take
  *     away from the farm. The privacy notice states this boundary rather than
  *     leaving it implicit.
@@ -47,10 +50,18 @@ import { readContentPerTenant, readableOrNull } from '@/lib/db/per-tenant-conten
 import prisma from '@/lib/prisma';
 import { logger } from '@/lib/observability/logger';
 import { RAW_POSITION_RETENTION_DAYS } from '@/lib/machines/fleet-view';
+import { USAGE_EVENT_RETENTION_DAYS } from '@/app-layer/telemetry/usage-events';
 import { EXPORTED_MODELS } from '@/lib/privacy/personal-data-registry';
 
 /** How many rows per collection. Bounded — see `takeNote` below. */
 const PER_COLLECTION_LIMIT = 1000;
+
+/**
+ * Assistant turns read for one export, per farm. Conversations are capped at
+ * PER_COLLECTION_LIMIT; their turns are not otherwise bounded, so they carry
+ * their own cap and a `turnsTruncated` flag on each conversation.
+ */
+export const TURN_LIMIT = 5000;
 
 /**
  * Every collection is bounded at 1000 rows.
@@ -185,9 +196,12 @@ const NOT_INCLUDED: readonly string[] = [
     'Your settings and notifications inside each farm: notification settings, '
     + 'followed keywords, watched tasks, read markers and in-app notifications. '
     + 'They are shown in the app and deleted when you delete your account.',
-    'Usage records: product usage events and AI usage accounting. These are '
-    + 'counts the farm and the platform keep; your name is removed from them '
-    + 'when you delete your account.',
+    `Product usage events: which screens and actions were used. They are `
+    + `deleted ${USAGE_EVENT_RETENTION_DAYS} days after they were recorded, `
+    + `whether or not you delete your account.`,
+    'AI usage accounting: which AI feature was used and how many tokens it '
+    + 'cost, kept for the farm\'s AI budget. Your name is removed from these '
+    + 'records when you delete your account; the totals stay.',
     // #2840, owner ruling 2026-11-08: metadata plus this line, rather than the
     // bytes or a signed URL per attachment. The response is ONE JSON document
     // and `PER_COLLECTION_LIMIT` bounds rows rather than megabytes, so bytes
@@ -787,6 +801,7 @@ export async function exportPersonalData(userId: string): Promise<PersonalDataEx
      * farm. `null` content is a turn this server could not decrypt.
      */
     const turnsByConversation = new Map<string, Record<string, unknown>[]>();
+    let turnsTruncated = false;
     if (assistantConversations.length > 0) {
         const turns = await readContentPerTenant(
             assistantConversations.map((c) => ({ id: c.id, tenantId: c.tenantId })),
@@ -795,10 +810,12 @@ export async function exportPersonalData(userId: string): Promise<PersonalDataEx
                     where: { conversationId: { in: ids } },
                     select: { id: true, conversationId: true, role: true, content: true, createdAt: true },
                     orderBy: { createdAt: 'asc' },
-                    // guardrail-allow: unbounded — one person's own turns, bounded by
-                    // the conversations above (each capped at PER_COLLECTION_LIMIT).
+                    // Capped per farm read; `turnsTruncated` says when it bit,
+                    // rather than returning a silent prefix.
+                    take: TURN_LIMIT,
                 }),
         );
+        turnsTruncated = turns.length >= TURN_LIMIT;
         for (const t of turns) {
             const list = turnsByConversation.get(t.conversationId) ?? [];
             list.push({
@@ -811,6 +828,9 @@ export async function exportPersonalData(userId: string): Promise<PersonalDataEx
     const assistantConversationsWithTurns = assistantConversations.map((c) => ({
         ...c,
         turns: turnsByConversation.get(c.id) ?? [],
+        // True when the turn cap was reached: this conversation may be missing
+        // turns, and the person can read the rest in the assistant itself.
+        turnsTruncated,
     }));
 
     return {

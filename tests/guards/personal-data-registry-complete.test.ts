@@ -35,11 +35,13 @@ import {
     RETAINED_MODELS,
     TENANT_SCOPED_PERSONAL_DATA,
     TENANT_SCOPED_BY_MODEL,
+    OTHER_PERSON_REFERENCES,
 } from '@/lib/privacy/personal-data-registry';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
 import { blankNonCode } from '../helpers/blank-non-code';
+import { collectSourceFiles } from '../helpers/collect-files';
 
 /**
  * A column naming a person.
@@ -426,7 +428,7 @@ describe('§7 every TENANT-SCOPED person column is classified too', () => {
         console.log(
             `[personal-data-tenant] ${tenantScoped.length} tenant-scoped models with a person column: `
             + `${by('DELETE_ROW')} deleted, ${by('NULL_COLUMN')} cleared, `
-            + `${by('END_MEMBERSHIP')} ended, ${by('KEEP')} kept`,
+            + `${by('END_MEMBERSHIP')} ended, ${by('REVOKE_SESSION')} revoked, ${by('KEEP')} kept`,
         );
         expect(tenantScoped.length).toBeGreaterThan(40);
         // Positive control: the three the audit found must be in the population.
@@ -465,8 +467,8 @@ describe('§7 every TENANT-SCOPED person column is classified too', () => {
         }
     });
 
-    it('the three the audit found are DELETED, and AiUsageEvent is cleared', () => {
-        for (const m of ['AssistantConversation', 'UserSession', 'PushSubscription']) {
+    it('the three the audit found are removed, and AiUsageEvent is cleared', () => {
+        for (const m of ['AssistantConversation', 'PushSubscription']) {
             expect(TENANT_SCOPED_BY_MODEL.get(m)?.action).toBe('DELETE_ROW');
         }
         expect(TENANT_SCOPED_BY_MODEL.get('AiUsageEvent')?.action).toBe('NULL_COLUMN');
@@ -490,6 +492,10 @@ describe('§7 every TENANT-SCOPED person column is classified too', () => {
     it('erasure iterates this list, so an entry cannot be classified and not run', () => {
         expect(erasure).toMatch(/for \(const entry of TENANT_SCOPED_PERSONAL_DATA\)/);
         expect(erasure).toMatch(/entry\.action === 'KEEP' \|\| entry\.action === 'END_MEMBERSHIP'\) continue/);
+        // Sessions are revoked and stripped, never deleted: a missing row reads
+        // as not revoked in the session check.
+        expect(TENANT_SCOPED_BY_MODEL.get('UserSession')?.action).toBe('REVOKE_SESSION');
+        expect(erasure).toMatch(/entry\.action === 'REVOKE_SESSION'/);
         // The one model handled beside the loop is handled.
         expect(TENANT_SCOPED_BY_MODEL.get('TenantMembership')?.action).toBe('END_MEMBERSHIP');
         expect(erasure).toMatch(/await copyCertificatesIntoDiary\(tx, userId\)/);
@@ -506,7 +512,100 @@ describe('§7 every TENANT-SCOPED person column is classified too', () => {
 
     it('the e-mail outbox, which has no person column, is deleted by address', () => {
         // Outside the derivation by construction (it holds an address, not an
-        // id), so named here instead.
-        expect(erasure).toMatch(/notificationOutbox\.deleteMany\(\{\s*where: \{ toEmail:/);
+        // id), so named here instead. EXACT lower-cased equality, never
+        // `mode: 'insensitive'`, which compiles to ILIKE where `_` and `%`
+        // match other addresses.
+        expect(erasure).toMatch(/DELETE FROM "NotificationOutbox"\s+WHERE lower\("toEmail"\) = lower\(\$\{address\}\)/);
+        expect(erasure).not.toMatch(/mode:\s*'insensitive'/);
+    });
+});
+
+/**
+ * §8 — person references not spelled `…UserId`, and ADDRESSES.
+ *
+ * §2 and §7 select by the `…UserId` suffix, which misses an FK to `User`
+ * spelled `invitedById` or `reviewerId`, an id column with no FK at all, and
+ * every column holding an e-mail address, phone, contact, IP or sign-in
+ * identifier. Read from the SCHEMA TEXT: Prisma 7's DMMF carries neither
+ * `relationFromFields` nor `isRequired`, so a DMMF-based derivation of FKs
+ * returns nothing — the same blind spot the nullable check above records.
+ */
+describe('§8 other person references and address-like columns', () => {
+    const schemaFiles = collectSourceFiles({ roots: ['prisma/schema'], extensions: ['.prisma'], floor: 20 });
+    const ADDRESS = /(email|Email|phone|Phone|contact|Contact|ipAddress|IpAddress|Ip$|identifier)/;
+    const NOT_A_VALUE = /(Hash|Encrypted|At|Verified)$/;
+
+    const fkToUser: string[] = [];
+    const byId: string[] = [];
+    const addresses: string[] = [];
+    const allColumns = new Set<string>();
+    for (const file of schemaFiles) {
+        let model: string | null = null;
+        for (const line of readFileSync(file, 'utf8').split('\n')) {
+            const open = /^model (\w+) \{/.exec(line);
+            if (open) { model = open[1]!; continue; }
+            if (line.startsWith('}')) { model = null; continue; }
+            if (!model) continue;
+            const rel = /^\s+\w+\s+User\??\s+@relation\(.*fields:\s*\[([^\]]+)\]/.exec(line);
+            if (rel) {
+                for (const c of rel[1]!.split(',').map((x) => x.trim())) {
+                    if (!PERSON_COLUMN.test(c)) fkToUser.push(`${model}.${c}`);
+                }
+            }
+            const col = /^\s+(\w+)\s+(String|Json)\b/.exec(line);
+            if (!col) continue;
+            const name = col[1]!;
+            allColumns.add(`${model}.${name}`);
+            if (NOT_A_VALUE.test(name)) continue;
+            if (/ById$/.test(name)) byId.push(`${model}.${name}`);
+            if (ADDRESS.test(name)) addresses.push(`${model}.${name}`);
+        }
+    }
+    const population = [...new Set([...fkToUser, ...byId, ...addresses])].sort();
+
+    it('prints the three populations, with controls', () => {
+        console.log(
+            `[personal-data-refs] ${fkToUser.length} FKs to User not spelled …UserId, `
+            + `${byId.length} …ById columns, ${addresses.length} address-like columns; `
+            + `${population.length} distinct, ${Object.keys(OTHER_PERSON_REFERENCES).length} classified`,
+        );
+        // Controls: one of each kind the screening named.
+        expect(fkToUser).toContain('EvidenceReview.reviewerId');
+        expect(byId).toContain('EpordNotice.createdById');
+        expect(addresses).toContain('TenantInvite.email');
+        expect(addresses).toContain('UserSession.ipAddress');
+    });
+
+    it('classifies every member', () => {
+        expect(population.filter((k) => !OTHER_PERSON_REFERENCES[k])).toEqual([]);
+    });
+
+    it('has no entry naming a column the schema no longer has', () => {
+        expect(Object.keys(OTHER_PERSON_REFERENCES).filter((k) => !allColumns.has(k))).toEqual([]);
+    });
+
+    it('every entry carries a real reason', () => {
+        for (const [k, e] of Object.entries(OTHER_PERSON_REFERENCES)) {
+            expect([k, e.reason.length > 40]).toEqual([k, true]);
+        }
+    });
+
+    it('every CLEARED / DELETED / REVOKED entry is acted on by the erasure', () => {
+        const erasure = blankNonCode(
+            readFileSync(join(process.cwd(), 'src/app-layer/usecases/account-erasure.ts'), 'utf8'),
+        );
+        const unhandled: string[] = [];
+        for (const [k, e] of Object.entries(OTHER_PERSON_REFERENCES)) {
+            if (e.decision === 'KEEP' || e.decision === 'NOT_A_PERSON') continue;
+            const [model, column] = k.split('.') as [string, string];
+            const delegate = model[0]!.toLowerCase() + model.slice(1);
+            const viaRegistry = TENANT_SCOPED_BY_MODEL.get(model)?.action === 'DELETE_ROW'
+                || TENANT_SCOPED_BY_MODEL.get(model)?.action === 'REVOKE_SESSION';
+            const named = erasure.includes(`"${model}"`) || erasure.includes(`tx.${delegate}.`)
+                || (model === 'User' && /tx\.user\.update/.test(erasure));
+            const columnNamed = erasure.includes(column) || viaRegistry || model === 'User';
+            if (!(viaRegistry || (named && columnNamed))) unhandled.push(k);
+        }
+        expect(unhandled).toEqual([]);
     });
 });

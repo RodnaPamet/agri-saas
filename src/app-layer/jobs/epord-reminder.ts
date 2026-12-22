@@ -161,7 +161,9 @@ export async function processEpordReminders(
     const noticed = new Set(notices.map((n) => `${n.tenantId}:${dayKeyInTz(n.startAt, EPORD_TZ)}`));
 
     // Each farm's OWNER/ADMIN members, with their language and their switch.
-    const memberWhere: Prisma.TenantMembershipWhereInput = { tenantId: { in: tenantIds }, status: 'ACTIVE', role: { in: ['OWNER', 'ADMIN'] } };
+    // An erased account's sole-owner membership stays ACTIVE (last-OWNER
+    // trigger); it is never a recipient.
+    const memberWhere: Prisma.TenantMembershipWhereInput = { tenantId: { in: tenantIds }, status: 'ACTIVE', role: { in: ['OWNER', 'ADMIN'] }, user: { pseudonymisedAt: null } };
     if (tenantId) memberWhere.tenantId = tenantId;
     const admins = await db.tenantMembership.findMany({
         where: memberWhere,

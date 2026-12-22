@@ -115,6 +115,8 @@ export async function processTaskDueNotifications(
     const where: any = {
         deletedAt: null,
         assigneeUserId: { not: null },
+        // An erased assignee's tasks stay (farm records); they are not told.
+        assignee: { pseudonymisedAt: null },
         status: { notIn: [...TERMINAL_WORK_ITEM_STATUSES] },
         dueAt: { gte: horizonStart, lt: horizonEnd },
         // A recorded activity must never produce a due-date email. It cannot

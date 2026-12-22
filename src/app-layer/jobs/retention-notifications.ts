@@ -194,7 +194,7 @@ export async function runEvidenceRetentionNotifications(
                 });
             } else {
                 const members = await prisma.tenantMembership.findMany({
-                    where: { tenantId: ev.tenantId, role: { in: ['ADMIN', 'EDITOR'] } },
+                    where: { tenantId: ev.tenantId, role: { in: ['ADMIN', 'EDITOR'] }, user: { pseudonymisedAt: null } },
                     // `uiLanguage` — the expiry notice is written in each
                     // RECIPIENT's language (#694).
                     include: { user: { select: { email: true, name: true, uiLanguage: true } } },

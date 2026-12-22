@@ -40,12 +40,27 @@
  * DMMF probe reported them all nullable, which was wrong — Prisma 7 no longer
  * emits `isRequired`, so the property read as `undefined` for every field and
  * the probe returned the same answer whatever it was asked. Hence the two real
- * actions, `DELETE_ROW` and `PSEUDONYMISE_COLUMN`, and a registry that says
- * which applies where.
+ * actions on the tenantless list, `DELETE_ROW` and `PSEUDONYMISE_COLUMN`, and
+ * a registry that says which applies where.
+ *
+ * ## The tenant-scoped half (2026-12-22)
+ *
+ * `TENANT_SCOPED_PERSONAL_DATA` classifies every tenant-scoped person column:
+ * `DELETE_ROW`, `NULL_COLUMN`, `KEEP` (a farm record), `REVOKE_SESSION` (a
+ * session is revoked and stripped but kept — a missing row reads as not
+ * revoked) and `END_MEMBERSHIP` (certificates copied into the ДНЕВНИК first,
+ * then the membership cleared and ended, except a farm's only active owner).
+ * Rows keyed by ADDRESS — outbox, invitations, verification tokens — go by
+ * exact lower-cased equality. The exchange's contact text is cleared, and API
+ * keys the person created are revoked, because a key acts in its creator's
+ * name. `OTHER_PERSON_REFERENCES` records every other column that names or
+ * reaches a person. The whole transaction has an explicit 60 s budget.
  */
 import { randomUUID } from 'node:crypto';
 
 import type { Prisma } from '@prisma/client';
+import { PLATFORM_AUDIENCE_TYPES } from '@/app-layer/notifications/audience';
+import { invalidateSuspensionCache } from '@/lib/auth/suspension';
 
 import prisma from '@/lib/prisma';
 import { invalidateDeletionPendingCache } from '@/lib/auth/deletion-pending';
@@ -138,6 +153,8 @@ export interface ErasureOutcome {
     readonly diary: DiaryCopyOutcome;
     /** The person's farm memberships: cleared, ended, and sole-owner rows kept. */
     readonly memberships: MembershipOutcome;
+    /** API keys this person created, revoked because they act in their name. */
+    readonly apiKeysRevoked: number;
 }
 
 /**
@@ -178,6 +195,7 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
     let attachmentKeys: string[] = [];
     let diary: DiaryCopyOutcome = { entriesFilled: 0, linesWithoutEntry: 0 };
     let memberships: MembershipOutcome = { cleared: 0, ended: 0, soleOwnerKept: 0 };
+    let apiKeysRevoked = 0;
 
     const applied = await prisma.$transaction(async (tx) => {
         const existing = await tx.user.findUnique({
@@ -191,6 +209,12 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
         // BEFORE the registry loop, which overwrites the very authorship
         // columns these reads select by.
         attachmentKeys = await clearAuthoredMedia(tx, userId);
+        // Same ordering reason: the exchange's free-text CONTACT and display
+        // name are selected by the person columns the loop pseudonymises.
+        await clearExchangeContactText(tx, userId);
+        // An API key this person created authenticates AS them
+        // (`ctx.userId = createdById`), so it stops working with them.
+        apiKeysRevoked = await revokeCreatedApiKeys(tx, userId);
 
         // BEFORE the membership is touched: the ДНЕВНИК reads this person's
         // certificates from the live membership for entries that carry no
@@ -263,6 +287,21 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
         for (const entry of TENANT_SCOPED_PERSONAL_DATA) {
             // KEEP is a farm record; END_MEMBERSHIP is done above.
             if (entry.action === 'KEEP' || entry.action === 'END_MEMBERSHIP') continue;
+            if (entry.action === 'REVOKE_SESSION') {
+                // KEPT, revoked and stripped — see the registry entry. Two
+                // writes: one strips every row, one stamps only the rows not
+                // already revoked, so an earlier revocation keeps its reason.
+                const stripped = await tx.userSession.updateMany({
+                    where: { userId },
+                    data: { ipAddress: null, userAgent: null },
+                });
+                await tx.userSession.updateMany({
+                    where: { userId, revokedAt: null },
+                    data: { revokedAt: new Date(), revokedReason: 'account:erased' },
+                });
+                pseudonymised[entry.model] = (pseudonymised[entry.model] ?? 0) + stripped.count;
+                continue;
+            }
             const delegate = delegateFor(tx, entry.model);
             for (const column of entry.columns) {
                 if (entry.action === 'DELETE_ROW') {
@@ -278,18 +317,35 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
             }
         }
 
-        // The e-mail outbox has no person column — only the address, with the
-        // subject and body sent there. So it is keyed on the address read
-        // above, case-insensitively, before the tombstone replaces it.
-        // `toEmail` is a plaintext column on the legacy dual-write path, so
-        // this `where` reaches the stored value. Statements of reasons do not
-        // pass through this table (`statement-dispatch` sends directly) and are
-        // retained under Art 17(3)(b).
+        // The ADDRESS-keyed rows: the e-mail outbox (subject and body sent
+        // there), pending invitations to it, and sign-in verification tokens.
+        // None has a person column, so each is keyed on the address read
+        // above, before the tombstone replaces it.
+        //
+        // EXACT equality on the lower-cased value, in SQL. Prisma's
+        // `mode: 'insensitive'` compiles to ILIKE with the raw address, where
+        // `_` and `%` are wildcards: `ivan_petrov@…` would also delete
+        // `ivan.petrov@…`'s mail. `toEmail`, `TenantInvite.email`,
+        // `OrgInvite.email` and `VerificationToken.identifier` are plaintext
+        // columns, so the comparison reaches the stored value.
+        //
+        // Platform-audience mail (`PLATFORM_AUDIENCE_TYPES`, e.g. an insurance
+        // lead) is ABOUT a farm and addressed to platform staff, so it is not
+        // this person's even when their address is the staff one. Statements of
+        // reasons never pass through the outbox (`statement-dispatch` sends
+        // directly) and are retained under Art 17(3)(b).
         if (existing.email) {
-            const r = await tx.notificationOutbox.deleteMany({
-                where: { toEmail: { equals: existing.email, mode: 'insensitive' } },
-            });
-            deleted.NotificationOutbox = r.count;
+            const address = existing.email;
+            deleted.NotificationOutbox = await tx.$executeRaw`
+                DELETE FROM "NotificationOutbox"
+                WHERE lower("toEmail") = lower(${address})
+                  AND NOT ("type"::text = ANY(${[...PLATFORM_AUDIENCE_TYPES]}::text[]))`;
+            deleted.TenantInvite = await tx.$executeRaw`
+                DELETE FROM "TenantInvite" WHERE lower("email") = lower(${address})`;
+            deleted.OrgInvite = await tx.$executeRaw`
+                DELETE FROM "OrgInvite" WHERE lower("email") = lower(${address})`;
+            deleted.VerificationToken = await tx.$executeRaw`
+                DELETE FROM "VerificationToken" WHERE lower("identifier") = lower(${address})`;
         }
 
         await tx.user.update({
@@ -311,6 +367,12 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
         });
 
         return true;
+    }, {
+        // One person's rows across every farm, plus the diary copy: bounded,
+        // but more than the 5 s interactive default was sized for. A timeout
+        // rolls the whole erasure back and the sweep retries it.
+        timeout: ERASURE_TX_TIMEOUT_MS,
+        maxWait: ERASURE_TX_MAX_WAIT_MS,
     });
 
     // The avatar BYTES, after the commit (#3211) — a storage delete cannot be
@@ -319,6 +381,10 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
     // failure here leaves an object nothing links to any more (`image` is
     // NULL), and is logged rather than failing a completed erasure.
     if (applied) {
+        // The session gate refuses an erased account (`isAccountSuspended`
+        // reads `pseudonymisedAt`); drop any cached "not suspended" verdict so
+        // the refusal is immediate rather than after the cache TTL.
+        await invalidateSuspensionCache(userId).catch(() => undefined);
         try {
             await getStorageProvider().delete(avatarStorageKey(userId));
         } catch (err) {
@@ -355,10 +421,55 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
         blockedCount: Object.keys(blocked).length,
         diary,
         memberships,
+        apiKeysRevoked,
     });
 
-    return { userId, applied, deleted, pseudonymised, blocked, diary, memberships };
+    return { userId, applied, deleted, pseudonymised, blocked, diary, memberships, apiKeysRevoked };
 }
+
+/**
+ * The exchange's free text that names or reaches this person, cleared before
+ * the registry pseudonymises the columns these writes select by.
+ *
+ * `sellerDisplayName` is the public name on their listings, `sellerContact`
+ * and `inquirerContact` the phone or address they chose to reveal to the other
+ * farm on acceptance. The listings and inquiries themselves stay — they are
+ * the counterparty's record too — but none of these three outlives the
+ * person. All are nullable, and every reader already treats NULL as "not
+ * given".
+ */
+async function clearExchangeContactText(tx: TxClient, userId: string): Promise<void> {
+    await tx.exchangeListing.updateMany({
+        where: { sellerUserId: userId },
+        data: { sellerDisplayName: null, sellerContact: null },
+    });
+    await tx.exchangeInquiry.updateMany({
+        where: { inquirerUserId: userId },
+        data: { inquirerContact: null },
+    });
+}
+
+/**
+ * Revoke every API key this person created, and drop the last caller IP.
+ *
+ * `authenticateApiKey` builds its context with `userId: apiKey.createdById`,
+ * so a key outliving its creator would go on acting in the name of an erased
+ * account. Revoked rather than deleted: the row is the farm's record that a
+ * key existed and when it stopped.
+ */
+async function revokeCreatedApiKeys(tx: TxClient, userId: string): Promise<number> {
+    await tx.tenantApiKey.updateMany({ where: { createdById: userId }, data: { lastUsedIp: null } });
+    const r = await tx.tenantApiKey.updateMany({
+        where: { createdById: userId, revokedAt: null },
+        data: { revokedAt: new Date() },
+    });
+    return r.count;
+}
+
+/** The erasure transaction's budget: interactive default is 5 s. */
+export const ERASURE_TX_TIMEOUT_MS = 60_000;
+/** How long the erasure waits for a pool connection before giving up. */
+export const ERASURE_TX_MAX_WAIT_MS = 10_000;
 
 interface DiaryCopyOutcome {
     /** Diary entries that received a certificate value they lacked. */

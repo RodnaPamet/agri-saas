@@ -125,7 +125,10 @@ export async function processOutbox(
                 bcc: settings.complianceMailbox || undefined,
             });
 
-            await prisma.notificationOutbox.update({
+            // `updateMany`, not `update`: an erasure may delete this row while
+            // it is in flight, and a missing row must not throw into the
+            // catch below and from there out of the whole batch (2026-12-22).
+            await prisma.notificationOutbox.updateMany({
                 where: { id: row.id },
                 // `attempts` is NOT touched here — the claim above already
                 // spent it. Bumping again would double-count every send.
@@ -142,7 +145,7 @@ export async function processOutbox(
             const newAttempts = row.attempts + 1;
             const newStatus = newAttempts >= maxAttempts ? 'FAILED' : 'PENDING';
 
-            await prisma.notificationOutbox.update({
+            await prisma.notificationOutbox.updateMany({
                 where: { id: row.id },
                 data: {
                     status: newStatus,

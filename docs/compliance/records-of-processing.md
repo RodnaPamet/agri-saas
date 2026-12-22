@@ -89,7 +89,7 @@ them) or for ever.
 | Registry models | `Account`, `AuthSession`, `PasskeyCredential`, `PasskeyChallenge`, `PasswordResetToken`, `OrgMembership` |
 | Basis | Art 6(1)(b) — **lawyer** |
 | Recipients | X1, X3/X4 (verification and reset mail), X6/X7/X8 (sign-in) |
-| Retention | while the account exists; unverified accounts swept after 7 days (`UNVERIFIED_GRACE_DAYS`); reset tokens expire after 1 hour; erasure 30 days after request (`DELETION_GRACE_DAYS`). Sessions are valid while active: web 14 days (`SESSION_MAX_AGE_DAYS`), native 30 days idle, sliding (`SESSION_IDLE_MAX_AGE_DAYS`). **Expired and revoked `UserSession` rows (IP, user agent) are swept by no job** — they stay until the account is erased (gap G-08) |
+| Retention | while the account exists; unverified accounts swept after 7 days (`UNVERIFIED_GRACE_DAYS`); reset tokens expire after 1 hour; erasure 30 days after request (`DELETION_GRACE_DAYS`). Sessions are valid while active: web 14 days (`SESSION_MAX_AGE_DAYS`), native 30 days idle, sliding (`SESSION_IDLE_MAX_AGE_DAYS`). **Expired and revoked `UserSession` rows (IP, user agent) are swept by no job** (gap G-08). At erasure every session is revoked and its IP and user agent cleared, but the row is kept: the session check reads a missing row as not revoked |
 | Transfers | X6/X7/X8 — **TO CONFIRM** |
 
 ### P2 — Farm records (tenant data)
@@ -159,7 +159,7 @@ them) or for ever.
 | Categories | one image (metadata stripped, downscaled), locale; `AiUsageEvent` (token counts, model, random correlation id, `userId`) |
 | Basis | Art 6(1)(b) at the user's request — **lawyer**. Not sent until the person has agreed on the one-time AI screen (`User.aiConsentAt`, versioned; withdrawable on `/account/profile`) |
 | Recipients | X2 |
-| Retention | photo and hint: not stored. `AiUsageEvent`: **no automated deletion** — **TO CONFIRM** intended period |
+| Retention | photo and hint: not stored. `AiUsageEvent`: **no automated deletion** — **TO CONFIRM** intended period; the person's id is removed at erasure, the token totals stay |
 | Transfers | USA via X2 — **TO CONFIRM** mechanism |
 
 ### P8 — AI assistant, memory and document readers
@@ -167,10 +167,10 @@ them) or for ever.
 | | |
 |---|---|
 | Subjects | users; persons named in invoices or documents |
-| Categories | prompts, farm context, assistant memory facts (`AssistantMemoryFact`, exported and erased), invoice images |
+| Categories | prompts, farm context, assistant conversations and turns (`AssistantConversation` / `AssistantTurn`, per-farm encrypted; exported and deleted at erasure), assistant memory facts (`AssistantMemoryFact`, exported and erased), invoice images |
 | Basis | Art 6(1)(b) — **lawyer**. Every person-facing AI route, and memory extraction, waits for the one-time AI consent (`User.aiConsentAt`, versioned; withdrawable) |
 | Recipients | X2 (`AI_BACKEND=claude` in production) |
-| Retention | memory facts until erased; usage ledger **no automated deletion** |
+| Retention | conversations and memory facts until the person deletes them or the account; usage ledger **no automated deletion**, the person's id removed at erasure |
 | Transfers | USA via X2 — mechanism **TO CONFIRM** |
 
 ### P9 — Trust & safety: notices, moderation, statements, suspension
@@ -207,7 +207,7 @@ Not running: gated on the runtime flag `moderation.notice-score`, default OFF, u
 | Registry models | `PersonPushDeferral` (ERASE_ONLY) |
 | Basis | Art 6(1)(b) |
 | Recipients | X3/X4, X7, X9 |
-| Retention | deferrals until the 06:00 summary; outbox **TO CONFIRM** |
+| Retention | deferrals until the 06:00 summary; outbox **TO CONFIRM**. At erasure: push subscriptions, in-app notifications and settings are deleted, and every outbox row to the person's address (exact match, platform-audience mail excluded) |
 | Transfers | X7/X9 |
 
 ### P12 — Usage telemetry
@@ -239,7 +239,7 @@ Not running: gated on the runtime flag `moderation.notice-score`, default OFF, u
 | Categories | tenant `AuditLog` (hash-chained), `OrgAuditLog`, `PlatformAuditLog` |
 | Basis | Art 6(1)(c)/(f) — **lawyer** |
 | Recipients | X1; SIEM stream only if configured (opaque actor id, no free text) |
-| Retention | **no automated deletion**; never rewritten on erasure |
+| Retention | **no automated deletion**; never rewritten on erasure. Rows written before 2026-12-22 can hold a member's or invitee's e-mail address in their details, and stay; since then members are named by id and invitations by id or domain |
 
 ### P15 — Insurance and supplier leads
 
