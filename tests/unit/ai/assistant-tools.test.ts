@@ -123,6 +123,7 @@ jest.mock('@/lib/billing/entitlements', () => ({
 
 import { buildAssistantMessages } from '@/app-layer/ai/assistant/prompt';
 import { makeRequestContext } from '../../helpers/make-context';
+import { isScopableFamily } from '@/lib/auth/api-key-scope';
 import {
     ASSISTANT_TOOLS,
     runTool,
@@ -1109,5 +1110,47 @@ describe('a page link is for the app, not the reader (2026-11-20)', () => {
         expect(out.content).not.toContain('/farm-risk');
         expect(out.content).not.toContain('"route"');
         expect(out.content).toContain('Застраховка на посев');
+    });
+});
+
+/**
+ * An API key reaches the assistant with `assistant:write` alone, and that scope
+ * makes it an EDITOR — which every usecase here admits. So the key's own scopes
+ * have to bound what the tools read, or the assistant is a way round them.
+ */
+describe('an API key reads only what its scopes name', () => {
+    const keyCtx = (...apiKeyScopes: string[]) =>
+        makeRequestContext('EDITOR', { userId: 'u1', tenantId: 't1', apiKeyId: 'k1', apiKeyScopes });
+
+    beforeEach(() => {
+        jest.clearAllMocks();
+        assertModuleEnabled.mockResolvedValue(undefined);
+        listCostEntries.mockResolvedValue({ rows: [], totalCount: 0, truncated: false });
+    });
+
+    it('assistant:write alone cannot read the costs', async () => {
+        const r = await runTool(keyCtx('assistant:write'), 'list_cost_entries', '{}');
+        expect(r.ok).toBe(false);
+        expect(listCostEntries).not.toHaveBeenCalled();
+    });
+
+    it.each([['grain:read'], ['grain:*'], ['*']])('%s can', async (scope) => {
+        const r = await runTool(keyCtx('assistant:write', scope), 'list_cost_entries', '{}');
+        expect(r.ok).toBe(true);
+        expect(listCostEntries).toHaveBeenCalledTimes(1);
+    });
+
+    it('no key, `*` included, searches a person\'s past conversations', async () => {
+        const r = await runTool(keyCtx('*'), 'search_past_conversations', '{"query":"wheat"}');
+        expect(r.ok).toBe(false);
+        expect(r.content).toContain('API key');
+    });
+
+    it('every family a tool names is one a scope can name', () => {
+        const named = Object.values(ASSISTANT_TOOLS).flatMap((t) =>
+            t.keyScopes === 'person' ? [] : [...t.keyScopes],
+        );
+        expect(named.length).toBeGreaterThan(5);
+        expect(named.filter((f) => !isScopableFamily(f))).toEqual([]);
     });
 });
