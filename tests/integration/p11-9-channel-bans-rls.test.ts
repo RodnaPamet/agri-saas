@@ -243,11 +243,11 @@ describeFn('P11.9 — channel bans, moderation columns and slow mode', () => {
                 select: { id: true },
             });
             const ok = await readChannelAttachment(ctxFor(MEMBER), post.id);
-            // The key does not exist on disk; the stream is lazy, so swallow its
-            // error and close it before it can surface as an unhandled event.
-            ok.stream.on('error', () => undefined);
-            ok.stream.destroy();
+            // Admitted, and nothing is opened until the route asks: the key
+            // does not exist on disk, and the read neither touched it nor
+            // failed — the size is the one recorded at upload.
             expect(ok.mime).toBe('image/jpeg');
+            expect(ok.sizeBytes).toBe(10);
 
             const BANNED = await freshBanned('bytes');
             const err = await codeOf(readChannelAttachment(ctxFor(BANNED), post.id));

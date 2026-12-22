@@ -90303,6 +90303,17 @@
               }
             }
           },
+          "206": {
+            "description": "One byte range of the object. `Content-Range: bytes <start>-<end>/<size>` and `Content-Length` describe the slice.",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
           "400": {
             "description": "Invalid request body or query parameters.",
             "content": {
@@ -90342,6 +90353,9 @@
                 }
               }
             }
+          },
+          "416": {
+            "description": "Range Not Satisfiable: the range starts past the end of the object. No body; `Content-Range: bytes */<size>` gives the size."
           },
           "426": {
             "description": "Client too old — the declared `x-agrent-client-version` is below the supported floor. The request was not processed; it is NOT a payload rejection.",
@@ -91103,7 +91117,7 @@
       "get": {
         "operationId": "readChannelAttachment",
         "summary": "Serve a channel post's photograph or voice note",
-        "description": "MEMBERSHIP, which is NARROWER than the post itself. `channel_post_select` is public to any authenticated caller — nobody joins a channel they cannot look into first — so the post's text and even its storage key are readable by anybody signed in. The bytes are not, and the reason is the voice note rather than the photograph: a recording carries the speaker's VOICE, which is a different class of personal data from their words.\n\nSo a NON-MEMBER reading a channel gets a post whose text is there and whose media is 404. A client must not render a broken player or a placeholder for them.\n\nA REMOVED post serves nothing, for all three removal columns — the author's retraction, a moderator's decision and the auto-hide threshold — and the refusal is the same 404 a missing post gives, so neither answer says which.\n\n`Cache-Control: no-store`, so there is no ETag: these bytes must not sit in a shared cache on a phone that may be lost, sold or handed on, and no entry is added to the persistent-SWR allowlist. The content type is the SNIFFED one recorded at upload, served with `X-Content-Type-Options: nosniff`.",
+        "description": "MEMBERSHIP, which is NARROWER than the post itself. `channel_post_select` is public to any authenticated caller — nobody joins a channel they cannot look into first — so the post's text and even its storage key are readable by anybody signed in. The bytes are not, and the reason is the voice note rather than the photograph: a recording carries the speaker's VOICE, which is a different class of personal data from their words.\n\nSo a NON-MEMBER reading a channel gets a post whose text is there and whose media is 404. A client must not render a broken player or a placeholder for them.\n\nA REMOVED post serves nothing, for all three removal columns — the author's retraction, a moderator's decision and the auto-hide threshold — and the refusal is the same 404 a missing post gives, so neither answer says which.\n\n`Cache-Control: no-store`, so there is no ETag: these bytes must not sit in a shared cache on a phone that may be lost, sold or handed on, and no entry is added to the persistent-SWR allowlist. The content type is the SNIFFED one recorded at upload, served with `X-Content-Type-Options: nosniff`.\n\n**Byte ranges.** A single `Range: bytes=a-b` (or `a-`, or the suffix `-n`) is answered with `206 Partial Content`, `Content-Range` and that slice's `Content-Length` — what a media player needs to SEEK, and what iOS Safari's `bytes=0-1` probe needs before it will play audio at all. Every answer carries `Accept-Ranges: bytes` and `Content-Length`. Several ranges, or a malformed header, are answered with the whole object (a 200). `HEAD` returns the same status and headers with no body. Access is decided BEFORE any of this, so a refused caller gets the same 404 with or without a `Range`, and the cache headers are the same on every status.",
         "tags": [
           "Channels"
         ],
@@ -94277,7 +94291,7 @@
       "get": {
         "operationId": "readDirectPhoto",
         "summary": "Serve a conversation photograph",
-        "description": "Streams the stored image, as the type recorded at upload. **The gate is RLS, not a check in the route**: the storage key is resolved under a person context where `direct_message_select` admits a participant's rows and nobody else's, so a non-participant's lookup returns nothing and the empty result becomes the not-found. That is also what makes an orphaned object unreachable — the bytes are written before the row, and a key is only ever reached through a row.\n\n`no-store` and no ETag, unlike the avatar route: an avatar is low-sensitivity and shown across member lists, while a photograph sent privately must not sit in a shared cache on a phone that may be lost, sold or handed on.\n\nA RETRACTED message serves nothing. Deleting clears the attachment columns and removes the object, in that order, so the key stops resolving before the bytes go.",
+        "description": "Streams the stored image, as the type recorded at upload. **The gate is RLS, not a check in the route**: the storage key is resolved under a person context where `direct_message_select` admits a participant's rows and nobody else's, so a non-participant's lookup returns nothing and the empty result becomes the not-found. That is also what makes an orphaned object unreachable — the bytes are written before the row, and a key is only ever reached through a row.\n\n`no-store` and no ETag, unlike the avatar route: an avatar is low-sensitivity and shown across member lists, while a photograph sent privately must not sit in a shared cache on a phone that may be lost, sold or handed on.\n\nA RETRACTED message serves nothing. Deleting clears the attachment columns and removes the object, in that order, so the key stops resolving before the bytes go.\n\n**Byte ranges.** A single `Range: bytes=a-b` (or `a-`, or the suffix `-n`) is answered with `206 Partial Content`, `Content-Range` and that slice's `Content-Length` — what a media player needs to SEEK, and what iOS Safari's `bytes=0-1` probe needs before it will play audio at all. Every answer carries `Accept-Ranges: bytes` and `Content-Length`. Several ranges, or a malformed header, are answered with the whole object (a 200). `HEAD` returns the same status and headers with no body. Access is decided BEFORE any of this, so a refused caller gets the same 404 with or without a `Range`, and the cache headers are the same on every status.",
         "tags": [
           "Direct messages"
         ],
@@ -94294,6 +94308,17 @@
             "description": "The image bytes, as `image/jpeg`, `image/png` or `image/webp` — whichever the upload sniffed.",
             "content": {
               "application/json": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "One byte range of the object. `Content-Range: bytes <start>-<end>/<size>` and `Content-Length` describe the slice.",
+            "content": {
+              "application/octet-stream": {
                 "schema": {
                   "type": "string",
                   "format": "binary"
@@ -94340,6 +94365,9 @@
                 }
               }
             }
+          },
+          "416": {
+            "description": "Range Not Satisfiable: the range starts past the end of the object. No body; `Content-Range: bytes */<size>` gives the size."
           },
           "426": {
             "description": "Client too old — the declared `x-agrent-client-version` is below the supported floor. The request was not processed; it is NOT a payload rejection.",

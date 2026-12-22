@@ -19,6 +19,7 @@ import type {
     DownloadUrlOptions,
     UploadUrlOptions,
     SignedUploadTarget,
+    ByteRange,
 } from './types';
 
 const FILE_STORAGE_ROOT = env.FILE_STORAGE_ROOT || env.UPLOAD_DIR || '/tmp/uploads';
@@ -95,9 +96,10 @@ export class LocalStorageProvider implements StorageProvider {
         }
     }
 
-    readStream(pathKey: string): Readable {
+    readStream(pathKey: string, range?: ByteRange): Readable {
         const absPath = resolveStoragePath(pathKey);
-        return createReadStream(absPath);
+        // `start`/`end` are inclusive in `createReadStream`, as in HTTP.
+        return range ? createReadStream(absPath, { start: range.start, end: range.end }) : createReadStream(absPath);
     }
 
     async createSignedDownloadUrl(_pathKey: string, _opts?: DownloadUrlOptions): Promise<string> {
