@@ -56,7 +56,7 @@ import { cardVariants } from '@/components/ui/card';
 import { shareKit } from '@/lib/public-profile/share-links';
 import { CONSENT_TEXT_VERSION } from '@/lib/public-profile/consent';
 import { cn } from '@/lib/cn';
-import { PublicProfileMediaField, type FarmMedia } from './PublicProfileMediaField';
+import { PublicProfileLogoField } from './PublicProfileLogoField';
 
 /** The four `FarmBrand` columns an eye toggle can set (P6.6, #1815). */
 type HideColumn = 'hideTagline' | 'hideAbout' | 'hideOblast' | 'hideCrops';
@@ -197,13 +197,13 @@ export function PublicProfileClient({ baseUrl }: { baseUrl: string }) {
      * and snaps back if they cancel.
      */
     const [consentPending, setConsentPending] = useState(false);
-    // The logo and gallery as the editor holds them — owned here rather than
-    // by the media field so the live preview follows an upload at once.
-    const [media, setMedia] = useState<FarmMedia>({ logo: null, photos: [] });
+    // The logo as the editor holds it — owned here rather than by the logo
+    // field so the live preview follows an upload at once.
+    const [logo, setLogo] = useState<string | null>(null);
 
     const hydrate = useCallback((d: Draft | null) => {
         setDraft(d);
-        setMedia({ logo: d?.logoMediaHash ?? null, photos: d?.photoMediaHashes ?? [] });
+        setLogo(d?.logoMediaHash ?? null);
         setDisplayName(d?.displayName ?? '');
         setTagline(d?.tagline ?? '');
         setAbout(d?.about ?? '');
@@ -547,10 +547,10 @@ export function PublicProfileClient({ baseUrl }: { baseUrl: string }) {
                 </div>
             </section>
 
-            {/* ── logo and photos ── */}
-            <PublicProfileMediaField
-                media={media}
-                setMedia={setMedia}
+            {/* ── logo (no photos: owner ruling 2026-12-22) ── */}
+            <PublicProfileLogoField
+                logo={logo}
+                setLogo={setLogo}
                 apiUrl={apiUrl}
                 disabled={busy}
                 onSaved={load}
@@ -642,25 +642,24 @@ export function PublicProfileClient({ baseUrl }: { baseUrl: string }) {
                                     // invent a flag the allowlist says does
                                     // not exist.
                                     //
-                                    // Fed from the media field's LOCAL state,
-                                    // through the owner's own route: the
-                                    // public route answers only for a
-                                    // published hash, so a just-uploaded
-                                    // photo would be missing from the pane
-                                    // that claims to show the page.
+                                    // The logo is fed from the logo field's
+                                    // LOCAL state, through the owner's own
+                                    // route: the public route answers only
+                                    // for a published hash, so a just-
+                                    // uploaded logo would be missing from the
+                                    // pane that claims to show the page.
                                     //
                                     // Withheld exactly as the projection
-                                    // withholds them while a live page's
-                                    // consent predates the text naming
-                                    // images: a preview showing them would be
-                                    // believed.
+                                    // withholds it while a live page's
+                                    // consent predates the text naming the
+                                    // logo: a preview showing it would be
+                                    // believed. No photographs: the page
+                                    // shows none (owner ruling 2026-12-22).
                                     logoUrl:
-                                        media.logo && !draft?.imagesWithheld
-                                            ? apiUrl(`/farm-brand/media/${media.logo}`)
+                                        logo && !draft?.logoWithheld
+                                            ? apiUrl(`/farm-brand/media/${logo}`)
                                             : null,
-                                    photoUrls: draft?.imagesWithheld
-                                        ? []
-                                        : media.photos.map((h) => apiUrl(`/farm-brand/media/${h}`)),
+                                    photoUrls: [],
                                 }}
                                 labels={{
                                     oblastLine: visible.oblast
@@ -693,14 +692,14 @@ export function PublicProfileClient({ baseUrl }: { baseUrl: string }) {
                 {removedByModeration && (
                     <InlineNotice variant="warning">{t('removedByModeration')}</InlineNotice>
                 )}
-                {/* The page is live without its images because the recorded
-                    consent predates the text naming them (v3). The way back
+                {/* The page is live without its logo because the recorded
+                    consent predates the text naming it (v3). The way back
                     is the same consent panel turning visibility on raises —
                     confirming it records the current text and republishes. */}
-                {draft?.imagesWithheld && !consentPending && (
+                {draft?.logoWithheld && !consentPending && (
                     <InlineNotice variant="warning">
                         <span className="flex flex-col gap-tight">
-                            <span>{t('imagesWithheld')}</span>
+                            <span>{t('logoWithheld')}</span>
                             <span>
                                 <Button
                                     type="button"
@@ -711,7 +710,7 @@ export function PublicProfileClient({ baseUrl }: { baseUrl: string }) {
                                         setConsentPending(true);
                                     }}
                                 >
-                                    {t('imagesWithheldAction')}
+                                    {t('logoWithheldAction')}
                                 </Button>
                             </span>
                         </span>

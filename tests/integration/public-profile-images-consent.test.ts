@@ -1,13 +1,17 @@
 /**
- * Images reach a public farm page only under a consent text that names them —
- * owner ruling 2026-12-22.
+ * A public farm page shows a LOGO and no photographs, and the logo only under
+ * a consent text that names it — owner ruling 2026-12-22, "Only the logo, no
+ * photos for now".
  *
- * v1 and v2 listed the text fields and never the logo or the photographs, so
- * an agreement to either is not an agreement to publish a picture. The rule
- * lives in the ONE projection writer, so it is asserted here through the
- * product's own operations: a farm consented under v2 stays PUBLISHED with its
- * text and without its images, the editor is told (`imagesWithheld`), and
- * recording v3 brings the images onto the live page with no further call.
+ * v1 and v2 listed the text fields and never the logo, so an agreement to
+ * either is not an agreement to publish it. The rule lives in the ONE
+ * projection writer, so it is asserted here through the product's own
+ * operations: a farm consented under v2 stays PUBLISHED with its text and
+ * without its logo, the editor is told (`logoWithheld`), and recording v3
+ * brings the logo onto the live page with no further call.
+ *
+ * Photographs: none is published under any consent version, a stored gallery
+ * stays unpublished and unservable, and a direct API call cannot save one.
  *
  * Also the owner's preview read, which serves a farm its OWN uploads whether or
  * not they are published, and nobody else's.
@@ -106,62 +110,106 @@ describeIfDb('public-profile images and the consent text that names them', () =>
     }
 
     it('the current consent text is v3', () => {
-        // The copy that names the logo and photos ships with this version;
-        // a build rendering it under an older label would record agreement to
-        // a text that did not mention images.
+        // The copy that names the logo ships with this version; a build
+        // rendering it under an older label would record agreement to a text
+        // that did not mention it.
         expect(CONSENT_TEXT_VERSION).toBe('v3');
     });
 
-    it('a farm consented under v2 stays published WITHOUT its images, and v3 brings them back', async () => {
-        const { ctx, hashes } = await aFarm(3);
-        const [logo, ...photos] = hashes;
+    it('a farm consented under v2 stays published WITHOUT its logo, and v3 brings it back', async () => {
+        const { ctx, hashes } = await aFarm(1);
+        const [logo] = hashes;
         const handle = await publishUnder(ctx, 'v2');
 
-        await updateFarmBrand(ctx, { logoMediaHash: logo, photoMediaHashes: photos });
+        await updateFarmBrand(ctx, { logoMediaHash: logo });
 
         // Still public, text intact — nobody is unpublished by the bump.
         const before = await readPublicFarmProfile(handle);
         expect(before).not.toBeNull();
         expect(before?.displayName).toBe('Стопанство Снимка');
         expect(before?.tagline).toBe('Зърно');
-        // …and no image crossed.
+        // …and the logo did not cross.
         expect(before?.logoUrl).toBeNull();
-        expect(before?.photoUrls).toEqual([]);
         const row = await prisma.publicFarmProfile.findUnique({ where: { handle } });
         expect(row?.logoMediaHash).toBeNull();
-        expect(row?.photoMediaHashes).toEqual([]);
 
-        // The editor is told, and still holds the images to show the owner.
+        // The editor is told, and still holds the logo to show the owner.
         const draft = await readFarmBrandDraft(ctx);
-        expect(draft?.imagesWithheld).toBe(true);
+        expect(draft?.logoWithheld).toBe(true);
         expect(draft?.logoMediaHash).toBe(logo);
-        expect(draft?.photoMediaHashes).toEqual(photos);
 
         // Accepting v3 re-projects at once: no publish call follows it here.
         await recordFarmBrandConsent(ctx, { textVersion: 'v3' });
         const after = await readPublicFarmProfile(handle);
         expect(after?.logoUrl).toBe(publicMediaUrl(logo));
-        // No thumbnails were derived for these seeds, so the originals cross
-        // in the owner's order.
-        expect(after?.photoUrls).toEqual(photos.map(publicMediaUrl));
-        expect((await readFarmBrandDraft(ctx))?.imagesWithheld).toBe(false);
+        expect((await readFarmBrandDraft(ctx))?.logoWithheld).toBe(false);
     });
 
-    it('a farm published under v3 publishes its images on the next save', async () => {
-        const { ctx, hashes } = await aFarm(2);
+    it('a v3 farm with a logo shows it, on the page and through the public media route', async () => {
+        const { ctx, hashes } = await aFarm(1);
         const handle = await publishUnder(ctx, 'v3');
 
-        await updateFarmBrand(ctx, { logoMediaHash: hashes[0], photoMediaHashes: [hashes[1]] });
+        await updateFarmBrand(ctx, { logoMediaHash: hashes[0] });
 
         const page = await readPublicFarmProfile(handle);
         expect(page?.logoUrl).toBe(publicMediaUrl(hashes[0]));
-        expect(page?.photoUrls).toEqual([publicMediaUrl(hashes[1])]);
-        expect((await readFarmBrandDraft(ctx))?.imagesWithheld).toBe(false);
+        const served = await resolvePublicMedia(hashes[0]);
+        expect(served).not.toBeNull();
+        served?.stream.destroy();
+        expect((await readFarmBrandDraft(ctx))?.logoWithheld).toBe(false);
     });
 
-    it('re-consenting to an OLDER text takes the images back down', async () => {
+    it('a farm with STORED photo hashes shows none of them, under the current text', async () => {
+        // Rows that hold a gallery from before the ruling. Written to the
+        // column directly — the product can no longer put them there — and
+        // then a normal save re-projects the page.
+        const { ctx, hashes } = await aFarm(3);
+        const [logo, ...photos] = hashes;
+        const handle = await publishUnder(ctx, 'v3');
+        await prisma.farmBrand.update({
+            where: { tenantId: ctx.tenantId },
+            data: { photoMediaHashes: photos },
+        });
+        await updateFarmBrand(ctx, { logoMediaHash: logo });
+
+        const page = await readPublicFarmProfile(handle);
+        // The control: the same projection DID publish the logo.
+        expect(page?.logoUrl).toBe(publicMediaUrl(logo));
+        expect(page?.photoUrls).toEqual([]);
+        const row = await prisma.publicFarmProfile.findUnique({ where: { handle } });
+        expect(row?.photoMediaHashes).toEqual([]);
+        for (const h of photos) expect(await resolvePublicMedia(h)).toBeNull();
+
+        // Kept on the private row, and reported to the owner without a URL.
+        const draft = await readFarmBrandDraft(ctx);
+        expect(draft?.photoMediaHashes).toEqual(photos);
+        expect(draft?.photoUrls).toEqual([]);
+    });
+
+    it('a direct API call cannot save a photograph, and the refusal writes nothing', async () => {
+        const { ctx, hashes } = await aFarm(2);
+        const handle = await publishUnder(ctx, 'v3');
+
+        await expect(
+            updateFarmBrand(ctx, { logoMediaHash: hashes[0], photoMediaHashes: [hashes[1]] }),
+        ).rejects.toMatchObject({ code: 'FARM_BRAND_PHOTOS_UNAVAILABLE' });
+
+        // Refused WHOLE: the logo in the same request did not land either.
+        const brand = await prisma.farmBrand.findUniqueOrThrow({ where: { tenantId: ctx.tenantId } });
+        expect(brand.photoMediaHashes).toEqual([]);
+        expect(brand.logoMediaHash).toBeNull();
+        expect(await resolvePublicMedia(hashes[1])).toBeNull();
+        expect((await readPublicFarmProfile(handle))?.photoUrls).toEqual([]);
+
+        // The control: an EMPTY list is accepted — it is how stored photos are
+        // cleared — and the logo then saves.
+        await updateFarmBrand(ctx, { logoMediaHash: hashes[0], photoMediaHashes: [] });
+        expect((await readPublicFarmProfile(handle))?.logoUrl).toBe(publicMediaUrl(hashes[0]));
+    });
+
+    it('re-consenting to an OLDER text takes the logo back down', async () => {
         // A stale client that still renders v2 records v2. It must not leave
-        // pictures on a page the owner was last shown a text without them.
+        // a logo on a page the owner was last shown a text without it.
         const { ctx, hashes } = await aFarm(1);
         const handle = await publishUnder(ctx, 'v3');
         await updateFarmBrand(ctx, { logoMediaHash: hashes[0] });
@@ -176,7 +224,7 @@ describeIfDb('public-profile images and the consent text that names them', () =>
         await updateFarmBrand(ctx, { displayName: 'Чернова', logoMediaHash: hashes[0] });
         const draft = await readFarmBrandDraft(ctx);
         expect(draft?.logoMediaHash).toBe(hashes[0]);
-        expect(draft?.imagesWithheld).toBe(false);
+        expect(draft?.logoWithheld).toBe(false);
     });
 
     describe('the owner preview read', () => {
@@ -210,23 +258,23 @@ describeIfDb('public-profile images and the consent text that names them', () =>
 
     /**
      * The coordinator's condition for shipping uploads (2026-12-22): every way
-     * a page leaves public view must take its IMAGES with it, not only its
+     * a page leaves public view must take its LOGO with it, not only its
      * text. The public media route serves a hash only while a published
      * projection references it, so each case asserts on `resolvePublicMedia`
      * — the function behind `/api/public/media/{hash}` — with a positive
      * control first, because "null" also describes a route that never served
      * anything.
      */
-    describe('the images leave public view with the page', () => {
+    describe('the logo leaves public view with the page', () => {
         const ACTOR = { kind: 'platform-key', generation: 'current' } as const;
 
         async function aLiveFarmWithImages() {
-            const { ctx, hashes } = await aFarm(2);
+            const { ctx, hashes } = await aFarm(1);
             await prisma.tenantMembership.create({
                 data: { tenantId: ctx.tenantId, userId: ctx.userId, role: 'OWNER', status: 'ACTIVE' },
             });
             const handle = await publishUnder(ctx, 'v3');
-            await updateFarmBrand(ctx, { logoMediaHash: hashes[0], photoMediaHashes: [hashes[1]] });
+            await updateFarmBrand(ctx, { logoMediaHash: hashes[0] });
             for (const h of hashes) {
                 const served = await resolvePublicMedia(h);
                 expect(served).not.toBeNull(); // the control
@@ -263,7 +311,7 @@ describeIfDb('public-profile images and the consent text that names them', () =>
             expect(brand.published).toBe(false);
         }, 60_000);
 
-        it('CONTROL: a co-owner who stays keeps the page and its images up', async () => {
+        it('CONTROL: a co-owner who stays keeps the page and its logo up', async () => {
             const { ctx, hashes, handle } = await aLiveFarmWithImages();
             const other = `u-${randomUUID()}`;
             const email = `${other}@example.test`;

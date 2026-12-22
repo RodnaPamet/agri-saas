@@ -4056,34 +4056,53 @@ because every publish write is `assertCanAdmin`, and for a flag that is off,
 because a prompt toward a dark surface advertises it. Funnel counters:
 `profile_prompt_shown`, `profile_published` — no ids.
 
-### Public-profile images, and the consent text that has to name them
+### The public-profile logo — and no photographs, by one constant
 
-Owner ruling 2026-12-22: the editor at `/admin/public-profile` uploads a logo
-and up to six photos (`PublicProfileMediaField`). It uses the existing upload,
-`POST /farm-brand/media`, which scans the image, strips EXIF/GPS and accepts
-rasters only, then `PUT /farm-brand` with `logoMediaHash` /
-`photoMediaHashes`. **The list is REPLACED on every save**, so removing or
-reordering a photo means sending the whole list. Removal goes through the undo
-toast. During that window the photo sits in a pending set that every save
-subtracts, because the draft reload after any save would otherwise put it back.
+The editor at `/admin/public-profile` uploads a LOGO (`PublicProfileLogoField`)
+and nothing else. Owner ruling 2026-12-22, asked whether the consent text should
+name the logo and photographs: **"Only the logo, no photos for now".** The
+upload is the existing `POST /farm-brand/media` (scanned, EXIF/GPS stripped,
+raster only), then `PUT /farm-brand` with `logoMediaHash` alone. Removal goes
+through the undo toast. The commit clears the logo only if it is still the one
+removed, so a logo uploaded during the window survives its predecessor's
+removal.
 
-**`CONSENT_TEXT_VERSION` is `v3`, and images cross only under v3 or later.**
-v1 and v2 never named the logo or the photos. `projectionPayload` therefore
-withholds both image columns unless `consentCoversImages(consentTextVersion)`
-holds. The check runs in the one projection writer, so no client can publish a
-picture under an older agreement. A v2 farm stays PUBLISHED with its text and
-without its images. Nobody is unpublished by the bump. The draft reports
-`imagesWithheld`, and the editor offers the consent panel. Recording consent on
-a published farm REPROJECTS at once, so v3 brings the images back with no
-publish call. Re-consenting to an older text takes them down again.
+**Photographs are off by ONE constant, `FIRST_CONSENT_VERSION_NAMING_PHOTOS`
+(`null`) in `src/lib/public-profile/consent.ts`.** While it is `null`:
+- `projectionPayload` publishes `photoMediaHashes: []` under EVERY consent
+  version, so `/api/public/media` serves no photograph;
+- `PUT /farm-brand` REFUSES a non-empty `photoMediaHashes` with
+  `FARM_BRAND_PHOTOS_UNAVAILABLE`. It refuses rather than stores-and-withholds,
+  because a 200 would tell a client its photograph is on the page. `[]` is
+  accepted and clears stored ones;
+- rows that already hold photo hashes keep them, unpublished, and the draft
+  reports them with no URL.
+
+Turning photographs on means setting that constant to the version of a NEW
+consent text that names them, in the same change that writes the text and bumps
+`CONSENT_TEXT_VERSION`. Never set it on its own. The gallery mechanism (thumbnails,
+order, the eager first row) is intact and pinned by tests that switch the
+constant on locally. `scripts/seed-lighthouse-media.mjs` still seeds six
+photographs into `/f/lighthouse`'s projection directly, so the LCP budget keeps
+measuring the heavier page the mechanism would produce.
+
+**`CONSENT_TEXT_VERSION` is `v3`, and the logo crosses only under v3 or later.**
+v1 and v2 never named it. `projectionPayload` withholds it unless
+`consentCoversLogo(consentTextVersion)` holds. The check runs in the one
+projection writer, so no client can publish a logo under an older agreement. A
+v2 farm stays PUBLISHED with its text and without its logo. Nobody is
+unpublished by the bump. The draft reports `logoWithheld`, and the editor offers
+the consent panel. Recording consent on a published farm REPROJECTS at once, so
+v3 brings the logo back with no publish call. Re-consenting to an older text
+takes it down again.
 
 **The editor previews through `GET /farm-brand/media/{hash}`, not the public
 route.** `/api/public/media/{hash}` answers only for a hash a PUBLISHED
-projection references. Through it, a just-uploaded photo, an unpublished page
-and a withheld image would all show as broken boxes. The owner route
-authorises by OWNERSHIP (tenant RLS plus an explicit `tenantId`, `domain:
-farm-media`, `STORED`). It is scan-gated and raster-only, and it answers
-`private` caching. Another farm's hash and a made-up one get the same 404.
+projection references. Through it, a just-uploaded logo, an unpublished page and
+a withheld logo would all show as broken boxes. The owner route authorises by
+OWNERSHIP (tenant RLS plus an explicit `tenantId`, `domain: farm-media`,
+`STORED`). It is scan-gated and raster-only, and it answers `private` caching.
+Another farm's hash and a made-up one get the same 404.
 ### #2772 — the share kit, and why a listing shares its FARM's page
 
 Owner ruling 2026-12-20: **share kit only**. There is no `/go` resolver; do not
@@ -4347,7 +4366,7 @@ case is `withdrawPagesWithoutAccountableOwnerOnTx`, called by `suspendAccountOnT
 and, since 2026-12-22, by `requestAccountDeletionOnTx`, so #1655's "stops being
 visible straight away" covers the farm page too. A co-owner in good standing
 keeps the page up. Lifting a suspension or cancelling a deletion does not
-republish. The logo and photos go with the page in every case, because
+republish. The logo goes with the page in every case, because
 `/api/public/media` serves a hash only while a projection references it.
 
 **A notice names a HANDLE; a decision acts on the FARM.** The handle is the

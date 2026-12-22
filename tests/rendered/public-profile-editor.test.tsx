@@ -72,7 +72,7 @@ const DRAFT = {
     // and whether a live page is missing its images under an older consent.
     logoMediaHash: null as string | null,
     photoMediaHashes: [] as string[],
-    imagesWithheld: false,
+    logoWithheld: false,
     removedByModeration: false,
 };
 
@@ -215,7 +215,7 @@ describe('the public-profile editor', () => {
         expect(consentAt).toBeLessThan(publishAt);
         // And the recorded version is the one this build rendered, not a
         // hard-coded string that could drift from the text on screen. `v3`
-        // since the logo and photos joined the text (2026-12-22) — and the
+        // since the logo joined the text (2026-12-22) — and the
         // bump is what makes every v1/v2 consent re-ask (see the stale test
         // below).
         expect(String(calls[consentAt].init?.body)).toContain('"v3"');
@@ -473,102 +473,32 @@ describe('the public-profile editor', () => {
             expect(screen.getByTestId('public-farm-about')).toBeInTheDocument();
         });
 
-        it('previews the IMAGES the page would show — P6.3 (#1812)', async () => {
+        it('previews the LOGO the page would show, and no gallery — owner ruling 2026-12-22', async () => {
             // The property this shared component exists for, applied to media.
-            // A preview that showed the text but not the pictures would be a
-            // preview that lies about the page, and it would lie in the
-            // direction nobody checks: the owner sees their photographs
-            // missing and concludes publishing is broken.
-            // Through the OWNER's route since the upload field landed
-            // (2026-12-22): the public route answers only for a published
-            // hash, so a just-uploaded photo would be a broken box here.
-            const own = (h: string) => `/api/t/acme/farm-brand/media/${h}`;
+            // A preview that showed the text but not the logo would lie about
+            // the page in the direction nobody checks.
+            //
+            // Through the OWNER's route: the public route answers only for a
+            // published hash, so a just-uploaded logo would be a broken box.
+            //
+            // The draft also holds two photographs stored before the ruling.
+            // The page shows none ("Only the logo, no photos for now"), so the
+            // preview must not either — a preview showing them would be
+            // believed. The gallery's own loading contract is held by
+            // `public-farm-body.test.tsx`, which renders that component direct.
             const logoMediaHash = 'a'.repeat(64);
-            const photoMediaHashes = ['b'.repeat(64), 'c'.repeat(64), 'd'.repeat(64)];
-            const logoUrl = own(logoMediaHash);
-            // THREE, not two, so the eager/lazy SPLIT is observable here.
-            // `EAGER_PHOTO_COUNT` is 2, so a two-photo farm puts every
-            // thumbnail in the first row and the loading assertion below
-            // would pass over a degenerate case — blind to the preview
-            // showing a different contract from the page for the DEFERRED
-            // photographs, which is the half with a mechanism riding on it.
-            const photoUrls = photoMediaHashes.map(own);
+            const photoMediaHashes = ['b'.repeat(64), 'c'.repeat(64)];
             mockFetch([{ ok: true, body: { ...DRAFT, logoMediaHash, photoMediaHashes } }]);
             render(<PublicProfileClient baseUrl={BASE} />);
 
             const logo = await screen.findByTestId('public-farm-logo');
-            expect(logo.querySelector('img')).toHaveAttribute('src', logoUrl);
+            const img = logo.querySelector('img');
+            expect(img).toHaveAttribute('src', `/api/t/acme/farm-brand/media/${logoMediaHash}`);
+            expect(img?.getAttribute('alt') ?? '').not.toBe('');
+            expect(img).toHaveAttribute('loading', 'eager');
+            expect(img?.getAttribute('fetchpriority') ?? img?.getAttribute('fetchPriority')).toBeFalsy();
 
-            const gallery = screen.getByTestId('public-farm-photos');
-            const imgs = [...gallery.querySelectorAll('img')];
-            expect(imgs.map((i) => i.getAttribute('src'))).toEqual(photoUrls);
-
-            // ALT TEXT is PRESENT and non-empty on every image. An image
-            // with no alt is an accessibility defect on any page and a
-            // reported one on a page a crawler reads.
-            //
-            // Its WORDING is deliberately not asserted here: this suite's
-            // `next-intl` mock is `t = (key) => key`, so the alt comes back as
-            // `"logoAlt"` and neither the interpolated farm name nor the
-            // gallery's numbering is observable. Asserting
-            // `stringContaining('1')` against that would be a test of the mock.
-            // The catalogue's own gate (`scripts/i18n-diff.mjs`) is what keeps
-            // bg and en agreeing on those placeholders.
-            for (const img of [logo.querySelector('img'), ...imgs]) {
-                expect(img?.getAttribute('alt') ?? '').not.toBe('');
-            }
-
-            // LOADING strategy, which is a performance contract rather than a
-            // detail: `/f/.*` is gated on LCP, and the preview must show the
-            // contract the real page ships or it is previewing a different
-            // page.
-            //
-            // CORRECTED for #2251. The reasoning here used to be that the
-            // gallery must be lazy or "six photographs compete with the
-            // heading for that budget". They were all lazy and they competed
-            // anyway: `loading="lazy"` delays the REQUEST, it does not take an
-            // in-viewport image out of the LCP candidates, and the measured
-            // LCP element was a gallery thumbnail in 20 of 20 runs across four
-            // jobs. The bound named there was stale as well — 3,800 ms, not
-            // 2,200 ms.
-            //
-            // A priority hint on the first thumbnail was then tried, merged
-            // and measured, and it does NOTHING: Chrome already assigns all
-            // seven media requests `High`, and the LCP median did not move
-            // (3414/3421 ms with it, 3365/3331 ms without). The ~395 ms per
-            // finishing place is six route handlers at two queries each under
-            // a 4x CPU throttle — server cost, which no fetch priority
-            // reaches.
-            //
-            // So the contract is: logo eager, gallery lazy, and NOTHING
-            // claiming a hint. The last is the assertion with teeth — it fails
-            // if the hint returns, which sends the reader to the measurement.
-            // CORRECTED AGAIN for #1814, and it is a third measurement rather
-            // than a rethink. Everything above is about `fetchPriority` and
-            // still holds; "gallery lazy" was riding on it and never had a
-            // measurement of its own. `loading` decides WHEN a request is
-            // dispatched, `fetchPriority` the ORDER of ones already in flight —
-            // and the dispatch wait was priced on main `906d11a83` at Load
-            // Delay 1705 ms of a 3326 ms LCP, `lcp-lazy-loaded` scoring 0 in
-            // all five runs.
-            //
-            // Contract: logo eager; the FIRST ROW eager because it is visible;
-            // the DEFERRED photographs lazy because a collapsed `<details>`
-            // gives them no box and an image with no box is never fetched; and
-            // NOTHING claiming a hint. The split is what keeps this preview
-            // honest about which page it is previewing.
-            expect(logo.querySelector('img')).toHaveAttribute('loading', 'eager');
-            const EAGER_ROW = 2;
-            expect(imgs.map((i) => i.getAttribute('loading'))).toEqual(
-                photoUrls.map((_, i) => (i < EAGER_ROW ? 'eager' : 'lazy')),
-            );
-            // Both arms non-empty, so neither can go vacuous if the fixture or
-            // the constant moves.
-            expect(photoUrls.length).toBeGreaterThan(EAGER_ROW);
-            const claimants = [logo.querySelector('img'), ...imgs].filter(
-                (i) => i?.getAttribute('fetchpriority') ?? i?.getAttribute('fetchPriority'),
-            );
-            expect(claimants).toEqual([]);
+            expect(screen.queryByTestId('public-farm-photos')).toBeNull();
         });
 
         it('renders NO image boxes when the farm has none', async () => {
@@ -700,24 +630,24 @@ describe('the public-profile editor', () => {
         });
     });
 
-    describe('logo and photos (owner ruling 2026-12-22)', () => {
+    describe('the logo, and no photographs (owner ruling 2026-12-22)', () => {
         const LOGO = 'a'.repeat(64);
         const P1 = 'b'.repeat(64);
-        const P2 = 'c'.repeat(64);
 
-        it('uploads, THEN saves the list with the new hash — the upload alone publishes nothing', async () => {
+        it('uploads, THEN saves the logo hash — and never sends photographs', async () => {
             const NEW = 'e'.repeat(64);
             const calls = mockFetch([
+                // A row holding a photograph stored before the ruling.
                 { ok: true, body: { ...DRAFT, photoMediaHashes: [P1] } },
-                { ok: true, body: { hash: NEW, mimeType: 'image/jpeg', sizeBytes: 10, fileRecordId: 'f1' } },
+                { ok: true, body: { hash: NEW, mimeType: 'image/png', sizeBytes: 10, fileRecordId: 'f1' } },
                 { ok: true, body: { created: false, reprojected: false } },
-                { ok: true, body: { ...DRAFT, photoMediaHashes: [P1, NEW] } },
+                { ok: true, body: { ...DRAFT, logoMediaHash: NEW, photoMediaHashes: [P1] } },
             ]);
             render(<PublicProfileClient baseUrl={BASE} />);
             await visibilitySwitch();
 
-            const file = new File(['x'], 'field.jpg', { type: 'image/jpeg' });
-            await userEvent.upload(screen.getByLabelText('photoAdd'), file);
+            const file = new File(['x'], 'logo.png', { type: 'image/png' });
+            await userEvent.upload(screen.getByLabelText('logoUpload'), file);
 
             await waitFor(() => {
                 expect(calls.filter((c) => c.init?.method === 'PUT')).toHaveLength(1);
@@ -726,35 +656,21 @@ describe('the public-profile editor', () => {
             const save = calls.findIndex((c) => c.url.endsWith('/farm-brand') && c.init?.method === 'PUT');
             expect(calls[upload].init?.method).toBe('POST');
             expect(upload).toBeLessThan(save);
-            // The WHOLE list, in order, with the new photo last.
-            expect(JSON.parse(String(calls[save].init?.body))).toEqual({
-                logoMediaHash: null,
-                photoMediaHashes: [P1, NEW],
-            });
+            // The logo alone: `photoMediaHashes` omitted, so the server
+            // leaves stored ones untouched and has nothing to refuse.
+            expect(JSON.parse(String(calls[save].init?.body))).toEqual({ logoMediaHash: NEW });
         });
 
-        it('reorders by saving the swapped list', async () => {
-            const calls = mockFetch([
-                { ok: true, body: { ...DRAFT, logoMediaHash: LOGO, photoMediaHashes: [P1, P2] } },
-                { ok: true, body: { created: false, reprojected: false } },
-                { ok: true, body: { ...DRAFT, logoMediaHash: LOGO, photoMediaHashes: [P2, P1] } },
-            ]);
+        it('offers no photograph control at all', async () => {
+            mockFetch([{ ok: true, body: { ...DRAFT, logoMediaHash: LOGO, photoMediaHashes: [P1] } }]);
             render(<PublicProfileClient baseUrl={BASE} />);
-            // The FIRST photo's «later» — the last photo's is disabled.
-            const [later] = await screen.findAllByRole('button', { name: 'photoMoveLater' });
-            await userEvent.click(later);
-
-            await waitFor(() => {
-                expect(calls.some((c) => c.init?.method === 'PUT')).toBe(true);
-            });
-            const save = calls.find((c) => c.init?.method === 'PUT');
-            expect(JSON.parse(String(save?.init?.body))).toEqual({
-                logoMediaHash: LOGO,
-                photoMediaHashes: [P2, P1],
-            });
+            // The control: the logo control IS there.
+            expect(await screen.findByLabelText('logoReplace')).toBeInTheDocument();
+            expect(document.getElementById('public-profile-photo-input')).toBeNull();
+            expect(screen.queryByText(/photo/i)).toBeNull();
         });
 
-        it('says when a live page is missing its images, and the action raises the consent text', async () => {
+        it('says when a live page is missing its logo, and the action raises the consent text', async () => {
             const live = {
                 ...DRAFT,
                 published: true,
@@ -762,25 +678,25 @@ describe('the public-profile editor', () => {
                 consentedAt: '2026-10-15T00:00:00Z',
                 consentTextVersion: 'v2',
                 logoMediaHash: LOGO,
-                imagesWithheld: true,
+                logoWithheld: true,
             };
             mockFetch([{ ok: true, body: live }]);
             render(<PublicProfileClient baseUrl={BASE} />);
 
-            expect(await screen.findByText('imagesWithheld')).toBeInTheDocument();
-            // The preview withholds them too — it shows what a visitor sees.
+            expect(await screen.findByText('logoWithheld')).toBeInTheDocument();
+            // The preview withholds it too — it shows what a visitor sees.
             expect(screen.queryByTestId('public-farm-logo')).not.toBeInTheDocument();
 
-            await userEvent.click(screen.getByRole('button', { name: 'imagesWithheldAction' }));
+            await userEvent.click(screen.getByRole('button', { name: 'logoWithheldAction' }));
             expect(await screen.findByText('consentBody')).toBeInTheDocument();
-            expect(screen.queryByText('imagesWithheld')).not.toBeInTheDocument();
+            expect(screen.queryByText('logoWithheld')).not.toBeInTheDocument();
         });
 
         it('CONTROL: no notice when nothing is withheld', async () => {
             mockFetch([{ ok: true, body: { ...DRAFT, published: true, logoMediaHash: LOGO } }]);
             render(<PublicProfileClient baseUrl={BASE} />);
             expect(await screen.findByTestId('public-farm-logo')).toBeInTheDocument();
-            expect(screen.queryByText('imagesWithheld')).not.toBeInTheDocument();
+            expect(screen.queryByText('logoWithheld')).not.toBeInTheDocument();
         });
     });
 });

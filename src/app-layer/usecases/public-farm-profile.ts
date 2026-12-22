@@ -73,7 +73,7 @@ import {
     suggestHandles,
 } from '@/lib/public-profile/handle';
 import { publicProfileUrl } from '@/lib/public-profile/share-links';
-import { consentCoversImages } from '@/lib/public-profile/consent';
+import { consentCoversLogo, photosAvailable } from '@/lib/public-profile/consent';
 import { getAppBaseUrl } from '@/lib/auth/app-base-url';
 
 export interface ProjectionResult {
@@ -1069,6 +1069,19 @@ export async function updateFarmBrand(
     // Media hashes — P6.3 (#1812). Not a `!== undefined` passthrough like the
     // fields above, because which hashes a tenant may publish is a database
     // question: see `assertPublishableMediaHashes`, and the cap below.
+    // Photographs are not offered while no consent text names them (owner
+    // ruling 2026-12-22, see `FIRST_CONSENT_VERSION_NAMING_PHOTOS`). REFUSED
+    // rather than stored and withheld: a client that saved a gallery and got
+    // a 200 would believe it was on the page. An empty list is accepted —
+    // it clears photographs stored before the ruling, which is a removal.
+    if (input.photoMediaHashes !== undefined
+        && input.photoMediaHashes.length > 0
+        && !photosAvailable()) {
+        throw codedBadRequest(
+            'FARM_BRAND_PHOTOS_UNAVAILABLE',
+            'A public profile cannot show photographs yet.',
+        );
+    }
     if (input.photoMediaHashes !== undefined
         && input.photoMediaHashes.length > FARM_BRAND_MAX_PHOTOS) {
         throw codedBadRequest(
@@ -1290,19 +1303,19 @@ export async function readFarmBrandDraft(ctx: RequestContext): Promise<{
     photoUrls: string[];
     /**
      * The media HASHES the draft holds, in order — what the editor sends back
-     * on save to replace, remove or reorder an image (owner ruling
-     * 2026-12-22). A hash is an identity to assign, not a credential: the
+     * on save to replace or remove the logo (2026-12-22). Photographs are not
+     * offered yet; stored ones are reported so a client can clear them. A hash is an identity to assign, not a credential: the
      * public URL above already carries it, and the owner's preview route
      * serves only this farm's own uploads.
      */
     logoMediaHash: string | null;
     photoMediaHashes: string[];
     /**
-     * The page is live and holds images that are NOT on it, because the
-     * recorded consent predates the text that names images (v3). The editor
+     * The page is live and holds a logo that is NOT on it, because the
+     * recorded consent predates the text that names the logo (v3). The editor
      * asks the owner to accept the current text; nothing else is withheld.
      */
-    imagesWithheld: boolean;
+    logoWithheld: boolean;
     /**
      * A moderator has taken the page down (owner ruling 2026-12-21). A
      * boolean, not the timestamp: the editor needs to say why «Публикувай»
@@ -1355,23 +1368,27 @@ export async function readFarmBrandDraft(ctx: RequestContext): Promise<{
 
     // The URLs are mapped for the preview, which renders the SHARED
     // `PublicFarmBody` and so receives what the page receives. The hashes
-    // cross as well since the editor gained its upload field (2026-12-22):
-    // they are what a save sends back, and the editor has to know the hashes
-    // of images uploaded in an earlier session to remove or reorder them.
+    // cross as well since the editor gained its logo field (2026-12-22): a
+    // save sends the logo hash back, and the editor has to know the hash of a
+    // logo uploaded in an earlier session to replace or remove it.
+    //
+    // Stored photograph hashes are reported (they are the owner's data, and
+    // `photoMediaHashes: []` is how a client clears them) but get no URL while
+    // photographs are unavailable: the public route would not serve them, so
+    // a URL there would be a broken image in the preview.
     const { logoMediaHash, photoMediaHashes, removedByModerationAt, ...rest } = row;
-    const hasImages = logoMediaHash !== null || photoMediaHashes.length > 0;
     return {
         ...rest,
         logoMediaHash,
         photoMediaHashes,
-        imagesWithheld:
+        logoWithheld:
             row.published
             && removedByModerationAt === null
-            && hasImages
-            && !consentCoversImages(row.consentTextVersion),
+            && logoMediaHash !== null
+            && !consentCoversLogo(row.consentTextVersion),
         removedByModeration: removedByModerationAt !== null,
         logoUrl: logoMediaHash ? publicMediaUrl(logoMediaHash) : null,
-        photoUrls: photoMediaHashes.map(publicMediaUrl),
+        photoUrls: photosAvailable() ? photoMediaHashes.map(publicMediaUrl) : [],
     };
 }
 
