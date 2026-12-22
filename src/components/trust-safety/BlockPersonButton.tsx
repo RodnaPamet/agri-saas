@@ -64,13 +64,65 @@ export function BlockPersonButton({
 }: BlockPersonButtonProps) {
     const t = useTranslations('trustSafety.blockPerson');
     const [open, setOpen] = useState(false);
-    const [busy, setBusy] = useState(false);
-    const [error, setError] = useState<string | null>(null);
 
     // With the flag off there is no control at all. Not a disabled button: a
     // disabled control advertises a feature that does not exist yet, which is
     // the opposite of a dark launch.
     if (!enabled) return null;
+
+    return (
+        <>
+            <Button variant="secondary" size="sm" onClick={() => setOpen(true)}>
+                {blocked ? t('unblockTrigger') : t('trigger')}
+            </Button>
+            <BlockPersonDialog
+                open={open}
+                setOpen={setOpen}
+                blockedUserId={blockedUserId}
+                blocked={blocked}
+                onChanged={onChanged}
+            />
+        </>
+    );
+}
+
+export interface BlockPersonDialogProps {
+    open: boolean;
+    setOpen: (open: boolean) => void;
+    blockedUserId: string;
+    blocked?: boolean;
+    onChanged?: () => void;
+    /**
+     * Where the block is being made from. `'channel'` adds the one effect a
+     * DM-shaped explanation does not mention: the person's channel posts stop
+     * appearing for the blocker (`blockedByMe` filters the feed, the thread
+     * and search IN the query). Same block, same row, same route — the copy
+     * names the effect the reader is about to see.
+     */
+    context?: 'conversation' | 'channel';
+}
+
+/**
+ * The dialog alone, CONTROLLED, for a surface whose trigger is not this
+ * file's button — a channel post's per-message control (pre-launch ruling
+ * 2026-12-21). One dialog and one write path, so the two triggers cannot say
+ * different things about what a block does.
+ *
+ * Deliberately NOT flag-aware: the CALLER decides whether to offer a trigger
+ * at all, from the same server-resolved `social.person-blocks`, and the route
+ * refuses independently when the flag is off.
+ */
+export function BlockPersonDialog({
+    open,
+    setOpen,
+    blockedUserId,
+    blocked = false,
+    onChanged,
+    context = 'conversation',
+}: BlockPersonDialogProps) {
+    const t = useTranslations('trustSafety.blockPerson');
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState<string | null>(null);
 
     async function act() {
         if (busy) return;
@@ -107,46 +159,51 @@ export function BlockPersonButton({
     }
 
     return (
-        <>
-            <Button variant="secondary" size="sm" onClick={() => setOpen(true)}>
-                {blocked ? t('unblockTrigger') : t('trigger')}
-            </Button>
-            <Modal showModal={open} setShowModal={setOpen}>
-                <Modal.Header title={t('title')} />
-                <Modal.Body>
-                    <div className="flex flex-col gap-tight">
-                        <p className="text-sm text-content-default">{t('body')}</p>
-                        {/* Said to the BLOCKER, the only person who can read
-                            it. The silence is towards the person blocked, not
-                            towards the one doing it. */}
-                        <p className="text-sm text-content-subtle">{t('notTold')}</p>
-                        <p className="text-sm text-content-subtle">
-                            {t('distinctFromExchange')}
+        <Modal
+            showModal={open}
+            setShowModal={(next) => {
+                // The Modal primitive may pass an updater; resolve it rather
+                // than assuming a boolean.
+                setOpen(typeof next === 'function' ? next(open) : next);
+            }}
+        >
+            <Modal.Header title={t('title')} />
+            <Modal.Body>
+                <div className="flex flex-col gap-tight">
+                    <p className="text-sm text-content-default">{t('body')}</p>
+                    {context === 'channel' && !blocked ? (
+                        <p className="text-sm text-content-default">{t('channelEffect')}</p>
+                    ) : null}
+                    {/* Said to the BLOCKER, the only person who can read
+                        it. The silence is towards the person blocked, not
+                        towards the one doing it. */}
+                    <p className="text-sm text-content-subtle">{t('notTold')}</p>
+                    <p className="text-sm text-content-subtle">
+                        {t('distinctFromExchange')}
+                    </p>
+                    {error ? (
+                        <p role="alert" className="text-sm text-content-error">
+                            {error}
                         </p>
-                        {error ? (
-                            <p role="alert" className="text-sm text-content-error">
-                                {error}
-                            </p>
-                        ) : null}
-                    </div>
-                </Modal.Body>
-                <Modal.Footer>
-                    <Modal.Actions>
-                        <Button variant="secondary" onClick={() => setOpen(false)}>
-                            {t('cancel')}
-                        </Button>
-                        <Button
-                            variant="primary"
-                            disabled={busy}
-                            onClick={() => {
-                                void act();
-                            }}
-                        >
-                            {t('confirm')}
-                        </Button>
-                    </Modal.Actions>
-                </Modal.Footer>
-            </Modal>
-        </>
+                    ) : null}
+                </div>
+            </Modal.Body>
+            <Modal.Footer>
+                <Modal.Actions>
+                    <Button variant="secondary" onClick={() => setOpen(false)}>
+                        {t('cancel')}
+                    </Button>
+                    <Button
+                        variant="primary"
+                        disabled={busy}
+                        onClick={() => {
+                            void act();
+                        }}
+                    >
+                        {t('confirm')}
+                    </Button>
+                </Modal.Actions>
+            </Modal.Footer>
+        </Modal>
     );
 }
