@@ -194,9 +194,9 @@ describeFn('erasure copies certificates into the ДНЕВНИК, then removes th
         const byFarm = Object.fromEntries(audits.map((a) => [a.tenantId, a]));
         expect(Object.keys(byFarm).sort()).toEqual([FARM, NULLS, SOLE].sort());
         const after = (t: string) => (byFarm[t]!.detailsJson as { after: unknown }).after;
-        expect(after(FARM)).toEqual({ membershipEnded: true, apiKeysRevoked: 0, diaryEntriesFilled: 1 });
-        expect(after(SOLE)).toEqual({ membershipEnded: false, apiKeysRevoked: 0, diaryEntriesFilled: 1 });
-        expect(after(NULLS)).toEqual({ membershipEnded: true, apiKeysRevoked: 0, diaryEntriesFilled: 0 });
+        expect(after(FARM)).toEqual({ membershipEnded: true, apiKeysRevoked: 0, diaryEntriesFilled: 1, publicPageUnpublished: false });
+        expect(after(SOLE)).toEqual({ membershipEnded: false, apiKeysRevoked: 0, diaryEntriesFilled: 1, publicPageUnpublished: false });
+        expect(after(NULLS)).toEqual({ membershipEnded: true, apiKeysRevoked: 0, diaryEntriesFilled: 0, publicPageUnpublished: false });
         for (const a of audits) {
             expect(a).toMatchObject({ actorType: 'SYSTEM', userId: null });
             expect(JSON.stringify(a)).not.toContain('@example.test');

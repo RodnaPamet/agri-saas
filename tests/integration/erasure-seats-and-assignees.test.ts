@@ -4,6 +4,8 @@
  * (screening, 2026-12-22):
  *   - the seat count a plan limit is checked against;
  *   - the list of people a task can be assigned to.
+ * And the farm's public page comes down in the same transaction: nobody is
+ * left to answer for it.
  *
  * SaaS mode so the FREE plan's 3-seat limit applies: three ACTIVE rows, one of
  * them the erased owner's, is two seats, so a third live member still fits.
@@ -42,11 +44,28 @@ describeFn('an erased sole owner holds no seat and cannot be assigned work', () 
                 { tenantId, userId: ids.b!, role: Role.EDITOR, status: MembershipStatus.ACTIVE },
             ],
         });
+        const handle = `h-${T}`;
+        await db.farmBrand.create({
+            data: { tenantId, handle, displayName: 'Ферма', published: true, projectedHandle: handle },
+        });
+        await db.publicFarmProfile.create({ data: { handle, displayName: 'Ферма', crops: [] } });
         // The owner is the farm's only OWNER: their row stays ACTIVE.
         expect((await eraseDue(ids.owner!)).applied).toBe(true);
     });
 
     afterAll(async () => { await db.$disconnect(); });
+
+    it('the farm\'s public page is taken down, and the handle stays reserved', async () => {
+        const brand = await db.farmBrand.findUnique({
+            where: { tenantId }, select: { published: true, projectedHandle: true, handle: true },
+        });
+        expect(brand).toEqual({ published: false, projectedHandle: null, handle: `h-${T}` });
+        expect(await db.publicFarmProfile.count({ where: { handle: `h-${T}` } })).toBe(0);
+        const audit = await db.auditLog.findFirst({
+            where: { tenantId, action: 'MEMBER_ACCOUNT_ERASED' }, select: { detailsJson: true },
+        });
+        expect((audit!.detailsJson as { after: { publicPageUnpublished: boolean } }).after.publicPageUnpublished).toBe(true);
+    });
 
     it('control: the erased owner\'s membership is still ACTIVE', async () => {
         const m = await db.tenantMembership.findFirst({ where: { tenantId, userId: ids.owner! }, select: { status: true } });

@@ -61,6 +61,8 @@ import { randomUUID } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import { PLATFORM_AUDIENCE_TYPES } from '@/app-layer/notifications/audience';
 import { appendAuditEntry } from '@/lib/audit/audit-writer';
+import { hashForLookupCandidates } from '@/lib/security/encryption';
+import { normaliseEmail } from '@/lib/auth/email-verification-code';
 import { resolveOperationType } from '@/app-layer/usecases/field-operation';
 import { isInBabhRegister } from '@/lib/operations/treatment-kind';
 import { invalidateSuspensionCache } from '@/lib/auth/suspension';
@@ -247,7 +249,7 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
             select: { id: true, tenantId: true, status: true },
             // guardrail-allow: unbounded — one person's memberships, read once at erasure.
         });
-        const perFarm = new Map<string, { membershipId?: string; membershipEnded: boolean; apiKeysRevoked: number; diaryEntriesFilled: number }>();
+        const perFarm = new Map<string, { membershipId?: string; membershipEnded: boolean; apiKeysRevoked: number; diaryEntriesFilled: number; pageUnpublished?: boolean }>();
         const farm = (t: string) => {
             if (!perFarm.has(t)) perFarm.set(t, { membershipEnded: false, apiKeysRevoked: 0, diaryEntriesFilled: 0 });
             return perFarm.get(t)!;
@@ -258,6 +260,10 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
             f.membershipEnded = m.status === 'REMOVED';
         }
         for (const [t, n] of keys.byTenant) farm(t).apiKeysRevoked = n;
+        // A farm whose only ACTIVE OWNER this was has nobody left to answer
+        // for its public page: take it down now (screening, 2026-12-22).
+        const soleOwnerFarms = memberRows.filter((m) => m.status === 'ACTIVE').map((m) => m.tenantId);
+        for (const t of await unpublishFarmPages(tx, soleOwnerFarms)) farm(t).pageUnpublished = true;
         for (const [t, n] of copied.filledByTenant) farm(t).diaryEntriesFilled = n;
         farmsAudited = await auditErasurePerFarm(tx, userId, perFarm);
 
@@ -384,6 +390,16 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
                 DELETE FROM "OrgInvite" WHERE lower("email") = lower(${address})`;
             deleted.VerificationToken = await tx.$executeRaw`
                 DELETE FROM "VerificationToken" WHERE lower("identifier") = lower(${address})`;
+            // A pending sign-up code is keyed by an HMAC of the normalised
+            // address; every candidate key (rotation) is tried.
+            const codes = await tx.emailVerificationCode.deleteMany({
+                where: { emailHash: { in: hashForLookupCandidates(normaliseEmail(address)) } },
+            });
+            deleted.EmailVerificationCode = codes.count;
+            // A farm's compliance mailbox set to this person's own address.
+            pseudonymised.TenantNotificationSettings = await tx.$executeRaw`
+                UPDATE "TenantNotificationSettings" SET "complianceMailbox" = NULL
+                WHERE lower("complianceMailbox") = lower(${address})`;
         }
 
         await tx.user.update({
@@ -516,6 +532,33 @@ async function revokeCreatedApiKeys(
 }
 
 /**
+ * Withdraw the public page of each farm in `tenantIds` (the farms whose only
+ * ACTIVE OWNER is being erased): `FarmBrand.published` off, the projected
+ * `PublicFarmProfile` row deleted, `projectedHandle` cleared — the same three
+ * writes `projectFarmBrand`'s withdrawal makes, on the erasure's transaction.
+ * The handle stays reserved on `FarmBrand`. Returns the farms that had a page.
+ *
+ * TODO(#3759): call its takedown helper instead once it is on main, so there
+ * is one spelling of "take a farm page down".
+ */
+async function unpublishFarmPages(tx: TxClient, tenantIds: string[]): Promise<string[]> {
+    if (tenantIds.length === 0) return [];
+    const brands = await tx.farmBrand.findMany({
+        where: { tenantId: { in: tenantIds }, OR: [{ published: true }, { projectedHandle: { not: null } }] },
+        select: { id: true, tenantId: true, projectedHandle: true },
+        // guardrail-allow: unbounded — at most one brand per farm the person solely owns.
+    });
+    if (brands.length === 0) return [];
+    const handles = brands.map((b) => b.projectedHandle).filter((h): h is string => h !== null);
+    if (handles.length > 0) await tx.publicFarmProfile.deleteMany({ where: { handle: { in: handles } } });
+    await tx.farmBrand.updateMany({
+        where: { id: { in: brands.map((b) => b.id) } },
+        data: { published: false, projectedHandle: null },
+    });
+    return brands.map((b) => b.tenantId);
+}
+
+/**
  * One `AuditLog` row per farm the erasure changed (screening, 2026-12-22),
  * on the erasure's own transaction: the farm's members and admins can see
  * that a member's access ended, how many of their API keys stopped working,
@@ -525,7 +568,7 @@ async function revokeCreatedApiKeys(
 async function auditErasurePerFarm(
     tx: TxClient,
     userId: string,
-    perFarm: Map<string, { membershipId?: string; membershipEnded: boolean; apiKeysRevoked: number; diaryEntriesFilled: number }>,
+    perFarm: Map<string, { membershipId?: string; membershipEnded: boolean; apiKeysRevoked: number; diaryEntriesFilled: number; pageUnpublished?: boolean }>,
 ): Promise<number> {
     let written = 0;
     for (const [tenantId, f] of perFarm) { // guardrail-allow: n+1 — one chained write per farm, on the caller's transaction.
@@ -546,6 +589,7 @@ async function auditErasurePerFarm(
                         membershipEnded: f.membershipEnded,
                         apiKeysRevoked: f.apiKeysRevoked,
                         diaryEntriesFilled: f.diaryEntriesFilled,
+                        publicPageUnpublished: f.pageUnpublished === true,
                     },
                 },
             },

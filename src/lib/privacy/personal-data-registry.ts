@@ -1062,4 +1062,73 @@ export const OTHER_PERSON_REFERENCES: Readonly<Record<string, ReferenceEntry>> =
         decision: 'NOT_A_PERSON',
         reason: 'The sender address a farm configures for its outbound mail; a farm setting, not an account\'s address.',
     },
+    // ── names, addresses and mailboxes by column name (screening, 2026-12-22) ──
+    'TenantNotificationSettings.complianceMailbox': {
+        decision: 'CLEARED',
+        reason: 'A farm sets an address for compliance mail, and it is often an owner\'s own. Cleared when it equals the erased person\'s address (exact, lower-cased); a different address is the farm\'s setting.',
+    },
+    'EmailVerificationCode.emailHash': {
+        decision: 'DELETED',
+        reason: 'A pending sign-up code, keyed by an HMAC of the address. Deleted for every candidate hash of the erased address; expires in 15 minutes anyway.',
+    },
+    'User.emailHash': {
+        decision: 'CLEARED',
+        reason: 'Rewritten by the PII middleware to the hash of the tombstone address when erasure overwrites `email`, so the original address matches nothing.',
+    },
+    'PublicFarmProfile.displayName': {
+        decision: 'DELETED',
+        reason: 'The public projection of a farm\'s name, which can be a sole trader\'s own (OD2). The row is deleted when the erased person was the farm\'s only active owner; otherwise the farm still answers for it.',
+    },
+    'PublicFarmProfile.displayNameLatin': {
+        decision: 'DELETED',
+        reason: 'The Latin transliteration of the same public farm name; goes with the projection row, on the same rule as displayName.',
+    },
+    'FarmBrand.displayName': {
+        decision: 'KEEP',
+        reason: 'The farm\'s own draft of its public name. Unpublished with the page when its only owner is erased, and kept as the farm\'s record; the farm can change it.',
+    },
+    'FarmProfile.producerName': {
+        decision: 'KEEP',
+        reason: 'The registered producer the БАБХ register is filed under (a farm record with a legal retention duty). It can be a sole trader\'s name; the farm, not the account, is its controller.',
+    },
+    'FarmProfile.address': {
+        decision: 'KEEP',
+        reason: 'The registered producer\'s address on the same farm record as producerName, kept for the same legal reason.',
+    },
+    'Asset.owner': {
+        decision: 'KEEP',
+        reason: 'Free text a farm types for who owns a machine or building. Not tied to any account, so erasure cannot find it; the farm is its controller.',
+    },
+    'Evidence.owner': {
+        decision: 'KEEP',
+        reason: 'Free text a farm types for who is responsible for a document. Not tied to any account, so erasure cannot find it; the farm is its controller.',
+    },
+    'LandOwner.fullName': {
+        decision: 'KEEP',
+        reason: 'A farm\'s record about a LANDOWNER, not about any account: the farm is its controller and answers the landowner\'s requests.',
+    },
+    'LandOwner.address': {
+        decision: 'KEEP',
+        reason: 'A farm\'s record about a LANDOWNER, not about any account, kept on the same terms as the landowner\'s name and phone.',
+    },
+    'ParcelLease.lessorName': {
+        decision: 'KEEP',
+        reason: 'The lessor named on a farm\'s lease (encrypted at rest): a third party\'s data in the farm\'s contract record, not the account\'s.',
+    },
+    'PersonProfile.displayName': {
+        decision: 'DELETED',
+        reason: 'The person\'s published name: the tenantless registry entry for PersonProfile is DELETE_ROW, so the whole profile goes at erasure.',
+    },
+    'Parcel.displayName': {
+        decision: 'NOT_A_PERSON',
+        reason: 'The name a farm gives a field (for example a cadastral number); not a person.',
+    },
+    'ScimGroup.displayName': {
+        decision: 'NOT_A_PERSON',
+        reason: 'The name of a directory group pushed by SCIM; a group, not a person.',
+    },
+    'ScimGroup.membersJson': {
+        decision: 'KEEP',
+        reason: 'The member ids of a SCIM directory group. Ids only, naming emptied User rows after erasure; SCIM is turned off (owner ruling 2026-11-18) and the next push replaces the list.',
+    },
 };

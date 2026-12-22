@@ -207,6 +207,18 @@ describeFn('erasure reaches tenant-scoped personal data', () => {
         extra.apiKey = (await db.tenantApiKey.create({
             data: { tenantId, name: 'CI', keyPrefix: 'iflk_x', keyHash: `kh-${SFX}`, createdById: erased.userId, lastUsedIp: '198.51.100.9' },
         })).id;
+        // The farm's compliance mailbox is the erased person's own address
+        // (upper-cased, as typed); a pending sign-up code for the erased
+        // address, and one for the look-alike, which must survive.
+        await db.tenantNotificationSettings.create({
+            data: { tenantId, complianceMailbox: ERASED_EMAIL.toUpperCase() },
+        });
+        extra.codeErased = (await db.emailVerificationCode.create({
+            data: { emailHash: hashForLookup(ERASED_EMAIL), codeHash: 'c1', expiresAt: new Date(Date.now() + 600_000) },
+        })).id;
+        extra.codeOther = (await db.emailVerificationCode.create({
+            data: { emailHash: hashForLookup(lookalikeDot.email), codeHash: 'c2', expiresAt: new Date(Date.now() + 600_000) },
+        })).id;
     });
 
     afterAll(async () => {
@@ -222,6 +234,8 @@ describeFn('erasure reaches tenant-scoped personal data', () => {
             await db.$executeRawUnsafe(`DELETE FROM "ExchangeThread" WHERE "inquirerTenantId" = $1`, tenantId);
             await db.$executeRawUnsafe(`DELETE FROM "ExchangeListing" WHERE "sellerTenantId" = $1`, tenantId);
             await db.$executeRawUnsafe(`DELETE FROM "VerificationToken" WHERE token LIKE $1`, `vt-%-${SFX}`);
+            await db.$executeRawUnsafe(`DELETE FROM "TenantNotificationSettings" WHERE "tenantId" = $1`, tenantId);
+            await db.$executeRawUnsafe(`DELETE FROM "EmailVerificationCode" WHERE id = ANY($1)`, [extra.codeErased, extra.codeOther]);
             // The Tenant and User rows stay: the encrypting client wrote
             // append-only AuditLog rows that reference them.
         }
@@ -310,6 +324,14 @@ describeFn('erasure reaches tenant-scoped personal data', () => {
         expect(key!.revokedAt).not.toBeNull();
         expect(key!.lastUsedIp).toBeNull();
         expect(outcome.apiKeysRevoked).toBe(1);
+
+        // The compliance mailbox that was this person's address is cleared,
+        // and only this person's pending sign-up code goes.
+        expect((await db.tenantNotificationSettings.findUnique({
+            where: { tenantId }, select: { complianceMailbox: true },
+        }))!.complianceMailbox).toBeNull();
+        expect(await db.emailVerificationCode.count({ where: { id: extra.codeErased } })).toBe(0);
+        expect(await db.emailVerificationCode.count({ where: { id: extra.codeOther } })).toBe(1);
         // …and the farm's audit log says so, by count.
         const audit = await db.auditLog.findFirst({
             where: { tenantId, action: 'MEMBER_ACCOUNT_ERASED' },

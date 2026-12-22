@@ -534,10 +534,15 @@ describe('§8 other person references and address-like columns', () => {
     const schemaFiles = collectSourceFiles({ roots: ['prisma/schema'], extensions: ['.prisma'], floor: 20 });
     const ADDRESS = /(email|Email|phone|Phone|contact|Contact|ipAddress|IpAddress|Ip$|identifier)/;
     const NOT_A_VALUE = /(Hash|Encrypted|At|Verified)$/;
+    // A NAME, a postal ADDRESS, a MAILBOX or a member list by column name, and
+    // the e-mail lookup hash, which NOT_A_VALUE would otherwise skip
+    // (screening, 2026-12-22).
+    const PERSON_CONTENT = /^(owner|ownerName|producerName|displayName|displayNameLatin|fullName|lessorName|address|membersJson|emailHash)$|Mailbox$/;
 
     const fkToUser: string[] = [];
     const byId: string[] = [];
     const addresses: string[] = [];
+    const contents: string[] = [];
     const allColumns = new Set<string>();
     for (const file of schemaFiles) {
         let model: string | null = null;
@@ -556,17 +561,19 @@ describe('§8 other person references and address-like columns', () => {
             if (!col) continue;
             const name = col[1]!;
             allColumns.add(`${model}.${name}`);
+            if (PERSON_CONTENT.test(name)) contents.push(`${model}.${name}`);
             if (NOT_A_VALUE.test(name)) continue;
             if (/ById$/.test(name)) byId.push(`${model}.${name}`);
             if (ADDRESS.test(name)) addresses.push(`${model}.${name}`);
         }
     }
-    const population = [...new Set([...fkToUser, ...byId, ...addresses])].sort();
+    const population = [...new Set([...fkToUser, ...byId, ...addresses, ...contents])].sort();
 
     it('prints the three populations, with controls', () => {
         console.log(
             `[personal-data-refs] ${fkToUser.length} FKs to User not spelled …UserId, `
-            + `${byId.length} …ById columns, ${addresses.length} address-like columns; `
+            + `${byId.length} …ById columns, ${addresses.length} address-like columns, `
+            + `${contents.length} name / address / mailbox columns; `
             + `${population.length} distinct, ${Object.keys(OTHER_PERSON_REFERENCES).length} classified`,
         );
         // Controls: one of each kind the screening named.
@@ -574,6 +581,9 @@ describe('§8 other person references and address-like columns', () => {
         expect(byId).toContain('EpordNotice.createdById');
         expect(addresses).toContain('TenantInvite.email');
         expect(addresses).toContain('UserSession.ipAddress');
+        expect(contents).toContain('FarmProfile.producerName');
+        expect(contents).toContain('TenantNotificationSettings.complianceMailbox');
+        expect(contents).toContain('User.emailHash');
     });
 
     it('classifies every member', () => {
@@ -600,10 +610,12 @@ describe('§8 other person references and address-like columns', () => {
             const [model, column] = k.split('.') as [string, string];
             const delegate = model[0]!.toLowerCase() + model.slice(1);
             const viaRegistry = TENANT_SCOPED_BY_MODEL.get(model)?.action === 'DELETE_ROW'
-                || TENANT_SCOPED_BY_MODEL.get(model)?.action === 'REVOKE_SESSION';
+                || TENANT_SCOPED_BY_MODEL.get(model)?.action === 'REVOKE_SESSION'
+                || PERSONAL_DATA_REGISTRY.some((r) => r.model === model && r.action === 'DELETE_ROW');
             const named = erasure.includes(`"${model}"`) || erasure.includes(`tx.${delegate}.`)
                 || (model === 'User' && /tx\.user\.update/.test(erasure));
-            const columnNamed = erasure.includes(column) || viaRegistry || model === 'User';
+            // A DELETED row takes every column with it; a CLEARED column must be named.
+            const columnNamed = e.decision === 'DELETED' || erasure.includes(column) || viaRegistry || model === 'User';
             if (!(viaRegistry || (named && columnNamed))) unhandled.push(k);
         }
         expect(unhandled).toEqual([]);
