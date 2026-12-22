@@ -24,6 +24,16 @@
  *      key belonging to tenant B even with its id.
  */
 
+// API keys exist on the platform farm only (owner ruling 2026-12-22).
+jest.mock('@/env', () => {
+    const actual = jest.requireActual('@/env') as { env: Record<string, unknown> };
+    return {
+        env: new Proxy(actual.env, {
+            get: (t, k) => (k === 'PLATFORM_TENANT_SLUG' ? 'acme' : t[k as string]),
+        }),
+    };
+});
+
 jest.mock('@/lib/db-context', () => ({
     runInTenantContext: jest.fn(async (_ctx, fn) => {
         const fakeDb = {

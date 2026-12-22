@@ -221,15 +221,6 @@ export const REFERENCED_FLAG_KEYS = [
      */
     'lunar.enabled',
     /**
-     * ADR 0003 — the bottom-bar TRIAL (owner ruling 2026-12-20). Cohort-only:
-     * the owner's farm and the test farm. ON, a cohort member's bar draws
-     * Layout A or B (their own choice, `User.navTrialLayout`) instead of
-     * `bottomTabOrder`, which is left untouched; the four `/hubs/*` pages and
-     * `PUT /api/account/nav-trial` answer 404 without it. Dark by default,
-     * and `feature-flags-capability` reports it in `missingRows` until the
-     * owner inserts the row with its cohort.
-     */
-    /**
      * P5.5b's shadow scorer of DSA notices — the `notice-score` job. OFF until
      * a lawyer signs off a legitimate-interest assessment (owner ruling OD32,
      * 2026-12-21), so no row is the decided state and it is listed in
@@ -237,7 +228,6 @@ export const REFERENCED_FLAG_KEYS = [
      * it on is `enabled = true` with NO cohorts.
      */
     'moderation.notice-score',
-    'nav.hub-trial',
     'notifications.sse',
     /**
      * P11.5 (#1202) — the installed-PWA touches: the Android share target's
