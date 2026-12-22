@@ -58,6 +58,8 @@ import {
 import { getPriceTrends } from '@/app-layer/usecases/trends';
 import { getGrainNetWorth } from '@/app-layer/usecases/grain-net-worth';
 import { assertCanRead } from '@/app-layer/policies/common';
+import { enforceApiKeyScope } from '@/lib/auth/api-key-auth';
+import { forbidden } from '@/lib/errors/types';
 import { assertNotPastDueRestricted } from '@/lib/billing/entitlements';
 import { buildCalculatorPayload } from '@/lib/grain/calculator-payload';
 import { resolveRequestLocale } from '@/lib/i18n/request-locale';
@@ -272,6 +274,16 @@ interface AssistantTool {
     readonly def: AiToolDef;
     readonly args: z.ZodType<unknown>;
     readonly run: (ctx: RequestContext, args: unknown) => Promise<unknown>;
+    /**
+     * What an API KEY must hold for this tool to answer it: `read` on every
+     * family listed, the path families `api-key-scope.ts` names. The assistant
+     * is reachable with `assistant:write` alone, and that scope makes a key an
+     * EDITOR, which every usecase below admits. Without this a key scoped to
+     * the assistant could ask it for the farm's costs. REQUIRED, so a new tool
+     * must answer; `[]` means it returns nothing of the farm's. `'person'`
+     * refuses every key, `*` included. A signed-in person is unaffected.
+     */
+    readonly keyScopes: readonly string[] | 'person';
     /**
      * How this tool's rows become links the answer can offer.
      *
@@ -704,6 +716,7 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
      * rest.
      */
     agrent_services: {
+        keyScopes: [],
         def: {
             name: 'agrent_services',
             description:
@@ -745,6 +758,7 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
      * No `module`: soil rules apply to every farm.
      */
     soil_guide: {
+        keyScopes: ['knowledge'],
         def: {
             name: 'soil_guide',
             description:
@@ -816,6 +830,7 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
      * contents in prose.
      */
     list_promotions: {
+        keyScopes: [],
         def: {
             name: 'list_promotions',
             description:
@@ -856,6 +871,7 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
         },
     },
     list_farm_tasks: {
+        keyScopes: ['tasks'],
         def: {
             name: 'list_farm_tasks',
             description:
@@ -936,6 +952,7 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
         },
     },
     search_past_conversations: {
+        keyScopes: 'person',
         def: {
             name: 'search_past_conversations',
             description:
@@ -1009,6 +1026,7 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
     },
 
     list_journal_entries: {
+        keyScopes: ['journal'],
         def: {
             name: 'list_journal_entries',
             description:
@@ -1108,6 +1126,7 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
         },
     },
     list_cost_entries: {
+        keyScopes: ['grain'],
         def: {
             name: 'list_cost_entries',
             description:
@@ -1181,6 +1200,7 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
         },
     },
     list_exchange_listings: {
+        keyScopes: ['exchange'],
         def: {
             name: 'list_exchange_listings',
             description:
@@ -1295,6 +1315,7 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
         },
     },
     list_blocks: {
+        keyScopes: ['locations'],
         def: {
             name: 'list_blocks',
             description:
@@ -1364,6 +1385,7 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
         link: { template: '/locations/[locationId]', idField: 'id', labelField: 'name' },
     },
     analyze_block_risk: {
+        keyScopes: ['agro'],
         def: {
             name: 'analyze_block_risk',
             description:
@@ -1437,6 +1459,7 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
         },
     },
     parcel_risk_trend: {
+        keyScopes: ['agro'],
         def: {
             name: 'parcel_risk_trend',
             description:
@@ -1501,6 +1524,7 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
         },
     },
     grain_calculator: {
+        keyScopes: ['grain'],
         def: {
             name: 'grain_calculator',
             description:
@@ -1583,6 +1607,7 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
         },
     },
     lunar_calendar: {
+        keyScopes: [],
         def: {
             name: 'lunar_calendar',
             description:
@@ -1715,6 +1740,7 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
         },
     },
     price_trends: {
+        keyScopes: ['trends'],
         def: {
             name: 'price_trends',
             description:
@@ -1821,6 +1847,7 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
         },
     },
     propose_treatment: {
+        keyScopes: ['locations'],
         def: {
             name: 'propose_treatment',
             description:
@@ -1920,6 +1947,7 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
         proposes: 'treatment',
     },
     propose_activity: {
+        keyScopes: [],
         def: {
             name: 'propose_activity',
             description:
@@ -1950,6 +1978,7 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
         proposes: 'activity',
     },
     propose_cost_entry: {
+        keyScopes: [],
         def: {
             name: 'propose_cost_entry',
             description:
@@ -2000,6 +2029,7 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
         proposes: 'cost',
     },
     offer_diary_document: {
+        keyScopes: ['journal', 'locations'],
         def: {
             name: 'offer_diary_document',
             description:
@@ -2038,6 +2068,15 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
         },
     },
 };
+
+/** Refuses an API key a tool its scopes do not cover. See `keyScopes`. */
+function assertKeyMayUseTool(ctx: RequestContext, keyScopes: AssistantTool['keyScopes']): void {
+    if (!ctx.apiKeyId) return;
+    if (keyScopes === 'person') {
+        throw forbidden('This reads one person\'s own conversations, which an API key cannot.');
+    }
+    for (const family of keyScopes) enforceApiKeyScope(ctx, family, 'read');
+}
 
 /** The definitions handed to the model. */
 export function toolDefs(): AiToolDef[] {
@@ -2093,6 +2132,9 @@ export async function runTool(
         // usecase also asserts, this is defence in depth and costs a read of
         // `ctx.permissions`.
         assertCanRead(ctx);
+        // The API-key half of the same question. `getTenantCtx` checked the
+        // key's scope for the PATH, which here is only ever `assistant`.
+        assertKeyMayUseTool(ctx, tool.keyScopes);
         // The module gate, BEFORE the usecase — #2629. The gate for every
         // surface these tools read lives in the ROUTE, not the usecase
         // (measured: 52 route files call it, 2 usecases do), so a tool

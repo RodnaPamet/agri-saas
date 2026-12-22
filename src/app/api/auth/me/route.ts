@@ -8,7 +8,6 @@ import { appPermissionsFor, computePermissions } from '@/lib/tenant-context';
 import { hasPermission } from '@/lib/security/permission-middleware';
 import { env } from '@/env';
 import { resolveFlags } from '@/lib/feature-flags';
-import { NAV_HUB_TRIAL_FLAG, effectiveTrialLayout } from '@/lib/nav/hub-trial';
 import { AGE_CONFIRMATION_FLAG } from '@/lib/legal/age';
 import { aiConsentState } from '@/lib/legal/ai-consent';
 import {
@@ -40,8 +39,6 @@ export const GET = withApiErrorHandling(async () => {
             channelDigestOptIn: true,
             // «Напомняне за ЕПОРД» (#3654), for the switch in «Профил».
             epordReminderEnabled: true,
-            // ADR 0003 — the bottom-bar trial's layout choice, same query.
-            navTrialLayout: true,
             // OD33 — the 18+ declaration, same query.
             ageConfirmedAt: true,
             // AI consent (App Store 5.1.2(i)), same query.
@@ -357,16 +354,12 @@ export const GET = withApiErrorHandling(async () => {
             channelDigestOptIn: user?.channelDigestOptIn ?? false,
             // ON unless the person turned it off (#3654); the column's own default.
             epordReminder: user?.epordReminderEnabled ?? true,
-            // ADR 0003 — the bottom-bar layout under trial, or `null` when
-            // `nav.hub-trial` is off for this caller. ONE field decides
-            // whether a client draws a trial bar and which: non-null means
-            // draw that layout INSTEAD of resolving `bottomTabOrder` (which
-            // stays untouched); null means the normal bar. Derived from the
-            // SAME `featureFlags` map returned below, so the two cannot
-            // disagree. A stored null reads as `USAGE` (Layout A).
-            navTrialLayout: featureFlags[NAV_HUB_TRIAL_FLAG] === true
-                ? effectiveTrialLayout(user?.navTrialLayout)
-                : null,
+            // ADR 0003 — the bottom-bar trial is RETIRED (owner ruling
+            // 2026-12-21). The field stays, always `null`, so a shipped iOS
+            // build that still mirrors the trial reads "the normal bar"
+            // rather than failing to decode. It is removed together with the
+            // `User.navTrialLayout` column once no shipped client reads it.
+            navTrialLayout: null,
             // OD33 — when this person declared they are 18 or older, or
             // `null` for an account that predates the declaration and has not
             // made it. A declaration, not a verified age.
