@@ -486,6 +486,14 @@ ships its pgBackRest configuration in a docker VOLUME rather than a bind
 mount, because a bind mount names a path on the docker host, which inside a
 build step is the worker, not the checkout.
 
+**Enabling the Cloud Build API grants `roles/cloudbuild.builds.builder`
+project-wide to the legacy `<project number>@cloudbuild.gserviceaccount.com`
+account**, and that role can read objects in every bucket, the backups
+included. Nothing here uses that account (the drill names its own), so the
+grant was removed on 2026-12-22, right after enabling the API. Re-enabling the
+API, or anything else that re-runs Google's default grants, may add it back:
+check for it.
+
 **Setting it up and undoing it** is a GCP change the owner's coordinator
 makes; the ordered command list, each with its undo, is in the PR that
 introduced this section. The old CI identity `github-restore-test@` loses its
@@ -493,15 +501,30 @@ introduced this section. The old CI identity `github-restore-test@` loses its
 `legacyBucketReader` (list, no object read) on the dump bucket, because the
 daily `Backup exists` probe runs as the same identity and only LISTS it.
 
-**Its project roles are already gone (2026-12-22, owner-approved, done by the
-coordinator):** `roles/compute.instanceAdmin.v1`, `roles/compute.storageAdmin`
-and `roles/iap.tunnelResourceAccessor` — left over from the snapshot drill
-that booted a VM. The audit log showed only token generation by that identity
-in the 30 days before, no compute call. Undo:
+**Its project roles were removed on 2026-12-22** (owner-approved, done by the
+coordinator): `roles/compute.instanceAdmin.v1`, `roles/compute.storageAdmin`
+and `roles/iap.tunnelResourceAccessor`, left over from the snapshot drill that
+booted a VM. Undo:
 `gcloud projects add-iam-policy-binding hazel-design-419410
 --member=serviceAccount:github-restore-test@hazel-design-419410.iam.gserviceaccount.com
---role=<each of the three> --condition=None`. Its `objectViewer` on the two
-agrent backup buckets stays until the first EU run is green (above).
+--role=<each of the three> --condition=None`.
+
+**That removal broke the daily `Backup exists` probe**, and the evidence used
+to justify it could not have shown it would. `.github/scripts/backup-exists.sh`
+runs `gcloud compute snapshots list`, which needed `compute.snapshots.list`
+from one of those roles: run 51005383242 failed at 08:48 UTC with "Required
+compute.snapshots.list". The audit log had shown no compute call by the
+identity, but LIST reads are Data Access logs, which are off by default, so
+their absence there proves nothing. The probe's permission was restored the
+same morning with a custom role holding only that permission,
+`projects/hazel-design-419410/roles/agrentSnapshotList`, bound to the same
+identity.
+
+So what the probe needs is exactly: `agrentSnapshotList` on the project, and
+list access on the dump bucket (`legacyBucketReader` after step 11 of the
+setup, `objectViewer` until then). Its `objectViewer` on the two agrent backup
+buckets stays until the first EU run is green (above), and a probe run follows
+step 11.
 
 ### What it asserts, and what it deliberately does not
 
