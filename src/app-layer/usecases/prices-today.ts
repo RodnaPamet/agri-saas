@@ -49,7 +49,15 @@ export interface PriceTodayRow {
     /** The series' own localised label (diesel's two tax stages), or null. */
     readonly label: string | null;
     readonly region: string;
-    /** As stored — never converted. A crop benchmark is always per tonne. */
+    /**
+     * The MEASURE alone — `t`, `1000l`, `mt` — never the currency, which is
+     * its own field. A client renders `{price} {currency}/{unit}`.
+     *
+     * Stored series units already carry the currency (`EUR/1000l`,
+     * `USD/mt`, `EUR/t`), and passing them through printed «EUR/EUR/1000l»;
+     * {@link measureUnit} takes it off. Never converted: a `mt` row is per
+     * metric tonne as published.
+     */
     readonly unit: string;
     readonly currency: string;
     readonly price: number;
@@ -65,6 +73,17 @@ export interface PricesToday {
     readonly day: string;
     /** Empty when the commodity has no price at all. */
     readonly prices: readonly PriceTodayRow[];
+}
+
+/**
+ * A stored unit with its currency prefix removed: `EUR/1000l` → `1000l`,
+ * `USD/mt` → `mt`, `EUR/t` → `t`. A unit that does not start with its own
+ * currency (`t`, as a crop benchmark is quoted) is returned unchanged, so the
+ * function is safe to apply to every row.
+ */
+export function measureUnit(unit: string, currency: string): string {
+    const prefix = `${currency}/`;
+    return unit.toUpperCase().startsWith(prefix.toUpperCase()) ? unit.slice(prefix.length) : unit;
 }
 
 /**
@@ -123,7 +142,7 @@ export async function getPricesToday(
             sourceUrl: s.sourceUrl,
             label: s.label,
             region: s.region,
-            unit: s.unit,
+            unit: measureUnit(s.unit, s.currency),
             currency: s.currency,
             price: point.price,
             observedOn: point.date,

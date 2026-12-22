@@ -6556,7 +6556,8 @@
             "oilBulletin": "EU Oil Bulletin",
             "worldBank": "World Bank",
             "zarnoborsa": "ZarnoBorsa grain exchange",
-            "mzh": "Ministry of Agriculture (SAPI)"
+            "mzh": "Ministry of Agriculture (SAPI)",
+            "platform": "Set by the Agrent team"
         },
         "chartAria": "{commodity} price trend ({unit})",
         "empty": {

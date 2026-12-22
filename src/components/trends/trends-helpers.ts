@@ -36,6 +36,13 @@ export const SOURCE_WORLD_BANK = 'world-bank';
 export const SOURCE_ZARNOBORSA = 'zarnoborsa';
 /** The Ministry of Agriculture's weekly САПИ prices (#3136). */
 export const SOURCE_MZH = 'mzh';
+/**
+ * A price the platform team set by hand over a feed
+ * (`PLATFORM_OVERRIDE_SOURCE` in `usecases/market-price-overrides.ts`, which a
+ * client component cannot import — it reaches the database). The unit test
+ * holds the two spellings equal.
+ */
+export const SOURCE_PLATFORM = 'platform';
 
 /** Commodities that actually have a price series to open on. */
 const TREND_COMMODITIES = TrendCommodity.options;
@@ -55,6 +62,7 @@ export type SourceLabelKey =
     | 'worldBank'
     | 'zarnoborsa'
     | 'mzh'
+    | 'platform'
     | 'other';
 
 export function sourceLabelKey(source: string): SourceLabelKey {
@@ -80,6 +88,10 @@ export function sourceLabelKey(source: string): SourceLabelKey {
             return 'zarnoborsa';
         case SOURCE_MZH:
             return 'mzh';
+        // An override the team typed. «Друг източник» would hide that a person
+        // set this figure, which is the one thing a farmer reading it should know.
+        case SOURCE_PLATFORM:
+            return 'platform';
         default:
             return 'other';
     }

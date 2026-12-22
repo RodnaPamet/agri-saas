@@ -89,13 +89,13 @@ it('«Всички цени» links to «Тенденции»', () => {
 
 it("diesel's two lines each carry their own label", () => {
     answer([
-        row({ source: 'oil-bulletin', label: 'с акцизи', unit: '1000 l', price: 1310 }),
-        row({ source: 'oil-bulletin', label: 'без акцизи', unit: '1000 l', price: 700 }),
+        row({ source: 'oil-bulletin', label: 'с акцизи', unit: '1000l', price: 1310 }),
+        row({ source: 'oil-bulletin', label: 'без акцизи', unit: '1000l', price: 700 }),
     ]);
     render(<PricesTodayStrip tenantSlug="farm" channelKey="input:diesel" />);
     expect(screen.getByText('с акцизи · trends.sources.oilBulletin')).toBeInTheDocument();
     expect(screen.getByText('без акцизи · trends.sources.oilBulletin')).toBeInTheDocument();
-    expect(screen.getByText(/^1\D?310 EUR\/1000 l$/)).toBeInTheDocument();
+    expect(screen.getByText(/^1\D?310 EUR\/1000l$/)).toBeInTheDocument();
 });
 
 it('says there are no prices rather than rendering an empty strip', () => {

@@ -325,7 +325,7 @@ export function registerTrendsPaths(registry: OpenAPIRegistry): void {
             region: z.string().openapi({ example: 'BG' }),
             unit: z.string().openapi({
                 description:
-                    'As stored, never converted. A crop row is always `t` (per tonne); an input row carries its series\u2019 own unit.',
+                    'The MEASURE alone \u2014 `t`, `1000l`, `mt` \u2014 never the currency, which is `currency`. Render `{price} {currency}/{unit}`. Never converted: a crop row is always `t` (per tonne); an input row carries its series\u2019 own measure, with the currency prefix the stored series unit carries (`EUR/1000l`) removed.',
                 example: 't',
             }),
             currency: z.string().openapi({ example: 'EUR' }),

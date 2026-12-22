@@ -6556,7 +6556,8 @@
             "oilBulletin": "Петролен бюлетин на ЕС",
             "worldBank": "Световна банка",
             "zarnoborsa": "Зърнена борса ZarnoBorsa",
-            "mzh": "МЗХ (САПИ)"
+            "mzh": "МЗХ (САПИ)",
+            "platform": "Въведена от екипа на Agrent"
         },
         "chartAria": "Ценова тенденция за {commodity} ({unit})",
         "empty": {

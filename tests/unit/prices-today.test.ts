@@ -20,7 +20,7 @@ jest.mock('@/lib/billing/entitlements', () => ({
 
 import { assertNotPastDueRestricted } from '@/lib/billing/entitlements';
 import { makeRequestContext } from '../helpers/make-context';
-import { getPricesToday } from '@/app-layer/usecases/prices-today';
+import { getPricesToday, measureUnit } from '@/app-layer/usecases/prices-today';
 import {
     getMarketReferences,
     getPriceTrends,
@@ -32,6 +32,10 @@ const refs = getMarketReferences as jest.MockedFunction<typeof getMarketReferenc
 const trends = getPriceTrends as jest.MockedFunction<typeof getPriceTrends>;
 
 // 23:30 UTC on the 21st is already the 22nd in Sofia.
+import { SOURCE_PLATFORM, sourceLabelKey } from '@/components/trends/trends-helpers';
+import { OIL_BULLETIN_UNIT } from '@/lib/market/oil-bulletin-client';
+import { PINK_SHEET_UNIT } from '@/lib/market/world-bank-client';
+
 const NOW = new Date('2026-12-21T23:30:00Z');
 const CTX = makeRequestContext('READER');
 const gate = assertNotPastDueRestricted as jest.MockedFunction<typeof assertNotPastDueRestricted>;
@@ -42,7 +46,7 @@ function series(over: Partial<TrendSeries>): TrendSeries {
         sourceUrl: null,
         region: 'BG',
         stage: null,
-        unit: '1000 l',
+        unit: OIL_BULLETIN_UNIT,
         currency: 'EUR',
         label: null,
         lastObservedAt: '2026-12-15',
@@ -193,5 +197,35 @@ describe('isMarketReferenceStale', () => {
         expect(isMarketReferenceStale({ source: 'mzh', observedAt: '2026-12-02' }, NOW)).toBe(false);
         expect(isMarketReferenceStale({ source: 'mzh', observedAt: '2026-11-20' }, NOW)).toBe(true);
         expect(isMarketReferenceStale({ source: 'mzh', observedAt: 'not-a-date' }, NOW)).toBe(true);
+    });
+});
+
+describe('measureUnit — one meaning for `unit`, the measure without the currency', () => {
+    it('strips the currency the stored units carry, using the real constants', () => {
+        expect(measureUnit(OIL_BULLETIN_UNIT, 'EUR')).toBe('1000l');
+        expect(measureUnit(PINK_SHEET_UNIT, 'USD')).toBe('mt');
+        expect(measureUnit('EUR/t', 'EUR')).toBe('t');
+    });
+
+    it('leaves a bare measure, and a different currency\u2019s prefix, alone', () => {
+        expect(measureUnit('t', 'EUR')).toBe('t');
+        expect(measureUnit('USD/mt', 'EUR')).toBe('USD/mt');
+    });
+
+    it('an input row carries the measure only — no «EUR/EUR/1000l»', async () => {
+        trends.mockResolvedValue({
+            commodity: 'diesel', range: '1y', generatedAt: NOW.toISOString(), series: [series({})],
+        } as never);
+        const out = await getPricesToday(CTX, 'diesel', 'bg', NOW);
+        expect(out.prices.map((p) => `${p.currency}/${p.unit}`)).toEqual(['EUR/1000l']);
+    });
+});
+
+describe('the platform override has a name of its own', () => {
+    it('names it, and spells the source exactly as the override writer does', () => {
+        // The client constant cannot import the usecase, so equality is asserted here.
+        const { PLATFORM_OVERRIDE_SOURCE } = jest.requireActual('@/app-layer/usecases/market-price-overrides');
+        expect(SOURCE_PLATFORM).toBe(PLATFORM_OVERRIDE_SOURCE);
+        expect(sourceLabelKey(SOURCE_PLATFORM)).toBe('platform');
     });
 });
