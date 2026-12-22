@@ -28,6 +28,7 @@
  */
 import { z } from '@/lib/openapi/zod';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
+import { PersonIdentitySchema } from './direct-messages.paths';
 import { op } from './helpers';
 
 const TenantParams = z.object({
@@ -295,6 +296,10 @@ const HomeAwaitingAnswer = z
                 conversationId: z.string().openapi({ description: 'A direct conversation id; open it at the DM thread.' }),
                 lastMessageAt: z.string().datetime(),
                 preview: z.string().nullable().openapi({ description: 'The newest message text, or null when it was deleted.' }),
+                from: PersonIdentitySchema.optional().openapi({
+                    description:
+                        'Who is waiting for the answer, by the same rules as a direct message\u2019s sender: a published display name and the farm they speak as, each null when not public. Never an id. A conversation whose other person has blocked the caller is not listed at all \u2014 the inbox\u2019s own silence, which names nobody.',
+                }),
             }),
         ),
         truncated: z.boolean().openapi({
