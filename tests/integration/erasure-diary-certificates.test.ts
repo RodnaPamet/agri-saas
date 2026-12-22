@@ -155,10 +155,11 @@ describeFn('erasure copies certificates into the ДНЕВНИК, then removes th
                 await db.$executeRawUnsafe(`ALTER TABLE "TenantMembership" DISABLE TRIGGER tenant_membership_last_owner_guard`);
                 await db.$executeRawUnsafe(`DELETE FROM "TenantMembership" WHERE "tenantId" = $1`, t);
                 await db.$executeRawUnsafe(`ALTER TABLE "TenantMembership" ENABLE TRIGGER tenant_membership_last_owner_guard`);
-                await db.$executeRawUnsafe(`DELETE FROM "Tenant" WHERE id = $1`, t);
+                // The erasure's audit rows are append-only and pin the tenant.
+                await db.$executeRawUnsafe(`DELETE FROM "Tenant" WHERE id = $1`, t).catch(() => {});
             }
             await db.$executeRawUnsafe(`DELETE FROM "Unit" WHERE key LIKE $1`, `u-${T}-%`);
-            await db.$executeRawUnsafe(`DELETE FROM "User" WHERE id = ANY($1)`, [p, q]);
+            await db.$executeRawUnsafe(`DELETE FROM "User" WHERE id = ANY($1)`, [p, q]).catch(() => {});
         }
         await db.$disconnect();
     });
@@ -183,6 +184,24 @@ describeFn('erasure copies certificates into the ДНЕВНИК, then removes th
         expect(outcome.applied).toBe(true);
         expect(outcome.diary).toEqual({ entriesFilled: 2, linesWithoutEntry: 1 });
         expect(outcome.memberships).toEqual({ cleared: 3, ended: 2, soleOwnerKept: 1 });
+
+        // One audit row per farm the erasure changed, ids and counts only.
+        expect(outcome.farmsAudited).toBe(3);
+        const audits = await db.auditLog.findMany({
+            where: { tenantId: { in: [FARM, SOLE, NULLS] }, action: 'MEMBER_ACCOUNT_ERASED' },
+            select: { tenantId: true, actorType: true, userId: true, details: true, detailsJson: true },
+        });
+        const byFarm = Object.fromEntries(audits.map((a) => [a.tenantId, a]));
+        expect(Object.keys(byFarm).sort()).toEqual([FARM, NULLS, SOLE].sort());
+        const after = (t: string) => (byFarm[t]!.detailsJson as { after: unknown }).after;
+        expect(after(FARM)).toEqual({ membershipEnded: true, apiKeysRevoked: 0, diaryEntriesFilled: 1 });
+        expect(after(SOLE)).toEqual({ membershipEnded: false, apiKeysRevoked: 0, diaryEntriesFilled: 1 });
+        expect(after(NULLS)).toEqual({ membershipEnded: true, apiKeysRevoked: 0, diaryEntriesFilled: 0 });
+        for (const a of audits) {
+            expect(a).toMatchObject({ actorType: 'SYSTEM', userId: null });
+            expect(JSON.stringify(a)).not.toContain('@example.test');
+            expect(JSON.stringify(a)).not.toContain('APP-P');
+        }
 
         // An explicit-null snapshot is never filled: the day's fact stays.
         for (const note of ['p-explicit-null', 'nulls-only']) {

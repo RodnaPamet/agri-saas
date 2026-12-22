@@ -310,6 +310,12 @@ describeFn('erasure reaches tenant-scoped personal data', () => {
         expect(key!.revokedAt).not.toBeNull();
         expect(key!.lastUsedIp).toBeNull();
         expect(outcome.apiKeysRevoked).toBe(1);
+        // …and the farm's audit log says so, by count.
+        const audit = await db.auditLog.findFirst({
+            where: { tenantId, action: 'MEMBER_ACCOUNT_ERASED' },
+            select: { detailsJson: true },
+        });
+        expect((audit!.detailsJson as { after: { apiKeysRevoked: number } }).after.apiKeysRevoked).toBe(1);
 
         const chain = await verifyPlatformChain('moderation', db as never);
         expect(chain.entries).toBeGreaterThan(0);

@@ -638,7 +638,10 @@ async function resolveHandleRecipientAndFarm(
 
         // 3. Only now, that tenant's principal — a userId and nothing else.
         const owner = await db.tenantMembership.findFirst({
-            where: { tenantId: brand.tenantId, role: 'OWNER', status: 'ACTIVE' },
+            // Not an erased sole owner: the farm answers the same not-found
+            // as a farm with no owner, rather than delivering into an account
+            // nobody holds.
+            where: { tenantId: brand.tenantId, role: 'OWNER', status: 'ACTIVE', user: { pseudonymisedAt: null } },
             orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
             select: { userId: true },
         });

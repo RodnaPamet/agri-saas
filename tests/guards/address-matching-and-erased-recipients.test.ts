@@ -26,7 +26,8 @@ const files = collectSourceFiles({ roots: ['src'], skipDirs: ['generated', 'node
     .filter((p) => !p.endsWith('.d.ts'))
     .map((p) => ({
     rel: relative(ROOT, p),
-    code: blankNonCode(readFileSync(p, 'utf-8')),
+    // Strings KEPT: §1 reads `'insensitive'` and §3 reads `'ACTIVE'` / `'OWNER'`.
+    code: blankNonCode(readFileSync(p, 'utf-8'), { strings: false }),
 }));
 
 /** The balanced `( … )` argument text starting at `open` (an index of `(`). */
@@ -86,53 +87,98 @@ describe('§1 no case-insensitive filter inside a write', () => {
 });
 
 /**
- * §3 — A job or notifier that picks recipients from farm memberships never
- * picks an erased account. Erasure ends every membership EXCEPT a farm's only
- * ACTIVE OWNER (the last-OWNER trigger), so that one row would otherwise go on
- * receiving bells and mail that erasure just deleted.
+ * §3 — A job, notifier or usecase that PICKS a person from farm memberships —
+ * a recipient, or an actor a job runs as — never picks an erased account.
+ * Erasure ends every membership EXCEPT a farm's only ACTIVE OWNER (the
+ * last-OWNER trigger), so that row would otherwise go on receiving bells and
+ * mail, or have weather alerts written as it while a live admin got nothing.
+ *
+ * Population (`findMany` and `findFirst`, never `count` — the last-owner
+ * counts must agree with the trigger, which counts that row):
+ *   - every membership read in jobs, notifiers and `src/lib/platform/`;
+ *   - in usecases, a read that picks by role (`OWNER` / `ADMIN`) among ACTIVE
+ *     members — the shape of "who should hear about this".
+ * A read keyed on ONE named person (`userId: <value>`) is a check about that
+ * person, not a pick, and is out of scope.
  */
 const RECIPIENT_ROOTS = ['src/app-layer/jobs/', 'src/app-layer/notifications/', 'src/lib/platform/'];
-/**
- * Membership reads in those roots that pick no recipient. Empty: the one
- * candidate (`sharepoint-delta-sync`, which picks the admin the sync RUNS as)
- * must not pick an erased account either, for the API-key reason.
- */
-const NOT_A_RECIPIENT_READ: Record<string, string> = {};
+const USECASE_ROOT = 'src/app-layer/usecases/';
+/** Unkeyed membership reads that pick nobody. Each needs a reason. */
+const NOT_A_RECIPIENT_READ: Record<string, string> = {
+    'src/app-layer/jobs/farm-record-pdf.ts':
+        'A completeness check: "does any active member hold a certificate". Erasure clears '
+        + 'the erased person\'s certificates, so their row cannot satisfy it.',
+};
 
-export function recipientReadsWithoutErasureFilter(src: { rel: string; code: string }[]): string[] {
-    const found: string[] = [];
+const READ = /\.tenantMembership\.(findMany|findFirst)\s*\(/g;
+const KEYED_ON_ONE_PERSON = /\buserId\s*:\s*(?!\{)/;
+const PICKS_BY_ROLE = /role\s*:\s*(\{\s*in\s*:\s*\[[^\]]*'(OWNER|ADMIN)'|'(OWNER|ADMIN)')/;
+
+/** The `where: { … }` object of a call's arguments, or '' when it has none inline. */
+function whereOf(args: string): string {
+    const m = /\bwhere\s*:\s*\{/.exec(args);
+    if (!m) return '';
+    let depth = 0;
+    for (let i = m.index + m[0].length - 1; i < args.length; i++) {
+        if (args[i] === '{') depth++;
+        else if (args[i] === '}') { depth--; if (depth === 0) return args.slice(m.index, i + 1); }
+    }
+    return args.slice(m.index);
+}
+
+function inScope(rel: string, args: string): boolean {
+    // Only the WHERE says whom the read is about; `select: { userId: true }`
+    // must not make a pick look keyed.
+    if (KEYED_ON_ONE_PERSON.test(whereOf(args))) return false;
+    if (RECIPIENT_ROOTS.some((r) => rel.startsWith(r))) return true;
+    return rel.startsWith(USECASE_ROOT) && PICKS_BY_ROLE.test(args) && /status\s*:\s*'ACTIVE'/.test(args);
+}
+
+export function recipientReadsWithoutErasureFilter(src: { rel: string; code: string }[]): {
+    reads: number; unfiltered: string[];
+} {
+    let reads = 0;
+    const unfiltered: string[] = [];
     for (const f of src) {
-        if (!RECIPIENT_ROOTS.some((r) => f.rel.startsWith(r)) || NOT_A_RECIPIENT_READ[f.rel]) continue;
-        for (const m of f.code.matchAll(/\.tenantMembership\.findMany\s*\(/g)) {
+        if (NOT_A_RECIPIENT_READ[f.rel]) continue;
+        for (const m of f.code.matchAll(READ)) {
             const args = argsAt(f.code, m.index! + m[0].length - 1);
             const viaVariable = /where\s*:\s*memberWhere/.test(args) && /memberWhere[^;]*pseudonymisedAt\s*:\s*null/.test(f.code);
+            if (!viaVariable && !inScope(f.rel, args)) continue;
+            reads += 1;
             if (!/pseudonymisedAt\s*:\s*null/.test(args) && !viaVariable) {
-                found.push(`${f.rel}:${f.code.slice(0, m.index).split('\n').length}`);
+                unfiltered.push(`${f.rel}:${f.code.slice(0, m.index).split('\n').length} ${m[1]}`);
             }
         }
     }
-    return found;
+    return { reads, unfiltered };
 }
 
-describe('§3 membership-picked recipients exclude erased accounts', () => {
-    it('every recipient read filters pseudonymisedAt', () => {
-        const reads = files.filter((f) => RECIPIENT_ROOTS.some((r) => f.rel.startsWith(r)))
-            .reduce((n, f) => n + [...f.code.matchAll(/\.tenantMembership\.findMany\s*\(/g)].length, 0);
-        const found = recipientReadsWithoutErasureFilter(files);
-        console.log(`[erased-recipients] ${reads} membership reads in job/notifier roots; ${found.length} unfiltered`);
-        expect(reads).toBeGreaterThanOrEqual(7);
-        expect(found).toEqual([]);
+describe('§3 membership-picked people exclude erased accounts', () => {
+    it('every pick filters pseudonymisedAt', () => {
+        const { reads, unfiltered } = recipientReadsWithoutErasureFilter(files);
+        console.log(`[erased-recipients] ${reads} membership picks in jobs, notifiers and usecases; ${unfiltered.length} unfiltered`);
+        expect(reads).toBeGreaterThanOrEqual(15);
+        expect(unfiltered).toEqual([]);
     });
 
     it('every exemption still names a file that reads memberships', () => {
         for (const rel of Object.keys(NOT_A_RECIPIENT_READ)) {
             const f = files.find((x) => x.rel === rel);
-            expect(f && /\.tenantMembership\.findMany\s*\(/.test(f.code)).toBe(true);
+            expect(f && /\.tenantMembership\.(findMany|findFirst)\s*\(/.test(f.code)).toBe(true);
         }
     });
 
-    it('the detector sees an unfiltered read', () => {
-        const src = [{ rel: 'src/app-layer/jobs/x.ts', code: "await prisma.tenantMembership.findMany({ where: { status: 'ACTIVE' } });" }];
-        expect(recipientReadsWithoutErasureFilter(src)).toEqual(['src/app-layer/jobs/x.ts:1']);
+    it('the detector sees an unfiltered pick, in a job and in a usecase, and skips a keyed check', () => {
+        const src = [
+            { rel: 'src/app-layer/jobs/x.ts', code: "await prisma.tenantMembership.findFirst({ where: { status: 'ACTIVE' } });" },
+            { rel: 'src/app-layer/usecases/y.ts', code: "await db.tenantMembership.findMany({ where: { tenantId, status: 'ACTIVE', role: { in: ['OWNER', 'ADMIN'] } } });" },
+            { rel: 'src/app-layer/usecases/z.ts', code: "await db.tenantMembership.findFirst({ where: { tenantId, userId: ctx.userId, status: 'ACTIVE', role: 'OWNER' } });" },
+            { rel: 'src/app-layer/jobs/w.ts', code: "await db.tenantMembership.findFirst({ where: { userId: p.id, tenantId, status: 'ACTIVE' } });" },
+        ];
+        expect(recipientReadsWithoutErasureFilter(src)).toEqual({
+            reads: 2,
+            unfiltered: ['src/app-layer/jobs/x.ts:1 findFirst', 'src/app-layer/usecases/y.ts:1 findMany'],
+        });
     });
 });

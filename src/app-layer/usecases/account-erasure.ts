@@ -60,6 +60,7 @@ import { randomUUID } from 'node:crypto';
 
 import type { Prisma } from '@prisma/client';
 import { PLATFORM_AUDIENCE_TYPES } from '@/app-layer/notifications/audience';
+import { appendAuditEntry } from '@/lib/audit/audit-writer';
 import { resolveOperationType } from '@/app-layer/usecases/field-operation';
 import { isInBabhRegister } from '@/lib/operations/treatment-kind';
 import { invalidateSuspensionCache } from '@/lib/auth/suspension';
@@ -157,6 +158,8 @@ export interface ErasureOutcome {
     readonly memberships: MembershipOutcome;
     /** API keys this person created, revoked because they act in their name. */
     readonly apiKeysRevoked: number;
+    /** Farms that received an `AuditLog` row about this erasure. */
+    readonly farmsAudited: number;
 }
 
 /**
@@ -198,6 +201,7 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
     let diary: DiaryCopyOutcome = { entriesFilled: 0, linesWithoutEntry: 0 };
     let memberships: MembershipOutcome = { cleared: 0, ended: 0, soleOwnerKept: 0 };
     let apiKeysRevoked = 0;
+    let farmsAudited = 0;
 
     const applied = await prisma.$transaction(async (tx) => {
         // FIRST, and under a row lock: the sweep selected this account
@@ -226,14 +230,36 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
         await clearExchangeContactText(tx, userId);
         // An API key this person created authenticates AS them
         // (`ctx.userId = createdById`), so it stops working with them.
-        apiKeysRevoked = await revokeCreatedApiKeys(tx, userId);
+        const keys = await revokeCreatedApiKeys(tx, userId);
+        apiKeysRevoked = keys.count;
 
         // BEFORE the membership is touched: the ДНЕВНИК reads this person's
         // certificates from the live membership for entries that carry no
         // copy of their own, so the copy is written first (owner ruling
         // 2026-12-22). Then the membership is cleared and ended.
-        diary = await copyCertificatesIntoDiary(tx, userId);
+        const copied = await copyCertificatesIntoDiary(tx, userId);
+        diary = { entriesFilled: copied.entriesFilled, linesWithoutEntry: copied.linesWithoutEntry };
         memberships = await clearAndEndMemberships(tx, userId);
+
+        // What changed in each farm, for one audit row per farm (below).
+        const memberRows = await tx.tenantMembership.findMany({
+            where: { userId },
+            select: { id: true, tenantId: true, status: true },
+            // guardrail-allow: unbounded — one person's memberships, read once at erasure.
+        });
+        const perFarm = new Map<string, { membershipId?: string; membershipEnded: boolean; apiKeysRevoked: number; diaryEntriesFilled: number }>();
+        const farm = (t: string) => {
+            if (!perFarm.has(t)) perFarm.set(t, { membershipEnded: false, apiKeysRevoked: 0, diaryEntriesFilled: 0 });
+            return perFarm.get(t)!;
+        };
+        for (const m of memberRows) {
+            const f = farm(m.tenantId);
+            f.membershipId = m.id;
+            f.membershipEnded = m.status === 'REMOVED';
+        }
+        for (const [t, n] of keys.byTenant) farm(t).apiKeysRevoked = n;
+        for (const [t, n] of copied.filledByTenant) farm(t).diaryEntriesFilled = n;
+        farmsAudited = await auditErasurePerFarm(tx, userId, perFarm);
 
         for (const entry of PERSONAL_DATA_REGISTRY) {
             if (!entry.action) continue;  // RETAIN — see the docblock.
@@ -434,9 +460,10 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
         diary,
         memberships,
         apiKeysRevoked,
+        farmsAudited,
     });
 
-    return { userId, applied, deleted, pseudonymised, blocked, diary, memberships, apiKeysRevoked };
+    return { userId, applied, deleted, pseudonymised, blocked, diary, memberships, apiKeysRevoked, farmsAudited };
 }
 
 /**
@@ -469,13 +496,65 @@ async function clearExchangeContactText(tx: TxClient, userId: string): Promise<v
  * account. Revoked rather than deleted: the row is the farm's record that a
  * key existed and when it stopped.
  */
-async function revokeCreatedApiKeys(tx: TxClient, userId: string): Promise<number> {
+async function revokeCreatedApiKeys(
+    tx: TxClient, userId: string,
+): Promise<{ count: number; byTenant: Map<string, number> }> {
     await tx.tenantApiKey.updateMany({ where: { createdById: userId }, data: { lastUsedIp: null } });
-    const r = await tx.tenantApiKey.updateMany({
+    const live = await tx.tenantApiKey.findMany({
         where: { createdById: userId, revokedAt: null },
+        select: { id: true, tenantId: true },
+        // guardrail-allow: unbounded — one person's own API keys, read once at erasure.
+    });
+    const byTenant = new Map<string, number>();
+    if (live.length === 0) return { count: 0, byTenant };
+    const r = await tx.tenantApiKey.updateMany({
+        where: { id: { in: live.map((k) => k.id) }, revokedAt: null },
         data: { revokedAt: new Date() },
     });
-    return r.count;
+    for (const k of live) byTenant.set(k.tenantId, (byTenant.get(k.tenantId) ?? 0) + 1);
+    return { count: r.count, byTenant };
+}
+
+/**
+ * One `AuditLog` row per farm the erasure changed (screening, 2026-12-22),
+ * on the erasure's own transaction: the farm's members and admins can see
+ * that a member's access ended, how many of their API keys stopped working,
+ * and how many diary entries received their certificates. Ids and counts
+ * only — never a name or an address, because the row outlives the person.
+ */
+async function auditErasurePerFarm(
+    tx: TxClient,
+    userId: string,
+    perFarm: Map<string, { membershipId?: string; membershipEnded: boolean; apiKeysRevoked: number; diaryEntriesFilled: number }>,
+): Promise<number> {
+    let written = 0;
+    for (const [tenantId, f] of perFarm) { // guardrail-allow: n+1 — one chained write per farm, on the caller's transaction.
+        await appendAuditEntry(
+            {
+                tenantId,
+                userId: null,
+                actorType: 'SYSTEM',
+                entity: 'TenantMembership',
+                entityId: f.membershipId ?? userId,
+                action: 'MEMBER_ACCOUNT_ERASED',
+                details: 'A member\'s account was erased at their request.',
+                detailsJson: {
+                    category: 'access',
+                    summary: 'Member account erased',
+                    targetUserId: userId,
+                    after: {
+                        membershipEnded: f.membershipEnded,
+                        apiKeysRevoked: f.apiKeysRevoked,
+                        diaryEntriesFilled: f.diaryEntriesFilled,
+                    },
+                },
+            },
+            tx as unknown as Parameters<typeof appendAuditEntry>[1],
+            { onCallerTransaction: true },
+        );
+        written += 1;
+    }
+    return written;
 }
 
 /**
@@ -491,6 +570,11 @@ export async function lockUserRow(tx: TxClient, userId: string): Promise<void> {
 export const ERASURE_TX_TIMEOUT_MS = 60_000;
 /** How long the erasure waits for a pool connection before giving up. */
 export const ERASURE_TX_MAX_WAIT_MS = 10_000;
+
+interface DiaryCopyResult extends DiaryCopyOutcome {
+    /** Entries filled, per farm — for the per-farm audit row. */
+    readonly filledByTenant: Map<string, number>;
+}
 
 interface DiaryCopyOutcome {
     /** Diary entries that received this person's certificates. */
@@ -534,7 +618,8 @@ const DIARY_CERT_FALLBACK = [
  * `ENCRYPTED_FIELDS`, so reading and writing them on this transaction needs
  * no farm key.
  */
-async function copyCertificatesIntoDiary(tx: TxClient, userId: string): Promise<DiaryCopyOutcome> {
+async function copyCertificatesIntoDiary(tx: TxClient, userId: string): Promise<DiaryCopyResult> {
+    const filledByTenant = new Map<string, number>();
     const members = await tx.tenantMembership.findMany({
         where: { userId },
         select: { tenantId: true, applicatorCertNo: true, agronomistName: true, agronomistCertNo: true },
@@ -549,7 +634,7 @@ async function copyCertificatesIntoDiary(tx: TxClient, userId: string): Promise<
         }
         if (Object.keys(values).length > 0) valuesByTenant.set(m.tenantId, values);
     }
-    if (valuesByTenant.size === 0) return { entriesFilled: 0, linesWithoutEntry: 0 };
+    if (valuesByTenant.size === 0) return { entriesFilled: 0, linesWithoutEntry: 0, filledByTenant };
 
     // The fallback is per FARM: a line's assignee membership in the line's own
     // tenant. Same selection as the register: DONE, task not deleted, a kind
@@ -564,7 +649,7 @@ async function copyCertificatesIntoDiary(tx: TxClient, userId: string): Promise<
         // guardrail-allow: unbounded — one person's assigned lines, read once at erasure.
     });
     const lines = candidates.filter((l) => isInBabhRegister(resolveOperationType(l.task)));
-    if (lines.length === 0) return { entriesFilled: 0, linesWithoutEntry: 0 };
+    if (lines.length === 0) return { entriesFilled: 0, linesWithoutEntry: 0, filledByTenant };
     const tenantByLine = new Map(lines.map((l) => [l.id, l.tenantId]));
     const entries = await tx.logEntry.findMany({
         where: { type: 'INPUT_APPLICATION', operationParcelId: { in: lines.map((l) => l.id) } },
@@ -596,8 +681,9 @@ async function copyCertificatesIntoDiary(tx: TxClient, userId: string): Promise<
             select: { id: true },
         });
         entriesFilled += 1;
+        filledByTenant.set(e.tenantId, (filledByTenant.get(e.tenantId) ?? 0) + 1);
     }
-    return { entriesFilled, linesWithoutEntry };
+    return { entriesFilled, linesWithoutEntry, filledByTenant };
 }
 
 interface MembershipOutcome {

@@ -70,7 +70,8 @@ const DEFAULT_LIMIT = 100;
  */
 async function adminContextFor(tenantId: string): Promise<RequestContext | null> {
     const membership = await prisma.tenantMembership.findFirst({
-        where: { tenantId, status: 'ACTIVE', role: { in: ['OWNER', 'ADMIN'] } },
+        // Never an erased account: its sole-owner membership stays ACTIVE.
+        where: { tenantId, status: 'ACTIVE', role: { in: ['OWNER', 'ADMIN'] }, user: { pseudonymisedAt: null } },
         include: { customRole: true },
         orderBy: { createdAt: 'asc' },
     });

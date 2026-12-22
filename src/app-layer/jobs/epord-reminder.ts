@@ -123,7 +123,7 @@ export async function processEpordReminders(
             // runs — `task-due`'s reason: a separate read of the tenantless
             // `User` table cannot carry the `if (tenantId)` gate
             // `job-scope-audit` requires of every job read.
-            assignee: { select: { uiLanguage: true, epordReminderEnabled: true } },
+            assignee: { select: { uiLanguage: true, epordReminderEnabled: true, pseudonymisedAt: true } },
             tenant: { select: { slug: true } },
         },
         orderBy: { dueAt: 'asc' },
@@ -186,7 +186,9 @@ export async function processEpordReminders(
         const recipients = new Set<string>(
             admins.filter((a) => a.tenantId === task.tenantId).map((a) => a.userId),
         );
-        if (task.assigneeUserId) recipients.add(task.assigneeUserId);
+        // An erased assignee is never told (their row stays as the task's
+        // assignee for the farm's record).
+        if (task.assigneeUserId && !task.assignee?.pseudonymisedAt) recipients.add(task.assigneeUserId);
 
         for (const userId of recipients) {
             const who = person.get(userId);

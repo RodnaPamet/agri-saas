@@ -465,8 +465,10 @@ async function getCurrentCount(
         switch (resource) {
             case 'user':
                 // Active team members (the seats the plan pays for).
+                // An erased sole owner's row stays ACTIVE (last-OWNER trigger)
+                // but is nobody: it holds no seat.
                 return db.tenantMembership.count({
-                    where: { tenantId: ctx.tenantId, status: 'ACTIVE' },
+                    where: { tenantId: ctx.tenantId, status: 'ACTIVE', user: { pseudonymisedAt: null } },
                 });
             case 'location':
                 // ANY non-deleted Location row — farms/fields AND grain

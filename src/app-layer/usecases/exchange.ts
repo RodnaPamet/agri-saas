@@ -860,6 +860,8 @@ async function notifySellerOfInquiry(
                         tenantId: listing.sellerTenantId,
                         status: 'ACTIVE',
                         role: { in: ['OWNER', 'ADMIN'] },
+                        // Never an erased sole owner (last-OWNER trigger).
+                        user: { pseudonymisedAt: null },
                     },
                     select: {
                         userId: true,
@@ -1059,6 +1061,8 @@ async function notifyBuyerOfResponse(
                     tenantId: buyerTenantId,
                     status: 'ACTIVE',
                     role: { in: ['OWNER', 'ADMIN'] },
+                    // Never an erased sole owner (last-OWNER trigger).
+                    user: { pseudonymisedAt: null },
                 },
                 select: { userId: true, tenant: { select: { slug: true } } },
                 take: 25,

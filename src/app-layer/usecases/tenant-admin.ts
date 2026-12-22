@@ -112,6 +112,8 @@ export async function listAssignableUsers(
             where: {
                 tenantId: ctx.tenantId,
                 status: 'ACTIVE',
+                // Nobody can be assigned work as an erased account.
+                user: { pseudonymisedAt: null },
             },
             select: {
                 user: {
