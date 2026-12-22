@@ -104,6 +104,26 @@ describeFn('member remove / reactivate lifecycle', () => {
         expect(res.deactivatedAt).toBeNull();
     });
 
+    it('reactivate hands back no more than the person restoring holds', async () => {
+        const { tenantId, adminCtx } = await setupTenant();
+        const { membership } = await addMember(tenantId, { role: 'ADMIN', status: 'DEACTIVATED' });
+        const reader = getPermissionsForRole('READER');
+        const membersOnly = makeRequestContext('ADMIN', {
+            userId: adminCtx.userId,
+            tenantId,
+            tenantSlug: adminCtx.tenantSlug,
+            appPermissions: { ...reader, admin: { ...reader.admin, view: true, members: true } },
+        });
+        await expect(
+            reactivateTenantMember(membersOnly, { membershipId: membership.id }),
+        ).rejects.toMatchObject({ code: 'GRANT_EXCEEDS_OWN_PERMISSIONS' });
+
+        // The same person may restore somebody who carried less.
+        const lesser = await addMember(tenantId, { role: 'READER', status: 'DEACTIVATED' });
+        const res = await reactivateTenantMember(membersOnly, { membershipId: lesser.membership.id });
+        expect(res.status).toBe('ACTIVE');
+    });
+
     it('reactivate rejects an already-ACTIVE member', async () => {
         const { tenantId, adminCtx } = await setupTenant();
         const { membership } = await addMember(tenantId, { status: 'ACTIVE' });
@@ -136,13 +156,15 @@ describeFn('member remove / reactivate lifecycle', () => {
 
     it('remove protects the last active OWNER', async () => {
         const { tenantId, ownerUserId } = await setupTenant();
-        // A second admin acting, so the guard (not self-removal) is what bites.
+        // Somebody else acting, with owner-management, so the last-OWNER guard
+        // is what bites: not self-removal, and not the rule that an OWNER's row
+        // is an OWNER's to touch.
         const admin2 = await addMember(tenantId, { role: 'ADMIN', status: 'ACTIVE' });
         const actingCtx = makeRequestContext('ADMIN', {
             userId: admin2.user.id,
             tenantId,
             tenantSlug: (await prisma.tenant.findUnique({ where: { id: tenantId }, select: { slug: true } }))!.slug,
-            appPermissions: getPermissionsForRole('ADMIN'),
+            appPermissions: getPermissionsForRole('OWNER'),
         });
         const ownerMembership = await prisma.tenantMembership.findFirst({
             where: { tenantId, userId: ownerUserId },

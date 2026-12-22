@@ -75,6 +75,13 @@ class ConversationGoneError extends Error {
         super('conversation deleted during extraction');
     }
 }
+
+/** Refusals that mean "no AI budget at the moment", not a fault in the job. */
+const NO_BUDGET_NOW: ReadonlySet<string> = new Set([
+    'AI_BUDGET_EXCEEDED',
+    'AI_BUDGET_IN_USE',
+    'AI_DEPLOYMENT_LIMIT_REACHED',
+]);
 const MEMORY_FLAG = 'assistant.memory';
 
 /** Conversations per run. */
@@ -304,7 +311,7 @@ export async function runMemoryExtract(
                 });
                 continue;
             }
-            if (isAppError(err) && err.code === 'AI_BUDGET_EXCEEDED') {
+            if (isAppError(err) && NO_BUDGET_NOW.has(err.code)) {
                 // Not an error in this job: the farm is over its ceiling. The
                 // row stays unstamped so it is picked up when budget frees, and
                 // the tenant is not re-asked for the rest of this run.

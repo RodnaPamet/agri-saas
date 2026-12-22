@@ -245,6 +245,41 @@ const PersonalDataExportSchema = z
             'Social blocks this person MADE. Blocks against them are absent \u2014 a social '
             + 'block is silent in both directions by design.',
         ),
+        assistantConversations: exportCollection(
+            z.object({
+                id: z.string(),
+                tenantId: z.string(),
+                startedAt: z.string().datetime({ offset: true }),
+                lastTurnAt: z.string().datetime({ offset: true }),
+                deletedAt: z.string().datetime({ offset: true }).nullable(),
+                extractedAt: z.string().datetime({ offset: true }).nullable(),
+                turns: z.array(z.object({
+                    role: z.string(),
+                    text: z.string().nullable(),
+                    createdAt: z.string().datetime({ offset: true }),
+                })),
+            }),
+            'Conversations with the assistant, across every farm, turns oldest first. One the '
+            + 'person deleted is listed with `deletedAt` and no turns.',
+        ),
+        followedKeywords: exportCollection(
+            z.object({
+                id: z.string(),
+                tenantId: z.string(),
+                keyword: z.string(),
+                createdAt: z.string().datetime({ offset: true }),
+            }),
+            'Keywords this person follows, per farm.',
+        ),
+        notificationPreferences: exportCollection(
+            z.object({
+                id: z.string(),
+                tenantId: z.string(),
+                delivery: z.string(),
+                createdAt: z.string().datetime({ offset: true }),
+            }),
+            'How this person asked to be notified, per farm.',
+        ),
         exchangeBlocksAgainstMe: exportCollection(
             z.object({
                 id: z.string(),
@@ -810,7 +845,11 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
             + 'will show a signed-in shell whose next request 401s. Sign in again.'
             + '\n\nRefusals are 400s the user can act on: the current password was wrong, the '
             + 'new one failed the policy, or it was found in a breach corpus. Show them rather '
-            + 'than retrying.',
+            + 'than retrying.'
+            + '\n\nA session that still owes ANY of its farms a second factor gets 403 '
+            + '`MFA_REQUIRED`: present it first. Tries at the current password are counted per '
+            + 'person, ten in fifteen minutes, and past that this answers 429 with '
+            + '`Retry-After`; a success clears the count.',
         tags: ['Auth'],
         body: ChangePasswordSchema,
         extraResponses: rawErrorResponses({
@@ -1649,7 +1688,8 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
             + 'challenge is single-use and lasts five minutes. Resident key and user verification are '
             + 'REQUIRED: a passkey made without Face ID or a PIN would be one factor, and a passkey '
             + 'sign-in counts as two (owner ruling 2026-12-10).'
-            + '\n\nRefusal codes: `PASSKEY_LIMIT` (400) — the account holds 20 already; '
+            + '\n\nRefusal codes: `MFA_REQUIRED` (403) — one of the caller\'s farms still wants its '
+            + 'second factor from this session; `PASSKEY_LIMIT` (400) — the account holds 20 already; '
             + '`PASSKEYS_UNAVAILABLE` (400) — the server has no base URL to name its relying party; '
             + '`USER_NOT_FOUND` (404) — the session\'s account no longer exists.',
         tags: ['Account'],
@@ -1692,7 +1732,8 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
             + '\n\nRefusal codes (400): `PASSKEY_RESPONSE_INVALID` — the body is not a WebAuthn '
             + 'response; `PASSKEY_CHALLENGE_INVALID` — the challenge is unknown, spent, expired or '
             + 'not this person\'s; `PASSKEY_NOT_VERIFIED` — the response failed verification; '
-            + '`PASSKEY_ALREADY_ADDED` — that passkey is already on an account.',
+            + '`PASSKEY_ALREADY_ADDED` — that passkey is already on an account. `MFA_REQUIRED` (403) as on '
+            + '`POST /api/account/passkeys/options`.',
         tags: ['Account'],
         body: FinishPasskeyRegistrationSchema,
         success: {

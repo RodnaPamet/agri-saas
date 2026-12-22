@@ -16,6 +16,7 @@ const mockUpdateMany = jest.fn();
 const mockDeleteMany = jest.fn();
 const mockFindFirst = jest.fn();
 const mockTurnFindMany = jest.fn();
+const mockTurnDeleteMany = jest.fn();
 /** Every tenant a content read was run under, in order. */
 const tenantContexts: string[] = [];
 jest.mock('@/lib/prisma', () => {
@@ -26,6 +27,8 @@ jest.mock('@/lib/prisma', () => {
             deleteMany: (...a: unknown[]) => mockDeleteMany(...a),
             findFirst: (...a: unknown[]) => mockFindFirst(...a),
         },
+        assistantTurn: { deleteMany: (...a: unknown[]) => mockTurnDeleteMany(...a) },
+        $transaction: (ops: Array<Promise<unknown>>) => Promise.all(ops),
     };
     return { __esModule: true, default: client, prisma: client };
 });
@@ -68,6 +71,8 @@ beforeEach(() => {
     mockDeleteMany.mockResolvedValue({ count: 1 });
     mockFindFirst.mockResolvedValue(null);
     mockTurnFindMany.mockReset();
+    mockTurnDeleteMany.mockReset();
+    mockTurnDeleteMany.mockResolvedValue({ count: 0 });
     mockTurnFindMany.mockResolvedValue([]);
     tenantContexts.length = 0;
 });

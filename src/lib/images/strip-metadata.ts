@@ -53,6 +53,7 @@
 import sharp from 'sharp';
 
 import { codedBadRequest } from '@/lib/errors/types';
+import { withHeavyDecodeSlot } from '@/lib/isolation/decode-slots';
 import { logger } from '@/lib/observability/logger';
 
 /**
@@ -60,6 +61,19 @@ import { logger } from '@/lib/observability/logger';
  * medium-format back would be refused, and that is the intended trade.
  */
 export const IMAGE_MAX_INPUT_PIXELS = 50 * 1000 * 1000;
+
+/**
+ * Longest edge of a photograph sent to other PEOPLE: a direct message or a
+ * channel post.
+ *
+ * The recipient's phone decodes whatever is stored, and decode memory follows
+ * the pixel count rather than the file size: a 4 MB JPEG at the ceiling above
+ * is 200 MB of bitmap on the phone of somebody who only opened a conversation.
+ * 2048 is past any phone screen's own resolution, so nothing visible is lost,
+ * and it bounds that decode at ~16 MB. Evidence and journal photographs are
+ * records and keep their full size (see `maxDimension` below).
+ */
+export const SOCIAL_PHOTO_MAX_DIMENSION = 2048;
 
 /**
  * The types this strips, keyed by the sharp output format to re-encode with.
@@ -182,6 +196,17 @@ export async function stripImageMetadata(
     // decode attempt — a PDF, a zip or a shapefile must never reach libvips.
     if (!format) return { bytes, stripped: false };
 
+    // Queued: the pixel ceiling above still admits an 87 KB file that costs
+    // about 3 CPU-seconds and half a gigabyte, and uploads arrive together.
+    return withHeavyDecodeSlot(() => reencode(bytes, mimeType, format, opts));
+}
+
+async function reencode(
+    bytes: Buffer,
+    mimeType: string,
+    format: (typeof STRIPPABLE)[string],
+    opts: StripOptions,
+): Promise<StripResult> {
     // Set when the refusal below is deliberate, so the catch can tell it from
     // a decoder failure and answer with its own code.
     let multiPageRefused = false;

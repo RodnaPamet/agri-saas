@@ -23,7 +23,7 @@
  *
  *   secrets:
  *     token:         GitHub personal access token or app token
- *     webhookSecret: Webhook signing secret (optional)
+ *     webhookSecret: Webhook signing secret (optional; without it deliveries are refused)
  *
  * @module integrations/providers/github
  */
@@ -41,6 +41,8 @@ import type {
 import type { RequestContext } from '../../../types';
 import { verifyGitHubSignature } from '../../webhook-crypto';
 import { logger } from '@/lib/observability/logger';
+
+const GITHUB_TIMEOUT_MS = 15_000;
 
 // ─── GitHub API Types ────────────────────────────────────────────────
 
@@ -89,6 +91,7 @@ export async function fetchBranchProtection(
                 'Accept': 'application/vnd.github.v3+json',
                 'X-GitHub-Api-Version': '2022-11-28',
             },
+            signal: AbortSignal.timeout(GITHUB_TIMEOUT_MS),
         });
 
         if (response.status === 200) {
@@ -240,7 +243,7 @@ export class GitHubProvider implements ScheduledCheckProvider, WebhookEventProvi
                 type: 'string',
                 required: false,
                 placeholder: 'whsec_...',
-                description: 'Optional: webhook signing secret for incoming events',
+                description: 'Webhook signing secret. Without it incoming events are refused.',
             },
         ],
     };
@@ -277,6 +280,7 @@ export class GitHubProvider implements ScheduledCheckProvider, WebhookEventProvi
                         'Authorization': `Bearer ${token}`,
                         'Accept': 'application/vnd.github.v3+json',
                     },
+                    signal: AbortSignal.timeout(GITHUB_TIMEOUT_MS),
                 }
             );
             if (response.status === 200) return { valid: true };
@@ -369,10 +373,11 @@ export class GitHubProvider implements ScheduledCheckProvider, WebhookEventProvi
         const sigHeader = payload.headers['x-hub-signature-256'] || '';
         if (!sigHeader) return false;
 
-        // Reconstruct raw body for verification
-        const rawBody = typeof payload.body === 'string'
-            ? payload.body
-            : JSON.stringify(payload.body);
+        // The signature covers the bytes GitHub sent. Re-serialising the parsed
+        // body loses its whitespace and key order, so without the raw text
+        // there is nothing to verify.
+        const rawBody = payload.rawBody ?? (typeof payload.body === 'string' ? payload.body : null);
+        if (rawBody === null) return false;
 
         return verifyGitHubSignature(rawBody, sigHeader, secret);
     }

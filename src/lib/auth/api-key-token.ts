@@ -39,3 +39,36 @@ export const API_KEY_PREFIX = 'iflk_';
 export function isApiKeyToken(token: string): boolean {
     return token.startsWith(API_KEY_PREFIX);
 }
+
+/**
+ * What an `Authorization` header says about API keys.
+ *
+ *   none       no API key here; some other credential, or nothing
+ *   key        exactly one well-formed key, in `token`
+ *   malformed  it announces a key and is not one
+ */
+export type ApiKeyHeader =
+    | { kind: 'none' }
+    | { kind: 'key'; token: string }
+    | { kind: 'malformed' };
+
+/**
+ * The ONE reading of an `Authorization` header as an API key.
+ *
+ * The Edge and the handler both have to answer "is this an API-key request?",
+ * and the Edge steps aside when the answer is yes. They used to answer it with
+ * two parsers that disagreed about spacing and case, so a request could be a
+ * key to one and not to the other. Both call this now.
+ *
+ * `malformed` is its own answer rather than a kind of `none` for the same
+ * reason: a request that announced a key must be REFUSED as a key, never
+ * re-read as whatever other credential came with it.
+ */
+export function parseApiKeyHeader(header: string | null | undefined): ApiKeyHeader {
+    const value = header?.trim();
+    if (!value || !/^bearer\s+iflk_/i.test(value)) return { kind: 'none' };
+    const token = /^bearer\s+(iflk_[^\s,]+)$/i.exec(value)?.[1];
+    // Re-tested case-sensitively: the scheme is case-insensitive (RFC 9110),
+    // the prefix is not.
+    return token && isApiKeyToken(token) ? { kind: 'key', token } : { kind: 'malformed' };
+}

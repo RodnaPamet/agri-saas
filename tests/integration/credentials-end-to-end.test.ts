@@ -38,6 +38,7 @@ import {
     issueEmailVerification,
     consumeEmailVerification,
 } from '@/lib/auth/email-verification';
+import { consumePasswordReset } from '@/lib/auth/password-management';
 import { hashPassword } from '@/lib/auth/passwords';
 
 const describeFn = DB_AVAILABLE ? describe : describe.skip;
@@ -116,7 +117,12 @@ describeFn('Credentials path — end-to-end', () => {
         const raw = stub.sentMessages[0].text.match(/token=([a-f0-9]{64})/)![1];
 
         const consumed = await consumeEmailVerification(raw);
-        expect(consumed).toEqual({ ok: true, userId, email });
+        expect(consumed).toMatchObject({ ok: true, userId, email });
+        // The person who holds the mailbox chooses the password; using that
+        // link is what confirms the address. The same one again here, so the
+        // rest of this suite keeps its fixture.
+        const choose = (consumed as { choosePasswordToken: string | null }).choosePasswordToken;
+        expect(await consumePasswordReset(choose!, password)).toEqual({ ok: true, userId });
 
         const userAfter = await prisma.user.findUnique({ where: { id: userId } });
         expect(userAfter?.emailVerified).toBeInstanceOf(Date);

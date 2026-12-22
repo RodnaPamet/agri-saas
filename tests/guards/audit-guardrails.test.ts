@@ -83,11 +83,12 @@ describe('Audit Guardrails — Middleware Registration', () => {
     });
 });
 
-describe('Audit Guardrails — No Deprecated logAudit Usage', () => {
-    const ALLOWED_FILES = [
-        // The deprecated wrapper itself
-        path.resolve(SRC_DIR, 'lib', 'audit-log.ts'),
-    ];
+describe('Audit Guardrails — every audit row goes through the chain writer', () => {
+    const CHAIN_WRITER = path.resolve(SRC_DIR, 'lib', 'audit', 'audit-writer.ts');
+    // `<client>.auditLog.create(` / `.createMany(` / `.upsert(`, across a line
+    // break. The writer itself inserts with raw SQL, so there is no exemption.
+    const DIRECT_INSERT = /\bauditLog\s*\.\s*(?:create|createMany|createManyAndReturn|upsert)\s*\(/;
+    const RAW_INSERT = /INSERT\s+INTO\s+\\?"AuditLog\\?"/i;
 
     it('[audit-guards] the scan reaches a real population — the denominator', () => {
         // `collectTsFiles` was reported dead by `scripts/selector-teeth.mjs`:
@@ -103,26 +104,27 @@ describe('Audit Guardrails — No Deprecated logAudit Usage', () => {
         // every file would scan .json and .css too, which the matchers below
         // would read as source. Asserted on the collection, not a sample.
         expect(allFiles.every((f) => f.endsWith('.ts') || f.endsWith('.tsx'))).toBe(true);
-        // And the one file the logAudit test exempts must actually be in the
-        // population — an allowlist entry for a file nothing scans is a
-        // reason recorded for a risk that no longer exists.
-        expect(allFiles).toContain(path.resolve(SRC_DIR, 'lib', 'audit-log.ts'));
     });
 
-    it('no source file (except audit-log.ts) calls logAudit()', () => {
-        const allFiles = collectTsFiles(SRC_DIR);
-        const violations: string[] = [];
-
-        for (const file of allFiles) {
-            if (ALLOWED_FILES.includes(file)) continue;
-
-            const content = blankNonCode(fs.readFileSync(file, 'utf8'));
-            if (content.includes('logAudit(')) {
-                violations.push(path.relative(SRC_DIR, file));
-            }
-        }
-
+    it('no source file inserts an AuditLog row directly', () => {
+        // A row inserted beside the writer has no `entryHash`, so chain
+        // verification skips it: it can be edited or removed unnoticed.
+        const violations = collectTsFiles(SRC_DIR)
+            .filter((file) => DIRECT_INSERT.test(blankNonCode(fs.readFileSync(file, 'utf8'))))
+            .map((file) => path.relative(SRC_DIR, file));
         expect(violations).toEqual([]);
+    });
+
+    it('only the chain writer holds the raw INSERT', () => {
+        const holders = collectTsFiles(SRC_DIR)
+            .filter((file) => RAW_INSERT.test(fs.readFileSync(file, 'utf8')));
+        expect(holders).toEqual([CHAIN_WRITER]);
+    });
+
+    it('the detector sees the shapes it exists for', () => {
+        expect(DIRECT_INSERT.test('await db.auditLog.create({ data })')).toBe(true);
+        expect(DIRECT_INSERT.test('prisma.auditLog\n    .createMany({ data })')).toBe(true);
+        expect(DIRECT_INSERT.test('await db.auditLog.findMany({ where })')).toBe(false);
     });
 });
 

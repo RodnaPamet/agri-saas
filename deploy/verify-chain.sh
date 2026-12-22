@@ -144,7 +144,9 @@ fi
 # exactly the parents the bundle does — `<pkg root>/node_modules` included —
 # without needing the read-only mount to be writable.
 CHECKS=$((CHECKS + 1))
-Q2="$(run_remote "$DC exec -T zarnoborsa sh -c '
+# As root, because the service itself runs unprivileged and cannot write in the
+# image's own directory. The question is module resolution, not permission.
+Q2="$(run_remote "$DC exec -T -u 0 zarnoborsa sh -c '
   D=${PROBE_PARENT}/.chain-probe-\$\$
   P=\$D/probe.mjs
   SPEC=\$(sed -n \"s/.*from \\\"\\([a-z@][a-z0-9@/-]*\\)\\\".*/\\1/p\" ${FETCH_MOUNT}/${BUNDLE} 2>/dev/null | grep -v \"^node:\" | head -1)
@@ -205,6 +207,32 @@ case "$Q3" in
         err "         This is #3120: the producer wrote into a volume the"
         err "         consumer does not mount, and the ingest reported"
         err "         'unaudited / no-file' for a file that existed."
+        DEGRADED=1
+        ;;
+esac
+
+# ── Q4: can the fetch container WRITE its handoff? ───────────────────────
+#
+# Asked as the service's OWN user, which is the whole question: it runs
+# unprivileged, and a volume owned by anybody else makes every read end in a
+# refused write that the command's `|| true` swallows three times a day.
+CHECKS=$((CHECKS + 1))
+Q4="$(run_remote "$DC exec -T zarnoborsa sh -c '
+  [ -w ${HANDOFF_DIR} ] && W=yes || W=no
+  echo \"handoffwrite=\$W\"
+'" | grep -E '^handoffwrite=' | head -1)"
+case "$Q4" in
+    handoffwrite=yes)
+        log "  Q4 OK   the fetch container can write ${HANDOFF_DIR}"
+        ;;
+    "")
+        err "  Q4 UNREADABLE — could not ask the fetch container. Not a pass."
+        exit 1
+        ;;
+    *)
+        err "  Q4 FAIL — the fetch container cannot write ${HANDOFF_DIR}."
+        err "         The volume must belong to the uid in the compose file:"
+        err "         docs/runbooks/production-vm.md, section 1e."
         DEGRADED=1
         ;;
 esac

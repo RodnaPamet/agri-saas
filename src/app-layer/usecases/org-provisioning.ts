@@ -73,7 +73,7 @@ import prisma from '@/lib/prisma';
  * SQL inside the usecase.
  *
  * The default — the global client — preserves every existing call
- * site (addOrgMember, removeOrgMember, createTenantUnderOrg) which
+ * site (redeemOrgInvite, removeOrgMember, createTenantUnderOrg) which
  * is happy with helper-internal atomicity.
  */
 type DbClient = Prisma.TransactionClient | typeof prisma;

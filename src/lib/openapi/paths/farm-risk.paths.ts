@@ -458,7 +458,9 @@ export function registerFarmRiskPaths(registry: OpenAPIRegistry): void {
             'which previews the premium and posts only the four quote INPUTS. '  +
             'Rate-limited on its OWN tier (INSURANCE_LEAD_LIMIT, 20 per hour): '  +
             'every lead emails the operator, and the inquiry tier\'s per-minute '  +
-            'window allowed 600 of those an hour.',
+            'window allowed 600 of those an hour.\n\n' +
+            '`parcelId` and `locationId` must be this farm\'s: 400 `INVALID_PARCEL` or ' +
+            '`INVALID_LOCATION` otherwise. A replay is answered before that is checked.',
         tags: ['Farm risk'],
         params: TenantParams,
         // The route's OWN schema, not a copy. The inline redeclaration this

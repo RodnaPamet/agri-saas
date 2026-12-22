@@ -3,7 +3,7 @@
  *
  * Fetches the global reference price series for WHEAT + CORN from Alpha
  * Vantage (https://www.alphavantage.co/query). Contract mirrors the SoilGrids
- * client: one GET per call, an AbortController timeout, a throw on any
+ * client: one GET per call, one deadline for the whole request, a throw on any
  * non-2xx, a base-URL override for tests, and an injectable `fetch`.
  *
  * NOT LIVE-VERIFIED — there is no free API key in this environment, so this is
@@ -90,18 +90,12 @@ export async function fetchAlphaVantageCommodity(
     const url = `${base}/query?${params.toString()}`;
 
     const doFetch = opts.fetchImpl ?? fetch;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? FETCH_TIMEOUT_MS);
-    let response: Response;
-    try {
-        response = await doFetch(url, {
-            method: 'GET',
-            headers: { Accept: 'application/json' },
-            signal: controller.signal,
-        });
-    } finally {
-        clearTimeout(timer);
-    }
+    // Not a timer cleared once headers arrive: the deadline covers the body too.
+    const response = await doFetch(url, {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(opts.timeoutMs ?? FETCH_TIMEOUT_MS),
+    });
 
     if (response.status === 429) {
         throw new AlphaVantageRateLimitError('Alpha Vantage rate limit (HTTP 429)');

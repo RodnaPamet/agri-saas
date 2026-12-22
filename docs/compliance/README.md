@@ -42,5 +42,5 @@ These documents go stale the same way `CLAUDE.md` does. A PR that adds a
 processor, a new person-naming table, a new AI call that receives personal
 data, or a new retention job should update the matching entry here in the same
 diff. `src/lib/privacy/personal-data-registry.ts` is guard-enforced and is the
-authority for *which tenantless columns name a person*; this pack restates it
+authority for *which columns name a person*; this pack restates it
 for a legal reader and will drift if it is not revisited.

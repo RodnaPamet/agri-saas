@@ -303,6 +303,33 @@ export interface PersonPushSendPayload {
      * window: a payload from the previous image is simply not sampled.
      */
     occurredAt?: string;
+    /**
+     * A channel event the 30 s throttle HELD (owner ruling 2026-12-21). In
+     * quiet hours the job records it as a deferral like any other push; by day
+     * it sends nothing, because `channel-push-trailing` tells the person about
+     * the window's held events in one push. The 06:00 summary counts DISTINCT
+     * posts, since a post can also get a row from the trailing job.
+     */
+    throttled?: true;
+    /**
+     * The end-of-window push itself. Never deferred and never writes a row:
+     * the trailing job writes the rows for what it drains in its own night
+     * branch. If quiet hours begin between that job's check and this send,
+     * the result carries `quietHoursBegan` and the job throws, so its retry
+     * takes the night branch.
+     */
+    trailing?: true;
+}
+
+/**
+ * The end of a channel push window that held at least one event — owner
+ * ruling 2026-12-21. Deduplicated by `jobId` per (person, channel, window).
+ */
+export interface ChannelPushTrailingPayload {
+    recipientUserId: string;
+    channelId: string;
+    /** The held window's id, which keys its held-post set in Redis. */
+    windowId: string;
 }
 
 /**
@@ -1135,6 +1162,7 @@ export interface JobPayloadMap {
     'push-send': PushSendPayload;
     'person-push-send': PersonPushSendPayload;
     'person-push-summary': PersonPushSummaryPayload;
+    'channel-push-trailing': ChannelPushTrailingPayload;
     'push-summary': PushSummaryPayload;
     'zero-success-route-check': ZeroSuccessRouteCheckPayload;
     'data-lifecycle': DataLifecyclePayload;
@@ -1300,6 +1328,17 @@ export const JOB_DEFAULTS: Record<JobName, {
         // signal is the live SSE frame, which a closed app never received.
         // That argues for retrying, not for retrying differently, which is why
         // the numbers match.
+        attempts: 3,
+        backoff: { type: 'exponential', delay: 5000 },
+        removeOnComplete: 100,
+        removeOnFail: 500,
+    },
+    'channel-push-trailing': {
+        // THREE attempts. The run reads the window's held set, acts, and only
+        // then clears it, and an unreadable set throws, so a retry finds the
+        // same posts. A retry does not send twice: a send that succeeded
+        // writes a sent marker, which the retry checks first; and a night run
+        // writes rows only for posts that have none.
         attempts: 3,
         backoff: { type: 'exponential', delay: 5000 },
         removeOnComplete: 100,
@@ -1895,9 +1934,8 @@ export const JOB_DEFAULTS: Record<JobName, {
         // No auto-retry: an import that hits a safety-bound (zip-bomb,
         // path-traversal, oversize) is a hard reject — auto-retrying
         // would just hammer the same archive against the same checks.
-        // Transient failures (storage flakes) leave the staged ZIP
-        // intact for the operator to re-enqueue manually after
-        // investigating.
+        // The staged ZIP is deleted whatever the outcome, so a failed
+        // import is uploaded again rather than re-enqueued.
         attempts: 1,
         backoff: { type: 'fixed', delay: 0 },
         removeOnComplete: 200,
@@ -2092,4 +2130,7 @@ export const PUSH_QUEUE_JOBS: ReadonlySet<JobName> = new Set([
     // the same fan-out shape (one job per person) and the same reason to keep
     // it off the main worker's limiter budget.
     'person-push-summary',
+    // The end-of-window channel push (owner ruling 2026-12-21): one job per
+    // person per held window, the same fan-out shape as the sends it closes.
+    'channel-push-trailing',
 ]);

@@ -58,6 +58,9 @@ jest.mock('@/lib/prisma', () => {
     const prismaMock = {
         $transaction: jest.fn(async (cb: any) => {
             const tx: any = {
+                // The per-person farm ceiling: lock, then count. Executed for
+                // real in tests/integration/farm-ownership-limit.test.ts.
+                $executeRaw: jest.fn(async () => 0),
                 tenant: {
                     create: jest.fn(async (args: any) => {
                         if (txCreateShouldThrow) throw txCreateShouldThrow;
@@ -67,6 +70,7 @@ jest.mock('@/lib/prisma', () => {
                     }),
                 },
                 tenantMembership: {
+                    count: jest.fn(async () => 0),
                     create: jest.fn(async (args: any) => {
                         txCalls.tenantMembershipCreate(args);
                         return { id: 'tm-1' };

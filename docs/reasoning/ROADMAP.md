@@ -147,7 +147,10 @@ the breaking-change contract test green; prevalence noted as unknown (no recorde
   keyword-only. Deployed 2026-12-21 (#3734, applied with `deploy/apply.sh`; drift check in sync): the 44 passages
   embedded in production, and recall there, measured read-only in the app container, is the scratch figure exactly:
   0.864 / 1.000 / 1.000 on the 44 questions and 0.800 / 1.000 / 1.000 on the holdout, with no embedding timeout or
-  failure logged. TEI holds 1.68 GiB of its 2 GiB at rest. See
+  failure logged. TEI holds 1.68 GiB of its 2 GiB at rest. The 3 s deadline was then checked live (2026-12-22,
+  owner's go-ahead): with TEI paused, one question in a fresh process was answered keyword-only after 4.2 s (the
+  3 s wait plus about 1 s of process start and connection), six results, the fallback logged once; with TEI
+  running, the control question was answered hybrid in 2.0 s, and TEI came back healthy with no restart. See
   `docs/implementation-notes/2026-12-13-advisor-routing.md`,
   `docs/implementation-notes/2026-12-17-retrieval-recall.md`,
   `docs/implementation-notes/2026-12-18-rag-keyword-tokens.md`,

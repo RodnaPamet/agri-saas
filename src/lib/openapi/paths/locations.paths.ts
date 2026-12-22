@@ -587,7 +587,12 @@ const WarningExplanation = z
         confidence: z.enum(EXPLANATION_CONFIDENCE),
     })
     .openapi('WarningExplanation', {
-        description: 'Written by AI, in the caller\'s language. Always show it as an AI suggestion. Never contains a dose.',
+        description:
+            'Written by AI, in the caller\'s language. Always show it as an AI suggestion. A sentence or factor ' +
+            'stating an amount of product beside a volume or mass unit or a rate per area, a percentage other ' +
+            'than the humidity figures sent, a waiting period, a product name with a formulation code or a mix of ' +
+            'products is removed before it is sent; this is a filter on what the ' +
+            'model wrote, not a guarantee about every way an amount can be phrased.',
     });
 
 // ─── БАБХ farm records ──────────────────────────────────────────────
@@ -768,7 +773,9 @@ const ImportJobStatus = z
                     'was not. Before #3309 every one of these arrived with a NULL ' +
                     'code. Then, for a file it read: ' +
                     '`SPATIAL_PARSE_TIMEOUT` (`params.seconds`) when the parse outran its ' +
-                    'budget; `SPATIAL_TOO_MANY_PARCELS`, `SPATIAL_PARCEL_TOO_COMPLEX` and ' +
+                    'budget; `SPATIAL_FILE_TOO_COMPLEX` (no params) when a KML or KMZ holds ' +
+                    'more elements than one import may read, whatever they are, so export ' +
+                    'only the parcel layer; `SPATIAL_TOO_MANY_PARCELS`, `SPATIAL_PARCEL_TOO_COMPLEX` and ' +
                     '`SPATIAL_IMPORT_TOO_COMPLEX` (each `params.limit`, plus `params.count` ' +
                     'or `params.vertices`) for the complexity caps; ' +
                     '`SPATIAL_GEOMETRY_UNPARSEABLE` and `SPATIAL_GEOMETRY_INVALID` ' +
@@ -1343,8 +1350,11 @@ export function registerLocationPaths(registry: OpenAPIRegistry): void {
             'An AI explanation of a warning `smart-defaults` shows: `SPRAY_WINDOW` when ' +
             '`sprayWindow.status` is `UNSUITABLE`, `DISEASE_RISK` when `diseaseRisk.level` is `HIGH`. ' +
             'Send only the kind; the server works out the warning itself.\n\n' +
-            'The block\'s crop, up to ten days of its weather and the warning are sent to the AI provider. ' +
-            'The block\'s name and place are not. Nothing is stored. Needs `knowledge.view`; ' +
+            'The block\'s crop, up to ten days of its weather (with tomorrow\'s forecast where the disease ' +
+            'verdict counted it), the hours still suitable for spraying, and the warning are sent to the AI ' +
+            'provider. The block\'s name and place are not. Nothing is written to the farm\'s records; an ' +
+            'accepted answer is kept for up to an hour and a repeat request within it is answered from there. ' +
+            'Needs `knowledge.view`; ' +
             '10 requests a minute per caller.',
         tags: ['Locations'],
         params: LocationParams,
@@ -1370,7 +1380,8 @@ export function registerLocationPaths(registry: OpenAPIRegistry): void {
             'attachment`. `save: true` → `application/json` `{ fileRecordId, fileName }`, with ' +
             'the PDF filed in the register instead. Negotiate on what you SENT; an `Accept` ' +
             'header has no effect.\n\n' +
-            'Read-only data, authorised by `assertCanRead` inside the generator. Runs on the ' +
+            'Generating is open to anybody who can read the farm; `save: true` writes to the ' +
+            'register, so it needs write access (403 for a READER or AUDITOR). Runs on the ' +
             'Node runtime with a 60s budget.\n\n' +
             '**A block with nothing recorded in the period gets NO document** (#2183, owner ' +
             'ruling 2026-10-23). It answers `404 REGISTER_EMPTY_FOR_PERIOD`, and a client ' +

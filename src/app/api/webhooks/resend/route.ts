@@ -33,7 +33,7 @@
  *
  * ## The raw body is the signed input
  *
- * `req.text()`, never `req.json()`, and verification before parsing. The
+ * Raw text, never `req.json()`, read up to a cap, and verification before parsing. The
  * signature covers the bytes, so any reserialisation invalidates it — the same
  * constraint the Stripe route records.
  *
@@ -58,12 +58,21 @@ import { NextRequest } from 'next/server';
 
 import { logger } from '@/lib/observability/logger';
 import { jsonResponse } from '@/lib/api-response';
+import { BodyTooLargeError, readTextCapped, WEBHOOK_MAX_BODY_BYTES } from '@/lib/http/capped-body';
 import { env } from '@/env';
 import { verifyResendSignature, parseDeliveryEvent } from '@/lib/email/resend-webhook';
 import { applyDeliveryFailure } from '@/app-layer/notifications/apply-delivery-failure';
 
 export async function POST(req: NextRequest) {
-    const rawBody = await req.text();
+    let rawBody: string;
+    try {
+        rawBody = await readTextCapped(req, WEBHOOK_MAX_BODY_BYTES);
+    } catch (err) {
+        if (err instanceof BodyTooLargeError) {
+            return jsonResponse({ error: 'payload-too-large' }, { status: 413 });
+        }
+        throw err;
+    }
 
     const verdict = verifyResendSignature({
         rawBody,

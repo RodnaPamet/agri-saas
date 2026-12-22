@@ -27,6 +27,7 @@ const mockDb = {
     insuranceLead: { create: jest.fn(), findMany: jest.fn() },
     tenant: { findUnique: jest.fn() },
     parcel: { findFirst: jest.fn() },
+    location: { findFirst: jest.fn() },
     notification: { create: jest.fn() },
 };
 jest.mock('@/lib/db-context', () => ({
@@ -53,8 +54,9 @@ beforeEach(() => {
     envMock.INSURANCE_LEAD_NOTIFY_EMAIL = 'ops@example.test';
     mockDb.insuranceLead.create.mockResolvedValue({ id: CREATED_LEAD_ID });
     mockDb.tenant.findUnique.mockResolvedValue({ name: 'Агрент', slug: 'agrent' });
+    mockDb.location.findFirst.mockResolvedValue({ id: 'l1' });
     mockDb.parcel.findFirst.mockResolvedValue({
-        name: '15655-19', cropType: 'wheat', areaHa: 12.4, location: { name: 'Северен блок' },
+        id: 'p1', name: '15655-19', cropType: 'wheat', areaHa: 12.4, location: { name: 'Северен блок' },
     });
 });
 
@@ -133,8 +135,10 @@ describe('what must NOT cost the farmer their lead', () => {
 
     it('records the lead when the parcel lookup finds nothing', async () => {
         // A deleted parcel mid-request must not break the write that already
-        // happened; the mail falls back to the id.
-        mockDb.parcel.findFirst.mockResolvedValue(null);
+        // happened; the mail falls back to the id. There when asked about,
+        // gone by the time the mail is composed.
+        mockDb.parcel.findFirst.mockReset();
+        mockDb.parcel.findFirst.mockResolvedValueOnce({ id: 'p1' }).mockResolvedValue(null);
         await expect(createInsuranceLead(CTX, INPUT)).resolves.toBeDefined();
         const [, input] = enqueueEmail.mock.calls[0] as unknown as [unknown, { payload: Record<string, unknown> }];
         expect(input.payload.parcelName).toBe('p1');

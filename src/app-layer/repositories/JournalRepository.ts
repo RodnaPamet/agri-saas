@@ -704,7 +704,7 @@ export class JournalRepository {
                        ARRAY[]::text[]
                    )                                            AS "blockNames"
               FROM "LogEntry" le
-              LEFT JOIN "OperationParcel" op ON op."id" = le."operationParcelId"
+              LEFT JOIN "OperationParcel" op ON op."id" = le."operationParcelId" AND op."tenantId" = le."tenantId"
               LEFT JOIN "Parcel"          p  ON p."id"  = op."parcelId"
               LEFT JOIN "Location"        loc ON loc."id" = p."locationId"
              WHERE le."tenantId" = ${ctx.tenantId}
@@ -834,7 +834,7 @@ export class JournalRepository {
                    SUM(lq."value")::float8     AS "kg"
               FROM "LogQuantity" lq
               JOIN "LogEntry" le  ON le."id" = lq."logEntryId" AND le."tenantId" = lq."tenantId"
-              JOIN "OperationParcel" op ON op."id" = le."operationParcelId"
+              JOIN "OperationParcel" op ON op."id" = le."operationParcelId" AND op."tenantId" = le."tenantId"
               JOIN "Task" t ON t."id" = op."taskId"
              WHERE lq."tenantId" = ${ctx.tenantId}
                AND lq."measure" = 'WEIGHT'

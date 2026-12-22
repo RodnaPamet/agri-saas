@@ -393,12 +393,16 @@ export function FarmWizard({
             if (!res.ok) {
                 // A new account owes an access key before it can make a farm
                 // (#3463). The key page brings them back here afterwards.
-                const err = (await res.json().catch(() => null)) as { error?: { code?: string } } | null;
+                const err = (await res.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null;
                 if (res.status === 403 && err?.error?.code === 'ACCESS_KEY_REQUIRED') {
                     window.location.assign('/access-key?next=%2Fstart');
                     return;
                 }
-                fail(t('failed'));
+                // The server's sentence is already in the person's language and
+                // names the number; "something went wrong" would invite retries
+                // that can never succeed.
+                const limit = err?.error?.code === 'FARM_LIMIT_REACHED' ? err.error.message : undefined;
+                fail(limit ?? t('failed'));
                 return;
             }
             const data = await res.json();

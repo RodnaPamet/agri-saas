@@ -193,6 +193,8 @@ describe('Executor Registry — tenantId propagation audit', () => {
             // has no tenant at all — the five P9.1 models carry none, because
             // a channel is shared across every farm — so there is no tenantId
             // to propagate and a resolved one would be invented.
+            // channel-push-trailing (owner ruling 2026-12-21) is the end of a
+            // channel push window: one person, one channel, no farm.
             // person-push-summary (#3020) is the 06:00 drain for the pushes
             // quiet hours held back from a PERSON. Person-scoped for its
             // producer's reason exactly: the rows it reads carry no tenant,
@@ -237,7 +239,7 @@ describe('Executor Registry — tenantId propagation audit', () => {
             // (`DemTile` / `DemRaster`, no tenantId) for every farm's fields at
             // once — `cadastre-lookup-index`'s position: one published dataset,
             // no farm to have forgotten.
-            if (['dem-tile-sync', 'cadastre-lookup-index', 'cadastre-folder-map', 'person-push-send', 'person-push-summary', 'channel-cards', 'channel-digest', 'zarnoborsa-pull', 'mzh-prices-pull', 'source-document-watch', 'source-document-discovery', 'channel-auto-hide', 'usage-event-retention', 'machine-position-sweep', 'health-check', 'sync-pull', 'sharepoint-delta-sync-dispatch', 'sharepoint-subscription-renew', 'risk-appetite-monitor', 'risk-snapshot', 'report-delivery', 'exchange-expiry-sweep', 'market-prices-pull', 'market-prices-barchart', 'market-news-pull', 'news-event-extraction', 'support-scheme-extraction', 'promotion-lead-retention', 'insurance-lead-retention', 'referral-lead-retention', 'dsa-recipient-count', 'dsa-record-retention', 'personal-data-retention', 'process-outbox', 'zero-success-route-check', 'unverified-account-sweep', 'mail-canary', 'statement-dispatch', 'notice-score', 'account-erasure-sweep', 'notice-triage-alert', 'referral-lead-alert', 'launch-rollback-guard', 'document-retention-sweep', 'document-drive-copy-sweep', 'memory-extract'].includes(jobName)) continue;
+            if (['dem-tile-sync', 'cadastre-lookup-index', 'cadastre-folder-map', 'person-push-send', 'person-push-summary', 'channel-push-trailing', 'personal-data-retention', 'channel-cards', 'channel-digest', 'zarnoborsa-pull', 'mzh-prices-pull', 'source-document-watch', 'source-document-discovery', 'channel-auto-hide', 'usage-event-retention', 'machine-position-sweep', 'health-check', 'sync-pull', 'sharepoint-delta-sync-dispatch', 'sharepoint-subscription-renew', 'risk-appetite-monitor', 'risk-snapshot', 'report-delivery', 'exchange-expiry-sweep', 'market-prices-pull', 'market-prices-barchart', 'market-news-pull', 'news-event-extraction', 'support-scheme-extraction', 'promotion-lead-retention', 'insurance-lead-retention', 'referral-lead-retention', 'dsa-recipient-count', 'dsa-record-retention', 'process-outbox', 'zero-success-route-check', 'unverified-account-sweep', 'mail-canary', 'statement-dispatch', 'notice-score', 'account-erasure-sweep', 'notice-triage-alert', 'referral-lead-alert', 'launch-rollback-guard', 'document-retention-sweep', 'document-drive-copy-sweep', 'memory-extract'].includes(jobName)) continue;
 
             // If the parameter is named _payload, it means tenantId is being ignored
             if (paramName.startsWith('_')) {

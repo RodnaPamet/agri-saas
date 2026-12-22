@@ -85,6 +85,15 @@ export interface JwtPayload {
      * INCOMPLETE and a missing tenant cannot be read as "nothing owed".
      */
     membershipsTruncated?: boolean;
+    /**
+     * The three person-level gates the Edge holds a session at — access key,
+     * terms, age (#3463, P3.1, OD33) — carried so the context resolvers can
+     * ask too. Fresh on the cookie path: the `jwt` callback re-reads the row
+     * while one is set. Undefined on the legacy-cookie path, like the rest.
+     */
+    accessPending?: boolean;
+    termsPending?: boolean;
+    agePending?: boolean;
 }
 
 // Legacy JWT secret — used only for reading old cookies during migration
@@ -111,6 +120,9 @@ export async function getSession(): Promise<JwtPayload | null> {
             mfaPending: session.user.mfaPending,
             mfaPendingTenantIds: session.user.mfaPendingTenantIds,
             membershipsTruncated: session.user.membershipsTruncated,
+            accessPending: session.user.accessPending,
+            termsPending: session.user.termsPending,
+            agePending: session.user.agePending,
         };
     }
 

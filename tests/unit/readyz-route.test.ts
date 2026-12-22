@@ -136,6 +136,58 @@ describe('GET /api/readyz (GAP-13: Redis is a production dependency)', () => {
     });
 });
 
+describe('GET /api/readyz — what a burst of calls shares', () => {
+    const originalEnv = process.env;
+    afterEach(() => {
+        process.env = originalEnv;
+        jest.useRealTimers();
+    });
+
+    function loadCounted() {
+        process.env = { ...originalEnv, REDIS_URL: 'redis://localhost:6379' };
+        jest.resetModules();
+        const socialSlo = jest.fn(async () => ({ state: 'ok' }));
+        jest.doMock('@/lib/slo/social-slo-capability', () => ({ socialSloCapability: socialSlo }));
+        jest.doMock('@prisma/client', () => ({
+            PrismaClient: jest.fn().mockImplementation(() => ({
+                $queryRaw: jest.fn().mockResolvedValue([{ '?column?': 1 }]),
+            })),
+        }));
+        jest.doMock('@/lib/redis', () => ({ getRedis: jest.fn(() => ({ ping: pingMock })) }));
+        return { GET: require('@/app/api/readyz/route').GET, socialSlo };
+    }
+
+    it('shares one capabilities reading and still measures the checks every time', async () => {
+        pingMock.mockReset();
+        pingMock.mockResolvedValue('PONG');
+        const { GET, socialSlo } = loadCounted();
+
+        expect((await GET()).status).toBe(200);
+        // The dependency fails between two calls inside the shared window. The
+        // second answer has to say so: this is what the uptime check pages on.
+        pingMock.mockRejectedValue(new Error('down'));
+        const second = await GET();
+        expect(second.status).toBe(503);
+        expect((await second.json()).failed).toEqual(['redis']);
+
+        expect(pingMock).toHaveBeenCalledTimes(2);
+        expect(socialSlo).toHaveBeenCalledTimes(1);
+    });
+
+    it('reads the capabilities again well inside a 60-second probe interval', async () => {
+        pingMock.mockReset();
+        pingMock.mockResolvedValue('PONG');
+        const { GET, socialSlo } = loadCounted();
+        const start = Date.now();
+        const now = jest.spyOn(Date, 'now');
+        await GET();
+        now.mockReturnValue(start + 10_000);
+        await GET();
+        now.mockRestore();
+        expect(socialSlo).toHaveBeenCalledTimes(2);
+    });
+});
+
 describe('GET /api/readyz — capabilities.satellite is REPORTED, never GATING', () => {
     const originalEnv = process.env;
 
