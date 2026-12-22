@@ -92,22 +92,12 @@ export const GET = withApiErrorHandling(
 
         const queue = getQueue();
         const job = await queue.getJob(jobId);
-        if (!job) {
-            return NextResponse.json(
-                {
-                    error: {
-                        code: 'NOT_FOUND',
-                        message: `No job with id ${jobId}`,
-                    },
-                },
-                { status: 404 },
-            );
-        }
-
-        // Defensive — in the extraordinarily unlikely event someone
-        // reuses a job id from a different tenant, we don't leak it.
-        const payload = job.data as { tenantId?: string } | undefined;
-        if (payload?.tenantId && payload.tenantId !== ctx.tenantId) {
+        // Job ids are SEQUENTIAL and shared by every farm and every kind of job
+        // on the queue, so an id says nothing about whose it is. Only this
+        // route's own job, enqueued for this farm, is answerable; everything
+        // else, a payload naming no farm included, reads as not found.
+        const payload = job?.data as { tenantId?: string } | undefined;
+        if (!job || job.name !== 'key-rotation' || payload?.tenantId !== ctx.tenantId) {
             return NextResponse.json(
                 {
                     error: {

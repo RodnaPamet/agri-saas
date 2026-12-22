@@ -141,6 +141,20 @@ async function streamToBuffer(stream: Readable, maxBytes: number): Promise<Buffe
     return Buffer.concat(chunks);
 }
 
+async function readInvoiceBytes(storageProvider: string, pathKey: string): Promise<Buffer> {
+    const provider = getProviderByName(storageProvider as StorageProviderType);
+    const read = await streamToBuffer(provider.readStream(pathKey), MAX_INVOICE_BYTES);
+    if (!read) {
+        throw codedClientError(
+            413,
+            'INVOICE_SCAN_TOO_LARGE',
+            'That invoice is too large to read.',
+            { limitBytes: MAX_INVOICE_BYTES },
+        );
+    }
+    return read;
+}
+
 /**
  * Map one model-reported line onto the batch's line shape.
  *
@@ -294,7 +308,9 @@ export async function scanInvoice(
     }
 
     let invoiceFileId: string;
-    let bytes: Buffer;
+    let bytes: Buffer = Buffer.alloc(0);
+    /** A PDF's page count, or `null` when it could not be counted. */
+    let pages: number | null = null;
     let mimeType: string;
 
     if (input.file) {
@@ -323,34 +339,32 @@ export async function scanInvoice(
             },
         });
 
-        const stored = await recordingStoredObjects(ctx.tenantId, [ingested.pathKey], () => runInTenantContext(ctx, async (db) => {
-            const record = await FileRepository.createPending(db, ctx, {
-                pathKey: ingested.pathKey,
-                originalName: ingested.originalName,
-                mimeType: ingested.mimeType,
-                sizeBytes: ingested.sizeBytes,
-                sha256: ingested.sha256,
-                storageProvider: ingested.storageProvider,
-                bucket: ingested.bucket,
-                domain: ingested.domain,
+        // The bytes are read back and their pages counted BEFORE the record is
+        // written. Counting waits for a decode slot and may answer that the
+        // server is busy; the retry sends the file again, so a record kept from
+        // this attempt would be a second copy that counts against the farm.
+        // The scan has run by now, inside `ingestUploadedFile`.
+        const stored = await recordingStoredObjects(ctx.tenantId, [ingested.pathKey], async () => {
+            bytes = await readInvoiceBytes(ingested.storageProvider, ingested.pathKey);
+            pages = isPdf(ingested.mimeType) ? await pdfPageCount(bytes) : null;
+            return runInTenantContext(ctx, async (db) => {
+                const record = await FileRepository.createPending(db, ctx, {
+                    pathKey: ingested.pathKey,
+                    originalName: ingested.originalName,
+                    mimeType: ingested.mimeType,
+                    sizeBytes: ingested.sizeBytes,
+                    sha256: ingested.sha256,
+                    storageProvider: ingested.storageProvider,
+                    bucket: ingested.bucket,
+                    domain: ingested.domain,
+                });
+                await FileRepository.markStored(db, ctx, record.id, ingested.scanStatus);
+                return record;
             });
-            await FileRepository.markStored(db, ctx, record.id, ingested.scanStatus);
-            return record;
-        }));
+        });
 
         invoiceFileId = stored.id;
         mimeType = ingested.mimeType;
-        const provider = getProviderByName(ingested.storageProvider as StorageProviderType);
-        const read = await streamToBuffer(provider.readStream(ingested.pathKey), MAX_INVOICE_BYTES);
-        if (!read) {
-            throw codedClientError(
-                413,
-                'INVOICE_SCAN_TOO_LARGE',
-                'That invoice is too large to read.',
-                { limitBytes: MAX_INVOICE_BYTES },
-            );
-        }
-        bytes = read;
     } else {
         const fileId = resolvedFileId as string;
         const file = await runInTenantContext(ctx, async (db) => {
@@ -380,22 +394,12 @@ export async function scanInvoice(
         }
         invoiceFileId = file.id;
         mimeType = file.mimeType;
-        const provider = getProviderByName(file.storageProvider as StorageProviderType);
-        const read = await streamToBuffer(provider.readStream(file.pathKey), MAX_INVOICE_BYTES);
-        if (!read) {
-            throw codedClientError(
-                413,
-                'INVOICE_SCAN_TOO_LARGE',
-                'That invoice is too large to read.',
-                { limitBytes: MAX_INVOICE_BYTES },
-            );
-        }
-        bytes = read;
+        bytes = await readInvoiceBytes(file.storageProvider, file.pathKey);
+        pages = isPdf(mimeType) ? await pdfPageCount(bytes) : null;
     }
 
     let estimatedTokens = TOKENS_PER_PHOTO + MAX_ANSWER_TOKENS;
     if (isPdf(mimeType)) {
-        const pages = await pdfPageCount(bytes);
         if (pages === null) {
             // Every stored PDF was parsed once at upload (`stripPdfMetadata`
             // refuses one it cannot read), so this is a damaged file rather

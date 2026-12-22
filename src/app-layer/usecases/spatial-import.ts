@@ -8,6 +8,7 @@ import { detectFormat } from '@/lib/spatial/parse';
 import { assertUploadWithinSize } from '@/lib/spatial/limits';
 import { getStorageProvider, buildTenantObjectKey } from '@/lib/storage';
 import { scanUploadedBuffer } from '@/lib/storage/av-scan';
+import { discardUnusedSpatialFile } from '@/lib/upload/discard-spatial-file';
 import { FileRepository } from '../repositories/FileRepository';
 import { enqueue } from '@/app-layer/jobs/queue';
 import { logger } from '@/lib/observability/logger';
@@ -145,6 +146,10 @@ export async function stageLocationSpatialImport(
         mimeType: file.mimeType,
         cropType: file.cropType ?? undefined,
         requestId: ctx.requestId,
+    }).catch(async (err: unknown) => {
+        // No job will ever read the file, so it does not stay.
+        await discardUnusedSpatialFile(ctx.tenantId, fileRecord.id);
+        throw err;
     });
 
     logger.info('spatial-import.enqueued', {

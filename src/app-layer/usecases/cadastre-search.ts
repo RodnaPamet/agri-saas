@@ -50,13 +50,6 @@ export interface CadastreSearchOutcome {
     truncated: boolean;
 }
 
-/**
- * The most ids one prefix may match before it is cut. Above any settlement
- * КАИС publishes — the largest measured is under 20 000 — so the cut only
- * bounds a prefix of five digits, the whole settlement.
- */
-const MAX_PREFIX_MATCHES = 50_000;
-
 /** The most имоти read for one field. A field of a few масиви holds a few hundred. */
 const MAX_FIELD_PARCELS = 1_000;
 
@@ -112,16 +105,19 @@ export async function searchCadastreByPrefix(
     const state = await settlementState(ctx, ekatte);
     if (state !== 'ok') return { configured: true, state, features: [], truncated: false };
 
-    // Ids first, all of them, so the ORDER is the numbers' rather than the
-    // strings' — «13.2» before «13.10» — and the cut takes the first fifty a
-    // farmer would read, not the first fifty the table happened to hold.
-    const matched = await prisma.cadastreLookupParcel.findMany({
-        where: { ekatte, cadastralId: { startsWith: prefix } },
-        select: { cadastralId: true },
-        take: MAX_PREFIX_MATCHES,
-    });
-    const ids = [...new Set(matched.map((m) => m.cadastralId))].sort(compareNumberParts);
-    const page = ids.slice(0, PARTIAL_SEARCH_MAX);
+    // The first page in the numbers' order — «13.2» before «13.10» — cut by the
+    // DATABASE, so a bare settlement code reads fifty-one ids here rather than
+    // the whole settlement. The array order is `compareNumberParts`'s: part by
+    // part, a shorter number first. Every indexed id is digits and dots
+    // (`selectSettlementParcels`), so the cast cannot fail.
+    const matched = await prisma.$queryRaw<Array<{ cadastralId: string }>>`
+        SELECT "cadastralId"
+        FROM "CadastreLookupParcel"
+        WHERE "ekatte" = ${ekatte} AND starts_with("cadastralId", ${prefix})
+        GROUP BY "cadastralId"
+        ORDER BY string_to_array("cadastralId", '.')::numeric[], "cadastralId"
+        LIMIT ${PARTIAL_SEARCH_MAX + 1}`;
+    const page = matched.slice(0, PARTIAL_SEARCH_MAX).map((m) => m.cadastralId);
     if (page.length === 0) return { configured: true, state, features: [], truncated: false };
 
     const rows = await prisma.cadastreLookupParcel.findMany({
@@ -134,7 +130,7 @@ export async function searchCadastreByPrefix(
         configured: true,
         state,
         features: featuresFor(page, ekatte, rows),
-        truncated: ids.length > PARTIAL_SEARCH_MAX,
+        truncated: matched.length > PARTIAL_SEARCH_MAX,
     };
 }
 

@@ -17,8 +17,8 @@
  *
  * @module app-layer/jobs/lease-expiry-sweep
  */
+import type { Prisma } from '@prisma/client';
 import prisma from '@/lib/prisma';
-import { readContentPerTenant, readableOrNull } from '@/lib/db/per-tenant-content';
 import { runJob } from '@/lib/observability/job-runner';
 import { logger } from '@/lib/observability/logger';
 import { publishFreshNotifications } from '@/app-layer/notifications/publish-fresh';
@@ -27,6 +27,7 @@ import { translateFor } from '@/lib/i18n/server-messages';
 import type { Locale } from '@/lib/i18n/locales';
 import { ALERT_DAYS } from '@/lib/agro/lease-expiry';
 import type { JobRunResult } from './types';
+import { RELATED_READ_CAP, scanPerFarm, warnIfReadCapped } from './per-farm-scan';
 
 export interface LeaseExpirySweepOptions {
     /** Restrict the sweep to a single tenant (default: all tenants). */
@@ -67,50 +68,40 @@ export async function runLeaseExpirySweep(
             const windowEnd = new Date(now.getTime() + withinDays * 24 * 60 * 60 * 1000);
 
             // 1 — active leases ending within the window (bounded).
-            const leases = await prisma.parcelLease.findMany({
-                where: {
-                    deletedAt: null,
-                    endDate: { gte: now, lte: windowEnd },
-                    ...(options.tenantId ? { tenantId: options.tenantId } : {}),
+            const where: Prisma.ParcelLeaseWhereInput = {
+                deletedAt: null,
+                endDate: { gte: now, lte: windowEnd },
+                ...(options.tenantId ? { tenantId: options.tenantId } : {}),
+            };
+            const leases = await scanPerFarm({
+                job: 'lease-expiry-sweep',
+                tenantId: options.tenantId,
+                cap: 500,
+                listFarms: async () => {
+                    const farms = await prisma.parcelLease.groupBy({ by: ['tenantId'], where });
+                    return farms;
                 },
-                // `lessorName` is deliberately ABSENT. It is encrypted under
-                // the FARM's DEK, and this query is cross-tenant by design
-                // (see `tenantIds` below), so no single context can decrypt
-                // it — a context-less read returns the `v2:` envelope with no
-                // error and no log, and that envelope was being interpolated
-                // into the notification a farmer reads (#2728). It is fetched
-                // per farm after this, via `readContentPerTenant`.
-                select: {
-                    id: true,
-                    tenantId: true,
-                    endDate: true,
-                    // locationId drives the notification deep-link into the
-                    // location-scoped Rent view.
-                    parcel: { select: { name: true, locationId: true } },
-                },
-                take: 10000,
-            });
-
-            /*
-             * The lessor names, one read per FARM, because the key is per
-             * farm. `null` for a lease whose key could not be resolved —
-             * `readableOrNull` refuses to hand an envelope to a reader, and
-             * the copy below falls back rather than printing one.
-             */
-            const lessorNames = new Map<string, string | null>();
-            if (leases.length > 0) {
-                for (const row of await readContentPerTenant(leases, (db, ids) =>
-                    db.parcelLease.findMany({
-                        where: { id: { in: ids } },
-                        select: { id: true, lessorName: true },
+                readFarm: (farmId, take) =>
+                    prisma.parcelLease.findMany({
+                        where: { ...where, tenantId: farmId },
+                        // `lessorName` is deliberately ABSENT, and nothing below
+                        // reads it either. It is a third party's personal data,
+                        // encrypted under the farm's key, and
+                        // `Notification.message` is a plaintext column kept long
+                        // after the lease ends. The name is on the page the
+                        // notification opens.
+                        select: {
+                            id: true,
+                            tenantId: true,
+                            endDate: true,
+                            // locationId drives the notification deep-link into the
+                            // location-scoped Rent view.
+                            parcel: { select: { name: true, locationId: true } },
+                        },
+                        orderBy: { endDate: 'asc' },
+                        take,
                     }),
-                )) {
-                    lessorNames.set(
-                        row.id,
-                        readableOrNull(row.lessorName, 'lease-expiry-sweep', row.id),
-                    );
-                }
-            }
+            });
 
             let notified = 0;
 
@@ -132,8 +123,9 @@ export async function runLeaseExpirySweep(
                         // returns every scalar, so this costs nothing extra.
                         user: { select: { uiLanguage: true } },
                     },
-                    take: 5000,
+                    take: RELATED_READ_CAP,
                 });
+                warnIfReadCapped('lease-expiry-sweep', 'recipients', memberships.length);
                 const recipientsByTenant = new Map<
                     string,
                     { userId: string; slug: string; locale: Locale }[]
@@ -180,17 +172,6 @@ export async function runLeaseExpirySweep(
                             title: await translateFor(r.locale, 'notifications.leaseExpiring.title'),
                             message: await translateFor(r.locale, 'notifications.leaseExpiring.body', {
                                 parcel: lease.parcel.name,
-                                // An unreadable name degrades to the
-                                // catalogue's own placeholder rather than to
-                                // an envelope. `leaseExpiring.body` already
-                                // takes a `lessor` param, so this keeps one
-                                // sentence rather than branching the copy.
-                                lessor:
-                                    lessorNames.get(lease.id) ??
-                                    (await translateFor(
-                                        r.locale,
-                                        'notifications.leaseExpiring.unknownLessor',
-                                    )),
                                 date: endYmd,
                                 // AFTER a label in the copy, never before a noun.
                                 // `translateFor` is a simple interpolate with NO

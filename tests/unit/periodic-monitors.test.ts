@@ -35,10 +35,10 @@ jest.mock('@/lib/observability/job-runner', () => ({
 const mockPrisma = {
     practice: { findMany: jest.fn().mockResolvedValue([]) },
     policy: { findMany: jest.fn().mockResolvedValue([]) },
-    task: { findMany: jest.fn().mockResolvedValue([]) },
+    task: { groupBy: jest.fn(async () => [{ tenantId: 'tenant-1' }]), findMany: jest.fn().mockResolvedValue([]) },
     risk: { findMany: jest.fn().mockResolvedValue([]) },
     practiceTestPlan: { findMany: jest.fn().mockResolvedValue([]) },
-    evidence: { findMany: jest.fn().mockResolvedValue([]) },
+    evidence: { groupBy: jest.fn(async () => [{ tenantId: 'tenant-1' }]), findMany: jest.fn().mockResolvedValue([]) },
     // Epic G-7: Phase 0 transition + scanners.
     riskTreatmentPlan: {
         findMany: jest.fn().mockResolvedValue([]),

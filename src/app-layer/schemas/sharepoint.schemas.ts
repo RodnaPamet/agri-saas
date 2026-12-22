@@ -31,9 +31,9 @@ export const SharePointImportSchema = z
             .openapi({
                 description:
                     'At least one item, each a `(driveId, itemId)` pair from the '
-                    + 'browse read. **Unbounded** — there is no cap here, and the '
-                    + 'import is synchronous, so a large selection holds the request '
-                    + 'open for as long as every file takes to fetch and scan.',
+                    + 'browse read. **At most 20**; more is refused with '
+                    + '`SHAREPOINT_TOO_MANY_ITEMS`, because the import is synchronous '
+                    + 'and holds the request open while each file is fetched and scanned.',
             }),
         category: z.string().optional().openapi({
             description:

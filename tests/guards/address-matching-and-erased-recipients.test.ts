@@ -110,6 +110,9 @@ const NOT_A_RECIPIENT_READ: Record<string, string> = {
     'src/app-layer/jobs/farm-record-pdf.ts':
         'A completeness check: "does any active member hold a certificate". Erasure clears '
         + 'the erased person\'s certificates, so their row cannot satisfy it.',
+    'src/app-layer/jobs/market-prices-pull.ts':
+        'Groups farms that share an owner so one person\'s farms count once in the '
+        + 'price index. It notifies nobody, and an erased owner still owned those farms.',
 };
 
 const READ = /\.tenantMembership\.(findMany|findFirst)\s*\(/g;

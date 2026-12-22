@@ -256,7 +256,10 @@ describe('POST /api/t/{slug}/assistant/stream (#2578)', () => {
     });
 
     it('a budget refusal mid-call ends as the SPEND_CEILING halt', async () => {
-        completeWithRouting.mockRejectedValue(new Error('ai_budget_exceeded: monthly cap'));
+        const { AppError } = await import('@/lib/errors/types');
+        completeWithRouting.mockRejectedValue(
+            new AppError('monthly cap reached', 'AI_BUDGET_EXCEEDED', 403),
+        );
         const { POST } = await import('@/app/api/t/[tenantSlug]/assistant/stream/route');
         const res = await POST(...ask({ question: 'нещо' }));
         const { events } = await drain(res);
@@ -322,19 +325,24 @@ describe('POST /api/t/{slug}/assistant/stream (#2578)', () => {
             // test runs FIRST, and this asserts the order rather than trusting
             // the comment that explains it.
             const { AppError } = await import('@/lib/errors/types');
-            const budget = new AppError('ai_budget_exceeded: monthly cap', 'AI_BUDGET_EXCEEDED', 403);
+            const budget = new AppError('monthly cap reached', 'AI_BUDGET_EXCEEDED', 403);
             expect(await endingFor(budget)).toBe('ASSISTANT_SPEND_CEILING');
         });
 
         it.each([
-            ['AI_BUDGET_IN_USE', 409, 'Other AI requests from this farm are still running. Try again in a moment.'],
-            ['AI_DEPLOYMENT_LIMIT_REACHED', 503, 'AI features are paused for now. This is not about your farm.'],
-        ])('%s is not reported as the month being spent', async (code, status, message) => {
-            // The spend-ceiling sentence says the farm used its month, which
-            // is false for both. Classification reads the message, so these
-            // are the messages the refusals really carry.
+            ['AI_BUDGET_IN_USE', 409, 'ASSISTANT_BUDGET_IN_USE'],
+            ['AI_DEPLOYMENT_LIMIT_REACHED', 503, 'ASSISTANT_PAUSED'],
+            ['AI_BUDGET_REQUIRES_VERIFIED_FARM', 403, 'ASSISTANT_FARM_NOT_VERIFIED'],
+        ])('%s has an ending of its own', async (code, status, expected) => {
+            // The spend-ceiling sentence says the farm used its month and the
+            // unavailable one says the model was not reached; both are false
+            // here. The message says "budget" to prove it is not what decides.
             const { AppError } = await import('@/lib/errors/types');
-            expect(await endingFor(new AppError(message, code, status))).toBe(
+            expect(await endingFor(new AppError('monthly budget', code, status))).toBe(expected);
+        });
+
+        it('an ordinary failure that mentions a budget is not a spend ceiling', async () => {
+            expect(await endingFor(new Error('retry budget exhausted'))).toBe(
                 'ASSISTANT_PROVIDER_UNAVAILABLE',
             );
         });

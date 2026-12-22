@@ -422,4 +422,17 @@ describe('consent re-read just before the words are sent', () => {
         await runMemoryExtract();
         expect(mockExtract).toHaveBeenCalledTimes(1);
     });
+    it('a person skipped at the re-read gives the batch slot back', async () => {
+        // Batch of one: the first person withdrew mid-run, so the second
+        // must still be extracted in this run rather than waiting a quarter hour.
+        mockQueryRaw.mockResolvedValue([
+            { id: 'c1', tenantId: 't1', userId: 'u-off' },
+            { id: 'c2', tenantId: 't2', userId: 'u-on' },
+        ]);
+        mockUserFindUnique.mockImplementation(async (q: { where: { id: string } }) =>
+            q.where.id === 'u-off' ? { ...BOTH_ON, aiExtraDataConsentAt: null } : BOTH_ON,
+        );
+        await runMemoryExtract({ limit: 1 });
+        expect(mockExtract).toHaveBeenCalledTimes(1);
+    });
 });

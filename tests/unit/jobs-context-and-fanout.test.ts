@@ -219,6 +219,20 @@ describe('runSharePointDeltaSyncJob', () => {
         await expect(runSharePointDeltaSyncJob(payload)).rejects.toThrow(/lacks evidence\.upload/);
         expect(mockRunSharePointDeltaSync).not.toHaveBeenCalled();
     });
+
+    it('acts under the actor\u2019s CUSTOM role, whatever the built-in role beside it says', async () => {
+        const customRole = (upload: boolean) => ({
+            role: 'ADMIN',
+            customRole: { baseRole: 'EDITOR', permissionsJson: { evidence: { view: true, upload, edit: true, download: true } } },
+        });
+        mockPrisma.tenantMembership.findFirst.mockResolvedValue(customRole(false));
+        await expect(runSharePointDeltaSyncJob(payload)).rejects.toThrow(/lacks evidence\.upload/);
+        expect(mockRunSharePointDeltaSync).not.toHaveBeenCalled();
+
+        mockPrisma.tenantMembership.findFirst.mockResolvedValue(customRole(true));
+        await runSharePointDeltaSyncJob(payload);
+        expect(mockRunSharePointDeltaSync.mock.calls[0][0]).toMatchObject({ role: 'EDITOR' });
+    });
 });
 
 describe('runSharePointDeltaSyncDispatch', () => {

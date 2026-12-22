@@ -649,7 +649,9 @@ export const TENANT_SCOPED_PERSONAL_DATA: readonly TenantScopedEntry[] = [
             + 'address and user agent are cleared and the session revoked, but the '
             + 'row stays: the session check reads a missing row as not revoked, so '
             + 'deleting it would let a token for an already-revoked session work '
-            + 'again. No job deletes it yet (a session retention sweep is planned). Not exported: '
+            + 'again. ssoTenantId stays: it names the farm a single-sign-on session '
+            + 'was opened for, not the person, and ending the session already '
+            + 'stops it. No job deletes it yet (a session retention sweep is planned). Not exported: '
             + 'it is session state, shown on «Моите устройства», and the export '
             + 'names the category.',
     },
@@ -811,7 +813,8 @@ export const TENANT_SCOPED_PERSONAL_DATA: readonly TenantScopedEntry[] = [
             + 'falls back to the assignee\'s membership for certificates an entry '
             + 'lacks, so those values are first copied into the person\'s diary '
             + 'entries (never overwriting one already there). Then agronomistName '
-            + 'and both certificate numbers are cleared and the membership ended — '
+            + 'and both certificate numbers are cleared, with entraGateDeniedAt (when '
+            + 'the farm\'s Entra gate last refused them), and the membership ended — '
             + 'except a farm\'s only ACTIVE OWNER, whose row stays (cleared) because '
             + 'the last-OWNER trigger would block the erasure. invitedByUserId is '
             + 'attribution on SOMEBODY ELSE\'s membership and stays. The person\'s '

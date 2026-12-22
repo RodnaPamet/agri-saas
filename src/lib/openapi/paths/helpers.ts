@@ -245,6 +245,26 @@ export const UPLOAD_LENGTH_REQUIRED_411 =
     + 'compute the length for a FormData or file body — so no shipped client is '
     + 'affected.';
 
+/** The 413 of the two uploads that belong to a person: message and channel media. */
+export const CHAT_MEDIA_413 =
+    UPLOAD_BODY_LIMIT_413
+    + '\n\n`CHAT_MEDIA_QUOTA_EXCEEDED` is the code THIS upload answers when '
+    + 'storage is full, in place of the farm\'s: the person has used all of their '
+    + 'space for photos and recordings, over direct messages and channels '
+    + 'together. Params: `usedBytes`, `limitBytes`, `incomingBytes`. Nothing was '
+    + 'kept from the refused upload.';
+
+/**
+ * The 503 of every upload whose file is decoded on the server.
+ *
+ * Retryable by definition, and the reason is not the file: nothing was stored.
+ */
+export const UPLOAD_SERVER_BUSY_503 =
+    '`SERVER_BUSY` — the server is processing other files and this one waited its '
+    + 'full turn. One person has one file decoded at a time, so sending many '
+    + 'together makes the later ones wait. Nothing was stored; send the same '
+    + 'request again after the seconds in the `Retry-After` header.';
+
 export function codedErrorResponses(
     spec: Record<number, string>,
 ): NonNullable<RouteConfig['responses']> {
@@ -334,6 +354,11 @@ export function commonErrorResponses(): RouteConfig['responses'] {
                 'account and their listings in full. Reads are unaffected, and ' +
                 '`GET /api/account/export` keeps working, because a right of access does ' +
                 'not lapse because a right of erasure was invoked.\n\n' +
+                '- `ENTRA_GROUP_REQUIRED` — this farm admits only members of its Microsoft Entra ' +
+                'groups and the caller\'s last Microsoft sign-in matched none. Reachable on any ' +
+                '`/api/t/{tenantSlug}/**` operation; the person\'s other farms are unaffected. It ' +
+                'clears when they are added to a group and sign in with Microsoft again, so a ' +
+                'retry with the same session changes nothing.\n\n' +
                 '- `AI_CONSENT_REQUIRED` — the caller has not agreed to AI processing (owner ' +
                 'ruling 2026-12-21; App Store 5.1.2(i)). Reachable ONLY on the routes that send ' +
                 'the person\'s data to the external AI provider: the assistant stream, ' +
@@ -419,7 +444,11 @@ export function commonErrorResponses(): RouteConfig['responses'] {
                 'reading a cached copy of this spec and your client matches on ' +
                 '`plan_limit_exceeded:` or a sibling, switch to `code` — the prefix was ' +
                 'removed once the only client depending on it had shipped the codes.\n\n' +
-                'THREE PERMISSION codes are described here, and they are the most diffuse of all '
+                '`ROLE_PERMISSION_WITHHELD` — this farm gave the caller a CUSTOM role with '
+                + 'one of its switches turned off. Params: `permission`, the switch, e.g. '
+                + '`tasks.edit`. No built-in role ever produces it. Same remedy as the codes '
+                + 'below: an administrator of that farm changes the role.\n\n'
+                + 'THREE PERMISSION codes are described here, and they are the most diffuse of all '
                 + 'of them — 106, 51 and 1 call sites respectively, under most mutating and '
                 + 'administrative operations in this document:\n\n'
                 + '- `WRITE_FORBIDDEN_FOR_ROLE` — the caller\'s role in THIS farm may not '

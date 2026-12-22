@@ -99,12 +99,13 @@ describeFn('market-prices-pull (integration — real DB)', () => {
             kind?: 'CULTURE' | 'SEEDS';
             expiresAt?: Date | null;
             status?: 'ACTIVE' | 'FULFILLED' | 'WITHDRAWN' | 'EXPIRED';
+            hidden?: 'removedByModerationAt' | 'suppressedForDeletionAt';
         }) {
             const row = await prisma.exchangeListing.create({
                 data: {
                     sellerTenantId: opts.tenant,
-                    // Required FK-less owner column; the index never reads it,
-                    // it only counts DISTINCT sellerTenantId.
+                    // Required FK-less column; the index never reads it. It
+                    // counts distinct OWNERs, from the farms' memberships.
                     sellerUserId: `${opts.tenant}-user`,
                     side: opts.side ?? 'SELL',
                     kind: opts.kind ?? 'CULTURE',
@@ -118,6 +119,7 @@ describeFn('market-prices-pull (integration — real DB)', () => {
                     lon: 23.3,
                     status: opts.status ?? 'ACTIVE',
                     expiresAt: opts.expiresAt ?? null,
+                    ...(opts.hidden ? { [opts.hidden]: new Date() } : {}),
                 },
                 select: { id: true },
             });
@@ -202,6 +204,58 @@ describeFn('market-prices-pull (integration — real DB)', () => {
             await listing({ tenant: 'gone-c', price: 800, status: 'EXPIRED' });
 
             expect(await publishedMedian()).toBe(220);
+        });
+
+        it('leaves out a listing the marketplace itself hides', async () => {
+            await listing({ tenant: 'ten-a', price: 200 });
+            await listing({ tenant: 'ten-b', price: 220 });
+            await listing({ tenant: 'ten-c', price: 240 });
+            await listing({ tenant: 'mod-a', price: 700, hidden: 'removedByModerationAt' });
+            await listing({ tenant: 'mod-b', price: 750, hidden: 'removedByModerationAt' });
+            await listing({ tenant: 'del-a', price: 800, hidden: 'suppressedForDeletionAt' });
+            await listing({ tenant: 'del-b', price: 850, hidden: 'suppressedForDeletionAt' });
+
+            expect(await publishedMedian()).toBe(220);
+        });
+
+        describe('one owner of several farms', () => {
+            const run = `mpp-${Date.now()}-${process.pid}`;
+            const farms = [1, 2, 3].map((n) => `${run}-farm-${n}`);
+            const people = [1, 2, 3].map((n) => `${run}-person-${n}`);
+
+            beforeAll(async () => {
+                for (const id of farms) await prisma.tenant.create({ data: { id, name: id, slug: id } });
+                for (const id of people) await prisma.user.create({ data: { id, email: `${id}@example.test` } });
+            });
+            beforeEach(async () => {
+                for (const [i, tenant] of farms.entries()) await listing({ tenant, price: 200 + i * 20 });
+            });
+            afterEach(async () => {
+                // Superuser cleanup past the last-OWNER trigger.
+                await prisma.$transaction(async (tx) => {
+                    await tx.$executeRawUnsafe(`SET LOCAL session_replication_role = 'replica'`);
+                    await tx.tenantMembership.deleteMany({ where: { tenantId: { in: farms } } });
+                });
+            });
+            afterAll(async () => {
+                await prisma.tenant.deleteMany({ where: { id: { in: farms } } });
+                await prisma.user.deleteMany({ where: { id: { in: people } } });
+            });
+
+            const own = (tenantId: string, userId: string, status: 'ACTIVE' | 'REMOVED' = 'ACTIVE') =>
+                prisma.tenantMembership.create({ data: { tenantId, userId, role: 'OWNER', status } });
+
+            it('publishes nothing for three farms with one owner', async () => {
+                for (const farm of farms) await own(farm, people[0]);
+                expect(await publishedMedian()).toBeNull();
+            });
+
+            it('publishes for three farms with three owners', async () => {
+                for (const [i, farm] of farms.entries()) await own(farm, people[i]);
+                // Someone who USED to own all three no longer joins them.
+                for (const [i, farm] of farms.entries()) if (i > 0) await own(farm, people[0], 'REMOVED');
+                expect(await publishedMedian()).toBe(220);
+            });
         });
 
         it('gives one tenant one vote however many listings it posts', async () => {

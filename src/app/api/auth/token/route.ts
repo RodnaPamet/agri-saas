@@ -23,6 +23,7 @@ import { LOGIN_LIMIT } from '@/lib/security/rate-limit';
 import { env } from '@/env';
 import { prisma } from '@/lib/prisma';
 import { logger } from '@/lib/observability/logger';
+import { isUsableSessionToken } from '@/lib/auth/usable-session-token';
 import { pendingFarmsForClaims } from '@/lib/auth/pending-farms';
 import {
     ACCESS_TOKEN_TTL_SECONDS,
@@ -36,10 +37,7 @@ async function handleIssue(req: NextRequest): Promise<NextResponse> {
     // bearer would too, which is intentional — a native client rotating to a
     // fresh device pair is the same operation.
     const token = await getToken({ req, secret: env.AUTH_SECRET });
-    if (!token) {
-        return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-    if (typeof token.error === 'string' && token.error.length > 0) {
+    if (!isUsableSessionToken(token)) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 

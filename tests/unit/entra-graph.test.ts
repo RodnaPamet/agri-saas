@@ -1,5 +1,5 @@
 /**
- * EI-1 — Graph helper: cursor pagination, de-dup, fail-open.
+ * EI-1 — Graph helper: cursor pagination, de-dup, and saying when it could not look.
  */
 import { fetchUserGroupsFromGraph, lookupGroupFromGraph } from '@/lib/auth/entra-graph';
 
@@ -16,7 +16,8 @@ describe('fetchUserGroupsFromGraph', () => {
             )
             .mockResolvedValueOnce(jsonRes({ value: [{ id: 'g3' }] }));
 
-        const groups = await fetchUserGroupsFromGraph('tok', fetchImpl as unknown as typeof fetch);
+        const { groups, complete } = await fetchUserGroupsFromGraph('tok', fetchImpl as unknown as typeof fetch);
+        expect(complete).toBe(true);
         expect(groups.map((g) => g.id)).toEqual(['g1', 'g2', 'g3']);
         expect(fetchImpl).toHaveBeenCalledTimes(2);
     });
@@ -26,7 +27,7 @@ describe('fetchUserGroupsFromGraph', () => {
             .fn()
             .mockResolvedValueOnce(jsonRes({ value: [{ id: 'g1' }], '@odata.nextLink': 'x' }))
             .mockResolvedValueOnce(jsonRes({ value: [{ id: 'g1' }, { id: 'g2' }] }));
-        const groups = await fetchUserGroupsFromGraph('tok', fetchImpl as unknown as typeof fetch);
+        const { groups } = await fetchUserGroupsFromGraph('tok', fetchImpl as unknown as typeof fetch);
         expect(groups.map((g) => g.id)).toEqual(['g1', 'g2']);
     });
 
@@ -36,19 +37,36 @@ describe('fetchUserGroupsFromGraph', () => {
         expect(fetchImpl.mock.calls[0][1].headers.Authorization).toBe('Bearer my-token');
     });
 
-    it('fails open ([]) on a non-OK response or transport error', async () => {
-        const bad = jest.fn().mockResolvedValue(jsonRes({}, false));
-        expect(await fetchUserGroupsFromGraph('t', bad as unknown as typeof fetch)).toEqual([]);
-        const threw = jest.fn().mockRejectedValue(new Error('network'));
-        expect(await fetchUserGroupsFromGraph('t', threw as unknown as typeof fetch)).toEqual([]);
+    it.each([
+        ['a non-OK response', () => Promise.resolve(jsonRes({}, false))],
+        ['a transport error', () => Promise.reject(new Error('network'))],
+        ['a body that is not a page', () => Promise.resolve(jsonRes({}))],
+    ])('reports %s as incomplete, keeping the pages already read', async (_n, second) => {
+        const fetchImpl = jest
+            .fn()
+            .mockResolvedValueOnce(jsonRes({ value: [{ id: 'g1' }], '@odata.nextLink': 'p2' }))
+            .mockImplementationOnce(second);
+        expect(await fetchUserGroupsFromGraph('t', fetchImpl as unknown as typeof fetch)).toEqual({
+            groups: [{ id: 'g1' }],
+            complete: false,
+        });
+    });
+
+    it('a person in no groups is a complete answer', async () => {
+        const fetchImpl = jest.fn().mockResolvedValue(jsonRes({ value: [] }));
+        expect(await fetchUserGroupsFromGraph('t', fetchImpl as unknown as typeof fetch)).toEqual({
+            groups: [],
+            complete: true,
+        });
     });
 
     it('caps pagination at maxPages (runaway guard)', async () => {
         const fetchImpl = jest.fn().mockResolvedValue(
             jsonRes({ value: [{ id: 'g' }], '@odata.nextLink': 'loop' }),
         );
-        await fetchUserGroupsFromGraph('t', fetchImpl as unknown as typeof fetch, 3);
+        const { complete } = await fetchUserGroupsFromGraph('t', fetchImpl as unknown as typeof fetch, 3);
         expect(fetchImpl).toHaveBeenCalledTimes(3);
+        expect(complete).toBe(false);
     });
 });
 

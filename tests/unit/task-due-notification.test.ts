@@ -68,11 +68,7 @@ function makeTask(overrides: Partial<TaskRow> = {}): TaskRow {
 }
 
 function makeDb(tasks: TaskRow[], recipientLocale: 'en' | 'bg' = 'en') {
-    // The job reads the recipient's language off the `assignee` relation on
-    // the query it already makes — not a second `user.findMany`, which would
-    // have needed an `if (tenantId)` gate that a read of the tenantless `User`
-    // table cannot honestly carry (`job-scope-audit`). So the locale is
-    // injected here, on the rows.
+    // The language rides the `assignee` relation on the task query.
     //
     // 'en' by default so the English copy assertions below stay readable AND
     // become a live check on the wiring: if the relation is ever dropped from
@@ -83,6 +79,16 @@ function makeDb(tasks: TaskRow[], recipientLocale: 'en' | 'bg' = 'en') {
         .mockResolvedValue(
             tasks.map((t) => ({ ...t, assignee: { uiLanguage: recipientLocale } })),
         );
+    // Every assignee is an ACTIVE member, which is what lets them be told.
+    const membershipFindMany = jest.fn(async (a: { where: { userId: { in: string[] } } }) =>
+        a.where.userId.in.flatMap((userId) =>
+            [...new Set(tasks.map((t) => t.tenantId))].map((tenantId) => ({
+                tenantId,
+                userId,
+                user: { id: userId },
+            })),
+        ),
+    );
     // `createMany` + `skipDuplicates` → `{ count: 1 }` on insert,
     // `{ count: 0 }` when the dedupeKey already existed.
     const createMany = jest.fn().mockResolvedValue({ count: 1 });
@@ -98,9 +104,10 @@ function makeDb(tasks: TaskRow[], recipientLocale: 'en' | 'bg' = 'en') {
     );
     const db = {
         task: { findMany },
+        tenantMembership: { findMany: membershipFindMany },
         notification: { createMany, findMany: notificationFindMany },
     } as unknown as PrismaClient;
-    return { db, findMany, createMany, notificationFindMany };
+    return { db, findMany, createMany, notificationFindMany, membershipFindMany };
 }
 
 /** Last row payload passed to `notification.createMany`. */
@@ -340,16 +347,17 @@ describe('processTaskDueNotifications — notification creation', () => {
         // assertions elsewhere in this file cover the other branch; without
         // this one the suite would be green over a feature that only works
         // for the minority of users who chose English.
-        const { db, createMany, findMany } = makeDb(
+        const { db, createMany, findMany, membershipFindMany } = makeDb(
             [makeTask({ id: 't-tomorrow', key: null, dueAt: DUE_TOMORROW })],
             'bg',
         );
 
         await processTaskDueNotifications(db, { now: NOW });
 
-        // ONE query for the whole run: the locale rides the task select, so
-        // there is no per-recipient lookup to be an N+1.
+        // ONE task query and ONE membership query for the whole run, so there
+        // is no per-recipient lookup to be an N+1.
         expect(findMany).toHaveBeenCalledTimes(1);
+        expect(membershipFindMany).toHaveBeenCalledTimes(1);
         expect(findMany.mock.calls[0][0].select).toMatchObject({
             assignee: { select: { uiLanguage: true } },
         });

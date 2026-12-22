@@ -7,7 +7,7 @@
  *     pulls in Prisma, membership claims, MFA lookups and session recording.
  *     Pulling the group-resolution decision out into a pure, dependency-injected
  *     function lets EI-4 unit-test the load-bearing path (direct claim vs Graph
- *     overage vs fail-open) without standing up NextAuth.
+ *     overage vs incomplete) without standing up NextAuth.
  *   - **Observability home** — the overage Graph fetch is the one Entra path
  *     that does network I/O at sign-in. Centralising it here gives the EI-4
  *     metrics (`recordEntraGroupResolution`) + structured logging a single,
@@ -33,10 +33,15 @@ export interface EntraProfileClaims {
 }
 
 export interface EntraGroupResolution {
-    /** Resolved AAD security-group object IDs (possibly empty — fail-open). */
+    /** Resolved AAD security-group object IDs (possibly empty). */
     groups: string[];
-    /** True when the list came from the Graph overage fallback, not the token. */
+    /** True when Entra left the groups out of the token, so Graph had to be asked. */
     overage: boolean;
+    /**
+     * False when the full list could not be read. The caller then changes no
+     * role and no gate verdict: a missing group may be the one that matters.
+     */
+    complete: boolean;
 }
 
 export interface ResolveEntraGroupClaimsDeps {
@@ -49,10 +54,10 @@ export interface ResolveEntraGroupClaimsDeps {
 /**
  * Resolve a user's AAD security-group membership at sign-in.
  *
- * - **Overage** (`_claim_names.groups` present AND an access token is available):
- *   fetch the full membership from Graph. The Graph helper fails open to `[]`,
- *   so a Graph outage never blocks sign-in — it just yields no groups (and an
- *   `outcome: 'empty'` metric so operators can alert on it).
+ * - **Overage** (`_claim_names.groups` present): fetch the full membership from
+ *   Graph. A Graph failure, or no access token to ask with, never blocks
+ *   sign-in; it yields `complete: false` (and an `outcome: 'incomplete'` metric
+ *   so operators can alert on it).
  * - **Normal**: use the inline `groups` claim (empty array if absent).
  *
  * Records exactly one `recordEntraGroupResolution` per call.
@@ -64,15 +69,14 @@ export async function resolveEntraGroupClaims(
     const p = (input.profile ?? {}) as EntraProfileClaims;
     const now = deps.now ?? Date.now;
 
-    if (p._claim_names?.groups && input.accessToken) {
+    if (p._claim_names?.groups) {
         const started = now();
-        const fetched = await fetchUserGroupsFromGraph(
-            input.accessToken,
-            deps.fetchImpl,
-        );
+        const fetched = input.accessToken
+            ? await fetchUserGroupsFromGraph(input.accessToken, deps.fetchImpl)
+            : { groups: [], complete: false };
         const graphFetchDurationMs = now() - started;
-        const groups = fetched.map((g) => g.id);
-        const outcome = groups.length > 0 ? 'resolved' : 'empty';
+        const groups = fetched.groups.map((g) => g.id);
+        const outcome = !fetched.complete ? 'incomplete' : groups.length > 0 ? 'resolved' : 'empty';
 
         recordEntraGroupResolution({
             source: 'graph_overage',
@@ -80,14 +84,15 @@ export async function resolveEntraGroupClaims(
             groupCount: groups.length,
             graphFetchDurationMs,
         });
-        edgeLogger.info('Entra group overage resolved via Graph', {
+        const report = fetched.complete ? edgeLogger.info : edgeLogger.warn;
+        report('Entra group overage looked up via Graph', {
             component: 'entra',
             overage: true,
             outcome,
             groupCount: groups.length,
             graphFetchDurationMs,
         });
-        return { groups, overage: true };
+        return { groups, overage: true, complete: fetched.complete };
     }
 
     const groups = Array.isArray(p.groups) ? p.groups : [];
@@ -96,5 +101,5 @@ export async function resolveEntraGroupClaims(
         outcome: groups.length > 0 ? 'resolved' : 'empty',
         groupCount: groups.length,
     });
-    return { groups, overage: false };
+    return { groups, overage: false, complete: true };
 }

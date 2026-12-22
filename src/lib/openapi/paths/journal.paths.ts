@@ -25,6 +25,7 @@ import {
     DRIVE_EXPORT_REFUSALS,
     UPLOAD_BODY_LIMIT_413,
     UPLOAD_LENGTH_REQUIRED_411,
+    UPLOAD_SERVER_BUSY_503,
     codedErrorResponses,
     op,
 } from './helpers';
@@ -70,6 +71,24 @@ const logEntryShape = {
 };
 
 const LogEntryLike = z.object(logEntryShape).passthrough().openapi('LogEntry');
+
+const LogEntryDetail = z
+    .object({
+        ...logEntryShape,
+        mayEdit: z.boolean().openapi({
+            description:
+                'Whether THIS caller may correct the entry. An ordinary note is open to every writer; the ' +
+                'row of a treatment or activity, to the person who recorded it and to a farm ' +
+                'administrator. Advisory: the write re-checks and answers 403 `TREATMENT_EDIT_NOT_PERMITTED`.',
+        }),
+        mayDelete: z.boolean().openapi({
+            description:
+                'The same question for removal, answered separately because the two rules may ' +
+                'diverge. The delete re-checks and answers 403 `TREATMENT_DELETE_NOT_PERMITTED`.',
+        }),
+    })
+    .passthrough()
+    .openapi('LogEntryDetail');
 
 /**
  * The folded treatment a ДНЕВНИК row stands for (#1740, documented by #1832).
@@ -1597,8 +1616,10 @@ export function registerJournalPaths(registry: OpenAPIRegistry): void {
         params: EntryParams,
         success: {
             status: 200,
-            description: 'The entry, plus a resolved `fieldOperation` link that is not on the bare model.',
-            schema: LogEntryLike,
+            description:
+                'The entry, plus a resolved `fieldOperation` link that is not on the bare model and ' +
+                'whether this caller may change the row.',
+            schema: LogEntryDetail,
         },
     });
 
@@ -1616,7 +1637,9 @@ export function registerJournalPaths(registry: OpenAPIRegistry): void {
                 'the key of the write that already landed returns the existing entry instead of ' +
                 'a 409 against your own success. ' +
                 'PATCH and PUT are the SAME handler (`export const PATCH = PUT`). ' +
-                'A linked id that is not this farm\'s is refused with the codes the create names.',
+                'A linked id that is not this farm\'s is refused with the codes the create names. ' +
+                'A row of a recorded treatment or activity is editable by whoever recorded it ' +
+                'or a farm admin: anybody else gets 403 `TREATMENT_EDIT_NOT_PERMITTED`.',
             tags: ['Journal'],
             params: EntryParams,
             body: UpdateLogEntrySchema,
@@ -1641,7 +1664,9 @@ export function registerJournalPaths(registry: OpenAPIRegistry): void {
             + '2026-10-24 removed «Кошче» entirely: there is no trash listing, no '
             + 'restore and no purge, because there is nothing left to restore. The '
             + 'client-side 5-second undo is the only recovery, and it happens BEFORE '
-            + 'the request is sent.',
+            + 'the request is sent. A row of a recorded treatment or activity is erasable by '
+            + 'whoever recorded it or a farm admin: anybody else gets 403 '
+            + '`TREATMENT_DELETE_NOT_PERMITTED`.',
         tags: ['Journal'],
         params: EntryParams,
         success: { status: 200, description: 'Deleted.', schema: z.object({ success: z.literal(true) }) },
@@ -1705,6 +1730,7 @@ export function registerJournalPaths(registry: OpenAPIRegistry): void {
         extraResponses: codedErrorResponses({
             411: UPLOAD_LENGTH_REQUIRED_411,
             413: UPLOAD_BODY_LIMIT_413,
+            503: UPLOAD_SERVER_BUSY_503,
         }),
     });
 

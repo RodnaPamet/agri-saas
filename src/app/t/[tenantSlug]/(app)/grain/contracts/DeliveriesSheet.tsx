@@ -27,6 +27,7 @@ import { Heading } from '@/components/ui/typography';
 import { Trash } from '@/components/ui/icons/nucleo';
 import { Tooltip } from '@/components/ui/tooltip';
 import { useToastWithUndo } from '@/components/ui/hooks';
+import { useWriteKey } from '@/lib/hooks/use-write-key';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { fmtTonnes } from './ContractFulfilmentCell';
 import type { ContractFulfilmentDto, ContractRow } from './ContractsClient';
@@ -66,6 +67,7 @@ export function DeliveriesSheet({
     const t = useTranslations('grain.contracts.deliveries');
     const queryClient = useQueryClient();
     const triggerUndoToast = useToastWithUndo();
+    const writeKey = useWriteKey();
 
     const [tonnes, setTonnes] = useState('');
     const [reference, setReference] = useState('');
@@ -116,19 +118,21 @@ export function DeliveriesSheet({
             }
             if (!deliveredAt) throw new Error(t('dateRequired'));
 
-            const res = await fetch(
-                `/api/t/${tenantSlug}/grain/contracts/${contractId}/deliveries`,
-                {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        contractId,
-                        tonnes: parsed,
-                        deliveredAt: deliveredAt.toISOString(),
-                        reference: reference.trim() || null,
-                    }),
+            const url = `/api/t/${tenantSlug}/grain/contracts/${contractId}/deliveries`;
+            const body = {
+                contractId,
+                tonnes: parsed,
+                deliveredAt: deliveredAt.toISOString(),
+                reference: reference.trim() || null,
+            };
+            const res = await fetch(url, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Idempotency-Key': writeKey.keyFor(url, body),
                 },
-            );
+                body: JSON.stringify(body),
+            });
             if (!res.ok) {
                 const data = await res.json().catch(() => ({}));
                 throw new Error(
@@ -138,6 +142,7 @@ export function DeliveriesSheet({
             return res.json();
         },
         onSuccess: () => {
+            writeKey.done();
             resetForm();
             queryClient.invalidateQueries({ queryKey: listKey });
             onChanged?.();

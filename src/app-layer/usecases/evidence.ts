@@ -2,7 +2,7 @@ import { RequestContext } from '../types';
 import { assertTenantStorageRoom, recordingStoredObjects } from '@/lib/upload/storage-quota';
 import { assertTenantNotPastDueRestricted } from '@/lib/billing/entitlements';
 import { EvidenceRepository, EvidenceListFilters } from '../repositories/EvidenceRepository';
-import { assertCanRead, assertCanWrite, assertCanAdmin } from '../policies/common';
+import { assertCanRead, assertCanWrite, assertCanAdmin, assertNotWithheld } from '../policies/common';
 import { logEvent } from '../events/audit';
 import { validateFile, uploadFile } from '@/lib/storage';
 import { scanUploadedBuffer } from '@/lib/storage/av-scan';
@@ -39,6 +39,7 @@ export async function listEvidence(
     options: { take?: number } = {},
 ) {
     assertCanRead(ctx);
+    assertNotWithheld(ctx, 'evidence.view');
     assertMayIncludeDeleted(ctx, filters);
     return cachedListRead({
         ctx,
@@ -64,6 +65,7 @@ export async function listEvidencePaginated(ctx: RequestContext, params: {
     filters?: EvidenceListFilters;
 }) {
     assertCanRead(ctx);
+    assertNotWithheld(ctx, 'evidence.view');
     assertMayIncludeDeleted(ctx, params.filters);
     return cachedListRead({
         ctx,
@@ -79,6 +81,7 @@ export async function listEvidencePaginated(ctx: RequestContext, params: {
 
 export async function getEvidence(ctx: RequestContext, id: string) {
     assertCanRead(ctx);
+    assertNotWithheld(ctx, 'evidence.view');
     return runInTenantContext(ctx, async (db) => {
         const evidence = await EvidenceRepository.getById(db, ctx, id);
         if (!evidence) throw codedNotFound('EVIDENCE_NOT_FOUND', 'That evidence was not found.');
@@ -132,6 +135,7 @@ export async function createEvidence(
     data: z.infer<typeof CreateEvidenceSchema> & { file?: File },
 ) {
     assertCanWrite(ctx);
+    assertNotWithheld(ctx, 'evidence.upload');
 
     // File upload happens outside the tenant transaction (filesystem I/O)
     let fileName = data.fileName || null;
@@ -209,6 +213,7 @@ export async function createEvidence(
 
 export async function updateEvidence(ctx: RequestContext, id: string, data: z.infer<typeof UpdateEvidenceSchema>) {
     assertCanWrite(ctx);
+    assertNotWithheld(ctx, 'evidence.edit');
 
     const updated = await runInTenantContext(ctx, async (db) => {
         await assertActiveMembers(db, ctx, data.ownerUserId);
@@ -288,6 +293,7 @@ export async function reviewEvidence(ctx: RequestContext, id: string, data: { ac
     } else {
         throw badRequest('Invalid review action');
     }
+    assertNotWithheld(ctx, 'evidence.edit');
 
     const result = await runInTenantContext(ctx, async (db) => {
         const evidence = await EvidenceRepository.getById(db, ctx, id);
@@ -325,10 +331,11 @@ export async function reviewEvidence(ctx: RequestContext, id: string, data: { ac
 
         // Audit S3 — notification routes via `ownerUserId` only. The
         // legacy free-text `name`-based lookup retired here; rows
-        // missing `ownerUserId` simply don't notify (graceful degrade).
+        // missing `ownerUserId` simply don't notify (graceful degrade), and
+        // neither does an owner who is no longer an ACTIVE member.
         if (newStatus === 'APPROVED' || newStatus === 'REJECTED') {
             const ownerUser = evidence.ownerUserId
-                ? await db.user.findUnique({ where: { id: evidence.ownerUserId } })
+                ? await findActiveRecipient(db, ctx.tenantId, evidence.ownerUserId)
                 : null;
             if (ownerUser) {
                 await db.notification.create({
@@ -384,14 +391,16 @@ export async function reviewEvidence(ctx: RequestContext, id: string, data: { ac
             action: 'STATUS_CHANGE',
             entityType: 'Evidence',
             entityId: id,
-            details: `Evidence ${action}: ${comment || ''}`,
+            // The comment is `EvidenceReview.comment`, encrypted there. The
+            // trail records that the reviewer left one.
+            details: `Evidence ${action}`,
             detailsJson: {
                 category: 'status_change',
                 entityName: 'Evidence',
                 fromStatus: evidence.status,
                 toStatus: action,
-                reason: comment || undefined,
             },
+            metadata: { hasComment: Boolean(comment) },
         });
 
         return { success: true, status: newStatus };
@@ -407,6 +416,7 @@ import { withDeleted } from '@/lib/soft-delete';
 
 export async function deleteEvidence(ctx: RequestContext, id: string) {
     assertCanAdmin(ctx);
+    assertNotWithheld(ctx, 'evidence.edit');
     const result = await runInTenantContext(ctx, async (db) => {
         const evidence = await EvidenceRepository.getById(db, ctx, id);
         if (!evidence) throw codedNotFound('EVIDENCE_NOT_FOUND', 'That evidence was not found.');
@@ -437,6 +447,7 @@ export async function bulkDeleteEvidence(
     evidenceIds: string[],
 ): Promise<{ deleted: number }> {
     assertCanAdmin(ctx);
+    assertNotWithheld(ctx, 'evidence.edit');
 
     const result = await runInTenantContext(ctx, async (db) => {
         const rows = await db.evidence.findMany({
@@ -502,6 +513,7 @@ export async function listEvidenceWithDeleted(
  */
 export async function getEvidenceMetrics(ctx: RequestContext) {
     assertCanAdmin(ctx);
+    assertNotWithheld(ctx, 'evidence.view');
     const tenantId = ctx.tenantId;
 
     return runInTenantContext(ctx, async (db) => {
@@ -556,6 +568,7 @@ import { stripPdfMetadata } from '@/lib/files/strip-pdf-metadata';
 import { resolveRecipientLocale } from '@/lib/email/recipient-locale';
 import { translateFor } from '@/lib/i18n/server-messages';
 import { assertActiveMembers } from '../policies/member.policies';
+import { findActiveRecipient } from '../notifications/active-recipients';
 
 /**
  * The task, asset and owner an upload names must all belong to this farm. The
@@ -609,6 +622,7 @@ export async function uploadEvidenceFile(
     },
 ) {
     assertCanWrite(ctx);
+    assertNotWithheld(ctx, 'evidence.upload');
 
     // #2030 — the past-due gate, HERE rather than inherited.
     //
@@ -851,6 +865,7 @@ export async function uploadEvidenceFile(
  */
 export async function getEvidenceFileRecord(ctx: RequestContext, fileId: string) {
     assertCanRead(ctx);
+    assertNotWithheld(ctx, 'evidence.view');
 
     return runInTenantContext(ctx, async (db) => {
         const fileRecord = await FileRepository.getById(db, ctx, fileId);

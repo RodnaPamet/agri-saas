@@ -42,7 +42,7 @@ Navigate to: `/t/<your-tenant>/admin` → click **SSO & Identity** pill button.
 | **Client ID** | ✅ | OAuth client ID from your IdP |
 | **Client Secret** | ✅ | OAuth client secret (encrypted at rest) |
 | **Scopes** | Default: `openid email profile` | Space-separated OIDC scopes |
-| **Email Domains** | Optional | Comma-separated (e.g. `acme.com, acme.io`) |
+| **Email Domains** | For new people | Comma-separated (e.g. `acme.com, acme.io`). Each must be proved, see below |
 
 **Callback URL** (register in your IdP):
 ```
@@ -69,25 +69,47 @@ https://<your-domain>/api/auth/sso/saml/callback
 https://<your-domain>/saml/metadata/<tenant-slug>
 ```
 
+### Proving an email domain
+
+A farm runs its own provider, so the provider's word about an address counts
+only in a domain the farm has shown it controls. After saving, the form shows
+one DNS record per listed domain: a TXT record at `_agrent-sso.<domain>`.
+Publish it and press **Check DNS records**. Until then nobody with an address in
+that domain can be linked or created (`domain_unverified`). People already
+linked keep signing in. Removing a domain from the list drops its proof.
+
+## What an SSO session may do
+
+- It ends as soon as the person belongs to a second farm or to an organisation,
+  or leaves this one: on the next request, and at a token refresh. They then use
+  their own sign-in method.
+- It cannot add a passkey or change the account password
+  (`SSO_SESSION_NOT_ALLOWED`).
+- Signing in this way does not mark the address verified for the platform. The
+  first Google, Microsoft or Apple sign-in, or a mailed link, does, and it also
+  retires what was attached to the account before.
+
 ## Enforcement Behavior
 
 | Setting | Effect |
 |---------|--------|
 | **Enabled** | SSO login option appears on login page |
-| **Enforced** | Users must use SSO — local login blocked |
+| **Enforced** | **Recorded only.** Other sign-in methods keep working |
+
+Nothing applies "Enforced" yet: a password, Google, Microsoft, Apple or passkey
+sign-in is not refused. A sign-in is per person and this setting is per farm,
+so how to apply it is an open product decision. The admin screen says so.
 
 ### Break-Glass Access
 
-When SSO is enforced, local login is still possible for users who meet **both** criteria:
-1. Have **ADMIN** role in the tenant
-2. Have a **local password** set (passwordHash exists)
-
-This prevents tenant admin lockout while maintaining enforcement for all other users.
+"Enforced" cannot be turned on unless at least one active **OWNER or ADMIN**
+has a **local password**, so that a farm is not left without a way in on the
+day the setting is applied.
 
 ## JIT Provisioning
 
 When enabled per provider:
-- Users whose email domain matches are auto-created on first SSO login
+- Users whose address is in a **proved** domain are auto-created on first SSO login
 - Default role: **READER** (configurable to EDITOR)
 - **ADMIN role is never auto-provisioned** — this is enforced at schema level
 
@@ -100,7 +122,8 @@ Entra **security-group** membership. Configure it at **Admin → Entra ID**.
 1. The user's security-group object IDs are resolved from the ID token's
    `groups` claim — or, for users in **> ~200 groups**, from a Microsoft Graph
    `/me/memberOf/microsoft.graph.group` fetch (the "overage" path). A Graph
-   outage fails open to "no groups" and never blocks sign-in.
+   outage never blocks sign-in, and changes nothing: the member keeps the role
+   and the gate verdict of their last complete sign-in.
 2. Each group is matched against the tenant's `group → role` mappings.
 3. The **winning** mapping sets the role, and the user's existing membership
    role is updated to match (audited as `MEMBER_ROLE_CHANGED`,
@@ -126,8 +149,13 @@ granted by hand.
 
 ### Enforce group gate
 When **on**, a user who matches **none** of your mappings is denied access to
-the tenant for that session (they land on `/no-tenant`; any other tenants they
-belong to are unaffected). Caveat: the gate only denies once **at least one
+this farm (they land on `/no-tenant`, which says the farm's group gate is the reason, or get `ENTRA_GROUP_REQUIRED` from the API;
+any other farms they belong to are unaffected). The groups are known only at a
+Microsoft sign-in, so each one stores its verdict on the membership and that
+verdict holds for every later request, whichever way the person signs in and on
+the phone too, until a Microsoft sign-in matches a group or you turn the gate
+off. A member who has never signed in with Microsoft has no verdict and is not
+held. Caveat: the gate only denies once **at least one
 mapping exists** — with zero mappings configured it is a no-op (so turning the
 gate on before adding mappings does not lock everyone out).
 
@@ -149,7 +177,7 @@ The Entra group-claim pipeline (EI-1) and its observability (EI-4) are
 **unit-tested hermetically**: `resolveEntraGroupClaims` and
 `fetchUserGroupsFromGraph` take an injectable `fetchImpl`, and the
 `tests/helpers/entra.ts` fixtures mock the Graph `/me/memberOf` boundary. That
-covers the *logic* (direct claim vs overage fetch vs fail-open, pagination,
+covers the *logic* (direct claim vs overage fetch vs incomplete, pagination,
 dedup, metric labels) with zero network — but it cannot confirm that our
 fixtures match Microsoft's **real** token / Graph shapes. Only a real tenant
 can. Run this manual checklist against a **staging Entra tenant** after any
@@ -173,11 +201,12 @@ version.
 2. **Overage path.** Sign in as the >200-groups user. Confirm `aadGroups` is
    populated from Graph and `aadGroupsOverage === true`. Metrics: a
    `source=graph_overage` record plus an `auth.entra.graph_fetch.duration`
-   sample. **`outcome=empty` on this path is a Graph failure** (the helper
-   fails open to `[]`) — investigate before trusting group-driven roles.
-3. **Fail-open.** Temporarily revoke the `GroupMember.Read.All` consent and
-   re-run the overage sign-in. Sign-in must still succeed with `aadGroups = []`
-   (never blocked) and emit `source=graph_overage, outcome=empty`.
+   sample. **`outcome=incomplete` is a Graph failure**: no role and no gate
+   verdict was changed at that sign-in.
+3. **Incomplete lookup.** Temporarily revoke the `GroupMember.Read.All` consent and
+   re-run the overage sign-in. Sign-in must still succeed, the member's role
+   and access must be what they were, and the metric must read
+   `source=graph_overage, outcome=incomplete`.
 4. **EI-2/EI-3 (once landed).** Add a group → role mapping at
    **Admin → Entra ID → Group → role mappings** for a group the test user is
    in, then re-sign-in and confirm the user's membership role syncs to the
@@ -235,7 +264,8 @@ AUTH_SECRET=<your-auth-secret>       # NextAuth.js secret for JWT signing
 | Symptom | Likely Cause | Fix |
 |---------|-------------|-----|
 | "SSO provider not found" | Provider disabled or wrong tenant | Check admin panel — ensure provider is enabled |
-| "Domain not allowed" | Email domain not in `emailDomains` | Add user's domain to provider config, or clear the field to allow any domain |
+| "Domain not allowed" | Email domain not in `emailDomains` | Add the user's domain to the provider config and prove it |
+| "This email domain has not been confirmed" | The domain is listed but not proved | Publish the TXT record and press **Check DNS records** |
 | "No matching account" | User doesn't exist or has no membership | Invite user first, or enable JIT provisioning |
 | "Identity conflict" | User already linked to a different IdP subject | Contact admin to unlink the existing identity |
 | "Cross-tenant login blocked" | Identity link exists for a different tenant | User must log into the correct tenant |
@@ -261,7 +291,7 @@ SSO events are logged in structured JSON format:
 
 ### Security Checklist
 
-- [ ] Secrets encrypted at rest (via Prisma field-level encryption or KMS)
+- [ ] OIDC client secret is in `TenantIdentityProvider.secretEncrypted`; a provider saved before that column existed moves there on its next save
 - [ ] HTTPS enforced in production (`APP_URL` starts with `https://`)
 - [ ] `AUTH_SECRET` is a strong random value (≥32 chars)
 - [ ] IdP certificates are current and not expired

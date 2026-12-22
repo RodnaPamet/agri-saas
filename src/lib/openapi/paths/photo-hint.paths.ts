@@ -8,7 +8,7 @@
 import { z } from '@/lib/openapi/zod';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { PHOTO_HINT_LIKELIHOODS, PHOTO_HINT_VERDICTS } from '@/app-layer/ai/photo-hint-reader';
-import { codedErrorResponses, op, UPLOAD_BODY_LIMIT_413, UPLOAD_LENGTH_REQUIRED_411 } from './helpers';
+import { codedErrorResponses, op, UPLOAD_BODY_LIMIT_413, UPLOAD_LENGTH_REQUIRED_411, UPLOAD_SERVER_BUSY_503 } from './helpers';
 
 const TenantParams = z.object({
     tenantSlug: z.string().openapi({ param: { name: 'tenantSlug', in: 'path' }, example: 'acme' }),
@@ -98,7 +98,8 @@ export function registerPhotoHintPaths(registry: OpenAPIRegistry): void {
             400: '`FILE_EMPTY`, `FILE_TOO_LARGE`, `FILE_TYPE_NOT_ALLOWED` (checked on what the bytes ARE), `IMAGE_ANIMATED_NOT_ALLOWED` (an animated or multi-page image — its metadata is not stripped frame by frame and would reach the AI provider), or `INVALID_BODY` when there is no `photo` file.',
             411: UPLOAD_LENGTH_REQUIRED_411,
             413: UPLOAD_BODY_LIMIT_413,
-            503: 'PHOTO_HINT_UNAVAILABLE — no vision backend is configured on this installation. A statement about the deployment, not about the photo.',
+            503: 'PHOTO_HINT_UNAVAILABLE — no vision backend is configured on this installation. A statement about the deployment, not about the photo.\n\n'
+                + UPLOAD_SERVER_BUSY_503,
         }),
     });
 }

@@ -4,6 +4,7 @@ import { assertModuleEnabled } from '@/app-layer/usecases/modules';
 import { generatePlantings } from '@/app-layer/usecases/crop-planning';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { jsonResponse } from '@/lib/api-response';
+import { CROP_PLAN_GENERATE_LIMIT } from '@/lib/security/rate-limit';
 
 /**
  * Generate (or regenerate) a crop plan's plantings + field tasks
@@ -25,4 +26,5 @@ export const POST = withApiErrorHandling(
         const result = await generatePlantings(ctx, params.cropPlanId);
         return jsonResponse(result, { status: 201 });
     },
+    { rateLimit: { config: CROP_PLAN_GENERATE_LIMIT, scope: 'crop-plan-generate' } },
 );

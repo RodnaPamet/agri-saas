@@ -22,6 +22,7 @@ import { getTranslations } from 'next-intl/server';
 import prisma from '@/lib/prisma';
 import { SignOutButton } from '@/components/auth/SignOutButton';
 import { Heading } from '@/components/ui/typography';
+import { farmsHeldByEntraGate } from '@/lib/auth/entra-gate';
 import { redirectIfSuspended } from '@/lib/auth/suspension-page';
 
 export default async function TenantsPage() {
@@ -55,7 +56,10 @@ export default async function TenantsPage() {
         orderBy: { createdAt: 'asc' },
         include: { tenant: { select: { slug: true } } },
     });
-    const memberships = rows.map((m) => ({ slug: m.tenant.slug, role: m.role }));
+    // A farm whose Entra group gate holds this person out would only refuse
+    // them; with no other farm, `/no-tenant` says why.
+    const held = await farmsHeldByEntraGate(rows);
+    const memberships = rows.filter((m) => !held.has(m.tenantId)).map((m) => ({ slug: m.tenant.slug, role: m.role }));
 
     if (memberships.length === 0) {
         redirect('/no-tenant');

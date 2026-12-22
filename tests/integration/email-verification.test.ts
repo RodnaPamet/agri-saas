@@ -10,7 +10,7 @@
  *     password on the account it flips User.emailVerified; with one, that is
  *     `address-proof-chooses-the-password.test.ts`
  *   - re-consuming the same raw token fails with reason=invalid
- *   - an expired token fails with reason=expired AND is cleaned up
+ *   - an expired token fails with reason=expired; the next issue prunes it
  *   - re-issuing for the same email invalidates the prior token
  *
  * Mailer is replaced with a Stub so we don't actually try to SMTP.
@@ -99,7 +99,7 @@ describeFn('Email verification — issue / consume flow', () => {
         const raw = stub.sentMessages[0].text.match(/token=([a-f0-9]{64})/)![1];
 
         const result = await consumeEmailVerification(raw);
-        expect(result).toEqual({ ok: true, userId, email, choosePasswordToken: null });
+        expect(result).toEqual({ ok: true, userId, email });
 
         const userAfter = await prisma.user.findUnique({ where: { id: userId } });
         expect(userAfter?.emailVerified).toBeInstanceOf(Date);
@@ -127,7 +127,7 @@ describeFn('Email verification — issue / consume flow', () => {
         expect(second).toEqual({ ok: false, reason: 'invalid' });
     });
 
-    it('expired tokens are rejected and cleaned up', async () => {
+    it('expired tokens are rejected, and pruned by the next issue', async () => {
         const { consumeEmailVerification } = await import(
             '@/lib/auth/email-verification'
         );
@@ -147,7 +147,8 @@ describeFn('Email verification — issue / consume flow', () => {
         const result = await consumeEmailVerification(raw);
         expect(result).toEqual({ ok: false, reason: 'expired' });
 
-        // Row should have been deleted
+        const { issueEmailVerification } = await import('@/lib/auth/email-verification');
+        await issueEmailVerification(`other-${email}`, { userId });
         const rows = await prisma.verificationToken.findMany({ where: { identifier: email } });
         expect(rows.length).toBe(0);
     });
