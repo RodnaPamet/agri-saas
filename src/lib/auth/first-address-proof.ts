@@ -8,7 +8,8 @@
  *
  * The third first proof, a password chosen from a mailed link
  * (`consumePasswordReset`), does not call this: it revokes every session on
- * any reset already, and a reset never removes a passkey (owner decision).
+ * any reset already, and removes the passkeys itself when the reset is the
+ * first proof. On a verified account a reset leaves passkeys alone.
  *
  * The PASSWORD is the caller's half, because what replaces it differs: nothing
  * for a provider, the owner's own choice for the code.

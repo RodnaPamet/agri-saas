@@ -111,7 +111,7 @@ describeFn('the per-farm storage ceiling', () => {
 
         await expect(uploadEvidenceFile(ctx, textFile(200), {})).rejects.toMatchObject({
             code: 'STORAGE_QUOTA_EXCEEDED',
-            status: 403,
+            status: 413,
             params: { usedBytes: '900', limitBytes: '1000', incomingBytes: '200' },
         });
         expect(write).not.toHaveBeenCalled();

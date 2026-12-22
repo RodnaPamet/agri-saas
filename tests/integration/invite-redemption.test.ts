@@ -357,10 +357,13 @@ describeFn('invite-redemption usecases', () => {
             userEmail: inviteeEmail,
         });
 
-        // Deactivate the membership.
+        // Deactivate the membership, which carried a custom role.
+        const customRole = await prisma.tenantCustomRole.create({
+            data: { tenantId, name: 'Earlier role', baseRole: 'ADMIN', permissionsJson: {} },
+        });
         await prisma.tenantMembership.updateMany({
             where: { tenantId, userId: user.id },
-            data: { status: 'DEACTIVATED', deactivatedAt: new Date() },
+            data: { status: 'DEACTIVATED', deactivatedAt: new Date(), customRoleId: customRole.id },
         });
 
         // New invite and redeem — should reactivate with the new role.
@@ -375,10 +378,12 @@ describeFn('invite-redemption usecases', () => {
 
         const membership = await prisma.tenantMembership.findUnique({
             where: { tenantId_userId: { tenantId, userId: user.id } },
-            select: { status: true, role: true, deactivatedAt: true },
+            select: { status: true, role: true, deactivatedAt: true, customRoleId: true },
         });
         expect(membership?.status).toBe('ACTIVE');
         expect(membership?.role).toBe('EDITOR');
+        // The invite named a built-in role, so that is what it gives.
+        expect(membership?.customRoleId).toBeNull();
         expect(membership?.deactivatedAt).toBeNull();
 
         // No duplicate membership row.

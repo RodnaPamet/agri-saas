@@ -61,6 +61,11 @@ function postJson(url: string, body: unknown): NextRequest {
     });
 }
 
+const addPasskey = (userId: string) =>
+    prisma.passkeyCredential.create({
+        data: { userId, credentialId: randomUUID(), publicKey: Buffer.from([1]), deviceType: 'multiDevice' },
+    });
+
 /** Follow the emailed link; returns where it redirected. */
 async function followLink(who: { id: string; email: string }): Promise<URL> {
     stub.sentMessages = [];
@@ -84,6 +89,7 @@ describeFn('proving an address', () => {
 
     it('the emailed link leads to choosing a password, and only the chosen one works', async () => {
         const who = await unverifiedAccount();
+        await addPasskey(who.id);
 
         const to = await followLink(who);
         expect(to.pathname).toBe('/reset-password');
@@ -106,6 +112,8 @@ describeFn('proving an address', () => {
         // Declared before the proof, so asked again.
         expect(row.acceptedTermsAt).toBeNull();
         expect(row.ageConfirmedAt).toBeNull();
+        // Added before the proof, so not known to be this person's.
+        expect(await prisma.passkeyCredential.count({ where: { userId: who.id } })).toBe(0);
         expect(await prisma.userSession.count({ where: { userId: who.id, revokedAt: null } })).toBe(0);
     });
 
@@ -135,6 +143,7 @@ describeFn('proving an address', () => {
         const to = await followLink(who);
         const verifiedAt = new Date('2026-02-02T00:00:00Z');
         await prisma.user.update({ where: { id: who.id }, data: { emailVerified: verifiedAt } });
+        await addPasskey(who.id);
 
         await resetPassword(
             postJson('/api/auth/reset-password', { token: to.searchParams.get('token'), newPassword: CHOSEN }),
@@ -146,5 +155,6 @@ describeFn('proving an address', () => {
         });
         expect(row.emailVerified).toEqual(verifiedAt);
         expect(row.acceptedTermsAt).toBeInstanceOf(Date);
+        expect(await prisma.passkeyCredential.count({ where: { userId: who.id } })).toBe(1);
     });
 });

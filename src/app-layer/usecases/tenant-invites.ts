@@ -771,6 +771,9 @@ async function finalizeInviteRedemption(
             },
             update: {
                 role: invite.role,
+                // The invite was bounded by its role alone, so a custom role
+                // left from an earlier membership does not come back with it.
+                customRoleId: null,
                 status: 'ACTIVE',
                 deactivatedAt: null,
                 invitedByUserId: invite.invitedById,

@@ -106,8 +106,8 @@ const ACCESS_REVIEW_RETIREMENT_SCHEMAS: readonly string[] = [
     'AccessReviewPerson',
 ];
 
-/** The PR that made joining an organization wait for the person. */
-const ORG_INVITE_ONLY_PR = 3733;
+/** The PR of the 2026-12-21 security review, first set. */
+const SECURITY_REVIEW_PR = 3733;
 
 /** The PR that moved the land register's shares onto имоти (#3636). */
 const LAND_PROPERTY_PR = 3700;
@@ -759,9 +759,26 @@ export const ACKNOWLEDGED_BREAKING_CHANGES: readonly AcknowledgedBreakingChange[
         schema: 'POST /api/org/{orgSlug}/members -> 201',
         property,
         contractVersion: 3,
-        pr: ORG_INVITE_ONLY_PR,
+        pr: SECURITY_REVIEW_PR,
         date: '2026-12-21',
         why: 'The operation issues an invite and adds nobody, so there is no membership, user or fan-out to report; the web screen is its only caller and moved with it.',
+    })),
+    {
+        kind: 'property-now-required',
+        schema: 'POST /api/auth/register/verify -> request',
+        property: 'password',
+        contractVersion: 3,
+        pr: SECURITY_REVIEW_PR,
+        date: '2026-12-21',
+        why: 'The password is chosen by whoever holds the code, so it is sent with the code; the web sign-up is the only caller and moved with it.',
+    },
+    ...(['type-changed', 'property-removed'] as const).map((kind) => ({
+        kind,
+        schema: 'POST /api/integrations/webhooks/{provider} -> 429',
+        contractVersion: 3,
+        pr: SECURITY_REVIEW_PR,
+        date: '2026-12-21',
+        why: 'The receiver answers a sender over its budget in the same plain shape as its other refusals; only outside providers call it, and they read the status.',
     })),
     ...ACCESS_REVIEW_RETIREMENT_SCHEMAS.map((schema) => ({
         kind: 'schema-removed',

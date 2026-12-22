@@ -41,10 +41,7 @@ const EXEMPT: Record<string, string> = {
  * every AI route that takes a POST names its own budget. The options object is
  * read from the end of the file, where `withApiErrorHandling` takes it.
  */
-const PRESET_EXEMPT: Record<string, string> = {
-    'src/app/api/t/[tenantSlug]/admin/promotions/leaflet-scan/route.ts':
-        'Only the platform operator reaches it (assertPlatformSupport), so the default tier bounds a trusted person.',
-};
+const PRESET_EXEMPT: Record<string, string> = {};
 const NAMES_A_PRESET = /rateLimit:\s*\{\s*config:\s*[A-Z][A-Z0-9_]+_LIMIT\b/;
 const TAKES_POST = /export\s+(?:const|async function|function)\s+POST\b/;
 

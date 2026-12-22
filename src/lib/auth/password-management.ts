@@ -309,8 +309,8 @@ export async function consumePasswordReset(
         // the password being set was chosen after that proof. On an account
         // nobody had proved, the terms and age declarations go with the old
         // password, because whoever made them may not be this person; they
-        // are asked again. Passkeys stay: a reset never removes one (owner
-        // decision), here as on a verified account.
+        // are asked again, and a passkey added before the proof goes too. On a
+        // verified account a reset leaves passkeys alone.
         const proved = await tx.user.updateMany({
             where: { id: record.userId, emailVerified: null },
             data: {
@@ -320,6 +320,9 @@ export async function consumePasswordReset(
                 ageConfirmedAt: null,
             },
         });
+        if (proved.count === 1) {
+            await tx.passkeyCredential.deleteMany({ where: { userId: record.userId } });
+        }
 
         await tx.user.update({
             where: { id: record.userId },

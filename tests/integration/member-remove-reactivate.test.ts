@@ -104,6 +104,26 @@ describeFn('member remove / reactivate lifecycle', () => {
         expect(res.deactivatedAt).toBeNull();
     });
 
+    it('reactivate hands back no more than the person restoring holds', async () => {
+        const { tenantId, adminCtx } = await setupTenant();
+        const { membership } = await addMember(tenantId, { role: 'ADMIN', status: 'DEACTIVATED' });
+        const reader = getPermissionsForRole('READER');
+        const membersOnly = makeRequestContext('ADMIN', {
+            userId: adminCtx.userId,
+            tenantId,
+            tenantSlug: adminCtx.tenantSlug,
+            appPermissions: { ...reader, admin: { ...reader.admin, view: true, members: true } },
+        });
+        await expect(
+            reactivateTenantMember(membersOnly, { membershipId: membership.id }),
+        ).rejects.toMatchObject({ code: 'GRANT_EXCEEDS_OWN_PERMISSIONS' });
+
+        // The same person may restore somebody who carried less.
+        const lesser = await addMember(tenantId, { role: 'READER', status: 'DEACTIVATED' });
+        const res = await reactivateTenantMember(membersOnly, { membershipId: lesser.membership.id });
+        expect(res.status).toBe('ACTIVE');
+    });
+
     it('reactivate rejects an already-ACTIVE member', async () => {
         const { tenantId, adminCtx } = await setupTenant();
         const { membership } = await addMember(tenantId, { status: 'ACTIVE' });

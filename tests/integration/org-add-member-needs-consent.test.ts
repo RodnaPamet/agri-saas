@@ -45,6 +45,7 @@ describeFn('POST /api/org/{slug}/members waits for the person', () => {
     let tenantId = '';
     let adminId = '';
     let knownId = '';
+    let knownInviteUrl = '';
 
     const add = (userEmail: string) =>
         POST(
@@ -98,6 +99,8 @@ describeFn('POST /api/org/{slug}/members waits for the person', () => {
         expect([forKnown.status, forUnknown.status]).toEqual([201, 201]);
         const a = (await forKnown.json()) as Record<string, unknown>;
         const b = (await forUnknown.json()) as Record<string, unknown>;
+        // The row holds only a digest; the link is where the token is.
+        knownInviteUrl = String(a.url);
         expect(Object.keys(a).sort()).toEqual(Object.keys(b).sort());
         expect(JSON.stringify(a)).not.toContain(knownId);
 
@@ -117,10 +120,8 @@ describeFn('POST /api/org/{slug}/members waits for the person', () => {
     });
 
     it('joins the person, and records it in the farm, once they accept', async () => {
-        const invite = await prisma.orgInvite.findFirstOrThrow({
-            where: { organizationId: orgId, email: known },
-        });
-        await redeemOrgInvite({ token: invite.token, userId: knownId, userEmail: known });
+        const token = knownInviteUrl.split('/').pop()!;
+        await redeemOrgInvite({ token, userId: knownId, userEmail: known });
 
         expect(
             await prisma.orgMembership.count({ where: { organizationId: orgId, userId: knownId } }),

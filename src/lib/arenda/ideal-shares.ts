@@ -101,9 +101,17 @@ const MAX_VIA = 12;
 /**
  * How many (holder, deceased) sums one reading may do. A family register is a
  * few per имот; past this the records describe something that is not one, and
- * this runs on the thread every farm's requests share.
+ * this runs on the thread every farm's requests share. The budget covers the
+ * whole register, so it leaves room for a land company whose lessors are mostly
+ * deceased (25,000 имоти of ten heirs each) and still ends well under a second.
  */
-export const MAX_INHERITANCE_STEPS = 100_000;
+export const MAX_INHERITANCE_STEPS = 500_000;
+
+/** Longest line of deaths followed; each generation is a stack frame. */
+export const MAX_INHERITANCE_DEPTH = 1_000;
+
+const tooComplex = () =>
+    codedBadRequest('INHERITANCE_TOO_COMPLEX', 'The recorded inheritance is too complex to divide.');
 
 interface Part {
     share: Fraction;
@@ -153,6 +161,7 @@ export function holdingsByProperty(
             parts.set(personId, { share: { n: 1, d: 1 }, via: [] });
             return parts;
         }
+        if (dividing.size >= MAX_INHERITANCE_DEPTH) throw tooComplex();
         dividing.add(personId);
         for (const h of rows) {
             for (const [ownerId, part] of estateOf(h.heirId)) {
@@ -166,7 +175,7 @@ export function holdingsByProperty(
     };
     const spend = () => {
         if (++steps > MAX_INHERITANCE_STEPS) {
-            throw codedBadRequest('INHERITANCE_TOO_COMPLEX', 'The recorded inheritance is too complex to divide.');
+            throw tooComplex();
         }
     };
 

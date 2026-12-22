@@ -5672,7 +5672,7 @@ mechanism.
   read `formData()` and handle a `File` — every class, including record-less).
 - **A stored file is counted, budgeted and cleaned up.** Every `FileRecord` is
   minted through `FileRepository.createPending`, which refuses
-  `403 STORAGE_QUOTA_EXCEEDED` past the farm's ceiling
+  `413 STORAGE_QUOTA_EXCEEDED` past the farm's ceiling
   (`TENANT_STORAGE_LIMIT_BYTES`, default 5 GiB, both billing modes) under a
   per-farm lock. Check what the request names BEFORE writing bytes, wrap the
   recording transaction in `recordingStoredObjects(tenantId, [pathKey], …)` so a

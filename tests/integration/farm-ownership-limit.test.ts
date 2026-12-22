@@ -19,6 +19,7 @@ jest.mock('@/env', () => {
 
 import { randomUUID } from 'crypto';
 
+import { maxFarmsPerPerson } from '@/app-layer/usecases/farm-limit';
 import { createFarmForUser } from '@/app-layer/usecases/farm-creation';
 import { createTenantUnderOrg } from '@/app-layer/usecases/org-tenants';
 import { createTenantWithOwner } from '@/app-layer/usecases/tenant-lifecycle';
@@ -90,6 +91,7 @@ describeFn('farms one person may own', () => {
     });
 
     it('creations started together never pass the ceiling, through either door', async () => {
+        expect(maxFarmsPerPerson()).toBe(MAX);
         const person = await makePerson();
         const org = await orgCtxFor(person.id);
         const results = await Promise.allSettled([

@@ -26,7 +26,7 @@
  */
 import { env } from '@/env';
 import { withTenantDb, type PrismaTx } from '@/lib/db-context';
-import { codedForbidden } from '@/lib/errors/types';
+import { codedClientError } from '@/lib/errors/types';
 import { logger } from '@/lib/observability/logger';
 import { getStorageProvider } from '@/lib/storage';
 
@@ -52,7 +52,10 @@ export function tenantStorageLimitBytes(): number {
 function assertRoom(usedBytes: number, incomingBytes: number): void {
     const limitBytes = tenantStorageLimitBytes();
     if (usedBytes + incomingBytes <= limitBytes) return;
-    throw codedForbidden('STORAGE_QUOTA_EXCEEDED', 'This farm has used all of its file storage.', {
+    // 413 and not 403: an offline queue reads 401/403 as "this session was
+    // refused" and stops, so one photo would hold up every mark behind it. A
+    // full farm refuses the FILE.
+    throw codedClientError(413, 'STORAGE_QUOTA_EXCEEDED', 'This farm has used all of its file storage.', {
         usedBytes: String(usedBytes),
         limitBytes: String(limitBytes),
         incomingBytes: String(incomingBytes),

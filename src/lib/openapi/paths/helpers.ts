@@ -211,6 +211,12 @@ export const UPLOAD_BODY_LIMIT_413 =
     + '(#3316). Nine routes additionally declared file caps ABOVE that limit, and '
     + 'those caps are now clamped to it — a cap above the body limit promises '
     + 'something the server cannot do.\n\n'
+    + '`STORAGE_QUOTA_EXCEEDED` is the other code here: the farm has used all of '
+    + 'its file storage, across documents, photos, evidence, invoices, map files '
+    + 'and saved registers. Params: `usedBytes`, `limitBytes`, `incomingBytes`. It '
+    + 'is NOT a plan ceiling and no role lifts it; the remedy is deleting files. '
+    + 'Nothing was kept from the refused upload. `DOCUMENT_STORAGE_FULL` is the '
+    + 'smaller ceiling of the documents library alone.\n\n'
     + 'A request with NO `Content-Length` is a **411** instead — see that '
     + 'response (#3319).';
 
@@ -364,12 +370,6 @@ export function commonErrorResponses(): RouteConfig['responses'] {
                 'a permission shortfall: nothing failed and no role lifts it. The remedy is ' +
                 'a higher plan or deleting something, and this description names no ' +
                 'destination for the same reason `PAST_DUE_RESTRICTED` does not.\n' +
-                '- `STORAGE_QUOTA_EXCEEDED` — the farm has used all of its file storage, ' +
-                'across documents, photos, evidence, invoices, map files and saved ' +
-                'registers. Params: `usedBytes`, `limitBytes`, `incomingBytes`. Reachable ' +
-                'on every upload. It is NOT a plan ceiling and no role lifts it: the remedy ' +
-                'is deleting files. Nothing was kept from the refused upload. ' +
-                '`DOCUMENT_STORAGE_FULL` is the smaller ceiling of the documents library alone.\n' +
                 '- `AI_BUDGET_EXCEEDED` — the tenant has spent its monthly AI token budget. ' +
                 'Params: `plan`, `limit`, `used`. It resets at the start of the next ' +
                 '**UTC** month with nothing to settle, so a client can honestly say ' +

@@ -53,7 +53,7 @@ listed, and also refuses a re-added handler preset. Owner rulings 2026-11-26
 The hourly upload budget bounds how fast one person can add files; it does not
 bound how much a farm keeps. That is `src/lib/upload/storage-quota.ts`: the sum
 of a farm's `FileRecord` bytes may not pass `TENANT_STORAGE_LIMIT_BYTES`
-(default 5 GiB, in both billing modes), and a refusal is `403
+(default 5 GiB, in both billing modes), and a refusal is `413
 STORAGE_QUOTA_EXCEEDED`. `FileRepository.createPending` enforces it under a
 per-farm lock. A file whose record is refused or rolled back has its bytes
 deleted. `tests/guards/uploads-are-bounded.test.ts` derives the routes and the

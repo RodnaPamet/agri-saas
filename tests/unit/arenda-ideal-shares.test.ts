@@ -89,12 +89,25 @@ describe('holdingsByProperty', () => {
     });
 
     it('refuses records past the step ceiling with a code', () => {
-        const { owners, heirs } = everybodyInheritsFromEverybody(1, 400);
+        const { owners, heirs } = everybodyInheritsFromEverybody(1, 750);
         expect(() => holdingsByProperty(
             owners,
-            owners.slice(0, 400).map((o) => ({ ownerId: o.id, propertyId: P, n: 1, d: 400 })),
+            owners.slice(0, 750).map((o) => ({ ownerId: o.id, propertyId: P, n: 1, d: 750 })),
             heirs,
         )).toThrow(expect.objectContaining({ code: 'INHERITANCE_TOO_COMPLEX' }));
+    });
+
+    it('refuses a line of deaths too long to follow', () => {
+        const line = (length: number) => ({
+            owners: Array.from({ length }, (_, i) => ({ id: `g${i}`, deceased: i + 1 < length })),
+            heirs: Array.from({ length: length - 1 }, (_, i) => ({ deceasedId: `g${i}`, heirId: `g${i + 1}`, n: 1, d: 1 })),
+        });
+        const read = (length: number) => {
+            const { owners, heirs } = line(length);
+            return holdingsByProperty(owners, [{ ownerId: 'g0', propertyId: P, n: 1, d: 1 }], heirs);
+        };
+        expect(read(500).get(P)!.holdings.map((h) => h.ownerId)).toEqual(['g499']);
+        expect(() => read(50_000)).toThrow(expect.objectContaining({ code: 'INHERITANCE_TOO_COMPLEX' }));
     });
 
     it('stays right when an exact fraction no longer fits', () => {

@@ -26,6 +26,7 @@ import { assertCanRead } from '../policies/common';
 import { logEvent } from '../events/audit';
 import { runInTenantContext } from '@/lib/db-context';
 import { notFound, badRequest, forbidden, codedNotFound } from '@/lib/errors/types';
+import { appPermissionsFor } from '@/lib/tenant-context';
 import { assertWithinLimit } from '@/lib/billing/entitlements';
 import { getPermissionsForRole } from '@/lib/permissions';
 import { sanitizePlainText } from '@/lib/security/sanitize';
@@ -602,7 +603,7 @@ export async function reactivateTenantMember(
                 tenantId: ctx.tenantId,
                 status: { in: ['DEACTIVATED', 'REMOVED'] },
             },
-            include: { user: { select: { id: true, name: true, email: true } } },
+            include: { customRole: true, user: { select: { id: true, name: true, email: true } } },
         });
 
         if (!membership) {
@@ -615,6 +616,9 @@ export async function reactivateTenantMember(
 
         // Restoring an OWNER hands ownership back, so it is an OWNER's call.
         assertMayTouchMembership(ctx, membership.role);
+        // Restoring is a grant: it hands back everything the membership
+        // carried, custom role included.
+        assertMayGrant(ctx, appPermissionsFor(membership));
 
         const reactivated = await db.tenantMembership.update({
             where: { id: input.membershipId },
