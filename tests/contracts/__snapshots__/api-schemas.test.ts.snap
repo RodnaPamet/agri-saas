@@ -28822,6 +28822,20 @@ exports[`API contract — per-schema snapshots schema: PublicProfilePromptDismis
 }"
 `;
 
+exports[`API contract — per-schema snapshots schema: PublicProfilePromptState 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "prompt": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "prompt"
+  ]
+}"
+`;
+
 exports[`API contract — per-schema snapshots schema: QueueStatement 1`] = `
 "{
   "type": "object",
