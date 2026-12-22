@@ -76,7 +76,7 @@ import { encodeCursor, decodeCursor, keysetBefore } from '@/lib/exchange/cursor'
 import { codedBadRequest } from '@/lib/errors/types';
 import type { UserContext } from '@/app-layer/types';
 
-import { whoHasBlockedMe } from './person-blocks';
+import { blockedByMe, whoHasBlockedMe } from './person-blocks';
 import {
     counterpartyOf,
     resolveConversationIdentities,
@@ -139,6 +139,15 @@ export async function listInbox(
          * tenant-scoped query and takes only the DM half from here.
          */
         sources?: readonly InboxSource[];
+        /**
+         * Also leave out DM conversations with people the CALLER blocked.
+         * Off by default: the inbox keeps the blocker's history (P5.2b). The
+         * «Табло» block «Чакат отговор» turns it on, because a request from
+         * somebody you blocked can never be answered — `sendDirectMessage`
+         * refuses in both directions. Applied in the QUERY, so `hasMore` and
+         * the page size stay true.
+         */
+        hideBlockedByMe?: boolean;
     } = {},
 ): Promise<InboxPage> {
     // `Number.isFinite`, not `??`: NaN is neither null nor undefined, so `??`
@@ -163,6 +172,9 @@ export async function listInbox(
     // One-directional on purpose: the blocked party loses sight of the
     // conversation, the blocker keeps their history (P5.2b).
     const blockers = await whoHasBlockedMe(prisma as never, ctx.userId);
+    const blocked = options.hideBlockedByMe ? await blockedByMe(prisma as never, ctx.userId) : [];
+    // The DM half hides both sets; the exchange half keeps its own rule.
+    const hiddenPeople = [...new Set([...blockers, ...blocked])];
     const notBlocked = blockers.length > 0 ? { notIn: blockers } : undefined;
 
     // An excluded half is NOT read at all. `Promise.all` accepts a plain
@@ -197,8 +209,8 @@ export async function listInbox(
                             // draft emptied the whole list the moment one
                             // block existed. An empty list looks exactly like
                             // having no conversations.
-                            ...(blockers.length > 0
-                                ? { none: { userId: { in: blockers } } }
+                            ...(hiddenPeople.length > 0
+                                ? { none: { userId: { in: hiddenPeople } } }
                                 : {}),
                         },
                         // A conversation with no message yet is not an inbox
