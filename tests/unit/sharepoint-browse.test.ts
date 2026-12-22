@@ -74,7 +74,7 @@ describe('browseSharePoint', () => {
         });
         const fetchImpl = graph({ value: [] });
         await expect(
-            browseSharePoint(ctx, { connectionId: 'c1', driveId: 'other' }, { fetchImpl: fetchImpl as any }),
+            browseSharePoint(ctx, { connectionId: 'c1', driveId: 'other' }, { fetchImpl: fetchImpl as unknown as typeof fetch }),
         ).rejects.toMatchObject({ status: 403, code: 'SHAREPOINT_DRIVE_NOT_ALLOWED' });
         expect(fetchImpl.mock.calls.map((c) => c[0])).toEqual([expect.stringContaining('/sites/s1/drives')]);
     });
@@ -84,7 +84,7 @@ describe('browseSharePoint', () => {
             id: 'c1', secretEncrypted: SECRET, configJson: { allowedSiteIds: [] },
         });
         await expect(
-            browseSharePoint(ctx, { connectionId: 'c1', driveId: 'd1' }, { fetchImpl: graph({}) as any }),
+            browseSharePoint(ctx, { connectionId: 'c1', driveId: 'd1' }, { fetchImpl: graph({}) as unknown as typeof fetch }),
         ).rejects.toMatchObject({ code: 'SHAREPOINT_DRIVE_NOT_ALLOWED' });
     });
 

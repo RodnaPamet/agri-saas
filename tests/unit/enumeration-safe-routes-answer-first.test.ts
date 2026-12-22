@@ -19,8 +19,10 @@ jest.mock('@/lib/auth/email-verification', () => ({
 }));
 
 const mockAttempt = jest.fn();
-jest.mock('@/lib/auth/credential-rate-limit', () => ({
-    checkCredentialsAttempt: (...a: unknown[]) => mockAttempt(...a),
+jest.mock('@/lib/security/rate-limit-middleware', () => ({
+    ...jest.requireActual('@/lib/security/rate-limit-middleware'),
+    isRateLimitBypassed: () => false,
+    checkRateLimitDistributed: (...a: unknown[]) => mockAttempt(...a),
 }));
 
 const mockFindFirst = jest.fn();
@@ -58,7 +60,7 @@ const callResend = () => answer(resend(request('/api/auth/verify-email/resend'))
 
 beforeEach(() => {
     for (const m of [mockIssueReset, mockIssueVerification, mockAttempt, mockFindFirst, mockWarn]) m.mockReset();
-    mockAttempt.mockResolvedValue({ ok: true });
+    mockAttempt.mockResolvedValue({ allowed: true });
 });
 
 describe('forgot-password', () => {
@@ -97,9 +99,10 @@ describe('verify-email/resend', () => {
     });
 
     it('a tripped limit still sends nothing', async () => {
-        mockAttempt.mockResolvedValue({ ok: false, retryAfterSeconds: 5 });
+        mockAttempt.mockResolvedValue({ allowed: false, retryAfterMs: 5_000 });
         expect(await callResend()).toMatchObject({ status: 200 });
         await settle();
+        expect(mockAttempt).toHaveBeenCalled();
         expect(mockFindFirst).not.toHaveBeenCalled();
     });
 });

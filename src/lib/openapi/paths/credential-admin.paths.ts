@@ -252,6 +252,10 @@ export function registerCredentialAdminPaths(registry: OpenAPIRegistry): void {
             + '`expiresAt` must be in the FUTURE; a past value is a 400 rather than a '
             + 'key born expired. Omitted or `null` means no expiry, so only revocation '
             + 'ends such a key.\n\n'
+            + '**Platform farm only.** On any other farm this is a 404, and a key '
+            + 'made there earlier no longer authenticates (401). Listing and '
+            + 'revoking stay open on every farm so such a key can still be '
+            + 'revoked.\n\n'
             + '**May answer 410.** `API_KEY_AUTH_ENABLED` is a build-time switch; '
             + 'when it is off this route refuses with a message saying keys issued '
             + 'here cannot authenticate, while listing and revoking stay open. It is '
@@ -279,6 +283,7 @@ export function registerCredentialAdminPaths(registry: OpenAPIRegistry): void {
                 'A blank or over-long `name`, an unknown scope (the message names '
                 + 'them), or an `expiresAt` that is unparseable or not in the future.',
             403: MANAGE_403,
+            404: 'This farm is not the platform farm, so it cannot create keys.',
             410:
                 'Key creation is switched off. The body explains that keys issued '
                 + 'here cannot authenticate requests and that existing keys can still '

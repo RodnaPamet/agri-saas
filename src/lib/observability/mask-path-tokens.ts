@@ -9,6 +9,7 @@
  * The prefixes are the PUBLIC token routes. `/admin/invites/{id}` and
  * `/api/org/{slug}/invites/{id}` carry a row id, which authenticates nothing
  * and is what an operator searches the log for, so they stay readable.
+ * `/invite` excludes `/invite/org/…`, whose token is one segment further on.
  */
 const S = '(?:/|%2F)';
 const TOKEN_ROUTES = new RegExp(
@@ -16,7 +17,6 @@ const TOKEN_ROUTES = new RegExp(
         `${S}api${S}invites`,
         `${S}api${S}org${S}invite`,
         `${S}invite${S}org`,
-        // Not `/invite/org/…`, whose token is one segment further on.
         `${S}invite(?!${S}org${S})`,
         `${S}api${S}public${S}index-tiles`,
     ].join('|')})(${S})(?!:token)(?:(?!%2F|%3F|%23|%26)[^/?#&\\s"'])+`,

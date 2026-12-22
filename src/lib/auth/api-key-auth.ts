@@ -32,6 +32,7 @@ import crypto from 'crypto';
 import prisma from '@/lib/prisma';
 import { getPermissionsForRole, type PermissionSet } from '@/lib/permissions';
 import { computePermissions } from '@/lib/tenant-context';
+import { isPlatformTenant } from '@/lib/auth/platform-support';
 import { forbidden, codedForbidden } from '@/lib/errors/types';
 import type { RequestContext } from '@/app-layer/types';
 import type { TenantApiKey, Tenant } from '@prisma/client';
@@ -339,7 +340,7 @@ export interface ApiKeyAuthResult {
 
 export interface ApiKeyAuthError {
     valid: false;
-    reason: 'not_found' | 'expired' | 'revoked' | 'inactive' | 'invalid_format';
+    reason: 'not_found' | 'expired' | 'revoked' | 'inactive' | 'invalid_format' | 'farm_not_allowed';
 }
 
 export type ApiKeyVerifyResult = ApiKeyAuthResult | ApiKeyAuthError;
@@ -392,6 +393,15 @@ export async function verifyApiKey(
     // Check expiry
     if (apiKey.expiresAt && apiKey.expiresAt < new Date()) {
         return { valid: false, reason: 'expired' };
+    }
+
+    // Keys work on the platform farm only (owner ruling 2026-12-22). Checked
+    // here and not just at creation, so a key made on another farm before the
+    // rule stops working. Fails closed: with PLATFORM_TENANT_SLUG unset no key
+    // authenticates. After the revoked/expired checks, whose reasons are more
+    // specific, and before the last-used write.
+    if (!isPlatformTenant(apiKey.tenant.slug)) {
+        return { valid: false, reason: 'farm_not_allowed' };
     }
 
     // A key acts AS its creator — that is whose id every row it writes carries —

@@ -780,6 +780,19 @@ export const ACKNOWLEDGED_BREAKING_CHANGES: readonly AcknowledgedBreakingChange[
         date: '2026-12-21',
         why: 'The receiver answers a sender over its budget in the same plain shape as its other refusals; only outside providers call it, and they read the status.',
     })),
+    // ADR 0003 retired (owner, 2026-12-21): the bottom-bar hub trial was not
+    // adopted, so its only write — PUT /api/account/nav-trial — is gone. Its
+    // request body was read by nobody else; the route is `retired` in the
+    // inventory, and `/api/auth/me` keeps `navTrialLayout` (always null) for
+    // shipped iOS builds.
+    {
+        kind: 'schema-removed',
+        schema: 'SetNavTrialLayoutRequest',
+        contractVersion: 3,
+        pr: 3745,
+        date: '2026-12-21',
+        why: 'Owner ruling 2026-12-21: the bottom-bar hub trial (ADR 0003) is retired and the bar stays; its layout-choice write has no purpose left, and the field shipped clients read stays on /api/auth/me as null.',
+    },
     ...ACCESS_REVIEW_RETIREMENT_SCHEMAS.map((schema) => ({
         kind: 'schema-removed',
         schema,

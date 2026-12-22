@@ -1,5 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- test mocks mirroring
- * runtime contracts; the codebase's standard file-level disable. */
 /**
  * A cookie-authenticated API write is accepted from our own pages only.
  *
@@ -7,14 +5,14 @@
  * differing in ONE header and accepted, so a refusal for another reason (role,
  * tenant, no session) cannot pass for this one.
  */
-import { NextRequest } from 'next/server';
+import { NextRequest, type NextFetchEvent } from 'next/server';
 
 jest.mock('../../src/lib/rate-limit/authRateLimit', () => ({
     ...jest.requireActual('../../src/lib/rate-limit/authRateLimit'),
     checkAuthRateLimit: jest.fn().mockResolvedValue({ ok: true }),
 }));
 const getToken = jest.fn();
-jest.mock('next-auth/jwt', () => ({ getToken: (...a: any[]) => getToken(...a) }));
+jest.mock('next-auth/jwt', () => ({ getToken: (...a: unknown[]) => getToken(...a) }));
 
 import middleware from '../../src/middleware';
 import { isForeignCookieWrite } from '../../src/lib/security/foreign-origin';
@@ -36,7 +34,7 @@ function send(headers: Record<string, string>, { method = 'POST', path = WRITE, 
             method,
             headers: { host, cookie: 'next-auth.session-token=x', ...headers },
         }),
-        {} as any,
+        {} as NextFetchEvent,
     );
 }
 async function expectRefused(res: Response) {

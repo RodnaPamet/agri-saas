@@ -123,6 +123,11 @@ const MAX_OUTPUT_BYTES = 128 * 1024 * 1024;
  * `/Metadata` on the catalog is the XMP packet, which repeats most of `/Info`
  * and is what a metadata viewer usually shows. `catalog` is undefined for a
  * file that has none, which then fails in `save()`, inside the same refusal.
+ *
+ * `ensureBuffer` is charged BEFORE the allocation, and for the whole new
+ * buffer: the old one is copied, not reused. Doubling makes the sum at most
+ * twice the decoded size. Each stage of a filter chain costs tables of its own
+ * even when it yields nothing, so the chain is bounded as well as its output.
  */
 const PROGRAM = `
     const input = await readInput();
@@ -135,9 +140,6 @@ const PROGRAM = `
     const grow = DecodeStream.prototype.ensureBuffer;
     DecodeStream.prototype.ensureBuffer = function (requested) {
         const have = this.buffer.byteLength;
-        // Charged BEFORE the allocation, and for the whole new buffer: the
-        // old one is copied, not reused. Doubling makes the sum at most twice
-        // the decoded size.
         if (requested > have) {
             let size = this.minBufferLength;
             while (size < requested) size *= 2;
@@ -145,8 +147,6 @@ const PROGRAM = `
         }
         return grow.call(this, requested);
     };
-    // Each stage of a chain costs tables of its own even when it yields
-    // nothing, so the chain is bounded as well as its output.
     const decodeRaw = decode.decodePDFRawStream;
     decode.decodePDFRawStream = (stream) => {
         const filter = stream.dict.lookup(PDFName.of('Filter'));

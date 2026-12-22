@@ -4,6 +4,10 @@
  * Admin-only operations for creating, listing, and revoking API keys.
  * All mutations require ADMIN via assertCanManageMembers.
  *
+ * Creating is limited to the platform farm (owner ruling 2026-12-22). Listing
+ * and revoking are not: a key another farm made earlier no longer
+ * authenticates, but its admin must still be able to see and revoke it.
+ *
  * @module usecases/api-keys
  */
 import { RequestContext } from '../types';
@@ -12,6 +16,7 @@ import { logEvent } from '../events/audit';
 import { runInTenantContext } from '@/lib/db-context';
 import { notFound, badRequest, codedForbidden } from '@/lib/errors/types';
 import { generateApiKey, scopesToPermissions, validateScopes } from '@/lib/auth/api-key-auth';
+import { assertPlatformFarm } from '@/lib/auth/platform-support';
 
 // ─── List API Keys ───
 
@@ -49,6 +54,7 @@ export interface CreateApiKeyInput {
 
 export async function createApiKey(ctx: RequestContext, input: CreateApiKeyInput) {
     assertCanManageMembers(ctx);
+    assertPlatformFarm(ctx);
 
     // A key is minted by a person. One key minting another would outlive its
     // own expiry and revocation through its copies.

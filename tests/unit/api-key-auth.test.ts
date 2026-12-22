@@ -25,6 +25,17 @@ jest.mock('@/lib/prisma', () => ({
     default: mockPrisma,
 }));
 
+let mockPlatformSlug: string | undefined = 'acme-co';
+// API keys exist on the platform farm only (owner ruling 2026-12-22).
+jest.mock('@/env', () => {
+    const actual = jest.requireActual('@/env') as { env: Record<string, unknown> };
+    return {
+        env: new Proxy(actual.env, {
+            get: (t, k) => (k === 'PLATFORM_TENANT_SLUG' ? mockPlatformSlug : t[k as string]),
+        }),
+    };
+});
+
 jest.mock('@/lib/observability/context', () => ({
     mergeRequestContext: jest.fn(),
 }));
@@ -40,6 +51,7 @@ import { parseApiKeyHeader } from '@/lib/auth/api-key-token';
 
 beforeEach(() => {
     jest.clearAllMocks();
+    mockPlatformSlug = 'acme-co';
     mockPrisma.tenantApiKey.update.mockResolvedValue({});
 });
 
@@ -208,6 +220,21 @@ describe('API Key — Verification', () => {
         if (!result.valid) {
             expect(result.reason).toBe('revoked');
         }
+    });
+
+    it.each([
+        ['another farm is the platform farm', 'platform-farm'],
+        ['no platform farm is configured', undefined],
+    ])('rejects a live full-access key when %s', async (_why, slug) => {
+        mockPlatformSlug = slug;
+        const { plaintext, record } = makeMockApiKey({ scopes: ['*'] });
+        mockPrisma.tenantApiKey.findUnique.mockResolvedValue(record);
+
+        const result = await verifyApiKey(plaintext, '1.2.3.4');
+
+        expect(result).toEqual({ valid: false, reason: 'farm_not_allowed' });
+        await new Promise((r) => setTimeout(r, 0));
+        expect(mockPrisma.tenantApiKey.update).not.toHaveBeenCalled();
     });
 
     it('rejects unknown key (not found)', async () => {

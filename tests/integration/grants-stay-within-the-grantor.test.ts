@@ -11,6 +11,18 @@
  * Contexts come from the real resolver, because the effective permission set
  * is exactly what the bound compares.
  */
+let mockPlatformSlug: string | undefined;
+// API keys exist on the platform farm only (owner ruling 2026-12-22), so the
+// farm under test is it.
+jest.mock('@/env', () => {
+    const actual = jest.requireActual('@/env') as { env: Record<string, unknown> };
+    return {
+        env: new Proxy(actual.env, {
+            get: (t, k) => (k === 'PLATFORM_TENANT_SLUG' ? mockPlatformSlug : t[k as string]),
+        }),
+    };
+});
+
 import { randomUUID } from 'crypto';
 import { MembershipStatus, Role } from '@prisma/client';
 
@@ -74,6 +86,7 @@ describeFn('grants stay within the grantor', () => {
     let adminCtx: RequestContext;
 
     beforeAll(async () => {
+        mockPlatformSlug = TAG;
         tenantId = (await prisma.tenant.create({ data: { name: TAG, slug: TAG } })).id;
         await member(Role.OWNER);
         adminCtx = await ctxOf((await member(Role.ADMIN)).userId);

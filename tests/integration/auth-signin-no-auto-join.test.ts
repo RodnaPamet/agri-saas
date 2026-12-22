@@ -192,7 +192,7 @@ describeFn('auth signIn — no auto-join (GAP-01 closure)', () => {
         const wrongEmail = emailFor('wrong-user-wrong-email');
         const wrongUser = await createUser(wrongEmail);
 
-        const { invite, url } = await createInviteToken(ownerCtx, {
+        const { url } = await createInviteToken(ownerCtx, {
             email: inviteeEmail,
             role: 'READER',
         });

@@ -13,7 +13,8 @@ const DIR = path.resolve(__dirname, '../../infra/scripts');
 const SECRET = 'NOT-FOR-THE-LOG';
 
 function filter(input: string): string {
-    const r = spawnSync('bash', ['-c', `set -euo pipefail; . "${DIR}/restore-log-safe.sh"; safe_restore_log`], {
+    const r = spawnSync('bash', ['-c', `set -euo pipefail; . ./restore-log-safe.sh; safe_restore_log`], {
+        cwd: DIR,
         input,
         encoding: 'utf8',
     });
@@ -75,9 +76,9 @@ describe('the drills use it', () => {
         const r = spawnSync('bash', ['-c', `set -euo pipefail; die() { echo "$1"; exit 1; }
             WORK="$(mktemp -d)"; CONTAINER=x; : > "$WORK/db.dump"
             docker() { echo 'pg_restore: error: ERROR:  role "r" does not exist' >&2; return 1; }
-            . "${DIR}/restore-log-safe.sh"
+            . ./restore-log-safe.sh
             ${code('restore-test-dump.sh').match(/if ! docker exec -i "\$CONTAINER" pg_restore[\s\S]*?\nfi/)![0]}
-            echo REACHED`], { encoding: 'utf8' });
+            echo REACHED`], { cwd: DIR, encoding: 'utf8' });
         expect(r.status).toBe(1);
         expect(r.stdout).toContain('role "r" does not exist');
         expect(r.stdout).not.toContain('REACHED');

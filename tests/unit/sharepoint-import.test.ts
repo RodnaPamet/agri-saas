@@ -138,7 +138,7 @@ describe('runSharePointDeltaSync', () => {
         });
         mockGetClient.mockResolvedValue(client);
         expect((await runSharePointDeltaSync(ctx, 'c1')).drivesSynced).toBe(1);
-        expect(client.getDelta.mock.calls.map((c: any[]) => c[0])).toEqual(['d1']);
+        expect(client.getDelta.mock.calls.map((c: unknown[]) => c[0])).toEqual(['d1']);
     });
 
     it('re-imports changed files (eTag differs) and marks deleted ones stale', async () => {
