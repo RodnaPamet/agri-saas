@@ -175,6 +175,7 @@ model Tenant {
   landProperties             LandProperty[]
   leaseProperties            LeaseProperty[]
   rentProducePrices          RentProducePrice[]
+  ownerRentPayouts           OwnerRentPayout[]
   leasePayments              LeasePayment[]
   items                      Item[]
   operationParcels           OperationParcel[]
