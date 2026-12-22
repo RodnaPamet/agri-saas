@@ -74,7 +74,7 @@ const MAY_SEE_HIDDEN: Record<string, string> = {
         'Reads `removedByModerationAt` IN ORDER TO CLEAR IT — the restore verb (#2867). It is the one read in the repo whose whole purpose is a hidden listing: a reverse-the-removal path that could not see a removed row could never reverse one. It deliberately does NOT consult `suppressedForDeletionAt` either, and that is the sharper half of the reason — a seller mid-account-deletion has a listing hidden for a cause this verb has no business touching, so a restore must clear its own column and leave that one alone.',
     'app-layer/usecases/trust-safety.ts::captureSnapshot':
         'Captures the EVIDENCE for a notice. It must read a listing a moderator has already removed, or acting on a second notice about the same listing would find nothing to capture.',
-    'app-layer/usecases/statement-queue.ts::resolveContentRecipient':
+    'app-layer/usecases/statement-queue.ts::resolveContentRecipients':
         'Resolves the Art 17 recipient from the listing a notice named. It runs AFTER the removal by construction, so filtering here would make a statement unqueueable for exactly the decisions that require one.',
     'app-layer/usecases/personal-data-export.ts::exportPersonalData':
         'Art 15. A listing we removed is still the person\'s own data and they are entitled to a copy of it — withholding it would make the export quieter precisely where the person has most reason to ask.',

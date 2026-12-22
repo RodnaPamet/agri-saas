@@ -275,11 +275,20 @@ export async function uploadFarmBrandMedia(
 export async function thumbnailsForOriginals(
     db: PrismaTx,
     originals: readonly string[],
+    /**
+     * The farm whose thumbnails these are. EXPLICIT as well as RLS-scoped,
+     * because the moderation restore path reprojects on the PRIVILEGED client
+     * (`reprojectFarmBrandOnTx`), where RLS is bypassed and an unscoped lookup
+     * could pair this farm's projection with another farm's thumbnail — the
+     * #2062 hazard the RLS scoping exists to prevent.
+     */
+    tenantId: string,
 ): Promise<Map<string, string>> {
     if (originals.length === 0) return new Map();
 
     const rows = await db.fileRecord.findMany({
         where: {
+            tenantId,
             derivedFromSha256: { in: [...new Set(originals)] },
             domain: FARM_MEDIA_DOMAIN,
             deletedAt: null,

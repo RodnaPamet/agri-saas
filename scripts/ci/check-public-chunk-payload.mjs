@@ -50,7 +50,7 @@
  *   defaults: .lighthouseci .next
  *   — and both must come from ONE run.
  */
-import { readdirSync, readFileSync, existsSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, existsSync, statSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 
 /** lhci writes exactly this shape — the regex `lighthouse-median.mjs` also uses. */
@@ -385,7 +385,7 @@ function main() {
 }
 
 const INVOKED_DIRECTLY =
-    process.argv[1] && path.resolve(process.argv[1]) === path.resolve(import.meta.filename);
+    process.argv[1] && realpathSync(process.argv[1]) === import.meta.filename;
 if (INVOKED_DIRECTLY) {
     try {
         main();

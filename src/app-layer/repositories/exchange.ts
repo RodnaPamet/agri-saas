@@ -156,7 +156,7 @@ export class ExchangeRepository {
     ): Promise<Array<{ tenantId: string; handle: string; displayName: string }>> {
         if (tenantIds.length === 0) return [];
         const rows = await db.farmBrand.findMany({
-            where: { tenantId: { in: tenantIds }, published: true },
+            where: { tenantId: { in: tenantIds }, published: true, removedByModerationAt: null },
             select: { tenantId: true, handle: true, displayName: true },
         });
         return rows.flatMap((r) =>

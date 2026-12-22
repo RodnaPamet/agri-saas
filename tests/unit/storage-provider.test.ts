@@ -94,6 +94,21 @@ describe('LocalStorageProvider', () => {
             const readContent = Buffer.concat(chunks).toString();
             expect(readContent).toBe(content);
         });
+
+        it('reads only an INCLUSIVE byte range when given one (HTTP Range)', async () => {
+            const key = `tenants/test-tenant/2026/03/test-range-${Date.now()}.txt`;
+            await provider.write(key, Buffer.from('0123456789'));
+            const read = async (range: { start: number; end: number }): Promise<string> => {
+                const chunks: Buffer[] = [];
+                for await (const chunk of provider.readStream(key, range)) {
+                    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+                }
+                return Buffer.concat(chunks).toString();
+            };
+            expect(await read({ start: 0, end: 1 })).toBe('01');
+            expect(await read({ start: 7, end: 9 })).toBe('789');
+            expect(await read({ start: 4, end: 4 })).toBe('4');
+        });
     });
 
     describe('head', () => {

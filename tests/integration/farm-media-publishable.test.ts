@@ -140,7 +140,7 @@ describeFn('thumbnailsForOriginals — #2062', () => {
     }, 60_000);
 
     const resolve = (originals: string[]) =>
-        runInTenantContext(ctxA(), (db) => thumbnailsForOriginals(db, originals));
+        runInTenantContext(ctxA(), (db) => thumbnailsForOriginals(db, originals, TENANT_A));
 
     it('pairs an original with its thumbnail — the positive control', async () => {
         const map = await resolve([H.aMedia]);

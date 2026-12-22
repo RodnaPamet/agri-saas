@@ -258,7 +258,9 @@ export async function queueStatementForAction(input: {
  *
  *   LISTING   `ExchangeListing.sellerUserId`
  *   MESSAGE   `ExchangeMessage.senderUserId`
- *   PROFILE   the surface does not exist yet — it arrives with P6
+ *   PROFILE   every ACTIVE OWNER of the farm whose page it is (owner ruling
+ *             2026-12-21) — a page is the farm's, not one member's post, so
+ *             `resolveContentRecipients` returns them all
  *   THREAD    a thread is not POSTED. It has two parties, and the seller side
  *             deliberately has no column: `ExchangeThread`'s own comment says
  *             "the seller-side principal needs no column: it is
@@ -348,26 +350,51 @@ function missingRow(subjectKind: string, subjectId: string): null {
  * constant beside the branches it describes is a second spelling until
  * something compares them.
  */
-export const STATEMENT_RECIPIENT_KINDS = ['LISTING', 'MESSAGE', 'CHANNEL_POST'] as const;
+export const STATEMENT_RECIPIENT_KINDS = ['LISTING', 'MESSAGE', 'CHANNEL_POST', 'PROFILE'] as const;
+
+/** A single resolved recipient as the plural's list shape. */
+function one(id: string | null): string[] {
+    return id ? [id] : [];
+}
 
 export async function resolveContentRecipient(
     subjectKind: string,
     subjectId: string,
 ): Promise<string | null> {
+    return (await resolveContentRecipients(subjectKind, subjectId))[0] ?? null;
+}
+
+/**
+ * Every person owed the Art 17 statement for an action about CONTENT.
+ *
+ * One person for every kind but `PROFILE`, whose subject is a FARM's public
+ * page rather than something one member posted: its "responsible persons" are
+ * the farm's ACTIVE OWNERs (owner ruling 2026-12-21), each told separately, in
+ * their own language. Oldest membership first, so the singular
+ * {@link resolveContentRecipient} gives the same answer `resolveDmRecipient`
+ * does for "the person behind this farm".
+ *
+ * An empty list is the null of the singular form: no statement is queued, and
+ * the reason is logged by the same two probes.
+ */
+export async function resolveContentRecipients(
+    subjectKind: string,
+    subjectId: string,
+): Promise<string[]> {
     try {
         if (subjectKind === 'LISTING') {
             const row = await prisma.exchangeListing.findUnique({
                 where: { id: subjectId },
                 select: { sellerUserId: true },
             });
-            return row?.sellerUserId ?? missingRow(subjectKind, subjectId);
+            return one(row?.sellerUserId ?? missingRow(subjectKind, subjectId));
         }
         if (subjectKind === 'MESSAGE') {
             const row = await prisma.exchangeMessage.findUnique({
                 where: { id: subjectId },
                 select: { senderUserId: true },
             });
-            return row?.senderUserId ?? missingRow(subjectKind, subjectId);
+            return one(row?.senderUserId ?? missingRow(subjectKind, subjectId));
         }
         if (subjectKind === 'CHANNEL_POST') {
             // P9.3c (#2937). WITHOUT THIS ARM THE REMOVAL STILL HAPPENS AND
@@ -386,21 +413,48 @@ export async function resolveContentRecipient(
                 where: { id: subjectId },
                 select: { authorUserId: true },
             });
-            return row?.authorUserId ?? missingRow(subjectKind, subjectId);
+            return one(row?.authorUserId ?? missingRow(subjectKind, subjectId));
         }
-        // PROFILE and THREAD — see the docblock. Logged at info, not warn: it
-        // is the designed outcome for these kinds today, not a fault.
+        if (subjectKind === 'PROFILE') {
+            // A public farm page (owner ruling 2026-12-21). The farm's ACTIVE
+            // OWNERs — not every member, because publishing is an owner act
+            // (`assertCanAdmin`) and a statement about the page tells a person
+            // about a decision on something they answer for. Resolved on the
+            // privileged client: the moderator has no tenant context, and this
+            // reads two ids and nothing else.
+            //
+            // `subjectId` is the FarmBrand ID here, never the handle: the
+            // action row carries what `resolveNoticeTarget` pinned at capture,
+            // so a re-claimed handle cannot route a statement to another farm.
+            const brand = await prisma.farmBrand.findUnique({
+                where: { id: subjectId },
+                select: { tenantId: true },
+            });
+            if (!brand) return one(missingRow(subjectKind, subjectId));
+            const owners = await prisma.tenantMembership.findMany({
+                where: { tenantId: brand.tenantId, role: 'OWNER', status: 'ACTIVE' },
+                orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+                select: { userId: true },
+                // A farm has a handful of owners at most; the bound is a
+                // statement-flood guard, not a product limit.
+                take: 20,
+            });
+            if (owners.length === 0) return one(missingRow(subjectKind, subjectId));
+            return owners.map((o) => o.userId);
+        }
+        // THREAD — see the docblock. Logged at info, not warn: it is the
+        // designed outcome for this kind today, not a fault.
         logger.info('moderation.statement_recipient_unsupported', {
             component: 'statement-queue',
             subjectKind,
         });
-        return null;
+        return [];
     } catch (err) {
         logger.error('moderation.statement_recipient_lookup_failed', {
             component: 'statement-queue',
             subjectKind,
             error: err instanceof Error ? err.message : String(err),
         });
-        return null;
+        return [];
     }
 }

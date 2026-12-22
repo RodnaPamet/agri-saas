@@ -113,7 +113,7 @@ describe('resolvePublishedFarmNames', () => {
         };
         const names = await resolvePublishedFarmNames(db as never, ['t1', 't2', null]);
         expect(db.farmBrand.findMany.mock.calls[0][0].where).toEqual({
-            tenantId: { in: ['t1', 't2'] }, published: true, handle: { not: null },
+            tenantId: { in: ['t1', 't2'] }, published: true, removedByModerationAt: null, handle: { not: null },
         });
         expect([...names]).toEqual([['t1', 'Победа']]);
     });
