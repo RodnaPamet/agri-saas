@@ -158,12 +158,35 @@ async function captureSnapshot(
                         authorUserId: true,
                         kind: true,
                         channel: { select: { key: true, nameBg: true } },
+                        attachmentMime: true,
+                        attachmentBytes: true,
+                        attachmentSha256: true,
+                        attachmentDurationMs: true,
                     },
                 });
+                // The attachment is RECORDED, the DIRECT_MESSAGE arm's rule
+                // carried one step further. A photo-only or voice-only post has
+                // an empty body, so without this line the moderator received
+                // an empty snapshot — indistinguishable from a failed capture,
+                // and silent about the very thing reported. The sha256 is what
+                // proves later that the bytes a moderator opens are the bytes
+                // that were reported; the storage key is NOT recorded, for the
+                // reason the DM arm gives (a second copy of a locator the
+                // moderator already reaches through `subjectId`).
+                const attachment = row?.attachmentMime
+                    ? [
+                        `attachment: ${row.attachmentMime}, ${row.attachmentBytes ?? 0} bytes`,
+                        ...(row.attachmentDurationMs != null
+                            ? [`duration: ${row.attachmentDurationMs} ms`]
+                            : []),
+                        `sha256: ${row.attachmentSha256 ?? 'unknown'}`,
+                    ]
+                    : ['attachment: none'];
                 body = row
                     ? [
                         `channel: ${row.channel.nameBg} (${row.channel.key})`,
                         `kind: ${row.kind}`,
+                        ...attachment,
                         '',
                         row.body,
                     ].join('\n')
