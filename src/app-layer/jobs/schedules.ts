@@ -342,6 +342,18 @@ export const ALL_SCHEDULES: ScheduleDefinition[] = [
     },
     {
         /**
+         * DSA Art 24(3) (#3703). Daily rather than on the 1st, so a missed run
+         * costs nothing: the next one records the same month. 04:05 UTC, before
+         * `usage-event-retention` (04:30) — the job only counts months wholly
+         * inside the retention window anyway, so the order is belt and braces.
+         */
+        name: 'dsa-recipient-count',
+        pattern: '5 4 * * *',
+        description: 'Record each closed month\'s distinct active accounts for DSA Art 24(3) (#3703)',
+        defaultPayload: {},
+    },
+    {
+        /**
          * P9.3d (#2937) — the cadence, and why it is not `notice-score`'s.
          *
          * Every ten minutes, matching `statement-dispatch` rather than the
