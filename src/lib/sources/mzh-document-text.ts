@@ -10,6 +10,7 @@
  *
  * @module lib/sources/mzh-document-text
  */
+import { readBytesCapped } from '@/lib/http/capped-body';
 import { extractPdfText } from '@/lib/market/mzh-client';
 import { logger } from '@/lib/observability/logger';
 import { fetchPublicUrl } from '@/lib/security/safe-fetch';
@@ -36,8 +37,8 @@ export async function readMzhDocumentText(url: string, deps: DocumentTextDeps = 
             headers: { Accept: 'application/pdf,text/html' },
         });
         if (!res.ok) return null;
-        const bytes = Buffer.from(await res.arrayBuffer());
-        if (bytes.byteLength > MAX_DOC_BYTES) return null;
+        // Over the cap throws, which the catch below reports as unreadable.
+        const bytes = await readBytesCapped(res, MAX_DOC_BYTES);
         if (url.toLowerCase().endsWith('.pdf') || bytes.subarray(0, 4).toString('latin1') === '%PDF') {
             return await (deps.extractText ?? extractPdfText)(bytes);
         }

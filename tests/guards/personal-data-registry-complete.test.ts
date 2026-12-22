@@ -510,6 +510,20 @@ describe('§7 every TENANT-SCOPED person column is classified too', () => {
         }
     });
 
+    it('a tenant-scoped credential is erased and never exported', () => {
+        // Ported from #3766's guard, whose own tenant-scoped list this one
+        // replaced: a credential copied into a downloadable file is a risk to
+        // the person, and answers nothing they asked.
+        for (const model of [
+            'NativeAuthCode', 'NativeRefreshToken', 'PushSubscription',
+            'UserMfaEnrollment', 'UserSession', 'UserIdentityLink', 'GoogleOAuthState',
+        ]) {
+            const e = TENANT_SCOPED_BY_MODEL.get(model);
+            expect(e?.exported).toBe(false);
+            expect(['DELETE_ROW', 'REVOKE_SESSION']).toContain(e?.action);
+        }
+    });
+
     it('the e-mail outbox, which has no person column, is deleted by address', () => {
         // Outside the derivation by construction (it holds an address, not an
         // id), so named here instead. EXACT lower-cased equality, never

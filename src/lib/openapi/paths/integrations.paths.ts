@@ -477,9 +477,9 @@ export function registerIntegrationPaths(registry: OpenAPIRegistry): void {
             + 'signature covers.\n'
             + '· The tenant is resolved from the stored `IntegrationConnection`, '
             + '**never** from anything the caller sends.\n'
-            + '· The signature is verified before processing, and the raw event is '
-            + 'persisted first — so a rejected delivery still leaves a row, visible '
-            + 'in `/admin/integrations/diagnostics` and nowhere else.\n'
+            + '· The signature is verified before anything is stored, so a rejected '
+            + 'delivery leaves no row and does not appear in '
+            + '`/admin/integrations/diagnostics`. Accepted events are kept 30 days.\n'
             + '· Internal errors are never echoed.\n\n'
             + '**A 200 does not mean processed.** Processing failures answer 200 on '
             + 'purpose, because a non-2xx makes the provider retry and a retry cannot '
@@ -487,12 +487,12 @@ export function registerIntegrationPaths(registry: OpenAPIRegistry): void {
             + '`status` field in THIS response is what says which: `processed`, '
             + '`ignored` or `error`. Diagnostics shows the same value later, but a '
             + 'caller does not have to go there for it.\n\n'
-            + 'Only two conditions get a 4xx: a failed signature (401) and a provider '
-            + 'the registry does not know (404). **A connection with no stored secret '
+            + 'A failed signature is a 401, a provider the registry does not know a '
+            + '404, a body over 1 MB a 413 and a sender over its budget a 429. **A connection with no stored secret '
             + 'cannot verify anything and so 401s every delivery** — while the admin '
             + 'list shows it as having a secret (#3344).\n\n'
-            + 'Unwrapped by `withApiErrorHandling`, so there is no rate-limit tier '
-            + 'and no coded envelope here.',
+            + 'Unwrapped by `withApiErrorHandling`, so there is no coded envelope '
+            + 'here. It takes its own per-IP budget (120 a minute).',
         tags: TAGS,
         security: NO_AUTH,
         params: z.object({
@@ -530,6 +530,8 @@ export function registerIntegrationPaths(registry: OpenAPIRegistry): void {
                 'Signature verification failed — a wrong secret, a tampered body, or '
                 + 'NO stored secret at all. The three are not distinguishable.',
             404: 'The registry has no such provider.',
+            413: 'The body is over 1 MB.',
+            429: 'Over the per-IP budget. Carries `Retry-After`.',
             500: 'An unexpected failure. The cause is deliberately not echoed.',
         }),
     });

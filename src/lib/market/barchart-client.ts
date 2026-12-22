@@ -6,7 +6,7 @@
  * contracts that back the EU/Bulgaria grain complex — primarily Euronext
  * MATIF (Paris): milling wheat, corn, rapeseed — the European benchmark that
  * the weekly EC AGRI-food feed can't deliver near-real-time. Mirrors the
- * Alpha Vantage client's contract: one GET, an AbortController timeout, a
+ * Alpha Vantage client's contract: one GET, one deadline for the whole request, a
  * throw on any non-2xx (or a non-200 API status), a base-URL override for
  * tests, and an injectable `fetch`.
  *
@@ -159,14 +159,8 @@ export async function fetchBarchartQuotes(
     params.set('symbols', symbols.join(','));
     const url = `${base}/getQuote.json?${params.toString()}`;
 
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? FETCH_TIMEOUT_MS);
-    let res: Response;
-    try {
-        res = await doFetch(url, { signal: controller.signal });
-    } finally {
-        clearTimeout(timer);
-    }
+    // Not a timer cleared once headers arrive: the deadline covers the body too.
+    const res = await doFetch(url, { signal: AbortSignal.timeout(opts.timeoutMs ?? FETCH_TIMEOUT_MS) });
 
     if (res.status === 429) {
         throw new BarchartRateLimitError('Barchart rate limit (HTTP 429)');

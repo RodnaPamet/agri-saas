@@ -12,8 +12,14 @@
  * passthrough that hands a stub `db` to the usecase callback.
  */
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const mockDb = {} as any;
+const mockDb = {
+    // `createInquiry` asks both block tables. No row by default: nobody is
+    // blocked. The real queries run in
+    // tests/integration/exchange-inquiry-honours-blocks.test.ts.
+    exchangeBlock: { findFirst: jest.fn().mockResolvedValue(null) },
+    userBlock: { findFirst: jest.fn().mockResolvedValue(null) },
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+} as any;
 // The seller-tenant db handle handed to withTenantDb — the seller-context
 // membership READ and the notification WRITE both flow through it (both are
 // RLS-forced tables under the seller's tenant, not the inquirer's).
@@ -123,7 +129,7 @@ import {
     respondToInquiry,
     updateListingFields,
 } from '@/app-layer/usecases/exchange';
-import { assertWithinLimit } from '@/lib/billing/entitlements';
+import { assertNotPastDueRestricted, assertWithinLimit } from '@/lib/billing/entitlements';
 import type { UpdateListingBody } from '@/app-layer/schemas/exchange.schemas';
 import { forbidden } from '@/lib/errors/types';
 import { Prisma } from '@prisma/client';
@@ -132,6 +138,9 @@ import { join } from 'node:path';
 import { makeRequestContext } from '../helpers/make-context';
 
 const assertWithinLimitMock = assertWithinLimit as jest.MockedFunction<typeof assertWithinLimit>;
+
+const assertNotPastDueRestrictedMock =
+    assertNotPastDueRestricted as jest.MockedFunction<typeof assertNotPastDueRestricted>;
 
 const repo = ExchangeRepository as jest.Mocked<typeof ExchangeRepository>;
 
@@ -217,6 +226,16 @@ describe('createInquiry guards', () => {
                 inquirerUserId: 'user-1',
             }),
         );
+    });
+
+    it('is withheld from a farm whose payment lapsed, like every exchange write', async () => {
+        repo.getListing.mockResolvedValue(listing({ sellerTenantId: otherTenantId, status: 'ACTIVE' }));
+        assertNotPastDueRestrictedMock.mockRejectedValueOnce(forbidden('past due'));
+        await expect(
+            createInquiry(meCtx, { listingId: 'lst-1', message: 'interested' }),
+        ).rejects.toThrow('past due');
+        expect(assertNotPastDueRestrictedMock).toHaveBeenCalledWith(meCtx, 'exchange', mockDb);
+        expect(repo.createInquiry).not.toHaveBeenCalled();
     });
 
     it('a duplicate inquiry (P2002 unique violation) surfaces a friendly conflict', async () => {

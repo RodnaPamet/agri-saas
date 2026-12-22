@@ -45,6 +45,9 @@ jest.mock('next-intl', () => ({
         vars ? `${ns}.${key}:${Object.values(vars).join('|')}` : `${ns}.${key}`,
 }));
 
+const purgeMock = jest.fn(async () => undefined);
+jest.mock('@/lib/auth/sign-out', () => ({ purgeDeviceCaches: () => purgeMock() }));
+
 import { DeviceList } from '@/app/account/security/DeviceList';
 import { mobileOnly, restoreViewport } from './viewport';
 
@@ -91,6 +94,7 @@ function listOf(sessions: unknown[]) {
 }
 
 beforeEach(() => {
+    purgeMock.mockClear();
     // Stated, not inherited: this screen has no viewport branch, and a phone
     // is the device somebody reaches for when another one is lost.
     mobileOnly('the device list has no viewport branch, and a phone is where it is read');
@@ -217,4 +221,35 @@ it('names an unrecognised client rather than showing a blank row', async () => {
         expect(screen.getByText('account.security.devices.unknownDevice')).toBeInTheDocument(),
     );
     expect(screen.getByText('account.security.devices.addressUnknown')).toBeInTheDocument();
+});
+
+it('signing THIS device out clears what it cached; another device does not', async () => {
+    const user = userEvent.setup();
+    await mounted();
+    const revoke = async (id: string) => {
+        const row = screen.getByText(`UA-${id}`).closest('li') as HTMLElement;
+        await user.click(row.querySelector('button') as HTMLElement);
+        fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ revoked: true, sessionId: id }) });
+        await waitFor(() =>
+            expect(
+                screen.queryAllByRole('button', { name: 'account.security.devices.confirmAction' }).length,
+            ).toBeGreaterThan(0),
+        );
+        await user.click(confirmButton());
+        await waitFor(() =>
+            expect(
+                fetchMock.mock.calls.some(
+                    ([, init]) => init?.method === 'DELETE' && init.body.includes(id),
+                ),
+            ).toBe(true),
+        );
+    };
+
+    await revoke(TABLET);
+    expect(purgeMock).not.toHaveBeenCalled();
+    await waitFor(() =>
+        expect(screen.queryAllByText('account.security.devices.confirmTitle')).toHaveLength(0),
+    );
+    await revoke(THIS_DEVICE);
+    await waitFor(() => expect(purgeMock).toHaveBeenCalledTimes(1));
 });

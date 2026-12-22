@@ -580,9 +580,9 @@ oldest by `lastActiveAt` ASC) and `sessionMaxAgeMinutes` (caps
 `expiresAt` at insert time). The admin UI lives at
 `/admin/members` — Sessions column + modal + per-row revoke,
 backed by `GET/DELETE /api/t/:slug/admin/sessions`. The pre-Epic-C
-endpoints (`security/sessions/revoke-current` etc.) and the
-`User.sessionVersion` bump still work as the coarse-grained
-backstop.
+endpoints remain: `security/sessions/revoke-current` bumps
+`User.sessionVersion` (every session of the caller, everywhere), while
+`revoke-user` / `revoke-all` stamp the rows of the farm that asks.
 
 **C.4 — Audit event streaming.** Every committed audit row is
 fired through `streamAuditEvent` into a per-tenant in-memory

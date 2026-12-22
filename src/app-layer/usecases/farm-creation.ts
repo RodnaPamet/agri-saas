@@ -18,7 +18,8 @@
  * here by construction rather than by review.
  *
  * A person may hold SEVERAL farms (owner ruling, same day), so there is no
- * one-farm-per-account guard and a second call is not a conflict.
+ * one-farm-per-account guard and a second call is not a conflict. There IS a
+ * ceiling on farms owned at once, `FARM_LIMIT_REACHED` — see `farm-limit.ts`.
  */
 import { randomBytes } from 'node:crypto';
 
@@ -201,6 +202,7 @@ export async function createFarmForUser(
                 slug,
                 ownerEmail: creator.userEmail,
                 requestId: creator.requestId,
+                enforceOwnerFarmLimit: true,
             });
             created = { tenant: result.tenant };
         } catch (err) {

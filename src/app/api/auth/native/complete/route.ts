@@ -29,6 +29,7 @@ import { getToken, type JWT } from 'next-auth/jwt';
 import { env } from '@/env';
 import { prisma } from '@/lib/prisma';
 import { logger } from '@/lib/observability/logger';
+import { pendingFarmsForClaims } from '@/lib/auth/pending-farms';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import {
     HANDOFF_COOKIE,
@@ -97,7 +98,10 @@ async function handleComplete(req: NextRequest): Promise<NextResponse> {
 
     const sessionRow = await prisma.userSession.findUnique({
         where: { sessionId: externalSessionId },
-        select: { id: true, userId: true, tenantId: true, revokedAt: true, expiresAt: true },
+        select: {
+            id: true, userId: true, tenantId: true, revokedAt: true, expiresAt: true,
+            mfaEnrollmentIds: true, mfaByPasskey: true,
+        },
     });
     if (!sessionRow || sessionRow.revokedAt || sessionRow.expiresAt.getTime() <= Date.now()) {
         return NextResponse.json({ error: 'session_invalid' }, { status: 401 });
@@ -111,16 +115,18 @@ async function handleComplete(req: NextRequest): Promise<NextResponse> {
     // exchange, every refresh — inherits from the decision made here, so a
     // code must not exist until the factor is satisfied.
     //
-    // Why not gate further down instead: `buildSessionClaims` mints a fresh
-    // token with a new `iat`, and the cookie's clearing rule compares the
-    // enrollment's `lastChallengeAt` against `iat`. A requirement applied to
-    // a freshly-minted token is therefore one that can never clear — every
-    // refresh would re-challenge, which is a lockout rather than a gate.
+    // Asked of the DATABASE for every farm, and not only of the claims: they
+    // were computed at sign-in for the primary farm alone.
     //
     // Why not rely on the middleware: `/api/auth/*` is a public path and
     // returns before §4, and §4 only covers tenant and person paths anyway.
     // It cannot see this route.
-    if (token.mfaPending === true) {
+    const pending = await pendingFarmsForClaims(token, {
+        enrollmentIds: sessionRow.mfaEnrollmentIds,
+        byPasskey: sessionRow.mfaByPasskey || token.mfaByPasskey === true,
+    });
+    const owed = pending === 'refuse' ? (token.mfaPendingTenantIds ?? []) : pending;
+    if (token.mfaPending === true || pending === 'refuse' || owed.length > 0) {
         // Send them to the challenge, carrying this path as `next` so the
         // flow resumes here afterwards. The PKCE challenge and redirect_uri
         // do NOT need to ride along: they live in the HttpOnly handoff cookie
@@ -135,7 +141,7 @@ async function handleComplete(req: NextRequest): Promise<NextResponse> {
         // clears per farm, so sending a member whose primary farm has no
         // policy to that farm's challenge page asked for a code that could
         // never clear the farm actually holding them — a loop back to here.
-        const slug = owedFarmSlug(token);
+        const slug = owedFarmSlug(token, owed);
         if (slug) {
             const next = req.nextUrl.pathname;
             const mfa = new URL(`/t/${slug}/auth/mfa`, req.nextUrl.origin);
@@ -195,8 +201,7 @@ export const GET = withApiErrorHandling(handleComplete, {
  * per-farm pending list, else the primary farm (a session held by the
  * single-tenant check alone carries no list).
  */
-function owedFarmSlug(token: JWT): string | null {
-    const pending = token.mfaPendingTenantIds ?? [];
+function owedFarmSlug(token: JWT, pending: readonly string[]): string | null {
     for (const tenantId of pending) {
         const membership = (token.memberships ?? []).find((m) => m.tenantId === tenantId);
         if (membership?.slug) return membership.slug;

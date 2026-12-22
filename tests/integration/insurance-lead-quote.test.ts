@@ -48,6 +48,17 @@ beforeAll(async () => {
     await prisma.$connect();
     ownerA = await seedTenant(TENANT_A, `${TAG}-a`);
     ownerB = await seedTenant(TENANT_B, `${TAG}-b`);
+    // An ask names a field of the asking farm, so each case has its own.
+    const blockA = await prisma.location.create({ data: { tenantId: TENANT_A, name: `${TAG}-block-a` } });
+    const blockB = await prisma.location.create({ data: { id: `${TAG}-block-b`, tenantId: TENANT_B, name: 'b' } });
+    await prisma.parcel.createMany({
+        data: [
+            ...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({
+                id: `${TAG}-p${n}`, tenantId: TENANT_A, locationId: blockA.id, name: `p${n}`,
+            })),
+            { id: `${TAG}-b8`, tenantId: TENANT_B, locationId: blockB.id, name: 'b8' },
+        ],
+    });
 });
 
 afterAll(async () => {
@@ -55,6 +66,8 @@ afterAll(async () => {
     await prisma.insuranceLead.deleteMany({
         where: { inquirerTenantId: { in: [TENANT_A, TENANT_B] } },
     });
+    await prisma.parcel.deleteMany({ where: { tenantId: { in: [TENANT_A, TENANT_B] } } });
+    await prisma.location.deleteMany({ where: { tenantId: { in: [TENANT_A, TENANT_B] } } });
     await prisma.$disconnect();
 });
 
@@ -160,7 +173,7 @@ describeFn('Idempotency-Key makes a retry exactly-once', () => {
         const ctxB = makeRequestContext('OWNER', { tenantId: TENANT_B, tenantSlug: `${TAG}-b`, userId: ownerB });
 
         const leadA = await createInsuranceLead(ctxA, { parcelId: `${TAG}-p8`, quote: QUOTE }, key);
-        const leadB = await createInsuranceLead(ctxB, { parcelId: `${TAG}-p8`, quote: QUOTE }, key);
+        const leadB = await createInsuranceLead(ctxB, { parcelId: `${TAG}-b8`, quote: QUOTE }, key);
 
         // InsuranceLead has no RLS. If the replay lookup ever loses its
         // inquirerTenantId filter, tenant B is handed tenant A's lead id here
@@ -170,5 +183,23 @@ describeFn('Idempotency-Key makes a retry exactly-once', () => {
         const b = await prisma.insuranceLead.findUnique({ where: { id: leadB.id } });
         expect(a?.inquirerTenantId).toBe(TENANT_A);
         expect(b?.inquirerTenantId).toBe(TENANT_B);
+    });
+});
+
+describeFn('an ask is about the asking farm\'s own land', () => {
+    const ctxA = () =>
+        makeRequestContext('OWNER', { tenantId: TENANT_A, tenantSlug: `${TAG}-a`, userId: ownerA });
+
+    it('refuses another farm\'s parcel or block, and stores nothing', async () => {
+        const before = await prisma.insuranceLead.count({ where: { inquirerTenantId: TENANT_A } });
+
+        await expect(
+            createInsuranceLead(ctxA(), { parcelId: `${TAG}-b8`, quote: QUOTE }),
+        ).rejects.toMatchObject({ status: 400, code: 'INVALID_PARCEL' });
+        await expect(
+            createInsuranceLead(ctxA(), { parcelId: `${TAG}-p1`, locationId: `${TAG}-block-b`, quote: QUOTE }),
+        ).rejects.toMatchObject({ status: 400, code: 'INVALID_LOCATION' });
+
+        expect(await prisma.insuranceLead.count({ where: { inquirerTenantId: TENANT_A } })).toBe(before);
     });
 });

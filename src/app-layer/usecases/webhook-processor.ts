@@ -2,16 +2,20 @@
  * Webhook Processor — Core Processing Usecase
  *
  * Handles the full lifecycle of an incoming integration webhook:
- *   1. Persist raw event (IntegrationWebhookEvent)
- *   2. Resolve tenant from connection (never trust caller)
- *   3. Verify webhook signature
- *   4. Dispatch to provider handler
- *   5. Dispatch to the sync orchestrator when the provider supports CRUD sync
+ *   1. Verify the signature against the provider's enabled connections
+ *   2. Resolve the tenant from the connection that verified (never the caller)
+ *   3. Drop a replay
+ *   4. Persist the event (IntegrationWebhookEvent)
+ *   5. Dispatch to the provider handler, then the sync orchestrator
  *
  * SECURITY:
- *   - Tenant ID is resolved from IntegrationConnection, never from request
- *   - Signature verification is mandatory when provider supports it
- *   - Raw payload is retained for audit/replay (bounded by auto-cleanup)
+ *   - The sender has no session, so the signature is the ONLY credential. A
+ *     connection with no webhook secret, or one whose secret cannot be read,
+ *     verifies nothing: it is never a candidate.
+ *   - Nothing is written for a delivery that did not verify. An unauthenticated
+ *     caller must not decide how much this table grows. The refusal is a log
+ *     line carrying a hash and a reason.
+ *   - Rows are deleted after 30 days by `data-lifecycle`.
  *
  * @module usecases/webhook-processor
  */
@@ -30,9 +34,6 @@ import crypto from 'crypto';
 /** Dedup window: ignore duplicate payloads within this period */
 const DEDUP_WINDOW_MS = 5 * 60 * 1000; // 5 minutes
 
-/** Max webhook events per provider per minute (rate limiting) */
-export const WEBHOOK_RATE_LIMIT = 60;
-
 // ─── Types ───────────────────────────────────────────────────────────
 
 export interface WebhookInput {
@@ -44,7 +45,7 @@ export interface WebhookInput {
 export type WebhookResult =
     | { status: 'processed'; eventId: string }
     | { status: 'ignored'; eventId: string; reason: string }
-    | { status: 'auth_failed'; eventId?: string }
+    | { status: 'auth_failed' }
     | { status: 'invalid_provider' }
     | { status: 'error'; eventId: string; errorMessage: string };
 
@@ -69,56 +70,32 @@ function getWebhookSecret(secrets: Record<string, unknown>): string | null {
     return null;
 }
 
-/**
- * Verify webhook signature for a specific provider.
- * Returns true if verification passed or was skipped (no secret configured).
- * Returns false only when verification was attempted and failed.
- */
+/** Constant-time equality for a token sent in the clear (GitLab's scheme). */
+function tokensMatch(a: string, b: string): boolean {
+    const digest = (v: string) => crypto.createHash('sha256').update(v).digest();
+    return crypto.timingSafeEqual(digest(a), digest(b));
+}
+
+/** Verify a delivery against ONE connection's webhook secret. */
 function verifyProviderSignature(
     provider: string,
     rawBody: string,
     headers: Record<string, string>,
-    webhookSecret: string | null
-): { verified: boolean; reason?: string } {
-    // No secret configured — in dev, allow; in prod, this should be an error
-    // but we log a warning and allow it (admin's responsibility to configure)
-    if (!webhookSecret) {
-        logger.warn('Webhook received without configured secret', {
-            component: 'integrations',
-            provider,
-        });
-        return { verified: true, reason: 'no_secret_configured' };
-    }
-
+    webhookSecret: string
+): boolean {
     const signature = extractSignature(provider, headers);
-    if (!signature) {
-        return { verified: false, reason: 'missing_signature_header' };
-    }
+    if (!signature) return false;
 
     // Provider-specific verification
     switch (provider) {
-        case 'github': {
-            const sigHeader = headers['x-hub-signature-256'] || '';
-            return {
-                verified: verifyGitHubSignature(rawBody, sigHeader, webhookSecret),
-                reason: 'github_hmac',
-            };
-        }
-        case 'gitlab': {
-            // GitLab uses a simple token comparison in X-Gitlab-Token
-            const token = headers['x-gitlab-token'] || '';
-            return {
-                verified: token === webhookSecret,
-                reason: 'gitlab_token',
-            };
-        }
-        default: {
+        case 'github':
+            return verifyGitHubSignature(rawBody, headers['x-hub-signature-256'] || '', webhookSecret);
+        case 'gitlab':
+            // GitLab sends the shared token itself in X-Gitlab-Token
+            return tokensMatch(headers['x-gitlab-token'] || '', webhookSecret);
+        default:
             // Generic HMAC-SHA256 verification
-            return {
-                verified: verifyHmacSha256(rawBody, signature, webhookSecret, 'hex'),
-                reason: 'generic_hmac',
-            };
-        }
+            return verifyHmacSha256(rawBody, signature, webhookSecret, 'hex');
     }
 }
 
@@ -128,7 +105,7 @@ function verifyProviderSignature(
  * Process an incoming webhook event end-to-end.
  *
  * This is the primary entry point called by the webhook route handler.
- * It handles every step from raw event persistence through evidence creation.
+ * It handles every step from signature verification to dispatch.
  */
 export async function processIncomingWebhook(input: WebhookInput): Promise<WebhookResult> {
     const { provider, rawBody, headers } = input;
@@ -149,15 +126,67 @@ export async function processIncomingWebhook(input: WebhookInput): Promise<Webho
         parsedBody = rawBody; // Store raw if not JSON
     }
 
-    // 2.5. Replay/idempotency check — deduplicate by payload hash
     const payloadHash = crypto.createHash('sha256').update(rawBody).digest('hex');
-    const dedupWindow = new Date(Date.now() - DEDUP_WINDOW_MS);
 
+    // 3. Find the connection whose secret signed this body. The order is
+    // explicit so that two connections sharing one secret resolve the same way
+    // every time. A delivery with no signature at all is refused before the
+    // read, since it can match nothing.
+    const connections = extractSignature(provider, headers)
+        ? await prisma.integrationConnection.findMany({
+            where: { provider, isEnabled: true, secretEncrypted: { not: null } },
+            select: {
+                id: true,
+                tenantId: true,
+                secretEncrypted: true,
+                configJson: true,
+            },
+            orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        })
+        : [];
+
+    let matched: { connection: typeof connections[0]; secret: string } | null = null;
+    for (const connection of connections) {
+        const secret = getWebhookSecret(decryptWebhookSecret(connection.secretEncrypted));
+        if (secret && verifyProviderSignature(provider, rawBody, headers, secret)) {
+            matched = { connection, secret };
+            break;
+        }
+    }
+
+    // The provider's own check over the same raw bytes. It may be stricter than
+    // the generic one (a timestamp window, a payload shape).
+    if (
+        matched
+        && isWebhookEventProvider(providerImpl)
+        && !providerImpl.verifyWebhookSignature(
+            { provider, headers, body: parsedBody, rawBody, receivedAt: new Date() },
+            matched.secret
+        )
+    ) {
+        matched = null;
+    }
+
+    if (!matched) {
+        logger.warn('Webhook refused — no connection verified it', {
+            component: 'integrations',
+            provider,
+            requestId,
+            candidates: connections.length,
+            payloadHash: payloadHash.slice(0, 12),
+        });
+        return { status: 'auth_failed' };
+    }
+    const matchedConnection = matched.connection;
+
+    // 4. Replay/idempotency check — deduplicate by payload hash, within the
+    // tenant the signature resolved to
     const duplicateEvent = await prisma.integrationWebhookEvent.findFirst({
         where: {
             provider,
+            tenantId: matchedConnection.tenantId,
             payloadHash,
-            createdAt: { gte: dedupWindow },
+            createdAt: { gte: new Date(Date.now() - DEDUP_WINDOW_MS) },
             status: { in: ['processed', 'received'] },
         },
         select: { id: true },
@@ -174,11 +203,12 @@ export async function processIncomingWebhook(input: WebhookInput): Promise<Webho
         return { status: 'ignored', eventId: duplicateEvent.id, reason: 'duplicate_payload' };
     }
 
-    // 3. Persist raw event immediately (before validation)
+    // 5. Persist the authenticated event before processing it
     let event;
     try {
         event = await prisma.integrationWebhookEvent.create({
             data: {
+                tenantId: matchedConnection.tenantId,
                 provider,
                 eventType: typeof parsedBody === 'object' && parsedBody !== null
                     ? (parsedBody as Record<string, unknown>).action as string
@@ -200,55 +230,7 @@ export async function processIncomingWebhook(input: WebhookInput): Promise<Webho
         return { status: 'error', eventId: '', errorMessage: 'Failed to persist event' };
     }
 
-    // 4. Find connections for this provider (resolve tenant from DB, not from caller)
-    const connections = await prisma.integrationConnection.findMany({
-        where: { provider, isEnabled: true },
-        select: {
-            id: true,
-            tenantId: true,
-            secretEncrypted: true,
-            configJson: true,
-        },
-    });
-
-    if (connections.length === 0) {
-        await prisma.integrationWebhookEvent.update({
-            where: { id: event.id },
-            data: { status: 'ignored', errorMessage: 'No active connections for provider' },
-        });
-        return { status: 'ignored', eventId: event.id, reason: 'no_connections' };
-    }
-
-    // 5. Try to verify and match to a connection
-    let matchedConnection: typeof connections[0] | null = null;
-
-    for (const conn of connections) {
-        const secrets = decryptWebhookSecret(conn.secretEncrypted);
-        const webhookSecret = getWebhookSecret(secrets);
-
-        const verification = verifyProviderSignature(provider, rawBody, headers, webhookSecret);
-
-        if (verification.verified) {
-            matchedConnection = conn;
-            break;
-        }
-    }
-
-    if (!matchedConnection) {
-        await prisma.integrationWebhookEvent.update({
-            where: { id: event.id },
-            data: { status: 'error', errorMessage: 'Signature verification failed for all connections' },
-        });
-        return { status: 'auth_failed', eventId: event.id };
-    }
-
-    // 6. Update event with resolved tenant
-    await prisma.integrationWebhookEvent.update({
-        where: { id: event.id },
-        data: { tenantId: matchedConnection.tenantId },
-    });
-
-    // 7. Establish tenant execution context
+    // 6. Establish tenant execution context
     const ctx = {
         tenantId: matchedConnection.tenantId,
         userId: 'system:webhook',
@@ -258,34 +240,11 @@ export async function processIncomingWebhook(input: WebhookInput): Promise<Webho
         appPermissions: getPermissionsForRole('ADMIN'),
     };
 
-    // 8. Dispatch to provider handler if it supports webhooks
+    // 7. Dispatch to provider handler if it supports webhooks
     let processResult: WebhookProcessResult = { status: 'ignored' };
 
     if (isWebhookEventProvider(providerImpl)) {
         try {
-            const secrets = decryptWebhookSecret(matchedConnection.secretEncrypted);
-            const webhookSecret = getWebhookSecret(secrets);
-
-            // Verify using provider's own verification method
-            if (webhookSecret) {
-                const isValid = providerImpl.verifyWebhookSignature(
-                    {
-                        provider,
-                        headers,
-                        body: parsedBody,
-                        receivedAt: new Date(),
-                    },
-                    webhookSecret
-                );
-                if (!isValid) {
-                    await prisma.integrationWebhookEvent.update({
-                        where: { id: event.id },
-                        data: { status: 'error', errorMessage: 'Provider signature verification failed' },
-                    });
-                    return { status: 'auth_failed', eventId: event.id };
-                }
-            }
-
             processResult = await providerImpl.handleWebhook(
                 ctx,
                 {
@@ -293,6 +252,7 @@ export async function processIncomingWebhook(input: WebhookInput): Promise<Webho
                     eventType: event.eventType ?? undefined,
                     headers,
                     body: parsedBody,
+                    rawBody,
                     receivedAt: new Date(),
                 },
                 {
@@ -325,7 +285,7 @@ export async function processIncomingWebhook(input: WebhookInput): Promise<Webho
         }
     }
 
-    // 8.5. Dispatch to sync orchestrator if the provider supports CRUD orchestration
+    // 8. Dispatch to sync orchestrator if the provider supports CRUD orchestration
     if (integrationRegistry.has(provider)) {
         try {
             // Build complete connection config by merging stored config + decrypted secrets.
@@ -420,6 +380,8 @@ function sanitizeHeaders(headers: Record<string, string>): Record<string, string
         'cookie',
         'set-cookie',
         'x-api-key',
+        // GitLab sends the shared secret itself, not a signature over the body
+        'x-gitlab-token',
     ]);
 
     const sanitized: Record<string, string> = {};

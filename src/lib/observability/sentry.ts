@@ -17,6 +17,7 @@
 
 import * as Sentry from '@sentry/nextjs';
 import { getRequestContext } from './context';
+import { maskEventPathTokens, maskPathTokens } from './mask-path-tokens';
 import { SENTRY_DATA_COLLECTION } from './sentry-data-collection';
 
 // ── State ──
@@ -46,7 +47,8 @@ const IGNORED_ERROR_PATTERNS = [
 ];
 
 /**
- * Redact sensitive query parameters from a URL string.
+ * Redact credentials from a URL string: sensitive query parameters, and the
+ * tokens some public routes carry in the PATH.
  */
 function redactUrl(url: string): string {
     try {
@@ -57,9 +59,11 @@ function redactUrl(url: string): string {
             }
         }
         // Return without the placeholder origin if original was relative
-        return url.startsWith('http') ? parsed.toString() : `${parsed.pathname}${parsed.search}`;
+        return maskPathTokens(
+            url.startsWith('http') ? parsed.toString() : `${parsed.pathname}${parsed.search}`,
+        );
     } catch {
-        return url;
+        return maskPathTokens(url);
     }
 }
 
@@ -197,8 +201,10 @@ export function initSentry(
                 }
             }
 
-            return event;
+            // Last: the transaction name and span data repeat the path.
+            return maskEventPathTokens(event);
         },
+        beforeSendTransaction: (event) => maskEventPathTokens(event),
 
         // Ignore common noisy errors
         ignoreErrors: [

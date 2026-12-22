@@ -12,7 +12,7 @@
  * ## It is DERIVED-complete, not enumerated
  *
  * `tests/guards/personal-data-registry-complete.test.ts` walks
- * `Prisma.dmmf.datamodel.models` and fails when a tenantless model gains a
+ * `Prisma.dmmf.datamodel.models` and fails when a model gains a
  * person-naming column that is not classified here. That is what #1597 asks
  * for, and the reason it matters is in that issue: pseudonymisation is an
  * UPDATE across enumerated columns rather than a cascade, so "a new table
@@ -131,10 +131,10 @@ export interface PersonalDataEntry {
 }
 
 /**
- * Every tenantless person-naming column in the schema.
+ * Every person-naming column in the schema that is not a farm record.
  *
- * Grouped by DOMAIN — auth, exchange, direct messages, channels, then the
- * person-scoped remainder — so related models read together.
+ * Grouped by DOMAIN — auth, exchange, direct messages, channels, the
+ * person-scoped remainder, then the person's own rows inside a farm — so related models read together.
  *
  * This said "alphabetical by model" until #3020 and was not: `Conversation`
  * follows `ExchangeThread`, `ChannelMembership` follows `MessageReaction`. The
@@ -727,19 +727,21 @@ export const TENANT_SCOPED_PERSONAL_DATA: readonly TenantScopedEntry[] = [
         model: 'UserNotificationPreference',
         columns: ['userId'],
         action: 'DELETE_ROW',
-        exported: false,
+        exported: true,
         reason:
-            'This person\'s notification settings in one farm. A setting has no '
-            + 'meaning without the person. Not exported: named as settings.',
+            'How this person asked to be notified in one farm. A setting has no '
+            + 'meaning without the person, so it goes with them, and it is exported '
+            + 'because they set it.',
     },
     {
         model: 'UserInterest',
         columns: ['userId'],
         action: 'DELETE_ROW',
-        exported: false,
+        exported: true,
         reason:
             'Keywords this person follows in one farm. Their preference, not a '
-            + 'farm record. Not exported: named as settings.',
+            + 'farm record, so it goes with them, and it is exported because they '
+            + 'set it.',
     },
     {
         model: 'TaskWatcher',

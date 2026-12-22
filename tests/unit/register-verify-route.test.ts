@@ -19,17 +19,21 @@ const throwOnFarmWrite = (model: string) =>
         throw new Error(`${model}.create was called by register/verify — it must create no farm`);
     });
 
-jest.mock('@/lib/prisma', () => ({
-    __esModule: true,
-    default: {
+jest.mock('@/lib/prisma', () => {
+    const client: Record<string, unknown> = {
         user: {
             updateMany: (...a: unknown[]) => mockUserUpdateMany(...a),
             findFirst: (...a: unknown[]) => mockUserFindFirst(...a),
+            update: jest.fn(),
         },
+        passkeyCredential: { deleteMany: jest.fn() },
+        userSession: { updateMany: jest.fn() },
         tenant: { create: throwOnFarmWrite('tenant') },
         tenantMembership: { create: throwOnFarmWrite('tenantMembership') },
-    },
-}));
+    };
+    client.$transaction = (fn: (tx: unknown) => unknown) => fn(client);
+    return { __esModule: true, default: client };
+});
 
 jest.mock('@/lib/security/encryption', () => ({
     __esModule: true,
@@ -75,7 +79,7 @@ async function post(body: Record<string, unknown>): Promise<Response> {
     return POST(verifyRequest(body) as never, {} as never);
 }
 
-const VALID = { email: 'ivan@example.bg', code: '048212' };
+const VALID = { email: 'ivan@example.bg', code: '048212', password: 'a-long-enough-passphrase' }; // pragma: allowlist secret -- synthetic test input
 
 beforeEach(() => {
     jest.clearAllMocks();
@@ -179,9 +183,9 @@ describe('junk cannot burn the attempt budget', () => {
 
 describe('a malformed request is distinguishable from a bad code', () => {
     it.each([
-        ['missing code', { email: 'a@b.bg' }],
-        ['missing email', { code: '048212' }],
-        ['code not a string', { email: 'a@b.bg', code: 48212 }],
+        ['missing code', { email: 'a@b.bg', password: VALID.password }],
+        ['missing email', { code: '048212', password: VALID.password }],
+        ['code not a string', { email: 'a@b.bg', code: 48212, password: VALID.password }],
     ])('%s → invalid_request, not invalid_code', async (_l, body) => {
         const res = await post(body as Record<string, unknown>);
         expect(res.status).toBe(400);
@@ -217,9 +221,13 @@ describe('#3206 — the person who proves the mailbox sets the password', () => 
         expect(mockUserUpdateMany).not.toHaveBeenCalled();
     });
 
-    it('control: a client that sends no password leaves the stored one alone', async () => {
-        await POST(verifyRequest({ email: 'owner@example.test', code: '123456' }), { params: Promise.resolve({}) });
+    it('refuses a request with no password, before the code is spent', async () => {
+        // Confirming without one would put the FIRST writer's password to use.
+        const res = await POST(verifyRequest({ email: 'owner@example.test', code: '123456' }), { params: Promise.resolve({}) });
 
-        expect(mockUserUpdateMany.mock.calls.at(-1)![0].data).not.toHaveProperty('passwordHash');
+        expect(res.status).toBe(400);
+        await expect(res.json()).resolves.toEqual({ error: 'invalid_request' });
+        expect(mockVerify).not.toHaveBeenCalled();
+        expect(mockUserUpdateMany).not.toHaveBeenCalled();
     });
 });

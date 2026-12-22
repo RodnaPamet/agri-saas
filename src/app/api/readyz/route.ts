@@ -92,6 +92,11 @@
  *                            "perTenantLimitBytes": N }
  *                       // BUCKETED, never an exact total, because this
  *                       // endpoint is anonymous. `unknown` is a failed read.
+ *       "aiDeploymentBudget": { "state": "ok" | "near_limit" | "reached"
+ *                                        | "unknown" }
+ *                       // All farms' AI tokens this month against
+ *                       // AI_DEPLOYMENT_TOKENS_MONTHLY. No figures: this
+ *                       // endpoint is anonymous.
  *       "cardHealth": { "state": "ok" | "cards_missing" | "stale"
  *                                | "never_recorded" | "unknown",
  *                       "at"?: ISO, "day"?: "YYYY-MM-DD",
@@ -173,6 +178,7 @@ import { workerHeartbeatCapability } from '@/app-layer/jobs/worker-heartbeat-cap
 import { cardHealthCapability } from '@/lib/channels/card-health-capability';
 import { marketFeedsCapability } from '@/lib/market/feed-health-capability';
 import { documentStorageCapability } from '@/lib/documents/storage-capability';
+import { aiDeploymentBudgetCapability } from '@/app-layer/ai/deployment-usage';
 import { socialSloCapability } from '@/lib/slo/social-slo-capability';
 import { jsonResponse } from '@/lib/api-response';
 import { SERVICE_ID } from '@/lib/service-identity';
@@ -329,34 +335,34 @@ async function checkStorage(): Promise<CheckResult> {
     }
 }
 
-export async function GET() {
-    const start = Date.now();
+/**
+ * How old the CAPABILITIES half of a response may be.
+ *
+ * This route is anonymous and its capabilities cost a dozen database and Redis
+ * reads, so a burst of calls shares one reading. The checks are never shared:
+ * `status`, `checks`, `failed` and the HTTP code are measured on every call,
+ * because they are what an uptime probe decides on. Every reader of the
+ * capabilities polls at 60 s or slower and judges windows of minutes, so five
+ * seconds is below anything one of them can observe.
+ */
+const CAPABILITIES_TTL_MS = 5_000;
 
-    // Run all three checks in parallel for minimum probe latency.
-    // Each has its own timeout so a single hung dependency can't
-    // delay the others.
-    const [database, redis, storage] = await Promise.all([
-        checkDatabase(),
-        checkRedis(),
-        checkStorage(),
-    ]);
+let capabilitiesMemo: { expiresAt: number; value: ReturnType<typeof readCapabilities> } | null = null;
 
-    // Stable response shape — checks.redis and checks.storage are
-    // always present so probe consumers don't need to check for key
-    // existence. Under dev/test without REDIS_URL the redis entry
-    // reports `status: 'skipped'` (counts as ready). Under prod a
-    // missing REDIS_URL still surfaces as `status: 'error'` per
-    // GAP-13 (defense-in-depth past SKIP_ENV_VALIDATION).
-    const checks: Record<string, CheckResult> = { database, redis, storage };
+/** The PROMISE is shared, so calls arriving together do one read, not one each. */
+function capabilitiesMemoised(): ReturnType<typeof readCapabilities> {
+    if (capabilitiesMemo && capabilitiesMemo.expiresAt > Date.now()) return capabilitiesMemo.value;
+    const value = readCapabilities();
+    const memo = { expiresAt: Date.now() + CAPABILITIES_TTL_MS, value };
+    capabilitiesMemo = memo;
+    // A failed read is not an answer worth repeating for five seconds.
+    value.catch(() => {
+        if (capabilitiesMemo === memo) capabilitiesMemo = null;
+    });
+    return value;
+}
 
-    // 'skipped' counts as ready — those services aren't configured
-    // for this deployment (local dev). Only 'error' fails the probe.
-    const failed = Object.entries(checks)
-        .filter(([, c]) => c.status === 'error')
-        .map(([name]) => name);
-
-    const allOk = failed.length === 0;
-
+async function readCapabilities() {
     // OPTIONAL CAPABILITIES — reported, never gating.
     //
     // Satellite (Google Earth Engine) is a degradable capability, not a
@@ -483,6 +489,11 @@ export async function GET() {
     // `@prisma/client` with `PrismaClient` alone.
     const documentStorage = await documentStorageCapability(prisma);
 
+    // What every farm's AI used this month against the deployment ceiling.
+    // WATCHED, not gated: when it is reached farm AI answers 503 and nothing
+    // else is affected, so without this the first signal would be a farmer.
+    const aiDeploymentBudget = await aiDeploymentBudgetCapability(prisma);
+
     // P11.2 (#1202) — the social SLOs. WATCHED, not gated, like every sibling:
     // a slow push or an old DSA notice is a degraded social surface, not an
     // outage, and this endpoint is the readiness check's target. The social
@@ -491,6 +502,55 @@ export async function GET() {
     // `documentStorage` for the dmmf reason; `ContentReport.createdAt` and
     // `status` are not encrypted.
     const socialSlo = await socialSloCapability(getRedis ? getRedis() : null, prisma);
+
+    return {
+        capabilities: {
+            satellite,
+            basemap,
+            email,
+            lookupKey,
+            platformConsole,
+            featureFlags,
+            mailCanary,
+            worker,
+            documentStorage,
+            aiDeploymentBudget,
+            cardHealth,
+            marketFeeds,
+            socialSlo,
+        },
+    };
+}
+
+export async function GET() {
+    const start = Date.now();
+
+    // Run all three checks in parallel for minimum probe latency.
+    // Each has its own timeout so a single hung dependency can't
+    // delay the others.
+    const [database, redis, storage] = await Promise.all([
+        checkDatabase(),
+        checkRedis(),
+        checkStorage(),
+    ]);
+
+    // Stable response shape — checks.redis and checks.storage are
+    // always present so probe consumers don't need to check for key
+    // existence. Under dev/test without REDIS_URL the redis entry
+    // reports `status: 'skipped'` (counts as ready). Under prod a
+    // missing REDIS_URL still surfaces as `status: 'error'` per
+    // GAP-13 (defense-in-depth past SKIP_ENV_VALIDATION).
+    const checks: Record<string, CheckResult> = { database, redis, storage };
+
+    // 'skipped' counts as ready — those services aren't configured
+    // for this deployment (local dev). Only 'error' fails the probe.
+    const failed = Object.entries(checks)
+        .filter(([, c]) => c.status === 'error')
+        .map(([name]) => name);
+
+    const allOk = failed.length === 0;
+
+    const { capabilities } = await capabilitiesMemoised();
 
     if (!allOk) {
         // Log the failure for observability — operators want to see
@@ -516,20 +576,7 @@ export async function GET() {
             version: process.env.BUILD_SHA || process.env.VERCEL_GIT_COMMIT_SHA || 'dev',
             checks,
             failed,
-            capabilities: {
-                satellite,
-                basemap,
-                email,
-                lookupKey,
-                platformConsole,
-                featureFlags,
-                mailCanary,
-                worker,
-                documentStorage,
-                cardHealth,
-                marketFeeds,
-                socialSlo,
-            },
+            capabilities,
             latencyMs: Date.now() - start,
         },
         { status: allOk ? 200 : 503 },

@@ -22,7 +22,9 @@
  *        • SELFHOSTED mode — STRIPE_SECRET_KEY is NOT configured,
  *                            so the deployment is on-prem / OSS.
  *                            Every tenant resolves to ENTERPRISE
- *                            (unlimited). Self-hosted customers
+ *                            (unlimited, except the two resources
+ *                            `getLimit` caps in this mode: AI tokens
+ *                            and ACTIVE exchange listings). Self-hosted customers
  *                            paid for the right to run the software;
  *                            they did not buy a SaaS subscription.
  *
@@ -152,7 +154,8 @@ export type GatedResource =
 // may hold open at once. It is the real spam control for the Exchange, since
 // the EXCHANGE module itself is available on the FREE plan (MODULE_MIN_PLAN):
 // a small FREE budget keeps a single tenant from flooding the shared feed,
-// while working tiers lift it and ENTERPRISE is unlimited.
+// while working tiers lift it and ENTERPRISE is unlimited in SaaS mode. The
+// self-hosted ceiling is in `getLimit`, because there the plan never varies.
 const PLAN_LIMITS: Record<Plan, Record<GatedResource, number | null>> = {
     FREE: { user: 3, location: 5, ai_tokens: 50_000, exchange_listing: 5 },
     TRIAL: { user: 25, location: 50, ai_tokens: 1_000_000, exchange_listing: 50 },
@@ -180,7 +183,7 @@ export function getBillingMode(): BillingMode {
  * The effective plan for a tenant. Always one of the Plan values
  * — never null, never undefined.
  *
- *   • SELFHOSTED → ENTERPRISE (unlimited).
+ *   • SELFHOSTED → ENTERPRISE (`getLimit` still bounds two resources).
  *   • SAAS without a BillingAccount row → FREE (the tenant exists
  *     but has not started a paid subscription).
  *   • SAAS with a BillingAccount row → row's `plan`.
@@ -407,9 +410,21 @@ export async function assertAiTierAllowed(
 const DEFAULT_SELFHOSTED_AI_TOKEN_CAP = 1_000_000;
 
 /**
+ * The SELF-HOSTED ceiling on ACTIVE exchange listings per farm, when
+ * `EXCHANGE_MAX_ACTIVE_LISTINGS` is unset.
+ *
+ * The marketplace feed is shared by every farm on the deployment, and in
+ * self-hosted mode every farm resolves to ENTERPRISE, so the per-plan quota
+ * bounded nobody and the per-minute create limit was the only bound. One
+ * hundred is twice what a paying PRO farm may hold open, and far above what a
+ * working farm offers at once.
+ */
+const DEFAULT_SELFHOSTED_ACTIVE_LISTING_CAP = 100;
+
+/**
  * The limit for a (plan, resource) pair.
  *
- * ## One pair depends on the MODE, and the reason is a ladder inversion
+ * ## Two pairs depend on the MODE, and the reason is a ladder inversion
  *
  * `ENTERPRISE.ai_tokens` is `null` in the table because in SaaS mode
  * ENTERPRISE is the TOP paid tier: TRIAL already allows 1,000,000 and PRO
@@ -433,10 +448,16 @@ const DEFAULT_SELFHOSTED_AI_TOKEN_CAP = 1_000_000;
  *
  * It is a BOUND either way: an unset variable means the default above, never
  * unlimited. That is the point of #2666.
+ *
+ * `ENTERPRISE.exchange_listing` follows the same shape for the same two
+ * reasons, with `EXCHANGE_MAX_ACTIVE_LISTINGS` as its lever.
  */
 export function getLimit(plan: Plan, resource: GatedResource): number | null {
     if (plan === 'ENTERPRISE' && resource === 'ai_tokens' && BILLING_MODE === 'SELFHOSTED') {
         return env.AI_MONTHLY_TOKEN_CAP ?? DEFAULT_SELFHOSTED_AI_TOKEN_CAP;
+    }
+    if (plan === 'ENTERPRISE' && resource === 'exchange_listing' && BILLING_MODE === 'SELFHOSTED') {
+        return env.EXCHANGE_MAX_ACTIVE_LISTINGS ?? DEFAULT_SELFHOSTED_ACTIVE_LISTING_CAP;
     }
     return PLAN_LIMITS[plan][resource];
 }
@@ -535,13 +556,15 @@ async function getCurrentCount(
  * still prose-only. A client holding a string match on the old
  * prefix can delete it.
  *
- * Pass `tx` — the transaction the create itself runs in — to close the
- * check-then-act race. Read/write skew is still possible under READ COMMITTED
- * (Postgres' default), but the window shrinks from "two round trips and a
- * commit apart" to "the same statement sequence in one transaction", and a
- * caller that later needs a hard cap has somewhere to put a `SELECT … FOR
- * UPDATE`. Omitting `tx` keeps the old behaviour for the call sites that have
- * no transaction to share.
+ * Pass `tx` — the transaction the create itself runs in. That makes the cap
+ * exact: the check takes a transaction-scoped advisory lock per
+ * (tenant, resource) before it counts, so a second create waits for the first
+ * to commit and then counts its row. Sharing the transaction alone was not
+ * enough, because under READ COMMITTED (Postgres' default) two open
+ * transactions do not see each other's uncommitted rows. Call it before any
+ * `logEvent` in the same transaction, so every path takes this lock ahead of
+ * the audit chain's. Without `tx` the check is advisory: there is no
+ * transaction for the lock to outlive the count in.
  */
 export async function assertWithinLimit(
     ctx: RequestContext,
@@ -564,7 +587,11 @@ export async function assertWithinLimit(
         ? await getEffectivePlan(ctx, tx)
         : await getEffectivePlan(ctx, requireTx(tx));
     const limit = getLimit(plan, resource);
-    if (limit === null) return; // unlimited
+    if (limit === null) return; // unlimited — nothing to serialise either
+
+    if (tx) {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`${ctx.tenantId}:plan-limit:${resource}`}))`;
+    }
 
     const current = await getCurrentCount(ctx, resource, tx);
     if (current >= limit) {

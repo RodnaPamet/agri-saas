@@ -30,6 +30,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { env } from '@/env';
 import type { RateLimitConfig } from '@/lib/security/rate-limit';
+import { putCounter } from './bounded-store';
 
 export interface Bucket {
     ok: boolean;
@@ -94,7 +95,7 @@ export function checkMemoryBucket(
         record = { count: 0, resetAt: now + cfg.windowMs };
     }
     record.count++;
-    store.set(key, record);
+    putCounter(store, key, record, (r) => r.resetAt);
     const ok = record.count <= cfg.maxAttempts;
     return {
         ok,

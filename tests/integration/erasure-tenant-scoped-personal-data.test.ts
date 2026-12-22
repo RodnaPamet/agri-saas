@@ -263,9 +263,9 @@ describeFn('erasure reaches tenant-scoped personal data', () => {
         const exp = await exportPersonalData(erased.userId);
         const conv = exp.assistantConversations.rows.find((c) => c.id === seeded.a!.AssistantConversation);
         expect(conv).toBeDefined();
-        expect((conv!.turns as { content: string | null }[]).map((t) => t.content))
+        expect((conv!.turns as { text: string | null }[]).map((t) => t.text))
             .toEqual(['what should a spray on wheat']);
-        expect(conv!.turnsTruncated).toBe(false);
+        expect(exp.assistantConversations.truncated).toBe(false);
         expect(exp.assistantConversations.rows.some((c) => c.id === seeded.b!.AssistantConversation)).toBe(false);
     });
 

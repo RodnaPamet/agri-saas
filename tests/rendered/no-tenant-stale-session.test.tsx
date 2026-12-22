@@ -32,7 +32,6 @@ jest.mock('@/lib/prisma', () => ({
 const authMock = jest.fn();
 jest.mock('@/auth', () => ({
     auth: () => authMock(),
-    signOut: jest.fn(),
 }));
 
 // `social.farm-registration` decides whether the page offers `/start`. OFF by

@@ -65,9 +65,10 @@ import { getStorageProvider } from '@/lib/storage';
 import { logger } from '@/lib/observability/logger';
 import { runJob } from '@/lib/observability/job-runner';
 import { runInTenantContext } from '@/lib/db-context';
-import { parseSpatialFile, type ParseResult } from '@/lib/spatial/parse';
+import { detectFormat, parseSpatialFile, type ParseResult } from '@/lib/spatial/parse';
 import {
     SPATIAL_PARSE_TIMEOUT_MS,
+    parseTimeoutError,
     SpatialLimitError,
     assertParcelComplexity,
 } from '@/lib/spatial/limits';
@@ -154,29 +155,28 @@ async function streamToBuffer(stream: NodeJS.ReadableStream): Promise<Buffer> {
 }
 
 /**
- * Parse under a hard wall-clock budget. JS is single-threaded, so this
- * race cannot pre-empt a synchronous CPU spin — but the per-format byte
- * cap already bounds the synchronous JSON/KML parse to sub-second, and
- * the shapefile path (`shpjs`) is genuinely async, so the timeout is a
- * real backstop for the one path that can stall.
+ * Parse, giving up after `SPATIAL_PARSE_TIMEOUT_MS`.
+ *
+ * The timer below is NOT what bounds a hostile file. JavaScript is
+ * single-threaded, so it cannot fire while a parser is computing. Each format
+ * has its own bound instead: KML is read in a child process that is killed at
+ * the deadline (`parseKml`), GeoJSON is one `JSON.parse` under the byte cap,
+ * and a shapefile's inflate is counted (`assertShapefileUnpacksWithinCap`).
+ * The timer covers what is left, a shapefile read that stops making progress.
+ *
+ * KML is not raced here: its deadline starts when its turn comes, and a file
+ * waiting behind two others would otherwise be refused for their slowness.
  */
 async function parseWithBudget(args: {
     filename: string;
     buffer: Buffer;
     mimeType?: string;
 }): Promise<ParseResult> {
+    if (detectFormat(args.filename, args.mimeType) === 'kml') return parseSpatialFile(args);
+
     let timer: ReturnType<typeof setTimeout> | undefined;
     const budget = new Promise<never>((_, reject) => {
-        timer = setTimeout(() => {
-            reject(
-                new SpatialLimitError(
-                    `Parsing exceeded the ${SPATIAL_PARSE_TIMEOUT_MS / 1000}s budget. Simplify or split the upload.`,
-                    'SPATIAL_PARSE_TIMEOUT',
-                    422,
-                    { seconds: SPATIAL_PARSE_TIMEOUT_MS / 1000 },
-                ),
-            );
-        }, SPATIAL_PARSE_TIMEOUT_MS);
+        timer = setTimeout(() => reject(parseTimeoutError()), SPATIAL_PARSE_TIMEOUT_MS);
     });
     try {
         return await Promise.race([parseSpatialFile(args), budget]);

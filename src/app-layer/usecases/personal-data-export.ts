@@ -27,8 +27,9 @@
  * derives the population from the DMMF, so a new tenantless model carrying a
  * person id cannot slip past unclassified. The tenant-scoped half
  * (`TENANT_SCOPED_PERSONAL_DATA`, 2026-12-22) is classified the same way, and
- * its `exported` entries are read here — the assistant conversations, with
- * their turns decrypted per farm and capped at `TURN_LIMIT`.
+ * its `exported` entries are read here: the assistant conversations, with
+ * their turns decrypted per farm, the keywords followed and the notification
+ * settings.
  *
  * ## What is deliberately NOT here
  *
@@ -57,11 +58,10 @@ import { EXPORTED_MODELS } from '@/lib/privacy/personal-data-registry';
 const PER_COLLECTION_LIMIT = 1000;
 
 /**
- * Assistant turns read for one export, per farm. Conversations are capped at
- * PER_COLLECTION_LIMIT; their turns are not otherwise bounded, so they carry
- * their own cap and a `turnsTruncated` flag on each conversation.
+ * Assistant turns per farm, newest kept. Higher than the row limit because one
+ * conversation is many turns and the text is what the person is asking for.
  */
-export const TURN_LIMIT = 5000;
+const ASSISTANT_TURN_LIMIT_PER_FARM = 5000;
 
 /**
  * Every collection is bounded at 1000 rows.
@@ -132,6 +132,18 @@ export interface PersonalDataExport {
      * export quietly narrower than the database.
      */
     readonly assistantMemory: ExportCollection<Record<string, unknown>>;
+    /**
+     * Their conversations with the assistant, each with its turns, across every
+     * farm. The turns come from each farm's own context because the text is
+     * encrypted under that farm's key.
+     *
+     * A conversation they deleted is listed with `deletedAt` and no text, the
+     * way a forgotten memory point is.
+     */
+    readonly assistantConversations: ExportCollection<Record<string, unknown>>;
+    /** Keywords they follow, and how they asked to be notified, per farm. */
+    readonly followedKeywords: ExportCollection<Record<string, unknown>>;
+    readonly notificationPreferences: ExportCollection<Record<string, unknown>>;
     readonly organisationMemberships: ExportCollection<Record<string, unknown>>;
     readonly featureCohorts: ExportCollection<Record<string, unknown>>;
     /**
@@ -168,20 +180,14 @@ export interface PersonalDataExport {
      */
     readonly referralCode: ExportCollection<Record<string, unknown>>;
     readonly referredRegistration: ExportCollection<Record<string, unknown>>;
-    /**
-     * The person's conversations with the assistant, each with its turns
-     * (2026-12-22). Tenant-scoped, so classified in
-     * `TENANT_SCOPED_PERSONAL_DATA` rather than the tenantless registry; the
-     * turn text is decrypted per farm.
-     */
-    readonly assistantConversations: ExportCollection<Record<string, unknown>>;
 }
 
 const NOT_INCLUDED: readonly string[] = [
     'Farm records you authored (journal entries, tasks, parcels). These belong to '
     + 'the farm, which has its own retention duties, and are available from the farm '
     + 'rather than from your own account.',
-    'Credentials and sessions (sign-in links, password reset tokens, OAuth tokens). '
+    'Credentials and sessions (sign-in links, password reset tokens, OAuth tokens, '
+    + 'two-factor secrets). '
     + 'These are deleted when you delete your account and are never exported, '
     + 'because a copy of a credential in a file is a risk to you.',
     'Blocks that other people have made against you. Social blocks are silent by '
@@ -195,9 +201,9 @@ const NOT_INCLUDED: readonly string[] = [
     + 'under «Моите устройства». When you delete your account the push tokens are '
     + 'deleted, and each session is ended and its IP address and browser removed; '
     + 'the ended session row itself is kept.',
-    'Your settings and notifications inside each farm: notification settings, '
-    + 'followed keywords, watched tasks, read markers and in-app notifications. '
-    + 'They are shown in the app and deleted when you delete your account.',
+    'The notifications in your bell, your read markers and the tasks you follow, '
+    + 'inside each farm. They repeat events recorded elsewhere, are shown in the '
+    + 'app, and are deleted when you delete your account.',
     `Product usage events: which screens and actions were used. They are `
     + `deleted ${USAGE_EVENT_RETENTION_DAYS} days after they were recorded, `
     + `whether or not you delete your account.`,
@@ -342,6 +348,8 @@ export async function exportPersonalData(userId: string): Promise<PersonalDataEx
         referralCodes,
         referralAttributions,
         assistantConversations,
+        followedKeywords,
+        notificationPreferences,
     ] = await Promise.all([
         // At most one row — `userId` is `@unique` — but returned as a
         // collection so the envelope has one shape for every model and a
@@ -738,16 +746,29 @@ export async function exportPersonalData(userId: string): Promise<PersonalDataEx
             select: { id: true, createdAt: true },
             take,
         }),
-        // 2026-12-22 — their conversations with the assistant. The turns'
-        // `content` is under each FARM's DEK, so it is read per farm below,
-        // exactly as `PromotionLead.requestMessage` is.
+        // Metadata only; the turns are encrypted under each farm's key and are
+        // read below.
         prisma.assistantConversation.findMany({
             where: { userId },
             select: {
                 id: true, tenantId: true, startedAt: true, lastTurnAt: true,
-                deletedAt: true, extractedAt: true,
+                deletedAt: true,
+                // Whether and when we drew memory points from it.
+                extractedAt: true,
             },
             orderBy: { lastTurnAt: 'desc' },
+            take,
+        }),
+        prisma.userInterest.findMany({
+            where: { userId },
+            select: { id: true, tenantId: true, keyword: true, createdAt: true },
+            orderBy: { createdAt: 'desc' },
+            take,
+        }),
+        prisma.userNotificationPreference.findMany({
+            where: { userId },
+            select: { id: true, tenantId: true, delivery: true, createdAt: true },
+            orderBy: { createdAt: 'desc' },
             take,
         }),
     ]);
@@ -798,41 +819,38 @@ export async function exportPersonalData(userId: string): Promise<PersonalDataEx
         requestMessage: leadMessages.get(lead.id) ?? null,
     }));
 
-    /*
-     * The turns of each conversation, one read per FARM because the key is per
-     * farm. `null` content is a turn this server could not decrypt.
-     */
+    // The turns, oldest first, per farm for the key's sake — the lead messages'
+    // reason. Bounded per farm, and `truncated` below says when the bound was hit.
     const turnsByConversation = new Map<string, Record<string, unknown>[]>();
     let turnsTruncated = false;
-    if (assistantConversations.length > 0) {
-        const turns = await readContentPerTenant(
-            assistantConversations.map((c) => ({ id: c.id, tenantId: c.tenantId })),
-            (db, ids) =>
-                db.assistantTurn.findMany({
-                    where: { conversationId: { in: ids } },
-                    select: { id: true, conversationId: true, role: true, content: true, createdAt: true },
-                    orderBy: { createdAt: 'asc' },
-                    // Capped per farm read; `turnsTruncated` says when it bit,
-                    // rather than returning a silent prefix.
-                    take: TURN_LIMIT,
-                }),
-        );
-        turnsTruncated = turns.length >= TURN_LIMIT;
-        for (const t of turns) {
-            const list = turnsByConversation.get(t.conversationId) ?? [];
-            list.push({
-                id: t.id, role: t.role, createdAt: t.createdAt,
-                content: readableOrNull(t.content, 'personalDataExport.assistantTurns', t.id),
+    const live = assistantConversations.filter((c) => c.deletedAt === null);
+    if (live.length > 0) {
+        for (const turn of await readContentPerTenant(live, async (db, ids) => {
+            const turns = await db.assistantTurn.findMany({
+                where: { conversationId: { in: ids } },
+                select: {
+                    id: true, conversationId: true, role: true, content: true, createdAt: true,
+                },
+                orderBy: { createdAt: 'desc' },
+                take: ASSISTANT_TURN_LIMIT_PER_FARM,
             });
-            turnsByConversation.set(t.conversationId, list);
+            if (turns.length >= ASSISTANT_TURN_LIMIT_PER_FARM) turnsTruncated = true;
+            return turns;
+        })) {
+            const list = turnsByConversation.get(turn.conversationId) ?? [];
+            list.unshift({
+                role: turn.role,
+                text: readableOrNull(
+                    turn.content, 'personalDataExport.assistantConversations', turn.id,
+                ),
+                createdAt: turn.createdAt,
+            });
+            turnsByConversation.set(turn.conversationId, list);
         }
     }
-    const assistantConversationsWithTurns = assistantConversations.map((c) => ({
+    const conversationsWithTurns = assistantConversations.map((c) => ({
         ...c,
         turns: turnsByConversation.get(c.id) ?? [],
-        // True when the turn cap was reached: this conversation may be missing
-        // turns, and the person can read the rest in the assistant itself.
-        turnsTruncated,
     }));
 
     return {
@@ -865,12 +883,17 @@ export async function exportPersonalData(userId: string): Promise<PersonalDataEx
         insuranceLeads: collection(insuranceLeads as Record<string, unknown>[]),
         promotionLeads: collection(promotionLeadsWithMessage as Record<string, unknown>[]),
         assistantMemory: collection(assistantMemory as Record<string, unknown>[]),
+        assistantConversations: {
+            rows: conversationsWithTurns as Record<string, unknown>[],
+            truncated: assistantConversations.length >= take || turnsTruncated,
+        },
+        followedKeywords: collection(followedKeywords as Record<string, unknown>[]),
+        notificationPreferences: collection(
+            notificationPreferences as Record<string, unknown>[],
+        ),
         organisationMemberships: collection(orgMemberships as Record<string, unknown>[]),
         featureCohorts: collection(cohorts as Record<string, unknown>[]),
         referralCode: collection(referralCodes as Record<string, unknown>[]),
         referredRegistration: collection(referralAttributions as Record<string, unknown>[]),
-        assistantConversations: collection(
-            assistantConversationsWithTurns as Record<string, unknown>[],
-        ),
     };
 }

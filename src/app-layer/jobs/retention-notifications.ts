@@ -11,6 +11,7 @@
 import { Prisma } from '@prisma/client';
 import { resolveRecipientLocale } from '@/lib/email/recipient-locale';
 import { formatDate } from '@/lib/format-date';
+import { appendAuditEntry } from '@/lib/audit/audit-writer';
 import { prisma } from '@/lib/prisma';
 import { logger } from '@/lib/observability/logger';
 import { TERMINAL_WORK_ITEM_STATUSES } from '../domain/work-item-status';
@@ -239,14 +240,14 @@ export async function runEvidenceRetentionNotifications(
         }
 
         // Audit event
-        await prisma.auditLog.create({
-            data: {
-                tenantId: ev.tenantId,
-                entity: 'Evidence',
-                entityId: ev.id,
-                action: 'EVIDENCE_EXPIRING_SOON',
-                details: JSON.stringify({ daysLeft, taskId: task.id, title: ev.title }),
-            },
+        await appendAuditEntry({
+            tenantId: ev.tenantId,
+            userId: null,
+            actorType: 'SYSTEM',
+            entity: 'Evidence',
+            entityId: ev.id,
+            action: 'EVIDENCE_EXPIRING_SOON',
+            details: JSON.stringify({ daysLeft, taskId: task.id, title: ev.title }),
         });
 
         // Automation trigger — let rules fire on evidence going stale.

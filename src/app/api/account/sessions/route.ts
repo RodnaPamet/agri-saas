@@ -40,7 +40,7 @@
  *     exist. `sessionId` is an id they did not choose, so separating the two
  *     would be an enumeration oracle over every session on the deployment.
  *   · No rate-limit override: `withApiErrorHandling` already applies
- *     `API_MUTATION_LIMIT` to the DELETE, keyed on (IP, userId). The GET is a
+ *     `API_MUTATION_LIMIT` to the DELETE, keyed on the person. The GET is a
  *     person-scoped read outside the Edge read tier (which covers
  *     `/api/t/**`), and it reads one indexed set of the caller's own rows.
  */

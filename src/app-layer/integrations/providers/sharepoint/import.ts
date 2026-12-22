@@ -14,12 +14,16 @@ import type { RequestContext } from '../../../types';
 import { runInTenantContext } from '@/lib/db-context';
 import { Prisma } from '@prisma/client';
 import { uploadEvidenceFile } from '../../../usecases/evidence';
+import { codedBadRequest, ForbiddenError } from '@/lib/errors/types';
 import { edgeLogger } from '@/lib/observability/edge-logger';
 import { getSharePointClient } from './service';
 import { encodeRemoteId } from './client';
 import type { SharePointClient } from './client';
 
 export const SP_IMPORT_MAX_ITEMS = 20;
+
+/** The evidence upload limit (`validateFile`), applied before the download rather than after it. */
+export const SP_IMPORT_MAX_BYTES = 10 * 1024 * 1024;
 
 export interface SpImportInput {
     connectionId: string;
@@ -41,11 +45,20 @@ async function importOne(
     sel: { driveId: string; itemId: string; name?: string },
     target: { category?: string },
 ): Promise<string> {
+    // First, so a refused library costs no read of its contents.
+    await client.assertDriveAllowed(sel.driveId);
     const item = await client.getItem(sel.driveId, sel.itemId);
+    if ((item.size ?? 0) > SP_IMPORT_MAX_BYTES) {
+        throw codedBadRequest(
+            'FILE_TOO_LARGE',
+            `File exceeds the maximum size of ${SP_IMPORT_MAX_BYTES} bytes`,
+            { maxBytes: String(SP_IMPORT_MAX_BYTES) },
+        );
+    }
     const name = sel.name ?? item.name ?? 'sharepoint-file';
     const mimeType = item.file?.mimeType ?? 'application/octet-stream';
-    const ab = await client.downloadItemContent(sel.driveId, sel.itemId);
-    const file = new File([ab], name, { type: mimeType });
+    const ab = await client.downloadItemContent(sel.driveId, sel.itemId, SP_IMPORT_MAX_BYTES);
+    const file = new File([new Uint8Array(ab)], name, { type: mimeType });
 
     const evidence = await uploadEvidenceFile(ctx, file, {
         title: name,
@@ -183,6 +196,19 @@ export async function runSharePointDeltaSync(
     let staled = 0;
 
     for (const driveId of driveIds) {
+        // A library whose site the admin has since removed stops syncing. What
+        // was imported stays, and its token is kept for if it is approved again.
+        try {
+            await client.assertDriveAllowed(driveId);
+        } catch (err) {
+            if (!(err instanceof ForbiddenError)) throw err;
+            edgeLogger.warn('SharePoint delta skipped a library that is no longer approved', {
+                component: 'sharepoint',
+                connectionId,
+            });
+            driveIds.delete(driveId);
+            continue;
+        }
         const delta = await client.getDelta(driveId, tokens[driveId]);
         for (const it of delta.items) {
             const remoteId = encodeRemoteId(driveId, it.id);

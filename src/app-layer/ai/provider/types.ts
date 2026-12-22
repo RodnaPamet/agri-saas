@@ -170,6 +170,20 @@ export interface AiCompleteOptions<T = unknown> {
      * timeout). Provider-agnostic — honoured by both backends.
      */
     signal?: AbortSignal;
+    /**
+     * Is this answer fit to keep in the response cache? Read by
+     * `completeWithRouting` and ignored by the providers.
+     *
+     * A caller that checks an answer AFTER the call and refuses some must say
+     * so here, or a refused answer is cached and every press for the next hour
+     * is answered with it without reaching the model (#3787: two refusals
+     * blocked «Обясни» for an hour while the screen said «опитайте след
+     * малко»). A cached answer this refuses is ignored on the way out too.
+     */
+    // Method syntax on purpose: a property typed `(c: AiCompletion<T>) => …`
+    // makes the options invariant in T, and every `AiCompleteOptions<T>` →
+    // `AiCompleteOptions<unknown>` hand-off (cache, providers) stops compiling.
+    cacheIf?(completion: AiCompletion<T>): boolean;
 
     // ── Guardrail hints (feat/ai-guardrails) ─────────────────────────
     // Consumed by `completeWithRouting`, ignored by the providers. All
@@ -217,7 +231,13 @@ export interface AiUsage {
      */
     promptTokens: number;
     completionTokens: number;
-    /** `promptTokens + completionTokens`, and so also full-rate only. */
+    /**
+     * `promptTokens + completionTokens`, and so also full-rate only. This is
+     * the figure the monthly budget sums, and cached prompt tokens are left out
+     * of it on purpose: they are the assistant's own fixed prefix, the same for
+     * every farm, and the budget's size was derived without them. What they
+     * cost is in `costMicros`.
+     */
     totalTokens: number;
     /**
      * Prompt tokens served FROM the cache, billed at ~0.1× (#2669).

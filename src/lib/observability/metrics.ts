@@ -784,7 +784,7 @@ function getScimAuth() {
  */
 export function recordScimAuth(attrs: {
     outcome: 'success' | 'failure';
-    reason: 'ok' | 'missing_header' | 'empty_token' | 'not_found' | 'revoked';
+    reason: 'ok' | 'missing_header' | 'empty_token' | 'not_found' | 'revoked' | 'tenant_deleted';
 }): void {
     getScimAuth().add(1, { outcome: attrs.outcome, reason: attrs.reason });
 }

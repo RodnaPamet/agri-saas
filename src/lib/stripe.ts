@@ -219,26 +219,28 @@ function mapStripeStatus(status: string): BillingStatus {
  * direction to guess in.
  *
  * Two sources, in order of trustworthiness:
- *   1. `metadata.plan` — what `createCheckoutSession` stamps on every
- *      subscription it creates, so our own flow always hits this.
- *   2. the subscription's PRICE id — covers a subscription created outside
- *      that flow, as long as it uses a price we configured.
+ *   1. the subscription's PRICE id: what is being paid for right now.
+ *   2. `metadata.plan`, stamped by `createCheckoutSession`. It records what was
+ *      bought at checkout and nothing updates it afterwards, so a plan switched
+ *      in Stripe (portal or dashboard) leaves it stale. It answers only when
+ *      the price is one we have not configured.
  *
  * `null` means "do not know", and the caller leaves the stored plan alone
  * rather than inventing one.
  */
 function resolvePlan(sub: Record<string, unknown>): BillingPlan | null {
-    const metadata = sub.metadata as Record<string, string> | null | undefined;
-    const declared = metadata?.plan;
-    if (declared === 'PRO' || declared === 'ENTERPRISE') return declared;
-
     const items = sub.items as
         | { data?: Array<{ price?: { id?: string } }> }
         | undefined;
     const priceId = items?.data?.[0]?.price?.id;
-    if (!priceId) return null;
-    if (priceId === process.env.STRIPE_PRICE_ID_PRO) return 'PRO';
-    if (priceId === process.env.STRIPE_PRICE_ID_ENTERPRISE) return 'ENTERPRISE';
+    if (priceId) {
+        if (priceId === process.env.STRIPE_PRICE_ID_PRO) return 'PRO';
+        if (priceId === process.env.STRIPE_PRICE_ID_ENTERPRISE) return 'ENTERPRISE';
+    }
+
+    const metadata = sub.metadata as Record<string, string> | null | undefined;
+    const declared = metadata?.plan;
+    if (declared === 'PRO' || declared === 'ENTERPRISE') return declared;
     return null;
 }
 

@@ -316,6 +316,8 @@ model OrgInvite {
   organizationId      String
   email               String
   role                OrgRole   @default(ORG_READER)
+  /// `sha256:<hex>` of the emailed token, never the token itself — see
+  /// `src/lib/invites/invite-token.ts`.
   token               String    @unique
   invitedById         String
   expiresAt           DateTime
@@ -975,6 +977,16 @@ model UserSession {
   /// "user:self"). Not displayed to end users; surfaced in the audit
   /// log entry.
   revokedReason String?
+  /// `UserMfaEnrollment` ids whose code THIS session has presented. A farm's
+  /// second factor is satisfied for a session, never for a person: read by
+  /// `resolveMfaRequirementsForTenants`, written by `recordSecondFactor`. An
+  /// enrolment that is removed and set up again has a new id, so it is owed
+  /// again.
+  mfaEnrollmentIds String[] @default([])
+  /// Signed in with a passkey, which is the second factor for every farm
+  /// (#3478). On the row so a refresh or the webview adopt, which mint fresh
+  /// tokens from it, keep the answer.
+  mfaByPasskey Boolean @default(false)
 
   user User @relation("UserSessionOwner", fields: [userId], references: [id], onDelete: Cascade)
 
@@ -1421,6 +1433,8 @@ model TenantInvite {
   tenantId            String
   email               String
   role                Role      @default(READER)
+  /// `sha256:<hex>` of the emailed token, never the token itself — see
+  /// `src/lib/invites/invite-token.ts`.
   token               String    @unique
   invitedById         String
   expiresAt           DateTime

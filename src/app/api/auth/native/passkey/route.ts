@@ -58,7 +58,7 @@ async function handlePasskeySignIn(req: NextRequest): Promise<NextResponse> {
     const tenantId = probe.tenantId ?? null;
 
     const expiresAt = new Date(Date.now() + SESSION_MAX_AGE_SECONDS * 1000);
-    const recorded = await recordNewSession({ userId, tenantId, expiresAt });
+    const recorded = await recordNewSession({ userId, tenantId, expiresAt, mfaByPasskey: true });
     const claims = await buildClaims(userId, tenantId, recorded.sessionId);
     if (!claims) return refused();
 

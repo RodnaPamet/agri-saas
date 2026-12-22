@@ -1,15 +1,9 @@
 /**
  * Outbound `fetch` that keeps its SSRF policy across REDIRECTS (#708).
  *
- * ## Why the Web Push fix does not transfer here
+ * ## Why a check before the call is not enough
  *
- * #707 closed the Web Push SSRF with a host check performed before the send,
- * and that was sufficient there for a reason specific to the library:
- * `web-push` uses raw `https.request` and treats any non-2xx as an error
- * (`web-push-lib.js:377`), so there is no `Location` handling to abuse. A
- * pre-flight check is the whole journey.
- *
- * `fetch` is different, and I measured it rather than assuming. Against a local
+ * `fetch` follows redirects, and I measured it rather than assuming. Against a local
  * server returning `302 Location: http://127.0.0.1:9/blocked`:
  *
  * ```
@@ -70,7 +64,8 @@ export class BlockedRequestError extends Error {
 export interface SafeFetchOptions {
     method?: string;
     headers?: Record<string, string>;
-    body?: string;
+    /** Bytes for an already-encrypted payload (Web Push). */
+    body?: string | Uint8Array;
     /** Per-hop budget. */
     timeoutMs?: number;
     /**
@@ -165,7 +160,7 @@ const NULL_BODY_STATUSES = new Set([101, 103, 204, 205, 304]);
  */
 function requestOnce(
     rawUrl: string,
-    opts: { method: string; headers?: Record<string, string>; body?: string; timeoutMs: number },
+    opts: { method: string; headers?: Record<string, string>; body?: string | Uint8Array; timeoutMs: number },
 ): Promise<Response> {
     const url = new URL(rawUrl);
     const transport = url.protocol === 'http:' ? http : https;
@@ -175,34 +170,57 @@ function requestOnce(
             url,
             { method: opts.method, headers: opts.headers, lookup: guardedLookup, signal },
             (res) => {
-                const headers = new Headers();
-                const raw = res.rawHeaders;
-                for (let i = 0; i + 1 < raw.length; i += 2) headers.append(raw[i], raw[i + 1]);
-                const status = res.statusCode ?? 0;
-
-                let stream: NodeJS.ReadableStream = res;
-                const encoding = (res.headers['content-encoding'] ?? '').toLowerCase().trim();
-                if (encoding === 'gzip' || encoding === 'x-gzip') stream = res.pipe(zlib.createGunzip());
-                else if (encoding === 'deflate') stream = res.pipe(zlib.createInflate());
-                else if (encoding === 'br') stream = res.pipe(zlib.createBrotliDecompress());
-                if (stream !== res) {
-                    headers.delete('content-encoding');
-                    headers.delete('content-length');
-                    res.on('error', (e) => (stream as unknown as Readable).destroy(e));
+                try {
+                    resolve(toWebResponse(res, opts.method));
+                } catch (err) {
+                    // `Response` and `Headers` refuse what the wire allows (a
+                    // status of 999, a stray byte in a header). This runs in an
+                    // event listener, so a throw here is an uncaught exception
+                    // in the process, not a rejection of this promise.
+                    reject(err);
+                    req.destroy();
                 }
-
-                const nullBody = NULL_BODY_STATUSES.has(status) || opts.method === 'HEAD';
-                if (nullBody) res.resume();
-                resolve(
-                    new Response(
-                        nullBody ? null : (Readable.toWeb(stream as Readable) as ReadableStream<Uint8Array>),
-                        { status, statusText: res.statusMessage, headers },
-                    ),
-                );
             },
         );
         req.on('error', (err) => reject(err));
         if (opts.body !== undefined) req.write(opts.body);
         req.end();
     });
+}
+
+function toWebResponse(res: http.IncomingMessage, method: string): Response {
+    const headers = new Headers();
+    const raw = res.rawHeaders;
+    for (let i = 0; i + 1 < raw.length; i += 2) headers.append(raw[i], raw[i + 1]);
+    const status = res.statusCode ?? 0;
+
+    if (NULL_BODY_STATUSES.has(status) || method === 'HEAD') {
+        const response = new Response(null, { status, statusText: res.statusMessage, headers });
+        res.resume();
+        return response;
+    }
+
+    let decoder: zlib.Gunzip | zlib.Inflate | zlib.BrotliDecompress | null = null;
+    const encoding = (res.headers['content-encoding'] ?? '').toLowerCase().trim();
+    if (encoding === 'gzip' || encoding === 'x-gzip') decoder = zlib.createGunzip();
+    else if (encoding === 'deflate') decoder = zlib.createInflate();
+    else if (encoding === 'br') decoder = zlib.createBrotliDecompress();
+    if (decoder) {
+        headers.delete('content-encoding');
+        headers.delete('content-length');
+    }
+    const body: Readable = decoder ?? res;
+    const response = new Response(Readable.toWeb(body) as ReadableStream<Uint8Array>, {
+        status,
+        statusText: res.statusMessage,
+        headers,
+    });
+    if (decoder) {
+        // `pipe` forwards neither an error down nor a cancel up: without the
+        // second line a caller that cancels the body leaves the socket open.
+        res.on('error', (e) => decoder.destroy(e));
+        decoder.on('close', () => res.destroy());
+        res.pipe(decoder);
+    }
+    return response;
 }
