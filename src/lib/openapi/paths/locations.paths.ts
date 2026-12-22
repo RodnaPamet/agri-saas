@@ -587,7 +587,12 @@ const WarningExplanation = z
         confidence: z.enum(EXPLANATION_CONFIDENCE),
     })
     .openapi('WarningExplanation', {
-        description: 'Written by AI, in the caller\'s language. Always show it as an AI suggestion. Never contains a dose.',
+        description:
+            'Written by AI, in the caller\'s language. Always show it as an AI suggestion. A sentence or factor ' +
+            'stating an amount of product beside a volume or mass unit or a rate per area, a percentage other ' +
+            'than the humidity figures sent, a waiting period, a product name with a formulation code or a mix of ' +
+            'products is removed before it is sent; this is a filter on what the ' +
+            'model wrote, not a guarantee about every way an amount can be phrased.',
     });
 
 // ─── БАБХ farm records ──────────────────────────────────────────────
@@ -1343,8 +1348,11 @@ export function registerLocationPaths(registry: OpenAPIRegistry): void {
             'An AI explanation of a warning `smart-defaults` shows: `SPRAY_WINDOW` when ' +
             '`sprayWindow.status` is `UNSUITABLE`, `DISEASE_RISK` when `diseaseRisk.level` is `HIGH`. ' +
             'Send only the kind; the server works out the warning itself.\n\n' +
-            'The block\'s crop, up to ten days of its weather and the warning are sent to the AI provider. ' +
-            'The block\'s name and place are not. Nothing is stored. Needs `knowledge.view`; ' +
+            'The block\'s crop, up to ten days of its weather (with tomorrow\'s forecast where the disease ' +
+            'verdict counted it), the hours still suitable for spraying, and the warning are sent to the AI ' +
+            'provider. The block\'s name and place are not. Nothing is written to the farm\'s records; an ' +
+            'accepted answer is kept for up to an hour and a repeat request within it is answered from there. ' +
+            'Needs `knowledge.view`; ' +
             '10 requests a minute per caller.',
         tags: ['Locations'],
         params: LocationParams,

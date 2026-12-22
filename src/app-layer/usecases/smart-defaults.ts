@@ -253,6 +253,12 @@ export interface TodaysWarnings {
     diseaseRisk: ReturnType<typeof evaluateDiseaseRisk> | null;
     /** The stored days, oldest first. Includes tomorrow's forecast when there is one. */
     days: WarningWeatherDay[];
+    /**
+     * Exactly the days `diseaseRisk` was judged on — the look-back window,
+     * tomorrow's forecast included when it is stored. «Обясни» sends these and
+     * no others, so it never explains a verdict from different days.
+     */
+    diseaseDays: WarningWeatherDay[];
 }
 
 /**
@@ -321,6 +327,7 @@ export async function loadTodaysWarnings(db: Db, tenantId: string, locationId: s
         sprayWindow: { status, reasons, reasonCodes, obsDate: todayRow.obsDate.toISOString(), windows },
         diseaseRisk: recent.length > 0 ? evaluateDiseaseRisk(recent) : null,
         days,
+        diseaseDays: recent,
     };
 }
 
