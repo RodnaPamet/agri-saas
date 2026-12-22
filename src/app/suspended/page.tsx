@@ -49,8 +49,9 @@
  */
 import { getTranslations } from 'next-intl/server';
 
-import { auth, signOut } from '@/auth';
-import { Button } from '@/components/ui/button';
+import { auth } from '@/auth';
+import { SignOutButton } from '@/components/auth/SignOutButton';
+import { buttonVariants } from '@/components/ui/button-variants';
 import { Card } from '@/components/ui/card';
 import { Heading } from '@/components/ui/typography';
 
@@ -67,16 +68,9 @@ export default async function SuspendedPage() {
                 </Heading>
                 <p className="text-content-muted mb-6">{t('body')}</p>
                 {session?.user ? (
-                    <form
-                        action={async () => {
-                            'use server';
-                            await signOut({ redirectTo: '/login' });
-                        }}
-                    >
-                        <Button type="submit" variant="secondary">
-                            {t('signOut')}
-                        </Button>
-                    </form>
+                    <SignOutButton className={buttonVariants({ variant: 'secondary' })}>
+                        {t('signOut')}
+                    </SignOutButton>
                 ) : null}
             </Card>
         </main>

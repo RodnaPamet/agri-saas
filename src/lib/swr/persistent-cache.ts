@@ -48,6 +48,10 @@
  * the Rent page again keeps its lease PII indefinitely. `parseBucket`
  * rejects a wrong-version bucket wholesale, so bumping erases every
  * existing bucket, both tiers, on the next launch.
+ *
+ * (The IndexedDB tier has had a delete path since 2026-12-22:
+ * `purgePersistentCaches` on sign-out and `sweepIdbBuckets` in the routine
+ * retention sweep. The bump is still what invalidates every bucket at once.)
  */
 export const SWR_CACHE_VERSION = 2;
 
@@ -387,7 +391,10 @@ async function idbRead(key: string): Promise<string | null> {
 async function idbWrite(key: string, payload: string): Promise<void> {
     if (!idbAvailable()) return;
     const db = await openIdb();
-    if (!db) return;
+    // Re-checked after the await: a write that was still opening the database
+    // when the purge ran must not land after it. One that already opened its
+    // transaction is ordered before the purge's by IndexedDB itself.
+    if (!db || disposed) return;
     await new Promise<void>((resolve) => {
         try {
             const tx = db.transaction(IDB_STORE, 'readwrite');
@@ -399,6 +406,87 @@ async function idbWrite(key: string, payload: string): Promise<void> {
             resolve();
         }
     });
+}
+
+/**
+ * Delete spilled buckets written at or before `cutoff`, and any whose age
+ * cannot be read. Returns how many went. Never throws.
+ *
+ * Only the head of each payload is matched: a spilled bucket is by definition
+ * over 1.5 MB, and parsing it whole to learn its age would cost a launch.
+ */
+export async function sweepIdbBuckets(cutoff: number): Promise<number> {
+    if (!idbAvailable()) return 0;
+    const db = await openIdb();
+    if (!db) return 0;
+    return new Promise<number>((resolve) => {
+        let removed = 0;
+        try {
+            const tx = db.transaction(IDB_STORE, 'readwrite');
+            const req = tx.objectStore(IDB_STORE).openCursor();
+            req.onsuccess = () => {
+                const cursor = req.result;
+                if (!cursor) return;
+                const head = typeof cursor.value === 'string' ? cursor.value.slice(0, 64) : '';
+                const t = /^\{"v":\d+,"t":(\d+)[,}]/.exec(head);
+                if (!t || Number(t[1]) <= cutoff) {
+                    cursor.delete();
+                    removed++;
+                }
+                cursor.continue();
+            };
+            tx.oncomplete = () => resolve(removed);
+            tx.onerror = () => resolve(removed);
+            tx.onabort = () => resolve(0);
+        } catch {
+            resolve(0);
+        }
+    });
+}
+
+// ─── Sign-out purge ──────────────────────────────────────────────────
+
+/**
+ * Set by the sign-out purge, never cleared. Leaving the page fires `pagehide`,
+ * and `flush` would otherwise serialise the still-populated Map back to the
+ * disk the purge had just emptied, under a fresh timestamp.
+ *
+ * It is per page load on purpose. A sign-out that fails leaves the person on a
+ * working page whose cache is memory-only until the next load, which costs one
+ * refetch and cannot leak.
+ */
+let disposed = false;
+
+/**
+ * When a purge last ran on this device. It covers the OTHER open tabs, whose
+ * module state the flag above cannot reach: a provider created before this
+ * moment holds the signed-out person's data and may not write it. Not under
+ * the `agrent-swr:` prefix, because the sweep deletes that prefix.
+ */
+const PURGED_AT_KEY = 'agrent-swr-purged-at';
+
+/** Stop every writer, then empty the IndexedDB tier. Never throws. */
+export async function purgePersistentCaches(now: number = Date.now()): Promise<void> {
+    disposed = true;
+    try {
+        resolveLocalStorage(undefined)?.setItem(PURGED_AT_KEY, String(now));
+    } catch {
+        /* quota / private mode: this tab is still covered by the flag */
+    }
+    await sweepIdbBuckets(Number.POSITIVE_INFINITY);
+}
+
+function purgedSince(
+    ls: Pick<Storage, 'getItem'> | null,
+    createdAt: number,
+): boolean {
+    if (disposed) return true;
+    try {
+        const at = Number(ls?.getItem(PURGED_AT_KEY) ?? NaN);
+        return Number.isFinite(at) && at >= createdAt;
+    } catch {
+        return false;
+    }
 }
 
 /**
@@ -414,6 +502,7 @@ export function createPersistentCacheProvider(
     const map: CacheMap = new Map<string, SwrState>();
     const key = storageKey(opts.namespace);
     const now = opts.now ?? Date.now;
+    const createdAt = now();
     const maxAgeMs = opts.maxAgeMs ?? SWR_CACHE_MAX_AGE_MS;
     const ls = resolveLocalStorage(opts.storage);
 
@@ -448,6 +537,7 @@ export function createPersistentCacheProvider(
     // 3. Flush on tab-hide (the last reliable moment before eviction).
     if (typeof window !== 'undefined') {
         const flush = () => {
+            if (purgedSince(ls, createdAt)) return;
             try {
                 const entries = collectEntries(map);
                 const payload = JSON.stringify({

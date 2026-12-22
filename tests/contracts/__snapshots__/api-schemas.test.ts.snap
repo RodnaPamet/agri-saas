@@ -10144,7 +10144,7 @@ exports[`API contract — per-schema snapshots schema: DmPersonIdentity 1`] = `
     "displayName",
     "farmName"
   ],
-  "description": "Render «{displayName}, {farmName}» when both are present, the one that is present otherwise, and a NEUTRAL label («Потребител» / \\"Member\\") when both are null. Never an id, never an empty header. The same rules as a channel post’s author."
+  "description": "Who is waiting for the answer, by the same rules as a direct message’s sender: a published display name and the farm they speak as, each null when not public. Never an id. A conversation whose other person has blocked the caller is not listed at all — the inbox’s own silence, which names nobody."
 }"
 `;
 
@@ -15672,6 +15672,9 @@ exports[`API contract — per-schema snapshots schema: HomeAwaitingAnswerBlock 1
               "null"
             ],
             "description": "The newest message text, or null when it was deleted."
+          },
+          "from": {
+            "$ref": "#/components/schemas/DmPersonIdentity"
           }
         },
         "required": [
@@ -15816,7 +15819,7 @@ exports[`API contract — per-schema snapshots schema: ImportJobStatus 1`] = `
         "string",
         "null"
       ],
-      "description": "Stable code for WHY the import failed, for a client that wants to say it in its own language (#1447). NULL unless \`state\` is \`failed\`.\\n\\nAlso null when the job DIED rather than refused — and in that case do not show \`failedReason\`. A refusal names itself with a code, so a null code means the message is whatever the exception carried: «connect ECONNREFUSED 127.0.0.1:6379», a stack-trace line, an ORM error. Show your own \\"something went wrong, try again\\" copy, as for \`SPATIAL_IMPORT_INTERNAL\`. \`failedReason\` is the fallback for a code you do not RECOGNISE — a sentence written for a person — not the fallback for no code at all. (Raised by agrent-ios, who shipped this distinction in their client before the spec said it.)\\n\\nA boundary upload (\`getSpatialImportJob\`) sends, for a file it could not read (#3309): \`SPATIAL_FILE_UNREADABLE\` (\`params.format\`: \`geojson\`, \`kml\` or \`shapefile\`) when the bytes are not GeoJSON, KML or a ZIP for that format — valid JSON that is not GeoJSON (an Esri JSON or TopoJSON export) and valid XML that is not KML (a GPX, or an HTML page saved in place of the file) included — or the ZIP holds no readable shapefile, or the geometry is too malformed to read, so the remedy is to re-export the file; \`SPATIAL_KMZ_NO_KML\` when a \`.kmz\` archive holds no \`.kml\` document; \`SPATIAL_NO_POLYGONS\` (\`params.skipped\`, the number of non-polygon features passed over: points and lines when it is above zero, an empty layer when it is zero) when the file is GeoJSON, KML or a shapefile and holds no polygons; \`SPATIAL_COORDINATES_OUT_OF_RANGE\` when the coordinates are neither WGS84 degrees nor Bulgarian cadastre metres, which usually means a projected layer exported without its \`.prj\`; and \`SPATIAL_UPLOAD_TOO_LARGE\` (\`params.sizeBytes\`, \`params.limitBytes\`, \`params.format\`) when a \`.kmz\` is within the upload cap but its KML is over the KML cap once unpacked — \`sizeBytes\` is then the unpacked size, or the bytes unpacked when the cap was crossed if the archive misstated it; and \`SPATIAL_ARCHIVE_UNPACKS_TOO_LARGE\` (\`params.unpackedBytes\`, \`params.limitBytes\`) when a zipped shapefile is within the 5 MB upload cap but inflates past what the server will hold (#3317). A code of its OWN rather than the one above, because the two are different sentences: that one says the file chosen is too big, this one says a file inside the cap expands too far, and a client showing the first for the second sends somebody off to shrink a file that already looked fine. \`unpackedBytes\` is the declared total when the archive was honest about it, and the bytes counted when the cap was crossed when it was not. Before #3309 every one of these arrived with a NULL code. Then, for a file it read: \`SPATIAL_PARSE_TIMEOUT\` (\`params.seconds\`) when the parse outran its budget; \`SPATIAL_TOO_MANY_PARCELS\`, \`SPATIAL_PARCEL_TOO_COMPLEX\` and \`SPATIAL_IMPORT_TOO_COMPLEX\` (each \`params.limit\`, plus \`params.count\` or \`params.vertices\`) for the complexity caps; \`SPATIAL_GEOMETRY_UNPARSEABLE\` and \`SPATIAL_GEOMETRY_INVALID\` (\`params.count\`) for topology; \`SPATIAL_SOURCE_CRS_UNRESOLVED\` when a prj-less projected layer could not be placed in Bulgaria; and \`SPATIAL_IMPORT_INTERNAL\` for a broken server invariant — the one case where the uploader can do nothing but retry, so it carries no params and no detail.\\n\\nA cadastre import (\`getCadastreImportJob\`) sends \`CADASTRE_GEOMETRY_UNPARSEABLE\`, \`CADASTRE_GEOMETRY_INVALID\` (\`params.count\`) and \`CADASTRE_SOURCE_CRS_UNRESOLVED\`. Those three conditions are the same ones the upload path hits, and they are deliberately DIFFERENT codes: nobody uploaded a file, so \\"fix the geometry and re-upload\\" is not the remedy. It also sends \`CADASTRE_NOT_CONFIGURED\` when КАИС OpenData is not configured on the deployment — \`GET …/cadastre-import\` reports that as \`enabled: false\` up front, but the POST does not gate on it, so a client that enqueues anyway learns it here — and \`CADASTRE_IMPORT_INTERNAL\`, the counterpart of \`SPATIAL_IMPORT_INTERNAL\`.",
+      "description": "Stable code for WHY the import failed, for a client that wants to say it in its own language (#1447). NULL unless \`state\` is \`failed\`.\\n\\nAlso null when the job DIED rather than refused — and in that case do not show \`failedReason\`. A refusal names itself with a code, so a null code means the message is whatever the exception carried: «connect ECONNREFUSED 127.0.0.1:6379», a stack-trace line, an ORM error. Show your own \\"something went wrong, try again\\" copy, as for \`SPATIAL_IMPORT_INTERNAL\`. \`failedReason\` is the fallback for a code you do not RECOGNISE — a sentence written for a person — not the fallback for no code at all. (Raised by agrent-ios, who shipped this distinction in their client before the spec said it.)\\n\\nA boundary upload (\`getSpatialImportJob\`) sends, for a file it could not read (#3309): \`SPATIAL_FILE_UNREADABLE\` (\`params.format\`: \`geojson\`, \`kml\` or \`shapefile\`) when the bytes are not GeoJSON, KML or a ZIP for that format — valid JSON that is not GeoJSON (an Esri JSON or TopoJSON export) and valid XML that is not KML (a GPX, or an HTML page saved in place of the file) included — or the ZIP holds no readable shapefile, or the geometry is too malformed to read, so the remedy is to re-export the file; \`SPATIAL_KMZ_NO_KML\` when a \`.kmz\` archive holds no \`.kml\` document; \`SPATIAL_NO_POLYGONS\` (\`params.skipped\`, the number of non-polygon features passed over: points and lines when it is above zero, an empty layer when it is zero) when the file is GeoJSON, KML or a shapefile and holds no polygons; \`SPATIAL_COORDINATES_OUT_OF_RANGE\` when the coordinates are neither WGS84 degrees nor Bulgarian cadastre metres, which usually means a projected layer exported without its \`.prj\`; and \`SPATIAL_UPLOAD_TOO_LARGE\` (\`params.sizeBytes\`, \`params.limitBytes\`, \`params.format\`) when a \`.kmz\` is within the upload cap but its KML is over the KML cap once unpacked — \`sizeBytes\` is then the unpacked size, or the bytes unpacked when the cap was crossed if the archive misstated it; and \`SPATIAL_ARCHIVE_UNPACKS_TOO_LARGE\` (\`params.unpackedBytes\`, \`params.limitBytes\`) when a zipped shapefile is within the 5 MB upload cap but inflates past what the server will hold (#3317). A code of its OWN rather than the one above, because the two are different sentences: that one says the file chosen is too big, this one says a file inside the cap expands too far, and a client showing the first for the second sends somebody off to shrink a file that already looked fine. \`unpackedBytes\` is the declared total when the archive was honest about it, and the bytes counted when the cap was crossed when it was not. Before #3309 every one of these arrived with a NULL code. Then, for a file it read: \`SPATIAL_PARSE_TIMEOUT\` (\`params.seconds\`) when the parse outran its budget; \`SPATIAL_FILE_TOO_COMPLEX\` (no params) when a KML or KMZ holds more elements than one import may read, whatever they are, so export only the parcel layer; \`SPATIAL_TOO_MANY_PARCELS\`, \`SPATIAL_PARCEL_TOO_COMPLEX\` and \`SPATIAL_IMPORT_TOO_COMPLEX\` (each \`params.limit\`, plus \`params.count\` or \`params.vertices\`) for the complexity caps; \`SPATIAL_GEOMETRY_UNPARSEABLE\` and \`SPATIAL_GEOMETRY_INVALID\` (\`params.count\`) for topology; \`SPATIAL_SOURCE_CRS_UNRESOLVED\` when a prj-less projected layer could not be placed in Bulgaria; and \`SPATIAL_IMPORT_INTERNAL\` for a broken server invariant — the one case where the uploader can do nothing but retry, so it carries no params and no detail.\\n\\nA cadastre import (\`getCadastreImportJob\`) sends \`CADASTRE_GEOMETRY_UNPARSEABLE\`, \`CADASTRE_GEOMETRY_INVALID\` (\`params.count\`) and \`CADASTRE_SOURCE_CRS_UNRESOLVED\`. Those three conditions are the same ones the upload path hits, and they are deliberately DIFFERENT codes: nobody uploaded a file, so \\"fix the geometry and re-upload\\" is not the remedy. It also sends \`CADASTRE_NOT_CONFIGURED\` when КАИС OpenData is not configured on the deployment — \`GET …/cadastre-import\` reports that as \`enabled: false\` up front, but the POST does not gate on it, so a client that enqueues anyway learns it here — and \`CADASTRE_IMPORT_INTERNAL\`, the counterpart of \`SPATIAL_IMPORT_INTERNAL\`.",
       "example": "SPATIAL_IMPORT_TOO_COMPLEX"
     },
     "failedParams": {
@@ -19377,6 +19380,48 @@ exports[`API contract — per-schema snapshots schema: LocationSmartDefaults 1`]
         "windows"
       ]
     },
+    "diseaseRisk": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "level": {
+          "type": "string",
+          "enum": [
+            "LOW",
+            "MODERATE",
+            "HIGH"
+          ]
+        },
+        "reasonCodes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "params": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "number"
+                }
+              }
+            },
+            "required": [
+              "code",
+              "params"
+            ]
+          }
+        }
+      },
+      "required": [
+        "level",
+        "reasonCodes"
+      ],
+      "description": "Leaf-disease pressure over the recent days, judged exactly as the notification judges it. Only \`HIGH\` is a warning. Null when the block has no recent weather."
+    },
     "nextPlanting": {
       "type": [
         "object",
@@ -19414,6 +19459,7 @@ exports[`API contract — per-schema snapshots schema: LocationSmartDefaults 1`]
     "byParcel",
     "defaultUnitId",
     "sprayWindow",
+    "diseaseRisk",
     "nextPlanting"
   ],
   "description": "Pre-fill hints for the spray-job wizard on this location."
@@ -27114,6 +27160,173 @@ exports[`API contract — per-schema snapshots schema: PersonalDataExport 1`] = 
       ],
       "description": "Social blocks this person MADE. Blocks against them are absent — a social block is silent in both directions by design."
     },
+    "assistantConversations": {
+      "type": "object",
+      "properties": {
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "tenantId": {
+                "type": "string"
+              },
+              "startedAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "lastTurnAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "deletedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "extractedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "turns": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "role": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "role",
+                    "text",
+                    "createdAt"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "id",
+              "tenantId",
+              "startedAt",
+              "lastTurnAt",
+              "deletedAt",
+              "extractedAt",
+              "turns"
+            ]
+          }
+        },
+        "truncated": {
+          "type": "boolean",
+          "description": "True when the 1000-row cap was reached, so rows may be missing. Said rather than silently returning a prefix."
+        }
+      },
+      "required": [
+        "rows",
+        "truncated"
+      ],
+      "description": "Conversations with the assistant, across every farm, turns oldest first. One the person deleted is listed with \`deletedAt\` and no turns."
+    },
+    "followedKeywords": {
+      "type": "object",
+      "properties": {
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "tenantId": {
+                "type": "string"
+              },
+              "keyword": {
+                "type": "string"
+              },
+              "createdAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "id",
+              "tenantId",
+              "keyword",
+              "createdAt"
+            ]
+          }
+        },
+        "truncated": {
+          "type": "boolean",
+          "description": "True when the 1000-row cap was reached, so rows may be missing. Said rather than silently returning a prefix."
+        }
+      },
+      "required": [
+        "rows",
+        "truncated"
+      ],
+      "description": "Keywords this person follows, per farm."
+    },
+    "notificationPreferences": {
+      "type": "object",
+      "properties": {
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "tenantId": {
+                "type": "string"
+              },
+              "delivery": {
+                "type": "string"
+              },
+              "createdAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "id",
+              "tenantId",
+              "delivery",
+              "createdAt"
+            ]
+          }
+        },
+        "truncated": {
+          "type": "boolean",
+          "description": "True when the 1000-row cap was reached, so rows may be missing. Said rather than silently returning a prefix."
+        }
+      },
+      "required": [
+        "rows",
+        "truncated"
+      ],
+      "description": "How this person asked to be notified, per farm."
+    },
     "exchangeBlocksAgainstMe": {
       "type": "object",
       "properties": {
@@ -27543,6 +27756,9 @@ exports[`API contract — per-schema snapshots schema: PersonalDataExport 1`] = 
     "contentReports",
     "statementsOfReasons",
     "blocksIMade",
+    "assistantConversations",
+    "followedKeywords",
+    "notificationPreferences",
     "exchangeBlocksAgainstMe",
     "exchangeListings",
     "exchangeThreads",
@@ -29707,6 +29923,24 @@ exports[`API contract — per-schema snapshots schema: ReadinessReport 1`] = `
           ],
           "description": "A BUCKETED total across every tenant, never an exact figure, and \`unknown\` when the read failed. Bucketed because this endpoint is anonymous."
         },
+        "aiDeploymentBudget": {
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "enum": [
+                "ok",
+                "near_limit",
+                "reached",
+                "unknown"
+              ]
+            }
+          },
+          "required": [
+            "state"
+          ],
+          "description": "AI tokens used by every farm together this UTC month, against the deployment ceiling. \`near_limit\` from 80%; at \`reached\` farm AI answers 503 \`AI_DEPLOYMENT_LIMIT_REACHED\`. \`unknown\` is a read that could not run. No figures, because this endpoint is anonymous."
+        },
         "cardHealth": {
           "type": "object",
           "properties": {
@@ -30025,6 +30259,7 @@ exports[`API contract — per-schema snapshots schema: ReadinessReport 1`] = `
         "mailCanary",
         "worker",
         "documentStorage",
+        "aiDeploymentBudget",
         "cardHealth",
         "marketFeeds",
         "socialSlo"
@@ -36426,6 +36661,64 @@ exports[`API contract — per-schema snapshots schema: VerifyFarmClaimRequest 1`
   },
   "required": [
     "eik"
+  ]
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: WarningExplanation 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "kind": {
+      "type": "string",
+      "enum": [
+        "SPRAY_WINDOW",
+        "DISEASE_RISK"
+      ]
+    },
+    "explanation": {
+      "type": "string"
+    },
+    "factors": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Short facts behind the warning. May be empty."
+    },
+    "confidence": {
+      "type": "string",
+      "enum": [
+        "low",
+        "medium",
+        "high"
+      ]
+    }
+  },
+  "required": [
+    "kind",
+    "explanation",
+    "factors",
+    "confidence"
+  ],
+  "description": "Written by AI, in the caller's language. Always show it as an AI suggestion. A sentence or factor stating an amount of product beside a volume or mass unit or a rate per area, a percentage other than the humidity figures sent, a waiting period, a product name with a formulation code or a mix of products is removed before it is sent; this is a filter on what the model wrote, not a guarantee about every way an amount can be phrased."
+}"
+`;
+
+exports[`API contract — per-schema snapshots schema: WarningExplanationRequest 1`] = `
+"{
+  "type": "object",
+  "properties": {
+    "kind": {
+      "type": "string",
+      "enum": [
+        "SPRAY_WINDOW",
+        "DISEASE_RISK"
+      ]
+    }
+  },
+  "required": [
+    "kind"
   ]
 }"
 `;

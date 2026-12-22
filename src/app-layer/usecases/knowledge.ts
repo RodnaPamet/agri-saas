@@ -3,6 +3,7 @@ import { toSlug } from '@/lib/bg-transliterate';
 import { KnowledgeRepository, KnowledgeFilters } from '../repositories/KnowledgeRepository';
 import { KnowledgeVersionRepository } from '../repositories/KnowledgeVersionRepository';
 import { assertCanRead, assertCanWrite, assertCanAdmin } from '../policies/common';
+import { assertActiveMembers } from '../policies/member.policies';
 import { logEvent } from '../events/audit';
 import { badRequest, forbidden, codedNotFound } from '@/lib/errors/types';
 import { runInTenantContext } from '@/lib/db-context';
@@ -200,6 +201,7 @@ export async function createArticle(ctx: RequestContext, data: CreateArticleInpu
     assertCanWrite(ctx);
     assertValidBbchRange(data.bbchStageMin, data.bbchStageMax);
     return runInTenantContext(ctx, async (db) => {
+        await assertActiveMembers(db, ctx, data.ownerUserId);
         // Unique slug per tenant (collision-checked, mirrors createPolicy).
         let base = slugify(data.title) || 'article';
         let slug = base;
@@ -287,6 +289,12 @@ export async function updateArticleMetadata(
         const article = await KnowledgeRepository.getById(db, ctx, articleId);
         if (!article) throw codedNotFound('ARTICLE_NOT_FOUND', 'That article was not found.');
         assertTenantOwned(article);
+        // The owner's name is read back with the article, so the person named
+        // has to be one this farm already knows (#3208). An owner who has
+        // since left is not re-checked: only a CHANGE is a claim.
+        if (data.ownerUserId !== article.ownerUserId) {
+            await assertActiveMembers(db, ctx, data.ownerUserId);
+        }
 
         const title = data.title !== undefined ? sanitizePlainText(data.title) : undefined;
         if (title !== undefined && !title) throw badRequest('Title is required');

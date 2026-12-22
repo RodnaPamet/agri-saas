@@ -20,6 +20,7 @@
  * words, so the response stays in memory only.
  */
 import Link from 'next/link';
+import { useMemo } from 'react';
 import { useTranslations } from 'next-intl';
 
 import { Card } from '@/components/ui/card';
@@ -30,6 +31,7 @@ import { useTenantSWR } from '@/lib/hooks/use-tenant-swr';
 import { useTenantHref } from '@/lib/tenant-context-provider';
 import { useDateFormat } from '@/lib/i18n/use-date-format';
 import { CACHE_KEYS } from '@/lib/swr-keys';
+import { makeAuthorLabel } from '@/lib/channels/author-label';
 import type { BlockState, HomeBlocks as HomeBlocksPayload } from '@/app-layer/usecases/home-blocks';
 
 const ROW =
@@ -75,6 +77,14 @@ export function HomeBlocksView({ data }: { data: HomeBlocksPayload }) {
     const t = useTranslations('homeBlocks');
     const href = useTenantHref();
     const { formatDateTime } = useDateFormat();
+    // WHO is waiting, spelled as everywhere else a person is named: «name,
+    // farm», the one that is present, else the neutral label (#3772).
+    const tChannels = useTranslations('channels');
+    const tDm = useTranslations('chat');
+    const personLabel = useMemo(
+        () => makeAuthorLabel((vars) => tChannels('authorNameAndFarm', vars)),
+        [tChannels],
+    );
     const { awaitingAnswer, topThreads } = data;
     // Both blocks off: no empty grid on the dashboard's first screen.
     if (awaitingAnswer.state === 'off' && topThreads.state === 'off') return null;
@@ -92,8 +102,13 @@ export function HomeBlocksView({ data }: { data: HomeBlocksPayload }) {
                             {awaitingAnswer.items.map((i) => (
                                 <li key={i.conversationId}>
                                     <Link href={href(`/exchange/threads/dm/${i.conversationId}`)} className={ROW}>
-                                        <span className="min-w-0 truncate text-content-default">
-                                            {i.preview ?? t('awaiting.noPreview')}
+                                        <span className="min-w-0">
+                                            <span className="block truncate font-medium text-content-emphasis">
+                                                {personLabel(i.from ?? null) ?? tDm('personUnknown')}
+                                            </span>
+                                            <span className="block truncate text-content-default">
+                                                {i.preview ?? t('awaiting.noPreview')}
+                                            </span>
                                         </span>
                                         <span className="whitespace-nowrap text-content-subtle">
                                             {formatDateTime(i.lastMessageAt)}

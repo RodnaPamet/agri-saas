@@ -334,8 +334,8 @@ export function registerTenantConfigPaths(registry: OpenAPIRegistry): void {
                 + 'invalid `baseRole`, or permission keys outside the vocabulary — '
                 + 'the message names them.',
             403:
-                `${MANAGE_403} Also returned when the requested permissions exceed `
-                + "the caller's own, naming them.",
+                `${MANAGE_403} Also \`GRANT_EXCEEDS_OWN_PERMISSIONS\` when the role would `
+                + 'grant more than the caller holds; `params.permissions` names what.',
         }),
     });
 
@@ -347,7 +347,7 @@ export function registerTenantConfigPaths(registry: OpenAPIRegistry): void {
         description:
             'A partial update; **an empty body is a 400** ("No fields to update") '
             + 'rather than a 200 that changed nothing.\n\n'
-            + 'The grantor limit applies to `permissionsJson` here exactly as on '
+            + 'The grantor limit applies to `permissionsJson` and `baseRole` here exactly as on '
             + 'create, so an admin cannot widen an existing role past their own '
             + 'permissions.\n\n'
             + 'Changing `baseRole` changes what holders fall back to if the role is '
@@ -380,7 +380,9 @@ export function registerTenantConfigPaths(registry: OpenAPIRegistry): void {
             'A SOFT delete, and **it re-permissions people.** Every membership '
             + 'holding the role has its `customRoleId` cleared, so each holder falls '
             + 'back to their enum role on their next request — which may be narrower '
-            + 'or wider than the custom role was.\n\n'
+            + 'or wider than the custom role was. Where it would give them more than '
+            + 'the caller holds, the delete is refused with '
+            + '`GRANT_EXCEEDS_OWN_PERMISSIONS`.\n\n'
             + '**The response tells you how many** — `membersCleared` — which the '
             + 'BULK route deliberately does not, so prefer this path when the count '
             + 'matters. `_count.memberships` on the list read is the same figure '
@@ -420,7 +422,8 @@ export function registerTenantConfigPaths(registry: OpenAPIRegistry): void {
             'A POST rather than a DELETE because it carries a body, matching the '
             + 'other `bulk/delete` routes on this API.\n\n'
             + '**Tolerant:** an id already deleted or belonging to another farm is '
-            + 'skipped, not refused. `{ "deleted": 0 }` is a success meaning none of '
+            + 'skipped, not refused, and so is a role the single DELETE would refuse '
+            + 'under the grantor limit. `{ "deleted": 0 }` is a success meaning none of '
             + 'them needed deleting, and is indistinguishable from none of them '
             + 'being real.\n\n'
             + '`deleted` counts ROLES, not the people affected — and unlike the '

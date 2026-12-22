@@ -36,6 +36,7 @@
  * by hash even though the same tenant owns it. See `STORAGE_DOMAINS`.
  */
 import { NextRequest } from 'next/server';
+import { UPLOAD_LIMIT } from '@/lib/security/rate-limit';
 
 import { getTenantCtx } from '@/app-layer/context';
 import { uploadFarmBrandMedia } from '@/app-layer/usecases/farm-brand-media';
@@ -44,7 +45,6 @@ import { assertFeatureEnabled } from '@/lib/feature-flags';
 import { jsonResponse } from '@/lib/api-response';
 import { codedBadRequest } from '@/lib/errors/types';
 import { assertRequestBodyWithinProxyLimit } from '@/lib/http/upload-body-limit';
-import { SOCIAL_MEDIA_UPLOAD_LIMIT } from '@/lib/security/rate-limit';
 
 export const runtime = 'nodejs';
 
@@ -84,10 +84,5 @@ export const POST = withApiErrorHandling(
         const result = await uploadFarmBrandMedia(ctx, file);
         return jsonResponse(result, { status: 201 });
     },
-    // Every upload is a scan, a decode and two re-encodes (original and
-    // thumbnail), and nothing ever deletes what it stores. The default 60/min
-    // mutation budget is a budget for JSON writes; this is the same budget the
-    // other image uploads carry (30 per hour), in its own bucket so a busy
-    // channel does not use up a farm's logo uploads (#3802).
-    { rateLimit: { config: SOCIAL_MEDIA_UPLOAD_LIMIT, scope: 'farm-media-upload' } },
+    { rateLimit: { config: UPLOAD_LIMIT, scope: 'farm-brand-media-upload' } },
 );

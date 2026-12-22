@@ -26,6 +26,12 @@ jest.mock('@/lib/billing/entitlements', () => ({
     getBillingMode: () => mockGetMode(),
 }));
 
+// The deployment-wide ceiling has its own suite; here, only that it is asked.
+const mockAssertDeployment = jest.fn(async () => undefined);
+jest.mock('@/app-layer/ai/deployment-budget', () => ({
+    assertDeploymentAiBudget: () => mockAssertDeployment(),
+}));
+
 import { assertAiBudget } from '@/app-layer/ai/budget';
 import { ForbiddenError } from '@/lib/errors/types';
 
@@ -35,6 +41,19 @@ beforeEach(() => {
     jest.clearAllMocks();
     mockGetMode.mockReturnValue('SAAS');
     mockIsFarmVerified.mockResolvedValue(true);
+});
+
+describe('the deployment ceiling binds every farm', () => {
+    it.each([['limited', 1000], ['unlimited', null]])('is asked for a %s farm', async (_n, limit) => {
+        mockGetEffectivePlan.mockResolvedValue('PRO');
+        mockGetLimit.mockReturnValue(limit);
+        mockGetUsed.mockResolvedValue(1);
+        await assertAiBudget(ctx);
+        expect(mockAssertDeployment).toHaveBeenCalledTimes(1);
+
+        mockAssertDeployment.mockRejectedValueOnce(new Error('ceiling'));
+        await expect(assertAiBudget(ctx)).rejects.toThrow('ceiling');
+    });
 });
 
 describe('assertAiBudget', () => {

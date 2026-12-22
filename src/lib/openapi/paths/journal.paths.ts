@@ -665,7 +665,9 @@ export function registerJournalPaths(registry: OpenAPIRegistry): void {
             'Send `Idempotency-Key` ALWAYS, minted BEFORE the first attempt and reused on every ' +
             'retry of the same logical write. The server maps it to `clientMutationId` under a ' +
             'unique index and returns the ORIGINAL entry on a replay. Minting a fresh key on ' +
-            'retry means a response lost after the server committed creates a SECOND record (#924).',
+            'retry means a response lost after the server committed creates a SECOND record (#924).\n\n' +
+            'A linked id that is not this farm\'s is a 400 naming which one: `INVALID_LOCATION`, ' +
+            '`INVALID_EQUIPMENT`, `INVALID_PLANTING`, `INVALID_OPERATION_PARCEL` (`operationParcelId`).',
         tags: ['Journal'],
         params: TenantParams,
         body: CreateLogEntrySchema,
@@ -1613,7 +1615,8 @@ export function registerJournalPaths(registry: OpenAPIRegistry): void {
                 'mandatory. `Idempotency-Key` also drives own-replay detection: a replay carrying ' +
                 'the key of the write that already landed returns the existing entry instead of ' +
                 'a 409 against your own success. ' +
-                'PATCH and PUT are the SAME handler (`export const PATCH = PUT`).',
+                'PATCH and PUT are the SAME handler (`export const PATCH = PUT`). ' +
+                'A linked id that is not this farm\'s is refused with the codes the create names.',
             tags: ['Journal'],
             params: EntryParams,
             body: UpdateLogEntrySchema,
@@ -1666,7 +1669,8 @@ export function registerJournalPaths(registry: OpenAPIRegistry): void {
             + '- `FILE_TYPE_NOT_ALLOWED` — the type is outside the shared allowlist. Checked on the DECLARED type first and again on the sniffed one, so bytes whose real content is inadmissible are refused even when the claim passed.\n'
             + '- `FILE_TOO_LARGE` — over the shared maximum. The limit is on the wire as `maxBytes` rather than only in the sentence, so a translated message can still name the figure.\n'
             + '- `INVALID_FILE` — the `multipart/form-data` body carried no usable file part.\n'
-            + '- `PDF_UNREADABLE` — the bytes sniffed as a PDF and could not be parsed, rewritten or re-serialised, so its document metadata (`/Author`, `/Producer`, `/CreationDate` and the XMP packet) could not be removed (#2035). Refused rather than stored unstripped, for the same reason as `IMAGE_UNREADABLE` above: a privacy property that degrades silently to no privacy is not one. Raised on every surface that stores an uploaded PDF — this route, the evidence upload, and the cost-entry invoice through `ingestUploadedFile`.\n\n'
+            + '- `PDF_UNREADABLE` — the bytes sniffed as a PDF and could not be parsed, rewritten or re-serialised, so its document metadata (`/Author`, `/Producer`, `/CreationDate` and the XMP packet) could not be removed (#2035). Refused rather than stored unstripped, for the same reason as `IMAGE_UNREADABLE` above: a privacy property that degrades silently to no privacy is not one. Raised on every surface that stores an uploaded PDF — this route, the evidence upload, and the cost-entry invoice through `ingestUploadedFile`.\n'
+            + '- `PDF_TOO_COMPLEX` — the PDF needs more memory or time to rewrite than one upload may use. It may be perfectly valid, which is why it is not `PDF_UNREADABLE`: the remedy is to print or export it to a new PDF. Raised on the same surfaces.\n\n'
             + 'Note what this route does NOT raise: `UPLOAD_INFECTED` and `UPLOAD_SCANNER_UNAVAILABLE` are thrown by `scanOrRefuse`, and this path uses `scanUploadedBuffer`, which RETURNS a verdict instead. An infected attachment is therefore stored with `scanStatus: INFECTED` and refused by the download gate rather than refused at upload.',
         tags: ['Journal'],
         params: EntryParams,

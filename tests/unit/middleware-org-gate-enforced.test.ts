@@ -71,8 +71,9 @@
  *
  * Note also that `isOrgPath` is `startsWith('/org/') || startsWith('/api/org/')`
  * — WITH the trailing slash — so `/api/org` itself (the org list/create route,
- * `src/app/api/org/route.ts`) is not gated here at all and self-gates in its
- * handler. That is intentional, not a hole this file is papering over.
+ * `src/app/api/org/route.ts`) is not gated by MEMBERSHIP here and self-gates in
+ * its handler: there is no slug to check. The three person-level holds do cover
+ * it, by `isPersonHoldPath` — see the last block of this file.
  *
  * MUTATIONS THIS FILE CATCHES (each verified against a scratchpad copy of the
  * middleware, never against the repo source):
@@ -88,7 +89,7 @@
  *       exercised the cross-org path would rate the no-org-memberships hole
  *       as harmless.
  */
-import { NextRequest } from 'next/server';
+import { NextRequest, type NextFetchEvent } from 'next/server';
 
 // Stub ONLY the async budget checks. `isApiReadRateLimited` and
 // `extractTenantSlug` are pure path/method predicates that decide WHICH stage
@@ -197,7 +198,7 @@ describe('an org path the token does not carry is refused', () => {
         // The token holds a NON-EMPTY org list, so this exercises the
         // `m.slug` scan rather than the empty-list shortcut A2 covers.
         getToken.mockResolvedValue(validToken());
-        const res = await middleware(req(`/api/org/${OTHER_ORG}/portfolio`), {} as any);
+        const res = await middleware(req(`/api/org/${OTHER_ORG}/portfolio`), {} as NextFetchEvent);
 
         expect(res.status).toBe(404);
         expect(await reason(res)).toBe('not_found');
@@ -209,7 +210,7 @@ describe('an org path the token does not carry is refused', () => {
         // `=== 'cross_org'`) lets every org-less account sail through the
         // Edge, leaving only the handler's own check standing.
         getToken.mockResolvedValue(validToken({ orgMemberships: [] }));
-        const res = await middleware(req(`/api/org/${MEMBER_ORG}/portfolio`), {} as any);
+        const res = await middleware(req(`/api/org/${MEMBER_ORG}/portfolio`), {} as NextFetchEvent);
 
         expect(res.status).toBe(404);
         expect(await reason(res)).toBe('not_found');
@@ -221,10 +222,10 @@ describe('an org path the token does not carry is refused', () => {
         // co-op" and "you are in no co-op" must be indistinguishable, or the
         // response tells a prober which org slugs are real.
         getToken.mockResolvedValue(validToken());
-        const crossOrg = await middleware(req(`/api/org/${OTHER_ORG}/portfolio`), {} as any);
+        const crossOrg = await middleware(req(`/api/org/${OTHER_ORG}/portfolio`), {} as NextFetchEvent);
 
         getToken.mockResolvedValue(validToken({ orgMemberships: [] }));
-        const noOrg = await middleware(req(`/api/org/${OTHER_ORG}/portfolio`), {} as any);
+        const noOrg = await middleware(req(`/api/org/${OTHER_ORG}/portfolio`), {} as NextFetchEvent);
 
         expect(crossOrg.status).toBe(404);
         expect(noOrg.status).toBe(crossOrg.status);
@@ -239,7 +240,7 @@ describe('an org path the token does not carry is refused', () => {
         // reaches today via the layout's `notFound()` collapse — so a prober
         // cannot tell whether the slug exists.
         getToken.mockResolvedValue(validToken());
-        const res = await middleware(req(`/org/${OTHER_ORG}/tenants`), {} as any);
+        const res = await middleware(req(`/org/${OTHER_ORG}/tenants`), {} as NextFetchEvent);
 
         expect(res.status).toBe(307);
         expect(redirectPath(res)).toBe('/no-tenant');
@@ -252,7 +253,7 @@ describe('an org path the token does not carry is refused', () => {
         // somewhere else. If both redirects went to the same place, A4 would
         // be asserting nothing about which gate fired.
         getToken.mockResolvedValue(null);
-        const res = await middleware(req(`/org/${OTHER_ORG}/tenants`), {} as any);
+        const res = await middleware(req(`/org/${OTHER_ORG}/tenants`), {} as NextFetchEvent);
 
         expect(res.status).toBe(307);
         expect(redirectPath(res)).toBe('/login');
@@ -265,7 +266,7 @@ describe('an org path the token does not carry is refused', () => {
         // attached to a cooperative; a write must not slip past a gate that
         // only inspects GETs.
         getToken.mockResolvedValue(validToken());
-        const res = await middleware(req(`/api/org/${OTHER_ORG}/tenants`, 'POST'), {} as any);
+        const res = await middleware(req(`/api/org/${OTHER_ORG}/tenants`, 'POST'), {} as NextFetchEvent);
 
         expect(res.status).toBe(404);
         expect(await reason(res)).toBe('not_found');
@@ -279,7 +280,7 @@ describe('POSITIVE CONTROLS — the earlier gates were passed, and the gate ALLO
 
     it('B1 a member API request reaches the application', async () => {
         getToken.mockResolvedValue(validToken());
-        const res = await middleware(req(`/api/org/${MEMBER_ORG}/portfolio`), {} as any);
+        const res = await middleware(req(`/api/org/${MEMBER_ORG}/portfolio`), {} as NextFetchEvent);
 
         expect(res.status).toBe(200);
         // §2 + §2b passed: the token was present and carried no `error`.
@@ -294,7 +295,7 @@ describe('POSITIVE CONTROLS — the earlier gates were passed, and the gate ALLO
 
     it('B2 a member PAGE request reaches the application', async () => {
         getToken.mockResolvedValue(validToken());
-        const res = await middleware(req(`/org/${MEMBER_ORG}/tenants`), {} as any);
+        const res = await middleware(req(`/org/${MEMBER_ORG}/tenants`), {} as NextFetchEvent);
 
         expect(res.status).toBe(200);
         // No redirect from ANY earlier gate — not /login, not /no-tenant.
@@ -317,7 +318,7 @@ describe('the gate is precise — it must not refuse traffic it has no business 
                 orgMembershipsTruncated: true,
             }),
         );
-        const res = await middleware(req(`/api/org/${MEMBER_ORG}/portfolio`), {} as any);
+        const res = await middleware(req(`/api/org/${MEMBER_ORG}/portfolio`), {} as NextFetchEvent);
 
         expect(res.status).toBe(200);
         expect(res.status).not.toBe(404);
@@ -330,7 +331,7 @@ describe('the gate is precise — it must not refuse traffic it has no business 
         // job is onboarding a new co-op member 404s at the one moment the
         // caller is guaranteed to have zero org memberships.
         getToken.mockResolvedValue(validToken({ orgMemberships: [] }));
-        const res = await middleware(req('/api/org/invite/tok_123'), {} as any);
+        const res = await middleware(req('/api/org/invite/tok_123'), {} as NextFetchEvent);
 
         expect(res.status).toBe(200);
         expect(res.status).not.toBe(404);
@@ -341,7 +342,7 @@ describe('the gate is precise — it must not refuse traffic it has no business 
         // `includes('/org')`, which would start 404ing unrelated routes for
         // anyone without the matching membership.
         getToken.mockResolvedValue(validToken({ orgMemberships: [] }));
-        const res = await middleware(req('/api/organizations'), {} as any);
+        const res = await middleware(req('/api/organizations'), {} as NextFetchEvent);
 
         expect(res.status).not.toBe(404);
         expect(res.status).toBe(200);
@@ -351,7 +352,7 @@ describe('the gate is precise — it must not refuse traffic it has no business 
         // Most farm operators belong to no cooperative at all. If the org gate
         // leaked onto `/api/t/**`, every one of them would lose their own farm.
         getToken.mockResolvedValue(validToken({ orgMemberships: [] }));
-        const res = await middleware(req('/api/t/acme-corp/tasks'), {} as any);
+        const res = await middleware(req('/api/t/acme-corp/tasks'), {} as NextFetchEvent);
 
         expect(res.status).toBe(200);
         expect(res.status).not.toBe(404);
@@ -365,7 +366,7 @@ describe('regression proof — the gate is load-bearing', () => {
         // against `checkOrgAccess`'s return value, as the integration file
         // does, would stay green.
         getToken.mockResolvedValue(validToken());
-        const allowed = await middleware(req(`/api/org/${MEMBER_ORG}/portfolio`), {} as any);
+        const allowed = await middleware(req(`/api/org/${MEMBER_ORG}/portfolio`), {} as NextFetchEvent);
 
         getToken.mockResolvedValue(
             validToken({
@@ -374,7 +375,7 @@ describe('regression proof — the gate is load-bearing', () => {
                 ],
             }),
         );
-        const refused = await middleware(req(`/api/org/${MEMBER_ORG}/portfolio`), {} as any);
+        const refused = await middleware(req(`/api/org/${MEMBER_ORG}/portfolio`), {} as NextFetchEvent);
 
         expect(allowed.status).toBe(200);
         expect(refused.status).toBe(404);
@@ -383,14 +384,57 @@ describe('regression proof — the gate is load-bearing', () => {
 
     it('D2 page: the SAME request is allowed for a member and redirected for a non-member', async () => {
         getToken.mockResolvedValue(validToken());
-        const allowed = await middleware(req(`/org/${MEMBER_ORG}/tenants`), {} as any);
+        const allowed = await middleware(req(`/org/${MEMBER_ORG}/tenants`), {} as NextFetchEvent);
 
         getToken.mockResolvedValue(validToken({ orgMemberships: [] }));
-        const refused = await middleware(req(`/org/${MEMBER_ORG}/tenants`), {} as any);
+        const refused = await middleware(req(`/org/${MEMBER_ORG}/tenants`), {} as NextFetchEvent);
 
         expect(allowed.status).toBe(200);
         expect(allowed.headers.get('location')).toBeNull();
         expect(refused.status).toBe(307);
         expect(redirectPath(refused)).toBe('/no-tenant');
+    });
+});
+
+describe('the person-level holds reach the organization layer too', () => {
+    // An organization sits ABOVE farms and drives them, so a session held at
+    // the door of a farm is held at this one: same codes, same screens.
+    const HOLDS = [
+        ['accessPending', 'ACCESS_KEY_REQUIRED', '/access-key'],
+        ['termsPending', 'TERMS_ACCEPTANCE_REQUIRED', '/accept-terms'],
+        ['agePending', 'AGE_CONFIRMATION_REQUIRED', '/confirm-age'],
+    ] as const;
+
+    it.each(HOLDS)('E1 %s holds an org API, organization creation, and an org page', async (claim, code, page) => {
+        getToken.mockResolvedValue(validToken({ [claim]: true }));
+
+        for (const [path, method] of [
+            [`/api/org/${MEMBER_ORG}/portfolio`, 'GET'],
+            [`/api/org/${MEMBER_ORG}/tenants`, 'POST'],
+            ['/api/org', 'POST'],
+            ['/api/org', 'GET'],
+        ] as const) {
+            const res = await middleware(req(path, method), {} as NextFetchEvent);
+            expect([path, res.status]).toEqual([path, 403]);
+            expect(JSON.stringify(await res.json())).toContain(code);
+        }
+
+        const res = await middleware(req(`/org/${MEMBER_ORG}/tenants`), {} as NextFetchEvent);
+        expect(res.status).toBe(307);
+        expect(redirectPath(res)).toBe(page);
+    });
+
+    it('E2 control: an unheld session creates an organization', async () => {
+        getToken.mockResolvedValue(validToken());
+        const res = await middleware(req('/api/org', 'POST'), {} as NextFetchEvent);
+        expect(res.status).toBe(200);
+    });
+
+    it('E3 an organization invitation is still answerable while held', async () => {
+        getToken.mockResolvedValue(
+            validToken({ accessPending: true, termsPending: true, agePending: true }),
+        );
+        const res = await middleware(req('/api/org/invite/some-token/start-signin', 'POST'), {} as NextFetchEvent);
+        expect(res.status).toBe(200);
     });
 });

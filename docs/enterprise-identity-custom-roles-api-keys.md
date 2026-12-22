@@ -179,6 +179,9 @@ With `PLATFORM_TENANT_SLUG` unset, no farm can create a key and no key works.
    → Authorization: Bearer iflk_...
    → verifyApiKey() hashes the token, looks up by keyHash
    → Checks revokedAt, expiresAt, and that the farm is the platform farm
+   → Checks that the farm is not deleted and that the key's CREATOR is not
+     suspended and is still an ACTIVE owner/admin of it (reason `inactive`)
+   → A creator who asked to be deleted: writes answer ACCOUNT_DELETION_PENDING
    → Builds RequestContext with scopes
 
 3. Admin revokes key
@@ -252,8 +255,9 @@ align. `enforceApiKeyScope` provides a clear, auditable enforcement point.
 | **Detection** | `ctx.apiKeyId === undefined` | `ctx.apiKeyId !== undefined` |
 
 **No leakage**: API key auth constructs an entirely fresh `RequestContext`
-from the key's stored data. It never touches session/JWT state or membership
-tables, preventing any cross-path permission inheritance.
+from the key's stored data. It never touches session/JWT state, and reads the
+creator's membership only to decide whether the key still stands — never to
+derive permissions, which come from the scopes.
 
 ---
 

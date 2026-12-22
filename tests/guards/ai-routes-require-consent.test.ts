@@ -36,6 +36,15 @@ const EXEMPT: Record<string, string> = {
         'Summarises a public МЗХ document, written once onto the row and shared by every reader; nothing of the person is sent. Stays ungated: owner ruling 2026-12-21.',
 };
 
+/**
+ * A model call costs far more than the 60/min mutation default allows for, so
+ * every AI route that takes a POST names its own budget. The options object is
+ * read from the end of the file, where `withApiErrorHandling` takes it.
+ */
+const PRESET_EXEMPT: Record<string, string> = {};
+const NAMES_A_PRESET = /rateLimit:\s*\{\s*config:\s*[A-Z][A-Z0-9_]+_LIMIT\b/;
+const TAKES_POST = /export\s+(?:const|async function|function)\s+POST\b/;
+
 const rel = (p: string) => path.relative(ROOT, p).split(path.sep).join('/');
 
 function resolveSpec(from: string, spec: string): string | null {
@@ -110,14 +119,14 @@ const CONSENT_CALL = /\bassertAiConsent\(\s*ctx\.userId\s*\)/;
 describe('AI routes require the person\'s consent', () => {
     it('reports its denominator', () => {
         console.log(`[ai-consent-routes] seeds=${SEEDS.size} routes=${aiRoutes.size} exempt=${Object.keys(EXEMPT).length}`);
-        // Positive control: the five person-facing AI routes of 2026-12-21
-        // must be found, or the derivation has stopped selecting.
+        // Positive control: the six person-facing AI routes must be found, or the derivation has stopped selecting.
         for (const r of [
             'src/app/api/t/[tenantSlug]/assistant/stream/route.ts',
             'src/app/api/t/[tenantSlug]/knowledge/ask/route.ts',
             'src/app/api/t/[tenantSlug]/grain/costs/invoice-scan/route.ts',
             'src/app/api/t/[tenantSlug]/reports/field-briefing/route.ts',
             'src/app/api/t/[tenantSlug]/photo-hint/route.ts',
+            'src/app/api/t/[tenantSlug]/locations/[id]/warning-explanation/route.ts',
         ]) {
             expect(aiRoutes.has(r)).toBe(true);
         }
@@ -143,8 +152,18 @@ describe('AI routes require the person\'s consent', () => {
         },
     );
 
+    it('every AI route taking a POST names its own rate limit', () => {
+        const posts = [...aiRoutes.keys()].filter((r) => TAKES_POST.test(source.get(path.join(ROOT, r))!));
+        console.log(`[ai-route-presets] posts=${posts.length} exempt=${Object.keys(PRESET_EXEMPT).length}`);
+        expect(posts.length).toBeGreaterThanOrEqual(5);
+        const bare = posts.filter((r) => !NAMES_A_PRESET.test(source.get(path.join(ROOT, r))!));
+        // Equality, so an exemption that gained a preset has to be deleted too.
+        expect(bare).toEqual(Object.keys(PRESET_EXEMPT));
+        expect(NAMES_A_PRESET.test('withApiErrorHandling(h, { rateLimit: { scope: "x" } })')).toBe(false);
+    });
+
     it('every exemption still names an AI route, with a reason', () => {
-        for (const [route, reason] of Object.entries(EXEMPT)) {
+        for (const [route, reason] of [...Object.entries(EXEMPT), ...Object.entries(PRESET_EXEMPT)]) {
             expect(aiRoutes.has(route)).toBe(true);
             expect(reason.length).toBeGreaterThan(20);
         }

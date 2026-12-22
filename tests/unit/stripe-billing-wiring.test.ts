@@ -104,14 +104,28 @@ describe('cancelling actually downgrades the plan', () => {
 });
 
 describe('the plan is resolved, never guessed', () => {
-    it('uses metadata.plan — what our own checkout stamps', async () => {
+    it('falls back to metadata.plan when the price is not one we configured', async () => {
         await handleWebhookEvent(
             subEvent('customer.subscription.updated', { metadata: { plan: 'ENTERPRISE' } }),
         );
         expect(updates[0]).toMatchObject({ plan: 'ENTERPRISE' });
     });
 
-    it('falls back to the PRICE id for a subscription made outside our checkout', async () => {
+    it.each([
+        ['price_pro', 'ENTERPRISE', 'PRO'],
+        ['price_ent', 'PRO', 'ENTERPRISE'],
+    ])('takes the price being paid (%s) over the plan stamped at checkout (%s)', async (price, stamped, plan) => {
+        // A plan switched in Stripe changes the price and leaves the metadata.
+        await handleWebhookEvent(
+            subEvent('customer.subscription.updated', {
+                metadata: { plan: stamped },
+                items: { data: [{ price: { id: price } }] },
+            }),
+        );
+        expect(updates[0]).toMatchObject({ plan });
+    });
+
+    it('uses the PRICE id for a subscription made outside our checkout', async () => {
         // A subscription created in the Stripe dashboard carries no metadata.
         await handleWebhookEvent(
             subEvent('customer.subscription.updated', {

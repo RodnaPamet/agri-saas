@@ -33,6 +33,7 @@ import {
 
 import { prisma } from '@/lib/prisma';
 import { getAppBaseUrl } from '@/lib/auth/app-base-url';
+import { sendPasskeyChangeEmail } from '@/lib/auth/passkey-change-email';
 import { codedBadRequest, codedNotFound } from '@/lib/errors/types';
 import { logger } from '@/lib/observability/logger';
 import { sanitizePlainText } from '@/lib/security/sanitize';
@@ -87,6 +88,7 @@ export async function removePasskey(userId: string, passkeyId: string): Promise<
     const { count } = await prisma.passkeyCredential.deleteMany({ where: { id: passkeyId, userId } });
     if (count === 0) throw codedNotFound('PASSKEY_NOT_FOUND', 'That passkey does not exist.');
     logger.info('passkey.removed', { component: 'passkeys', userId });
+    await sendPasskeyChangeEmail(userId, 'removed');
 }
 
 /**
@@ -194,8 +196,9 @@ export async function finishPasskeyRegistration(
 
     const { credential, credentialDeviceType, credentialBackedUp } = verification.registrationInfo;
     const name = input.name ? sanitizePlainText(input.name).slice(0, NAME_MAX_LENGTH) || null : null;
+    let created: PasskeyView;
     try {
-        const created = await prisma.passkeyCredential.create({
+        created = await prisma.passkeyCredential.create({
             data: {
                 userId,
                 credentialId: credential.id,
@@ -208,14 +211,15 @@ export async function finishPasskeyRegistration(
             },
             select: VIEW_SELECT,
         });
-        logger.info('passkey.added', { component: 'passkeys', userId, deviceType: credentialDeviceType });
-        return created;
     } catch (err) {
         if ((err as { code?: string })?.code === 'P2002') {
             throw codedBadRequest('PASSKEY_ALREADY_ADDED', 'This passkey is already on an account.');
         }
         throw err;
     }
+    logger.info('passkey.added', { component: 'passkeys', userId, deviceType: credentialDeviceType });
+    await sendPasskeyChangeEmail(userId, 'added');
+    return created;
 }
 
 // ─── Signing in with a passkey ─────────────────────────────────────────────

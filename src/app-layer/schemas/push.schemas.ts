@@ -10,10 +10,8 @@ import { checkPushEndpoint } from '@/lib/security/webhook-safety';
  * The stated worry was the false-negative: reject one real push service and a
  * device silently stops receiving notifications. Measuring it inverted the
  * concern. `endpoint` is not a rendered link — it is a **server-side outbound
- * request target supplied by the client**. `deliverWebPush` hands it to
- * `webpush.sendNotification` (`@/lib/notifications/web-push:81`), and
- * `web-push@3.6.7` performs **no scheme validation whatsoever**: measured, it
- * will happily attempt `http://169.254.169.254/latest/meta-data/`.
+ * request target supplied by the client**: the worker POSTs to it, and
+ * `web-push` performs no validation of where it points.
  *
  * So the field any authenticated tenant user can write is the one field here
  * that reaches an outbound fetch, and leaving it open was the riskier half.
@@ -29,10 +27,8 @@ import { checkPushEndpoint } from '@/lib/security/webhook-safety';
  * ## The host policy (#696)
  *
  * The scheme pin alone is not an SSRF guard — `https://169.254.169.254/`
- * passes it. `checkPushEndpoint` adds the host half: the same policy the
- * automation webhook path uses, plus a rejection of single-label hosts
- * (`https://redis/` resolves inside the compose network, and the host-less
- * `https:///path` form parses to one).
+ * passes it. `checkPushEndpoint` adds the host half: the shared outbound policy
+ * plus an allowlist of the push services browsers actually use.
  *
  * ## Why the check here is STRUCTURAL only
  *

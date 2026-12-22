@@ -31,6 +31,7 @@ import { API_READ_LIMIT } from '@/lib/security/rate-limit';
 import { isPersonPath } from '@/lib/auth/guard';
 import { edgeLogger } from '@/lib/observability/edge-logger';
 import { isThrottledReadMethod } from './read-methods';
+import { putCounter } from './bounded-store';
 
 // ─── Exclusions ─────────────────────────────────────────────────────
 //
@@ -186,10 +187,14 @@ function getClientIp(req: NextRequest): string {
 /**
  * Build the read-tier key.
  *
- *   rl:api-read:t:<tenantSlug>:ip:<ip>:u:<userId|anon>
+ *   rl:api-read:t:<tenantSlug>:u:<userId>
+ *   rl:api-read:t:<tenantSlug>:ip:<ip>:anon   (no session)
  *
- * Tenant-slug is part of the key namespace so a user with the same
- * IP across two tenants gets two independent budgets. Per-tenant
+ * No address in the signed-in key, for the reason on `buildRateLimitKey`:
+ * a phone changing networks must not be handed a fresh budget.
+ *
+ * Tenant-slug is part of the key namespace so one person working in two
+ * tenants gets two independent budgets. Per-tenant
  * scoping is the spec; per-user-per-tenant is more precise without
  * making one user starve coworkers.
  */
@@ -199,7 +204,8 @@ function buildKey(tenantSlug: string | null, ip: string, userId: string | null):
     // request has no tenant BY DESIGN" with "a tenant path whose slug would
     // not parse", and those want different answers if either ever has to be
     // read off a dashboard.
-    return `rl:api-read:t:${tenantSlug ?? 'person'}:ip:${ip}:u:${userId ?? 'anon'}`;
+    const actor = userId ? `u:${userId}` : `ip:${ip}:anon`;
+    return `rl:api-read:t:${tenantSlug ?? 'person'}:${actor}`;
 }
 
 interface ReadCheck {
@@ -219,7 +225,7 @@ function checkMemory(key: string): ReadCheck {
         record = { count: 0, resetAt: now + API_READ_LIMIT.windowMs };
     }
     record.count++;
-    _memoryCache.set(key, record);
+    putCounter(_memoryCache, key, record, (r) => r.resetAt);
     const remaining = Math.max(0, API_READ_LIMIT.maxAttempts - record.count);
     const ok = record.count <= API_READ_LIMIT.maxAttempts;
     return {

@@ -81,3 +81,15 @@ Two halves, and the order they reach production matters:
   was logged.
 - TEI holds 1.68 GiB of its 2 GiB at rest; the host had 9 GiB available.
 - `deploy/check-drift.sh` reported every file and all 11 services in sync.
+- Live fallback check (2026-12-22, owner's go-ahead). One `retrieve()` per
+  fresh process in the app container, with a query string the embedding
+  cache had never seen, so TEI was actually asked:
+  - TEI paused (`docker pause`, so the request hangs rather than being
+    refused): 4,235 ms, 6 results scored 0.22–0.25 (keyword-only), one
+    "degrading to keyword-only" log line.
+  - Control, TEI running: 1,953 ms, 6 results scored 1.02–1.14 (hybrid),
+    no fallback line.
+  Both times include about 1 s of process start, database connection and
+  cache read, so a question in the running app waits about 3 s. TEI was
+  paused for a few seconds, came back healthy with no restart, and
+  readyz answered 200.

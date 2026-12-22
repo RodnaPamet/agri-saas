@@ -200,7 +200,7 @@ npx ts-node scripts/verify-audit-chain.ts --max-breaks 5
 GET /api/t/[tenantSlug]/audit-log/verify
 ```
 
-ADMIN-only. Accepts `?from=` and `?to=` query parameters. Returns `TenantVerificationResult` JSON.
+ADMIN-only, 6 calls a minute per farm. Accepts `?from=` and `?to=` query parameters. Returns `TenantVerificationResult` JSON. The log is read in batches, so its length does not decide the memory used.
 
 ### Reusable Library
 

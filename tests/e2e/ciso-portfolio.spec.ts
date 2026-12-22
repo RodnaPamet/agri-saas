@@ -50,6 +50,7 @@ import { test, expect } from '@playwright/test';
 import { type Page } from '@playwright/test';
 import { safeGoto, waitForHydration } from './e2e-utils';
 import { expectVisibleWithLoadState } from './load-state';
+import { enableFlags } from './feature-flag-fixtures';
 
 const CISO = { email: 'ciso@acme.com', password: 'password123' };
 const ORG_SLUG = 'acme-org';
@@ -115,6 +116,16 @@ async function loginAsCiso(page: Page, preferredTenant = SEED_TENANT): Promise<s
 
 test.describe('CISO portfolio journey (Epic O-4)', () => {
     test.describe.configure({ mode: 'serial' });
+
+    // Creating a farm under an organization follows the same switch as
+    // creating one anywhere, and that switch is off in E2E.
+    let restoreFlags: (() => Promise<void>) | undefined;
+    test.beforeAll(async () => {
+        restoreFlags = await enableFlags('social.farm-registration');
+    });
+    test.afterAll(async () => {
+        await restoreFlags?.();
+    });
 
     test('A — login as CISO and land on the auto-provisioned AUDITOR tenant', async ({ page }) => {
         const slug = await loginAsCiso(page);

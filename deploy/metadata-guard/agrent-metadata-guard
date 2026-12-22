@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+#
+# Keep every container on this host away from the VM's own identity.
+#
+# The metadata server hands the machine's service account to anything that can
+# reach it. The HOST needs that (the ops agent, the backup upload); no
+# container does: Earth Engine and pgBackRest both use key files.
+#
+# One rule, in DOCKER-USER: the chain Docker evaluates first for container
+# traffic and never rewrites. Host processes do not pass through it.
+#
+# TCP except port 53, and NOT the whole address. The same address is this VM's
+# DNS resolver, and depending on the Docker version a container's queries are
+# forwarded from the container's own side, so a rule on the address alone could
+# stop name resolution for every container on the host, another product's
+# included.
+#
+# Installed by hand, with checks first: docs/runbooks/production-vm.md, 1e.
+#
+# Usage: agrent-metadata-guard apply | check | remove
+set -euo pipefail
+
+CHAIN=DOCKER-USER
+RULE=(-d 169.254.169.254/32 -p tcp ! --dport 53 -m comment --comment agrent-metadata-guard -j REJECT)
+
+# `-w` waits for the lock Docker takes while it writes its own rules.
+ipt() { iptables -w 10 "$@"; }
+
+present() { ipt -C "$CHAIN" "${RULE[@]}" 2>/dev/null; }
+
+case "${1:-}" in
+    apply)
+        if ! ipt -n -L "$CHAIN" >/dev/null 2>&1; then
+            echo "no ${CHAIN} chain: is Docker running, with its iptables backend?" >&2
+            exit 1
+        fi
+        # First in the chain, so an earlier ACCEPT cannot skip it. Once only.
+        present || ipt -I "$CHAIN" 1 "${RULE[@]}"
+        present
+        echo "metadata guard in place"
+        ;;
+    check)
+        if present; then echo "metadata guard in place"; else echo "metadata guard MISSING" >&2; exit 1; fi
+        ;;
+    remove)
+        while present; do ipt -D "$CHAIN" "${RULE[@]}"; done
+        echo "metadata guard removed"
+        ;;
+    *)
+        echo "usage: ${0##*/} apply | check | remove" >&2
+        exit 2
+        ;;
+esac

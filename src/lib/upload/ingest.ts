@@ -75,6 +75,7 @@
  */
 
 import { Readable } from 'node:stream';
+import { assertTenantStorageRoom } from '@/lib/upload/storage-quota';
 
 import { env } from '@/env';
 import { codedBadRequest } from '@/lib/errors/types';
@@ -251,6 +252,10 @@ export async function ingestUploadedFile(
     if (file.size === 0) {
         throw codedBadRequest('FILE_EMPTY', 'File is empty');
     }
+    // A full farm is told so before its file is scanned, decoded and written.
+    // `createPending` asks again under a lock, and that answer is the one that
+    // decides.
+    await assertTenantStorageRoom(tenantId, file.size);
 
     const storage = getStorageProvider();
     const pathKey = buildTenantObjectKey(tenantId, opts.domain, originalName);

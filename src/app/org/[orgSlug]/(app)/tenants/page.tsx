@@ -2,6 +2,7 @@ import { notFound } from 'next/navigation';
 
 import { getOrgCtx } from '@/app-layer/context';
 import { getPortfolioTenantHealth } from '@/app-layer/usecases/portfolio';
+import { isFeatureEnabled } from '@/lib/feature-flags';
 import { toPlainJson } from '@/lib/server/to-plain-json';
 import { TenantsTable } from './TenantsTable';
 
@@ -31,8 +32,17 @@ export default async function OrgTenantsPage({ params }: PageProps) {
         notFound();
     }
 
-    const rows = await getPortfolioTenantHealth(ctx);
+    const [rows, registrationOpen] = await Promise.all([
+        getPortfolioTenantHealth(ctx),
+        isFeatureEnabled('social.farm-registration', ctx.userId),
+    ]);
 
     // Server→client RSC boundary — see `toPlainJson` for rationale.
-    return <TenantsTable rows={toPlainJson(rows)} orgSlug={orgSlug} />;
+    return (
+        <TenantsTable
+            rows={toPlainJson(rows)}
+            orgSlug={orgSlug}
+            registrationOpen={registrationOpen}
+        />
+    );
 }

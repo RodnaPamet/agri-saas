@@ -449,6 +449,79 @@ describeFn('P5.6b — erasure by pseudonymisation (#1597)', () => {
             }
         });
 
+        it('removes the person\u2019s own rows inside a farm, and only theirs', async () => {
+            const mine = await makeUser();
+            const theirs = await makeUser();
+            const tenant = await globalPrisma.tenant.create({
+                data: { name: 'erase-scoped', slug: `erase-scoped-${randomUUID()}` },
+                select: { id: true },
+            });
+            const tenantId = tenant.id;
+            const seed = async (u: { id: string; email: string }) => {
+                const userId = u.id;
+                const tag = randomUUID();
+                await globalPrisma.userSession.create({
+                    data: {
+                        sessionId: `s-${tag}`, userId, tenantId, ipAddress: '203.0.113.7',
+                        userAgent: 'test', expiresAt: new Date(Date.now() + 60_000),
+                    },
+                });
+                await globalPrisma.pushSubscription.create({
+                    data: { tenantId, userId, endpoint: `https://push.example.test/${tag}`, p256dh: 'k', auth: 'a' },
+                });
+                await globalPrisma.assistantConversation.create({
+                    data: {
+                        tenantId, userId,
+                        turns: { create: { tenantId, role: 'user', content: 'words' } },
+                    },
+                });
+                await globalPrisma.userInterest.create({ data: { tenantId, userId, keyword: 'wheat' } });
+                await globalPrisma.notificationOutbox.create({
+                    data: {
+                        tenantId, type: 'TASK_ASSIGNED', toEmail: u.email, subject: 's',
+                        bodyText: 'b', dedupeKey: tag,
+                    },
+                });
+                await globalPrisma.tenantInvite.create({
+                    data: {
+                        tenantId, email: u.email, token: tag, invitedById: theirs.id,
+                        expiresAt: new Date(Date.now() + 60_000),
+                    },
+                });
+            };
+            const counts = async (u: { id: string; email: string }) => ({
+                sessions: await globalPrisma.userSession.count({ where: { userId: u.id } }),
+                push: await globalPrisma.pushSubscription.count({ where: { userId: u.id } }),
+                conversations: await globalPrisma.assistantConversation.count({ where: { userId: u.id } }),
+                interests: await globalPrisma.userInterest.count({ where: { userId: u.id } }),
+                outbox: await globalPrisma.notificationOutbox.count({ where: { toEmail: u.email } }),
+                invites: await globalPrisma.tenantInvite.count({ where: { email: u.email } }),
+            });
+            try {
+                await seed(mine);
+                await seed(theirs);
+                const one = { sessions: 1, push: 1, conversations: 1, interests: 1, outbox: 1, invites: 1 };
+                expect(await counts(mine)).toEqual(one);
+
+                expect((await eraseAccount(mine.id)).applied).toBe(true);
+
+                expect(await counts(mine)).toEqual({
+                    sessions: 0, push: 0, conversations: 0, interests: 0, outbox: 0, invites: 0,
+                });
+                // The other member of the same farm loses nothing.
+                expect(await counts(theirs)).toEqual(one);
+                expect(await globalPrisma.assistantTurn.count({ where: { tenantId } })).toBe(1);
+            } finally {
+                await globalPrisma.userSession.deleteMany({ where: { tenantId } });
+                await globalPrisma.pushSubscription.deleteMany({ where: { tenantId } });
+                await globalPrisma.assistantConversation.deleteMany({ where: { tenantId } });
+                await globalPrisma.userInterest.deleteMany({ where: { tenantId } });
+                await globalPrisma.notificationOutbox.deleteMany({ where: { tenantId } });
+                await globalPrisma.tenantInvite.deleteMany({ where: { tenantId } });
+                await globalPrisma.tenant.deleteMany({ where: { id: tenantId } });
+            }
+        });
+
         it('empties the identifying content and KEEPS the row', async () => {
             const { id, email } = await makeUser();
 

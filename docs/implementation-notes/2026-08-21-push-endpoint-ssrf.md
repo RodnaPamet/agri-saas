@@ -92,3 +92,12 @@ shifted, with no assert. A mutation proof that does not verify the mutation
 landed is the same failure class as `npx tsc | tail -2; echo $?` reporting
 `tail`'s status: green, and measuring nothing. Every mutation here now asserts
 its own application before the suite runs.
+
+## Update 2026-12-22 — the host half is an allowlist, and the library only builds
+
+`checkPushEndpoint` now admits the known push services (FCM, Mozilla, WNS,
+Apple) on the default port and nothing else, at subscribe and at send.
+`webpush.sendNotification` is no longer called: `generateRequestDetails` builds
+the request and `fetchPublicUrl` sends it, so the send has a total deadline, the
+response body is never buffered, and the address is vetted at connect time. A
+stored endpoint outside the list is skipped and logged, never pruned, as before.

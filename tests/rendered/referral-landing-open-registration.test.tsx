@@ -13,7 +13,6 @@
  * Real English copy from the catalogue: a key-echo mock would pass while the
  * wrong SENTENCE is shown, which is the defect this page can have.
  */
-import * as React from 'react';
 import { render, screen, cleanup } from '@testing-library/react';
 
 import { setViewport, restoreViewport } from './viewport';
@@ -86,7 +85,7 @@ describe.each(['mobile', 'desktop'] as const)('on %s', (viewport) => {
         expect(screen.queryByText(EN.openBody)).toBeNull();
         expect(screen.queryByText(EN.callBackInstead)).toBeNull();
         const start = screen.getByRole('link', { name: EN.haveKey });
-        expect(start).toHaveAttribute('href', '/start');
+        expect(start).toHaveAttribute('href', '/r/live01/start');
         expect(screen.queryByRole('link', { name: EN.register })).toBeNull();
         expect(document.getElementById('referral-lead-form')).not.toBeNull();
     });
@@ -96,7 +95,7 @@ describe.each(['mobile', 'desktop'] as const)('on %s', (viewport) => {
         await renderPage();
 
         const start = screen.getByRole('link', { name: EN.register });
-        expect(start).toHaveAttribute('href', '/start');
+        expect(start).toHaveAttribute('href', '/r/live01/start');
         expect(screen.getByText(EN.openBody)).toBeInTheDocument();
         expect(screen.getByText(EN.callBackInstead)).toBeInTheDocument();
         // The page no longer says a key is needed…

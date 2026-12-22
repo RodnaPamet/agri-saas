@@ -39,6 +39,14 @@ export interface UserContext {
      * guessing one.
      */
     userSessionId?: string;
+
+    /**
+     * Farms whose second factor this session still owes. `getUserCtx` does not
+     * refuse on it, because a person's own pages stay open on the phone; an
+     * act that would reach into those farms must
+     * (`assertNoSecondFactorOwed`).
+     */
+    mfaPendingTenantIds?: string[];
 }
 
 export interface RequestContext {

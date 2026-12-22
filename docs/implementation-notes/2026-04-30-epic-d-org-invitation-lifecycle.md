@@ -2,6 +2,9 @@
 
 **Commit:** _(pending)_
 
+> **Since 2026-12-21 the direct add is gone.** `POST /members` issues the same
+> invite as `/invites`; a person joins only by accepting one.
+
 Closes the org-onboarding gap. Before this PR, the only ways to join
 an org were (1) self-service org creation (you create the org, you're
 ORG_ADMIN of it) and (2) the platform-admin direct-add path
@@ -162,9 +165,8 @@ since Epic 1; orgs lacked the equivalent.
 ## Production vs non-production behavior
 
 - **Production**: invite-gated onboarding only. New OrgMemberships
-  arrive through (a) `addOrgMember` (admin direct-add by user id),
-  (b) `redeemOrgInvite` (token-bound, email-bound), or (c) self-
-  service org creation (you create the org, you're its sole
+  arrive through (a) `redeemOrgInvite` (token-bound, email-bound) or
+  (b) self-service org creation (you create the org, you're its sole
   ORG_ADMIN). NO auto-join paths.
 - **Development/test**: identical behavior. There is no dev-time
   "skip the invite" override. Local seeds use platform-admin tenant

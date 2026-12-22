@@ -266,6 +266,18 @@ export const env = createEnv({
          * boot disk, shared with two other products.
          */
         DOCUMENT_STORAGE_LIMIT_BYTES: z.coerce.number().int().positive().optional(),
+        /**
+         * How many farms one person may actively own (`farm-limit.ts`). The
+         * default, 10, lives in code for the same reason as the ceiling above.
+         * Unset is a bound, never unlimited.
+         */
+        MAX_FARMS_PER_PERSON: z.coerce.number().int().positive().optional(),
+        /**
+         * Per-tenant byte ceiling over ALL stored files, documents included.
+         * Optional with no default for the reason above; the default (5 GiB)
+         * lives in `src/lib/upload/storage-quota.ts`.
+         */
+        TENANT_STORAGE_LIMIT_BYTES: z.coerce.number().int().positive().optional(),
         FILE_ALLOWED_MIME: z.string().optional(),
 
         // Cloud Storage (S3/R2/MinIO)
@@ -404,8 +416,6 @@ export const env = createEnv({
         APP_URL: z.string().url().optional(),
 
         // AI Risk Assessment
-        OPENROUTER_API_KEY: z.string().optional(),
-        OPENROUTER_MODEL: z.string().optional(),
 
         // ── Soil integration (#37) ──
         // Per-parcel soil comes from ISRIC SoilGrids (open, CC-BY 4.0).
@@ -632,6 +642,20 @@ export const env = createEnv({
         //                               Ignored in SaaS mode, where the plan
         //                               ladder decides.
         AI_MONTHLY_TOKEN_CAP: z.coerce.number().int().positive().optional(),
+        //   AI_DEPLOYMENT_TOKENS_MONTHLY — ceiling on what ALL farms use
+        //                               together in a UTC month. Unset means
+        //                               50,000,000. A string, like
+        //                               PLATFORM_AI_TOKENS_MONTHLY: a typo
+        //                               falls back to the default and is
+        //                               logged instead of refusing to boot.
+        AI_DEPLOYMENT_TOKENS_MONTHLY: z.string().optional(),
+        //   EXCHANGE_MAX_ACTIVE_LISTINGS — SELF-HOSTED ceiling on ACTIVE
+        //                               exchange listings per farm. Same rule
+        //                               as the cap above: unset means the
+        //                               default in `entitlements.ts` (100),
+        //                               never unlimited, and it is ignored in
+        //                               SaaS mode.
+        EXCHANGE_MAX_ACTIVE_LISTINGS: z.coerce.number().int().positive().optional(),
         // ── Dhenu2 A/B eval hook (feat/ai-guardrails, OPTIONAL) ──
         // When set to a base URL + model (`<baseURL>|<model>`), the offline
         // eval harness runs the agronomy suites a SECOND time against this
@@ -959,6 +983,8 @@ export const env = createEnv({
         FILE_STORAGE_ROOT: process.env.FILE_STORAGE_ROOT,
         FILE_MAX_SIZE_BYTES: process.env.FILE_MAX_SIZE_BYTES,
         DOCUMENT_STORAGE_LIMIT_BYTES: process.env.DOCUMENT_STORAGE_LIMIT_BYTES,
+        MAX_FARMS_PER_PERSON: process.env.MAX_FARMS_PER_PERSON,
+        TENANT_STORAGE_LIMIT_BYTES: process.env.TENANT_STORAGE_LIMIT_BYTES,
         FILE_ALLOWED_MIME: process.env.FILE_ALLOWED_MIME,
 
         STORAGE_PROVIDER: process.env.STORAGE_PROVIDER,
@@ -995,8 +1021,6 @@ export const env = createEnv({
         STRIPE_PRICE_ID_ENTERPRISE: process.env.STRIPE_PRICE_ID_ENTERPRISE,
         APP_URL: process.env.APP_URL,
 
-        OPENROUTER_API_KEY: process.env.OPENROUTER_API_KEY,
-        OPENROUTER_MODEL: process.env.OPENROUTER_MODEL,
         SOIL_PROVIDER: process.env.SOIL_PROVIDER,
         SOIL_BASE_URL: process.env.SOIL_BASE_URL,
         EC_AGRIFOOD_BASE_URL: process.env.EC_AGRIFOOD_BASE_URL,
@@ -1029,6 +1053,8 @@ export const env = createEnv({
         AI_EMBED_CACHE_TTL_SECONDS: process.env.AI_EMBED_CACHE_TTL_SECONDS,
         AI_RATE_LIMIT_PER_MIN: process.env.AI_RATE_LIMIT_PER_MIN,
         AI_MONTHLY_TOKEN_CAP: process.env.AI_MONTHLY_TOKEN_CAP,
+        AI_DEPLOYMENT_TOKENS_MONTHLY: process.env.AI_DEPLOYMENT_TOKENS_MONTHLY,
+        EXCHANGE_MAX_ACTIVE_LISTINGS: process.env.EXCHANGE_MAX_ACTIVE_LISTINGS,
         AI_EVAL_AB_BACKEND: process.env.AI_EVAL_AB_BACKEND,
         AGRO_DATASTREAMS_ENABLED: process.env.AGRO_DATASTREAMS_ENABLED,
         GEE_PROJECT_ID: process.env.GEE_PROJECT_ID,

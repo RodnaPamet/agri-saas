@@ -140,12 +140,30 @@ const PRIVILEGED_ROOTS: ReadonlyArray<{
         why: 'RAG Q&A over the knowledge base — an LLM-cost surface that ' +
             'warrants an audited AUTHZ_DENIED trail on top of its rate limit.',
     },
+    // The two evidence byte routes, narrowly: the rest of `evidence` stays on
+    // the usecase's coarse checks. These carry the flags a custom role can
+    // switch off (`evidence.download`, `evidence.upload`).
+    {
+        relPath: 'src/app/api/t/[tenantSlug]/evidence/files',
+        why: 'Serves the bytes of any stored file by id, so `evidence.download` is enforced and a refusal is audited.',
+    },
+    {
+        relPath: 'src/app/api/t/[tenantSlug]/evidence/uploads',
+        why: 'Stores a file as evidence, so `evidence.upload` is enforced and a refusal is audited.',
+    },
     // «Предположение на ИИ» (P10.8). The same class as `knowledge/ask`: a paid
     // vision call per request, so the same audited gate on top of its limit.
     {
         relPath: 'src/app/api/t/[tenantSlug]/photo-hint',
         why: 'AI photo hint — a paid vision call per POST against the farm ' +
             'budget, so an audited AUTHZ_DENIED trail on top of PHOTO_HINT_LIMIT.',
+    },
+    // «Обясни» (#3773). Scoped to this directory only: the rest of `locations`
+    // stays on the usecase-layer gate.
+    {
+        relPath: 'src/app/api/t/[tenantSlug]/locations/[id]/warning-explanation',
+        why: 'AI explanation of a weather warning — a paid model call per POST, ' +
+            'so an audited AUTHZ_DENIED trail on top of its rate limit.',
     },
 ];
 

@@ -40,6 +40,10 @@ const REFERRAL_SURFACE = [
     'src/app/api/public/referrals/open/route.ts',
     'src/app/r/[code]/page.tsx',
     'src/app/r/[code]/ReferralOpenBeacon.tsx',
+    // The «Регистрирайте стопанство» redirect: sets the attribution cookie,
+    // grants nothing (owner ruling 2026-12-21).
+    'src/app/r/[code]/start/route.ts',
+    'src/lib/referrals/cookie.ts',
     'src/app/t/[tenantSlug]/(app)/invite-farmer/page.tsx',
     'src/app/t/[tenantSlug]/(app)/invite-farmer/InviteFarmerClient.tsx',
     // §1b — the farm-owner lead: a phone number for staff, never a grant.

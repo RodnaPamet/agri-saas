@@ -26,6 +26,7 @@ import { NextRequest } from 'next/server';
 import { getTenantCtx } from '@/app-layer/context';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { resolveCadastreSource } from '@/lib/geo/cadastre-source';
+import { readBytesCapped } from '@/lib/http/capped-body';
 import {
     buildCadastreWmsUrl,
     buildCadastreArcgisExportUrl,
@@ -38,6 +39,10 @@ import { getCacheRedis } from '@/lib/redis';
 
 const TILE_CACHE_TTL_SECONDS = 604_800; // 7 days — parcel boundaries are stable
 const IMMUTABLE_CACHE = 'public, max-age=604800, immutable';
+/** A map draws dozens of tiles at once, so a slow upstream must let go quickly. */
+const UPSTREAM_TIMEOUT_MS = 10_000;
+/** A 256 px PNG is tens of kilobytes. */
+const MAX_TILE_BYTES = 2 * 1024 * 1024;
 
 /** Empty-tile response — MapLibre treats 204 as "no tile here" and moves on. */
 function emptyTile(): Response {
@@ -113,18 +118,21 @@ export const GET = withApiErrorHandling(
         }
 
         let res: globalThis.Response;
+        let body: Buffer<ArrayBuffer>;
         try {
             // Server-side fetch: never forward the caller's cookies/credentials
             // to the upstream (the licence is IP-bound to this VM, not the user).
-            res = await fetch(upstream, { headers: upstreamHeaders });
+            // The deadline covers the body, so the read sits inside this try.
+            res = await fetch(upstream, {
+                headers: upstreamHeaders,
+                signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+            });
+            // Upstream miss / error → empty tile so the map degrades gracefully.
+            if (!res.ok || res.status === 204) return emptyTile();
+            body = await readBytesCapped(res, MAX_TILE_BYTES);
         } catch {
             return emptyTile();
         }
-
-        // Upstream miss / error → empty tile so the map degrades gracefully.
-        if (!res.ok || res.status === 204) return emptyTile();
-
-        const body = Buffer.from(await res.arrayBuffer());
         if (body.byteLength === 0) return emptyTile();
 
         if (redis) {

@@ -39,6 +39,7 @@
 import type { Readable } from 'node:stream';
 
 import type { RequestContext } from '../types';
+import { recordingStoredObjects } from '@/lib/upload/storage-quota';
 import { FileRepository } from '../repositories/FileRepository';
 import { ingestUploadedFile } from '@/lib/upload/ingest';
 import { runInTenantContext, type PrismaTx } from '@/lib/db-context';
@@ -146,108 +147,115 @@ export async function uploadFarmBrandMedia(
                   },
     });
 
-    return runInTenantContext(ctx, async (db) => {
-        const fileRecord = await FileRepository.createPending(db, ctx, {
-            pathKey: ingested.pathKey,
-            originalName: ingested.originalName,
-            mimeType: ingested.mimeType,
-            sizeBytes: ingested.sizeBytes,
-            sha256: ingested.sha256,
-            storageProvider: ingested.storageProvider,
-            bucket: ingested.bucket,
-            domain: ingested.domain,
-        });
-        await FileRepository.markStored(db, ctx, fileRecord.id, ingested.scanStatus);
+    const thumbKey = buildTenantObjectKey(
+        ctx.tenantId,
+        FARM_MEDIA_DOMAIN,
+        `thumb-${ingested.originalName}`,
+    );
 
-        await logEvent(db, ctx, {
-            action: 'CREATE',
-            entityType: 'FileRecord',
-            entityId: fileRecord.id,
-            details: 'Uploaded a profile image',
-            detailsJson: { category: 'entity_lifecycle', entityName: 'FarmBrandMedia', operation: 'created' },
-        });
-
-        logger.info('farm-brand-media.stored', {
-            component: 'farm-brand-media',
-            tenantId: ctx.tenantId,
-            // BOTH sizes: the strip re-encodes, so a stored size alone cannot
-            // answer "was this a 3 MB phone photo or an already-small image".
-            uploadedBytes: file.size,
-            bytes: ingested.sizeBytes,
-            scanStatus: ingested.scanStatus,
-        });
-
-        // ── the display-sized derivative — #2062 ──
-        //
-        // Derived from `ingested.buffer`, the bytes the CALLER sent, rather
-        // than from the stored 1600px result. Both are legitimate; this one is
-        // chosen because re-encoding an already-lossy JPEG compounds the
-        // artefacts, and the caller's original is the best source available.
-        //
-        // No second AV scan, and that is a deliberate call rather than an
-        // omission: these exact bytes were scanned on arrival a few lines up,
-        // and what is written here is OUR re-encode of them, not anything the
-        // caller supplied. Scanning a buffer sharp just produced would be
-        // scanning our own output.
-        //
-        // It goes through `stripImageMetadata` like the original, so the
-        // thumbnail carries the same EXIF/GPS guarantee. A derivative that
-        // skipped the strip would be the leak the original avoided, published
-        // on the more visible of the two surfaces.
+    // ── the display-sized derivative — #2062 ──
+    //
+    // Derived from `ingested.buffer`, the bytes the CALLER sent, rather
+    // than from the stored 1600px result. Both are legitimate; this one is
+    // chosen because re-encoding an already-lossy JPEG compounds the
+    // artefacts, and the caller's original is the best source available.
+    //
+    // No second AV scan, and that is a deliberate call rather than an
+    // omission: these exact bytes were scanned on arrival by the ingest,
+    // and what is written here is OUR re-encode of them, not anything the
+    // caller supplied. Scanning a buffer sharp just produced would be
+    // scanning our own output.
+    //
+    // It goes through `stripImageMetadata` like the original, so the
+    // thumbnail carries the same EXIF/GPS guarantee. A derivative that
+    // skipped the strip would be the leak the original avoided, published
+    // on the more visible of the two surfaces.
+    //
+    // Made BEFORE the transaction: it decodes an image and writes to storage,
+    // and neither belongs inside an open one, which holds a pool connection
+    // and the farm's storage lock while it waits for a decode slot.
+    return recordingStoredObjects(ctx.tenantId, [ingested.pathKey, thumbKey], async () => {
         const { bytes: thumbBytes } = await stripImageMetadata(
             ingested.buffer,
             ingested.mimeType,
             { component: 'farm-brand-media', maxDimension: FARM_MEDIA_THUMB_DIMENSION, refuseMultiPage: true },
         );
-        const thumbKey = buildTenantObjectKey(
-            ctx.tenantId,
-            FARM_MEDIA_DOMAIN,
-            `thumb-${ingested.originalName}`,
-        );
         const thumbWrite = await getStorageProvider().write(thumbKey, thumbBytes, {
             mimeType: ingested.mimeType,
         });
 
-        const thumbRecord = await FileRepository.createPending(db, ctx, {
-            pathKey: thumbKey,
-            originalName: ingested.originalName,
-            mimeType: ingested.mimeType,
-            sizeBytes: thumbWrite.sizeBytes,
-            sha256: thumbWrite.sha256,
-            storageProvider: ingested.storageProvider,
-            bucket: ingested.bucket,
-            domain: FARM_MEDIA_DOMAIN,
-        });
-        // The pairing, and the only thing that records it. Set AFTER the row
-        // exists because `createPending` does not take it — a narrower change
-        // than widening that shared repository method for one caller.
-        await db.fileRecord.update({
-            where: { id: thumbRecord.id },
-            data: { derivedFromSha256: ingested.sha256 },
-        });
-        await FileRepository.markStored(db, ctx, thumbRecord.id, ingested.scanStatus);
+        return runInTenantContext(ctx, async (db) => {
+            const fileRecord = await FileRepository.createPending(db, ctx, {
+                pathKey: ingested.pathKey,
+                originalName: ingested.originalName,
+                mimeType: ingested.mimeType,
+                sizeBytes: ingested.sizeBytes,
+                sha256: ingested.sha256,
+                storageProvider: ingested.storageProvider,
+                bucket: ingested.bucket,
+                domain: ingested.domain,
+            });
+            await FileRepository.markStored(db, ctx, fileRecord.id, ingested.scanStatus);
 
-        logger.info('farm-brand-media.stored', {
-            component: 'farm-brand-media',
-            tenantId: ctx.tenantId,
-            // BOTH sizes: the strip re-encodes, so a stored size alone cannot
-            // answer "was this a 3 MB phone photo or an already-small image".
-            uploadedBytes: file.size,
-            bytes: ingested.sizeBytes,
-            thumbBytes: thumbWrite.sizeBytes,
-            scanStatus: ingested.scanStatus,
-        });
+            await logEvent(db, ctx, {
+                action: 'CREATE',
+                entityType: 'FileRecord',
+                entityId: fileRecord.id,
+                details: 'Uploaded a profile image',
+                detailsJson: { category: 'entity_lifecycle', entityName: 'FarmBrandMedia', operation: 'created' },
+            });
 
-        // The ORIGINAL's hash. That is what `FarmBrand.photoMediaHashes`
-        // holds and what the editor echoes back on save — the thumbnail is an
-        // implementation detail of how the public page renders, and a client
-        // that knew both would have to decide between them.
-        return {
-            hash: ingested.sha256,
-            mimeType: ingested.mimeType,
-            sizeBytes: ingested.sizeBytes,
-            fileRecordId: fileRecord.id,
-        };
+            logger.info('farm-brand-media.stored', {
+                component: 'farm-brand-media',
+                tenantId: ctx.tenantId,
+                // BOTH sizes: the strip re-encodes, so a stored size alone cannot
+                // answer "was this a 3 MB phone photo or an already-small image".
+                uploadedBytes: file.size,
+                bytes: ingested.sizeBytes,
+                scanStatus: ingested.scanStatus,
+            });
+
+            const thumbRecord = await FileRepository.createPending(db, ctx, {
+                pathKey: thumbKey,
+                originalName: ingested.originalName,
+                mimeType: ingested.mimeType,
+                sizeBytes: thumbWrite.sizeBytes,
+                sha256: thumbWrite.sha256,
+                storageProvider: ingested.storageProvider,
+                bucket: ingested.bucket,
+                domain: FARM_MEDIA_DOMAIN,
+            });
+            // The pairing, and the only thing that records it. Set AFTER the row
+            // exists because `createPending` does not take it — a narrower change
+            // than widening that shared repository method for one caller.
+            await db.fileRecord.update({
+                where: { id: thumbRecord.id },
+                data: { derivedFromSha256: ingested.sha256 },
+            });
+            await FileRepository.markStored(db, ctx, thumbRecord.id, ingested.scanStatus);
+
+            logger.info('farm-brand-media.stored', {
+                component: 'farm-brand-media',
+                tenantId: ctx.tenantId,
+                // BOTH sizes: the strip re-encodes, so a stored size alone cannot
+                // answer "was this a 3 MB phone photo or an already-small image".
+                uploadedBytes: file.size,
+                bytes: ingested.sizeBytes,
+                thumbBytes: thumbWrite.sizeBytes,
+                scanStatus: ingested.scanStatus,
+            });
+
+            // The ORIGINAL's hash. That is what `FarmBrand.photoMediaHashes`
+            // holds and what the editor echoes back on save — the thumbnail is an
+            // implementation detail of how the public page renders, and a client
+            // that knew both would have to decide between them.
+            return {
+                hash: ingested.sha256,
+                mimeType: ingested.mimeType,
+                sizeBytes: ingested.sizeBytes,
+                fileRecordId: fileRecord.id,
+            };
+        });
     });
 }
 

@@ -42,7 +42,8 @@ jest.mock('@/app-layer/policies/common', () => ({ assertCanWrite: jest.fn() }));
 const readInvoiceMock = jest.fn();
 jest.mock('@/app-layer/ai/invoice-reader', () => ({
     readInvoice: (...a: unknown[]) => readInvoiceMock(...a),
-    isReadableInvoiceMedia: () => true,
+    isPdf: (mime: string) => mime === 'application/pdf',
+    isReadableInvoiceMedia: (mime: string) => mime === 'application/pdf' || mime.startsWith('image/'),
     invoiceReaderAvailable: () => true,
 }));
 
@@ -71,18 +72,32 @@ jest.mock('@/app-layer/repositories/FileRepository', () => ({
 
 jest.mock('@/app-layer/usecases/cost-entry', () => ({ assertUsableInvoice: jest.fn() }));
 
+/** What storage answers with. A real PDF, because its pages are counted. */
+let mockStoredBytes: Buffer = Buffer.from('not set');
 jest.mock('@/lib/storage', () => ({
     getProviderByName: () => ({
         readStream: () => {
             const { Readable } = jest.requireActual('stream');
-            return Readable.from([Buffer.from('PDFBYTES')]);
+            return Readable.from([mockStoredBytes]);
         },
     }),
 }));
 
 jest.mock('@/lib/soft-delete', () => ({ withDeleted: (a: unknown) => a }));
 
-import { scanInvoice } from '@/app-layer/usecases/invoice-scan';
+import { PDFDocument } from 'pdf-lib';
+
+import { MAX_INVOICE_PAGES, scanInvoice } from '@/app-layer/usecases/invoice-scan';
+
+async function pdfOf(pages: number): Promise<Buffer> {
+    const doc = await PDFDocument.create();
+    for (let i = 0; i < pages; i += 1) doc.addPage([200, 200]);
+    return Buffer.from(await doc.save());
+}
+let onePagePdf: Buffer;
+beforeAll(async () => {
+    onePagePdf = await pdfOf(1);
+});
 
 const ctx = (): RequestContext =>
     ({ tenantId: 't-1', userId: 'u-1', role: 'OWNER', permissions: {}, appPermissions: {} }) as unknown as RequestContext;
@@ -114,6 +129,7 @@ function okRead(lines: Record<string, unknown>[], unreadable = 0) {
 
 beforeEach(() => {
     jest.clearAllMocks();
+    mockStoredBytes = onePagePdf;
     ingestMock.mockResolvedValue({
         pathKey: 'invoices/x.pdf',
         originalName: 'x.pdf',
@@ -316,6 +332,41 @@ describe('what cannot be read', () => {
     });
 });
 
+describe('a PDF is bounded by its PAGES, not only its bytes', () => {
+    it('reads a PDF at the page cap', async () => {
+        mockStoredBytes = await pdfOf(MAX_INVOICE_PAGES);
+        await expect(scanInvoice(ctx(), { file: aFile() })).resolves.toMatchObject({
+            invoiceFileId: 'file-1',
+        });
+        expect(readInvoiceMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('refuses one page more before the budget or the model is touched', async () => {
+        mockStoredBytes = await pdfOf(MAX_INVOICE_PAGES + 1);
+        await expect(scanInvoice(ctx(), { file: aFile() })).rejects.toMatchObject({
+            code: 'INVOICE_SCAN_TOO_MANY_PAGES',
+            status: 413,
+            params: { limitPages: MAX_INVOICE_PAGES, invoiceFileId: 'file-1' },
+        });
+        expect(assertAiBudgetMock).not.toHaveBeenCalled();
+        expect(readInvoiceMock).not.toHaveBeenCalled();
+    });
+
+    it('refuses a PDF whose pages cannot be counted, and spends nothing', async () => {
+        mockStoredBytes = Buffer.from('%PDF-1.5 damaged');
+        await expect(scanInvoice(ctx(), { file: aFile() })).rejects.toMatchObject({
+            code: 'INVOICE_NOT_RECOGNISED',
+        });
+        expect(readInvoiceMock).not.toHaveBeenCalled();
+    });
+
+    it('does not count pages of a photo', async () => {
+        mockStoredBytes = Buffer.from('jpeg bytes');
+        ingestMock.mockResolvedValue({ ...(await ingestMock()), mimeType: 'image/jpeg' });
+        await expect(scanInvoice(ctx(), { file: aFile() })).resolves.toBeDefined();
+    });
+});
+
 describe('the AI budget is both ASSERTED and RECORDED', () => {
     it('asserts the budget before the model is called', async () => {
         const order: string[] = [];
@@ -352,6 +403,15 @@ describe('the AI budget is both ASSERTED and RECORDED', () => {
 });
 
 describe('the fileId path', () => {
+    it('refuses a type it cannot read from inside the ingest, so nothing is stored for it', async () => {
+        await scanInvoice(ctx(), { file: new File([new Uint8Array([1])], 'f.pdf', { type: 'application/pdf' }) });
+        const { extraCheck } = ingestMock.mock.calls[0][2];
+        expect(extraCheck({ mimeType: 'application/pdf', originalName: 'f.pdf' })).toBeNull();
+        expect(() => extraCheck({ mimeType: 'text/csv', originalName: 'f.csv' })).toThrow(
+            expect.objectContaining({ code: 'INVOICE_SCAN_MEDIA_UNSUPPORTED', status: 415 }),
+        );
+    });
+
     it('reads an already-stored invoice without ingesting again', async () => {
         db.fileRecord.findFirst.mockResolvedValue({
             id: 'f-7',

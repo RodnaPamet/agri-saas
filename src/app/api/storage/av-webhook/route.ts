@@ -18,6 +18,7 @@ import crypto from 'crypto';
 import prisma from '@/lib/prisma';
 import { logger } from '@/lib/observability/logger';
 import { jsonResponse } from '@/lib/api-response';
+import { BodyTooLargeError, readTextCapped, WEBHOOK_MAX_BODY_BYTES } from '@/lib/http/capped-body';
 import { appendAuditEntry } from '@/lib/audit/audit-writer';
 
 // Use shared prisma instance to ensure audit middleware is active
@@ -67,7 +68,7 @@ const VALID_STATUSES = ['clean', 'infected', 'skipped'] as const;
 
 export async function POST(req: NextRequest) {
     try {
-        const rawBody = await req.text();
+        const rawBody = await readTextCapped(req, WEBHOOK_MAX_BODY_BYTES);
 
         // ─── Authenticate webhook ───
         const secret = getWebhookSecret();
@@ -217,6 +218,9 @@ export async function POST(req: NextRequest) {
         });
 
     } catch (err) {
+        if (err instanceof BodyTooLargeError) {
+            return jsonResponse({ error: 'Payload too large' }, { status: 413 });
+        }
         logger.error('AV webhook: unexpected error', {
             component: 'av-webhook',
             err: err instanceof Error ? err : new Error(String(err)),

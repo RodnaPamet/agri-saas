@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * «Заявки за достъп» — the console half of P10.5 §1b.
+ * «Заявки за обаждане» — the console half of P10.5 §1b.
  *
  * A lead is a phone number held only so that somebody can ring it, so the
  * screen has two verbs: mark it contacted, and delete it once dealt with.

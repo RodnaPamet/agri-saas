@@ -16,10 +16,11 @@
  * server component with no Edge constraint and must show EVERY
  * workspace the user belongs to.
  */
-import { auth, signOut } from '@/auth';
+import { auth } from '@/auth';
 import { redirect } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 import prisma from '@/lib/prisma';
+import { SignOutButton } from '@/components/auth/SignOutButton';
 import { Heading } from '@/components/ui/typography';
 import { redirectIfSuspended } from '@/lib/auth/suspension-page';
 
@@ -104,19 +105,9 @@ export default async function TenantsPage() {
                     ))}
                 </div>
                 <div className="mt-6 text-center">
-                    <form
-                        action={async () => {
-                            'use server';
-                            await signOut({ redirectTo: '/login' });
-                        }}
-                    >
-                        <button
-                            type="submit"
-                            className="text-sm text-content-muted hover:text-content-default transition-colors"
-                        >
-                            {t('signOut')}
-                        </button>
-                    </form>
+                    <SignOutButton className="text-sm text-content-muted hover:text-content-default transition-colors">
+                        {t('signOut')}
+                    </SignOutButton>
                 </div>
             </div>
         </main>
