@@ -130,21 +130,26 @@ export async function createInviteToken(
             },
         });
 
+        // The invitation's ID and DOMAIN, never the address (2026-12-22):
+        // audit rows outlive an erasure and cannot be rewritten in a hash
+        // chain. The audit screen shows the address while the invitation
+        // row still exists (`listAuditLogs`).
+        const invitedDomain = invitedDomainOf(normalizedEmail) ?? '—';
         await logEvent(db, ctx, {
             action: 'MEMBER_INVITED',
             entityType: 'TenantInvite',
             entityId: inv.id,
-            details: `Invited ${normalizedEmail} as ${input.role}`,
+            details: `Invited ${inv.id} as ${input.role}`,
             detailsJson: {
                 category: 'entity_lifecycle',
                 entityName: 'TenantInvite',
                 operation: 'created',
                 after: {
-                    email: normalizedEmail,
+                    invitedDomain,
                     role: input.role,
                     expiresAt: expiresAt.toISOString(),
                 },
-                summary: `Invited ${normalizedEmail} as ${input.role}`,
+                summary: `Invited a ${invitedDomain} address as ${input.role}`,
             },
         });
 
@@ -193,12 +198,12 @@ export async function revokeInvite(
             action: 'MEMBER_INVITE_REVOKED',
             entityType: 'TenantInvite',
             entityId: revoked.id,
-            details: `Revoked invite for ${invite.email}`,
+            details: `Revoked the invitation for ${invite.id}`,
             detailsJson: {
                 category: 'entity_lifecycle',
                 entityName: 'TenantInvite',
                 operation: 'deleted',
-                summary: `Revoked invite for ${invite.email}`,
+                summary: 'Invitation revoked',
             },
         });
     });
@@ -245,12 +250,12 @@ export async function bulkRevokeInvite(
                 action: 'MEMBER_INVITE_REVOKED',
                 entityType: 'TenantInvite',
                 entityId: invite.id,
-                details: `Revoked invite for ${invite.email}`,
+                details: `Revoked the invitation for ${invite.id}`,
                 detailsJson: {
                     category: 'entity_lifecycle',
                     entityName: 'TenantInvite',
                     operation: 'deleted',
-                    summary: `Revoked invite for ${invite.email}`,
+                    summary: 'Invitation revoked',
                 },
             });
         }

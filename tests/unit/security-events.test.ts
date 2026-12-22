@@ -75,16 +75,18 @@ describe('recordLoginSuccess', () => {
             userId: string;
             action: string;
             entity: string;
-            detailsJson: { auth: { method: string; identifierHash: string } };
+            detailsJson: { auth: { method: string; identifierHash?: string } };
         };
         expect(payload.tenantId).toBe('tnt_1');
         expect(payload.userId).toBe('usr_1');
         expect(payload.action).toBe(AUTH_ACTIONS.LOGIN_SUCCESS);
         expect(payload.entity).toBe('Auth');
         expect(payload.detailsJson.auth.method).toBe('credentials');
-        expect(payload.detailsJson.auth.identifierHash).toBe(
-            hashEmailForLog('alice@example.com'),
-        );
+        // No address and no digest of it in the hash-chained row
+        // (2026-12-22): the userId correlates, the log keeps the hash.
+        expect(payload.detailsJson.auth.identifierHash).toBeUndefined();
+        expect(JSON.stringify(payload)).not.toContain('alice@example.com');
+        expect(JSON.stringify(payload)).not.toContain(hashEmailForLog('alice@example.com'));
     });
 
     it('does NOT write audit when the user has no membership', async () => {

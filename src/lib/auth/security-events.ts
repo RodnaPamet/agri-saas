@@ -110,7 +110,6 @@ async function writeAudit(params: {
     action: AuthActionValue;
     userId: string;
     tenantId: string;
-    email: string;
     method: AuthEventBase['method'];
     reason?: string;
     requestId?: string;
@@ -129,9 +128,12 @@ async function writeAudit(params: {
                 category: 'custom',
                 auth: {
                     method: params.method,
-                    // Never write the raw email into the audit row — the
-                    // hash is enough for correlation across events.
-                    identifierHash: hashEmailForLog(params.email),
+                    // No address and no hash of it (2026-12-22). The row is
+                    // hash-chained, so whatever names the person here
+                    // outlives their erasure; `identifierHash` is an unkeyed
+                    // digest that anyone holding the address can recompute.
+                    // Every row here carries `userId`, which is what
+                    // correlates events; the operational log keeps the hash.
                     reason: params.reason,
                     ...params.extra,
                 },
@@ -171,7 +173,6 @@ export async function recordLoginSuccess(payload: AuthEventBase): Promise<void> 
         action: AUTH_ACTIONS.LOGIN_SUCCESS,
         userId,
         tenantId,
-        email: payload.email,
         method: payload.method,
         requestId: payload.requestId,
     });
@@ -207,7 +208,6 @@ export async function recordLoginFailure(payload: LoginFailurePayload): Promise<
                   : AUTH_ACTIONS.LOGIN_FAILURE,
         userId,
         tenantId,
-        email: payload.email,
         method: payload.method,
         reason: payload.reason,
         requestId: payload.requestId,
@@ -234,7 +234,6 @@ export async function recordEmailVerificationIssued(params: {
         action: AUTH_ACTIONS.EMAIL_VERIFICATION_ISSUED,
         userId: params.userId,
         tenantId,
-        email: params.email,
         method: 'credentials',
         requestId: params.requestId,
     });
@@ -260,7 +259,6 @@ export async function recordEmailVerified(params: {
         action: AUTH_ACTIONS.EMAIL_VERIFIED,
         userId: params.userId,
         tenantId,
-        email: params.email,
         method: 'credentials',
         requestId: params.requestId,
     });
@@ -290,7 +288,6 @@ export async function recordPasswordResetRequested(params: {
         action: AUTH_ACTIONS.PASSWORD_RESET_REQUESTED,
         userId: params.userId,
         tenantId,
-        email: params.email,
         method: 'credentials',
         requestId: params.requestId,
     });
@@ -315,7 +312,6 @@ export async function recordPasswordResetCompleted(params: {
         action: AUTH_ACTIONS.PASSWORD_RESET_COMPLETED,
         userId: params.userId,
         tenantId,
-        email: params.email,
         method: 'credentials',
         requestId: params.requestId,
     });
@@ -340,7 +336,6 @@ export async function recordPasswordChanged(params: {
         action: AUTH_ACTIONS.PASSWORD_CHANGED,
         userId: params.userId,
         tenantId,
-        email: params.email,
         method: 'credentials',
         requestId: params.requestId,
     });

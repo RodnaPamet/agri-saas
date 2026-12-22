@@ -70,6 +70,10 @@ const SCIM_ROLE_MAP: Record<string, 'READER' | 'EDITOR' | 'AUDITOR'> = {
 /**
  * Emit a structured SCIM audit event to the immutable audit log.
  * Uses actorType='SCIM' since SCIM operations have no user session.
+ *
+ * `entityId` is the USER's id, which names the person; never put their
+ * address or name into `details` (2026-12-22): the chain cannot be rewritten
+ * after an erasure, and the audit screen resolves the id when it is read.
  */
 async function emitScimAudit(
     tenantId: string,
@@ -281,7 +285,7 @@ export async function scimCreateUser(
                 });
 
                 await emitScimAudit(ctx.tenantId, 'SCIM_USER_REACTIVATED', existingUser.id, {
-                    email, previousStatus: existingMembership.status, role: existingMembership.role,
+                    previousStatus: existingMembership.status, role: existingMembership.role,
                     tokenLabel: ctx.tokenLabel,
                 });
 
@@ -346,7 +350,7 @@ export async function scimCreateUser(
     });
 
     await emitScimAudit(ctx.tenantId, 'SCIM_USER_CREATED', result.user.id, {
-        email, role, displayName, existingUser: false, tokenLabel: ctx.tokenLabel,
+        role, existingUser: false, tokenLabel: ctx.tokenLabel,
     });
 
     logger.info('SCIM created new user', { component: 'scim', userId: result.user.id, role });
@@ -399,12 +403,12 @@ export async function scimPatchUser(
                 changes.push(`active=${statusUpdate}`);
             } else if (path === 'displayname' || path === 'name.formatted') {
                 userUpdates.name = String(op.value);
-                changes.push(`displayName=${op.value}`);
+                changes.push('displayName');  // the field, never the name
             } else if (path === 'name.givenname') {
                 const currentParts = (membership.user.name || '').split(' ');
                 currentParts[0] = String(op.value);
                 userUpdates.name = currentParts.join(' ');
-                changes.push(`givenName=${op.value}`);
+                changes.push('givenName');
             } else if (path === 'name.familyname') {
                 const currentParts = (membership.user.name || '').split(' ');
                 if (currentParts.length > 1) {
@@ -413,7 +417,7 @@ export async function scimPatchUser(
                     currentParts.push(String(op.value));
                 }
                 userUpdates.name = currentParts.join(' ');
-                changes.push(`familyName=${op.value}`);
+                changes.push('familyName');
             } else if (path === 'roles') {
                 // Role mapping from SCIM — safe allow-list
                 const roles = op.value as Array<{ value: string }>;
@@ -439,12 +443,12 @@ export async function scimPatchUser(
                     }
                     if ('displayName' in val) {
                         userUpdates.name = String(val.displayName);
-                        changes.push(`displayName=${val.displayName}`);
+                        changes.push('displayName');
                     }
                     if ('name' in val && typeof val.name === 'object') {
                         const n = val.name as Record<string, string>;
                         userUpdates.name = [n.givenName, n.familyName].filter(Boolean).join(' ') || n.formatted;
-                        changes.push(`name=${userUpdates.name}`);
+                        changes.push('name');
                     }
                 }
             }
@@ -487,7 +491,7 @@ export async function scimPatchUser(
         : 'SCIM_USER_UPDATED';
 
     await emitScimAudit(ctx.tenantId, auditAction, userId, {
-        email: membership.user.email, changes,
+        changes,
         previousStatus: membership.status,
         newStatus: statusUpdate || membership.status,
         tokenLabel: ctx.tokenLabel,
@@ -552,7 +556,7 @@ export async function scimPutUser(
 
     const auditAction = newStatus === 'DEACTIVATED' ? 'SCIM_USER_DEACTIVATED' : 'SCIM_USER_UPDATED';
     await emitScimAudit(ctx.tenantId, auditAction, userId, {
-        displayName, active: input.active, previousStatus: membership.status,
+        active: input.active, previousStatus: membership.status,
         tokenLabel: ctx.tokenLabel,
     });
 
@@ -564,7 +568,7 @@ export async function scimPutUser(
 export async function scimDeleteUser(ctx: ScimContext, userId: string): Promise<boolean> {
     const membership = await prisma.tenantMembership.findFirst({
         where: { tenantId: ctx.tenantId, userId },
-        include: { user: { select: { email: true } } },
+        select: { id: true, status: true },
     });
 
     if (!membership) return false;
@@ -575,7 +579,6 @@ export async function scimDeleteUser(ctx: ScimContext, userId: string): Promise<
     });
 
     await emitScimAudit(ctx.tenantId, 'SCIM_USER_DEACTIVATED', userId, {
-        email: membership.user.email,
         previousStatus: membership.status,
         method: 'DELETE',
         tokenLabel: ctx.tokenLabel,

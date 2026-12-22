@@ -63,8 +63,8 @@ describe('shadowParseAuditDetails', () => {
     });
 
     it('logs NO value from the payload — the rule, asserted', () => {
-        // `detailsJson` carries operator-authored text, and `TenantSchema`
-        // declares an `ownerEmail`. Owner ruling: shapes only. This is the
+        // `detailsJson` carries operator-authored text, and an `ownerEmail`
+        // (no longer declared, 2026-12-22) is an address. Owner ruling: shapes only. This is the
         // case that keeps it true, including against zod's own `issue.message`,
         // which quotes the offending value for some codes.
         const spy = captureWarn();

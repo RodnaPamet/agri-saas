@@ -82,7 +82,7 @@ describe('Audit Redaction — redactSensitiveFields', () => {
     it('redacts password fields', () => {
         const result = redactSensitiveFields({
             name: 'Alice',
-            password: 'super-secret-123',
+            password: 'super-secret-123', // pragma: allowlist secret — a redaction test input, not a credential
         });
         expect(result).toEqual({
             name: 'Alice',
@@ -131,6 +131,25 @@ describe('Audit Redaction — redactSensitiveFields', () => {
             contentText: 'short content',
         });
         expect(result!.contentText).toMatch(/^\[BLOB len=\d+ sha256=[a-f0-9]+\.\.\.\]$/);
+    });
+
+    it('redacts a person\'s certificates on the membership AND inside a spray snapshot (2026-12-22)', () => {
+        const membership = redactSensitiveFields({
+            applicatorCertNo: 'APP-1', agronomistCertNo: 'AGR-1', agronomistName: 'Агроном', role: 'EDITOR',
+        });
+        expect(membership).toEqual({
+            applicatorCertNo: '[REDACTED]', agronomistCertNo: '[REDACTED]', agronomistName: '[REDACTED]', role: 'EDITOR',
+        });
+        const entry = redactSensitiveFields({
+            title: 'Пръскане',
+            conditionsJson: { operatorCertNo: 'OP-1', agronomistName: 'Агроном', agronomistCertNo: 'AGR-1', windMs: 3 },
+        });
+        expect(entry).toEqual({
+            title: 'Пръскане',
+            conditionsJson: { operatorCertNo: '[REDACTED]', agronomistName: '[REDACTED]', agronomistCertNo: '[REDACTED]', windMs: 3 },
+        });
+        // Anchored: a field that merely contains "name" is untouched.
+        expect(redactSensitiveFields({ name: 'Блок 1', displayName: 'Ферма' })).toEqual({ name: 'Блок 1', displayName: 'Ферма' });
     });
 
     it('handles nested objects recursively', () => {

@@ -241,17 +241,17 @@ export const MembershipSchema = z.object({
 /**
  * Tenant creation — #2109.
  *
- * `ownerEmail` is declared because the call site sends it, not because an
- * audit payload is a good place for an address. Worth a separate look: this
- * row is readable by anybody who can read the trail, and the owner's identity
- * is already carried by `ownerUserId`.
+ * `ownerEmail` WAS declared here because the call site sent it, with a note
+ * that an audit payload is no place for an address. It went on 2026-12-22:
+ * the row is hash-chained and outlives the owner's erasure, and the owner is
+ * already named by `ownerUserId`. A payload carrying it is now a shape
+ * mismatch, which is the point.
  */
 export const TenantSchema = z.object({
     category: z.literal('tenant'),
     name: z.string().min(1),
     slug: z.string().min(1),
     ownerUserId: z.string().min(1),
-    ownerEmail: z.string().optional(),
     source: z.string().optional(),
 }).strict();
 

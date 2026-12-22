@@ -147,7 +147,8 @@ export async function createTenantWithOwner(
             slug: tenantSlug!,
             name: tenantName!,
             ownerUserId: user.id,
-            ownerEmail: email,
+            // No `ownerEmail` (2026-12-22): the row outlives an erasure; the
+            // id is resolved when the log is read.
         },
     });
 

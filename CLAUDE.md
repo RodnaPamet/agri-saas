@@ -5735,6 +5735,17 @@ mechanism.
   the org list served it into a page's RSC payload for as long as #1450's fix
   covered only the farm one.
 - **Audit trail**: Call `logEvent()` from `src/app-layer/events/audit.ts` after mutating state. Entries are hash-chained — never write directly to the `AuditLog` table.
+  **Name a person by id, never by address (2026-12-22).** A hash-chained row
+  cannot be rewritten after its subject's erasure, so an e-mail address, a
+  hash of one, or a display name written into `details` / `detailsJson`
+  outlives the person for ever. Name a member by user id and an invitation by
+  its id or `invitedDomainOf`; the audit screen puts the name back at READ
+  time (`resolveAuditSubjects` in `usecases/auditLog.ts`) and shows
+  "(erased account)" after an erasure. Certificate fields are redacted from
+  change diffs in `audit-redact.ts`. `audit-rows-carry-no-addresses` derives
+  the writer population (the four chain writers plus any audit-named helper
+  that calls one), so a new helper like SCIM's is covered the day it exists.
+  Rows written before the rule still hold addresses and stay.
 - **Audit verbs: domain verbs are the deliberate majority, not a wart.**
   `AuditEventPayload.action` is a bare `string` with no enum, no registry
   and no guard, so the convention is the only thing holding it. Measured

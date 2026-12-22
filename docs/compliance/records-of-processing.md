@@ -240,6 +240,7 @@ Not running: gated on the runtime flag `moderation.notice-score`, default OFF, u
 | Basis | Art 6(1)(c)/(f) — **lawyer** |
 | Recipients | X1; SIEM stream only if configured (opaque actor id, no free text) |
 | Retention | **no automated deletion**; never rewritten on erasure |
+| Content (2026-12-22) | Rows written from 2026-12-22 name people by id only: no e-mail address, no hash of one, no display name, and plant-protection certificate fields are redacted from change diffs. The audit screen shows a member's name and address at read time while the account exists, and "(erased account)" after erasure. **Older rows** (before 2026-12-22) still hold the addresses of members and invitees in their text, and login events hold a short unkeyed hash of the address; they cannot be rewritten without breaking the hash chain and stay until a retention decision for audit trails is made |
 
 ### P15 — Insurance and supplier leads
 

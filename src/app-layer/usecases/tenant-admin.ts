@@ -246,7 +246,7 @@ export async function updateTenantMemberRole(
             action: 'MEMBER_ROLE_CHANGED',
             entityType: 'TenantMembership',
             entityId: updated.id,
-            details: `Role changed: ${oldRole} → ${input.role} for ${membership.user.email}`,
+            details: `Role changed: ${oldRole} → ${input.role} for member ${membership.user.id}`,
             detailsJson: {
                 category: 'status_change',
                 entityName: 'TenantMembership',
@@ -318,7 +318,7 @@ export async function updateMemberCertificates(
             action: 'MEMBER_CERTIFICATES_UPDATED',
             entityType: 'TenantMembership',
             entityId: updated.id,
-            details: `Updated plant-protection certificates for ${membership.user.email}`,
+            details: `Updated plant-protection certificates for member ${membership.user.id}`,
             detailsJson: {
                 category: 'entity_lifecycle',
                 entityName: 'TenantMembership',
@@ -403,7 +403,7 @@ export async function deactivateTenantMember(
             action: 'MEMBER_DEACTIVATED',
             entityType: 'TenantMembership',
             entityId: deactivated.id,
-            details: `Deactivated member: ${membership.user.email}`,
+            details: `Deactivated member ${membership.user.id}`,
             detailsJson: {
                 category: 'status_change',
                 entityName: 'TenantMembership',
@@ -472,7 +472,7 @@ export async function bulkDeactivateTenantMember(
                 action: 'MEMBER_DEACTIVATED',
                 entityType: 'TenantMembership',
                 entityId: m.id,
-                details: `Deactivated member: ${m.user.email} (bulk)`,
+                details: `Deactivated member ${m.user.id} (bulk)`,
                 detailsJson: {
                     category: 'status_change',
                     entityName: 'TenantMembership',
@@ -551,7 +551,7 @@ export async function bulkRemoveTenantMember(
                 action: 'MEMBER_REMOVED',
                 entityType: 'TenantMembership',
                 entityId: m.id,
-                details: `Removed member: ${m.user.email} (bulk)`,
+                details: `Removed member ${m.user.id} (bulk)`,
                 detailsJson: {
                     category: 'status_change',
                     entityName: 'TenantMembership',
@@ -612,7 +612,7 @@ export async function reactivateTenantMember(
             action: 'MEMBER_REACTIVATED',
             entityType: 'TenantMembership',
             entityId: reactivated.id,
-            details: `Reactivated member: ${membership.user.email}`,
+            details: `Reactivated member ${membership.user.id}`,
             detailsJson: {
                 category: 'status_change',
                 entityName: 'TenantMembership',
@@ -682,7 +682,7 @@ export async function removeTenantMember(
             action: 'MEMBER_REMOVED',
             entityType: 'TenantMembership',
             entityId: removed.id,
-            details: `Removed member: ${membership.user.email}`,
+            details: `Removed member ${membership.user.id}`,
             detailsJson: {
                 category: 'status_change',
                 entityName: 'TenantMembership',

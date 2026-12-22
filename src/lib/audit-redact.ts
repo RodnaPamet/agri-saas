@@ -105,6 +105,17 @@ const SENSITIVE_PATTERNS = [
     /^rawResponse$/i,
     /^completionText$/i,
     /^messages$/i,
+    // ── A person's plant-protection certificates (2026-12-22) ──
+    // `TenantMembership.applicatorCertNo` / `agronomistCertNo` /
+    // `agronomistName`, and the same values snapshotted into a spray entry's
+    // `LogEntry.conditionsJson` as `operatorCertNo` / `agronomistCertNo` /
+    // `agronomistName` (nested objects are walked, so the snapshot copy is
+    // covered too). Erasure clears them on the membership; an audit diff is
+    // hash-chained and could not be cleared after it, so the value never goes
+    // in. `changedFields` still records that the column changed. Anchored, so
+    // nothing else that merely contains "name" is touched.
+    /^(applicator|agronomist|operator)CertNo$/i,
+    /^agronomistName$/i,
 ];
 
 // ─── Large blob field patterns (content that should be summarized, not stored) ───

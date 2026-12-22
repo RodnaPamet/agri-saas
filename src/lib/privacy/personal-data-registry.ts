@@ -415,7 +415,10 @@ export const PERSONAL_DATA_REGISTRY: readonly PersonalDataEntry[] = [
             + 'Rewriting a row inside the chain breaks verification for every entry '
             + 'after it, so erasure must work AROUND the chain rather than through it '
             + '(#1597). Not exported: the chain records actions BY and ON many people, '
-            + 'and disclosing a row naming someone else is a disclosure about them.',
+            + 'and disclosing a row naming someone else is a disclosure about them. '
+            + 'Rows name people by id since 2026-12-22 (organisation invitations by the '
+            + 'invited DOMAIN); rows written before that may hold an invitee\'s address, '
+            + 'and stay, because the chain cannot be rewritten.',
     },
     {
         model: 'OrgMembership',
