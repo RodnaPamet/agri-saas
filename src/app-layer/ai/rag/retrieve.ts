@@ -84,6 +84,14 @@ export interface RetrieveOptions {
     query: string;
     /** Include the GLOBAL (tenantId NULL) licensed catalog. Default true. */
     includeGlobal?: boolean;
+    /**
+     * Include this farm's OWN articles (`tenantId = ctx.tenantId`). Default
+     * true. False when the person has not turned on «Асистентът да вижда
+     * данните на стопанството»: the farm's own articles are farm data, and
+     * excerpts of them would go to the AI provider with the question. Then
+     * only the shared catalogue is searched.
+     */
+    includeOwn?: boolean;
     /** Max chunks to return after merge + rank. Default 6. */
     topK?: number;
     /**
@@ -184,6 +192,9 @@ export async function retrieve(
     if (query.length === 0) return [];
 
     const includeGlobal = opts.includeGlobal !== false;
+    const includeOwn = opts.includeOwn !== false;
+    // Nothing to search — and never an unscoped read.
+    if (!includeGlobal && !includeOwn) return [];
     const topK = Math.max(1, Math.min(opts.topK ?? DEFAULT_TOP_K, 50));
     // Fetch a wider vector candidate set so the merge has material to rank,
     // then trim to topK. (The keyword branch reads `KEYWORD_OVERFETCH`.)
@@ -268,9 +279,11 @@ export async function retrieve(
     return runInTenantContext(ctx, async (db) => {
         // Defence-in-depth tenant filter (RLS already scopes; we restate it),
         // inlined in both branches' raw SQL for index use.
-        const tenantSql = includeGlobal
-            ? Prisma.sql`("tenantId" = ${ctx.tenantId} OR "tenantId" IS NULL)`
-            : Prisma.sql`"tenantId" = ${ctx.tenantId}`;
+        const tenantSql = !includeOwn
+            ? Prisma.sql`"tenantId" IS NULL`
+            : includeGlobal
+              ? Prisma.sql`("tenantId" = ${ctx.tenantId} OR "tenantId" IS NULL)`
+              : Prisma.sql`"tenantId" = ${ctx.tenantId}`;
 
         // ── (a) Keyword branch ──
         // One ILIKE per term, at most MAX_TERMS of them; no terms (a

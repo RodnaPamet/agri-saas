@@ -206,9 +206,14 @@ export async function requestPhotoHint(
             exposure: 'private',
         });
 
+        // An animated or multi-page image is REFUSED rather than passed through:
+        // the pass-through keeps the file's metadata (GPS included), and here it
+        // would go to the AI provider, where the consent text promises «без данни
+        // за местоположение».
         const stripped = await stripImageMetadata(input.bytes, mimeType, {
             component: 'photo-hint',
             maxDimension: PHOTO_HINT_MAX_DIMENSION,
+            refuseMultiPage: true,
         });
 
         const locale = resolveRequestLocale();

@@ -63,6 +63,7 @@ export const DELETION_FREEZE_EXEMPT_ACCOUNT_ROUTES: ReadonlyArray<
     // AI-processing consent (owner ruling 2026-12-21): a private setting, and
     // WITHDRAWING it must never be refused — it is a way out of a data flow.
     ['/api/account/ai-consent', ['POST', 'DELETE']],
+    ['/api/account/ai-consent/extra-data', ['POST', 'DELETE']],
     // The assistant's private memory and history: forget / correct.
     ['/api/account/assistant-conversations', ['DELETE']],
     ['/api/account/assistant-memory', ['DELETE', 'PATCH']],

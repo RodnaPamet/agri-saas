@@ -476,6 +476,24 @@ const AiConsentStateSchema = z
                 + 'no consent, or consent under an older `version`. While true, every AI route '
                 + 'answers 403 `AI_CONSENT_REQUIRED`.',
         }),
+        extraData: z
+            .object({
+                enabled: z.boolean().openapi({
+                    description:
+                        'True when the assistant may read the farm\'s records, earlier '
+                        + 'conversations and remembered notes and send them to the provider. '
+                        + 'Only ever true while the first agreement is current.',
+                }),
+                consentedAt: z.string().datetime({ offset: true }).nullable(),
+                version: z.string().nullable(),
+            })
+            .openapi('AiExtraDataConsentState', {
+                description:
+                    'The SECOND switch (owner ruling 2026-12-22), «Асистентът да вижда данните на '
+                    + 'стопанството». Off until the person turns it on. While off, the assistant '
+                    + 'is sent the question alone: no farm-record or past-conversation tools, no '
+                    + 'remembered notes, no conversation window, no screen context.',
+            }),
     })
     .openapi('AiConsentState');
 
@@ -945,11 +963,23 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
             + 'a 400 `AI_CONSENT_NOT_GIVEN`, so "Not now" is simply not calling this. `version` '
             + 'must equal the server\'s `currentVersion`, else a 400 `AI_CONSENT_VERSION_MISMATCH` '
             + 'carrying `currentVersion`: the person agreed to the text the client showed, and a '
-            + 'stale text is not consent to the current one. Idempotent — a repeat keeps the '
-            + 'first timestamp.',
+            + 'stale text is not consent to the current one. `extraData` is REQUIRED (the second '
+            + 'switch, `true` on and anything else off): a body without a boolean `extraData` is '
+            + 'the same 400 `AI_CONSENT_VERSION_MISMATCH`, because it comes from a client showing '
+            + 'older words — a page left open across a deploy can echo the new `currentVersion`. '
+            + 'Agreeing never revives a second switch from an earlier agreement. Idempotent — a '
+            + 'repeat keeps the first timestamp.',
         tags: ['Account'],
         body: z
-            .object({ agree: z.literal(true), version: z.string() })
+            .object({
+                agree: z.literal(true),
+                version: z.string(),
+                extraData: z.boolean().openapi({
+                    description:
+                        'The second switch, set in the same call: `true` on, `false` off. '
+                        + 'Required — see the operation description.',
+                }),
+            })
             .openapi('RecordAiConsentRequest'),
         success: { status: 200, description: 'The stored consent state.', schema: AiConsentStateSchema },
         extraResponses: {
@@ -957,8 +987,8 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
             400: {
                 description:
                     '`AI_CONSENT_NOT_GIVEN` — `agree` is not `true`; or '
-                    + '`AI_CONSENT_VERSION_MISMATCH` — `version` is not the current one '
-                    + '(`params.currentVersion` names it).',
+                    + '`AI_CONSENT_VERSION_MISMATCH` — `version` is not the current one, or '
+                    + '`extraData` is not a boolean (`params.currentVersion` names it).',
             },
         },
     });
@@ -969,12 +999,50 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
         operationId: 'withdrawAiConsent',
         summary: "Withdraw the caller's AI-processing consent",
         description:
-            'Clears the caller\'s consent. From the next request every AI route answers 403 '
+            'Clears the caller\'s consent — BOTH switches. From the next request every AI route answers 403 '
             + '`AI_CONSENT_REQUIRED` again, and the background extraction of remembered points '
             + 'from their assistant conversations stops picking them up. Nothing else is '
             + 'deleted. Idempotent.',
         tags: ['Account'],
         success: { status: 200, description: 'The consent state after withdrawal.', schema: AiConsentStateSchema },
+    });
+
+    op(registry, {
+        method: 'post',
+        path: '/api/account/ai-consent/extra-data',
+        operationId: 'recordAiExtraDataConsent',
+        summary: 'Turn on the second AI switch: the assistant may read farm data',
+        description:
+            'Send `{ "agree": true, "version": <currentVersion> }`. Refused with 403 '
+            + '`AI_CONSENT_REQUIRED` unless the first agreement is current, because the '
+            + 'second means nothing without it. Same 400s as `recordAiConsent`. Idempotent.',
+        tags: ['Account'],
+        body: z
+            .object({ agree: z.literal(true), version: z.string() })
+            .openapi('RecordAiExtraDataConsentRequest'),
+        success: { status: 200, description: 'The stored consent state.', schema: AiConsentStateSchema },
+        extraResponses: {
+            ...rawErrorResponses({}),
+            400: {
+                description:
+                    '`AI_CONSENT_NOT_GIVEN` — `agree` is not `true`; or '
+                    + '`AI_CONSENT_VERSION_MISMATCH` — `version` is not the current one.',
+            },
+        },
+    });
+
+    op(registry, {
+        method: 'delete',
+        path: '/api/account/ai-consent/extra-data',
+        operationId: 'withdrawAiExtraDataConsent',
+        summary: 'Turn off the second AI switch',
+        description:
+            'From the next question the assistant is sent the question alone, and the '
+            + 'background extraction of remembered points stops picking the caller up. The '
+            + 'first agreement is untouched. Never refused to a signed-in person who is not '
+            + 'suspended; idempotent.',
+        tags: ['Account'],
+        success: { status: 200, description: 'The consent state after the change.', schema: AiConsentStateSchema },
     });
 
     op(registry, {
