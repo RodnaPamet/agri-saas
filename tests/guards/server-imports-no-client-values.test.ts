@@ -30,26 +30,14 @@ import { blankNonCode } from '../helpers/blank-non-code';
 import { collectSourceFiles, REPO_ROOT } from '../helpers/collect-files';
 
 /**
- * True when the module's first statement is `'use client'`. A linear scan
- * past whitespace and comments rather than one regex: an alternation of
- * `\s` and comment forms under `*` can match the same text several ways and
- * backtrack exponentially (CodeQL js/redos).
+ * True when the module's first statement is `'use client'`. Comments are
+ * blanked by the shared helper (strings kept), so the directive is simply the
+ * first non-blank text — no comment-stripping regex of our own, which is what
+ * CodeQL flagged as exponential (js/redos).
  */
 export function isClientModule(source: string): boolean {
-    let i = 0;
-    for (;;) {
-        while (i < source.length && /\s/.test(source[i])) i++;
-        if (source.startsWith('//', i)) {
-            const nl = source.indexOf('\n', i);
-            if (nl === -1) return false;
-            i = nl + 1;
-        } else if (source.startsWith('/*', i)) {
-            const end = source.indexOf('*/', i + 2);
-            if (end === -1) return false;
-            i = end + 2;
-        } else break;
-    }
-    return source.startsWith(`'use client'`, i) || source.startsWith(`"use client"`, i);
+    const head = blankNonCode(source).trimStart();
+    return head.startsWith(`'use client'`) || head.startsWith(`"use client"`);
 }
 
 /** Names a server file imports by `{ … }` from each module specifier. */
