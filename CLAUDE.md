@@ -3158,16 +3158,28 @@ walks `Prisma.dmmf.datamodel.models` and fails when a tenantless model gains a
 person-naming column that nobody has classified — which is what #1597 asked
 for, because pseudonymisation is an UPDATE across enumerated columns rather
 than a cascade and "a new table holding a person id is a new place to forget".
-Measured: **67 models carry a person column, 18 tenantless** (this registry's
-population) and **49 tenant-scoped** (farm records, out of scope). The guard
-prints both so the split is visible rather than implied.
+The guard prints its populations; do not re-derive them from here.
+
+**The tenant-scoped half is classified too, since 2026-12-22.** This said the
+tenant-scoped models were all "farm records, out of scope", and that was the
+gap: a person's assistant conversations, sessions (IP, user agent), device
+push tokens, e-mail outbox rows and AI usage attribution all sat on
+tenant-scoped tables and survived erasure. `TENANT_SCOPED_PERSONAL_DATA` in the
+same file now classifies every tenant-scoped person column as `DELETE_ROW`,
+`NULL_COLUMN` or `KEEP` (a farm record, with its reason), `eraseAccount`
+iterates it, and §7 of the guard derives that population from the DMMF in both
+directions. `NotificationOutbox` holds an ADDRESS, not a person id, so the
+derivation cannot see it: erasure deletes it by the e-mail read before the
+tombstone. `TenantMembership` (with `agronomistName` and certificate numbers)
+is `KEEP` pending an owner ruling, because deleting a sole OWNER's membership
+trips the last-OWNER trigger and would block the erasure for ever.
 
 **The person column is matched by SUFFIX, not by a list of spellings.** The
 schema uses at least seven — `reporterUserId`, `blockerUserId`, `blockedUserId`,
 `recipientUserId`, `inquirerUserId`, `senderUserId`, `actorUserId` — and a list
 of them is the thing that goes stale.
 
-**Farm records are out of scope deliberately.** A journal entry naming a farmer
+**Farm records are kept deliberately.** A journal entry naming a farmer
 is authorship; the record belongs to a farm with its own retention duty (БАБХ
 ДНЕВНИК), and a farmer's own compliance diary is not theirs to take away from
 the farm. The boundary is stated in the export response's `notIncluded` rather

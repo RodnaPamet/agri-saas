@@ -50,7 +50,7 @@ import type { Prisma } from '@prisma/client';
 import prisma from '@/lib/prisma';
 import { invalidateDeletionPendingCache } from '@/lib/auth/deletion-pending';
 import { logger } from '@/lib/observability/logger';
-import { PERSONAL_DATA_REGISTRY } from '@/lib/privacy/personal-data-registry';
+import { PERSONAL_DATA_REGISTRY, TENANT_SCOPED_PERSONAL_DATA } from '@/lib/privacy/personal-data-registry';
 import type { DeletionInitiator } from '@prisma/client';
 import { codedForbidden } from '@/lib/errors/types';
 import { getStorageProvider } from '@/lib/storage';
@@ -176,7 +176,9 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
     const applied = await prisma.$transaction(async (tx) => {
         const existing = await tx.user.findUnique({
             where: { id: userId },
-            select: { id: true, pseudonymisedAt: true },
+            // `email` is read BEFORE the tombstone below overwrites it: it is
+            // the only key the e-mail outbox has for this person.
+            select: { id: true, pseudonymisedAt: true, email: true },
         });
         if (!existing || existing.pseudonymisedAt) return false;
 
@@ -240,11 +242,41 @@ export async function eraseAccount(userId: string): Promise<ErasureOutcome> {
         // the one asserting the hash is gone — it received a hash of the
         // tombstone instead of null, which is the right OUTCOME by a mechanism
         // I had wrong.
-        // What the registry cannot reach (#3211). `UserIdentityLink` is
-        // tenant-scoped, so it is outside the TENANTLESS registry above, and it
-        // carries the original e-mail (`emailAtLinkTime`) and lets that farm's
-        // IdP keep resolving to this row — the `Account` entry's own reason.
-        await tx.userIdentityLink.deleteMany({ where: { userId } });
+        // The TENANT-SCOPED person data (2026-12-22): assistant conversations
+        // (their turns go by the FK cascade), sessions, device tokens, native
+        // credentials, settings, in-app notifications, and AiUsageEvent's
+        // person column. Keyed on `userId`, which nothing above overwrites.
+        // `KEEP` entries are farm records and are not touched.
+        for (const entry of TENANT_SCOPED_PERSONAL_DATA) {
+            if (entry.action === 'KEEP') continue;
+            const delegate = delegateFor(tx, entry.model);
+            for (const column of entry.columns) {
+                if (entry.action === 'DELETE_ROW') {
+                    const r = await delegate.deleteMany({ where: { [column]: userId } });
+                    deleted[entry.model] = (deleted[entry.model] ?? 0) + r.count;
+                } else {
+                    const r = await delegate.updateMany({
+                        where: { [column]: userId },
+                        data: { [column]: null },
+                    });
+                    pseudonymised[entry.model] = (pseudonymised[entry.model] ?? 0) + r.count;
+                }
+            }
+        }
+
+        // The e-mail outbox has no person column — only the address, with the
+        // subject and body sent there. So it is keyed on the address read
+        // above, case-insensitively, before the tombstone replaces it.
+        // `toEmail` is a plaintext column on the legacy dual-write path, so
+        // this `where` reaches the stored value. Statements of reasons do not
+        // pass through this table (`statement-dispatch` sends directly) and are
+        // retained under Art 17(3)(b).
+        if (existing.email) {
+            const r = await tx.notificationOutbox.deleteMany({
+                where: { toEmail: { equals: existing.email, mode: 'insensitive' } },
+            });
+            deleted.NotificationOutbox = r.count;
+        }
 
         await tx.user.update({
             where: { id: userId },

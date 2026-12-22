@@ -157,6 +157,13 @@ export interface PersonalDataExport {
      */
     readonly referralCode: ExportCollection<Record<string, unknown>>;
     readonly referredRegistration: ExportCollection<Record<string, unknown>>;
+    /**
+     * The person's conversations with the assistant, each with its turns
+     * (2026-12-22). Tenant-scoped, so classified in
+     * `TENANT_SCOPED_PERSONAL_DATA` rather than the tenantless registry; the
+     * turn text is decrypted per farm.
+     */
+    readonly assistantConversations: ExportCollection<Record<string, unknown>>;
 }
 
 const NOT_INCLUDED: readonly string[] = [
@@ -170,6 +177,17 @@ const NOT_INCLUDED: readonly string[] = [
     + 'design, in both directions.',
     'Platform and organisation audit trails. These record actions by and about '
     + 'several people, so a copy would disclose other people\'s activity.',
+    // 2026-12-22 — tenant-scoped rows that exist because of the person and are
+    // deleted with the account, but are not copied here.
+    'Your sessions and devices: sign-in sessions (IP address, browser, last '
+    + 'activity) and the push tokens of your devices. You can see and end them '
+    + 'under «Моите устройства»; they are deleted when you delete your account.',
+    'Your settings and notifications inside each farm: notification settings, '
+    + 'followed keywords, watched tasks, read markers and in-app notifications. '
+    + 'They are shown in the app and deleted when you delete your account.',
+    'Usage records: product usage events and AI usage accounting. These are '
+    + 'counts the farm and the platform keep; your name is removed from them '
+    + 'when you delete your account.',
     // #2840, owner ruling 2026-11-08: metadata plus this line, rather than the
     // bytes or a signed URL per attachment. The response is ONE JSON document
     // and `PER_COLLECTION_LIMIT` bounds rows rather than megabytes, so bytes
@@ -307,6 +325,7 @@ export async function exportPersonalData(userId: string): Promise<PersonalDataEx
         channelPostMentions,
         referralCodes,
         referralAttributions,
+        assistantConversations,
     ] = await Promise.all([
         // At most one row — `userId` is `@unique` — but returned as a
         // collection so the envelope has one shape for every model and a
@@ -700,6 +719,18 @@ export async function exportPersonalData(userId: string): Promise<PersonalDataEx
             select: { id: true, createdAt: true },
             take,
         }),
+        // 2026-12-22 — their conversations with the assistant. The turns'
+        // `content` is under each FARM's DEK, so it is read per farm below,
+        // exactly as `PromotionLead.requestMessage` is.
+        prisma.assistantConversation.findMany({
+            where: { userId },
+            select: {
+                id: true, tenantId: true, startedAt: true, lastTurnAt: true,
+                deletedAt: true, extractedAt: true,
+            },
+            orderBy: { lastTurnAt: 'desc' },
+            take,
+        }),
     ]);
 
     logger.info('personal-data-export.produced', {
@@ -748,6 +779,37 @@ export async function exportPersonalData(userId: string): Promise<PersonalDataEx
         requestMessage: leadMessages.get(lead.id) ?? null,
     }));
 
+    /*
+     * The turns of each conversation, one read per FARM because the key is per
+     * farm. `null` content is a turn this server could not decrypt.
+     */
+    const turnsByConversation = new Map<string, Record<string, unknown>[]>();
+    if (assistantConversations.length > 0) {
+        const turns = await readContentPerTenant(
+            assistantConversations.map((c) => ({ id: c.id, tenantId: c.tenantId })),
+            (db, ids) =>
+                db.assistantTurn.findMany({
+                    where: { conversationId: { in: ids } },
+                    select: { id: true, conversationId: true, role: true, content: true, createdAt: true },
+                    orderBy: { createdAt: 'asc' },
+                    // guardrail-allow: unbounded — one person's own turns, bounded by
+                    // the conversations above (each capped at PER_COLLECTION_LIMIT).
+                }),
+        );
+        for (const t of turns) {
+            const list = turnsByConversation.get(t.conversationId) ?? [];
+            list.push({
+                id: t.id, role: t.role, createdAt: t.createdAt,
+                content: readableOrNull(t.content, 'personalDataExport.assistantTurns', t.id),
+            });
+            turnsByConversation.set(t.conversationId, list);
+        }
+    }
+    const assistantConversationsWithTurns = assistantConversations.map((c) => ({
+        ...c,
+        turns: turnsByConversation.get(c.id) ?? [],
+    }));
+
     return {
         exportedAt: new Date().toISOString(),
         notIncluded: NOT_INCLUDED,
@@ -782,5 +844,8 @@ export async function exportPersonalData(userId: string): Promise<PersonalDataEx
         featureCohorts: collection(cohorts as Record<string, unknown>[]),
         referralCode: collection(referralCodes as Record<string, unknown>[]),
         referredRegistration: collection(referralAttributions as Record<string, unknown>[]),
+        assistantConversations: collection(
+            assistantConversationsWithTurns as Record<string, unknown>[],
+        ),
     };
 }

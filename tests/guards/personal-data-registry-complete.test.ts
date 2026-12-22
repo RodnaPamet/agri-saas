@@ -14,14 +14,16 @@
  * gets made at all, since an unclassified column silently survives erasure and
  * nothing else notices.
  *
- * ## Why TENANTLESS only, and why that is checked rather than assumed
+ * ## Both populations, tenantless AND tenant-scoped
  *
- * 49 of the 67 person-naming columns sit on models that also carry a
- * `tenantId`. Those are farm records: the person's name on a journal entry is
- * authorship, and the record belongs to a farm with its own retention duty
- * (БАБХ ДНЕВНИК). §1 prints both counts, so the split is visible rather than
- * implied — and if a future model drops its `tenantId`, it moves into this
- * guard's population automatically and has to be classified.
+ * This guard covered only the TENANTLESS models until 2026-12-22, on the
+ * stated ground that every tenant-scoped person column is farm authorship.
+ * That was false: a person's assistant conversations, sessions (IP, user
+ * agent) and device tokens sat on tenant-scoped models and survived erasure,
+ * invisible to a guard that never looked there. §7 derives the tenant-scoped
+ * population the same way and requires each model to be classified in
+ * `TENANT_SCOPED_PERSONAL_DATA` — erased, cleared, or kept as a farm record
+ * with a written reason.
  */
 import { Prisma } from '@prisma/client';
 
@@ -31,7 +33,13 @@ import {
     EXPORTED_MODELS,
     ERASED_MODELS,
     RETAINED_MODELS,
+    TENANT_SCOPED_PERSONAL_DATA,
+    TENANT_SCOPED_BY_MODEL,
 } from '@/lib/privacy/personal-data-registry';
+import { readFileSync } from 'fs';
+import { join } from 'path';
+
+import { blankNonCode } from '../helpers/blank-non-code';
 
 /**
  * A column naming a person.
@@ -67,8 +75,8 @@ describe('§1 the population, printed', () => {
     it('prints both counts so the tenantless split is visible', () => {
         console.log(
             `[personal-data] ${derived.length} models carry a person column: `
-            + `${tenantless.length} tenantless (this guard's population), `
-            + `${tenantScoped.length} tenant-scoped (farm records, out of scope)`,
+            + `${tenantless.length} tenantless (§2), `
+            + `${tenantScoped.length} tenant-scoped (§7)`,
         );
         // A derivation that selected nothing would pass every assertion below.
         expect(derived.length).toBeGreaterThan(40);
@@ -401,5 +409,97 @@ describe('§6 the detector can tell a classified column from an unclassified one
         // A model classified for one column and silently gaining another is
         // the subtler failure, and the one §2's second test exists for.
         expect(entry.columns).not.toContain('reviewedByUserId');
+    });
+});
+
+describe('§7 every TENANT-SCOPED person column is classified too', () => {
+    const erasure = blankNonCode(
+        readFileSync(join(process.cwd(), 'src/app-layer/usecases/account-erasure.ts'), 'utf8'),
+    );
+    const exporter = blankNonCode(
+        readFileSync(join(process.cwd(), 'src/app-layer/usecases/personal-data-export.ts'), 'utf8'),
+    );
+    const delegateName = (model: string) => model.charAt(0).toLowerCase() + model.slice(1);
+
+    it('prints the split, so a shrinking population is visible', () => {
+        const by = (a: string) => TENANT_SCOPED_PERSONAL_DATA.filter((e) => e.action === a).length;
+        console.log(
+            `[personal-data-tenant] ${tenantScoped.length} tenant-scoped models with a person column: `
+            + `${by('DELETE_ROW')} deleted, ${by('NULL_COLUMN')} cleared, ${by('KEEP')} kept`,
+        );
+        expect(tenantScoped.length).toBeGreaterThan(40);
+        // Positive control: the three the audit found must be in the population.
+        const names = tenantScoped.map((d) => d.model);
+        for (const m of ['AssistantConversation', 'UserSession', 'PushSubscription']) {
+            expect(names).toContain(m);
+        }
+    });
+
+    it('has no unclassified model or column', () => {
+        const missing: string[] = [];
+        for (const d of tenantScoped) {
+            const entry = TENANT_SCOPED_BY_MODEL.get(d.model);
+            if (!entry) { missing.push(d.model); continue; }
+            for (const col of d.columns) {
+                if (!entry.columns.includes(col)) missing.push(`${d.model}.${col}`);
+            }
+        }
+        expect(missing).toEqual([]);
+    });
+
+    it('has no entry the schema no longer supports', () => {
+        const byModel = new Map(tenantScoped.map((d) => [d.model, d.columns]));
+        const stale: string[] = [];
+        for (const e of TENANT_SCOPED_PERSONAL_DATA) {
+            const cols = byModel.get(e.model);
+            if (!cols) { stale.push(`${e.model} (absent or now tenantless)`); continue; }
+            for (const c of e.columns) if (!cols.includes(c)) stale.push(`${e.model}.${c}`);
+        }
+        expect(stale).toEqual([]);
+    });
+
+    it('every entry carries a real reason', () => {
+        for (const e of TENANT_SCOPED_PERSONAL_DATA) {
+            expect(e.reason.length).toBeGreaterThan(80);
+        }
+    });
+
+    it('the three the audit found are DELETED, and AiUsageEvent is cleared', () => {
+        for (const m of ['AssistantConversation', 'UserSession', 'PushSubscription']) {
+            expect(TENANT_SCOPED_BY_MODEL.get(m)?.action).toBe('DELETE_ROW');
+        }
+        expect(TENANT_SCOPED_BY_MODEL.get('AiUsageEvent')?.action).toBe('NULL_COLUMN');
+    });
+
+    it('a NULL_COLUMN entry names only nullable columns', () => {
+        // Prisma 7 no longer emits isRequired (see the registry), so this
+        // reads the schema TEXT.
+        const schema = ['ai', 'auth', 'automation', 'agriculture', 'files', 'work']
+            .map((f) => readFileSync(join(process.cwd(), `prisma/schema/${f}.prisma`), 'utf8'))
+            .join('\n');
+        for (const e of TENANT_SCOPED_PERSONAL_DATA.filter((x) => x.action === 'NULL_COLUMN')) {
+            const block = schema.match(new RegExp(`^model ${e.model} \\{[\\s\\S]*?^\\}`, 'm'))?.[0] ?? '';
+            expect(block).not.toBe('');
+            for (const c of e.columns) {
+                expect(block).toMatch(new RegExp(`^\\s+${c}\\s+String\\?`, 'm'));
+            }
+        }
+    });
+
+    it('erasure iterates this list, so an entry cannot be classified and not run', () => {
+        expect(erasure).toMatch(/for \(const entry of TENANT_SCOPED_PERSONAL_DATA\)/);
+        expect(erasure).toMatch(/entry\.action === 'KEEP'\) continue/);
+    });
+
+    it('an exported entry is read by the export', () => {
+        for (const e of TENANT_SCOPED_PERSONAL_DATA.filter((x) => x.exported)) {
+            expect(exporter).toContain(`prisma.${delegateName(e.model)}.findMany(`);
+        }
+    });
+
+    it('the e-mail outbox, which has no person column, is deleted by address', () => {
+        // Outside the derivation by construction (it holds an address, not an
+        // id), so named here instead.
+        expect(erasure).toMatch(/notificationOutbox\.deleteMany\(\{\s*where: \{ toEmail:/);
     });
 });
