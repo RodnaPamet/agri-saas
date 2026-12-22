@@ -1176,8 +1176,7 @@ async function markOperationParcelImpl(
             // SAME transaction as the journal write so they commit atomically.
             // Auditability — a later cert renewal (edit on the membership) must
             // not rewrite the historical record. The generator falls back to
-            // live membership values for legacy rows that predate this
-            // snapshot. The applicator is the assigned operator (who may also
+            // live membership values where this snapshot holds none (#3801). The applicator is the assigned operator (who may also
             // be the one marking the line), else the actor. Skipped when
             // JOURNAL is off (no journalEntryId).
             if (application?.journalEntryId) {
