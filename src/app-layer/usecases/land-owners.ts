@@ -210,11 +210,25 @@ export async function updateLandOwner(
 /**
  * Soft-delete. Their shares and inheritance rows go with them: a register
  * that still counted a removed person's 1/3 would not add up.
+ *
+ * Refused while rent paid to them is on record (#3636): of somebody entered
+ * twice, the record without payouts is the one to remove. With the other gone,
+ * its payouts would count for nobody and the rent would be paid again.
  */
 export async function deleteLandOwner(ctx: RequestContext, ownerId: string): Promise<{ id: string }> {
     assertCanWrite(ctx);
     return runInTenantContext(ctx, async (db) => {
         await requireOwner(db, ctx, ownerId);
+        const payout = await db.ownerRentPayout.findFirst({
+            where: { tenantId: ctx.tenantId, ownerId, deletedAt: null },
+            select: { id: true },
+        });
+        if (payout) {
+            throw codedBadRequest(
+                'LAND_OWNER_HAS_PAYOUTS',
+                'Rent paid to this person is on record. If they were entered twice, remove the other record.',
+            );
+        }
         await db.landOwnerShare.deleteMany({ where: { tenantId: ctx.tenantId, ownerId } });
         await db.landOwnerHeir.deleteMany({
             where: { tenantId: ctx.tenantId, OR: [{ deceasedId: ownerId }, { heirId: ownerId }] },
@@ -433,7 +447,7 @@ export async function getPropertyOwners(ctx: RequestContext, propertyId: string)
     });
 }
 
-async function requireOwner(
+export async function requireOwner(
     db: Parameters<Parameters<typeof runInTenantContext>[1]>[0],
     ctx: RequestContext,
     ownerId: string,

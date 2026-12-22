@@ -14,12 +14,19 @@
 'use client';
 
 import AgDashboardStrip from './AgDashboardStrip';
+import HomeBlocks from './HomeBlocks';
 import TasksTrendCard from './TasksTrendCard';
 import { MarketTrendsWidget } from '@/components/trends/MarketTrendsWidget';
 
 export default function DashboardClient() {
     return (
         <div className="space-y-section">
+            {/* ─── Person blocks (P10.4) ───
+                «Чакат отговор» and «Активни теми» — one read, each block
+                gated and reporting its own state. Prices and today's work
+                are the cards below, never a second copy here. */}
+            <HomeBlocks />
+
             {/* ─── Market trends (always shown) ───
                 Headline lead-commodity price + sparkline, tapping through to
                 the full Trends page. Market data is global; renders a muted

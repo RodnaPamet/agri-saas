@@ -537,9 +537,12 @@ export async function exportPersonalData(userId: string): Promise<PersonalDataEx
             // Their own side of each conversation, read cursor included. The
             // counterparty's participant row is NOT here — it is somebody
             // else's membership, and the RLS policy would not admit it either.
+            // `farmTenantId` (2026-12-22) is the farm they spoke AS there,
+            // which the counterparty is shown by name — so it is part of
+            // what is held about them in that conversation.
             select: {
                 id: true, conversationId: true, joinedAt: true,
-                lastReadAt: true, leftAt: true,
+                lastReadAt: true, leftAt: true, farmTenantId: true,
             },
             orderBy: { joinedAt: 'desc' },
             take,

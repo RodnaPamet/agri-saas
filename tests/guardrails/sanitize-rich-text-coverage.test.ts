@@ -182,6 +182,8 @@ const RICH_TEXT_COVERAGE: Readonly<
     // «Аренда» owners and heirs (#3636): name, address, phone and notes,
     // each through `sanitizePlainText` in the usecase's `clean`.
     LandOwner: { usecases: ['src/app-layer/usecases/land-owners.ts'], sanitizer: 'sanitizePlainText' },
+    // Who took a rent payout, and its note (#3636).
+    OwnerRentPayout: { usecases: ['src/app-layer/usecases/rent-payouts.ts'], sanitizer: 'sanitizePlainText' },
     FarmMarker: { usecases: ['src/app-layer/usecases/farm-markers.ts'], sanitizer: 'sanitizePlainText' },
     TaskTemplate: { usecases: ['src/app-layer/usecases/task-templates.ts'], sanitizer: 'sanitizePlainText' },
     // Supplier contact PII + support notes (#12) — sanitised at the single
