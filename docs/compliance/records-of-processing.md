@@ -29,12 +29,11 @@ it (OD39).
 
 ## Where the categories come from
 
-Person-naming **tenantless** columns are enumerated, guard-enforced, in
+Every person-naming model is classified, guard-enforced, in
 `src/lib/privacy/personal-data-registry.ts` (`PERSONAL_DATA_REGISTRY`). That
 file is the authority; the "Registry models" column below restates it per
-purpose. Tenant-scoped farm records (49 models carrying a person column, per
-the registry's own docblock) are covered by purpose P2 as a class rather than
-listed table by table.
+purpose. Farm records (`FARM_RECORD_MODELS` in the same file, one reason per
+model) are covered by purpose P2 as a class rather than listed table by table.
 
 ## Processors and other recipients the code actually uses
 
@@ -86,7 +85,7 @@ them) or for ever.
 |---|---|
 | Subjects | users |
 | Categories | name, email (+ blind-index hash), password hash, UI language, OAuth linkage, passkeys, sessions (`UserSession`, including IP address and user agent), suspension and deletion timestamps |
-| Registry models | `Account`, `AuthSession`, `PasskeyCredential`, `PasskeyChallenge`, `PasswordResetToken`, `OrgMembership` |
+| Registry models | `Account`, `AuthSession`, `PasskeyCredential`, `PasskeyChallenge`, `PasswordResetToken`, `OrgMembership`, `UserSession`, `NativeRefreshToken`, `NativeAuthCode`, `UserMfaEnrollment`, `UserIdentityLink` |
 | Basis | Art 6(1)(b) — **lawyer** |
 | Recipients | X1, X3/X4 (verification and reset mail), X6/X7/X8 (sign-in) |
 | Retention | while the account exists; unverified accounts swept after 7 days (`UNVERIFIED_GRACE_DAYS`); reset tokens expire after 1 hour; erasure 30 days after request (`DELETION_GRACE_DAYS`). Sessions are valid while active: web 14 days (`SESSION_MAX_AGE_DAYS`), native 30 days idle, sliding (`SESSION_IDLE_MAX_AGE_DAYS`). **Expired and revoked `UserSession` rows (IP, user agent) are swept by no job** — they stay until the account is erased (gap G-08) |
@@ -167,10 +166,10 @@ them) or for ever.
 | | |
 |---|---|
 | Subjects | users; persons named in invoices or documents |
-| Categories | prompts, farm context, assistant memory facts (`AssistantMemoryFact`, exported and erased), invoice images |
+| Categories | prompts and answers (`AssistantConversation` with its turns), farm context, assistant memory facts (`AssistantMemoryFact`), invoice images. Conversations and memory facts are exported and erased |
 | Basis | Art 6(1)(b) — **lawyer**. Every person-facing AI route, and memory extraction, waits for the one-time AI consent (`User.aiConsentAt`, versioned; withdrawable) |
 | Recipients | X2 (`AI_BACKEND=claude` in production) |
-| Retention | memory facts until erased; usage ledger **no automated deletion** |
+| Retention | conversations and memory facts until the person deletes them or the account is erased — deleting a conversation removes its text at once; usage ledger **no automated deletion** |
 | Transfers | USA via X2 — mechanism **TO CONFIRM** |
 
 ### P9 — Trust & safety: notices, moderation, statements, suspension

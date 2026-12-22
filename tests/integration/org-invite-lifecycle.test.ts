@@ -13,6 +13,7 @@
  *   ✅ Successful redemption creates OrgMembership + emits 2-3 audit rows
  *   ✅ revokeOrgInvite + ORG_INVITE_REVOKED audit
  */
+import { tokenOf } from '../helpers/invite-token';
 import { DB_AVAILABLE } from './db-helper';
 import { prismaTestClient } from '../helpers/db';
 import type { PrismaClient } from '@prisma/client';
@@ -163,7 +164,7 @@ describeFn('Epic D — org invite lifecycle (integration)', () => {
         });
 
         const first = await redeemOrgInvite({
-            token: fresh.invite.token,
+            token: tokenOf(fresh.url),
             userId: inviteeUserId,
             userEmail: inviteeEmail,
         });
@@ -171,7 +172,7 @@ describeFn('Epic D — org invite lifecycle (integration)', () => {
 
         await expect(
             redeemOrgInvite({
-                token: fresh.invite.token,
+                token: tokenOf(fresh.url),
                 userId: inviteeUserId,
                 userEmail: inviteeEmail,
             }),
@@ -190,7 +191,7 @@ describeFn('Epic D — org invite lifecycle (integration)', () => {
 
         await expect(
             redeemOrgInvite({
-                token: inv.invite.token,
+                token: tokenOf(inv.url),
                 userId: inviteeUserId,
                 userEmail: 'wrong-email@example.com',
             }),
@@ -198,7 +199,7 @@ describeFn('Epic D — org invite lifecycle (integration)', () => {
 
         // Burnt: subsequent legitimate redemption fails.
         const after = await prisma.orgInvite.findUnique({
-            where: { token: inv.invite.token },
+            where: { id: inv.invite.id },
         });
         expect(after?.acceptedAt).not.toBeNull();
 
@@ -229,7 +230,7 @@ describeFn('Epic D — org invite lifecycle (integration)', () => {
 
         await expect(
             redeemOrgInvite({
-                token: inv.invite.token,
+                token: tokenOf(inv.url),
                 userId: inviteeUserId,
                 userEmail: 'somebody-else@example.com',
             }),
@@ -268,7 +269,7 @@ describeFn('Epic D — org invite lifecycle (integration)', () => {
 
         await expect(
             redeemOrgInvite({
-                token: inv.invite.token,
+                token: tokenOf(inv.url),
                 userId: inviteeUserId,
                 userEmail: 'wrong-account@example.com',
             }),

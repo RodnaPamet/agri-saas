@@ -25,7 +25,6 @@
  *
  * @module usecases/org-invites
  */
-import { randomBytes } from 'crypto';
 import type { OrgInvite, OrgRole } from '@prisma/client';
 import { OrgAuditAction } from '@prisma/client';
 import type { OrgContext } from '@/app-layer/types';
@@ -33,6 +32,7 @@ import { logger } from '@/lib/observability/logger';
 import { prisma } from '@/lib/prisma';
 import { invitedDomainOf } from '@/lib/invites/invited-domain';
 import { inviteDeliveryToken } from '@/lib/invites/delivery-token';
+import { inviteTokenKeys, mintInviteToken } from '@/lib/invites/invite-token';
 import { hashForLookup, hashForLookupCandidates } from '@/lib/security/encryption';
 import { appendOrgAuditEntry } from '@/lib/audit/org-audit-writer';
 import { emitOrgMembershipAudit } from './org-members';
@@ -51,7 +51,7 @@ const ORG_INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 // ─── Types ──────────────────────────────────────────────────────────
 
 export interface CreateOrgInviteResult {
-    invite: OrgInvite;
+    invite: Omit<OrgInvite, 'token'>;
     url: string;
 }
 
@@ -105,7 +105,8 @@ export async function createOrgInviteToken(
         );
     }
 
-    const token = randomBytes(32).toString('base64url');
+    // Only the digest is stored; the token itself exists in the returned `url`.
+    const { token, stored } = mintInviteToken();
     const expiresAt = new Date(Date.now() + ORG_INVITE_TTL_MS);
 
     // Guard: reject if the user already has an OrgMembership.
@@ -141,13 +142,13 @@ export async function createOrgInviteToken(
             organizationId: ctx.organizationId,
             email: normalizedEmail,
             role: input.role,
-            token,
+            token: stored,
             invitedById: ctx.userId,
             expiresAt,
         },
         update: {
             role: input.role,
-            token,
+            token: stored,
             invitedById: ctx.userId,
             expiresAt,
             acceptedAt: null,
@@ -191,7 +192,10 @@ export async function createOrgInviteToken(
         });
     }
 
-    return { invite, url: `/invite/org/${invite.token}` };
+    // Without the stored digest: a caller has no use for it, and beside a `url`
+    // it would read as the token.
+    const { token: _stored, ...rest } = invite;
+    return { invite: rest, url: `/invite/org/${token}` };
 }
 
 // ─── revokeOrgInvite ────────────────────────────────────────────────
@@ -358,8 +362,8 @@ export async function previewOrgInviteByToken(
     token: string,
     sessionEmail: string | null,
 ): Promise<OrgInvitePreview | null> {
-    const invite = await prisma.orgInvite.findUnique({
-        where: { token },
+    const invite = await prisma.orgInvite.findFirst({
+        where: { token: { in: inviteTokenKeys(token) } },
         include: {
             organization: { select: { name: true, slug: true } },
         },
@@ -419,7 +423,7 @@ export async function redeemOrgInvite(input: {
     // Step 1 — atomic claim, standalone commit.
     const claim = await prisma.orgInvite.updateMany({
         where: {
-            token: input.token,
+            token: { in: inviteTokenKeys(input.token) },
             acceptedAt: null,
             revokedAt: null,
             expiresAt: { gt: new Date() },
@@ -449,8 +453,8 @@ export async function redeemOrgInvite(input: {
         // telling someone their invite expired rather than "this link does not
         // work" is worth more than closing a channel that requires already
         // holding a valid token to use.
-        const inv = await prisma.orgInvite.findUnique({
-            where: { token: input.token },
+        const inv = await prisma.orgInvite.findFirst({
+            where: { token: { in: inviteTokenKeys(input.token) } },
             select: { acceptedAt: true, revokedAt: true, expiresAt: true },
         });
         /*
@@ -475,8 +479,8 @@ export async function redeemOrgInvite(input: {
     }
 
     // Step 2 — re-fetch for the fields we need downstream.
-    const invite = await prisma.orgInvite.findUnique({
-        where: { token: input.token },
+    const invite = await prisma.orgInvite.findFirst({
+        where: { token: { in: inviteTokenKeys(input.token) } },
         select: {
             id: true,
             organizationId: true,

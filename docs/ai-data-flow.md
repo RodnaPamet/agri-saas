@@ -134,3 +134,11 @@ endpoint** the operator stands up themselves.
 > endpoint — it stays compliant even if the model's licence is
 > non-permissive / non-commercial. If you intend to *deploy* Dhenu2 (not
 > just eval it), do your own licence review first.
+
+## What is kept of an assistant conversation
+
+`AssistantConversation` and its `AssistantTurn` rows hold the questions and
+answers, encrypted under the farm's key, readable only by the person who asked.
+They stay until that person deletes the conversation (the turns are removed at
+once; an empty marker row remains) or their account is erased, and they are
+part of the personal-data export.

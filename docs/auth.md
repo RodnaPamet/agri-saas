@@ -57,8 +57,8 @@ if a future PR reintroduces them in `src/auth.ts`,
 |--------|--------------|--------------|
 | `getServerSession(authOptions)` | New code, all server contexts | The canonical v4 helper. Returns `Session \| null`. |
 | `auth()` | Existing 15+ server-component sites | Back-compat shim for the v5 export name. Internally calls `getServerSession(authOptions)`. New code should not use it. |
-| `signOut({ redirectTo })` | The 2 pages that log a user out before showing a "no access" UI | Server-side shim for v5's `signOut`. Redirects to `/api/auth/signout?callbackUrl=…`. |
-| `next-auth/react.signIn` / `signOut` | Client components | The standard NextAuth client API. Unchanged from v5. `events.signOut` also ends the `UserSession` row, unless the phone app still holds a live refresh token on it. |
+| `<SignOutButton>` (`src/components/auth/`) | A server-rendered page that offers sign-out | Clears this device's caches, then signs out. There is no server-side `signOut`. |
+| `next-auth/react.signIn` | Client components | The standard NextAuth client API. Sign-out goes through `signOutAndPurge` (`src/lib/auth/sign-out.ts`), never the raw `signOut`. `events.signOut` also ends the `UserSession` row, unless the phone app still holds a live refresh token on it. |
 
 ## Middleware enforcement
 
@@ -265,10 +265,11 @@ than 500ing a successful login on a Redis blip.
 | Dev / test (`NODE_ENV=development` or `AUTH_TEST_MODE=1`) | `authjs.session-token` | no | lax | yes |
 
 `SameSite=lax` is the NextAuth default and the right choice for OAuth
-callback flows — `strict` breaks the redirect-from-Google step. Since
-every mutating action in the app goes through either NextAuth's CSRF
-token or per-endpoint double-submit patterns, `lax` doesn't weaken CSRF
-protection.
+callback flows — `strict` breaks the redirect-from-Google step. `lax`
+alone does not cover a neighbouring host under the same registrable
+domain, so the middleware also refuses a cookie-authenticated API write
+whose `Origin` is another site (`src/lib/security/foreign-origin.ts`);
+NextAuth's own routes carry NextAuth's CSRF token.
 
 Session is **JWT-only** — no server-side session table. The JWT carries
 `userId`, `tenantId`, `role`, and MFA state (`mfaPending`,

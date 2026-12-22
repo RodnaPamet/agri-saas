@@ -791,11 +791,11 @@ Three seams keep a PWA relaunch cheap on rural LTE — see
     decode, no DB) and passes it down; it namespaces a cache key and is
     never a credential.
   - **Bump `SWR_CACHE_VERSION` to erase what is already on devices.** The
-    24h TTL only fires when that namespace is hydrated, and the IndexedDB
-    tier has no delete path at all, so a phone that never revisits a page
-    keeps its bucket indefinitely. `parseBucket` drops a wrong-version
-    bucket wholesale — that constant is the only lever that removes bytes
-    already written.
+    24h TTL only fires when that namespace is hydrated. `parseBucket` drops
+    a wrong-version bucket wholesale. The IndexedDB tier is aged by the
+    retention sweep and emptied by a sign-out (`purgePersistentCaches`),
+    which also stops every writer: leaving the page fires `pagehide`, and
+    the flush would otherwise put back what the purge removed.
 - **Conditional revalidation.** Every hot list-read GET returns a weak
   ETag via `jsonWithETag(req, payload)` from `src/lib/http/etag.ts`
   (honors `If-None-Match` → 304). Wired into journal / farm-tasks /
@@ -924,6 +924,10 @@ that gets lost, sold or handed to another worker. Two rules:
   routine sweep can run on the very launch Android handed over a photo, so it
   removes only entries older than `SHARE_STASH_MAX_AGE_MS` (1h); a sign-out
   purge removes the bucket.
+- **Every way a session ends here purges**: `signOutAndPurge` for a sign-out
+  (`<SignOutButton>` on a server-rendered page; there is no server-side
+  `signOut`), and `await purgeDeviceCaches()` before a screen that revoked its
+  own session navigates to `/login`. `sign-out-purges` holds both.
 - **The sweep NEVER touches the outbox** — that is what makes it safe. An
   earlier design purged the queue too, and every serious failure it had came
   from that: clearing the manifest without the queue is exactly the shape the
@@ -1384,7 +1388,7 @@ the ceiling. A third door that makes a caller OWNER of a new farm calls
 offers the new tenant. The sign-up walk is immune only by accident — it ends in
 `signIn`, which mints a token after the membership exists.
 
-**Compat shims.** `auth()` returns `Session | null` and `signOut({ redirectTo })` redirects to `/api/auth/signout?callbackUrl=…`. Both keep the 15+ server-component import sites stable across the v5→v4 migration.
+**Compat shim.** `auth()` returns `Session | null`, which keeps the 15+ server-component import sites stable across the v5→v4 migration. The `signOut` shim is gone: a server cannot clear a device.
 
 **`auth()` stopped being a bare alias for `getServerSession(authOptions)` in #601.** It tries the COOKIE first and returns that session unchanged when one resolves — the web path is bit-for-bit as before — and only with no cookie falls back to `resolveBearerSession()` from `@/lib/auth/native/bearer-principal`. That fallback exists because native clients hold a NON-COOKIE session: `getToken()` accepts an `Authorization: Bearer` header, so middleware authorises a bearer unchanged, but `getServerSession()` reads `sessionStore.value` — cookies ONLY — so without it a bearer clears the Edge and then 401s at `requirePermission → getTenantCtx → getSessionOrThrow → auth()`, the chain every `/api/t/**` route runs. `resolveBearerSession` reuses the same `getToken` locator and the same `authOptions.callbacks.session` shaper, so the two paths cannot disagree on claims; a bearer principal deliberately carries no `email`.
 
@@ -3168,8 +3172,8 @@ had to be fixed in the same change.
 
 ### P5.6a — one registry for export and erasure, derived from the DMMF
 
-`src/lib/privacy/personal-data-registry.ts` classifies every tenantless
-person-naming column (#1597). `GET /api/account/export` is its first consumer;
+`src/lib/privacy/personal-data-registry.ts` classifies every person-naming
+column (#1597). `GET /api/account/export` is its first consumer;
 the erasure is the second.
 
 **ONE registry, two consumers, and that is the whole design.** A column
@@ -3179,13 +3183,17 @@ drift, so there is one, and each entry carries a `Disposition` both consumers
 read: `ERASE_AND_EXPORT`, `ERASE_ONLY`, `RETAIN_AND_EXPORT`, `RETAIN_ONLY`.
 
 **It is DERIVED-complete.** `tests/guards/personal-data-registry-complete.test.ts`
-walks `Prisma.dmmf.datamodel.models` and fails when a tenantless model gains a
+walks `Prisma.dmmf.datamodel.models` and fails when a model gains a
 person-naming column that nobody has classified — which is what #1597 asked
 for, because pseudonymisation is an UPDATE across enumerated columns rather
 than a cascade and "a new table holding a person id is a new place to forget".
-Measured: **67 models carry a person column, 18 tenantless** (this registry's
-population) and **49 tenant-scoped** (farm records, out of scope). The guard
-prints both so the split is visible rather than implied.
+**A `tenantId` does not make a row a farm record.** The guard looked only at
+tenantless models until 2026-12-21, so sessions with IP addresses, push
+endpoints, notifications and assistant conversations (all tenant-scoped, all
+one person's own data) outlived an erasure. Every person-naming model is now
+in the registry or in `FARM_RECORD_MODELS` with a reason. Rows that name a
+person by ADDRESS (outbox, invites, verification codes) carry no `*UserId`, so
+`deleteRowsKeyedByEmail` in `account-erasure.ts` handles them.
 
 **The person column is matched by SUFFIX, not by a list of spellings.** The
 schema uses at least seven — `reporterUserId`, `blockerUserId`, `blockedUserId`,

@@ -26818,6 +26818,173 @@ exports[`API contract — per-schema snapshots schema: PersonalDataExport 1`] = 
       ],
       "description": "Social blocks this person MADE. Blocks against them are absent — a social block is silent in both directions by design."
     },
+    "assistantConversations": {
+      "type": "object",
+      "properties": {
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "tenantId": {
+                "type": "string"
+              },
+              "startedAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "lastTurnAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "deletedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "extractedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "turns": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "role": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "role",
+                    "text",
+                    "createdAt"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "id",
+              "tenantId",
+              "startedAt",
+              "lastTurnAt",
+              "deletedAt",
+              "extractedAt",
+              "turns"
+            ]
+          }
+        },
+        "truncated": {
+          "type": "boolean",
+          "description": "True when the 1000-row cap was reached, so rows may be missing. Said rather than silently returning a prefix."
+        }
+      },
+      "required": [
+        "rows",
+        "truncated"
+      ],
+      "description": "Conversations with the assistant, across every farm, turns oldest first. One the person deleted is listed with \`deletedAt\` and no turns."
+    },
+    "followedKeywords": {
+      "type": "object",
+      "properties": {
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "tenantId": {
+                "type": "string"
+              },
+              "keyword": {
+                "type": "string"
+              },
+              "createdAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "id",
+              "tenantId",
+              "keyword",
+              "createdAt"
+            ]
+          }
+        },
+        "truncated": {
+          "type": "boolean",
+          "description": "True when the 1000-row cap was reached, so rows may be missing. Said rather than silently returning a prefix."
+        }
+      },
+      "required": [
+        "rows",
+        "truncated"
+      ],
+      "description": "Keywords this person follows, per farm."
+    },
+    "notificationPreferences": {
+      "type": "object",
+      "properties": {
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "tenantId": {
+                "type": "string"
+              },
+              "delivery": {
+                "type": "string"
+              },
+              "createdAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "id",
+              "tenantId",
+              "delivery",
+              "createdAt"
+            ]
+          }
+        },
+        "truncated": {
+          "type": "boolean",
+          "description": "True when the 1000-row cap was reached, so rows may be missing. Said rather than silently returning a prefix."
+        }
+      },
+      "required": [
+        "rows",
+        "truncated"
+      ],
+      "description": "How this person asked to be notified, per farm."
+    },
     "exchangeBlocksAgainstMe": {
       "type": "object",
       "properties": {
@@ -27247,6 +27414,9 @@ exports[`API contract — per-schema snapshots schema: PersonalDataExport 1`] = 
     "contentReports",
     "statementsOfReasons",
     "blocksIMade",
+    "assistantConversations",
+    "followedKeywords",
+    "notificationPreferences",
     "exchangeBlocksAgainstMe",
     "exchangeListings",
     "exchangeThreads",

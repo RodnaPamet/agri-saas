@@ -15,7 +15,6 @@
  *
  * @module usecases/tenant-invites
  */
-import { randomBytes } from 'crypto';
 import type { Role, TenantInvite } from '@prisma/client';
 import { RequestContext } from '../types';
 import {
@@ -33,6 +32,7 @@ import { prisma } from '@/lib/prisma';
 import { getPermissionsForRole } from '@/lib/permissions';
 import { invitedDomainOf } from '@/lib/invites/invited-domain';
 import { inviteDeliveryToken } from '@/lib/invites/delivery-token';
+import { inviteTokenKeys, mintInviteToken } from '@/lib/invites/invite-token';
 import { hashForLookup, hashForLookupCandidates } from '@/lib/security/encryption';
 
 // ─── Constants ──────────────────────────────────────────────────────
@@ -50,7 +50,7 @@ const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 // ─── createInviteToken ───────────────────────────────────────────────
 
 export interface CreateInviteResult {
-    invite: TenantInvite;
+    invite: Omit<TenantInvite, 'token'>;
     url: string;
 }
 
@@ -83,7 +83,8 @@ export async function createInviteToken(
     await assertWithinLimit(ctx, 'user');
 
     const normalizedEmail = input.email.toLowerCase().trim();
-    const token = randomBytes(32).toString('base64url');
+    // Only the digest is stored; the token itself exists in the returned `url`.
+    const { token, stored } = mintInviteToken();
     const expiresAt = new Date(Date.now() + INVITE_TTL_MS);
 
     const invite = await runInTenantContext(ctx, async (db) => {
@@ -119,13 +120,13 @@ export async function createInviteToken(
                 tenantId: ctx.tenantId,
                 email: normalizedEmail,
                 role: input.role,
-                token,
+                token: stored,
                 invitedById: ctx.userId,
                 expiresAt,
             },
             update: {
                 role: input.role,
-                token,
+                token: stored,
                 invitedById: ctx.userId,
                 expiresAt,
                 revokedAt: null,
@@ -154,7 +155,10 @@ export async function createInviteToken(
         return inv;
     });
 
-    return { invite, url: `/invite/${invite.token}` };
+    // Without the stored digest: a caller has no use for it, and beside a `url`
+    // it would read as the token.
+    const { token: _stored, ...rest } = invite;
+    return { invite: rest, url: `/invite/${token}` };
 }
 
 // ─── revokeInvite ────────────────────────────────────────────────────
@@ -408,8 +412,8 @@ export async function previewInviteByToken(
     token: string,
     sessionEmail: string | null,
 ): Promise<InvitePreview | null> {
-    const invite = await prisma.tenantInvite.findUnique({
-        where: { token },
+    const invite = await prisma.tenantInvite.findFirst({
+        where: { token: { in: inviteTokenKeys(token) } },
         include: {
             tenant: { select: { name: true, slug: true } },
         },
@@ -480,7 +484,7 @@ export async function redeemInvite(input: {
     // and get count=0.
     const claim = await prisma.tenantInvite.updateMany({
         where: {
-            token: input.token,
+            token: { in: inviteTokenKeys(input.token) },
             acceptedAt: null,
             revokedAt: null,
             expiresAt: { gt: new Date() },
@@ -503,8 +507,8 @@ export async function redeemInvite(input: {
         // high-entropy, so guessing one is the hard part, and telling someone
         // their invite expired is worth more than closing a channel that
         // requires already holding a valid token to use.
-        const inv = await prisma.tenantInvite.findUnique({
-            where: { token: input.token },
+        const inv = await prisma.tenantInvite.findFirst({
+            where: { token: { in: inviteTokenKeys(input.token) } },
             select: { acceptedAt: true, revokedAt: true, expiresAt: true },
         });
         /*
@@ -529,8 +533,8 @@ export async function redeemInvite(input: {
     }
 
     // ── Step 2: re-fetch to get all needed fields ─────────────────
-    const invite = await prisma.tenantInvite.findUnique({
-        where: { token: input.token },
+    const invite = await prisma.tenantInvite.findFirst({
+        where: { token: { in: inviteTokenKeys(input.token) } },
         select: {
             id: true,
             tenantId: true,

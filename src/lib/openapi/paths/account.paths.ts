@@ -245,6 +245,41 @@ const PersonalDataExportSchema = z
             'Social blocks this person MADE. Blocks against them are absent \u2014 a social '
             + 'block is silent in both directions by design.',
         ),
+        assistantConversations: exportCollection(
+            z.object({
+                id: z.string(),
+                tenantId: z.string(),
+                startedAt: z.string().datetime({ offset: true }),
+                lastTurnAt: z.string().datetime({ offset: true }),
+                deletedAt: z.string().datetime({ offset: true }).nullable(),
+                extractedAt: z.string().datetime({ offset: true }).nullable(),
+                turns: z.array(z.object({
+                    role: z.string(),
+                    text: z.string().nullable(),
+                    createdAt: z.string().datetime({ offset: true }),
+                })),
+            }),
+            'Conversations with the assistant, across every farm, turns oldest first. One the '
+            + 'person deleted is listed with `deletedAt` and no turns.',
+        ),
+        followedKeywords: exportCollection(
+            z.object({
+                id: z.string(),
+                tenantId: z.string(),
+                keyword: z.string(),
+                createdAt: z.string().datetime({ offset: true }),
+            }),
+            'Keywords this person follows, per farm.',
+        ),
+        notificationPreferences: exportCollection(
+            z.object({
+                id: z.string(),
+                tenantId: z.string(),
+                delivery: z.string(),
+                createdAt: z.string().datetime({ offset: true }),
+            }),
+            'How this person asked to be notified, per farm.',
+        ),
         exchangeBlocksAgainstMe: exportCollection(
             z.object({
                 id: z.string(),

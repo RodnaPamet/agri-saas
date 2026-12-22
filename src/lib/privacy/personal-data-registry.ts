@@ -12,7 +12,7 @@
  * ## It is DERIVED-complete, not enumerated
  *
  * `tests/guards/personal-data-registry-complete.test.ts` walks
- * `Prisma.dmmf.datamodel.models` and fails when a tenantless model gains a
+ * `Prisma.dmmf.datamodel.models` and fails when a model gains a
  * person-naming column that is not classified here. That is what #1597 asks
  * for, and the reason it matters is in that issue: pseudonymisation is an
  * UPDATE across enumerated columns rather than a cascade, so "a new table
@@ -23,18 +23,20 @@
  * this decision stayed open — an FK would have forced an `onDelete`, and
  * `Cascade` would have destroyed the moderation record of a resolved case.
  *
- * ## Scope: TENANTLESS columns only, and why that is not a gap
+ * ## Scope: rows that exist because of the PERSON, tenant column or not
  *
- * 67 models carry a person-naming column; 49 of them also carry a `tenantId`.
- * Those are farm records — a journal entry recording a spray, a task someone
- * closed — and the person's name on them is authorship, not subject matter. The
- * record belongs to the farm, which has its own retention duties (БАБХ
- * ДНЕВНИК), and erasing a farmer's name from the farm's own compliance diary
- * would damage a record the farm is required to keep.
+ * A `tenantId` does not decide this. Most tenant-scoped rows naming a person
+ * are farm records — a journal entry, a task someone closed — where the name is
+ * authorship and the record belongs to a farm with its own retention duties
+ * (БАБХ ДНЕВНИК). But some tenant-scoped rows hold nothing except one person's
+ * own data: a session with its IP address, a push subscription, a conversation
+ * with the assistant. Until those were classified, the guard looked only at
+ * tenantless models, so each of them outlived an erasure with nothing saying so.
  *
- * So this registry covers the 18 tenantless ones, where the row exists BECAUSE
- * of the person rather than because of the farm. The boundary is stated in the
- * privacy notice rather than left implicit.
+ * So the first kind is listed in `FARM_RECORD_MODELS`, each with its reason,
+ * and the second is in the registry like any tenantless row. The guard requires
+ * every person-naming model to be in exactly one of the two, and the privacy
+ * notice states the boundary.
  *
  * ## The basis is Art 17(3)(b), owner ruling 2026-10-11
  *
@@ -124,10 +126,10 @@ export interface PersonalDataEntry {
 }
 
 /**
- * Every tenantless person-naming column in the schema.
+ * Every person-naming column in the schema that is not a farm record.
  *
- * Grouped by DOMAIN — auth, exchange, direct messages, channels, then the
- * person-scoped remainder — so related models read together.
+ * Grouped by DOMAIN — auth, exchange, direct messages, channels, the
+ * person-scoped remainder, then the person's own rows inside a farm — so related models read together.
  *
  * This said "alphabetical by model" until #3020 and was not: `Conversation`
  * follows `ExchangeThread`, `ChannelMembership` follows `MessageReaction`. The
@@ -569,7 +571,204 @@ export const PERSONAL_DATA_REGISTRY: readonly PersonalDataEntry[] = [
             + 'asked. It carries no prose — the push text is composed at send time in '
             + 'the recipient\'s language — so there is nothing in it to read back.',
     },
+    // ── The person's own rows inside a farm ──
+    //
+    // Tenant-scoped, and about nobody but the person: no other member of the
+    // farm reads them, so the farm loses no record when they go.
+    {
+        model: 'NativeRefreshToken',
+        columns: ['userId'],
+        disposition: 'ERASE_ONLY',
+        action: 'DELETE_ROW',
+        reason:
+            'A phone\'s refresh token. Deleted so no sign-in survives the erasure, and '
+            + 'never exported because it is a credential. Listed before UserSession, '
+            + 'whose rows it points at.',
+    },
+    {
+        model: 'NativeAuthCode',
+        columns: ['userId'],
+        disposition: 'ERASE_ONLY',
+        action: 'DELETE_ROW',
+        reason:
+            'A one-time code from the native sign-in handoff. Deleted with the '
+            + 'account and never exported: a credential artefact that lives for '
+            + 'minutes.',
+    },
+    {
+        model: 'UserSession',
+        columns: ['userId'],
+        disposition: 'ERASE_ONLY',
+        action: 'DELETE_ROW',
+        reason:
+            'One row per sign-in, with the IP address and the user agent it came '
+            + 'from, and no job that ages it out. Deleted because it describes only '
+            + 'this person\'s devices. Not exported: it is a credential row, and the '
+            + 'person sees their sessions on their own security page.',
+    },
+    {
+        model: 'UserMfaEnrollment',
+        columns: ['userId'],
+        disposition: 'ERASE_ONLY',
+        action: 'DELETE_ROW',
+        reason:
+            'The person\'s second factor in one farm, holding an encrypted secret. '
+            + 'Deleted because a second factor for an account nobody can sign in to '
+            + 'protects nothing, and never exported because it is a credential.',
+    },
+    {
+        model: 'UserIdentityLink',
+        columns: ['userId'],
+        disposition: 'ERASE_ONLY',
+        action: 'DELETE_ROW',
+        reason:
+            'A single-sign-on link. It carries the original e-mail address and lets '
+            + 'that farm\'s identity provider keep resolving to the emptied row, which '
+            + 'is the Account reason (#3211). Never exported: it is sign-in plumbing.',
+    },
+    {
+        model: 'GoogleOAuthState',
+        columns: ['userId'],
+        disposition: 'ERASE_ONLY',
+        action: 'DELETE_ROW',
+        reason:
+            'A single-use token for one Google connection attempt. Deleted with the '
+            + 'account and never exported: a credential artefact that lives for '
+            + 'minutes.',
+    },
+    {
+        model: 'PushSubscription',
+        columns: ['userId'],
+        disposition: 'ERASE_ONLY',
+        action: 'DELETE_ROW',
+        reason:
+            'A device endpoint and its keys. Deleted because it exists only to reach '
+            + 'this person\'s device, and an erased person must not be notified. Not '
+            + 'exported: the endpoint is a capability to send to that device.',
+    },
+    {
+        model: 'Notification',
+        columns: ['userId'],
+        disposition: 'ERASE_ONLY',
+        action: 'DELETE_ROW',
+        reason:
+            'The bell. Every row is addressed to this one person and its text can '
+            + 'name them. Deleted because nobody else reads it. Not exported: it '
+            + 'restates an event whose own record is either in this export or belongs '
+            + 'to the farm.',
+    },
+    {
+        model: 'ExchangeThreadRead',
+        columns: ['userId'],
+        disposition: 'ERASE_ONLY',
+        action: 'DELETE_ROW',
+        reason:
+            'This person\'s read marker on a farm\'s exchange thread. Deleted because '
+            + 'it describes only their own reading, and the thread keeps its messages. '
+            + 'Not exported: it is a cursor, and the thread itself is what the export '
+            + 'carries.',
+    },
+    {
+        model: 'TaskWatcher',
+        columns: ['userId'],
+        disposition: 'ERASE_ONLY',
+        action: 'DELETE_ROW',
+        reason:
+            'This person asked to be told about a task. Deleted because the row '
+            + 'exists only to address them; the task is the farm\'s and is untouched. '
+            + 'Not exported: it points into a farm record, which is out of scope.',
+    },
+    {
+        model: 'AssistantConversation',
+        columns: ['userId'],
+        disposition: 'ERASE_AND_EXPORT',
+        action: 'DELETE_ROW',
+        reason:
+            'What this person asked the assistant and what it answered, word for '
+            + 'word. The farm is not a second owner: nobody else in it can open the '
+            + 'conversation, so it is AssistantMemoryFact\'s case with a tenant column. '
+            + 'Deleting the row removes its turns through the foreign key. Exported '
+            + 'with the turns, because they are the person\'s own words and the '
+            + 'product\'s answers to them.',
+    },
+    {
+        model: 'UserInterest',
+        columns: ['userId'],
+        disposition: 'ERASE_AND_EXPORT',
+        action: 'DELETE_ROW',
+        reason:
+            'A keyword this person chose to follow. A preference about nobody else, '
+            + 'so it goes with the account, and it is exported because they set it.',
+    },
+    {
+        model: 'UserNotificationPreference',
+        columns: ['userId'],
+        disposition: 'ERASE_AND_EXPORT',
+        action: 'DELETE_ROW',
+        reason:
+            'How this person asked to be notified in one farm. A preference about '
+            + 'nobody else, so it goes with the account, and it is exported because '
+            + 'they set it.',
+    },
 ];
+
+/**
+ * Person-naming models that erasure leaves alone because the FARM owns the row,
+ * with the reason per model.
+ *
+ * The other half of the classification above. An entry here says that somebody
+ * other than the person relies on the record; a model that holds only one
+ * person's own data belongs in the registry even when it has a `tenantId`.
+ */
+export const FARM_RECORD_MODELS: Readonly<Record<string, string>> = {
+    Item: 'Farm stock catalogue; the person is named as its author.',
+    Location: 'A farm\'s block; the person is named as its author.',
+    Parcel: 'A farm\'s parcel; the person is named as its author.',
+    ParcelCropSeason: 'What a farm\'s parcel grew; the person is named as its author.',
+    ParcelComment: 'A note on the farm\'s parcel, read by the farm\'s other members.',
+    ParcelWeedObservation: 'A field observation on the farm\'s parcel.',
+    OperationParcel:
+        'Which parcel a field operation covered and who marked it; part of the farm\'s ДНЕВНИК trail.',
+    FarmMarker: 'A marker on the farm\'s map, shared with its members.',
+    DataStream: 'A sensor stream the farm connected.',
+    AiUsageEvent:
+        'The farm\'s AI budget meter. It holds token counts and a hash, never a prompt; removing rows would hand the farm its spent budget back.',
+    Asset:
+        'The farm\'s machine register; the person is an owner or author of the entry.',
+    AssetMaintenance: 'The service history of a farm machine.',
+    AuditLog:
+        'The farm\'s hash-chained audit trail. Rewriting or removing a row breaks verification for every entry after it, the OrgAuditLog reason.',
+    TenantMembership:
+        'The farm\'s own record of who had access to it. The last-OWNER trigger also governs it, and the User row it names is emptied.',
+    TenantEntraGroupMapping:
+        'The farm\'s directory configuration; the person is named as its author.',
+    FarmIdentityClaim: 'The farm\'s claim to its ЕИК; the person is named as whoever filed it.',
+    FileRecord: 'A file in the farm\'s store; the person is named as its uploader.',
+    Evidence: 'A document the farm keeps as evidence; the person is named on it.',
+    FarmDocument: 'A document the farm keeps, with its own deletion rules.',
+    Contract: 'The farm\'s grain contract.',
+    GrainDelivery: 'The farm\'s delivery register.',
+    YieldRecord: 'The farm\'s harvest register.',
+    CostEntry: 'The farm\'s cost ledger.',
+    InventoryLot: 'The farm\'s stock ledger.',
+    StockTransaction: 'The farm\'s stock ledger, append-only.',
+    LotLink: 'The lineage of a farm\'s grain lots.',
+    LogEntry: 'The farm\'s journal, which it is required to keep (БАБХ ДНЕВНИК).',
+    TreatmentCorrection: 'A correction to a ДНЕВНИК entry; the register must show who made it.',
+    KnowledgeArticle: 'An article the farm wrote for its members.',
+    KnowledgeAcknowledgement: 'The farm\'s record that a member confirmed an instruction.',
+    MachineTracker: 'The farm\'s tracker register, including who told the drivers about it.',
+    MachineTelematicsLink: 'The farm\'s connection to a telematics provider.',
+    CropType: 'The farm\'s crop catalogue.',
+    CropVariety: 'The farm\'s variety catalogue.',
+    Season: 'The farm\'s season calendar.',
+    CropPlan: 'The farm\'s crop plan.',
+    Planting: 'The farm\'s planting record.',
+    UsageEvent:
+        'Product usage counters with their own disclosed retention period, after which a job deletes them.',
+    Task: 'The farm\'s work record; the person is an assignee or author.',
+    TaskComment: 'A comment on the farm\'s work record, read by its other members.',
+};
 
 /** Fast lookup by model name. */
 export const REGISTRY_BY_MODEL: ReadonlyMap<string, PersonalDataEntry> = new Map(

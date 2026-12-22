@@ -16,6 +16,7 @@
  * Integration-style: requires a real PostgreSQL instance for DB assertions.
  */
 
+import { tokenOf } from '../helpers/invite-token';
 import { DB_AVAILABLE } from './db-helper';
 import { prismaTestClient } from '../helpers/db';
 import { makeRequestContext } from '../helpers/make-context';
@@ -130,7 +131,7 @@ describeFn('auth signIn — no auto-join (GAP-01 closure)', () => {
         const inviteeEmail = emailFor('invitee-with-token');
         const invitee = await createUser(inviteeEmail);
 
-        const { invite } = await createInviteToken(ownerCtx, {
+        const { url } = await createInviteToken(ownerCtx, {
             email: inviteeEmail,
             role: 'EDITOR',
         });
@@ -138,7 +139,7 @@ describeFn('auth signIn — no auto-join (GAP-01 closure)', () => {
         // Simulate signIn callback calling ensureTenantMembershipFromInvite
         // with a valid token — which delegates to redeemInvite.
         await redeemInvite({
-            token: invite.token,
+            token: tokenOf(url),
             userId: invitee.id,
             userEmail: inviteeEmail,
         });
@@ -158,7 +159,7 @@ describeFn('auth signIn — no auto-join (GAP-01 closure)', () => {
         const invitee = await createUser(inviteeEmail);
 
         // Create invite then forcibly expire it.
-        const { invite } = await createInviteToken(ownerCtx, {
+        const { invite, url } = await createInviteToken(ownerCtx, {
             email: inviteeEmail,
             role: 'READER',
         });
@@ -172,7 +173,7 @@ describeFn('auth signIn — no auto-join (GAP-01 closure)', () => {
         // the sign-in itself succeeds. Verify redeemInvite throws here.
         await expect(
             redeemInvite({
-                token: invite.token,
+                token: tokenOf(url),
                 userId: invitee.id,
                 userEmail: inviteeEmail,
             }),
@@ -191,7 +192,7 @@ describeFn('auth signIn — no auto-join (GAP-01 closure)', () => {
         const wrongEmail = emailFor('wrong-user-wrong-email');
         const wrongUser = await createUser(wrongEmail);
 
-        const { invite } = await createInviteToken(ownerCtx, {
+        const { invite, url } = await createInviteToken(ownerCtx, {
             email: inviteeEmail,
             role: 'READER',
         });
@@ -199,7 +200,7 @@ describeFn('auth signIn — no auto-join (GAP-01 closure)', () => {
         // redeemInvite validates the email matches the invite. Should throw.
         await expect(
             redeemInvite({
-                token: invite.token,
+                token: tokenOf(url),
                 userId: wrongUser.id,
                 userEmail: wrongEmail,
             }),
