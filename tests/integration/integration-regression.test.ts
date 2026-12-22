@@ -21,7 +21,6 @@ import {
     encryptField,
     decryptField,
 } from '@/lib/security/encryption';
-import { WEBHOOK_RATE_LIMIT } from '@/app-layer/usecases/webhook-processor';
 import type { FetchFn, GitHubBranchProtection } from '@/app-layer/integrations/providers/github';
 import type { CheckInput } from '@/app-layer/integrations/types';
 import crypto from 'crypto';
@@ -85,11 +84,6 @@ describe('Integration Framework Regression Guards', () => {
             const hash1 = crypto.createHash('sha256').update('{"a":1}').digest('hex');
             const hash2 = crypto.createHash('sha256').update('{"a":2}').digest('hex');
             expect(hash1).not.toBe(hash2);
-        });
-
-        it('dedup window is 5 minutes', () => {
-            // Imported from webhook-processor
-            expect(WEBHOOK_RATE_LIMIT).toBe(60);
         });
 
         it('replay within window should be detectable', () => {

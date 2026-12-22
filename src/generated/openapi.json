@@ -129581,10 +129581,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "Required — the document library, from the sites read."
+              "description": "Required — the document library, from the sites read. One outside the approved sites is a 403 `SHAREPOINT_DRIVE_NOT_ALLOWED`."
             },
             "required": true,
-            "description": "Required — the document library, from the sites read.",
+            "description": "Required — the document library, from the sites read. One outside the approved sites is a 403 `SHAREPOINT_DRIVE_NOT_ALLOWED`.",
             "name": "driveId",
             "in": "query"
           },
@@ -129601,10 +129601,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "A `nextPageToken` from a previous page."
+              "description": "A `nextPageToken` from a previous page of the SAME library. Anything else is a 400 `SHAREPOINT_CURSOR_INVALID`."
             },
             "required": false,
-            "description": "A `nextPageToken` from a previous page.",
+            "description": "A `nextPageToken` from a previous page of the SAME library. Anything else is a 400 `SHAREPOINT_CURSOR_INVALID`.",
             "name": "pageToken",
             "in": "query"
           }
@@ -129621,7 +129621,7 @@
             }
           },
           "400": {
-            "description": "`connectionId` or `driveId` was not supplied.",
+            "description": "`connectionId` or `driveId` was not supplied, or `SHAREPOINT_CURSOR_INVALID`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -129641,7 +129641,7 @@
             }
           },
           "403": {
-            "description": "**`evidence.upload`**, not `admin.manage` — these are the member-facing routes. `health` next door is the exception and needs admin.",
+            "description": "**`evidence.upload`**, not `admin.manage` — these are the member-facing routes. `health` next door is the exception and needs admin. Or `SHAREPOINT_DRIVE_NOT_ALLOWED`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -129724,7 +129724,7 @@
       "post": {
         "operationId": "importSharePointItems",
         "summary": "Import chosen items as evidence",
-        "description": "Fetches each item from Graph and files it as evidence on this farm, through the same ingest path as an upload — so the allowlist, the byte sniff, the AV scan and the metadata strip all apply.\n\n**Synchronous and uncapped.** Unlike the sync below, this does the work in the request, and `items` has no maximum — so a large selection holds the connection open for as long as every file takes to fetch and scan.\n\n**A partial failure is still a 201.** `imported`, `failed` and `errors` carry the outcome per item; the status says only that the batch was processed. An empty `items` is refused by the schema, so `imported: 0` always means every item failed.",
+        "description": "Fetches each item from Graph and files it as evidence on this farm, through the same ingest path as an upload — so the allowlist, the byte sniff, the AV scan and the metadata strip all apply. A file over 10 MB, or in a library outside the approved sites, fails on its own line in `errors` without being fetched.\n\n**Synchronous and uncapped.** Unlike the sync below, this does the work in the request, and `items` has no maximum — so a large selection holds the connection open for as long as every file takes to fetch and scan.\n\n**A partial failure is still a 201.** `imported`, `failed` and `errors` carry the outcome per item; the status says only that the batch was processed. An empty `items` is refused by the schema, so `imported: 0` always means every item failed.",
         "tags": [
           "Integrations"
         ],
@@ -131267,7 +131267,7 @@
       "post": {
         "operationId": "receiveIntegrationWebhook",
         "summary": "Generic provider webhook receiver",
-        "description": "One endpoint for every provider, dispatched on the `{provider}` path segment. **No session** — public at the Edge and self-authenticating by signature.\n\nFour things about it are load-bearing:\n\n· The RAW body is read before any parsing, because that is what the signature covers.\n· The tenant is resolved from the stored `IntegrationConnection`, **never** from anything the caller sends.\n· The signature is verified before processing, and the raw event is persisted first — so a rejected delivery still leaves a row, visible in `/admin/integrations/diagnostics` and nowhere else.\n· Internal errors are never echoed.\n\n**A 200 does not mean processed.** Processing failures answer 200 on purpose, because a non-2xx makes the provider retry and a retry cannot fix a handler bug — so 200 means \"authentic and recorded\". The `status` field in THIS response is what says which: `processed`, `ignored` or `error`. Diagnostics shows the same value later, but a caller does not have to go there for it.\n\nOnly two conditions get a 4xx: a failed signature (401) and a provider the registry does not know (404). **A connection with no stored secret cannot verify anything and so 401s every delivery** — while the admin list shows it as having a secret (#3344).\n\nUnwrapped by `withApiErrorHandling`, so there is no rate-limit tier and no coded envelope here.",
+        "description": "One endpoint for every provider, dispatched on the `{provider}` path segment. **No session** — public at the Edge and self-authenticating by signature.\n\nFour things about it are load-bearing:\n\n· The RAW body is read before any parsing, because that is what the signature covers.\n· The tenant is resolved from the stored `IntegrationConnection`, **never** from anything the caller sends.\n· The signature is verified before anything is stored, so a rejected delivery leaves no row and does not appear in `/admin/integrations/diagnostics`. Accepted events are kept 30 days.\n· Internal errors are never echoed.\n\n**A 200 does not mean processed.** Processing failures answer 200 on purpose, because a non-2xx makes the provider retry and a retry cannot fix a handler bug — so 200 means \"authentic and recorded\". The `status` field in THIS response is what says which: `processed`, `ignored` or `error`. Diagnostics shows the same value later, but a caller does not have to go there for it.\n\nA failed signature is a 401, a provider the registry does not know a 404, a body over 1 MB a 413 and a sender over its budget a 429. **A connection with no stored secret cannot verify anything and so 401s every delivery** — while the admin list shows it as having a secret (#3344).\n\nUnwrapped by `withApiErrorHandling`, so there is no coded envelope here. It takes its own per-IP budget (120 a minute).",
         "tags": [
           "Integrations"
         ],
@@ -131335,6 +131335,16 @@
               }
             }
           },
+          "413": {
+            "description": "The body is over 1 MB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RawErrorResponse"
+                }
+              }
+            }
+          },
           "426": {
             "description": "Client too old — the declared `x-agrent-client-version` is below the supported floor. The request was not processed; it is NOT a payload rejection.",
             "content": {
@@ -131346,38 +131356,11 @@
             }
           },
           "429": {
-            "description": "Rate limited.",
-            "headers": {
-              "Retry-After": {
-                "description": "Whole seconds to wait before retrying. `max(1, ceil(retryAfterMs / 1000))`, so it is never 0 — a client that retries immediately on 0 would spend the next window the moment it opens. The same number is in the body as `retryAfterSeconds`.",
-                "schema": {
-                  "type": "integer",
-                  "minimum": 1
-                }
-              },
-              "X-RateLimit-Limit": {
-                "description": "The preset ceiling for this scope, in requests per window.",
-                "schema": {
-                  "type": "integer"
-                }
-              },
-              "X-RateLimit-Remaining": {
-                "description": "Always `0` on a 429 — present for symmetry with the other headers.",
-                "schema": {
-                  "type": "integer"
-                }
-              },
-              "X-RateLimit-Reset": {
-                "description": "Unix time in SECONDS at which the window frees up.",
-                "schema": {
-                  "type": "integer"
-                }
-              }
-            },
+            "description": "Over the per-IP budget. Carries `Retry-After`.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
+                  "$ref": "#/components/schemas/RawErrorResponse"
                 }
               }
             }

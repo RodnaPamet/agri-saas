@@ -22,6 +22,8 @@ import { localeOutputInstruction } from './locale-instruction';
 
 const OPENROUTER_API_URL = 'https://openrouter.ai/api/v1/chat/completions';
 const DEFAULT_MODEL = 'anthropic/claude-3.5-sonnet';
+/** A completion is slow by nature; this only stops one that never ends. */
+const LLM_TIMEOUT_MS = 60_000;
 
 export interface TextBlock {
     type: 'text';
@@ -93,6 +95,7 @@ export async function llmCompleteJson(
                 max_tokens: opts.maxTokens ?? 1024,
                 response_format: { type: 'json_object' },
             }),
+            signal: AbortSignal.timeout(LLM_TIMEOUT_MS),
         });
 
         if (!response.ok) {

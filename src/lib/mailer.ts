@@ -233,6 +233,12 @@ export class NodemailerProvider implements EmailProvider {
 
 // ─── Resend (HTTPS API) ───
 
+/**
+ * Generous on purpose: a send that timed out may still have been accepted, and
+ * the caller will retry it.
+ */
+const RESEND_TIMEOUT_MS = 30_000;
+
 export class ResendProvider implements EmailProvider {
     constructor(
         private apiKey: string,
@@ -266,6 +272,7 @@ export class ResendProvider implements EmailProvider {
                       }
                     : {}),
             }),
+            signal: AbortSignal.timeout(RESEND_TIMEOUT_MS),
         });
         if (!res.ok) {
             const detail = await res.text().catch(() => '');

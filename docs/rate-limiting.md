@@ -9,7 +9,8 @@ spray attack does not consume the read budget for legitimate users.
 
 | Tier | Preset | Budget | Applied at | Key shape |
 |------|--------|--------|------------|-----------|
-| **SCIM** | `SCIM_LIMIT` 300/min + `SCIM_IP_LIMIT` 600/min | 300/min per bearer, 600/min per source IP | Edge middleware (public-path branch) | `(bearer-fingerprint)` and `(IP)` |
+| **SCIM** | `SCIM_LIMIT` 300/min + `SCIM_IP_LIMIT` 600/min | 300/min per bearer, 600/min per source IP | Edge middleware (public-path branch) | `(bearer-fingerprint)` and `(IP)`; with no bearer (signed webhooks) both are per IP |
+| **Integration webhook** | `INTEGRATION_WEBHOOK_LIMIT` | 120 per minute | `POST /api/integrations/webhooks/{provider}`, before the body is read | `(IP)` |
 | **Auth** | tiered (10/30/60 per min) | 10/min for sign-in callbacks, `/api/auth/token*` and every `/api/auth/native/` leg; 30/min for session probes; 60/min for `/csrf` and `/providers`; ten times each per address | Edge middleware | `(IP, ua-hash)`, and `(IP)` for the ceiling |
 | **Mutation** | `API_MUTATION_LIMIT` | 60 per minute | Node route handlers via `withApiErrorHandling` | `userId`; IP when signed out |
 | **Read** | `API_READ_LIMIT` | 120 per minute | Edge middleware | `(userId, tenantSlug)`; IP when signed out |

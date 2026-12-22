@@ -8005,6 +8005,8 @@
         "LEAFLET_SCAN_INPUT_MISSING": "Изпратете файла на брошурата в полето „file“.",
         "LEASE_NOT_FOUND": "Договорът за наем не беше намерен.",
         "LEASE_PAYMENT_NOT_FOUND": "Плащането не беше намерено.",
+        "SHAREPOINT_CURSOR_INVALID": "Връзката към страницата не е валидна. Отворете библиотеката отново.",
+        "SHAREPOINT_DRIVE_NOT_ALLOWED": "Тази библиотека не е в одобрен за стопанството сайт на SharePoint.",
         "TASK_TEMPLATE_TITLE_REQUIRED": "Дайте име на шаблона.",
         "TASK_TEMPLATE_NOT_FOUND": "Шаблонът не е намерен.",
         "MARKER_NOT_FOUND": "Няма такъв маркер.",

@@ -246,6 +246,7 @@ export async function browseSharePoint(
 ): Promise<{ items: SpBrowseItem[]; nextPageToken?: string }> {
     if (!input.driveId) throw badRequest('driveId is required');
     const client = await getSharePointClient(ctx, input.connectionId, deps);
+    await client.assertDriveAllowed(input.driveId);
     const page = await client.listChildren(input.driveId, input.itemId, input.pageToken);
     const items: SpBrowseItem[] = page.items.map((it) => ({
         id: it.id,

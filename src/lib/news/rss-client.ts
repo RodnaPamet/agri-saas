@@ -196,24 +196,18 @@ export function parseFeedXml(xml: string, opts: { maxItems?: number } = {}): Raw
 }
 
 /**
- * Fetch one feed URL and parse it. One GET, an AbortController timeout, a throw
+ * Fetch one feed URL and parse it. One GET, one deadline for the whole request, a throw
  * on any non-2xx (the caller — the pull job — catches per feed so one dead feed
  * never fails the batch).
  */
 export async function fetchFeed(url: string, opts: FetchFeedOptions = {}): Promise<RawNewsItem[]> {
     const doFetch = opts.fetchImpl ?? fetch;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? FETCH_TIMEOUT_MS);
-    let response: Response;
-    try {
-        response = await doFetch(url, {
-            method: 'GET',
-            headers: { Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml' },
-            signal: controller.signal,
-        });
-    } finally {
-        clearTimeout(timer);
-    }
+    // Not a timer cleared once headers arrive: the deadline covers the body too.
+    const response = await doFetch(url, {
+        method: 'GET',
+        headers: { Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml' },
+        signal: AbortSignal.timeout(opts.timeoutMs ?? FETCH_TIMEOUT_MS),
+    });
     if (!response.ok) {
         throw new Error(`news feed error ${response.status} for ${url}`);
     }

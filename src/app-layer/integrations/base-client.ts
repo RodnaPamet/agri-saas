@@ -94,6 +94,9 @@ export interface RemoteListResult<T = Record<string, unknown>> {
 
 // ─── Base Client ─────────────────────────────────────────────────────
 
+/** One provider API call, headers and body together. */
+const PROVIDER_REQUEST_TIMEOUT_MS = 30_000;
+
 /**
  * Abstract base class for all integration clients.
  *
@@ -188,11 +191,17 @@ export abstract class BaseIntegrationClient<
     /**
      * Helper for making authenticated requests to the provider's API.
      * Subclasses may override to add auth headers, base URL, etc.
+     *
+     * Bounded: a provider that accepts the connection and never answers would
+     * otherwise hold the request, or the job, for ever.
      */
     protected async request(
         url: string,
         init?: RequestInit,
     ): Promise<Response> {
-        return this.fetchImpl(url, init);
+        return this.fetchImpl(url, {
+            ...init,
+            signal: init?.signal ?? AbortSignal.timeout(PROVIDER_REQUEST_TIMEOUT_MS),
+        });
     }
 }

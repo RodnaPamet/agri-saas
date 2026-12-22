@@ -474,6 +474,18 @@ export const SOCIAL_MEDIA_UPLOAD_LIMIT: RateLimitConfig = {
 };
 
 /**
+ * Per-IP budget for `POST /api/integrations/webhooks/{provider}`.
+ *
+ * Anonymous by construction, and every request reads and tries the provider's
+ * connections. A provider delivers for ALL farms from a few addresses, so this
+ * is twice the per-user mutation budget rather than equal to it.
+ */
+export const INTEGRATION_WEBHOOK_LIMIT: RateLimitConfig = {
+    maxAttempts: 120,
+    windowMs: 60 * 1000,
+};
+
+/**
  * SCIM provisioning: 300/min per bearer, 600/min per IP.
  *
  * `/api/scim/` is in `PUBLIC_PATH_PREFIXES`, so these requests are NOT

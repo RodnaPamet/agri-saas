@@ -13,6 +13,8 @@ export interface TokenRefreshResult {
 }
 
 const SKEW_SECONDS = 60; // Refresh 60s before actual expiry
+/** A caller holds a user-facing request open while this runs. */
+const TOKEN_TIMEOUT_MS = 15_000;
 
 /**
  * Check if a token is expired or about to expire.
@@ -42,6 +44,7 @@ export async function refreshGoogleToken(
             grant_type: 'refresh_token',
             refresh_token: refreshToken,
         }),
+        signal: AbortSignal.timeout(TOKEN_TIMEOUT_MS),
     });
 
     if (!response.ok) {
@@ -84,6 +87,7 @@ export async function refreshMicrosoftToken(
                 refresh_token: refreshToken,
                 scope: 'openid profile email offline_access',
             }),
+            signal: AbortSignal.timeout(TOKEN_TIMEOUT_MS),
         }
     );
 

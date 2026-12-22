@@ -53,9 +53,9 @@
  *   - **Three streams per person** — `acquireStreamSlot`, a Redis key with a
  *     TTL. Refused rather than evicting, because `EventSource` reconnects on
  *     close and eviction would produce a reconnect storm.
- *   - **Session re-check** — below. A stream authenticated once at open and
- *     then ran for as long as the tab stayed open, so a revoked session kept
- *     receiving until it disconnected.
+ *   - **Session re-check** — `acquireStreamLease`, which also takes the slot.
+ *     A stream authenticated once at open and then ran for as long as the tab
+ *     stayed open, so a revoked session kept receiving until it disconnected.
  *
  * ## Why the re-check closes the stream rather than going quiet
  *
@@ -66,7 +66,6 @@
  * was live for as long as nobody looked.
  */
 import { NextRequest } from 'next/server';
-import { getToken } from 'next-auth/jwt';
 
 import { getLegacyCtx, getUserCtx } from '@/app-layer/context';
 import {
@@ -79,11 +78,9 @@ import { replayNotificationIdsAfter } from '@/app-layer/usecases/notification-re
 import { createSseResponse } from '@/lib/realtime/sse';
 import { serialiseFrame } from '@/lib/realtime/stream-frame';
 import { subscribeToListings, LISTING_TICK_ID } from '@/lib/realtime/listing-broadcast';
-import { acquireStreamSlot } from '@/lib/realtime/stream-slots';
-import { verifyAndTouchSession } from '@/lib/security/session-tracker';
+import { acquireStreamLease } from '@/lib/realtime/stream-lease';
 import { isFeatureEnabled } from '@/lib/feature-flags';
 import { logger } from '@/lib/observability/logger';
-import { env } from '@/env';
 import { accessGrantingTenantIds } from '@/lib/auth/membership-presence';
 
 export const runtime = 'nodejs';
@@ -97,17 +94,6 @@ const REALTIME_FLAG = 'notifications.sse';
  * refreshes its slot long before it could lapse.
  */
 const HEARTBEAT_MS = 25_000;
-
-/**
- * #1991: "session re-check every 5 min".
- *
- * The same period as `TOUCH_INTERVAL_MS` inside `verifyAndTouchSession`, which
- * is not a coincidence worth leaving unremarked: that function bumps
- * `lastActiveAt` at most once per five minutes, so re-checking on this cadence
- * also keeps a long-lived stream's session marked active. A shorter period
- * would add reads without adding freshness, since the touch would be skipped.
- */
-const SESSION_RECHECK_MS = 5 * 60_000;
 
 /**
  * One notification frame.
@@ -143,27 +129,12 @@ export async function GET(req: NextRequest): Promise<Response> {
         return new Response(null, { status: 204 });
     }
 
-    const token = await getToken({ req, secret: env.AUTH_SECRET });
-    const sessionId = typeof token?.userSessionId === 'string' ? token.userSessionId : null;
-
-    // A stream with no session lineage cannot be re-checked, so it would be
-    // the one connection that outlives a revocation. Refused rather than
-    // admitted unverifiable.
-    if (!sessionId) {
-        logger.warn('sse.no_session_lineage', { component: 'realtime' });
-        return new Response(null, { status: 204 });
-    }
-
-    const streamId = crypto.randomUUID();
-    // The person, not the membership — see `slotKey`.
-    const acquired = await acquireStreamSlot(person.userId, streamId);
-    if (!acquired.ok) {
-        // At capacity. 204 for the same no-reconnect reason as the flag gate —
-        // a refused tab that retried would be the reconnect storm the cap
-        // exists to avoid.
-        return new Response(null, { status: 204 });
-    }
-    const slot = acquired.slot;
+    // The slot (three per person) and the session re-check. Null means the
+    // session has no lineage or the person is at the cap, and 204 for the same
+    // no-reconnect reason as the flag gate: a refused tab that retried would be
+    // the reconnect storm the cap exists to avoid.
+    const lease = await acquireStreamLease(req, person.userId, HEARTBEAT_MS);
+    if (!lease) return new Response(null, { status: 204 });
 
     const lastEventId = req.headers.get('last-event-id');
 
@@ -375,50 +346,14 @@ export async function GET(req: NextRequest): Promise<Response> {
                 unsubscribeChannelActivity();
             };
 
-            // Slot refresh rides the same cadence as the heartbeat, one tick
-            // behind it, so a live stream always renews well inside the TTL.
-            const refresh = setInterval(() => void slot.refresh(), HEARTBEAT_MS);
-
-            const recheck = setInterval(() => {
-                void verifyAndTouchSession(sessionId)
-                    .then((result) => {
-                        // `revoked` only. A `rowId` of null means no session
-                        // row exists — a token minted before session tracking
-                        // shipped — and that function deliberately reports it
-                        // as NOT revoked "so we don't lock legacy users out".
-                        // Treating a missing row as revoked here would close
-                        // the streams of exactly those users, turning a
-                        // documented leniency into a per-connection lockout.
-                        if (!result.revoked) return;
-                        logger.info('sse.session_revoked', {
-                            component: 'realtime',
-                            // Whether a row was found, because revoked-with-row
-                            // and revoked-without are different stories and the
-                            // second should not happen.
-                            hadRow: result.rowId !== null,
-                        });
-                        release();
-                    })
-                    .catch((err) => {
-                        // A failed re-check must not close a live stream: the
-                        // database being briefly unreachable is not a
-                        // revocation, and closing on it would turn a blip into
-                        // every client reconnecting at once.
-                        logger.warn('sse.session_recheck_failed', {
-                            component: 'realtime',
-                            error: err instanceof Error ? err.message : String(err),
-                        });
-                    });
-            }, SESSION_RECHECK_MS);
+            const stopHolding = lease.hold(release);
 
             // Everything this subscription owns, released together. Returning
             // one function is what lets `createSseResponse` stay unaware of
             // how many things a caller attached.
             return () => {
-                clearInterval(refresh);
-                clearInterval(recheck);
+                stopHolding();
                 unsubscribe();
-                void slot.release();
             };
         },
     });
