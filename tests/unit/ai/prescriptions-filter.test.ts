@@ -33,6 +33,11 @@ const PRESCRIBES = [
     'two litres per hectare',
     'Сложете две капачки в пръскачката.',
     'Пръскайте с 0,3 л/м² разтвор.',
+    // An abbreviation's dot (second recheck): RATE must see past it, and the
+    // year exception must not take «2000 г.» before «на хектар» for a year.
+    'Нужни са 2000 г. на хектар.',
+    'Нормата е 1900 г. / ха.',
+    'Слагат се 150 мл. на дка.',
     // Waiting periods.
     'Карантинен срок 14 дни.',
     'Спазвайте срока на изчакване преди прибиране.',
@@ -71,6 +76,7 @@ const WEATHER = [
     'Wind of 28 km/h and 92% humidity.',
     'Средната температура е 18 °C.',
     'На 22.12.2026 г. вятърът е силен.',
+    'През 2026 г. пролетта беше суха.',
     'Препаратът ще се отмие от дъжда.',
 ];
 
@@ -81,6 +87,20 @@ describe('«Обясни» (statesPrescription)', () => {
     it.each(WEATHER)('lets through %s', (s) => {
         expect(statesPrescription(s)).toBe(false);
     });
+    it.each([
+        'Нужни са 2000 г. на хектар.',
+        'Нормата е 1900 г. / ха.',
+        'Слагат се 150 мл. на дка.',
+    ])('drops «%s» whole when it reaches the filter through the sentence splitter', (dose) => {
+        // Split after «г.» it would become «… 2000 г.» (a year) + «на хектар.»
+        // (no amount), and both halves would pass.
+        const kept = 'Вятърът е 28 км/ч. През 2026 г. пролетта беше суха.';
+        expect(withoutPrescriptions(`${kept} ${dose} Паднаха 20 л/м².`, statesPrescription)).toEqual({
+            text: `${kept} Паднаха 20 л/м².`,
+            dropped: 1,
+        });
+    });
+
     it('drops only the prescribing sentence from a paragraph', () => {
         const kept = 'Вятърът е 28 км/ч. Паднаха 20 л/м² дъжд.';
         expect(withoutPrescriptions(`${kept} Пръскайте с 200 мл на 100 л вода.`, statesPrescription)).toEqual({
