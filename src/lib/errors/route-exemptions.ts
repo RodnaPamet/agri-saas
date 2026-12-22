@@ -116,15 +116,6 @@ export const BARE_ROUTE_EXEMPTIONS: ReadonlyArray<BareRouteExemption> = [
             'OIDC callback above.',
     },
     {
-        file: 'auth/verify-email/route.ts',
-        category: 'redirect_only',
-        reason:
-            'Email verification consumer. Always 302 to /login with ' +
-            'verifyStatus=verified|expired|invalid; never returns JSON. ' +
-            'Status discrimination on the redirect target is the ' +
-            'caller-facing contract.',
-    },
-    {
         file: 'invites/[token]/accept-redirect/route.ts',
         category: 'redirect_only',
         reason:

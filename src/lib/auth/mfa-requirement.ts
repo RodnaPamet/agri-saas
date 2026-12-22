@@ -35,6 +35,7 @@
  * share. `lastChallengeAt` is still written, as history.
  */
 import { prisma } from '@/lib/prisma';
+import { farmsHeldByEntraGate } from '@/lib/auth/entra-gate';
 
 /** The second factors ONE session has presented, read from its row. */
 export interface SessionFactors {
@@ -211,7 +212,7 @@ export async function resolveMfaRequirementsForTenants(input: {
         });
         const byTenant = new Map(enrollments.map((e) => [e.tenantId, e]));
 
-        const pendingTenantIds: string[] = [];
+        const owed: string[] = [];
         for (const s of governed) {
             const enrollment = byTenant.get(s.tenantId);
             const enrolled = enrollment?.isVerified === true;
@@ -228,8 +229,23 @@ export async function resolveMfaRequirementsForTenants(input: {
                 enrolled &&
                 input.factors.enrollmentIds.includes(enrollment.id);
 
-            if (!satisfied) pendingTenantIds.push(s.tenantId);
+            if (!satisfied) owed.push(s.tenantId);
         }
+        if (owed.length === 0) {
+            return { pendingTenantIds: [], owingSlug: null, failClosed, dependencyFailure: false };
+        }
+
+        // A farm the Entra group gate holds this person out of is refused on
+        // every request already, and its code page is one they cannot reach.
+        // Owing a code there would only hold them off their own account
+        // pages, so it is left off. The list is rebuilt every pass, so a gate
+        // switched off counts again on the next one.
+        const denied = await prisma.tenantMembership.findMany({
+            where: { userId: input.userId, tenantId: { in: owed }, entraGateDeniedAt: { not: null } },
+            select: { tenantId: true, role: true, entraGateDeniedAt: true },
+        });
+        const held = denied.length > 0 ? await farmsHeldByEntraGate(denied) : new Set<string>();
+        const pendingTenantIds = owed.filter((id) => !held.has(id));
 
         const owing = pendingTenantIds.length > 0
             ? await prisma.tenant.findUnique({ where: { id: pendingTenantIds[0] }, select: { slug: true } })

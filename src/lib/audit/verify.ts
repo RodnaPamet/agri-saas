@@ -17,6 +17,7 @@
 import { PrismaClient } from '@prisma/client';
 import { prisma } from '../prisma';
 import { computeEntryHash } from './canonical-hash';
+import { groupByTimestamp, inLinkOrder } from './chain-order';
 
 // ─── Types ──────────────────────────────────────────────────────────
 
@@ -112,45 +113,6 @@ interface AuditRow {
     cursorTid?: string;
 }
 
-/**
- * Put entries that share a millisecond into chain order.
- *
- * No column records the order they were written in: `id` is random, and
- * Postgres may place a later row on an earlier page. The links record it. This
- * hides nothing: an entry that does not link comes out where it is found and
- * is reported by the caller as a break.
- */
-function inLinkOrder(group: AuditRow[], expectedPreviousHash: string | null): AuditRow[] {
-    if (group.length < 2) return group;
-    const left = [...group];
-    const ordered: AuditRow[] = [];
-    let want = expectedPreviousHash;
-    while (left.length > 0) {
-        let next = left.findIndex((r) => r.entryHash !== null && r.previousHash === want);
-        if (next === -1) {
-            // Nothing continues the chain (a broken link, or the start of a
-            // date-filtered window): begin at an entry no other one precedes.
-            const hashes = new Set(left.map((r) => r.entryHash).filter((h) => h !== null));
-            next = Math.max(0, left.findIndex((r) => r.entryHash !== null && !hashes.has(r.previousHash ?? '')));
-        }
-        const [row] = left.splice(next, 1);
-        ordered.push(row);
-        if (row.entryHash !== null) want = row.entryHash;
-    }
-    return ordered;
-}
-
-/** Consecutive rows that share a timestamp. */
-function groupByTimestamp(rows: AuditRow[]): AuditRow[][] {
-    const groups: AuditRow[][] = [];
-    for (const row of rows) {
-        const current = groups.at(-1);
-        if (current && current[0].createdAtIso === row.createdAtIso) current.push(row);
-        else groups.push([row]);
-    }
-    return groups;
-}
-
 // ─── Single Tenant Verification ─────────────────────────────────────
 
 /**
@@ -235,7 +197,7 @@ export async function verifyTenantChain(
         totalEntries += rows.length;
         hashedEntries += rows.filter((r) => r.entryHash !== null).length;
 
-        const groups = groupByTimestamp([...held, ...rows]);
+        const groups = groupByTimestamp([...held, ...rows], (r) => r.createdAtIso);
         const more = rows.length === batchSize;
         held = more ? (groups.pop() ?? []) : [];
 

@@ -68,8 +68,9 @@ describeFn('the owed second factors cost the same at 1 farm as at 60 (#3798)', (
         ['every farm has MFA off', 'DISABLED' as Shape, false, 1, 0],
         // + the enrolments of the governed farms; nothing owed, so no slug.
         ['every farm REQUIRES a code, all presented', 'REQUIRED' as Shape, true, 2, 0],
-        // + the owing farm's slug, read only while something is owed.
-        ['every farm REQUIRES a code, none presented', 'REQUIRED' as Shape, false, 3, 'all' as const],
+        // + the Entra-gate stamps of the owed farms (none here, so no provider
+        // read) and the owing farm's slug — both only while something is owed.
+        ['every farm REQUIRES a code, none presented', 'REQUIRED' as Shape, false, 4, 'all' as const],
     ])('%s', async (label, shape, presented, expected, owed) => {
         const small = await person(1, shape);
         const large = await person(60, shape);

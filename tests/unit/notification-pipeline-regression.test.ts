@@ -85,8 +85,8 @@ beforeEach(() => {
     const prismaMock = {
         practice:         { findMany: (...a: unknown[]) => spies.practice(...a) },
         policy:           { findMany: (...a: unknown[]) => spies.policy(...a) },
-        task:             { findMany: (...a: unknown[]) => spies.task(...a) },
-        evidence:         { findMany: (...a: unknown[]) => spies.evidence(...a) },
+        task:             { groupBy: jest.fn(async () => [{ tenantId: 'tenant-1' }]), findMany: (...a: unknown[]) => spies.task(...a) },
+        evidence:         { groupBy: jest.fn(async () => [{ tenantId: 'tenant-1' }]), findMany: (...a: unknown[]) => spies.evidence(...a) },
         user:             { findMany: (...a: unknown[]) => spies.user(...a) },
         tenantMembership: { findMany: (...a: unknown[]) => spies.membership(...a) },
         tenant:           { findUnique: (...a: unknown[]) => spies.tenant(...a) },

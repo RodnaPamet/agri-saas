@@ -156,7 +156,6 @@ export async function createTenantWithOwner(
             slug: tenantSlug!,
             name: tenantName!,
             ownerUserId: user.id,
-            ownerEmail: email,
         },
     });
 

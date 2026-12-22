@@ -26,6 +26,7 @@ import { prisma } from '@/lib/prisma';
 import { runJob } from '@/lib/observability/job-runner';
 import { logger } from '@/lib/observability/logger';
 import type { DueItem, DueItemUrgency, JobRunResult } from './types';
+import { scanPerFarm } from './per-farm-scan';
 import { TERMINAL_WORK_ITEM_STATUSES } from '../domain/work-item-status';
 import { EXCLUDE_DIARY_CONTAINERS } from '@/lib/operations/diary-container';
 
@@ -107,17 +108,26 @@ async function scanTasks(
     };
     if (tenantId) where.tenantId = tenantId;
 
-    const tasks = await prisma.task.findMany({
-        where,
-        select: {
-            id: true,
-            tenantId: true,
-            title: true,
-            dueAt: true,
-            assigneeUserId: true,
+    const tasks = await scanPerFarm({
+        job: 'deadline-monitor',
+        tenantId,
+        listFarms: async () => {
+            const farms = await prisma.task.groupBy({ by: ['tenantId'], where });
+            return farms;
         },
-        orderBy: { dueAt: 'asc' },
-        take: 1000,
+        readFarm: (farmId, take) =>
+            prisma.task.findMany({
+                where: { ...where, tenantId: farmId },
+                select: {
+                    id: true,
+                    tenantId: true,
+                    title: true,
+                    dueAt: true,
+                    assigneeUserId: true,
+                },
+                orderBy: { dueAt: 'asc' },
+                take,
+            }),
     });
 
     const items: DueItem[] = [];

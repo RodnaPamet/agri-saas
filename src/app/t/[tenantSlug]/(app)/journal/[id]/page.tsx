@@ -89,6 +89,9 @@ interface LogEntryDetail {
      * operation, so the journal offers manual ДНЕВНИК generation. */
     operationParcelId?: string | null;
     fieldOperation?: { taskId: string; locationId: string } | null;
+    /** The server's own answer for this caller; absent on a cached older payload. */
+    mayEdit?: boolean;
+    mayDelete?: boolean;
 }
 
 export default function JournalDetailPage() {
@@ -328,6 +331,11 @@ export default function JournalDetailPage() {
     const photos = entry.files ?? [];
     const locations = entry.locations ?? [];
     const equipment = entry.equipment ?? [];
+    // A treatment's row belongs to whoever recorded it, and to administrators.
+    // `!== false`, so a payload cached before the field existed keeps today's
+    // rule instead of taking the control from its own author.
+    const mayEdit = permissions.canWrite && entry.mayEdit !== false;
+    const mayDelete = permissions.canWrite && entry.mayDelete !== false;
 
     const tabs: ReadonlyArray<{ key: Tab; label: string; count?: number }> = [
         { key: 'details', label: t('tabDetails') },
@@ -387,7 +395,7 @@ export default function JournalDetailPage() {
                             {t('dnevnikBtn')}
                         </Button>
                     )}
-                    {permissions.canWrite && (
+                    {mayDelete && (
                         <Tooltip content={t('deleteEntry')}>
                             <Button
                                 variant="destructive-outline"
@@ -406,7 +414,7 @@ export default function JournalDetailPage() {
                             </Button>
                         </Tooltip>
                     )}
-                    {permissions.canWrite && (
+                    {mayEdit && (
                         <Tooltip content={t('editEntry')}>
                             <Button
                                 variant="secondary"
@@ -450,7 +458,7 @@ export default function JournalDetailPage() {
                 </InlineNotice>
             )}
 
-            {permissions.canWrite && (
+            {mayEdit && (
                 <JournalEntryModal
                     open={editing}
                     setOpen={setEditing}

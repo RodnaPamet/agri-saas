@@ -12,6 +12,9 @@ import { EvidenceTable } from './EvidenceTable';
  * evidence item, tenant-attributed. Drill-down lands on
  * `/t/{slug}/evidence/{evidenceId}` — the per-tenant evidence detail
  * surface.
+ *
+ * Org admins only, like the API's `evidence` view: a reader sees the
+ * portfolio's aggregates, not rows from inside a farm.
  */
 export const dynamic = 'force-dynamic';
 
@@ -30,6 +33,7 @@ export default async function OrgEvidencePage({ params, searchParams }: PageProp
     } catch {
         notFound();
     }
+    if (!ctx.permissions.canDrillDown) notFound();
 
     const cursor = typeof sp.cursor === 'string' ? sp.cursor : undefined;
     const result = await listOverdueEvidenceAcrossOrg(ctx, { cursor });

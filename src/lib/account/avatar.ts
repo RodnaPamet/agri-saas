@@ -167,16 +167,20 @@ export function acceptedAvatarUpload(buf: Buffer): string | null {
  * decode to a far larger bitmap, and the pixel count is what the decoder
  * allocates. 50 Mpx clears any real camera.
  */
-async function reencodeToWebp(buf: Buffer): Promise<Buffer> {
+function reencodeToWebp(buf: Buffer): Promise<Buffer> {
+    // The slot is outside the `catch` below, so "the server is busy" cannot
+    // come back as "that image could not be read".
+    return withHeavyDecodeSlot(() => decodeToWebp(buf));
+}
+
+async function decodeToWebp(buf: Buffer): Promise<Buffer> {
     try {
-        return await withHeavyDecodeSlot(() =>
-            sharp(buf, { limitInputPixels: AVATAR_MAX_INPUT_PIXELS })
-                .rotate()
-                .resize(AVATAR_PX, AVATAR_PX, { fit: 'cover', position: 'centre' })
-                .toColourspace('srgb')
-                .webp({ quality: AVATAR_WEBP_QUALITY })
-                .toBuffer(),
-        );
+        return await sharp(buf, { limitInputPixels: AVATAR_MAX_INPUT_PIXELS })
+            .rotate()
+            .resize(AVATAR_PX, AVATAR_PX, { fit: 'cover', position: 'centre' })
+            .toColourspace('srgb')
+            .webp({ quality: AVATAR_WEBP_QUALITY })
+            .toBuffer();
     } catch (err) {
         // The magic number said JPEG or WebP and the decoder disagreed, so
         // the container is truncated or malformed. A coded refusal, because

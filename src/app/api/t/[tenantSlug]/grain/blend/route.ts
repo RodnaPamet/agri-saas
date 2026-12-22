@@ -5,6 +5,7 @@ import { BlendLotsSchema } from '@/app-layer/schemas/grain.schemas';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { withValidatedBody } from '@/lib/validation/route';
 import { jsonResponse } from '@/lib/api-response';
+import { readIdempotencyKey } from '@/lib/http/idempotency-key';
 
 /**
  * Grain blending (GRAIN module).
@@ -22,7 +23,7 @@ export const POST = withApiErrorHandling(
             const params = await paramsPromise;
             const ctx = await getTenantCtx(params, req);
             await assertModuleEnabled(ctx, 'GRAIN');
-            const result = await blendLots(ctx, body);
+            const result = await blendLots(ctx, body, readIdempotencyKey(req));
             return jsonResponse(result, { status: 201 });
         },
     ),

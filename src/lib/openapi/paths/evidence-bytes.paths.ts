@@ -34,6 +34,7 @@ import { EvidenceSchema } from './evidence.paths';
 import {
     UPLOAD_BODY_LIMIT_413,
     UPLOAD_LENGTH_REQUIRED_411,
+    UPLOAD_SERVER_BUSY_503,
     codedErrorResponses,
     op,
     rawErrorResponses,
@@ -176,7 +177,7 @@ export function registerEvidenceBytesPaths(registry: OpenAPIRegistry): void {
             schema: EvidenceSchema,
         },
         extraResponses: {
-            ...codedErrorResponses({ 411: UPLOAD_LENGTH_REQUIRED_411, 413: UPLOAD_BODY_LIMIT_413 }),
+            ...codedErrorResponses({ 411: UPLOAD_LENGTH_REQUIRED_411, 413: UPLOAD_BODY_LIMIT_413, 503: UPLOAD_SERVER_BUSY_503 }),
             ...rawErrorResponses({
                 400: 'The BARE `{"error": "..."}` shape, NOT the envelope: `file` was '
                     + 'missing from the form or was not a File.',

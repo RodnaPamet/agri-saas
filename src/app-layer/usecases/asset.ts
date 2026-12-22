@@ -2,7 +2,7 @@ import { RequestContext } from '../types';
 import { AssetRepository, AssetListParams, AssetFilters } from '../repositories/AssetRepository';
 import { WorkItemRepository } from '../repositories/WorkItemRepository';
 import type { TaskLinkEntityType } from '@prisma/client';
-import { assertCanRead, assertCanWrite, assertCanAdmin } from '../policies/common';
+import { assertCanRead, assertCanWrite, assertCanAdmin, assertNotWithheld } from '../policies/common';
 import { logEvent } from '../events/audit';
 import { assertActiveMembers } from '../policies/member.policies';
 import { codedNotFound } from '@/lib/errors/types';
@@ -365,7 +365,14 @@ export async function getAssetActivity(ctx: RequestContext, assetId: string) {
             where: { tenantId: ctx.tenantId, entity: 'Asset', entityId: assetId },
             orderBy: { createdAt: 'desc' },
             take: 50,
-            include: { user: { select: { id: true, name: true } } },
+            // The documented DTO, like the task feed, since any reader of the asset
+            // opens this, and the row's payload columns are not theirs.
+            select: {
+                id: true,
+                action: true,
+                createdAt: true,
+                user: { select: { id: true, name: true } },
+            },
         });
     });
 }
@@ -382,6 +389,7 @@ export async function getAssetActivity(ctx: RequestContext, assetId: string) {
 /** Asset attached-evidence payload — `{ links, evidence }` for the shared sub-table. */
 export async function getAssetEvidenceTab(ctx: RequestContext, assetId: string) {
     assertCanRead(ctx);
+    assertNotWithheld(ctx, 'evidence.view');
     return runInTenantContext(ctx, async (db) => {
         const asset = await db.asset.findFirst({
             where: { id: assetId, tenantId: ctx.tenantId },
@@ -403,6 +411,7 @@ export async function linkAssetEvidence(
     data: { url: string; note?: string | null },
 ) {
     assertCanWrite(ctx);
+    assertNotWithheld(ctx, 'evidence.upload');
     const url = data.url.trim();
     const note = data.note ? sanitizePlainText(data.note) : null;
     const result = await runInTenantContext(ctx, async (db) => {
@@ -442,6 +451,7 @@ export async function unlinkAssetEvidence(
     evidenceId: string,
 ) {
     assertCanWrite(ctx);
+    assertNotWithheld(ctx, 'evidence.edit');
     const outcome = await runInTenantContext(ctx, async (db) => {
         const evidence = await db.evidence.findFirst({
             where: { id: evidenceId, assetId, tenantId: ctx.tenantId },

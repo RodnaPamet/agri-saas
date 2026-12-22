@@ -135,6 +135,31 @@ describeFn('land owners — real database', () => {
             .rejects.toMatchObject({ code: 'LAND_PROPERTY_NOT_FOUND' });
     });
 
+    it('keeps the whole when two owners, or two heirs, are saved at the same moment', async () => {
+        const property = await createLandProperty(A, { cadastralId: '99871.13.77' });
+        const people = await Promise.all(
+            ['Едновременен А', 'Едновременен Б'].map((fullName) => createLandOwner(A, { fullName, deceasedAt: '2020-01-01' })),
+        );
+        const share = { shares: [{ propertyId: property.id, numerator: 2, denominator: 3 }] };
+        // Several rounds: one lucky ordering must not read as a pass.
+        for (let round = 0; round < 5; round++) {
+            await Promise.all(people.map((p) => setLandOwnerShares(A, p.id, { shares: [] })));
+            const saves = await Promise.allSettled(people.map((p) => setLandOwnerShares(A, p.id, share)));
+            expect(saves.filter((s) => s.status === 'fulfilled')).toHaveLength(1);
+            expect(saves.find((s) => s.status === 'rejected')).toMatchObject({ reason: { code: 'LAND_SHARES_EXCEED_PROPERTY' } });
+
+            // Each the other's heir: the second save would close a loop.
+            await Promise.all(people.map((p) => setLandOwnerHeirs(A, p.id, { heirs: [] })));
+            const heirs = await Promise.allSettled(people.map((p, i) =>
+                setLandOwnerHeirs(A, p.id, { heirs: [{ heirId: people[1 - i].id, numerator: 1, denominator: 1 }] })));
+            expect(heirs.filter((s) => s.status === 'fulfilled')).toHaveLength(1);
+            expect(heirs.find((s) => s.status === 'rejected')).toMatchObject({ reason: { code: 'LAND_HEIR_CYCLE' } });
+        }
+        // Off the register again, for the cases below.
+        for (const p of people) await deleteLandOwner(A, p.id);
+        await deleteLandProperty(A, property.id);
+    });
+
     it('records deed shares of an имот and refuses more than the whole', async () => {
         const a = await createLandOwner(A, { fullName: 'Притежател А' });
         const b = await createLandOwner(A, { fullName: 'Притежател Б' });

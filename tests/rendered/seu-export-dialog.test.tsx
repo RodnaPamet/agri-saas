@@ -59,6 +59,14 @@ describe('SeuExportDialog', () => {
         expect(screen.getByRole('link', { name: COPY.gpsDownload }).getAttribute('href')).toBe('/api/t/acme/agro/exports/terminal?locationId=loc%201');
     });
 
+    it('says why there is no GPS file for more parcels than it holds', () => {
+        show({ parcels: 1001, records: 1001, rejected: [] });
+        expect(screen.getByText(/holds up to 1000 parcels and there are 1001 here/)).toBeTruthy();
+        expect(screen.queryByRole('link', { name: COPY.gpsDownload })).toBeNull();
+        // The СЕУ file has no such limit.
+        expect(screen.getByRole('link', { name: COPY.download })).toBeTruthy();
+    });
+
     it('names the parcels SEU would refuse, with the reason', () => {
         show({ parcels: 4, records: 3, rejected: [
             { parcelId: 'a', name: '15655-19', reason: 'invalid-geometry', detail: 'Self-intersection' },

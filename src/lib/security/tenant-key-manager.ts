@@ -622,6 +622,10 @@ export async function rotateTenantDek(
     const newWrapped = wrapDek(newDek);
     const oldWrapped = tenant.encryptedDek;
 
+    // Predicated on the wrap that was read as well, because it is about to be
+    // stored as the previous one: a master-key re-wrap landing in between
+    // would otherwise be undone here.
+    //
     // Atomic swap — predicated on previousEncryptedDek being NULL so
     // a concurrent caller that beat us to the read sees count=0 and
     // can be told "already rotating" without inventing a generic
@@ -630,7 +634,7 @@ export async function rotateTenantDek(
     // crypto.randomBytes(32) collision is astronomically unlikely but
     // the constraint catches the operator-injected mistake too.
     const swap = await prisma.tenant.updateMany({
-        where: { id: tenantId, previousEncryptedDek: null },
+        where: { id: tenantId, previousEncryptedDek: null, encryptedDek: oldWrapped },
         data: {
             encryptedDek: newWrapped,
             previousEncryptedDek: oldWrapped,

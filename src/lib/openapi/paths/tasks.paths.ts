@@ -789,7 +789,11 @@ export function registerTaskPaths(registry: OpenAPIRegistry): void {
         params: TenantParams,
         body: BulkTaskDueDateSchema,
         extraResponses: codedErrorResponses({
-            403: '`WRITE_FORBIDDEN_FOR_ROLE` — the role cannot modify records at all.',
+            403:
+                '- `TASK_EDIT_NOT_PERMITTED` — at least one selected task was created by somebody '
+                + 'else and this caller is not a farm admin, so none were changed. `params` carries '
+                + '`{ refused, selected }` and `details.refusedTaskIds` carries which ids.\n'
+                + '- `WRITE_FORBIDDEN_FOR_ROLE` — the role cannot modify records at all.',
         }),
         success: {
             status: 200,

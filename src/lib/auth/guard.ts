@@ -1170,6 +1170,9 @@ export function checkTenantAccess(
  *     operator's own phone is the one this page measures, so locking them out
  *     of it put the instrument out of reach of its subject. Matched EXACTLY,
  *     not by `/diagnostics/` prefix.
+ *   - The second factor is NOT here: it is `isOperatorSecondFactorPath`
+ *     below, which needs the METHOD (`DELETE …/enroll` is not a step towards
+ *     presenting a code), so every caller of this gate also asks that one.
  *   - APIs: the queue (`farm-tasks`), the field-operation data + parcel
  *     marking (`field-operations`), task status changes (`tasks`), the
  *     locations data + map tiles (`locations`), and vegetation-index tile

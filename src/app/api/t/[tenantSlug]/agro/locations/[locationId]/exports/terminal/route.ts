@@ -2,6 +2,8 @@ import { NextRequest } from 'next/server';
 import { getTenantCtx } from '@/app-layer/context';
 import { buildTerminalExport } from '@/app-layer/usecases/terminal-export';
 import { withApiErrorHandling } from '@/lib/errors/api';
+import { TERMINAL_EXPORT_LIMIT } from '@/lib/security/rate-limit';
+import { enforceRateLimit } from '@/lib/security/rate-limit-middleware';
 import { contentDisposition } from '@/lib/http/content-disposition';
 
 export const runtime = 'nodejs';
@@ -21,6 +23,13 @@ export const GET = withApiErrorHandling(
     async (req: NextRequest, { params: paramsPromise }: { params: Promise<{ tenantSlug: string; locationId: string }> }) => {
         const params = await paramsPromise;
         const ctx = await getTenantCtx(params, req);
+        // Inline: the wrapper's `rateLimit` option does not apply to a GET.
+        const limited = await enforceRateLimit(req, {
+            scope: 'terminal-export',
+            config: TERMINAL_EXPORT_LIMIT,
+            userId: ctx.userId,
+        });
+        if (limited.response) return limited.response;
         const pack = await buildTerminalExport(ctx, params.locationId);
         const day = new Date().toISOString().slice(0, 10).replace(/-/g, '');
         return new Response(new Uint8Array(pack.zip), {

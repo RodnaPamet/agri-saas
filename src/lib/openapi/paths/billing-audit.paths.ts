@@ -232,6 +232,9 @@ export function registerBillingAuditPaths(registry: OpenAPIRegistry): void {
             + 'AUDITOR or ADMIN, so the 403 arrives from a layer below the handler. There '
             + 'is no `requirePermission` on this path and that is not an omission — but it '
             + 'does mean the route reads as ungated.\n\n'
+            + 'An entry carries `id`, `createdAt`, `userId`, `actorType`, `entity`, '
+            + '`entityId`, `action`, `details`, `requestId` and `user` — not the row\'s '
+            + 'structured payload columns.\n\n'
             + 'Entries are hash-chained and immutable. Use the `verify` sibling to check '
             + 'the chain rather than inferring integrity from a successful read.',
         tags: AUDIT_TAGS,

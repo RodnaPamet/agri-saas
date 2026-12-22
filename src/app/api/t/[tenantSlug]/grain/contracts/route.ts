@@ -11,6 +11,7 @@ import { parseCsvEnumParam, parseCsvIdParam } from '@/lib/validation/query-param
 import { summariseContractBook } from '@/lib/grain/contract-value';
 import { CONTRACTED_COMMITMENT_STATUSES } from '@/app-layer/domain/contract-status';
 import { jsonResponse } from '@/lib/api-response';
+import { readIdempotencyKey } from '@/lib/http/idempotency-key';
 
 /**
  * Contracts — grain marketing / supply contracts (GRAIN module).
@@ -65,7 +66,7 @@ export const POST = withApiErrorHandling(
             const params = await paramsPromise;
             const ctx = await getTenantCtx(params, req);
             await assertModuleEnabled(ctx, 'GRAIN');
-            const contract = await createContract(ctx, body);
+            const contract = await createContract(ctx, body, readIdempotencyKey(req));
             return jsonResponse(contract, { status: 201 });
         },
     ),

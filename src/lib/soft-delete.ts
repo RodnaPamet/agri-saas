@@ -67,9 +67,10 @@ export function registerSoftDeleteMiddleware(_client: any): void {
  *     unless the caller used `withDeleted(...)` or explicitly set
  *     a `deletedAt` filter.
  *
- * Composition: this extension MUST sit OUTSIDE the audit extension
- * so audit logs the transformed `update` operation, not the original
- * `delete`. The chain in `src/lib/prisma.ts` enforces this.
+ * Composition: `src/lib/prisma.ts` wraps this around a client that already
+ * carries the audit extension. `$extends` runs the first-declared extension
+ * first, so audit sees the caller's `delete`; the `update` this issues goes
+ * through that same audited client, so the trail holds both.
  *
  * Returns the extended client so callers can chain further extensions.
  */

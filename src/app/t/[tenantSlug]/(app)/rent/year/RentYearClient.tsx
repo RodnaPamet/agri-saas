@@ -21,6 +21,7 @@ import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
 import { DataTable, createColumns } from '@/components/ui/table';
 import { ActionCluster } from '@/components/ui/ActionCluster';
 import { Button } from '@/components/ui/button';
+import { rentTotalSuffix } from '@/lib/agro/rent-units';
 import { Combobox, type ComboboxOption } from '@/components/ui/combobox';
 import { EmptyState } from '@/components/ui/empty-state';
 import { FormField } from '@/components/ui/form-field';
@@ -166,6 +167,11 @@ export function RentYearClient({ canWrite }: { canWrite: boolean }) {
                 ].filter(Boolean).join(' ');
             case 'NO_HEIRS':
                 return t('reasonHeirs', { name: u.fullName ?? '' });
+            case 'PAYMENT_NOT_SHARED':
+                return t('paymentNotShared', {
+                    lessor: u.lessorName ?? '',
+                    amount: `${num(u.amount ?? 0)} ${rentTotalSuffix(u.unit)}`.trim(),
+                });
         }
     };
 

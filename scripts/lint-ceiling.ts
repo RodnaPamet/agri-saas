@@ -279,7 +279,9 @@ export const LIMITS: Limits = {
     // through the optimiser, which carries no session — so it disables
     // `@next/next/no-img-element` WITH a reason, as the farm logo and the
     // promotion image already do. Justified, so `unjustifiedCeiling` stays.
-    suppressionCeiling: 1444,
+    // 1444 -> 1443: the SAML options are typed as the library's own config, so
+    // the `any` that hid a misnamed certificate key is gone with its disable.
+    suppressionCeiling: 1405,
     /**
      * `eslint-disable` directives that suppress nothing. ZERO, and it stays.
      *
@@ -344,7 +346,6 @@ export const LIMITS: Limits = {
     severity2: {
         'src/components/ui/table/selection-toolbar.tsx|react/display-name': 1,
         'src/lib/security/pii-middleware.ts|@typescript-eslint/no-explicit-any': 9,
-        'src/lib/security/saml-client.ts|@typescript-eslint/no-explicit-any': 1,
         'tests/e2e/fixtures.ts|react-hooks/rules-of-hooks': 2,
     },
     slack: 25,

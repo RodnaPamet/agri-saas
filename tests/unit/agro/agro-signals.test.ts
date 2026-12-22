@@ -13,6 +13,8 @@
 // ── mockDb shared across runs ──
 const mockDb: any = {
     location: { findFirst: jest.fn() },
+    // The owner's ACTIVE membership, where the language comes from too.
+    tenantMembership: { findFirst: jest.fn() },
     weatherObservation: { findMany: jest.fn() },
     agroSignal: { createMany: jest.fn(), updateMany: jest.fn(), deleteMany: jest.fn() },
     notification: { createMany: jest.fn().mockResolvedValue({ count: 1 }) },
@@ -54,6 +56,7 @@ beforeEach(() => {
     jest.clearAllMocks();
     mockDb.notification.createMany.mockResolvedValue({ count: 1 });
     mockDb.location.findFirst.mockResolvedValue({ id: 'loc-1', name: 'Home Field', ownerUserId: 'owner-1' });
+    mockDb.tenantMembership.findFirst.mockResolvedValue({ user: { id: 'owner-1', uiLanguage: null } });
     // 5 consecutive warm-wet days incl. today.
     mockDb.weatherObservation.findMany.mockResolvedValue(
         [4, 3, 2, 1, 0].map(warmWetDay),
@@ -107,8 +110,8 @@ describe('evaluateLocationSignals — first run (signals fire)', () => {
     it('threads the owner uiLanguage through as the notification locale', async () => {
         mockDb.location.findFirst.mockResolvedValue({
             id: 'loc-1', name: 'Home Field', ownerUserId: 'owner-1',
-            owner: { uiLanguage: 'en' },
         });
+        mockDb.tenantMembership.findFirst.mockResolvedValue({ user: { id: 'owner-1', uiLanguage: 'en' } });
         mockDb.agroSignal.createMany.mockResolvedValue({ count: 1 });
 
         await evaluateLocationSignals(ctx, 'loc-1', NOW);
@@ -134,8 +137,8 @@ describe('evaluateLocationSignals — first run (signals fire)', () => {
     it('passes a RENDERED reason as the detail, not the English sentence', async () => {
         mockDb.location.findFirst.mockResolvedValue({
             id: 'loc-1', name: 'Home Field', ownerUserId: 'owner-1',
-            owner: { uiLanguage: 'bg' },
         });
+        mockDb.tenantMembership.findFirst.mockResolvedValue({ user: { id: 'owner-1', uiLanguage: 'bg' } });
         mockDb.agroSignal.createMany.mockResolvedValue({ count: 1 });
 
         await evaluateLocationSignals(ctx, 'loc-1', NOW);

@@ -41,6 +41,7 @@ import { randomBytes } from 'node:crypto';
 
 import { prisma } from '@/lib/prisma';
 import type { SessionFactors } from '@/lib/auth/mfa-requirement';
+import { endedAsOutOfReach } from '@/lib/auth/sso-session-origin';
 import { logger } from '@/lib/observability/logger';
 
 // ─── Header capture ─────────────────────────────────────────────────
@@ -117,6 +118,8 @@ export interface RecordSessionInput {
     mfaEnrollmentIds?: string[];
     /** Signed in with a passkey: every farm's factor is presented (#3478). */
     mfaByPasskey?: boolean;
+    /** The farm whose own identity provider vouched for this sign-in. */
+    ssoTenantId?: string;
 }
 
 export interface RecordedSession {
@@ -211,6 +214,7 @@ export async function recordNewSession(
                 expiresAt: effectiveExpiry,
                 mfaEnrollmentIds: input.mfaEnrollmentIds ?? [],
                 mfaByPasskey: input.mfaByPasskey ?? false,
+                ssoTenantId: input.ssoTenantId ?? null,
             },
             select: { id: true },
         });
@@ -305,10 +309,14 @@ export async function verifyAndTouchSession(
                 expiresAt: true,
                 mfaEnrollmentIds: true,
                 mfaByPasskey: true,
+                userId: true,
+                ssoTenantId: true,
             },
         });
         if (!row) return { revoked: false, rowId: null };
         if (row.revokedAt) return { revoked: true, rowId: row.id };
+        // Costs nothing for a session that is not from a farm's own provider.
+        if (await endedAsOutOfReach(row)) return { revoked: true, rowId: row.id };
 
         const now = Date.now();
         // Treat expiry as implicit revocation. We also stamp `revokedAt`

@@ -71,6 +71,7 @@ import { emitHalt, runToolLoop } from '@/app-layer/ai/assistant/tool-loop';
 import { buildAssistantMessages } from '@/app-layer/ai/assistant/prompt';
 import { farmToday } from '@/lib/calendar-day-key';
 import { sseFormat, type AssistantStreamEvent } from '@/app-layer/ai/assistant/stream-events';
+import { endingForBudgetRefusal } from '@/app-layer/ai/safety/refusal-codes';
 import { createPrefixReleaser } from '@/app-layer/ai/safety/prefix-release';
 import { sanitizeUntrusted } from '@/app-layer/ai/safety/sanitize-untrusted';
 import { sanitizePlainText } from '@/lib/security/sanitize';
@@ -505,11 +506,11 @@ export const POST = withApiErrorHandling(
                         }
 
                         const status = httpStatusOf(err);
-                        const code = /budget|ai_budget_exceeded|AI_BUDGET_EXCEEDED/i.test(msg)
-                            ? 'ASSISTANT_SPEND_CEILING'
-                            : isProviderRejection(err)
-                              ? 'ASSISTANT_REQUEST_REJECTED'
-                              : 'ASSISTANT_PROVIDER_UNAVAILABLE';
+                        const code =
+                            endingForBudgetRefusal(err) ??
+                            (isProviderRejection(err)
+                                ? 'ASSISTANT_REQUEST_REJECTED'
+                                : 'ASSISTANT_PROVIDER_UNAVAILABLE');
                         logger.warn('assistant.ended_early', {
                             component: 'assistant',
                             tenantId: ctx.tenantId,

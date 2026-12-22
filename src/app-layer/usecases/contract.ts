@@ -4,6 +4,8 @@ import { benchmarkContract } from '@/lib/market/contract-benchmark';
 import { getMarketReferences } from '@/app-layer/usecases/trends';
 import { RequestContext } from '../types';
 import { runInTenantContext } from '@/lib/db-context';
+import { lockReplayKey } from '@/lib/db/replay-lock';
+import { withDeleted } from '@/lib/soft-delete';
 import { assertCanRead, assertCanWrite } from '../policies/common';
 import { logEvent } from '../events/audit';
 import { codedNotFound, codedBadRequest } from '@/lib/errors/types';
@@ -271,7 +273,11 @@ export async function getContract(ctx: RequestContext, id: string) {
     });
 }
 
-export async function createContract(ctx: RequestContext, input: CreateContractInput) {
+export async function createContract(
+    ctx: RequestContext,
+    input: CreateContractInput,
+    idempotencyKey?: string | null,
+) {
     assertCanWrite(ctx);
 
     // The `.trim()` is redundant since #1825 — `sanitizePlainText` trims —
@@ -305,6 +311,17 @@ export async function createContract(ctx: RequestContext, input: CreateContractI
     }
 
     return runInTenantContext(ctx, async (db) => {
+        if (idempotencyKey) {
+            await lockReplayKey(db, ctx.tenantId, idempotencyKey);
+            // `withDeleted`: a contract deleted since still holds its key, so a
+            // re-send that did not find it would fail on the unique index. It
+            // is answered with the contract it recorded, `deletedAt` and all,
+            // and a deletion is not undone by a retry.
+            const recorded = await db.contract.findFirst(withDeleted({
+                where: { tenantId: ctx.tenantId, clientMutationId: idempotencyKey },
+            }));
+            if (recorded) return recorded;
+        }
         if (input.seasonId) {
             const season = await db.season.findFirst({
                 where: { id: input.seasonId, tenantId: ctx.tenantId, deletedAt: null },
@@ -334,6 +351,7 @@ export async function createContract(ctx: RequestContext, input: CreateContractI
                 deliveryEnd,
                 terms,
                 pricingNotes,
+                clientMutationId: idempotencyKey ?? null,
             },
         });
         await logEvent(db, ctx, {

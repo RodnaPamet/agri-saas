@@ -64,6 +64,7 @@ const ROLL = {
     unresolved: [
         { reason: 'NO_AREA', leaseId: 'l1', lessorName: 'Синт ЕООД', cadastralId: '99871.1.3', ownerId: null, fullName: null, paidEur: null, paidKg: null },
         { reason: 'NO_HEIRS', leaseId: 'l2', lessorName: 'Синт Кооперация', cadastralId: '99871.1.2', ownerId: 'o2', fullName: 'Синт Георгиев', paidEur: null, paidKg: null },
+        { reason: 'PAYMENT_NOT_SHARED', leaseId: 'l1', lessorName: 'Синт ЕООД', cadastralId: null, ownerId: null, fullName: null, paidEur: null, paidKg: null, amount: 700, unit: 'кг/дка' },
     ],
     options: { leases: [{ id: 'l1', lessorName: 'Синт ЕООД' }], localities: ['СИНТ-А'], landCategories: ['нива'] },
     truncated: false,
@@ -145,6 +146,9 @@ describe('«Рента за година»', () => {
         const unresolved = document.getElementById('rent-year-unresolved')!;
         expect(unresolved.textContent).toContain(COPY.reasonArea.replace('{parcel}', '99871.1.3'));
         expect(unresolved.textContent).toContain(COPY.reasonHeirs.replace('{name}', 'Синт Георгиев'));
+        expect(unresolved.textContent).toContain(
+            COPY.paymentNotShared.replace('{lessor}', 'Синт ЕООД').replace('{amount}', '700 кг'),
+        );
     });
 
     it('offers the price only to a writer', () => {

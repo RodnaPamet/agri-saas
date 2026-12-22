@@ -233,6 +233,40 @@ describeFn('a person page reaches the farm that owes the code (#3798)', () => {
         }
     });
 
+    it('a farm the Entra group gate holds the person out of owes no code, until the gate is off', async () => {
+        const config = (enforceGroupGate: boolean) => ({
+            aadTenantId: randomUUID(),
+            clientId: randomUUID(),
+            groupClaimMode: 'securityGroup',
+            enforceGroupGate,
+            allowedDomains: [],
+        });
+        await prisma.tenantIdentityProvider.create({
+            data: { tenantId: STRICT, type: 'ENTRA_ID', name: 'Entra', isEnabled: true, configJson: config(true) },
+        });
+        await prisma.tenantEntraGroupMapping.create({ data: { tenantId: STRICT, aadGroupId: randomUUID(), role: 'READER' } });
+        await prisma.tenantMembership.updateMany({ where: { userId, tenantId: STRICT }, data: { entraGateDeniedAt: new Date() } });
+        try {
+            // Held out of STRICT, so its code page is out of reach too: owing
+            // a code there would only hold the person off their own pages.
+            const held = await refresh(baseToken());
+            expect(held.mfaPendingTenantIds).toEqual([]);
+            expect(held.mfaPending).toBe(false);
+            expect((await personPage(held)).headers.get('location') ?? '').not.toContain('/auth/mfa');
+
+            // Control: the same stamp with the gate switched off holds nobody,
+            // so STRICT asks for its code again on the next pass.
+            await prisma.tenantIdentityProvider.updateMany({ where: { tenantId: STRICT }, data: { configJson: config(false) } });
+            const open = await refresh(held);
+            expect(open.mfaPendingTenantIds).toEqual([STRICT]);
+            expect(open.mfaPending).toBe(true);
+        } finally {
+            await prisma.tenantMembership.updateMany({ where: { userId, tenantId: STRICT }, data: { entraGateDeniedAt: null } });
+            await prisma.tenantEntraGroupMapping.deleteMany({ where: { tenantId: STRICT } });
+            await prisma.tenantIdentityProvider.deleteMany({ where: { tenantId: STRICT } });
+        }
+    });
+
     it('a code on the PRIMARY does not release it — which is why the old target looped', async () => {
         // Enrolled on the primary only so the old page had something to accept.
         const openSecret = generateTotpSecret();

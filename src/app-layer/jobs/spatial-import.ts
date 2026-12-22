@@ -54,8 +54,11 @@
  *
  * A hard reject (cap / topology / budget) still fails closed BEFORE any parcel
  * is written or flagged, and is surfaced via `failedReason` to the upload
- * modal; the staged file is left in place for the operator to re-trigger or
- * delete.
+ * modal.
+ *
+ * The staged file of a failed import is deleted, and so is the file a
+ * successful one replaces: no screen re-triggers an import, so nothing reads
+ * either again and both would count against the farm's storage for ever.
  */
 import crypto from 'node:crypto';
 import { Prisma } from '@prisma/client';
@@ -63,6 +66,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { getStorageProvider } from '@/lib/storage';
 import { logger } from '@/lib/observability/logger';
+import { mergeRequestContext } from '@/lib/observability/context';
 import { runJob } from '@/lib/observability/job-runner';
 import { runInTenantContext } from '@/lib/db-context';
 import { detectFormat, parseSpatialFile, type ParseResult } from '@/lib/spatial/parse';
@@ -73,6 +77,7 @@ import {
     assertParcelComplexity,
 } from '@/lib/spatial/limits';
 import { CodedFailureError } from '@/lib/errors/coded-failure';
+import { discardUnusedSpatialFile } from '@/lib/upload/discard-spatial-file';
 import { ParcelRepository } from '@/app-layer/repositories/ParcelRepository';
 import { logEvent } from '@/app-layer/events/audit';
 import { computePermissions } from '@/lib/tenant-context';
@@ -216,6 +221,9 @@ export async function runLocationSpatialImport(
     const jobRunId = crypto.randomUUID();
     return runJob('spatial-import', async () => {
         const ctx = await buildJobContext(payload);
+        // Whose work this is: the decode slots allow one per person, and the
+        // worker runs several imports side by side.
+        mergeRequestContext({ userId: ctx.userId });
         if (!ctx.permissions.canWrite) {
             // Also internal: the POST route already gated on canWrite, so
             // reaching here means the membership changed between enqueue and
@@ -248,7 +256,7 @@ export async function runLocationSpatialImport(
         assertParcelComplexity(parsed.parcels);
 
         // 4 — validate topology + persist atomically inside the tenant ctx.
-        const { parcelCount, parcelIds, bounds, merged } = await runInTenantContext(ctx, async (db) => {
+        const { parcelCount, parcelIds, bounds, merged, replacedFileId } = await runInTenantContext(ctx, async (db) => {
             const location = await db.location.findFirst({
                 where: { id: payload.locationId, tenantId: ctx.tenantId, deletedAt: null },
                 select: { id: true, name: true },
@@ -359,6 +367,13 @@ export async function runLocationSpatialImport(
             // vegetation-index overlay (which clips to the location's boundsJson)
             // renders on only the last-imported parcels.
             const fullBounds = await ParcelRepository.boundsForLocation(db, ctx, payload.locationId);
+            // Locked, so of two imports running side by side the later one
+            // sees, and cleans up after, the file the earlier one just set.
+            const [before] = await db.$queryRaw<Array<{ spatialFileId: string | null }>>`
+                SELECT "spatialFileId" FROM "Location"
+                WHERE "id" = ${payload.locationId} AND "tenantId" = ${ctx.tenantId}
+                FOR UPDATE
+            `;
             await db.location.update({
                 where: { id: payload.locationId },
                 data: {
@@ -398,8 +413,15 @@ export async function runLocationSpatialImport(
                 },
             });
 
-            return { parcelCount: count, parcelIds, bounds: fullBounds, merged };
+            return {
+                parcelCount: count, parcelIds, bounds: fullBounds, merged,
+                replacedFileId: before?.spatialFileId ?? null,
+            };
         });
+
+        if (replacedFileId && replacedFileId !== payload.stagingFileRecordId) {
+            await discardUnusedSpatialFile(ctx.tenantId, replacedFileId);
+        }
 
         // Trigger the async soil fetch for the freshly-imported parcels
         // (best-effort, rate-limited queue; never blocks the import result).
@@ -428,5 +450,9 @@ export async function runLocationSpatialImport(
             skipped: parsed.skipped,
             jobRunId,
         };
-    }, { tenantId: payload.tenantId });
+    }, { tenantId: payload.tenantId }).catch(async (err: unknown) => {
+        // Safe after a late error too: a file the location already names stays.
+        await discardUnusedSpatialFile(payload.tenantId, payload.stagingFileRecordId);
+        throw err;
+    });
 }

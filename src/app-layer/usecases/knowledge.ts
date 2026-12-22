@@ -167,7 +167,17 @@ export async function getArticle(ctx: RequestContext, id: string) {
     return runInTenantContext(ctx, async (db) => {
         const article = await KnowledgeRepository.getById(db, ctx, id);
         if (!article) throw codedNotFound('ARTICLE_NOT_FOUND', 'That article was not found.');
-        const versions = await KnowledgeVersionRepository.listByArticle(db, ctx, id);
+        // The list's status floor, on the single read too: a reader who holds
+        // the id of an unreviewed or retired article gets the same not-found.
+        if (!ctx.permissions.canWrite && article.status !== 'PUBLISHED') {
+            throw codedNotFound('ARTICLE_NOT_FOUND', 'That article was not found.');
+        }
+        const allVersions = await KnowledgeVersionRepository.listByArticle(db, ctx, id);
+        // A version above the current one is a draft of the next edition.
+        const current = allVersions.find((v) => v.id === article.currentVersionId);
+        const versions = ctx.permissions.canWrite
+            ? allVersions
+            : allVersions.filter((v) => current && v.versionNumber <= current.versionNumber);
         let acknowledged = false;
         if (article.currentVersionId) {
             const ack = await db.knowledgeAcknowledgement.findUnique({

@@ -28,14 +28,15 @@ export async function findEnabledByTenantId(tenantId: string): Promise<TenantIde
 
 /**
  * Find an IdP by email domain. Used for domain-based SSO discovery.
- * Returns the first enabled provider that claims this domain.
+ * Returns the first enabled provider that has PROVED this domain: any farm may
+ * list any domain.
  */
 export async function findByDomain(domain: string): Promise<TenantIdentityProvider | null> {
     const lowerDomain = domain.toLowerCase();
     return prisma.tenantIdentityProvider.findFirst({
         where: {
             isEnabled: true,
-            emailDomains: { has: lowerDomain },
+            verifiedDomains: { has: lowerDomain },
         },
     });
 }
@@ -49,7 +50,10 @@ export async function upsert(
         isEnabled?: boolean;
         isEnforced?: boolean;
         emailDomains?: string[];
+        verifiedDomains?: string[];
         configJson?: Prisma.InputJsonValue;
+        /** Already encrypted. `null` clears it; omitted leaves it. */
+        secretEncrypted?: string | null;
     }
 ): Promise<TenantIdentityProvider> {
     const { id, ...fields } = data;
@@ -73,7 +77,9 @@ export async function upsert(
             isEnabled: fields.isEnabled ?? false,
             isEnforced: fields.isEnforced ?? false,
             emailDomains: fields.emailDomains ?? [],
+            verifiedDomains: fields.verifiedDomains ?? [],
             configJson: fields.configJson ?? {},
+            secretEncrypted: fields.secretEncrypted ?? null,
         },
     });
 }
@@ -96,5 +102,12 @@ export async function setEnforced(tenantId: string, id: string, isEnforced: bool
     return prisma.tenantIdentityProvider.updateMany({
         where: { id, tenantId },
         data: { isEnforced },
+    }).then(() => prisma.tenantIdentityProvider.findFirstOrThrow({ where: { id, tenantId } }));
+}
+
+export async function setVerifiedDomains(tenantId: string, id: string, verifiedDomains: string[]): Promise<TenantIdentityProvider> {
+    return prisma.tenantIdentityProvider.updateMany({
+        where: { id, tenantId },
+        data: { verifiedDomains },
     }).then(() => prisma.tenantIdentityProvider.findFirstOrThrow({ where: { id, tenantId } }));
 }

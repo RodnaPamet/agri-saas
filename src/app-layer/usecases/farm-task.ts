@@ -2,6 +2,7 @@ import type { WorkItemStatus } from '@prisma/client';
 import { RequestContext } from '../types';
 import { badRequest, codedBadRequest } from '@/lib/errors/types';
 import { runInTenantContext } from '@/lib/db-context';
+import { withDeleted } from '@/lib/soft-delete';
 import { assertNotPastDueRestricted } from '@/lib/billing/entitlements';
 import { JournalRepository } from '../repositories/JournalRepository';
 import { WorkItemRepository } from '../repositories/WorkItemRepository';
@@ -63,12 +64,16 @@ function assertAllOwned(label: string, requested: string[], valid: Set<string>) 
  * Scoped to `type: 'FARM_TASK'` deliberately. `clientMutationId` is unique per
  * TENANT, not per type, so an unscoped read could return a FIELD_OPERATION
  * task minted from the same outbox id and hand the caller the wrong row.
+ *
+ * `withDeleted`, because a deleted task still holds the key: a re-send that did
+ * not find it would fail on the unique index for ever. A retry must not undo a
+ * deletion either, so it is answered with the task it once created.
  */
 async function findFarmTaskByMutationKey(ctx: RequestContext, idempotencyKey: string) {
     return runInTenantContext(ctx, (db) =>
-        db.task.findFirst({
-            where: { tenantId: ctx.tenantId, clientMutationId: idempotencyKey, type: 'FARM_TASK' },
-        }),
+        db.task.findFirst(withDeleted({
+            where: { tenantId: ctx.tenantId, clientMutationId: idempotencyKey, type: 'FARM_TASK' as const },
+        })),
     );
 }
 

@@ -680,7 +680,8 @@ export async function createParcelWeedObservation(
                         tenantId: ctx.tenantId,
                         parcelId: input.parcelId,
                         clientMutationId: idempotencyKey,
-                        deletedAt: null,
+                        // No `deletedAt` filter: a removed observation still
+                        // holds the key, and a retry must not undo a removal.
                     },
                 });
                 // Returns before `logEvent`, which is the point: a deduped row
@@ -736,7 +737,6 @@ export async function createParcelWeedObservation(
                         tenantId: ctx.tenantId,
                         parcelId: input.parcelId,
                         clientMutationId: idempotencyKey,
-                        deletedAt: null,
                     },
                 }),
             );
