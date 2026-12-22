@@ -147,3 +147,58 @@ describe('#3081 — a good handoff is passed through', () => {
         expect(ingestMock).toHaveBeenCalledWith([], { locked: false });
     });
 });
+
+describe('#3081 — a REFUSED login is named, not reported as stale', () => {
+    function status(body: unknown): void {
+        writeFileSync(join(dir, 'fetch-status.json'), JSON.stringify(body), 'utf8');
+    }
+    const OLD = ZARNOBORSA_MAX_AGE_HOURS * 60 + 60; // minutes
+
+    it('a refusal NEWER than a stale handoff reports login_refused', async () => {
+        const p = handoff({ rows: [] }, OLD);
+        status({
+            at: new Date(NOW.getTime() - 30 * 60_000).toISOString(),
+            outcome: 'login_refused',
+            loginStatus: 200,
+            siteMessage: 'Грешен имейл или парола',
+        });
+        const r = await runZarnoBorsaPull(NOW, p);
+        expect(r.reason).toBe('login_refused');
+        expect(r.verdict).toBe('unaudited');
+        expect(r.handoffAgeMinutes).toBe(OLD);
+        expect(ingestMock).not.toHaveBeenCalled();
+    });
+
+    it('a refusal with NO handoff at all reports login_refused, not no-file', async () => {
+        status({ at: NOW.toISOString(), outcome: 'login_refused', loginStatus: 200, siteMessage: null });
+        const r = await runZarnoBorsaPull(NOW, join(dir, 'latest.json'));
+        expect(r.reason).toBe('login_refused');
+    });
+
+    it('a refusal OLDER than the handoff is not this failure: stays stale', async () => {
+        const p = handoff({ rows: [] }, OLD);
+        status({
+            at: new Date(NOW.getTime() - (OLD + 60) * 60_000).toISOString(),
+            outcome: 'login_refused',
+        });
+        expect((await runZarnoBorsaPull(NOW, p)).reason).toBe('stale');
+    });
+
+    it('an ok outcome, or a malformed status file, leaves the verdict as it was', async () => {
+        const p = handoff({ rows: [] }, OLD);
+        status({ at: NOW.toISOString(), outcome: 'ok' });
+        expect((await runZarnoBorsaPull(NOW, p)).reason).toBe('stale');
+        writeFileSync(join(dir, 'fetch-status.json'), '{not json', 'utf8');
+        expect((await runZarnoBorsaPull(NOW, p)).reason).toBe('stale');
+        status({ at: 'yesterday', outcome: 'login_refused' });
+        expect((await runZarnoBorsaPull(NOW, p)).reason).toBe('stale');
+    });
+
+    it('never lets a refusal override a FRESH handoff', async () => {
+        const p = handoff({ fetchedAt: NOW.toISOString(), locked: false, rows: [{}] }, 5);
+        status({ at: NOW.toISOString(), outcome: 'login_refused' });
+        const r = await runZarnoBorsaPull(NOW, p);
+        expect(r.reason).toBe('ok');
+        expect(ingestMock).toHaveBeenCalled();
+    });
+});
