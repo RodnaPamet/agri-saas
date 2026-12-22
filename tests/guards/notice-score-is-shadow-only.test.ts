@@ -60,6 +60,8 @@ const WRITERS: Readonly<Record<string, string>> = {
     // in any case: one imports a function, the other declares a payload shape.
     'src/app-layer/jobs/executor-registry.ts':
         'Registers the job executor, importing `runNoticeScore`. It never touches the table — the dynamic import is the whole of its involvement.',
+    'src/app-layer/jobs/dsa-record-retention.ts':
+        'The six-year DSA retention sweep (#3676). It DELETES score rows together with their notice, in raw SQL keyed on `reportId`, and never selects a score value — deleting a score is the opposite of acting on one.',
     'src/app-layer/jobs/types.ts':
         'Declares `NoticeScorePayload` and its `JobPayloadMap` entry. A type declaration carrying a `limit`, with no database access of any kind.',
 };

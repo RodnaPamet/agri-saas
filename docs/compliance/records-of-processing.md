@@ -182,7 +182,7 @@ them) or for ever.
 | Registry models | `ContentReport` (RETAIN_AND_EXPORT), `StatementOfReasons` (RETAIN_AND_EXPORT), `PlatformAuditLog` (RETAIN_ONLY) |
 | Basis | Art 6(1)(c) — DSA Arts 16, 17, 23 |
 | Recipients | the moderator — the managing director / owner of Агрент ООД, alone (OD35); X3/X4 for statements and the count-only triage alert; competent authorities on order |
-| Retention | **6 years** (OD34) for `ContentReport`, `ReportSnapshot`, `ModerationAction`, `StatementOfReasons`, including past erasure under Art 17(3)(b). **Not yet enforced** — no deletion job exists (#3676) |
+| Retention | **6 years** (OD34) for `ContentReport`, `ReportSnapshot`, `ModerationAction`, `StatementOfReasons`, including past erasure under Art 17(3)(b). Enforced by the daily job `dsa-record-retention` (#3676), which deletes a whole case (notice, snapshot, score, actions, statements) once every part is past six years. It KEEPS, and counts, a case whose notice is undecided, whose statement of reasons was never delivered, or whose decision is still in force: content still removed or auto-hidden, or an account still suspended. Permanent removals and terminations stay in force, so those records are kept for as long as that lasts |
 | Transfers | none beyond email |
 
 ### P10 — Notice scoring (shadow) — OFF by OD32
