@@ -7,6 +7,7 @@
  * `scanEgress` a caller — it shipped in #2584 with none, which #2578 records.
  */
 import { NextRequest } from 'next/server';
+import { ASSISTANT_TOOLS } from '@/app-layer/ai/assistant/tools';
 
 // Both declare a rest parameter, because the factories below SPREAD into
 // them. `jest.fn(async () => undefined)` takes no arguments, so the spread is
@@ -859,19 +860,32 @@ describe('answer_delta — streamed answer text', () => {
 describe('the second AI switch decides what reaches the provider (owner, 2026-12-22)', () => {
     const PROFILE = 'PROFILE: grows wheat on 40 ha near Плевен';
     const WINDOW = 'EARLIER: we sprayed block «Север» last Tuesday';
-    const FARM_TOOLS = [
-        'list_farm_tasks',
-        'search_past_conversations',
-        'list_journal_entries',
-        'list_cost_entries',
-        'list_exchange_listings',
-        'list_blocks',
-        'analyze_block_risk',
-        'parcel_risk_trend',
-        'grain_calculator',
-        'propose_treatment',
-        'offer_diary_document',
-    ];
+    /*
+     * DERIVED from the registry, so a new tool is in this test the day it
+     * exists: `farmData` is required on every entry, ON must offer every
+     * tool and OFF exactly the `farmData: false` ones. And the OFF side is
+     * also held against a REVIEWED list — moving a tool to the side that is
+     * sent without the second switch costs an edit here, with its reason.
+     */
+    const ALL_TOOLS = Object.keys(ASSISTANT_TOOLS).sort();
+    const FARM_TOOLS = ALL_TOOLS.filter((n) => ASSISTANT_TOOLS[n]!.farmData);
+    const BASIC_TOOLS = ALL_TOOLS.filter((n) => !ASSISTANT_TOOLS[n]!.farmData);
+    const REVIEWED_BASIC: Record<string, string> = {
+        agrent_services: "the product's own guide; filtered by which surfaces the farm has switched on, never by a record",
+        soil_guide: 'the «Почва» guide, the same text for every farm',
+        list_promotions: 'the platform catalogue, narrowed only by a product word from the question',
+        lunar_calendar: 'computed from the date alone',
+        price_trends: 'market prices, the same for every farm',
+        propose_activity: 'a draft built from the question alone; it reads nothing',
+        propose_cost_entry: 'a draft built from the question alone; it reads nothing',
+    };
+
+    it('every registered tool is placed, and the basic side is the reviewed list', () => {
+        expect(ALL_TOOLS.length).toBeGreaterThanOrEqual(18);
+        for (const n of ALL_TOOLS) expect(typeof ASSISTANT_TOOLS[n]!.farmData).toBe('boolean');
+        expect(BASIC_TOOLS).toEqual(Object.keys(REVIEWED_BASIC).sort());
+        expect(FARM_TOOLS.length).toBeGreaterThan(0);
+    });
 
     type Sent = { messages: { role: string; content: string }[]; tools?: { name: string }[] };
     /** Everything the route handed the provider, across every call. */
@@ -914,7 +928,7 @@ describe('the second AI switch decides what reaches the provider (owner, 2026-12
         expect(out.text).toContain(PROFILE);
         expect(out.text).toContain(WINDOW);
         expect(out.text).toMatch(/DRAFT/);
-        for (const name of FARM_TOOLS) expect(out.toolNames).toContain(name);
+        expect([...out.toolNames].sort()).toEqual(ALL_TOOLS);
         expect(out.text).not.toContain('has NOT allowed');
     });
 
@@ -929,16 +943,15 @@ describe('the second AI switch decides what reaches the provider (owner, 2026-12
         expect(out.text).not.toContain(WINDOW);
         expect(out.text).not.toMatch(/DRAFT/);
         expect(out.text).not.toContain('/journal');
-        for (const name of FARM_TOOLS) expect(out.toolNames).not.toContain(name);
+        // Exactly the basic tools — every farm tool, current and future, absent.
+        expect([...out.toolNames].sort()).toEqual(BASIC_TOOLS);
         // Not READ either, so nothing farm-derived exists in the request.
         expect(buildProfileBlock).not.toHaveBeenCalled();
         expect(loadWindow).not.toHaveBeenCalled();
-        // The tools that read nothing of the farm's are still offered.
-        expect(out.toolNames).toContain('price_trends');
-        expect(out.toolNames).toContain('agrent_services');
         // And the model is told to say why, and where to turn it on.
         expect(out.text).toContain('has NOT allowed');
-        expect(out.text).toContain('Агрент да вижда данните на стопанството');
+        expect(out.text).toContain('Асистентът да вижда данните на стопанството');
+        expect(out.text).toMatch(/do not see earlier messages/);
         expect(out.text).toContain('«Профил» → «Функции с изкуствен интелект»');
     });
 

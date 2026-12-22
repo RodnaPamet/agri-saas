@@ -30,7 +30,7 @@
  * ── two switches (owner ruling 2026-12-22) ──
  *
  * The first is the agreement above: AI features may send what the person gives
- * them. The second, «Агрент да вижда данните на стопанството», is whether the
+ * them. The second, «Асистентът да вижда данните на стопанството», is whether the
  * ASSISTANT may also read the farm's records, earlier conversations and
  * remembered notes and send those. Both are off until the person turns them
  * on, and the second counts only while the first is current. The assistant

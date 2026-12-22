@@ -4246,7 +4246,7 @@ call `ensure()` from `useAiConsentGate()` before the request, so the refusal
 arrives as a question. Platform jobs over public text are out of scope; the
 list is in `docs/implementation-notes/2026-12-21-ai-consent.md`.
 
-**The SECOND switch, «Агрент да вижда данните на стопанството» (2026-12-22),
+**The SECOND switch, «Асистентът да вижда данните на стопанството» (2026-12-22),
 is enforced on the server.** `User.aiExtraDataConsentAt` + `…Version`, counted
 only while the first is current, toggled by `POST`/`DELETE
 /api/account/ai-consent/extra-data` (or `extraData` on the parent `POST`).

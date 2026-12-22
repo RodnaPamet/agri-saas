@@ -36,7 +36,7 @@ export interface AssistantMessageInputs {
 }
 
 /** Where the person turns the second switch on — named for the model to repeat. */
-export const FARM_DATA_SETTING_NAME = 'Агрент да вижда данните на стопанството';
+export const FARM_DATA_SETTING_NAME = 'Асистентът да вижда данните на стопанството';
 
 /**
  * Said to the model while the second switch is off. A context line rather
@@ -44,11 +44,13 @@ export const FARM_DATA_SETTING_NAME = 'Агрент да вижда даннит
  * its one cache entry.
  */
 export function farmDataOffContext(): string {
-    return 'Context (not from the person): this person has NOT allowed Агрент to read '
+    return 'Context (not from the person): this person has NOT allowed you to read '
         + 'the farm\'s records, earlier conversations or remembered notes, so you see none '
-        + 'of them and have no tools for them. If answering needs the farm\'s own records '
-        + '(journal, tasks, costs, blocks, listings, field risks, earlier conversations), '
-        + 'say plainly in one sentence that you cannot look at the farm\'s records while '
+        + 'of them, have no tools for them and do not see earlier messages of this '
+        + 'conversation either. If answering needs the farm\'s own records or something '
+        + 'said earlier (journal, tasks, costs, blocks, listings, field risks, earlier '
+        + 'messages), say plainly in one sentence that you cannot look at the farm\'s '
+        + 'records or remember earlier questions while '
         + `the setting «${FARM_DATA_SETTING_NAME}» is off, and that it can be turned on in `
         + '«Профил» → «Функции с изкуствен интелект». Then answer what you can from the '
         + 'question alone. Never guess the farm\'s records.';

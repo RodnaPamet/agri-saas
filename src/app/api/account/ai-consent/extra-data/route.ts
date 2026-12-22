@@ -1,6 +1,6 @@
 /**
  * /api/account/ai-consent/extra-data — the SECOND AI switch (owner ruling
- * 2026-12-22): «Агрент да вижда данните на стопанството».
+ * 2026-12-22): «Асистентът да вижда данните на стопанството».
  *
  *   POST   → on: `{ "agree": true, "version": "<currentVersion>" }`.
  *            403 `AI_CONSENT_REQUIRED` unless the first switch is current —

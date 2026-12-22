@@ -13,7 +13,7 @@ choice is split into two switches, and `AI_CONSENT_VERSION` moves to
 
 ```
 switch 1  «Функции с ИИ»                         User.aiConsentAt / aiConsentVersion
-switch 2  «Агрент да вижда данните на стопанството»  User.aiExtraDataConsentAt / …Version
+switch 2  «Асистентът да вижда данните на стопанството»  User.aiExtraDataConsentAt / …Version
           (counts only while switch 1 is current)
 
 assertAiConsent(userId) ──► 403 AI_CONSENT_REQUIRED   (switch 1 off or stale)

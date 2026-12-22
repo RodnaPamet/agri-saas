@@ -23,7 +23,7 @@ import { useDateFormat } from '@/lib/i18n/use-date-format';
  *
  * - «Функции с ИИ» ON opens the full consent screen, because agreeing needs
  *   the words; OFF withdraws both (the second means nothing alone).
- * - «Агрент да вижда данните на стопанството» is a plain switch, disabled
+ * - «Асистентът да вижда данните на стопанството» is a plain switch, disabled
  *   while the first is off; its sentence says what it sends.
  *
  * Switching off is immediate rather than an undo toast or a confirm: it is

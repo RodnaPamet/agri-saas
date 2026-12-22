@@ -163,7 +163,7 @@ export const POST = withApiErrorHandling(
         // they agree — the server-side gate an older client cannot bypass.
         //
         // The answer also carries the SECOND switch (owner ruling 2026-12-22),
-        // «Агрент да вижда данните на стопанството». While it is off this
+        // «Асистентът да вижда данните на стопанството». While it is off this
         // request sends the question alone: no farm-record or past-conversation
         // tool is offered or run, and no remembered notes, conversation window
         // or screen context is built. `farmData` is the one value every one of
