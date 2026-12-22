@@ -22,7 +22,6 @@ jest.mock('next/navigation', () => ({
 }));
 
 let mockGrid: PermissionSet;
-let mockAdmin = false;
 jest.mock('@/lib/tenant-context-provider', () => ({
     useTenantApiUrl: () => (p: string) => `/api/t/acme${p}`,
     useTenantHref: () => (p: string) => `/t/acme${p}`,
@@ -30,8 +29,8 @@ jest.mock('@/lib/tenant-context-provider', () => ({
     useTenantContext: () => ({
         tenantId: 't1',
         tenantSlug: 'acme',
-        role: mockAdmin ? 'ADMIN' : 'EDITOR',
-        permissions: { canRead: true, canWrite: true, canAdmin: mockAdmin, canAudit: false, canExport: true },
+        role: 'EDITOR',
+        permissions: { canRead: true, canWrite: true, canAdmin: false, canAudit: false, canExport: true },
         appPermissions: mockGrid,
     }),
 }));
@@ -94,7 +93,6 @@ describe.each<Viewport>(['mobile', 'desktop'])('switched-off controls (%s)', (vi
     beforeEach(() => {
         setViewport(viewport);
         mockGrid = gridWithout();
-        mockAdmin = false;
         mockData = {};
     });
     afterEach(restoreViewport);
