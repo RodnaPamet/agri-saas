@@ -110,11 +110,10 @@ export function AiConsentCard({
             </Heading>
             <div className="space-y-1">
                 <div className="flex items-center justify-between gap-default">
-                    <label htmlFor="ai-consent-card-ai" className="text-sm font-medium">
-                        {tDialog('aiSwitch')}
-                    </label>
+                    <span className="text-sm font-medium">{tDialog('aiSwitch')}</span>
                     <Switch
                         id="ai-consent-card-ai"
+                        aria-label={tDialog('aiSwitch')}
                         checked={consentedAt !== null}
                         disabled={saving}
                         onCheckedChange={setAi}
@@ -128,11 +127,10 @@ export function AiConsentCard({
             </div>
             <div className="space-y-1">
                 <div className="flex items-center justify-between gap-default">
-                    <label htmlFor="ai-consent-card-extra" className="text-sm font-medium">
-                        {tDialog('extraSwitch')}
-                    </label>
+                    <span className="text-sm font-medium">{tDialog('extraSwitch')}</span>
                     <Switch
                         id="ai-consent-card-extra"
+                        aria-label={tDialog('extraSwitch')}
                         checked={extraAt !== null}
                         disabled={saving || consentedAt === null}
                         onCheckedChange={setExtra}

@@ -37,7 +37,7 @@
     {
       "path": "/api/account/ai-consent/extra-data",
       "status": "live",
-      "documented": false
+      "documented": true
     },
     {
       "path": "/api/account/assistant-conversations",

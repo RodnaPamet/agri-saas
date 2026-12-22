@@ -124,10 +124,8 @@ function ConsentSwitch({
     return (
         <div className="space-y-1">
             <div className="flex items-center justify-between gap-default">
-                <label htmlFor={id} className="font-medium">
-                    {label}
-                </label>
-                <Switch id={id} checked={checked} disabled={disabled} onCheckedChange={onChange} />
+                <span className="font-medium">{label}</span>
+                <Switch id={id} aria-label={label} checked={checked} disabled={disabled} onCheckedChange={onChange} />
             </div>
             <div className="text-content-muted">{children}</div>
         </div>
