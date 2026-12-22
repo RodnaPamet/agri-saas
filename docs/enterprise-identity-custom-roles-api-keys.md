@@ -138,6 +138,19 @@ All fields are `boolean`. Validated on write by `validatePermissionsJson()`.
 > **including for a `*` key**, because an unlisted family is one nobody has
 > reviewed for machine access, not one someone decided to withhold.
 
+### Platform farm only
+
+Since 2026-12-22 (owner ruling) API keys exist on the platform farm alone, the
+one named by `PLATFORM_TENANT_SLUG`:
+
+- **Creating** a key on any other farm is a 404 (`createApiKey`).
+- **Using** a key that belongs to any other farm is a 401 with the reason
+  `farm_not_allowed` (`verifyApiKey`), including keys made before the rule.
+- The admin screen answers 404 and the admin hub omits its tile elsewhere.
+- **Listing and revoking** over the API stay open on every farm.
+
+With `PLATFORM_TENANT_SLUG` unset, no farm can create a key and no key works.
+
 ### Model
 
 | Field | Type | Purpose |
@@ -165,7 +178,7 @@ All fields are `boolean`. Validated on write by `validatePermissionsJson()`.
 2. Machine uses key
    → Authorization: Bearer iflk_...
    → verifyApiKey() hashes the token, looks up by keyHash
-   → Checks revokedAt, expiresAt
+   → Checks revokedAt, expiresAt, and that the farm is the platform farm
    → Builds RequestContext with scopes
 
 3. Admin revokes key
@@ -218,7 +231,7 @@ align. `enforceApiKeyScope` provides a clear, auditable enforcement point.
 
 ### Admin Management
 
-- **Page**: `/admin/api-keys`
+- **Page**: `/admin/api-keys` (platform farm only)
 - **Operations**: Create, list, revoke (no edit — immutable after creation)
 - **Copy-once**: Plaintext key shown in amber warning box with show/hide toggle
 - **Scope picker**: Visual checkbox grid grouped by resource
