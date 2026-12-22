@@ -171,7 +171,7 @@ export default async function PrivacyPage() {
         // because uploaded files are the clearest case of the middle ground the
         // section describes: they survive as the farm's record, and stop naming
         // the person because the account that uploaded them does.
-        { key: 'delete', body: ['deleteRequest', 'deleteWhatHappens', 'deletePosts', 'deleteFiles', 'deleteIncomplete'] },
+        { key: 'delete', body: ['deleteRequest', 'deleteWhatHappens', 'deletePosts', 'deleteFiles', 'deleteSoleOwner', 'deleteActivityLog', 'deleteIncomplete'] },
     ] as const;
 
     const retentionMonths = Math.round(PROMOTION_LEAD_RETENTION_DAYS / 30);

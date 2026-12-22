@@ -30,7 +30,7 @@ const KEYS = [
     'socialTitle', 'socialDm', 'socialDmOperator', 'socialChannels', 'socialProfile', 'socialReferrals',
     'moderationTitle', 'moderationNotices', 'moderationDecisions', 'moderationRetention',
     'backupsTitle', 'backupsBody', 'backupsErasure',
-    'deletePosts',
+    'deletePosts', 'deleteSoleOwner', 'deleteActivityLog',
 ] as const;
 
 describe('the sections exist and are rendered', () => {
@@ -69,6 +69,13 @@ describe('the load-bearing facts', () => {
         expect(post?.action).toBe('PSEUDONYMISE_COLUMN');
         expect(en.deletePosts).toMatch(/remains readable/i);
         expect(bg.deletePosts).toMatch(/остава четим/i);
+        // At erasure their API keys and document copying stop, and a sole
+        // owner's public farm page comes down.
+        expect(en.deleteSoleOwner).toMatch(/API keys[\s\S]*Google Drive or SharePoint[\s\S]*only owner[\s\S]*public page/);
+        expect(bg.deleteSoleOwner).toMatch(/API ключовете[\s\S]*Google Drive или SharePoint[\s\S]*единственият собственик[\s\S]*публичната му страница/);
+        // The activity log keeps invitation addresses.
+        expect(en.deleteActivityLog).toMatch(/invitation/);
+        expect(bg.deleteActivityLog).toMatch(/покана/);
     });
 
     it('a public farm page needs consent, and indexing is a separate opt-in', () => {
