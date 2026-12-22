@@ -1,9 +1,9 @@
 # ADR 0003 — The bottom bar: a two-layout trial before OD9 is decided
 
-**Status:** not adopted, retired (owner ruling 2026-12-21, ADR 0002 OD52). The
-trial was accepted on 2026-12-20 and closed without adopting the social-hubs
-layout. The `nav.hub-trial` flag and the four `/hubs/*` pages remain in code
-until a change removes them; nothing below is a live decision.
+**Status:** RETIRED (owner ruling 2026-12-21, ADR 0002 OD52). Not adopted:
+the bottom bar is kept as it is, and the trial code (the `nav.hub-trial`
+flag's surfaces and the `/hubs/*` pages) is removed by agri-saas PR #3745.
+Nothing below is a live decision; it is kept as the record of the trial.
 
 **Refs:** #1201 (P10), #1203 (roadmap index), ADR 0002 OD9 ("decide the five
 tabs only from usage data"), OD14 (the beta cohort).
