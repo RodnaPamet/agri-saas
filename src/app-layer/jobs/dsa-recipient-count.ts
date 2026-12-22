@@ -16,7 +16,8 @@
  *
  * ## Which months
  *
- * Every CLOSED calendar month (Europe/Sofia) that has no row yet AND whose
+ * Every CLOSED calendar month (Europe/Sofia) from `DSA_FIRST_MEASURABLE_MONTH`
+ * on that has no row yet AND whose
  * first instant is still inside the retention window — so every event of that
  * month still exists and the count is complete. A month that has started to
  * age out is skipped rather than recorded short: a figure for a regulator that
@@ -47,6 +48,14 @@ const DAY_MS = 86_400_000;
 
 /** The months the Art 24(3) average spans (OD37). */
 export const DSA_AVERAGE_MONTHS = 6;
+
+/**
+ * The first month that CAN be measured. `UsageEvent` was introduced by the
+ * `20261101100000_usage_event` migration, so October 2026 has no events
+ * because nothing recorded them, not because nobody was active. Recording it
+ * as 0 would put a false figure into a regulator's six-month average for good.
+ */
+export const DSA_FIRST_MEASURABLE_MONTH = '2026-11';
 
 /** `YYYY-MM` of the Sofia calendar month containing `instant`. */
 export function sofiaMonthOf(instant: Date): string {
@@ -88,7 +97,10 @@ export function completeClosedMonths(now: Date, retentionDays = USAGE_EVENT_RETE
     const out: string[] = [];
     let month = previousMonth(sofiaMonthOf(now));
     // `>=`: an event at exactly the cutoff is still kept (the sweep deletes `<`).
-    while (sofiaMonthRange(month).start.getTime() >= oldestKept.getTime()) {
+    while (
+        month >= DSA_FIRST_MEASURABLE_MONTH
+        && sofiaMonthRange(month).start.getTime() >= oldestKept.getTime()
+    ) {
         out.unshift(month);
         month = previousMonth(month);
     }
@@ -106,6 +118,8 @@ export interface DsaRecipientCountResult {
     recorded: { month: string; activeRecipients: number }[];
     /** Complete closed months that already had a row. */
     alreadyRecorded: number;
+    /** Complete closed months with no usage events at all: logged, not written. */
+    notMeasured: string[];
 }
 
 export async function runDsaRecipientCount(
@@ -124,6 +138,7 @@ export async function runDsaRecipientCount(
         const have = new Set(existing.map((r) => r.month));
 
         const recorded: DsaRecipientCountResult['recorded'] = [];
+        const notMeasured: string[] = [];
         // At most four months (90 days), so a bounded loop of one aggregate each.
         for (const month of candidates.filter((m) => !have.has(m))) {
             const { start, end } = sofiaMonthRange(month);
@@ -133,6 +148,19 @@ export async function runDsaRecipientCount(
                 WHERE "receivedAt" >= ${start} AND "receivedAt" < ${end}
             `; // guardrail-allow: n+1 — one aggregate per missing month, at most four
             const activeRecipients = Number(rows[0]?.n ?? 0);
+            // Zero events is "not measured", never a figure: in a month the
+            // product was live it means recording was broken (the telemetry
+            // flag off, or the ingest failing), and a stored 0 would read as
+            // a real month with nobody in it. No row, so the next run asks
+            // again while the month is still in the window.
+            if (activeRecipients === 0) {
+                notMeasured.push(month);
+                logger.warn('dsa recipient count: month has no usage events, not recorded', {
+                    component: 'job',
+                    month,
+                });
+                continue;
+            }
             // `skipDuplicates`: two overlapping runs both writing a month keep
             // the first figure rather than failing on the primary key.
             await db.dsaMonthlyRecipients.createMany({
@@ -145,9 +173,10 @@ export async function runDsaRecipientCount(
         logger.info('dsa recipient count complete', {
             component: 'job',
             recorded: recorded.length,
+            notMeasured,
             alreadyRecorded: have.size,
             candidates: candidates.length,
         });
-        return { recorded, alreadyRecorded: have.size };
+        return { recorded, alreadyRecorded: have.size, notMeasured };
     });
 }

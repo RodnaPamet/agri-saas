@@ -157,9 +157,15 @@ Two facts about that source, measured from the code:
   (`userId` taken from the session); a request that reports nothing — an API
   call from a script, a background refresh — leaves no row. The lawyer should
   confirm the proxy is an acceptable "authenticated activity" reading.
-- **No reader produces the number, and the table cannot hold six months.**
-  Rows are deleted after 90 days (`USAGE_EVENT_RETENTION_DAYS`), and
-  `getUsageInsights` (`/admin/usage`) reports rolling-window totals, not
-  calendar-month distinct accounts. A six-month average therefore needs each
-  month's figure recorded as the month closes. Filed as #3703 (see `gaps.md`
-  G-14).
+- **The table cannot hold six months, so each month is RECORDED as it
+  closes.** Rows are deleted after 90 days (`USAGE_EVENT_RETENTION_DAYS`).
+  The `dsa-recipient-count` job (#3703) writes one `DsaMonthlyRecipients` row
+  per closed Sofia calendar month — a count only, no ids — while every event
+  of that month still exists, and `/admin/usage` on the platform tenant shows
+  the recorded months and, once six exist, their average.
+- **The first measurable month is November 2026.** `UsageEvent` began on
+  2026-11-01, so earlier months were not recorded and are not counted as
+  zero. A month with no events at all is logged and left unrecorded rather
+  than stored as 0. So the first six-month average exists after April 2027
+  closes; a request before then is answered with the months that exist and
+  their number.

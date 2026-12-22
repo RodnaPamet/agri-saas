@@ -1224,7 +1224,7 @@ executorRegistry.register('dsa-recipient-count', async () => {
     return makeResult(
         'dsa-recipient-count', startedAt, startMs,
         r.recorded.length + r.alreadyRecorded, r.recorded.length, 0,
-        { recorded: r.recorded, alreadyRecorded: r.alreadyRecorded },
+        { recorded: r.recorded, alreadyRecorded: r.alreadyRecorded, notMeasured: r.notMeasured },
     );
 });
 

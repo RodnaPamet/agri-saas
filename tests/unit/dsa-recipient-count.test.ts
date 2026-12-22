@@ -6,7 +6,7 @@ jest.mock('@/lib/prisma', () => ({ prisma: {} }));
 jest.mock('@/lib/observability/job-runner', () => ({
     runJob: (_name: string, fn: () => unknown) => fn(),
 }));
-jest.mock('@/lib/observability/logger', () => ({ logger: { info: jest.fn() } }));
+jest.mock('@/lib/observability/logger', () => ({ logger: { info: jest.fn(), warn: jest.fn() } }));
 
 import {
     completeClosedMonths,
@@ -37,12 +37,16 @@ describe('Sofia calendar months', () => {
 });
 
 describe('completeClosedMonths', () => {
-    it('on 2026-12-21: October and November, not September (partly aged out) and not December (open)', () => {
-        expect(completeClosedMonths(new Date('2026-12-21T12:00:00Z'), 90)).toEqual(['2026-10', '2026-11']);
+    it('on 2026-12-21: November only — October predates UsageEvent, December is open', () => {
+        expect(completeClosedMonths(new Date('2026-12-21T12:00:00Z'), 90)).toEqual(['2026-11']);
+    });
+
+    it('never offers a month before the first measurable one, even inside the window', () => {
+        expect(completeClosedMonths(new Date('2026-12-21T12:00:00Z'), 400)).toEqual(['2026-11']);
     });
 
     it('on 2027-01-02: December is recorded, which is the month that must not age out', () => {
-        expect(completeClosedMonths(new Date('2027-01-02T04:05:00Z'), 90)).toEqual(['2026-11', '2026-12']); // October began >90 days earlier
+        expect(completeClosedMonths(new Date('2027-01-02T04:05:00Z'), 90)).toEqual(['2026-11', '2026-12']);
     });
 
     it('never includes the current month', () => {
@@ -70,22 +74,38 @@ describe('runDsaRecipientCount', () => {
     }
 
     it('records only the missing complete months, with the counted figure', async () => {
-        const { db, created } = fakeDb(['2026-10'], { '2026-11': 42 });
+        const { db, created } = fakeDb([], { '2026-11': 42 });
         const r = await runDsaRecipientCount({
             now: new Date('2026-12-21T12:00:00Z'),
             retentionDays: 90,
             db: db as never,
         });
         expect(created).toEqual([{ month: '2026-11', activeRecipients: 42 }]);
-        expect(r.alreadyRecorded).toBe(1);
+        expect(r.alreadyRecorded).toBe(0);
         expect(db.$queryRaw).toHaveBeenCalledTimes(1);
     });
 
     it('writes nothing when every complete month already has a row', async () => {
-        const { db, created } = fakeDb(['2026-10', '2026-11'], {});
+        const { db, created } = fakeDb(['2026-11'], {});
         await runDsaRecipientCount({ now: new Date('2026-12-21T12:00:00Z'), retentionDays: 90, db: db as never });
         expect(created).toEqual([]);
         expect(db.$queryRaw).not.toHaveBeenCalled();
+    });
+});
+
+describe('a month with no events is not measured', () => {
+    it('writes no row and reports the month', async () => {
+        const created: unknown[] = [];
+        const db = {
+            dsaMonthlyRecipients: {
+                findMany: jest.fn().mockResolvedValue([]),
+                createMany: jest.fn(async ({ data }: { data: unknown[] }) => { created.push(...data); return { count: 1 }; }),
+            },
+            $queryRaw: jest.fn().mockResolvedValue([{ n: BigInt(0) }]),
+        };
+        const r = await runDsaRecipientCount({ now: new Date('2026-12-21T12:00:00Z'), retentionDays: 90, db: db as never });
+        expect(created).toEqual([]);
+        expect(r.notMeasured).toEqual(['2026-11']);
     });
 });
 
