@@ -110,14 +110,14 @@ const CONSENT_CALL = /\bassertAiConsent\(\s*ctx\.userId\s*\)/;
 describe('AI routes require the person\'s consent', () => {
     it('reports its denominator', () => {
         console.log(`[ai-consent-routes] seeds=${SEEDS.size} routes=${aiRoutes.size} exempt=${Object.keys(EXEMPT).length}`);
-        // Positive control: the five person-facing AI routes of 2026-12-21
-        // must be found, or the derivation has stopped selecting.
+        // Positive control: the six person-facing AI routes must be found, or the derivation has stopped selecting.
         for (const r of [
             'src/app/api/t/[tenantSlug]/assistant/stream/route.ts',
             'src/app/api/t/[tenantSlug]/knowledge/ask/route.ts',
             'src/app/api/t/[tenantSlug]/grain/costs/invoice-scan/route.ts',
             'src/app/api/t/[tenantSlug]/reports/field-briefing/route.ts',
             'src/app/api/t/[tenantSlug]/photo-hint/route.ts',
+            'src/app/api/t/[tenantSlug]/locations/[id]/warning-explanation/route.ts',
         ]) {
             expect(aiRoutes.has(r)).toBe(true);
         }

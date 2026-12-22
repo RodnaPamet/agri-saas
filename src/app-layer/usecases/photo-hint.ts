@@ -59,7 +59,7 @@ import {
     type PhotoHintRead,
     type PhotoHintVerdict,
 } from '@/app-layer/ai/photo-hint-reader';
-import { classifyAdvisoryIntent } from '@/app-layer/ai/safety/classify-intent';
+import { isPrescriptive, withoutPrescriptions } from '@/app-layer/ai/safety/prescriptions';
 import { codedBadRequest, codedClientError } from '@/lib/errors/types';
 import { stripImageMetadata } from '@/lib/images/strip-metadata';
 import { resolveRequestLocale } from '@/lib/i18n/request-locale';
@@ -97,24 +97,6 @@ export interface PhotoHint {
      * wrote something this surface never shows; a client may say so.
      */
     withheld: number;
-}
-
-/**
- * Is this text something the hint must never show? Dosage and chemical-mixing
- * are `classifyAdvisoryIntent`'s two prescription intents; reusing it keeps ONE
- * definition of "a dose" in the product rather than a second regex that drifts.
- * Regulatory text is not a prescription and is left alone.
- */
-export function isPrescriptive(text: string): boolean {
-    const intent = classifyAdvisoryIntent(text);
-    return intent === 'dosage' || intent === 'chemical-mixing';
-}
-
-/** Split into sentences, drop the prescriptive ones, count what went. */
-export function withoutPrescriptions(text: string): { text: string; dropped: number } {
-    const sentences = text.split(/(?<=[.!?…])\s+/).filter((s) => s.trim().length > 0);
-    const kept = sentences.filter((s) => !isPrescriptive(s));
-    return { text: kept.join(' ').trim(), dropped: sentences.length - kept.length };
 }
 
 /**

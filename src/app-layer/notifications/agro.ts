@@ -28,8 +28,7 @@ import { publishFreshNotifications } from './publish-fresh';
 export type AgroNotificationKind =
     | 'SPRAY_WINDOW_WARNING'
     | 'DISEASE_RISK_RAISED'
-    | 'FROST_RISK_WARNING'
-    | 'AGRO_COPILOT_READY';
+    | 'FROST_RISK_WARNING';
 
 export interface AgroNotificationTarget {
     tenantId: string;
@@ -120,12 +119,6 @@ const COPY: Record<AgroNotificationKind, AgroCopy> = {
         bodyKey: 'notifications.agro.frostRisk.body',
         bodyWithDetailKey: 'notifications.agro.frostRisk.bodyWithDetail',
         pushBodyKey: 'notifications.agro.frostRisk.pushBody',
-    },
-    AGRO_COPILOT_READY: {
-        titleKey: 'notifications.agro.copilot.title',
-        bodyKey: 'notifications.agro.copilot.body',
-        bodyWithDetailKey: 'notifications.agro.copilot.bodyWithDetail',
-        pushBodyKey: 'notifications.agro.copilot.pushBody',
     },
 };
 
