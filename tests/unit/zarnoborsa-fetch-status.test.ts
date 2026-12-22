@@ -1,143 +1,77 @@
 /**
- * #3081 — the fetch's outcome file and the sanitiser that guards what a
- * refused login may write into a log.
+ * The fetch's outcome file (#3081): a refused login is recorded as an HTTP
+ * status and ONE word from a closed set — never the site's own text, which may
+ * echo the submitted credentials in any encoding.
  */
 import {
-    SITE_MESSAGE_MAX,
+    LOGIN_REFUSAL_CATEGORIES,
+    classifyLoginRefusal,
     parseFetchStatus,
-    sanitiseSiteMessage,
 } from '@/lib/market/zarnoborsa-fetch-status';
 
-const EMAIL = 'Farmer.Ivan@example.bg';
-const PASSWORD = 's3cr3t-Pa55';
-
-describe('sanitiseSiteMessage', () => {
-    it('keeps a plain sentence, without markup', () => {
-        expect(
-            sanitiseSiteMessage('<div class="alert"><b>Грешен</b> имейл или&nbsp;парола</div>'),
-        ).toBe('Грешен имейл или парола');
+describe('classifyLoginRefusal', () => {
+    it('reads a wrong password as credentials_rejected', () => {
+        expect(classifyLoginRefusal(200, ['Грешен имейл или парола'])).toBe('credentials_rejected');
+        expect(classifyLoginRefusal(200, [null, 'Invalid email or password'])).toBe('credentials_rejected');
     });
 
-    it('removes the submitted email and password wherever they are echoed, any case', () => {
-        const out = sanitiseSiteMessage(
-            `No account for ${EMAIL.toLowerCase()} (password ${PASSWORD} rejected)`,
-            [EMAIL, PASSWORD],
-        );
-        expect(out).not.toMatch(/ivan/i);
-        expect(out).not.toContain(PASSWORD);
-        expect(out).toContain('[redacted]');
+    it('reads an expired subscription as account_or_subscription', () => {
+        expect(classifyLoginRefusal(200, ['Абонаментът Ви е изтекъл'])).toBe('account_or_subscription');
     });
 
-    it('removes any address-shaped text and any token-shaped run', () => {
-        const out = sanitiseSiteMessage(
-            'contact other.person@mail.com sid=AbCdEf0123456789AbCdEf0123456789 now',
-        );
-        // `=` is a token character (base64 padding), so `sid=` goes with its value:
-        // over-redaction is the safe direction for a log line.
-        expect(out).toBe('contact [redacted] [redacted] now');
+    it('prefers blocked_or_captcha, because a rate limit says nothing about the password', () => {
+        expect(classifyLoginRefusal(200, ['Твърде много опити. Грешна парола.'])).toBe('blocked_or_captcha');
+        expect(classifyLoginRefusal(200, ['<div class="g-recaptcha"></div>'])).toBe('blocked_or_captcha');
+        expect(classifyLoginRefusal(429, [])).toBe('blocked_or_captcha');
+        expect(classifyLoginRefusal(403, ['anything'])).toBe('blocked_or_captcha');
     });
 
-    it('drops scripts and styles, not just their tags', () => {
-        expect(sanitiseSiteMessage('<script>var t="x"</script><style>p{}</style>Отказ')).toBe('Отказ');
+    it('is unknown when nothing matches, or nothing was said', () => {
+        expect(classifyLoginRefusal(200, ['Здравейте'])).toBe('unknown');
+        expect(classifyLoginRefusal(200, [null, undefined])).toBe('unknown');
     });
 
-    it('is bounded', () => {
-        const out = sanitiseSiteMessage('дума '.repeat(200)) ?? '';
-        expect(out.length).toBeLessThanOrEqual(SITE_MESSAGE_MAX);
-        expect(out.endsWith('…')).toBe(true);
-    });
-
-    it('answers null for nothing readable, never an empty string', () => {
-        expect(sanitiseSiteMessage('')).toBeNull();
-        expect(sanitiseSiteMessage(null)).toBeNull();
-        expect(sanitiseSiteMessage('<div>  </div>')).toBeNull();
+    it('returns ONLY a word from the closed set, whatever the page echoed', () => {
+        // The credentials, in the encodings that defeated the old sanitiser,
+        // cannot come out: the return value is never built from the input.
+        for (const echo of [
+            'ivan%40abv.bg', 'p\u003cass\u003e', 'it&amp;#039;s', 'aXZhbkBhYnYuYmc=', 'ivan@abv.bg',
+        ]) {
+            const out = classifyLoginRefusal(200, [`Грешка за ${echo}`]);
+            expect(LOGIN_REFUSAL_CATEGORIES).toContain(out);
+            expect(out).not.toContain('ivan');
+        }
     });
 });
 
 describe('parseFetchStatus', () => {
-    it('reads a refusal and an ok', () => {
-        expect(
-            parseFetchStatus(
-                JSON.stringify({
-                    at: '2026-12-21T12:10:00Z',
-                    outcome: 'login_refused',
-                    loginStatus: 200,
-                    siteMessage: null,
-                }),
-            ),
-        ).toEqual({
-            at: '2026-12-21T12:10:00Z',
-            outcome: 'login_refused',
-            loginStatus: 200,
-            siteMessage: null,
-        });
-        expect(parseFetchStatus('{"at":"2026-12-21T12:10:00Z","outcome":"ok"}')).toEqual({
-            at: '2026-12-21T12:10:00Z',
-            outcome: 'ok',
+    const AT = '2026-12-22T03:00:00.000Z';
+
+    it('reads the three outcomes', () => {
+        expect(parseFetchStatus(JSON.stringify({ at: AT, outcome: 'ok' }))).toEqual({ at: AT, outcome: 'ok' });
+        expect(parseFetchStatus(JSON.stringify({ at: AT, outcome: 'failed' }))).toEqual({ at: AT, outcome: 'failed' });
+        expect(parseFetchStatus(JSON.stringify({
+            at: AT, outcome: 'login_refused', loginStatus: 200, refusalCategory: 'credentials_rejected',
+        }))).toEqual({
+            at: AT, outcome: 'login_refused', loginStatus: 200, refusalCategory: 'credentials_rejected',
         });
     });
 
-    it('refuses anything malformed rather than guessing', () => {
-        for (const raw of [
-            'nope',
-            'null',
-            '{"outcome":"login_refused"}',
-            '{"at":"later","outcome":"login_refused"}',
-            '{"at":"2026-12-21T12:10:00Z","outcome":"paywall"}',
-        ]) {
-            expect(parseFetchStatus(raw)).toBeNull();
-        }
-    });
-});
-
-describe('sanitiseSiteMessage — markup cannot survive (CodeQL #561/#562)', () => {
-    it('drops a script whose end tag carries whitespace', () => {
-        expect(sanitiseSiteMessage('<script>steal()</script >Грешен вход')).toBe('Грешен вход');
+    it('turns a category outside the closed set into unknown, so no free text reaches a log', () => {
+        const parsed = parseFetchStatus(JSON.stringify({
+            at: AT, outcome: 'login_refused', refusalCategory: 'Грешна парола за ivan@abv.bg',
+        }));
+        expect(parsed?.refusalCategory).toBe('unknown');
+        // An older file's free-text field is not carried either.
+        const old = parseFetchStatus(JSON.stringify({
+            at: AT, outcome: 'login_refused', siteMessage: 'ivan@abv.bg',
+        }));
+        expect(JSON.stringify(old)).not.toContain('ivan');
     });
 
-    it('decodes entities in ONE pass, never double-unescaping', () => {
-        // `&amp;lt;` is the text «&lt;», not a «<».
-        expect(sanitiseSiteMessage('a &amp;lt;b&amp;gt; c')).toBe('a &lt;b&gt; c');
-    });
-
-    it('lets no angle bracket through, decoded or not', () => {
-        const out = sanitiseSiteMessage('&lt;img src=x onerror=alert(1)&gt; Грешка') ?? '';
-        expect(out).not.toMatch(/[<>]/);
-        expect(out).toContain('Грешка');
-    });
-});
-
-describe('sanitiseSiteMessage — a secret is caught in every form it can be echoed in', () => {
-    const EMAIL = 'ivan@abv.bg';
-
-    it('catches the URL-encoded email', () => {
-        expect(sanitiseSiteMessage('Няма профил за ivan%40abv.bg', [EMAIL])).not.toContain('ivan');
-    });
-
-    it('catches a password with angle brackets BEFORE the tag stripper can split it', () => {
-        const pw = 'p<a>ss<w0rd>!';
-        const out = sanitiseSiteMessage(`<p>Грешна парола: ${pw}</p>`, [EMAIL, pw]) ?? '';
-        expect(out).not.toMatch(/ss|w0rd|p<a>/);
-        expect(out).toContain('Грешна парола');
-    });
-
-    it('catches the same password HTML-escaped, and again once decoded', () => {
-        const pw = 'p<a>ss<w0rd>!';
-        const out = sanitiseSiteMessage('Грешна парола: p&lt;a&gt;ss&lt;w0rd&gt;!', [EMAIL, pw]) ?? '';
-        expect(out).not.toMatch(/ss|w0rd/);
-    });
-
-    it('catches a password with a quote, raw, JSON-escaped and HTML-escaped', () => {
-        const pw = 'he said "hi" it\'s';
-        for (const echo of [
-            pw,
-            JSON.stringify(pw).slice(1, -1),
-            'he said &quot;hi&quot; it&#39;s',
-            'he said &quot;hi&quot; it&#x27;s',
-            encodeURIComponent(pw).replace(/%20/g, '+'),
-        ]) {
-            const out = sanitiseSiteMessage(`{"error":"bad password ${echo}"}`, [EMAIL, pw]) ?? '';
-            expect(out).not.toContain('said');
-        }
+    it('is null for anything malformed', () => {
+        expect(parseFetchStatus('{not json')).toBeNull();
+        expect(parseFetchStatus(JSON.stringify({ at: 'yesterday', outcome: 'ok' }))).toBeNull();
+        expect(parseFetchStatus(JSON.stringify({ at: AT, outcome: 'maybe' }))).toBeNull();
     });
 });

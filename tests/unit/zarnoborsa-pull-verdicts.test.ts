@@ -160,7 +160,7 @@ describe('#3081 — a REFUSED login is named, not reported as stale', () => {
             at: new Date(NOW.getTime() - 30 * 60_000).toISOString(),
             outcome: 'login_refused',
             loginStatus: 200,
-            siteMessage: 'Грешен имейл или парола',
+            refusalCategory: 'credentials_rejected',
         });
         const r = await runZarnoBorsaPull(NOW, p);
         expect(r.reason).toBe('login_refused');
@@ -170,7 +170,7 @@ describe('#3081 — a REFUSED login is named, not reported as stale', () => {
     });
 
     it('a refusal with NO handoff at all reports login_refused, not no-file', async () => {
-        status({ at: NOW.toISOString(), outcome: 'login_refused', loginStatus: 200, siteMessage: null });
+        status({ at: NOW.toISOString(), outcome: 'login_refused', loginStatus: 200 });
         const r = await runZarnoBorsaPull(NOW, join(dir, 'latest.json'));
         expect(r.reason).toBe('login_refused');
     });
@@ -191,6 +191,23 @@ describe('#3081 — a REFUSED login is named, not reported as stale', () => {
         writeFileSync(join(dir, 'fetch-status.json'), '{not json', 'utf8');
         expect((await runZarnoBorsaPull(NOW, p)).reason).toBe('stale');
         status({ at: 'yesterday', outcome: 'login_refused' });
+        expect((await runZarnoBorsaPull(NOW, p)).reason).toBe('stale');
+    });
+
+    it('a refusal OLDER than the freshness window is not the current reason', async () => {
+        // No handoff at all, so nothing else bounds it: a sidecar that stopped
+        // running writes no status, and its last refusal must not be reported
+        // for ever.
+        status({
+            at: new Date(NOW.getTime() - (ZARNOBORSA_MAX_AGE_HOURS * 60 + 1) * 60_000).toISOString(),
+            outcome: 'login_refused',
+        });
+        expect((await runZarnoBorsaPull(NOW, join(dir, 'latest.json'))).reason).toBe('no-file');
+    });
+
+    it('a later FAILED run replaces the refusal: a fixed login is not still reported refused', async () => {
+        const p = handoff({ rows: [] }, OLD);
+        status({ at: NOW.toISOString(), outcome: 'failed' });
         expect((await runZarnoBorsaPull(NOW, p)).reason).toBe('stale');
     });
 

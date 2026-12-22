@@ -45,7 +45,7 @@ import {
 import { parseZarnoBorsaRows } from '../src/lib/market/zarnoborsa-parse';
 import {
     ZARNOBORSA_FETCH_STATUS_FILE,
-    sanitiseSiteMessage,
+    classifyLoginRefusal,
     type ZarnoBorsaFetchStatus,
 } from '../src/lib/market/zarnoborsa-fetch-status';
 
@@ -79,9 +79,14 @@ interface PageReading {
     rawRows: number;
 }
 
-async function main(): Promise<void> {
+/** Where this run writes, from `--out` or the default. */
+function outPath(): string {
     const outArg = process.argv.indexOf('--out');
-    const out = outArg !== -1 ? process.argv[outArg + 1] : DEFAULT_OUT;
+    return outArg !== -1 ? process.argv[outArg + 1] : DEFAULT_OUT;
+}
+
+async function main(): Promise<void> {
+    const out = outPath();
 
     const email = process.env.ZARNOBORSA_EMAIL;
     const password = process.env.ZARNOBORSA_PASSWORD;
@@ -183,14 +188,14 @@ async function main(): Promise<void> {
         const stillOnForm = await page.locator('#loginForm input[name=passwd]').count();
         if (stillOnForm > 0) {
             /*
-             * SAY WHAT THE SITE SAID (#3081). This used to throw with the
-             * status alone, and a refused login and a site redesign then read
-             * the same in the log. Two places can carry the reason: the
-             * SiteLogin response body (the form submits by script, so it is
-             * often a short message) and an alert-like element the page shows
-             * after it. Both are untrusted, may echo what was submitted, and
-             * pass through `sanitiseSiteMessage` with the credentials named as
-             * secrets — never logged raw, and no cookie is read at all.
+             * SAY WHAT KIND OF REFUSAL IT WAS (#3081) — and keep NONE of the
+             * site's words. The SiteLogin body and any alert the page shows
+             * are read here, matched against known phrases in memory, and
+             * dropped: only the status code and one word from a closed set
+             * (`classifyLoginRefusal`) are written or logged. Both texts may
+             * echo what was submitted, and an earlier version that kept a
+             * "sanitised" copy kept finding new encodings of the credentials
+             * in it. No cookie is read at all.
              */
             const bodyText = await loginResponse.text().catch(() => null);
             const alertText = await page
@@ -201,14 +206,11 @@ async function main(): Promise<void> {
                 .allInnerTexts()
                 .then((texts) => texts.join(' '))
                 .catch(() => null);
-            const siteMessage =
-                sanitiseSiteMessage(alertText, [email, password])
-                ?? sanitiseSiteMessage(bodyText, [email, password]);
             const status: ZarnoBorsaFetchStatus = {
                 at: new Date().toISOString(),
                 outcome: 'login_refused',
                 loginStatus: loginResponse.status(),
-                siteMessage,
+                refusalCategory: classifyLoginRefusal(loginResponse.status(), [alertText, bodyText]),
             };
             // The PRICE handoff is left alone: the last good prices stay what
             // they were, and only the outcome says why nothing newer came.
@@ -346,7 +348,7 @@ function writeAtomically(path: string, doc: unknown): void {
     renameSync(tmp, path);
 }
 
-/** A refused login, carrying the already-sanitised outcome for the log. */
+/** A refused login, carrying its status code and closed-set category for the log. */
 class LoginRefusedError extends Error {
     constructor(readonly status: ZarnoBorsaFetchStatus) {
         super(`login did not take (SiteLogin answered ${status.loginStatus}): the form is still present`);
@@ -356,11 +358,11 @@ class LoginRefusedError extends Error {
 main().catch((err: unknown) => {
     if (err instanceof LoginRefusedError) {
         // Its own event, so a refusal is countable apart from every other
-        // failure. `siteMessage` is sanitised; nothing else from the site is.
+        // failure. Nothing the site said is in it — only a closed category.
         console.error(JSON.stringify({
             event: 'zarnoborsa.fetch.login_refused',
             loginStatus: err.status.loginStatus,
-            siteMessage: err.status.siteMessage ?? null,
+            refusalCategory: err.status.refusalCategory ?? 'unknown',
         }));
         process.exitCode = 1;
         return;
@@ -373,5 +375,17 @@ main().catch((err: unknown) => {
         event: 'zarnoborsa.fetch.failed',
         message: err instanceof Error ? err.message.slice(0, 200) : 'unknown',
     }));
+    // Any OTHER failure is recorded as `failed`, so an older refusal does not
+    // outlive it: once the login is fixed and a run then times out, the pull
+    // must stop saying the login is refused. Best-effort — a status file that
+    // cannot be written must not hide the failure being reported.
+    try {
+        writeAtomically(statusPathFor(outPath()), {
+            at: new Date().toISOString(),
+            outcome: 'failed',
+        } satisfies ZarnoBorsaFetchStatus);
+    } catch {
+        /* the failed event above is the record */
+    }
     process.exitCode = 1;
 });
