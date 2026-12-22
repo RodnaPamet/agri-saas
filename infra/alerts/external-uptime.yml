@@ -113,9 +113,10 @@ monitors:
 #
 #   - Staging. There is no staging deployment for this product.
 #   - Certificate expiry beyond what `ssl_valid` catches at probe time.
-#   - Anything about the worker: `readyz` reports the app tier's view of
-#     redis, not whether the BullMQ worker is consuming. A wedged worker is
-#     still invisible — that is #809, and it is a different probe.
+#   - Anything about the worker: this check's matcher reads the app tier's
+#     readiness, not whether the BullMQ worker is consuming. The worker has
+#     its own check since 2026-12-21, on the same URL but a different field
+#     (`capabilities.worker.state`) — see `infra/alerts/worker-heartbeat.yml`.
 #   - Whether an alert reaches a human out of hours. There is no rota.
 #   - (CLOSED 2026-09-29 — see below.)
 #
