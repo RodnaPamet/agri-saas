@@ -56,12 +56,15 @@ export async function shouldPromptPublicProfile(ctx: RequestContext): Promise<bo
             }),
             db.farmBrand.findFirst({
                 where: { tenantId: ctx.tenantId },
-                select: { published: true },
+                select: { published: true, removedByModerationAt: true },
             }),
         ]),
     );
     if (onboarding?.publicProfilePromptDismissedAt) return false;
     if (brand?.published) return false;
+    // A page a moderator took down cannot be published, so prompting the
+    // owner to publish it would offer a button that refuses.
+    if (brand?.removedByModerationAt) return false;
     return true;
 }
 

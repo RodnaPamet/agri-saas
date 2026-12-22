@@ -93,8 +93,10 @@ REPO="${REPO:-RodnaPamet/agri-saas}"
 # code gh chose.
 PROTECTION=$(gh api "repos/$REPO/branches/main/protection" \
     -q '.required_status_checks.contexts[]' 2>/dev/null) || PROTECTION=""
-mapfile -t REQUIRED <<<"$PROTECTION"
-# An empty first element is what `mapfile` gives for empty input.
+# Not `mapfile`: macOS ships bash 3.2, and this is run by hand on a Mac.
+REQUIRED=()
+while IFS= read -r context; do REQUIRED+=("$context"); done <<<"$PROTECTION"
+# Empty input still gives one, empty, element.
 if [ "${#REQUIRED[@]}" -eq 0 ] || [ -z "${REQUIRED[0]}" ]; then
     echo "#$PR  GATE UNREADABLE — cannot list the required contexts for $REPO."
     echo "  Refusing to guess. Do NOT fall back to the rollup: its length is what"

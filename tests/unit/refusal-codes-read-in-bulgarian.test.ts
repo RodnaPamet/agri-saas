@@ -232,6 +232,7 @@ const BATCH_9: ReadonlyArray<[code: string, english: string]> = [
     ['FARM_BRAND_HANDLE_REQUIRED', 'Choose a public address for the farm before publishing.'],
     ['FARM_BRAND_NOT_FOUND', 'This farm has no public profile yet.'],
     ['FARM_BRAND_NOT_PUBLISHED', 'Publish the farm profile first — a printed address that is not published leads nowhere.'],
+    ['FARM_BRAND_REMOVED_BY_MODERATION', 'This farm page was taken down by a moderator and cannot be published again until that decision is reversed.'],
     ['FARM_HANDLE_TAKEN', 'That address is already taken by another farm.'],
 ];
 

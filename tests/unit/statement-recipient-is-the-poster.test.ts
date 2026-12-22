@@ -20,7 +20,8 @@
  *   LISTING        `ExchangeListing.sellerUserId`
  *   MESSAGE        `ExchangeMessage.senderUserId`
  *   CHANNEL_POST   `ChannelPost.authorUserId` (P9.3c)
- *   PROFILE        the removable surface is P6's `FarmBrand`; not this
+ *   PROFILE        every ACTIVE OWNER of the farm (owner ruling 2026-12-21) —
+ *                  a page is the farm's, not one member's post
  *   THREAD         a thread is not POSTED — two parties, and the seller side
  *                  deliberately has no column ("it is `listing.sellerUserId`"),
  *                  so "the member who posted it" has no referent
@@ -34,7 +35,15 @@
 const listingFindUnique = jest.fn();
 const messageFindUnique = jest.fn();
 const channelPostFindUnique = jest.fn();
+const brandFindFirst = jest.fn();
+const brandFindUnique = jest.fn();
+const membershipFindMany = jest.fn();
 const models = () => ({
+    farmBrand: {
+        findFirst: (...a: unknown[]) => brandFindFirst(...a),
+        findUnique: (...a: unknown[]) => brandFindUnique(...a),
+    },
+    tenantMembership: { findMany: (...a: unknown[]) => membershipFindMany(...a) },
     exchangeListing: { findUnique: (...a: unknown[]) => listingFindUnique(...a) },
     exchangeMessage: { findUnique: (...a: unknown[]) => messageFindUnique(...a) },
     // ADDED BY #2955. Its absence is why the `CHANNEL_POST` arm was green and
@@ -58,13 +67,19 @@ jest.mock('@/lib/observability/logger', () => ({
     },
 }));
 
-import { resolveContentRecipient } from '@/app-layer/usecases/statement-queue';
+import {
+    resolveContentRecipient,
+    resolveContentRecipients,
+} from '@/app-layer/usecases/statement-queue';
 
 beforeEach(() => {
     jest.clearAllMocks();
     listingFindUnique.mockResolvedValue({ sellerUserId: 'u-seller' });
     messageFindUnique.mockResolvedValue({ senderUserId: 'u-sender' });
     channelPostFindUnique.mockResolvedValue({ authorUserId: 'u-author' });
+    brandFindFirst.mockResolvedValue(null);
+    brandFindUnique.mockResolvedValue({ tenantId: 't-farm' });
+    membershipFindMany.mockResolvedValue([{ userId: 'u-owner-1' }, { userId: 'u-owner-2' }]);
 });
 
 describe('the content statement goes to the poster (#1690)', () => {
@@ -87,7 +102,37 @@ describe('the content statement goes to the poster (#1690)', () => {
         });
     });
 
-    it.each(['PROFILE', 'THREAD'])('%s resolves to NOBODY, deliberately', async (kind) => {
+    it('PROFILE resolves to EVERY active owner of the farm (2026-12-21)', async () => {
+        await expect(resolveContentRecipients('PROFILE', 'fb-1')).resolves.toEqual([
+            'u-owner-1',
+            'u-owner-2',
+        ]);
+        // By FarmBrand ID — the id the notice's capture pinned — and NEVER by
+        // handle: a handle can be re-claimed by another farm, which would
+        // route the statement to its owners.
+        expect(brandFindUnique).toHaveBeenCalledWith(
+            expect.objectContaining({ where: { id: 'fb-1' } }),
+        );
+        expect(brandFindFirst).not.toHaveBeenCalled();
+        // Only OWNERs who are ACTIVE are asked for — never every member.
+        expect(membershipFindMany).toHaveBeenCalledWith(
+            expect.objectContaining({
+                where: { tenantId: 't-farm', role: 'OWNER', status: 'ACTIVE' },
+            }),
+        );
+        // The singular form is the oldest owner — the same answer the DM
+        // resolution gives for "the person behind this farm".
+        await expect(resolveContentRecipient('PROFILE', 'fb-1')).resolves.toBe('u-owner-1');
+    });
+
+    it('PROFILE naming no farm resolves to nobody — and warns, like any supported kind', async () => {
+        brandFindUnique.mockResolvedValue(null);
+        await expect(resolveContentRecipients('PROFILE', 'nobody')).resolves.toEqual([]);
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(membershipFindMany).not.toHaveBeenCalled();
+    });
+
+    it.each(['THREAD'])('%s resolves to NOBODY, deliberately', async (kind) => {
         await expect(resolveContentRecipient(kind, 'x-1')).resolves.toBeNull();
         // And it does not go looking: a kind with no poster must not resolve
         // through some other row and address a stranger.
@@ -110,7 +155,7 @@ describe('the content statement goes to the poster (#1690)', () => {
         // What #2955 changes is that it is no longer SILENT. This is a kind we
         // support, so a null here means a removal that will never be explained,
         // and it used to be reached without a single log line — the same value
-        // the designed `PROFILE`/`THREAD` path returns, so the two were
+        // the designed `THREAD` path returns, so the two were
         // indistinguishable in any log search.
         listingFindUnique.mockResolvedValue(null);
         await expect(resolveContentRecipient('LISTING', 'lst-gone')).resolves.toBeNull();
@@ -141,11 +186,10 @@ describe('the content statement goes to the poster (#1690)', () => {
     });
 
     it('a DESIGNED recipientless kind does NOT warn — the control that makes the warn mean something', async () => {
-        // `PROFILE` and `THREAD` return null by design and stay at `info`. If
-        // they warned too, the warn would fire on the normal state and be worth
-        // nothing — the same reasoning that keeps an unledgered E2E flake loud
-        // and a ledgered one quiet.
-        await expect(resolveContentRecipient('PROFILE', 'p-1')).resolves.toBeNull();
+        // `THREAD` returns null by design and stays at `info`. If it warned
+        // too, the warn would fire on the normal state and be worth nothing —
+        // the same reasoning that keeps an unledgered E2E flake loud and a
+        // ledgered one quiet.
         await expect(resolveContentRecipient('THREAD', 't-1')).resolves.toBeNull();
         expect(warn).not.toHaveBeenCalled();
         expect(info).toHaveBeenCalled();

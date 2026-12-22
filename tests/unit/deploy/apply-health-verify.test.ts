@@ -88,6 +88,7 @@ function run(env: Record<string, string> = {}) {
         encoding: 'utf8',
         env: {
             ...process.env,
+            BASH_ENV: '',
             PATH: `${bin}:${process.env.PATH ?? ''}`,
             HEALTH_ORIGIN: 'https://stub.invalid',
             ...env,
