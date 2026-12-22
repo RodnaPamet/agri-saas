@@ -228,7 +228,7 @@ export function PublicProfileClient({ baseUrl }: { baseUrl: string }) {
     }, [apiUrl, hydrate, t]);
 
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the setState lands after an await, in a later task, so this is not the synchronous render cascade the rule is about; the loader is an async useCallback whose deps cannot change while mounted, so it runs once (`hydrate` is useCallback with EMPTY deps and `t` is memoised by next-intl, so #1952 does not apply here — checked rather than assumed)
-    useEffect(() => { load(); }, [load]);
+    useEffect(() => { void load(); }, [load]);
 
     /**
      * One request helper, because all four endpoints fail the same way and a

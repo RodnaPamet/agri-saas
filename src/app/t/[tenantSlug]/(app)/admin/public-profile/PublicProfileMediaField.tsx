@@ -16,9 +16,12 @@
  *
  * Images are read through the owner's own route, `GET /farm-brand/media/{hash}`
  * — the public route answers only once a published page references a hash,
- * so a just-uploaded photo would otherwise show as broken.
+ * so a just-uploaded photo would otherwise show as broken. `next/image` with
+ * `unoptimized`, as in the chat bubble: that route authorises per session, so
+ * the browser must fetch it itself rather than the server-side optimizer.
  */
-import { useRef, useState, type ChangeEvent } from 'react';
+import Image from 'next/image';
+import { useLayoutEffect, useRef, useState, type ChangeEvent } from 'react';
 import { useTranslations } from 'next-intl';
 
 import { Button } from '@/components/ui/button';
@@ -68,7 +71,12 @@ export function PublicProfileMediaField({
     // The list a save sends. Updated synchronously with every local change so
     // a deferred commit reads what the owner sees NOW.
     const latest = useRef(media);
-    latest.current = media;
+    // A reload from the page arrives as a new `media` prop; mirror it after
+    // render (refs are not written during render). `apply` keeps it current
+    // between a local change and that render.
+    useLayoutEffect(() => {
+        latest.current = media;
+    }, [media]);
     const apply = (next: FarmMedia) => {
         latest.current = next;
         setMedia(next);
@@ -79,7 +87,10 @@ export function PublicProfileMediaField({
     // would put the photo back into `media` — then the deferred commit would
     // send a list that still holds it, and the removal would silently not
     // happen. Every save and every render subtracts these.
+    // The ref is what a deferred save reads; the state is what renders.
     const pendingRemovals = useRef(new Set<string>());
+    const [pending, setPending] = useState<ReadonlySet<string>>(() => new Set());
+    const syncPending = () => setPending(new Set(pendingRemovals.current));
     const outgoing = (): FarmMedia => ({
         logo:
             latest.current.logo && pendingRemovals.current.has(latest.current.logo)
@@ -88,8 +99,8 @@ export function PublicProfileMediaField({
         photos: latest.current.photos.filter((h) => !pendingRemovals.current.has(h)),
     });
     const shown = {
-        logo: media.logo && pendingRemovals.current.has(media.logo) ? null : media.logo,
-        photos: media.photos.filter((h) => !pendingRemovals.current.has(h)),
+        logo: media.logo && pending.has(media.logo) ? null : media.logo,
+        photos: media.photos.filter((h) => !pending.has(h)),
     };
 
     const ownUrl = (hash: string) => apiUrl(`/farm-brand/media/${hash}`);
@@ -161,6 +172,7 @@ export function PublicProfileMediaField({
             // A photo re-added while its removal is still pending is simply
             // kept: cancel the removal rather than list it twice.
             pendingRemovals.current.delete(hash);
+            syncPending();
             const kept = latest.current.photos.filter((h) => h !== hash);
             apply({ ...latest.current, photos: [...kept, hash] });
             await save();
@@ -185,13 +197,14 @@ export function PublicProfileMediaField({
      */
     const removeLater = (hash: string, message: string) => {
         pendingRemovals.current.add(hash);
-        apply({ ...latest.current }); // re-render without it
+        syncPending(); // re-render without it
         triggerUndoToast({
             message,
             undoMessage: t('undo'),
             action: async () => {
                 await save();
                 pendingRemovals.current.delete(hash);
+                syncPending();
                 apply({
                     logo: latest.current.logo === hash ? null : latest.current.logo,
                     photos: latest.current.photos.filter((h) => h !== hash),
@@ -199,11 +212,11 @@ export function PublicProfileMediaField({
             },
             undoAction: () => {
                 pendingRemovals.current.delete(hash);
-                apply({ ...latest.current });
+                syncPending();
             },
             onError: (err) => {
                 pendingRemovals.current.delete(hash);
-                apply({ ...latest.current });
+                syncPending();
                 setError(err instanceof Error && err.message ? err.message : t('saveFailed'));
             },
         });
@@ -235,10 +248,12 @@ export function PublicProfileMediaField({
                 <Heading level={3}>{t('logoLabel')}</Heading>
                 <div className="flex flex-wrap items-center gap-default">
                     {shown.logo ? (
-                        // eslint-disable-next-line @next/next/no-img-element -- an authenticated, immutable route; next/image would proxy it
-                        <img
+                        <Image
                             src={ownUrl(shown.logo)}
                             alt={t('logoLabel')}
+                            width={80}
+                            height={80}
+                            unoptimized
                             className="h-20 w-20 rounded-lg border border-border-subtle object-cover"
                         />
                     ) : (
@@ -282,10 +297,12 @@ export function PublicProfileMediaField({
                     <ol className="grid grid-cols-2 gap-default sm:grid-cols-3">
                         {shown.photos.map((hash, i) => (
                             <li key={hash} className="flex flex-col gap-tight">
-                                {/* eslint-disable-next-line @next/next/no-img-element -- an authenticated, immutable route; next/image would proxy it */}
-                                <img
+                                <Image
                                     src={ownUrl(hash)}
                                     alt={t('photoAlt', { n: i + 1 })}
+                                    width={320}
+                                    height={240}
+                                    unoptimized
                                     className="aspect-[4/3] w-full rounded-lg border border-border-subtle object-cover"
                                 />
                                 <div className="flex flex-wrap gap-tight">
