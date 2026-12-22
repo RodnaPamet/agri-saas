@@ -55,9 +55,10 @@ import type { DeletionInitiator } from '@prisma/client';
 import { codedForbidden } from '@/lib/errors/types';
 import { getStorageProvider } from '@/lib/storage';
 import { avatarStorageKey } from '@/lib/account/avatar';
+import { DELETION_GRACE_DAYS } from '@/lib/privacy/deletion-grace';
 
 /** How long a person has to change their mind. Owner ruling: 30 days. */
-export const DELETION_GRACE_DAYS = 30;
+export { DELETION_GRACE_DAYS };
 
 /** The columns that decide whether a pending erasure is the subject's to stop. */
 export interface ErasureCancellability {

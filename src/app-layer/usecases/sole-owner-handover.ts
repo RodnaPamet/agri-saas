@@ -90,7 +90,13 @@ export interface FarmLeftWithoutOwner {
     readonly otherActiveMembers: number;
     /** Of those, machine operators — who cannot be chosen until their role changes. */
     readonly excludedMechanisators: number;
-    /** At most {@link MAX_CANDIDATES}; empty while this session owes the farm's second factor. */
+    /**
+     * True when this session has not presented the farm's second factor: a
+     * handover there answers `MFA_REQUIRED`, so a client asks for the code
+     * rather than reading the empty `candidates` as "nobody can take over".
+     */
+    readonly needsSecondFactor: boolean;
+    /** At most {@link MAX_CANDIDATES}; empty while `needsSecondFactor`. */
     readonly candidates: readonly HandoverCandidate[];
 }
 
@@ -167,6 +173,7 @@ export async function listFarmsLeftWithoutOwner(
             farmName: farm.tenant.name,
             otherActiveMembers: members.length,
             excludedMechanisators: members.filter((m) => m.role === 'MECHANISATOR').length,
+            needsSecondFactor: owed,
             candidates: owed
                 ? []
                 : members

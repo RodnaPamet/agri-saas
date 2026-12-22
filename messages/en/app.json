@@ -6039,10 +6039,10 @@
                     "farms": {
                         "loading": "Checking your farms…",
                         "handoverFailed": "Ownership was not handed over. Try again or choose someone else.",
-                        "confirmBody": "{name} becomes the owner of “{farm}” straight away, and you become an administrator. This is not undone if you later cancel the deletion of your account.",
-                        "confirmTitle": "New owner of “{farm}”",
+                        "confirmBody": "The change takes effect at once. If you later cancel the deletion of your account, it will not be undone.",
+                        "confirmTitle": "Make {name} the owner of “{farm}”?",
                         "title": "Farms that will be left without an owner",
-                        "explanation": "After the deletion the farm will have no owner. An administrator can still invite people and change roles, but nobody will be able to appoint an owner, manage the subscription or close the farm. The farm itself, its records and its public page stay.",
+                        "explanation": "After the deletion the farm will have no owner. Administrators keep their rights and can invite people and change roles, but nobody will be able to appoint a new owner. The farm, its records and its public page stay.",
                         "row": "“{farm}” — other people on the farm: {count}",
                         "picker": "New owner",
                         "handOver": "Hand over ownership",
@@ -6051,7 +6051,10 @@
                         "alone": "Only you are on “{farm}”. It will be left without an owner, but there is nobody else on it.",
                         "mechanisatorNote": "A machine operator cannot become the owner. Give them another role in “Members” first.",
                         "done": "{name} is now the owner of “{farm}”. You are an administrator until your account is deleted.",
-                        "unnamedMember": "Unnamed member"
+                        "unnamedMember": "Unnamed member",
+                        "nobodyEligible": "There are other people on “{farm}”, but none of them can become the owner right now.",
+                        "needsSecondFactor": "“{farm}” requires a code from your authenticator app. Enter it to hand over ownership.",
+                        "enterCode": "Enter the code"
                     }
                 },
             "title": "Account security",

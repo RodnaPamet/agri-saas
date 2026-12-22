@@ -3339,6 +3339,9 @@ ADMIN. Four things hold that are easy to get wrong:
   (#3199).
 - **A handover is permanent.** Cancelling the deletion does not undo it, and
   the web confirms it in a dialog that says so.
+- **A farm whose factor is owed is flagged `needsSecondFactor`**, with no
+  candidates, so a client asks for the code rather than saying nobody can take
+  over. Presenting it works during the freeze (below).
 
 The web screen (`DeleteAccountSection`, `/account/security`) renders the
 notice's own `privacy.delete*` paragraphs, so the two cannot drift. Its confirm
@@ -3392,6 +3395,15 @@ assistant memory). The inversion of risk is handled by
 `privacy-notice-freeze-is-enforced`, which derives every account mutation from
 the filesystem and requires each to be exempt there or named as deliberately
 frozen, so a new account route fails CI until somebody decides.
+
+**Three FARM routes are open too, and only those three (#3792):** POST on
+`/api/t/{slug}/security/mfa/challenge/verify`, `/enroll/start` and
+`/enroll/verify`. These are anchored, with one segment for the slug. A
+person who asked to be deleted, signs back in, and whose farm REQUIRES a
+factor, must present it before the cancel or the handover will run, since
+both refuse `MFA_REQUIRED`. Freezing the code step trapped them. The farm's
+MFA policy and removing an enrolment stay frozen.
+`tests/unit/frozen-owed-factor-can-cancel.test.ts` runs the whole way out.
 
 **`status: 'ACTIVE'` in the suppression's `where` is the correctness argument.**
 The restore clears every row the column marks, so the suppression must mark only

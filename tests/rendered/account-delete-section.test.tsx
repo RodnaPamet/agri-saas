@@ -46,7 +46,7 @@ jest.mock('@/lib/auth/sign-out', () => ({ signOutAndPurge: (...a: unknown[]) => 
 
 import { DeleteAccountSection } from '@/app/account/security/DeleteAccountSection';
 import { CancelErasure } from '@/app/suspended/CancelErasure';
-import { DeletionRequestedNotice } from '@/app/login/DeletionRequestedNotice';
+import { DeletionRequestedNotice, parseErasesAt } from '@/app/login/DeletionRequestedNotice';
 import { DeletionPendingBanner } from '@/components/account/DeletionPendingBanner';
 import { mobileOnly, restoreViewport } from './viewport';
 
@@ -60,6 +60,7 @@ type Farm = {
     farmName: string;
     otherActiveMembers: number;
     excludedMechanisators: number;
+    needsSecondFactor: boolean;
     candidates: { userId: string; name: string | null; email: string; role: string }[];
 };
 
@@ -99,7 +100,7 @@ const IZGREV: Farm = {
     tenantSlug: 'izgrev',
     farmName: 'Изгрев',
     otherActiveMembers: 2,
-    excludedMechanisators: 0,
+    excludedMechanisators: 0, needsSecondFactor: false,
     candidates: [{ userId: 'u-2', name: 'Мария', email: 'maria@example.com', role: 'EDITOR' }],
 };
 
@@ -181,9 +182,11 @@ describe('DeleteAccountSection', () => {
 
         // Nothing sent yet: the dialog is the deliberate step.
         expect(calls('POST', '/api/account/deletion/handover')).toHaveLength(0);
+        // The title names the person AND the farm; the body says it is permanent.
         expect(
-            (await screen.findAllByText(`${FARMS}.confirmBody:Мария — ${ROLE('EDITOR')}|Изгрев`)).length,
+            (await screen.findAllByText(`${FARMS}.confirmTitle:Мария — ${ROLE('EDITOR')}|Изгрев`)).length,
         ).toBeGreaterThan(0);
+        expect(screen.getAllByText(`${FARMS}.confirmBody`).length).toBeGreaterThan(0);
         await confirmInDialog(user, `${FARMS}.handOver`);
 
         expect(await screen.findByText(`${FARMS}.done:Мария|Изгрев`)).toBeInTheDocument();
@@ -245,7 +248,7 @@ describe('DeleteAccountSection', () => {
 
     it('only mentions a farm with nobody else on it, and asks nothing about it', async () => {
         const user = userEvent.setup();
-        serve([{ tenantSlug: 'sam', farmName: 'Сам', otherActiveMembers: 0, excludedMechanisators: 0, candidates: [] }]);
+        serve([{ tenantSlug: 'sam', farmName: 'Сам', otherActiveMembers: 0, excludedMechanisators: 0, needsSecondFactor: false, candidates: [] }]);
         renderIdle();
         await user.click(screen.getByRole('button', { name: `${D}.start` }));
         expect(await screen.findByText(`${FARMS}.alone:Сам`)).toBeInTheDocument();
@@ -256,8 +259,8 @@ describe('DeleteAccountSection', () => {
     it('shows the machine-operator note only when that is why somebody cannot be chosen', async () => {
         const user = userEvent.setup();
         serve([
-            { tenantSlug: 'mech', farmName: 'Нива', otherActiveMembers: 1, excludedMechanisators: 1, candidates: [] },
-            { tenantSlug: 'susp', farmName: 'Поле', otherActiveMembers: 1, excludedMechanisators: 0, candidates: [] },
+            { tenantSlug: 'mech', farmName: 'Нива', otherActiveMembers: 1, excludedMechanisators: 1, needsSecondFactor: false, candidates: [] },
+            { tenantSlug: 'susp', farmName: 'Поле', otherActiveMembers: 1, excludedMechanisators: 0, needsSecondFactor: false, candidates: [] },
         ]);
         renderIdle();
         await user.click(screen.getByRole('button', { name: `${D}.start` }));
@@ -267,6 +270,27 @@ describe('DeleteAccountSection', () => {
         expect(within(susp).queryByText(`${FARMS}.mechanisatorNote`)).not.toBeInTheDocument();
         // Leaving is still possible, so the person is never stuck.
         expect(within(susp).getByRole('button', { name: `${FARMS}.skip` })).toBeInTheDocument();
+        // Others are present and none can take over: said in so many words.
+        expect(within(susp).getByText(`${FARMS}.nobodyEligible:Поле`)).toBeInTheDocument();
+    });
+
+    it('a farm whose code is owed asks for the code, never says nobody can take over', async () => {
+        const user = userEvent.setup();
+        serve([
+            { tenantSlug: 'kod', farmName: 'Код', otherActiveMembers: 2, excludedMechanisators: 0, needsSecondFactor: true, candidates: [] },
+        ]);
+        renderIdle();
+        await user.click(screen.getByRole('button', { name: `${D}.start` }));
+        const row = (await screen.findByText(`${FARMS}.row:Код|2`)).closest('li')!;
+        expect(within(row).getByText(`${FARMS}.needsSecondFactor:Код`, { exact: false })).toBeInTheDocument();
+        expect(within(row).queryByText(`${FARMS}.nobodyEligible:Код`)).not.toBeInTheDocument();
+        // The farm's own code page, coming back to this section.
+        expect(within(row).getByRole('link', { name: `${FARMS}.enterCode` })).toHaveAttribute(
+            'href',
+            '/t/kod/auth/mfa?next=%2Faccount%2Fsecurity%23delete-account',
+        );
+        // Skipping stays possible.
+        expect(within(row).getByRole('button', { name: `${FARMS}.skip` })).toBeInTheDocument();
     });
 
     it('a failed farms check offers a retry', async () => {
@@ -377,12 +401,35 @@ describe('CancelErasure on /suspended', () => {
 
 describe('after the request: the login notice and the pending banner', () => {
     it('/login names the date, and drops only the date when it cannot be read', () => {
-        const { rerender } = render(<DeletionRequestedNotice deletion="requested" erasesAt="2027-01-21T10:00:00.000Z" />);
+        const inThirtyDays = new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString();
+        const { rerender } = render(<DeletionRequestedNotice deletion="requested" erasesAt={inThirtyDays} />);
         expect(screen.getByText(/^login\.deletionRequested:/)).toBeInTheDocument();
         rerender(<DeletionRequestedNotice deletion="requested" erasesAt="not-a-date" />);
         expect(screen.getByText('login.deletionRequestedNoDate')).toBeInTheDocument();
         rerender(<DeletionRequestedNotice deletion={null} erasesAt={null} />);
         expect(screen.queryByText(/^login\.deletionRequested/)).not.toBeInTheDocument();
+    });
+
+    it('accepts erasesAt only as the server writes it, and only inside the grace window', () => {
+        // The value comes from the URL, so anybody can craft it. The raw
+        // string is never rendered; anything doubtful gets the dateless line.
+        const now = Date.parse('2026-12-22T08:00:00.000Z');
+        const ok = '2027-01-21T08:00:00.000Z';
+        expect(parseErasesAt(ok, now)).toBe(ok);
+        for (const bad of [
+            '2027',                          // Date.parse accepts it
+            'Jan 21 2027',                   // and this
+            '2027-01-21',                    // a date without the instant
+            '2027-02-31T08:00:00.000Z',      // does not round-trip
+            '2027-01-21T08:00:00Z',          // not the server's spelling
+            '2099-01-21T08:00:00.000Z',      // far outside the window
+            '2026-11-01T08:00:00.000Z',      // already past
+            '<b>2027-01-21T08:00:00.000Z',
+            null,
+            undefined,
+        ]) {
+            expect({ bad, parsed: parseErasesAt(bad, now) }).toEqual({ bad, parsed: null });
+        }
     });
 
     it('the banner links to the cancel', () => {

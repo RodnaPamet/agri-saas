@@ -36,6 +36,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
+import Link from 'next/link';
 
 import { Button } from '@/components/ui/button';
 import { Combobox, type ComboboxOption } from '@/components/ui/combobox';
@@ -65,7 +66,18 @@ interface FarmLeftWithoutOwner {
     farmName: string;
     otherActiveMembers: number;
     excludedMechanisators: number;
+    /** The farm's second factor is owed: `candidates` is empty and a handover answers `MFA_REQUIRED`. */
+    needsSecondFactor: boolean;
     candidates: Candidate[];
+}
+
+/**
+ * The farm's code page, coming back to this section afterwards. `next` goes
+ * through `sanitizeRedirectPath` on that page, and a same-site path with a
+ * fragment survives it.
+ */
+function codePageHref(tenantSlug: string): string {
+    return `/t/${encodeURIComponent(tenantSlug)}/auth/mfa?next=${encodeURIComponent('/account/security#delete-account')}`;
 }
 
 type Stage = 'idle' | 'review' | 'confirm';
@@ -525,6 +537,25 @@ function FarmRow({
                 </p>
             ) : (
                 <div className="space-y-compact">
+                    {farm.needsSecondFactor ? (
+                        // A list with no candidates here does NOT mean nobody can
+                        // take over: the server withholds them until the farm's
+                        // code is presented, and a handover would answer
+                        // MFA_REQUIRED. Skipping stays possible below.
+                        <p className="text-xs text-content-muted">
+                            {t('needsSecondFactor', { farm: farm.farmName })}{' '}
+                            <Link
+                                href={codePageHref(farm.tenantSlug)}
+                                className="text-content-link underline"
+                            >
+                                {t('enterCode')}
+                            </Link>
+                        </p>
+                    ) : options.length === 0 ? (
+                        <p className="text-xs text-content-muted">
+                            {t('nobodyEligible', { farm: farm.farmName })}
+                        </p>
+                    ) : null}
                     {options.length > 0 ? (
                         <div className="flex flex-wrap items-end gap-compact">
                             <FormField label={t('picker')}>
@@ -567,8 +598,8 @@ function FarmRow({
                     showModal
                     setShowModal={() => setConfirming(false)}
                     tone="warning"
-                    title={t('confirmTitle', { farm: farm.farmName })}
-                    description={t('confirmBody', { name: pickedLabel, farm: farm.farmName })}
+                    title={t('confirmTitle', { name: pickedLabel, farm: farm.farmName })}
+                    description={t('confirmBody')}
                     confirmLabel={t('handOver')}
                     onConfirm={async () => {
                         setConfirming(false);

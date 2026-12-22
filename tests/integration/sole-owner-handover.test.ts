@@ -112,6 +112,7 @@ describeFn('sole-owner handover before account deletion', () => {
         // erased one, who is nobody any more…
         expect(row!.otherActiveMembers).toBe(4);
         expect(row!.excludedMechanisators).toBe(1);
+        expect(row!.needsSecondFactor).toBe(false);
         // …but only one of them may become owner.
         expect(row!.candidates).toEqual([
             { userId: editor.id, name: editor.name, email: editor.email, role: 'EDITOR' },
@@ -300,7 +301,14 @@ describeFn('sole-owner handover before account deletion', () => {
 
         const row = (await listFarmsLeftWithoutOwner({ userId: f.ownerId, secondFactor: owing }))
             .find((x) => x.tenantSlug === f.slug);
-        expect(row).toMatchObject({ otherActiveMembers: 1, candidates: [] });
+        // Flagged, so a client asks for the code instead of reading the empty
+        // list as "nobody here can take over".
+        expect(row).toMatchObject({ otherActiveMembers: 1, needsSecondFactor: true, candidates: [] });
+        // Control: the same farm with nothing owed lists the candidate.
+        const clear = (await listFarmsLeftWithoutOwner({ userId: f.ownerId, secondFactor: { mfaPendingTenantIds: [] } }))
+            .find((x) => x.tenantSlug === f.slug);
+        expect(clear).toMatchObject({ needsSecondFactor: false });
+        expect(clear!.candidates.map((c) => c.userId)).toEqual([next.id]);
 
         await expect(
             handOverFarm({ ...ctx(f.ownerId), secondFactor: owing }, { tenantSlug: f.slug, newOwnerUserId: next.id }),

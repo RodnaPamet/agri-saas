@@ -1325,8 +1325,10 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
             + 'who could take over, at most 200 per farm \u2014 never the caller, a suspended account, '
             + 'an account awaiting deletion, or a МЕХАНИЗАТОР \u2014 and `email` tells two people with '
             + 'one name apart (owners see it under Members already).'
-            + '\n\n`candidates` is EMPTY for a farm whose second factor this session has not '
-            + 'presented: a handover there answers `MFA_REQUIRED`.'
+            + '\n\n`needsSecondFactor` is true for a farm whose second factor this session has '
+            + 'not presented. Its `candidates` are then EMPTY and a handover there answers '
+            + '`MFA_REQUIRED`: ask for the farm\u2019s code (`POST /api/t/{tenantSlug}/security/mfa/'
+            + 'challenge/verify`, open during the deletion freeze) and read the list again.'
             + '\n\nPerson-scoped: no slug, and only the caller\u2019s own memberships are read. A '
             + 'read, so the 30-day deletion freeze does not affect it.',
         tags: ['Account'],
@@ -1341,6 +1343,7 @@ export function registerAccountPaths(registry: OpenAPIRegistry): void {
                             farmName: z.string(),
                             otherActiveMembers: z.number().int(),
                             excludedMechanisators: z.number().int(),
+                            needsSecondFactor: z.boolean(),
                             candidates: z.array(
                                 z.object({
                                     userId: z.string(),

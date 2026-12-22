@@ -13424,6 +13424,9 @@ exports[`API contract — per-schema snapshots schema: FarmLeftWithoutOwner 1`] 
     "excludedMechanisators": {
       "type": "integer"
     },
+    "needsSecondFactor": {
+      "type": "boolean"
+    },
     "candidates": {
       "type": "array",
       "items": {
@@ -13436,6 +13439,7 @@ exports[`API contract — per-schema snapshots schema: FarmLeftWithoutOwner 1`] 
     "farmName",
     "otherActiveMembers",
     "excludedMechanisators",
+    "needsSecondFactor",
     "candidates"
   ]
 }"

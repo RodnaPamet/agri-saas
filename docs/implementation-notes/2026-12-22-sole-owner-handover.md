@@ -72,6 +72,23 @@ A pending deletion is also visible outside that screen:
   `mfaPendingTenantIds` (#3199). `getUserCtx` admits it, so the handover
   refuses `MFA_REQUIRED` for that farm, and the list shows the farm with no
   candidates.
+- **A farm owing a factor says so (`needsSecondFactor`).** Its `candidates`
+  are empty, and without the flag both clients would read that as "nobody
+  can take over". The web links that farm's code page, returning to this
+  section. In practice a cookie session never sees the flag: owing any farm's
+  factor sets the session-wide `mfaPending`, and the middleware sends every
+  person path to the code page first. A native bearer does see it.
+- **The freeze lets exactly three farm MFA steps through** (item 16): POST
+  `challenge/verify`, `enroll/start` and `enroll/verify`, anchored to one
+  slug segment. Before this, a frozen person whose farm REQUIRES a factor
+  could never present it. That meant they could not cancel or hand over,
+  because both refuse `MFA_REQUIRED` until the factor is presented. The farm's
+  MFA policy and removing an enrolment stay frozen.
+- **`/login` trusts nothing in its query.** `erasesAt` is shown only in the
+  exact `toISOString()` form, only if it round-trips, and only inside the grace
+  window. Anything else gets the sentence without a date. `DELETION_GRACE_DAYS`
+  moved to `src/lib/privacy/deletion-grace.ts`, so the client notice can read
+  it without importing Prisma.
 - **The confirm is a typed word, not a password.** Accounts made through
   Google, Apple, Entra or SSO have no password. The iPhone uses its own
   confirmation dialog.
