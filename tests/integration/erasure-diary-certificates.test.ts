@@ -1,26 +1,29 @@
 /**
- * Erasure copies a person's certificates into the ДНЕВНИК before it removes
- * the membership (owner ruling 2026-12-22, "copy to the diary, then remove").
+ * Erasure freezes into the ДНЕВНИК what it prints from a person's membership,
+ * then removes the membership (owner ruling 2026-12-22, "copy to the diary,
+ * then remove"; print rule #3801 / #3803).
  *
- * The register prints a spray line's certificates from its journal entry's
- * `conditionsJson`, and falls back to the TASK ASSIGNEE's live membership when
- * the entry lacks them. Erasure clears that membership, so without the copy a
- * legally filed register would lose those columns on its next print.
+ * The register prints a spray line's certificates with `lineCertificates`:
+ * a value saved with the treatment never changes, and anything not saved —
+ * an absent key or an explicit null ("not in the app that day") — is filled
+ * from the applicator's CURRENT membership, the agronomist's name and number
+ * as one pair. The applicator is the task assignee, else whoever marked the
+ * line. Erasure clears that membership, so without the copy a filed register
+ * would lose those columns on its next print.
  *
- * The property is a COMPARISON: the register's certificate columns are built
- * before and after erasure and must be identical. The fixture is chosen so a
- * wrong rule changes something:
- *   - an entry with its OWN copy (an overwrite would change it);
- *   - an entry without one (no copy would blank it);
- *   - an entry whose snapshot holds explicit NULLs — the person held no
- *     certificate that day, which `markOperationParcel` records as null. A
- *     copy that read null as "missing" would print a LATER certificate in an
- *     old record. Its stored snapshot must not change, and in a document with
- *     no snapshot-less line its columns print blank before and after;
- *   - a second person's line on the same farm (erasing the wrong person, or
- *     clearing every membership, would blank it);
- *   - the erased person as a farm's ONLY active owner (ending that membership
- *     would trip the last-OWNER trigger and the erasure would not apply).
+ * The property is a COMPARISON: every line's certificate columns are built
+ * before and after erasure and must be identical. The fixture covers:
+ *   - a fully saved snapshot (an overwrite would change it);
+ *   - an entry with no snapshot, and one with explicit NULLs (no copy would
+ *     blank them);
+ *   - a partial save (the saved operator number must survive the fill);
+ *   - a DIFFERENT agronomist saved by name only (the person's own agronomist
+ *     number must not be borrowed for them);
+ *   - an UNASSIGNED line the person marked (the applicator is the marker);
+ *   - a second person's line on the same farm;
+ *   - the erased person as a farm's ONLY active owner.
+ * One line has no journal entry at all; it has nowhere to hold the copy, is
+ * the single exception to the comparison, and is counted.
  */
 import { Prisma, PrismaClient, Role, MembershipStatus } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
@@ -57,9 +60,11 @@ async function mkUser(label: string): Promise<string> {
     return (await db.user.create({ data: { email, emailHash: hashForLookup(email) } })).id;
 }
 
-/** One DONE spray line, assigned to `assignee`, optionally with a journal entry. */
+/** One DONE spray line, assigned to `assignee` (or nobody), optionally with a journal entry. */
 async function mkLine(opts: {
-    tenantId: string; assignee: string; note: string;
+    tenantId: string; assignee: string | null; note: string;
+    /** Who marked the line (the entry's author); defaults to the assignee. */
+    markedBy?: string;
     /** `null` (the default) is an entry with no snapshot; 'none' is no entry at all. */
     entry?: Record<string, string | null> | null | 'none';
 }): Promise<string | null> {
@@ -92,7 +97,7 @@ async function mkLine(opts: {
         const e = await db.logEntry.create({
             data: {
                 tenantId: opts.tenantId, type: 'INPUT_APPLICATION', occurredAt: DAY,
-                title: opts.note, createdByUserId: opts.assignee, operationParcelId: line.id,
+                title: opts.note, createdByUserId: opts.markedBy ?? opts.assignee ?? q, operationParcelId: line.id,
                 conditionsJson: opts.entry ?? Prisma.DbNull,
             },
         });
@@ -138,8 +143,20 @@ describeFn('erasure copies certificates into the ДНЕВНИК, then removes th
             tenantId: FARM, assignee: p, note: 'p-own-copy',
             entry: { operatorCertNo: 'OWN-1', agronomistName: 'Свой агроном', agronomistCertNo: 'OWN-2' },
         });
+        entryOf['p-own-copy'] = (await db.logEntry.findFirst({
+            where: { tenantId: FARM, title: 'p-own-copy' }, select: { id: true },
+        }))!.id;
         await mkLine({ tenantId: FARM, assignee: p, note: 'p-no-copy' });
         entryOf['p-explicit-null'] = await mkLine({ tenantId: FARM, assignee: p, note: 'p-explicit-null', entry: NULL_SNAPSHOT });
+        entryOf['p-partial'] = await mkLine({
+            tenantId: FARM, assignee: p, note: 'p-partial',
+            entry: { operatorCertNo: 'OWN-OP', agronomistName: null, agronomistCertNo: null },
+        });
+        entryOf['p-other-agronomist'] = await mkLine({
+            tenantId: FARM, assignee: p, note: 'p-other-agronomist',
+            entry: { operatorCertNo: null, agronomistName: 'Друг агроном', agronomistCertNo: null },
+        });
+        await mkLine({ tenantId: FARM, assignee: null, markedBy: p, note: 'p-unassigned' });
         await mkLine({ tenantId: FARM, assignee: p, note: 'p-no-entry', entry: 'none' });
         await mkLine({ tenantId: FARM, assignee: q, note: 'q-line', entry: 'none' });
         await mkLine({ tenantId: SOLE, assignee: p, note: 'sole-no-copy' });
@@ -168,21 +185,25 @@ describeFn('erasure copies certificates into the ДНЕВНИК, then removes th
         const before = {
             farm: await certColumns(FARM), sole: await certColumns(SOLE), nulls: await certColumns(NULLS),
         };
-        // Controls: the fixture exercises both branches of the fallback.
+        // Controls: the fixture exercises every branch of the print rule.
+        const P = ['APP-P', 'Агроном P', 'AGR-P'];
         expect(before.farm['p-own-copy']).toEqual(['OWN-1', 'Свой агроном', 'OWN-2']);
-        expect(before.farm['p-no-copy']).toEqual(['APP-P', 'Агроном P', 'AGR-P']);
-        // No snapshot-less line in this document, so the nulls print blank.
-        expect(before.nulls['nulls-only']).toEqual([null, null, null]);
-        expect(before.farm['p-no-entry']).toEqual(['APP-P', 'Агроном P', 'AGR-P']);
+        expect(before.farm['p-no-copy']).toEqual(P);
+        expect(before.farm['p-explicit-null']).toEqual(P);
+        expect(before.farm['p-partial']).toEqual(['OWN-OP', 'Агроном P', 'AGR-P']);
+        expect(before.farm['p-other-agronomist']).toEqual(['APP-P', 'Друг агроном', null]);
+        expect(before.farm['p-unassigned']).toEqual(P);
+        expect(before.farm['p-no-entry']).toEqual(P);
         expect(before.farm['q-line']).toEqual(['APP-Q', 'Агроном Q', 'AGR-Q']);
         expect(before.sole['sole-no-copy']).toEqual(['APP-PS', 'Агроном PS', 'AGR-PS']);
+        expect(before.nulls['nulls-only']).toEqual(['APP-PN', 'Агроном PN', 'AGR-PN']);
 
         const regBefore = await listFarmRecords(viewer(SOLE), loc[SOLE]!);
         expect(regBefore.completeness.missingLabels).not.toContain('сертификат на оператора');
 
         const outcome = await eraseDue(p);
         expect(outcome.applied).toBe(true);
-        expect(outcome.diary).toEqual({ entriesFilled: 2, linesWithoutEntry: 1 });
+        expect(outcome.diary).toEqual({ entriesFilled: 7, linesWithoutEntry: 1 });
         expect(outcome.memberships).toEqual({ cleared: 3, ended: 2, soleOwnerKept: 1 });
 
         // One audit row per farm the erasure changed, ids and counts only.
@@ -194,38 +215,31 @@ describeFn('erasure copies certificates into the ДНЕВНИК, then removes th
         const byFarm = Object.fromEntries(audits.map((a) => [a.tenantId, a]));
         expect(Object.keys(byFarm).sort()).toEqual([FARM, NULLS, SOLE].sort());
         const after = (t: string) => (byFarm[t]!.detailsJson as { after: unknown }).after;
-        expect(after(FARM)).toEqual({ membershipEnded: true, apiKeysRevoked: 0, diaryEntriesFilled: 1, publicPageUnpublished: false });
+        expect(after(FARM)).toEqual({ membershipEnded: true, apiKeysRevoked: 0, diaryEntriesFilled: 5, publicPageUnpublished: false });
         expect(after(SOLE)).toEqual({ membershipEnded: false, apiKeysRevoked: 0, diaryEntriesFilled: 1, publicPageUnpublished: false });
-        expect(after(NULLS)).toEqual({ membershipEnded: true, apiKeysRevoked: 0, diaryEntriesFilled: 0, publicPageUnpublished: false });
+        expect(after(NULLS)).toEqual({ membershipEnded: true, apiKeysRevoked: 0, diaryEntriesFilled: 1, publicPageUnpublished: false });
         for (const a of audits) {
             expect(a).toMatchObject({ actorType: 'SYSTEM', userId: null });
             expect(JSON.stringify(a)).not.toContain('@example.test');
             expect(JSON.stringify(a)).not.toContain('APP-P');
         }
 
-        // An explicit-null snapshot is never filled: the day's fact stays.
-        for (const note of ['p-explicit-null', 'nulls-only']) {
-            const e = await db.logEntry.findUnique({ where: { id: entryOf[note]! }, select: { conditionsJson: true } });
-            expect([note, e!.conditionsJson]).toEqual([note, NULL_SNAPSHOT]);
-        }
-        expect(await certColumns(NULLS)).toEqual(before.nulls);
+        // A saved value is never changed.
+        const stored = async (note: string) =>
+            (await db.logEntry.findUnique({ where: { id: entryOf[note]! }, select: { conditionsJson: true } }))!.conditionsJson;
+        expect(await stored('p-own-copy')).toEqual({ operatorCertNo: 'OWN-1', agronomistName: 'Свой агроном', agronomistCertNo: 'OWN-2' });
+        expect(await stored('p-partial')).toMatchObject({ operatorCertNo: 'OWN-OP' });
+        expect(await stored('p-other-agronomist')).toMatchObject({ agronomistName: 'Друг агроном', agronomistCertNo: null });
 
-        // The one line with NO journal entry has nowhere to hold a copy: it
-        // prints blank afterwards, and the erasure counts it rather than
-        // hiding it. Every other line is identical.
-        //
-        // `p-explicit-null` is left out of the comparison on purpose: before
-        // the erasure the diary's per-ASSIGNEE fallback printed P's CURRENT
-        // certificate over that day's null (P had a snapshot-less line in the
-        // same document); afterwards it prints the null the snapshot holds.
-        const {
-            ['p-no-entry']: lost, ['p-explicit-null']: nullAfter, ...farmAfter
-        } = await certColumns(FARM);
-        const { ['p-no-entry']: _was, ['p-explicit-null']: _n, ...farmBefore } = before.farm;
+        // Every line prints what it printed before — except the one line with
+        // NO journal entry, which has nowhere to hold the copy: it prints
+        // blank afterwards, and the erasure counts it rather than hiding it.
+        const { ['p-no-entry']: lost, ...farmAfter } = await certColumns(FARM);
+        const { ['p-no-entry']: _was, ...farmBefore } = before.farm;
         expect(farmAfter).toEqual(farmBefore);
         expect(lost).toEqual([null, null, null]);
-        expect(nullAfter).toEqual([null, null, null]);
         expect(await certColumns(SOLE)).toEqual(before.sole);
+        expect(await certColumns(NULLS)).toEqual(before.nulls);
 
         // The membership is cleared and ended; the sole owner's row stays ACTIVE.
         const rows = await db.tenantMembership.findMany({

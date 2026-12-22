@@ -90,21 +90,20 @@ Kept (`KEEP`):
 remove". It is the one entry the loop skips (`END_MEMBERSHIP`), because it has
 an ordering and an exception:
 
-- **Copy first.** `farm-record-diary.ts` prints a spray line's certificates from
-  its `INPUT_APPLICATION` entry's `conditionsJson`, falling back to the TASK
-  ASSIGNEE's membership in that farm. So erasure reads the person's assigned
-  DONE register lines and their entries (two queries, not per farm) and writes
-  the membership's values into the entries of each line NONE of whose entries
-  holds a snapshot. A line with any snapshot is skipped whole: a snapshot's
-  explicit `null` certificate means "no certificate that day" (production has
-  15 entries with an explicit null `operatorCertNo`), and filling it would
-  write a certificate the person did not hold.
-- **The diary renderer is unchanged, on purpose.** Its fallback is resolved
-  per ASSIGNEE and treats an explicit null as missing, so today a snapshotted
-  "no certificate" line prints the live certificate whenever the same assignee
-  has a snapshot-less line in the printed document. Making it use the
-  fallback only for a line with no snapshot would change printed values for
-  people nobody erased, so it was left alone and reported.
+- **Copy first.** `farm-record-diary.ts` prints a spray line's certificates
+  with `lineCertificates` (#3803, owner decision on #3801): a saved value never
+  changes, and an absent or null one — null means "not in the app that day",
+  not "had none" — comes from the applicator's CURRENT membership, the
+  agronomist's name and number as one pair. The applicator is the task
+  assignee, else whoever marked the line. So erasure finds the person's DONE
+  register lines (assigned to them, or unassigned and marked by them) and
+  rewrites each entry the diary can read to hold what `lineCertificates`
+  prints for it now. Same function, so there is no second copy of the rule,
+  and every line prints the same before and after. Production has 15 entries
+  with an explicit null `operatorCertNo`; they are filled like absent keys.
+- **An earlier version of this PR skipped explicit nulls** (screening,
+  2026-12-22). The owner's decision on #3801 reversed the reading of null,
+  and the diary changed with it in #3803, so this PR follows.
 - **Re-completion keeps the snapshot.** `markOperationParcel` re-snapshots
   certificates when a line is completed again or a correction adds a parcel.
   For an erased applicator it now keeps the prior entry's values (or a

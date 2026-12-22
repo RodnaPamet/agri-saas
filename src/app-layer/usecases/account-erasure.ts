@@ -65,6 +65,7 @@ import { withdrawFarmPublicationOnTx } from './public-farm-profile';
 import { hashForLookupCandidates } from '@/lib/security/encryption';
 import { normaliseEmail } from '@/lib/auth/email-verification-code';
 import { resolveOperationType } from '@/app-layer/usecases/field-operation';
+import { lineCertificates } from '@/app-layer/reports/pdf/farm-record-diary';
 import { isInBabhRegister } from '@/lib/operations/treatment-kind';
 import { invalidateSuspensionCache } from '@/lib/auth/suspension';
 
@@ -662,35 +663,35 @@ interface DiaryCopyOutcome {
     readonly linesWithoutEntry: number;
 }
 
-/** The ДНЕВНИК's fallback: snapshot key ← membership column. */
-const DIARY_CERT_FALLBACK = [
-    ['operatorCertNo', 'applicatorCertNo'],
-    ['agronomistName', 'agronomistName'],
-    ['agronomistCertNo', 'agronomistCertNo'],
-] as const;
-
 /**
- * Copy this person's certificates from each farm membership into the diary
- * entries that relied on the membership for them (owner ruling 2026-12-22).
+ * Freeze into the diary what it prints from this person's membership, before
+ * the membership is cleared (owner rulings 2026-12-22: "copy to the diary,
+ * then remove"; #3801 / #3803 for the print rule).
  *
- * The rule mirrors `farm-record-diary.ts`: a spray line's certificates come
- * from the `conditionsJson` of its `INPUT_APPLICATION` log entry (the
- * SNAPSHOT, frozen at completion), and only a line with NO snapshot falls
- * back to the membership of its TASK ASSIGNEE in that farm. So:
+ * The ДНЕВНИК prints a spray line's certificates with `lineCertificates`
+ * (`farm-record-diary.ts`): what was saved with the treatment never changes,
+ * and anything not saved — an absent key, an explicit `null`, an empty
+ * string — is filled from the CURRENT membership of the line's applicator
+ * (the task assignee, else whoever marked the line), the agronomist's name
+ * and number as one pair. Erasure clears that membership, so each entry the
+ * diary could read is rewritten to hold what `lineCertificates` gives for it
+ * now. The same function decides both, so there is no second copy of the
+ * rule, and what prints the moment before erasure prints after it. A saved
+ * value is never changed, because `lineCertificates` returns it unchanged.
  *
- *   - only DONE register lines of this person's tasks, in farms where the
- *     membership holds something;
- *   - a line is skipped if ANY of its entries already carries a snapshot.
- *     `markOperationParcel` writes all three keys, and writes an explicit
- *     NULL when the person held no certificate that day. That null is a
- *     fact about the day; filling it with a certificate obtained later would
- *     put a wrong value into an old record (screening, 2026-12-22);
- *   - into an entry without a snapshot, only keys ABSENT from it are written,
- *     so nothing present is ever overwritten.
+ *   - Lines: DONE register lines, task not deleted, in farms where this
+ *     person's membership holds anything, whose applicator is this person.
+ *   - Entries: the line's `INPUT_APPLICATION` entries holding a snapshot
+ *     object, each against its own snapshot; when the line has none, every
+ *     entry (the diary then prints the membership alone).
+ *   - A line with no entry has nowhere to hold the copy and prints blank
+ *     afterwards: counted, never hidden.
+ *
+ * The copy is frozen: re-completing or correcting the line later keeps it
+ * (`markOperationParcel` keeps an erased applicator's prior snapshot).
  *
  * Neither `conditionsJson` nor the three membership columns are in
- * `ENCRYPTED_FIELDS`, so reading and writing them on this transaction needs
- * no farm key.
+ * `ENCRYPTED_FIELDS`, so this transaction needs no farm key.
  */
 async function copyCertificatesIntoDiary(tx: TxClient, userId: string): Promise<DiaryCopyResult> {
     const filledByTenant = new Map<string, number>();
@@ -699,32 +700,43 @@ async function copyCertificatesIntoDiary(tx: TxClient, userId: string): Promise<
         select: { tenantId: true, applicatorCertNo: true, agronomistName: true, agronomistCertNo: true },
         // guardrail-allow: unbounded — one person's memberships, read once at erasure.
     });
-    const valuesByTenant = new Map<string, Record<string, string>>();
-    for (const m of members) {
-        const values: Record<string, string> = {};
-        for (const [key, column] of DIARY_CERT_FALLBACK) {
-            const v = m[column];
-            if (v) values[key] = v;
-        }
-        if (Object.keys(values).length > 0) valuesByTenant.set(m.tenantId, values);
-    }
-    if (valuesByTenant.size === 0) return { entriesFilled: 0, linesWithoutEntry: 0, filledByTenant };
+    const memberByTenant = new Map(
+        members
+            .filter((m) => m.applicatorCertNo || m.agronomistName || m.agronomistCertNo)
+            .map((m) => [m.tenantId, m] as const),
+    );
+    if (memberByTenant.size === 0) return { entriesFilled: 0, linesWithoutEntry: 0, filledByTenant };
+    const tenantIds = [...memberByTenant.keys()];
 
-    // The fallback is per FARM: a line's assignee membership in the line's own
-    // tenant. Same selection as the register: DONE, task not deleted, a kind
-    // the register prints.
-    const candidates = await tx.operationParcel.findMany({
-        where: {
-            tenantId: { in: [...valuesByTenant.keys()] },
-            status: 'DONE',
-            task: { assigneeUserId: userId, deletedAt: null },
-        },
+    // The applicator is the assignee, else whoever marked the line. So: lines
+    // assigned to this person, plus unassigned lines this person marked.
+    const lineWhere = { tenantId: { in: tenantIds }, status: 'DONE' as const };
+    const assigned = await tx.operationParcel.findMany({
+        where: { ...lineWhere, task: { assigneeUserId: userId, deletedAt: null } },
         select: { id: true, tenantId: true, task: { select: { operationType: true, title: true } } },
         // guardrail-allow: unbounded — one person's assigned lines, read once at erasure.
     });
-    const lines = candidates.filter((l) => isInBabhRegister(resolveOperationType(l.task)));
+    const marked = await tx.logEntry.findMany({
+        where: {
+            tenantId: { in: tenantIds },
+            type: 'INPUT_APPLICATION',
+            createdByUserId: userId,
+            operationParcel: { ...lineWhere, task: { assigneeUserId: null, deletedAt: null } },
+        },
+        select: {
+            operationParcel: {
+                select: { id: true, tenantId: true, task: { select: { operationType: true, title: true } } },
+            },
+        },
+        // guardrail-allow: unbounded — one person's own journal entries, read once at erasure.
+    });
+    const byId = new Map<string, (typeof assigned)[number]>();
+    for (const l of assigned) byId.set(l.id, l);
+    for (const m of marked) if (m.operationParcel) byId.set(m.operationParcel.id, m.operationParcel);
+    const lines = [...byId.values()].filter((l) => isInBabhRegister(resolveOperationType(l.task)));
     if (lines.length === 0) return { entriesFilled: 0, linesWithoutEntry: 0, filledByTenant };
     const tenantByLine = new Map(lines.map((l) => [l.id, l.tenantId]));
+
     const entries = await tx.logEntry.findMany({
         where: { type: 'INPUT_APPLICATION', operationParcelId: { in: lines.map((l) => l.id) } },
         select: { id: true, tenantId: true, operationParcelId: true, conditionsJson: true },
@@ -734,24 +746,33 @@ async function copyCertificatesIntoDiary(tx: TxClient, userId: string): Promise<
         v != null && typeof v === 'object' && !Array.isArray(v);
     const withEntry = new Set(entries.map((e) => e.operationParcelId));
     const linesWithoutEntry = lines.filter((l) => !withEntry.has(l.id)).length;
-    // The register reads ANY snapshot on a line, so one is enough to skip it.
+    // The diary reads a snapshot object when the line has one; an entry
+    // without one is then never read, so it is left alone.
     const snapshotted = new Set(
         entries.filter((e) => isSnapshot(e.conditionsJson)).map((e) => e.operationParcelId),
     );
 
     let entriesFilled = 0;
     for (const e of entries) {
-        if (!e.operationParcelId || snapshotted.has(e.operationParcelId)) continue;
+        if (!e.operationParcelId) continue;
         // Same farm as its line: the diary reads both under one tenant.
-        const lineTenant = tenantByLine.get(e.operationParcelId);
-        if (!lineTenant || lineTenant !== e.tenantId) continue;
-        const values = valuesByTenant.get(e.tenantId);
-        if (!values) continue;
+        if (tenantByLine.get(e.operationParcelId) !== e.tenantId) continue;
+        const member = memberByTenant.get(e.tenantId);
+        if (!member) continue;
+        const own = isSnapshot(e.conditionsJson) ? e.conditionsJson : null;
+        if (!own && snapshotted.has(e.operationParcelId)) continue;
+        const printed = lineCertificates(own ?? undefined, member);
+        if (
+            own
+            && own.operatorCertNo === printed.operatorCertNo
+            && own.agronomistName === printed.agronomistName
+            && own.agronomistCertNo === printed.agronomistCertNo
+        ) continue;  // Already holds what prints.
         // A JSON write per row cannot be one updateMany; the rows are already
         // bounded by the person's own lines.
         await tx.logEntry.update({
             where: { id: e.id },
-            data: { conditionsJson: { ...values } as Prisma.InputJsonObject },
+            data: { conditionsJson: { ...(own ?? {}), ...printed } as Prisma.InputJsonObject },
             select: { id: true },
         });
         entriesFilled += 1;

@@ -3184,23 +3184,23 @@ iterates it, and §7 of the guard derives that population from the DMMF in both
 directions. `NotificationOutbox` holds an ADDRESS, not a person id, so the
 derivation cannot see it: erasure deletes it by the e-mail read before the
 tombstone. `TenantMembership` is `END_MEMBERSHIP` (owner ruling 2026-12-22,
-"copy to the diary, then remove"): the ДНЕВНИК falls back to the line
-ASSIGNEE's live membership for certificates a journal entry lacks, so erasure
-first copies those values into the person's `INPUT_APPLICATION` entries, then
-clears `agronomistName` and both certificate numbers and sets every membership
-REMOVED — except a farm's only ACTIVE OWNER, whose row stays ACTIVE (cleared),
-because the last-OWNER trigger would otherwise block the erasure for ever. The
-copy goes only to a DONE register line none of whose entries holds a snapshot:
-an explicit `null` certificate in a snapshot is a fact about that day ("no
-certificate"), never a gap to fill. A treatment line with NO journal entry has
-nowhere to hold the copy and prints blank afterwards; the outcome counts it as
-`diary.linesWithoutEntry`. The ДНЕВНИК renderer itself is deliberately
-unchanged: its fallback is resolved per assignee and treats an explicit null
-as missing, so a snapshotted "no certificate" line can print a later live
-certificate when the same assignee has a snapshot-less line in the document —
-pre-existing, and changing it would change what prints for people nobody
-erased. Re-completing an erased person's line keeps the certificates of the
-prior (or a sibling) snapshot rather than writing nulls over them.
+"copy to the diary, then remove"): the ДНЕВНИК prints a spray line's
+certificates with `lineCertificates` (`farm-record-diary.ts`, #3803) — a value
+saved with the treatment never changes, and an absent or null one (null means
+"not in the app that day", owner decision on #3801) is filled from the
+applicator's CURRENT membership, the agronomist's name and number as one pair;
+the applicator is the assignee, else whoever marked the line. So erasure first
+rewrites each of the person's register entries to hold what
+`lineCertificates` prints for it now — the same function, never a second copy
+of the rule — then clears `agronomistName` and both certificate numbers and
+sets every membership REMOVED, except a farm's only ACTIVE OWNER, whose row
+stays ACTIVE (cleared), because the last-OWNER trigger would otherwise block
+the erasure for ever. What prints before the erasure prints after it. A
+treatment line with NO journal entry has nowhere to hold the copy and prints
+blank afterwards; the outcome counts it as `diary.linesWithoutEntry`. The copy
+is frozen: re-completing or correcting an erased person's line keeps the
+certificates of the prior (or a sibling) snapshot rather than writing nulls
+over them.
 
 **Erasure takes the `User` row lock first** (`lockUserRow`, `SELECT … FOR
 UPDATE`) and re-reads the request and the 30-day cutoff under it;
