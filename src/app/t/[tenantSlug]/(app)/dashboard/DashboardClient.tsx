@@ -21,10 +21,10 @@ import { MarketTrendsWidget } from '@/components/trends/MarketTrendsWidget';
 export default function DashboardClient() {
     return (
         <div className="space-y-section">
-            {/* ─── «Начало» blocks (P10.4) ───
-                Awaiting your answer, grain prices, today on the farm and
-                active channel threads — one read, each block gated and
-                reporting its own state. */}
+            {/* ─── Person blocks (P10.4) ───
+                «Чакат отговор» and «Активни теми» — one read, each block
+                gated and reporting its own state. Prices and today's work
+                are the cards below, never a second copy here. */}
             <HomeBlocks />
 
             {/* ─── Market trends (always shown) ───

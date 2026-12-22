@@ -188,7 +188,7 @@ export const CACHE_KEYS = {
         // Agriculture strip — recent journal + low-stock + my farm tasks,
         // gated by the tenant's enabled modules. Read by <AgDashboardStrip>.
         ag: () => '/dashboard/ag' as const,
-        /** P10.4 — the four «Начало» blocks, one read. NOT persisted: it carries DM text. */
+        /** P10.4 — the two person blocks on «Табло», one read. NOT persisted: it carries DM text. */
         homeBlocks: () => '/dashboard/home' as const,
         // Farm-task "created vs completed" daily trend. Read by <TasksTrendCard>.
         taskTrend: () => '/dashboard/task-trend' as const,

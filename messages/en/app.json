@@ -3396,7 +3396,6 @@
         "typeFile": "File"
     },
     "homeBlocks": {
-        "restricted": "Unavailable while the account payment is outstanding.",
         "unavailable": "Could not load this right now.",
         "awaiting": {
             "title": "Awaiting your answer",
@@ -3404,24 +3403,6 @@
             "empty": "No one is waiting for your answer.",
             "noPreview": "Message deleted",
             "truncated": "Only your 20 most recent conversations are checked."
-        },
-        "prices": {
-            "title": "Grain prices",
-            "all": "All prices",
-            "empty": "No prices yet.",
-            "perTonne": " /t",
-            "asOf": "as of {date}",
-            "stale": "Not current",
-            "missing": "No price for: {crops}"
-        },
-        "farmToday": {
-            "title": "Today on the farm",
-            "allTasks": "All tasks",
-            "taskCounts": "Due today: {dueToday} · Overdue: {overdue}",
-            "noTasks": "No tasks due today",
-            "overdue": "Overdue",
-            "dueToday": "Today",
-            "journalCount": "Journal entries today: {count}"
         },
         "threads": {
             "title": "Active threads",

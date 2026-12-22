@@ -342,7 +342,7 @@ jobs:
             tests/load/lists.js
 
       # ── home scenario (P10.4 / P10.10) ─────────────────────────────────
-      # The «Начало» blocks: one read for four, held to the list-read p95.
+      # The «Табло» person blocks: one read for two, held to the list-read p95.
       - name: Run k6 — home scenario
         if: steps.params.outputs.scenario == 'home'
         run: |

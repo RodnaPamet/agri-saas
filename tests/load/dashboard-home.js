@@ -1,17 +1,16 @@
-// k6 load-test scenario — the «Начало» blocks on «Табло» (P10.4, #1201).
+// k6 load-test scenario — the person blocks on «Табло» (P10.4, #1201).
 //
-//   GET /api/t/{slug}/dashboard/home  — four blocks, ONE request
+//   GET /api/t/{slug}/dashboard/home  — two blocks, ONE request
 //
 // The read-tier question (owner ruling 2026-12-22, P10.10) has two halves,
 // and only one is measured here:
 //
 //   - COST PER OPEN: opening the dashboard charges the Edge read tier
-//     (`API_READ_LIMIT`, 120/min per IP+user+tenant) ONCE for all four
+//     (`API_READ_LIMIT`, 120/min per IP+user+tenant) ONCE for both
 //     blocks, because they are one read. That is a property of the design,
-//     not of load; it is why the blocks are not four requests.
-//   - LATENCY UNDER LOAD: the one read fans out to four bounded sub-reads
-//     (one inbox page, four price references, the farm's open tasks + today's
-//     journal, three channel threads). This script holds it to the same
+//     not of load; it is why the blocks are not separate requests.
+//   - LATENCY UNDER LOAD: the one read fans out to two bounded sub-reads
+//     (one inbox page, three channel threads). This script holds it to the same
 //     p95 < 500ms list-read budget as `ag-parcel-list.js`, with p99 < 1500ms.
 //
 // The workflow runs with RATE_LIMIT_ENABLED=0, as every scenario here does:
@@ -38,7 +37,7 @@ const homeSuccessRate = new Rate('home_success_rate');
 /** Proves the `check_group` tag binds — see tests/guards/k6-threshold-binding. */
 const checkRuns = new Counter('check_runs');
 
-const BLOCKS = ['awaitingAnswer', 'prices', 'farmToday', 'topThreads'];
+const BLOCKS = ['awaitingAnswer', 'topThreads'];
 
 export const options = {
     scenarios: {

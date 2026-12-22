@@ -15548,10 +15548,9 @@ exports[`API contract — per-schema snapshots schema: HomeAwaitingAnswerBlock 1
       "enum": [
         "ok",
         "off",
-        "restricted",
         "unavailable"
       ],
-      "description": "\`ok\` — read; an empty list then means \\"nothing to show\\". \`off\` — a flag or module says this block does not exist for the caller: render NOTHING, not an empty card. \`restricted\` — the account payment is outstanding (PAST_DUE). \`unavailable\` — the server could not read this block; the other blocks are unaffected. Treat an unrecognised value as \`unavailable\`."
+      "description": "\`ok\` — read; an empty list then means \\"nothing to show\\". \`off\` — a flag says this block does not exist for the caller: render NOTHING, not an empty card. \`unavailable\` — the server could not read this block; the other block is unaffected. Treat an unrecognised value as \`unavailable\`."
     },
     "items": {
       "type": "array",
@@ -15598,10 +15597,6 @@ exports[`API contract — per-schema snapshots schema: HomeBlocks 1`] = `
 "{
   "type": "object",
   "properties": {
-    "today": {
-      "type": "string",
-      "description": "The Europe/Sofia day the blocks describe, \`YYYY-MM-DD\`."
-    },
     "generatedAt": {
       "type": "string",
       "format": "date-time"
@@ -15609,211 +15604,14 @@ exports[`API contract — per-schema snapshots schema: HomeBlocks 1`] = `
     "awaitingAnswer": {
       "$ref": "#/components/schemas/HomeAwaitingAnswerBlock"
     },
-    "prices": {
-      "$ref": "#/components/schemas/HomePricesBlock"
-    },
-    "farmToday": {
-      "$ref": "#/components/schemas/HomeFarmTodayBlock"
-    },
     "topThreads": {
       "$ref": "#/components/schemas/HomeTopThreadsBlock"
     }
   },
   "required": [
-    "today",
     "generatedAt",
     "awaitingAnswer",
-    "prices",
-    "farmToday",
     "topThreads"
-  ]
-}"
-`;
-
-exports[`API contract — per-schema snapshots schema: HomeFarmTodayBlock 1`] = `
-"{
-  "type": "object",
-  "properties": {
-    "state": {
-      "type": "string",
-      "enum": [
-        "ok",
-        "off",
-        "restricted",
-        "unavailable"
-      ],
-      "description": "\`ok\` — read; an empty list then means \\"nothing to show\\". \`off\` — a flag or module says this block does not exist for the caller: render NOTHING, not an empty card. \`restricted\` — the account payment is outstanding (PAST_DUE). \`unavailable\` — the server could not read this block; the other blocks are unaffected. Treat an unrecognised value as \`unavailable\`."
-    },
-    "tasks": {
-      "type": "object",
-      "properties": {
-        "dueToday": {
-          "type": "integer"
-        },
-        "overdue": {
-          "type": "integer"
-        },
-        "items": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string"
-              },
-              "title": {
-                "type": "string"
-              },
-              "status": {
-                "type": "string"
-              },
-              "dueAt": {
-                "type": "string",
-                "format": "date-time"
-              },
-              "overdue": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "id",
-              "title",
-              "status",
-              "dueAt",
-              "overdue"
-            ]
-          }
-        }
-      },
-      "required": [
-        "dueToday",
-        "overdue",
-        "items"
-      ]
-    },
-    "journal": {
-      "type": "object",
-      "properties": {
-        "state": {
-          "type": "string",
-          "enum": [
-            "ok",
-            "off",
-            "restricted",
-            "unavailable"
-          ],
-          "description": "\`ok\` — read; an empty list then means \\"nothing to show\\". \`off\` — a flag or module says this block does not exist for the caller: render NOTHING, not an empty card. \`restricted\` — the account payment is outstanding (PAST_DUE). \`unavailable\` — the server could not read this block; the other blocks are unaffected. Treat an unrecognised value as \`unavailable\`."
-        },
-        "count": {
-          "type": "integer"
-        },
-        "items": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string"
-              },
-              "type": {
-                "type": "string"
-              },
-              "title": {
-                "type": "string"
-              },
-              "occurredAt": {
-                "type": "string",
-                "format": "date-time"
-              }
-            },
-            "required": [
-              "id",
-              "type",
-              "title",
-              "occurredAt"
-            ]
-          }
-        }
-      },
-      "required": [
-        "state",
-        "count",
-        "items"
-      ]
-    }
-  },
-  "required": [
-    "state",
-    "tasks",
-    "journal"
-  ]
-}"
-`;
-
-exports[`API contract — per-schema snapshots schema: HomePricesBlock 1`] = `
-"{
-  "type": "object",
-  "properties": {
-    "state": {
-      "type": "string",
-      "enum": [
-        "ok",
-        "off",
-        "restricted",
-        "unavailable"
-      ],
-      "description": "\`ok\` — read; an empty list then means \\"nothing to show\\". \`off\` — a flag or module says this block does not exist for the caller: render NOTHING, not an empty card. \`restricted\` — the account payment is outstanding (PAST_DUE). \`unavailable\` — the server could not read this block; the other blocks are unaffected. Treat an unrecognised value as \`unavailable\`."
-    },
-    "items": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "properties": {
-          "commodity": {
-            "type": "string"
-          },
-          "pricePerTonne": {
-            "type": "number"
-          },
-          "currency": {
-            "type": "string"
-          },
-          "observedAt": {
-            "type": "string",
-            "format": "date",
-            "example": "2026-12-19",
-            "description": "\`YYYY-MM-DD\` of the observation — show it."
-          },
-          "source": {
-            "type": "string"
-          },
-          "stale": {
-            "type": "boolean",
-            "description": "True when the newest price is older than its source's freshness window. Show it as not current; never hide the date."
-          }
-        },
-        "required": [
-          "commodity",
-          "pricePerTonne",
-          "currency",
-          "observedAt",
-          "source",
-          "stale"
-        ]
-      }
-    },
-    "missing": {
-      "type": "array",
-      "items": {
-        "type": "string"
-      },
-      "description": "Headline crops with no usable price at all."
-    }
-  },
-  "required": [
-    "state",
-    "items",
-    "missing"
   ]
 }"
 `;
@@ -15827,10 +15625,9 @@ exports[`API contract — per-schema snapshots schema: HomeTopThreadsBlock 1`] =
       "enum": [
         "ok",
         "off",
-        "restricted",
         "unavailable"
       ],
-      "description": "\`ok\` — read; an empty list then means \\"nothing to show\\". \`off\` — a flag or module says this block does not exist for the caller: render NOTHING, not an empty card. \`restricted\` — the account payment is outstanding (PAST_DUE). \`unavailable\` — the server could not read this block; the other blocks are unaffected. Treat an unrecognised value as \`unavailable\`."
+      "description": "\`ok\` — read; an empty list then means \\"nothing to show\\". \`off\` — a flag says this block does not exist for the caller: render NOTHING, not an empty card. \`unavailable\` — the server could not read this block; the other block is unaffected. Treat an unrecognised value as \`unavailable\`."
     },
     "items": {
       "type": "array",
