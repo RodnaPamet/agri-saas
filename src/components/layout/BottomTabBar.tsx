@@ -35,16 +35,6 @@ import { useTranslations } from 'next-intl';
 import { cn } from '@/lib/cn';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { resolveBottomTabs } from '@/lib/nav/resolve-bottom-tabs';
-import {
-    activeTrialTabIndex,
-    resolveTrialTabs,
-    type HubId,
-    type NavTrialLayout,
-} from '@/lib/nav/hub-trial';
-import { GridIcon } from '@/components/ui/icons/nucleo/grid';
-import { MapPosition } from '@/components/ui/icons/nucleo/map-position';
-import { Msgs } from '@/components/ui/icons/nucleo/msgs';
-import { CircleUser } from '@/components/ui/icons/nucleo/circle-user';
 import { useNavSections } from './SidebarNav';
 
 /**
@@ -56,22 +46,22 @@ import { useNavSections } from './SidebarNav';
  */
 type NavItem = ReturnType<typeof useNavSections>[number]['items'][number];
 
-/** ADR 0003 — the four hub tabs' icons (Nucleo, per the no-lucide ratchet). */
-const HUB_ICONS: Record<HubId, (props: { className?: string; 'aria-hidden'?: boolean | 'true' }) => React.ReactElement> = {
-    home: GridIcon,
-    field: MapPosition,
-    conversations: Msgs,
-    profile: CircleUser,
-};
-
-/** One drawn tab, whichever source it came from. */
-interface DrawnTab {
-    href: string;
-    label: string;
-    icon: NavItem['icon'] | (typeof HUB_ICONS)[HubId];
-    badge?: NavItem['badge'];
-    /** Its own href, then every screen it holds — for the active state. */
-    paths: string[];
+/**
+ * Which tab is active on `pathname`: the one whose href is the LONGEST
+ * matching prefix, so a nested screen lights its own tab rather than a
+ * shorter sibling that happens to prefix it.
+ */
+function activeTabIndex(pathname: string, items: readonly NavItem[]): number {
+    let best = -1;
+    let bestLength = -1;
+    items.forEach((item, index) => {
+        const matches = pathname === item.href || pathname.startsWith(`${item.href}/`);
+        if (matches && item.href.length > bestLength) {
+            best = index;
+            bestLength = item.href.length;
+        }
+    });
+    return best;
 }
 
 export interface BottomTabBarProps {
@@ -84,25 +74,12 @@ export interface BottomTabBarProps {
      * paint — the same defect P2.4 removed from the theme.
      */
     savedOrder?: string[] | null;
-    /**
-     * ADR 0003 — the layout under trial, or null outside the `nav.hub-trial`
-     * cohort. When set it REPLACES the resolution of `savedOrder`, which is
-     * neither applied nor changed, so it comes back untouched when the flag
-     * goes off. Resolved server-side, like `savedOrder`.
-     */
-    trialLayout?: NavTrialLayout | null;
 }
 
-export function BottomTabBar({ savedOrder = null, trialLayout = null }: BottomTabBarProps) {
+export function BottomTabBar({ savedOrder = null }: BottomTabBarProps) {
     const t = useTranslations('bottomTabBar');
-    const tHub = useTranslations('hubNav');
     const pathname = usePathname();
     const sections = useNavSections();
-    // The bar only mounts on `/t/<slug>/…` pages, so the tenant prefix is
-    // read off the path rather than from tenant context — the bar has never
-    // needed that provider and the trial should not make it.
-    const tenantPrefix = /^\/t\/[^/]+/.exec(pathname)?.[0] ?? '';
-    const tenantHref = (suffix: string) => `${tenantPrefix}${suffix}`;
 
     // The live, already permission- and module-gated nav. Passing it to the
     // resolver is what makes the saved order a PREFERENCE rather than a grant:
@@ -114,29 +91,13 @@ export function BottomTabBar({ savedOrder = null, trialLayout = null }: BottomTa
     // live in `@/lib/nav/resolve-bottom-tabs`, because iOS renders the same
     // stored value and the two clients have to agree. See its docblock for the
     // agreed table and the one deliberate platform difference.
-    const tabs: DrawnTab[] = trialLayout
-        ? resolveTrialTabs(trialLayout, items).map((tab) =>
-              tab.kind === 'nav'
-                  ? { ...tab.item, paths: [tab.item.href] }
-                  : {
-                        href: tenantHref(tab.hub.suffix),
-                        label: tHub(tab.hub.id),
-                        icon: HUB_ICONS[tab.hub.id],
-                        // A hub is lit on every screen it holds — that is
-                        // what makes it read as a place.
-                        paths: [tenantHref(tab.hub.suffix), ...tab.holds.map((h) => tenantHref(h))],
-                    },
-          )
-        : resolveBottomTabs(savedOrder, items).map((item) => ({ ...item, paths: [item.href] }));
+    const tabs = resolveBottomTabs(savedOrder, items);
 
     // No bar rather than an empty strip. Reached two ways: every target
     // surface gated out, or the user deliberately cleared the bar (`[]`).
     if (tabs.length === 0) return null;
 
-    // Longest matching prefix wins, so `/exchange/threads` lights
-    // Разговори rather than Борса in Layout B. Outside the trial every tab
-    // holds only itself, which is the previous rule.
-    const activeIndex = activeTrialTabIndex(pathname, tabs.map((tab) => tab.paths));
+    const activeIndex = activeTabIndex(pathname, tabs);
 
     return (
         <nav

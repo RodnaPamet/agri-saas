@@ -49,6 +49,17 @@
  * "secret is absent" assertion, which is the empty-population failure this
  * repo keeps meeting.
  */
+const mockPlatform: { slug?: string } = {};
+// API keys exist on the platform farm only (owner ruling 2026-12-22).
+jest.mock('@/env', () => {
+    const actual = jest.requireActual('@/env') as { env: Record<string, unknown> };
+    return {
+        env: new Proxy(actual.env, {
+            get: (t, k) => (k === 'PLATFORM_TENANT_SLUG' ? mockPlatform.slug : t[k as string]),
+        }),
+    };
+});
+
 import { PrismaClient, Role, MembershipStatus } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { createHmac, randomUUID } from 'crypto';
@@ -111,6 +122,8 @@ const globalPrisma = new PrismaClient({ adapter: new PrismaPg({ connectionString
 const describeFn = DB_AVAILABLE ? describe : describe.skip;
 
 const TAG = `auditsec-${randomUUID().slice(0, 8)}`;
+// Only the platform farm can create an API key, so this fixture farm is it.
+mockPlatform.slug = TAG;
 const TENANT_ID = `t-${TAG}`;
 let USER_ID = '';
 
