@@ -135,7 +135,7 @@ export function ModerationQueueClient({ tenantSlug }: { tenantSlug: string }) {
         setBusy(true);
         setOutcome(null);
         try {
-            await apiPost(`${apiUrl}/admin/moderation/notices`, {
+            await apiPost(apiUrl('/admin/moderation/notices'), {
                 reportId,
                 actionKind: kind,
                 rationale: rationale.trim(),

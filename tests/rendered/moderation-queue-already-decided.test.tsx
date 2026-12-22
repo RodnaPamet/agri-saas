@@ -48,7 +48,10 @@ jest.mock('@/lib/hooks/use-tenant-swr', () => ({
     }),
 }));
 jest.mock('@/lib/tenant-context-provider', () => ({
-    useTenantApiUrl: () => '/api/t/platform',
+    // The REAL shape — a builder FUNCTION. This mock returned a string, which
+    // is exactly what hid the console interpolating the function's source
+    // into every action URL.
+    useTenantApiUrl: () => (p: string) => `/api/t/platform${p}`,
 }));
 const apiPost = jest.fn();
 jest.mock('@/lib/api-client', () => ({
@@ -88,6 +91,12 @@ describe('ModerationQueueClient — a notice already decided', () => {
         expect(await screen.findByText(Q.outcome.ALREADY_DECIDED)).toBeTruthy();
         expect(screen.queryByText(Q.outcome.FAILED)).toBeNull();
         await waitFor(() => expect(mutate).toHaveBeenCalled());
+    });
+
+    it('posts the decision to the session door’s real URL', async () => {
+        await decideWith({ code: 'SOMETHING_ELSE', status: 500 });
+        await waitFor(() => expect(apiPost).toHaveBeenCalled());
+        expect(apiPost.mock.calls[0][0]).toBe('/api/t/platform/admin/moderation/notices');
     });
 
     it('a different failure is still the generic one — the control', async () => {

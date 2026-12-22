@@ -98,7 +98,7 @@ export function HandlingStatsClient() {
         setBusy(true);
         setSent(null);
         try {
-            await apiPost(`${apiUrl}/admin/moderation/statements`, {
+            await apiPost(apiUrl('/admin/moderation/statements'), {
                 actionId: actionId.trim(),
                 recipientUserId: recipient.trim(),
                 bodyRendered: body.trim(),

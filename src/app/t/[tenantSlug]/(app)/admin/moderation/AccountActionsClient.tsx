@@ -82,7 +82,7 @@ export function AccountActionsClient() {
         setRestoreOut(null);
         try {
             const res = await apiPost<{ restored: boolean }>(
-                `${apiUrl}/admin/moderation/restore`,
+                apiUrl('/admin/moderation/restore'),
                 { actionId: actionId.trim(), rationale: restoreReason.trim() },
             );
             // `restored: false` is a SUCCESS — the content was already visible.
@@ -111,7 +111,7 @@ export function AccountActionsClient() {
         setAcctOut(null);
         try {
             const res = await apiPost<{ alreadySuspended: boolean }>(
-                `${apiUrl}/admin/moderation/suspensions`,
+                apiUrl('/admin/moderation/suspensions'),
                 { userId: userId.trim(), reason: suspendReason.trim() },
             );
             setAcctOut(
@@ -152,7 +152,7 @@ export function AccountActionsClient() {
             // asserting a distinction this call cannot observe. The audit chain
             // carries it. An account that does not exist is a 404 and is
             // reported separately below.
-            await apiDelete(`${apiUrl}/admin/moderation/suspensions`, {
+            await apiDelete(apiUrl('/admin/moderation/suspensions'), {
                 body: JSON.stringify({ userId: userId.trim() }),
                 headers: { 'content-type': 'application/json' },
             });
