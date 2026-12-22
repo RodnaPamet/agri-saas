@@ -10144,7 +10144,7 @@ exports[`API contract — per-schema snapshots schema: DmPersonIdentity 1`] = `
     "displayName",
     "farmName"
   ],
-  "description": "Render «{displayName}, {farmName}» when both are present, the one that is present otherwise, and a NEUTRAL label («Потребител» / \\"Member\\") when both are null. Never an id, never an empty header. The same rules as a channel post’s author."
+  "description": "Who is waiting for the answer, by the same rules as a direct message’s sender: a published display name and the farm they speak as, each null when not public. Never an id. A conversation whose other person has blocked the caller is not listed at all — the inbox’s own silence, which names nobody."
 }"
 `;
 
@@ -15635,6 +15635,9 @@ exports[`API contract — per-schema snapshots schema: HomeAwaitingAnswerBlock 1
               "null"
             ],
             "description": "The newest message text, or null when it was deleted."
+          },
+          "from": {
+            "$ref": "#/components/schemas/DmPersonIdentity"
           }
         },
         "required": [

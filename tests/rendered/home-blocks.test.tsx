@@ -31,7 +31,14 @@ function payload(over: Partial<HomeBlocks> = {}): HomeBlocks {
         generatedAt: '2026-12-21T08:00:00.000Z',
         awaitingAnswer: {
             state: 'ok',
-            items: [{ conversationId: 'c1', lastMessageAt: '2026-12-20T10:00:00.000Z', preview: 'Здравейте' }],
+            items: [
+                {
+                    conversationId: 'c1',
+                    lastMessageAt: '2026-12-20T10:00:00.000Z',
+                    preview: 'Здравейте',
+                    from: { displayName: 'Иван Петров', farmName: 'ЗК Победа' },
+                },
+            ],
             truncated: false,
         },
         topThreads: {
@@ -72,6 +79,34 @@ describe.each(['mobile', 'desktop'] as const)('HomeBlocksView at %s', (viewport)
             'href',
             '/t/acme/channels/ch1/posts/p1',
         );
+    });
+
+    it('names who is waiting: «name, farm», the one present, else the neutral label', () => {
+        const row = (from: { displayName: string | null; farmName: string | null }) => ({
+            conversationId: `c-${from.displayName ?? ''}-${from.farmName ?? ''}`,
+            lastMessageAt: '2026-12-20T10:00:00.000Z',
+            preview: 'Здравейте',
+            from,
+        });
+        render(
+            <HomeBlocksView
+                data={payload({
+                    awaitingAnswer: {
+                        state: 'ok',
+                        truncated: false,
+                        items: [
+                            row({ displayName: 'Иван Петров', farmName: 'ЗК Победа' }),
+                            row({ displayName: null, farmName: 'ЗК Победа' }),
+                            row({ displayName: null, farmName: null }),
+                        ],
+                    },
+                })}
+            />,
+        );
+        const links = within(screen.getByRole('region', { name: 'awaiting.title' })).getAllByRole('listitem').map((li) => within(li).getByRole('link'));
+        expect(links[0]).toHaveTextContent('authorNameAndFarm(Иван Петров,ЗК Победа)');
+        expect(links[1]).toHaveTextContent(/^ЗК Победа/);
+        expect(links[2]).toHaveTextContent(/^personUnknown/);
     });
 
     it('an OFF block renders nothing at all — not an empty card', () => {
