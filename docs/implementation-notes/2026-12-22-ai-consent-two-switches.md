@@ -97,7 +97,8 @@ like an unknown tool, so a hallucinated or replayed call reads nothing.
   list to `extraBody`, and from `privacy.aiSent` to `aiExtra`.
 - **«Обясни» (#3787) is under switch 1**: the person presses it, and it sends
   the block's crops (up to 5), up to 10 days of weather and tomorrow's
-  forecast, the date, and the warning with its reasons — no names
+  forecast, the date, the hours still suitable for spraying (#3813), and the
+  warning with its reasons — no names
   or places. One line in the dialog and in `privacy.aiSent`.
 - **`agrent_services` without switch 2** no longer reads module gates (it is the
   same guide for every farm, `unavailableHere` empty), and a basic tool that
