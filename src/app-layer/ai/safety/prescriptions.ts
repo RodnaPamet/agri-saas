@@ -56,7 +56,9 @@ const AMOUNT_IN_WORDS = new RegExp(`${B}(?:${NUMBER_WORD})\\s(?:${SPELLED_UNIT})
  * г/ха» is a dose, not a year, and no rain is measured per decare.
  */
 const RATE = new RegExp(
-    `${B}(?:${VOLUME_OR_MASS})\\s?(?:\\/|на|per|a|an)\\s?(?:${AREA})${E}`,
+    // An abbreviation may carry its dot («2000 г. на хектар», «мл. на дка»),
+    // and the slash may be spaced («1900 г. / ха»).
+    `${B}(?:${VOLUME_OR_MASS})\\.?(?:\\s*\\/\\s*|\\s+(?:на|per|a|an)\\s+)(?:${AREA})${E}`,
     'iu',
 );
 /** Rain: litres per square metre is the same quantity as millimetres. */
@@ -181,7 +183,13 @@ export function withoutPrescriptions(
     text: string,
     test: (sentence: string) => boolean = isPrescriptive,
 ): { text: string; dropped: number } {
-    const sentences = text.split(/(?<=[.!?…])\s+/).filter((s) => s.trim().length > 0);
+    // A new sentence starts with a capital, a digit or an opening quote. Not
+    // splitting before a lower-case word keeps «2000 г. на хектар» and «мл. на
+    // дка» in ONE sentence, where the rate can be seen; split, «на хектар.»
+    // alone says nothing and «Нужни са 2000 г.» reads as a year.
+    const sentences = text
+        .split(/(?<=[.!?…])\s+(?=[\p{Lu}\p{N}«„"'(\[])/u)
+        .filter((s) => s.trim().length > 0);
     const kept = sentences.filter((s) => !test(s));
     return { text: kept.join(' ').trim(), dropped: sentences.length - kept.length };
 }
