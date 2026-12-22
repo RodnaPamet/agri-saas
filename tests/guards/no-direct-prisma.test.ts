@@ -180,6 +180,10 @@ describe('CI Guard: No direct prisma in tenant-scoped code', () => {
     // through `runInTenantContext` so `UsageEvent`'s FORCED insert policy
     // applies. Reads being cross-tenant does not make writes so.
     'usage-insights.ts',
+    // #3703 — the DSA Art 24(3) figure is a count over the whole platform,
+    // read from a tenantless, bypass-only table; there is no tenant to scope
+    // it to, for the same reason as `usage-insights.ts`.
+    'dsa-recipients.ts',
     // #2727 — `promotion-admin.ts`'s `listPromotionLeads` is «кой е питал», one
     // promotion's enquiries across every farm that sent one. Cross-tenant by
     // CONSTRUCTION rather than by preference: `PromotionLead`'s RLS is

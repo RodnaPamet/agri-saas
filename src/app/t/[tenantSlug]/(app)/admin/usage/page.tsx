@@ -5,6 +5,7 @@ import { getTenantCtx } from '@/app-layer/context';
 import { isPlatformTenant } from '@/lib/auth/platform-support';
 import { getUsageInsights } from '@/app-layer/usecases/usage-insights';
 import { USAGE_EVENT_RETENTION_DAYS } from '@/app-layer/telemetry/usage-events';
+import { getDsaRecipientSummary } from '@/app-layer/usecases/dsa-recipients';
 import { Heading } from '@/components/ui/typography';
 import { PageBreadcrumbs } from '@/components/layout/PageBreadcrumbs';
 import { UsageConsoleClient } from './UsageConsoleClient';
@@ -48,7 +49,10 @@ export default async function UsageAdminPage({
 
     const { days: rawDays } = await searchParams;
     const t = await getTranslations('admin.usage');
-    const insights = await getUsageInsights({ days: Number(rawDays ?? 30) });
+    const [insights, dsa] = await Promise.all([
+        getUsageInsights({ days: Number(rawDays ?? 30) }),
+        getDsaRecipientSummary(),
+    ]);
 
     return (
         <div className="space-y-section">
@@ -67,6 +71,29 @@ export default async function UsageAdminPage({
                 </p>
             </header>
             <UsageConsoleClient insights={insights} />
+            {/* DSA Art 24(3) (#3703): the recorded monthly figures and, once six
+                exist, their average — the number to give a Digital Services
+                Coordinator who asks. Counts only, like the rest of the page. */}
+            <section className="space-y-default" aria-labelledby="dsa-recipients-heading">
+                <Heading level={2} id="dsa-recipients-heading">{t('dsaTitle')}</Heading>
+                <p className="text-sm text-content-muted">{t('dsaIntro')}</p>
+                {dsa.average !== null ? (
+                    <p className="font-[560]">{t('dsaAverage', { average: dsa.average })}</p>
+                ) : (
+                    <p className="text-sm text-content-muted">
+                        {t('dsaMissing', { have: dsa.months.length, need: dsa.monthsRequired })}
+                    </p>
+                )}
+                {dsa.months.length === 0 ? (
+                    <p className="text-sm text-content-muted">{t('dsaNone')}</p>
+                ) : (
+                    <ul className="space-y-tight text-sm">
+                        {dsa.months.map((m) => (
+                            <li key={m.month}>{t('dsaMonthRow', { month: m.month, count: m.activeRecipients })}</li>
+                        ))}
+                    </ul>
+                )}
+            </section>
         </div>
     );
 }
