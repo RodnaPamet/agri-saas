@@ -47,11 +47,11 @@
  * is the only one that sees both sources.
  */
 import Link from 'next/link';
-import { auth, signOut } from '@/auth';
+import { auth } from '@/auth';
 import { redirect } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 import { Heading } from '@/components/ui/typography';
-import { Button } from '@/components/ui/button';
+import { SignOutButton } from '@/components/auth/SignOutButton';
 import { Card } from '@/components/ui/card';
 import { buttonVariants } from '@/components/ui/button-variants';
 import { isFeatureEnabled } from '@/lib/feature-flags';
@@ -153,16 +153,9 @@ export default async function NoTenantPage() {
                     </p>
                 )}
 
-                <form
-                    action={async () => {
-                        'use server';
-                        await signOut({ redirectTo: '/login' });
-                    }}
-                >
-                    <Button type="submit" variant="secondary" className="w-full">
-                        {t('signOut')}
-                    </Button>
-                </form>
+                <SignOutButton className={`${buttonVariants({ variant: 'secondary' })} w-full`}>
+                    {t('signOut')}
+                </SignOutButton>
             </Card>
         </main>
     );

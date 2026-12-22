@@ -9,7 +9,8 @@ import { jsonResponse } from '@/lib/api-response';
 /**
  * POST /api/t/[tenantSlug]/security/sessions/revoke-user
  *
- * Revoke sessions for a specific user in this tenant. Gated by
+ * End one member's sessions in this farm (the caller's own id ends all of
+ * theirs, everywhere). Gated by
  * `admin.members` (Epic D.3) — managing colleagues' active sessions
  * is a member-management action.
  * Audit logging is handled by the session-security usecase.
@@ -41,6 +42,7 @@ export const POST = withApiErrorHandling(
             message: 'User sessions revoked.',
             userId: result.userId,
             newSessionVersion: result.newSessionVersion,
+            sessionsRevoked: result.sessionsRevoked,
         });
     }),
 );

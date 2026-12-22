@@ -43,7 +43,7 @@ import { randomUUID } from 'crypto';
 
 import prisma from '@/lib/prisma';
 import { codedBadRequest, codedNotFound } from '@/lib/errors/types';
-import { stripImageMetadata } from '@/lib/images/strip-metadata';
+import { SOCIAL_PHOTO_MAX_DIMENSION, stripImageMetadata } from '@/lib/images/strip-metadata';
 import { logger } from '@/lib/observability/logger';
 import { getStorageProvider } from '@/lib/storage';
 import { sniffMimeType } from '@/lib/storage/mime-sniff';
@@ -206,6 +206,7 @@ export async function sendDirectPhoto(
     const stripped = await stripImageMetadata(input.bytes, sniffed, {
         component: 'direct-message-photos',
         refuseMultiPage: true,
+        maxDimension: SOCIAL_PHOTO_MAX_DIMENSION,
     });
 
     const id = randomUUID();

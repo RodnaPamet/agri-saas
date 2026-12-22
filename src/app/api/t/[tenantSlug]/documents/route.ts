@@ -8,6 +8,7 @@
  * `documents.view: false`, so neither layer alone is load-bearing.
  */
 import { NextRequest } from 'next/server';
+import { UPLOAD_LIMIT } from '@/lib/security/rate-limit';
 
 import { listFarmDocuments, uploadFarmDocument } from '@/app-layer/usecases/farm-documents';
 import { withApiErrorHandling } from '@/lib/errors/api';
@@ -62,4 +63,5 @@ export const POST = withApiErrorHandling(
         });
         return jsonResponse(row, { status: 201 });
     }),
+    { rateLimit: { config: UPLOAD_LIMIT, scope: 'document-upload' } },
 );

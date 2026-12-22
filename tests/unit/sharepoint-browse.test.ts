@@ -31,6 +31,10 @@ const jsonRes = (body: unknown, ok = true): Response =>
 
 beforeEach(() => jest.clearAllMocks());
 
+/** Site `s1` has the library `d1`; everything else answers `body`. */
+const graph = (body: unknown) =>
+    jest.fn(async (url: string) => (url.endsWith('/sites/s1/drives') ? jsonRes({ value: [{ id: 'd1' }] }) : jsonRes(body)));
+
 describe('browseSharePoint', () => {
     it('flattens Graph DriveItems into folder/file rows', async () => {
         mockDb.integrationConnection.findFirst.mockResolvedValue({
@@ -38,14 +42,14 @@ describe('browseSharePoint', () => {
             secretEncrypted: SECRET,
             configJson: { allowedSiteIds: ['s1'] },
         });
-        const fetchImpl = jest.fn().mockResolvedValue(
-            jsonRes({
+        const fetchImpl = graph(
+            {
                 value: [
                     { id: 'fold1', name: 'Policies', folder: { childCount: 3 } },
                     { id: 'file1', name: 'soc2.pdf', file: { mimeType: 'application/pdf' }, size: 100, webUrl: 'https://sp/soc2' },
                 ],
                 '@odata.nextLink': 'https://graph/next',
-            }),
+            },
         );
         const res = await browseSharePoint(ctx, { connectionId: 'c1', driveId: 'd1' }, { fetchImpl: fetchImpl as any });
         expect(res.items).toEqual([
@@ -54,14 +58,34 @@ describe('browseSharePoint', () => {
         ]);
         expect(res.nextPageToken).toBe('https://graph/next');
         // children of the root (no itemId) → /root/children
-        expect(fetchImpl.mock.calls[0][0]).toContain('/drives/d1/root/children');
+        expect(fetchImpl.mock.calls[1][0]).toContain('/drives/d1/root/children');
     });
 
     it('passes itemId through to a folder children call', async () => {
-        mockDb.integrationConnection.findFirst.mockResolvedValue({ id: 'c1', secretEncrypted: SECRET, configJson: {} });
-        const fetchImpl = jest.fn().mockResolvedValue(jsonRes({ value: [] }));
+        mockDb.integrationConnection.findFirst.mockResolvedValue({ id: 'c1', secretEncrypted: SECRET, configJson: { allowedSiteIds: ['s1'] } });
+        const fetchImpl = graph({ value: [] });
         await browseSharePoint(ctx, { connectionId: 'c1', driveId: 'd1', itemId: 'fold1' }, { fetchImpl: fetchImpl as any });
-        expect(fetchImpl.mock.calls[0][0]).toContain('/drives/d1/items/fold1/children');
+        expect(fetchImpl.mock.calls[1][0]).toContain('/drives/d1/items/fold1/children');
+    });
+
+    it('refuses a library outside the approved sites without reading it', async () => {
+        mockDb.integrationConnection.findFirst.mockResolvedValue({
+            id: 'c1', secretEncrypted: SECRET, configJson: { allowedSiteIds: ['s1'] },
+        });
+        const fetchImpl = graph({ value: [] });
+        await expect(
+            browseSharePoint(ctx, { connectionId: 'c1', driveId: 'other' }, { fetchImpl: fetchImpl as unknown as typeof fetch }),
+        ).rejects.toMatchObject({ status: 403, code: 'SHAREPOINT_DRIVE_NOT_ALLOWED' });
+        expect(fetchImpl.mock.calls.map((c) => c[0])).toEqual([expect.stringContaining('/sites/s1/drives')]);
+    });
+
+    it('approving no site allows no library', async () => {
+        mockDb.integrationConnection.findFirst.mockResolvedValue({
+            id: 'c1', secretEncrypted: SECRET, configJson: { allowedSiteIds: [] },
+        });
+        await expect(
+            browseSharePoint(ctx, { connectionId: 'c1', driveId: 'd1' }, { fetchImpl: graph({}) as unknown as typeof fetch }),
+        ).rejects.toMatchObject({ code: 'SHAREPOINT_DRIVE_NOT_ALLOWED' });
     });
 
     it('requires a driveId', async () => {

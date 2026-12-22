@@ -7,6 +7,7 @@ import { withApiErrorHandling } from '@/lib/errors/api';
 import { codedBadRequest } from '@/lib/errors/types';
 import { jsonResponse } from '@/lib/api-response';
 import { assertRequestBodyWithinProxyLimit } from '@/lib/http/upload-body-limit';
+import { INVOICE_SCAN_LIMIT } from '@/lib/security/rate-limit';
 import { assertAiConsent } from '@/lib/legal/ai-consent';
 
 type Ctx = { params: Promise<{ tenantSlug: string }> };
@@ -81,4 +82,4 @@ export const POST = withApiErrorHandling(async (req: NextRequest, { params: para
     // the resource a 201 would point at — the cost entries — deliberately
     // does not exist yet.
     return jsonResponse(result);
-});
+}, { rateLimit: { config: INVOICE_SCAN_LIMIT, scope: 'invoice-scan' } });

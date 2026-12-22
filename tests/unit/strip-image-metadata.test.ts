@@ -248,4 +248,22 @@ describe('stripImageMetadata', () => {
             expect(isStrippableImageType(t)).toBe(false);
         }
     });
+
+    it('waits for a decode slot, so a burst of images cannot decode side by side', async () => {
+        const { withHeavyDecodeSlot, HEAVY_DECODE_SLOTS } = await import('@/lib/isolation/decode-slots');
+        let release: () => void = () => undefined;
+        const held = new Promise<void>((r) => { release = r; });
+        const holders = Array.from({ length: HEAVY_DECODE_SLOTS }, () => withHeavyDecodeSlot(() => held));
+
+        let done = false;
+        const image = stripImageMetadata(jpegWithExif, 'image/jpeg', COMPONENT).then((r) => { done = true; return r; });
+        await new Promise((r) => setTimeout(r, 300));
+        expect(done).toBe(false);
+        // A file that is never decoded does not queue.
+        await expect(stripImageMetadata(Buffer.from('x'), 'text/plain', COMPONENT)).resolves.toMatchObject({ stripped: false });
+
+        release();
+        await Promise.all(holders);
+        expect((await image).stripped).toBe(true);
+    });
 });

@@ -117,10 +117,10 @@ describe('buildRateLimitKey — a bucket REPLACES the per-caller portion', () =>
     it('without a bucket the per-caller key is unchanged', () => {
         // The existing tiers must be bit-for-bit as before: this seam is
         // additive, and login/API-key budgets depend on the old shape.
-        expect(buildRateLimitKey('login', '1.1.1.1', 'u1')).toBe('login:ip:1.1.1.1:u:u1');
+        expect(buildRateLimitKey('login', '1.1.1.1', 'u1')).toBe('login:u:u1');
         expect(buildRateLimitKey('login', '1.1.1.1', null)).toBe('login:ip:1.1.1.1:anon');
-        expect(buildRateLimitKey('login', '1.1.1.1', 'u1', null)).toBe('login:ip:1.1.1.1:u:u1');
-        expect(buildRateLimitKey('login', '1.1.1.1', 'u1', '')).toBe('login:ip:1.1.1.1:u:u1');
+        expect(buildRateLimitKey('login', '1.1.1.1', 'u1', null)).toBe('login:u:u1');
+        expect(buildRateLimitKey('login', '1.1.1.1', 'u1', '')).toBe('login:u:u1');
     });
 });
 

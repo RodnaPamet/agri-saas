@@ -19,6 +19,8 @@
  */
 
 import { NextRequest } from 'next/server';
+import { EVIDENCE_IMPORT_LIMIT } from '@/lib/security/rate-limit';
+import { assertTenantStorageRoom, recordingStoredObjects } from '@/lib/upload/storage-quota';
 import { Readable } from 'node:stream';
 
 import { getTenantCtx } from '@/app-layer/context';
@@ -125,6 +127,9 @@ export const POST = withApiErrorHandling(
         // written: a 415 for a file we would refuse anyway costs the caller
         // nothing and tells them something more useful than a billing error.
         await assertTenantNotPastDueRestricted(ctx.tenantId, 'upload');
+        // The staged archive counts towards the farm's storage until the job
+        // deletes it. `createPending` asks again under a lock.
+        await assertTenantStorageRoom(ctx.tenantId, file.size);
 
         // ── Stage to storage ───────────────────────────────────────
         const storage = getStorageProvider();
@@ -135,12 +140,6 @@ export const POST = withApiErrorHandling(
             `evidence-import-${Date.now()}-${originalName}`,
         );
         const buffer = Buffer.from(await file.arrayBuffer());
-        const writeResult = await storage.write(
-            pathKey,
-            Readable.from(buffer),
-            { mimeType: file.type || 'application/zip' },
-        );
-
         // A REAL verdict, not the absent argument this used to pass.
         //
         // `markStored`'s `scanStatus` carried a `= 'SKIPPED'` default and
@@ -155,9 +154,15 @@ export const POST = withApiErrorHandling(
         // so this adds no I/O the request was not already doing.
         const scanStatus = await scanUploadedBuffer(buffer);
 
+        const writeResult = await storage.write(
+            pathKey,
+            Readable.from(buffer),
+            { mimeType: file.type || 'application/zip' },
+        );
+
         // Track the staging upload as a FileRecord so cleanup +
         // observability stay consistent with every other ingest path.
-        const fileRecord = await runInTenantContext(ctx, async (db) => {
+        const fileRecord = await recordingStoredObjects(ctx.tenantId, [pathKey], () => runInTenantContext(ctx, async (db) => {
             const fr = await FileRepository.createPending(db, ctx, {
                 pathKey,
                 originalName,
@@ -170,7 +175,7 @@ export const POST = withApiErrorHandling(
             });
             await FileRepository.markStored(db, ctx, fr.id, scanStatus);
             return fr;
-        });
+        }));
 
         // ── Optional metadata applies to every extracted file ──────
         const retentionUntil =
@@ -206,4 +211,5 @@ export const POST = withApiErrorHandling(
             { status: 202 },
         );
     },
+    { rateLimit: { config: EVIDENCE_IMPORT_LIMIT, scope: 'evidence-import' } },
 );

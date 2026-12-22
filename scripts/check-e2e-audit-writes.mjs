@@ -44,9 +44,8 @@
  * Counting `AuditLog` after the run was considered and is weaker here, for
  * two measured reasons. `prisma/seed.ts:336` creates audit rows, so a bare
  * count is non-zero on a dead subsystem and the check needs a baseline. And
- * the extension is not the only writer — `src/lib/audit-log.ts`,
- * `src/lib/audit/audit-writer.ts` and three retention/lifecycle jobs insert
- * directly — so a positive row delta does not exclude a dead extension,
+ * the extension is not the only caller of `src/lib/audit/audit-writer.ts` —
+ * `logEvent` and the retention/lifecycle jobs append too — so a positive row delta does not exclude a dead extension,
  * while `audit.write_failed` observes the failure itself.
  *
  * ## Not reachable from jest

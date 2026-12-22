@@ -1,15 +1,21 @@
 /**
  * Session Security Usecases
  *
- * Session revocation for JWT-based sessions:
- * - revokeUserSessions: increment sessionVersion for a target user (ADMIN or self)
- * - revokeCurrentSession: increment own sessionVersion
- * - revokeAllTenantSessions: bulk increment for all tenant members (ADMIN-only)
+ * - revokeUserSessions: self → every session, everywhere;
+ *   somebody else (ADMIN) → their `UserSession` rows in THIS farm
+ * - revokeCurrentSession: the self case
+ * - revokeAllTenantSessions: every member's rows in this farm (ADMIN-only)
  * - getUserSessionVersion: read current sessionVersion (for JWT callback)
  *
- * DESIGN: Since sessions are JWT (stateless), revocation works by incrementing
- * a `sessionVersion` counter on the User model. The auth.ts JWT callback checks
- * this on every request and forces reauth if the token's version is stale.
+ * DESIGN: `UserSession.revokedAt` is what reaches a phone: a bearer request and
+ * a token refresh check the row and nothing else. It is also immediate on the
+ * web. `User.sessionVersion` is the web backstop, compared by the `jwt`
+ * callback, for a cookie whose row was never recorded. Signing yourself out
+ * everywhere writes both, in one transaction, as password change does.
+ *
+ * That counter is PLATFORM-WIDE, so only the person themselves may move it from
+ * here. A farm acts on the sessions that are its own to end — see
+ * `revokeSessionsOfThisFarm`.
  */
 import { prisma } from '@/lib/prisma';
 import type { RequestContext } from '../types';
@@ -20,19 +26,64 @@ import { logEvent } from '../events/audit';
 
 export interface SessionRevocationResult {
     userId: string;
-    newSessionVersion: number;
+    /** Set when the person revoked their own; a farm does not move the counter. */
+    newSessionVersion?: number;
+    /** Set when a farm revoked a member's: how many live sessions it ended. */
+    sessionsRevoked?: number;
 }
 
 export interface BulkRevocationResult {
     usersAffected: number;
+    sessionsRevoked: number;
+}
+
+/**
+ * End these members' sessions as far as THIS farm may.
+ *
+ * A session row carries the farm it was signed in against. Rows of this farm
+ * are ended; so is every row of a person who belongs to no other live farm,
+ * since there is nobody else's access to protect (and theirs may carry no farm
+ * at all, having been minted before they joined one). Somebody who is also in
+ * another farm keeps the sessions they started there: anyone can create a farm
+ * and invite a person into it, so a farm that could end them would decide who
+ * stays signed in to a farm it has nothing to do with.
+ *
+ * The row is what both clients are checked against — the web on every JWT pass,
+ * the native bearer on every request and at refresh — so nothing else is needed.
+ */
+async function revokeSessionsOfThisFarm(ctx: RequestContext, userIds: string[]): Promise<number> {
+    const elsewhere = await prisma.tenantMembership.findMany({
+        where: {
+            userId: { in: userIds },
+            tenantId: { not: ctx.tenantId },
+            status: 'ACTIVE',
+            tenant: { deletedAt: null },
+        },
+        select: { userId: true },
+        distinct: ['userId'],
+    });
+    const alsoElsewhere = new Set(elsewhere.map((m) => m.userId));
+
+    const { count } = await prisma.userSession.updateMany({
+        where: {
+            revokedAt: null,
+            OR: [
+                { tenantId: ctx.tenantId, userId: { in: userIds } },
+                { userId: { in: userIds.filter((id) => !alsoElsewhere.has(id)) } },
+            ],
+        },
+        data: { revokedAt: new Date(), revokedReason: `admin:${ctx.userId}` },
+    });
+    return count;
 }
 
 // ─── Revoke User Sessions ───────────────────────────────────────────
 
 /**
- * Revokes all sessions for a target user by incrementing their sessionVersion.
- * - Self: always allowed
- * - Other user: ADMIN-only, and target must be in the same tenant
+ * Revokes a person's sessions.
+ * - Self: always allowed, and ends every session in every farm
+ * - Other user: ADMIN-only, target must be an ACTIVE member of this farm, and
+ *   only this farm's sessions end
  */
 export async function revokeUserSessions(
     ctx: RequestContext,
@@ -56,26 +107,44 @@ export async function revokeUserSessions(
             },
         });
 
-        // ACTIVE only (#3214). `sessionVersion` is platform-wide, so this signs
-        // the person out of EVERY farm they belong to. A REMOVED or deactivated
-        // row is somebody this farm let go, and repeating the revoke against
-        // them signed an ex-member out of their own farms over and over.
+        // ACTIVE only (#3214): a REMOVED or deactivated row is somebody this
+        // farm let go, and their sessions are no longer its to end.
         if (!membership || membership.status !== 'ACTIVE') {
             throw codedNotFound('TARGET_USER_NOT_IN_TENANT', 'That person is not a member of this farm.');
         }
+
+        const sessionsRevoked = await revokeSessionsOfThisFarm(ctx, [effectiveUserId]);
+        try {
+            await logEvent(prisma, ctx, {
+                action: 'SESSIONS_REVOKED_FOR_USER',
+                entityType: 'User',
+                entityId: effectiveUserId,
+                details: `Revoked ${sessionsRevoked} session(s) in this farm.`,
+                detailsJson: { category: 'access', operation: 'sessions_revoked_for_user', detail: 'SESSIONS_REVOKED_FOR_USER' },
+            });
+        } catch { /* audit is best-effort */ }
+        return { userId: effectiveUserId, sessionsRevoked };
     }
 
-    const updated = await prisma.user.update({
-        where: { id: effectiveUserId },
-        data: { sessionVersion: { increment: 1 } },
-        select: { id: true, sessionVersion: true },
-    });
+    const [updated] = await prisma.$transaction([
+        prisma.user.update({
+            where: { id: effectiveUserId },
+            data: { sessionVersion: { increment: 1 } },
+            select: { id: true, sessionVersion: true },
+        }),
+        prisma.userSession.updateMany({
+            where: { userId: effectiveUserId, revokedAt: null },
+            data: {
+                revokedAt: new Date(),
+                revokedReason: 'user:self',
+            },
+        }),
+    ]);
 
     // Audit
-    const action = effectiveUserId === ctx.userId ? 'CURRENT_SESSION_REVOKED' : 'SESSIONS_REVOKED_FOR_USER';
     try {
         await logEvent(prisma, ctx, {
-            action,
+            action: 'CURRENT_SESSION_REVOKED',
             entityType: 'User',
             entityId: effectiveUserId,
             details: `Sessions revoked. New sessionVersion: ${updated.sessionVersion}`,
@@ -114,8 +183,7 @@ export async function revokeAllTenantSessions(
     }
 
     // Get all user IDs in this tenant
-    // ACTIVE members only (#3214): the version bump is platform-wide, so a
-    // former member's other farms must not be signed out by this one.
+    // ACTIVE members only (#3214): a former member is no longer this farm's.
     const memberships = await prisma.tenantMembership.findMany({
         where: { tenantId: ctx.tenantId, status: 'ACTIVE' },
         select: { userId: true },
@@ -124,14 +192,10 @@ export async function revokeAllTenantSessions(
     const userIds = memberships.map((m) => m.userId);
 
     if (userIds.length === 0) {
-        return { usersAffected: 0 };
+        return { usersAffected: 0, sessionsRevoked: 0 };
     }
 
-    // Bulk increment sessionVersion for all tenant members
-    const result = await prisma.user.updateMany({
-        where: { id: { in: userIds } },
-        data: { sessionVersion: { increment: 1 } },
-    });
+    const sessionsRevoked = await revokeSessionsOfThisFarm(ctx, userIds);
 
     // Audit
     try {
@@ -139,12 +203,12 @@ export async function revokeAllTenantSessions(
             action: 'ALL_TENANT_SESSIONS_REVOKED',
             entityType: 'Tenant',
             entityId: ctx.tenantId,
-            details: `Revoked sessions for ${result.count} users.`,
+            details: `Revoked ${sessionsRevoked} session(s) of ${userIds.length} member(s) in this farm.`,
             detailsJson: { category: 'access', operation: 'all_tenant_sessions_revoked', detail: 'ALL_TENANT_SESSIONS_REVOKED' },
         });
     } catch { /* audit is best-effort */ }
 
-    return { usersAffected: result.count };
+    return { usersAffected: userIds.length, sessionsRevoked };
 }
 
 // ─── Get Session Version ────────────────────────────────────────────

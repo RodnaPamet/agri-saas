@@ -229,64 +229,6 @@ export async function removeIntegrationConnection(ctx: RequestContext, connectio
     });
 }
 
-// ─── Webhook Handling ────────────────────────────────────────────────
-
-/**
- * Handle an incoming integration webhook event.
- * Persists the raw event, resolves the provider, and dispatches processing.
- */
-export async function handleIncomingWebhook(
-    tenantId: string | null,
-    provider: string,
-    payload: {
-        eventType?: string;
-        headers: Record<string, string>;
-        body: unknown;
-    }
-) {
-    const { prisma } = await import('@/lib/prisma');
-
-    // 1. Persist raw event
-    const event = await prisma.integrationWebhookEvent.create({
-        data: {
-            tenantId,
-            provider,
-            eventType: payload.eventType,
-            payloadJson: payload.body as object,
-            headersJson: payload.headers as object,
-            status: 'received',
-        },
-    });
-
-    // 2. Resolve webhook handler
-    const webhookProvider = registry.getWebhookProvider(provider);
-    if (!webhookProvider) {
-        await prisma.integrationWebhookEvent.update({
-            where: { id: event.id },
-            data: { status: 'ignored', errorMessage: `No handler for provider: ${provider}` },
-        });
-        return { eventId: event.id, status: 'ignored' as const };
-    }
-
-    // 3. Process (in a try/catch to ensure event status is updated)
-    try {
-        // For now, mark as processed — real webhook handling comes in a later prompt
-        await prisma.integrationWebhookEvent.update({
-            where: { id: event.id },
-            data: { status: 'processed', processedAt: new Date() },
-        });
-
-        return { eventId: event.id, status: 'processed' as const };
-    } catch (err) {
-        const errorMessage = err instanceof Error ? err.message : String(err);
-        await prisma.integrationWebhookEvent.update({
-            where: { id: event.id },
-            data: { status: 'error', errorMessage },
-        });
-        return { eventId: event.id, status: 'error' as const, errorMessage };
-    }
-}
-
 // ─── Registry & Connection Metadata ──────────────────────────────────
 
 /**

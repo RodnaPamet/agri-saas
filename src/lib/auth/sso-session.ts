@@ -95,9 +95,8 @@ export async function establishSsoSession(input: EstablishSessionInput): Promise
         // cookie without passing through the `jwt` callback, so nothing
         // upstream has considered MFA — and an SSO user was therefore
         // skipping the farm's second factor on the WEB too, not only on a
-        // phone. Safe to evaluate here precisely because it IS a cookie:
-        // it is mutated across requests and keeps this `iat`, so the
-        // normal clearing rule works on it.
+        // phone. It clears the normal way: the challenge is recorded on the
+        // `UserSession` row created above.
         mfa: 'evaluate',
         userId: input.userId,
         tenantId: input.tenantId,

@@ -48,7 +48,7 @@
 import { randomUUID } from 'crypto';
 
 import type { RequestContext } from '@/app-layer/types';
-import { assertAiBudget } from '@/app-layer/ai/budget';
+import { withAiBudget } from '@/app-layer/ai/budget-reservation';
 import { recordAiUsage } from '@/app-layer/ai/usage';
 import { estimateCostMicros } from '@/app-layer/ai/cost';
 import {
@@ -164,6 +164,9 @@ export function toPhotoHint(read: PhotoHintRead | null, locale: Locale): PhotoHi
     };
 }
 
+/** Upper estimate for the budget reservation: one downscaled photo and its answer. */
+const PHOTO_HINT_TOKENS = 2_000 + 1_024;
+
 /** Raised when no vision backend is configured on this installation. */
 function unavailable(): never {
     throw codedClientError(
@@ -194,38 +197,41 @@ export async function requestPhotoHint(
     if (!photoHintReaderAvailable()) unavailable();
 
     // OD11 rides inside this: an unverified SaaS farm has no budget at all.
-    await assertAiBudget(ctx);
+    // The ledger row is written inside too, before the reservation is released.
+    const { read, locale } = await withAiBudget(ctx, PHOTO_HINT_TOKENS, async () => {
+        await scanOrRefuse(input.bytes, {
+            component: 'photo-hint',
+            subjectId: ctx.tenantId,
+            // Nobody else reads these bytes — they are never stored.
+            exposure: 'private',
+        });
 
-    await scanOrRefuse(input.bytes, {
-        component: 'photo-hint',
-        subjectId: ctx.tenantId,
-        // Nobody else reads these bytes — they are never stored.
-        exposure: 'private',
-    });
+        const stripped = await stripImageMetadata(input.bytes, mimeType, {
+            component: 'photo-hint',
+            maxDimension: PHOTO_HINT_MAX_DIMENSION,
+        });
 
-    const stripped = await stripImageMetadata(input.bytes, mimeType, {
-        component: 'photo-hint',
-        maxDimension: PHOTO_HINT_MAX_DIMENSION,
-    });
+        const locale = resolveRequestLocale();
+        const { read, usage } = await readPhotoHint(
+            { bytes: stripped.bytes, mimeType },
+            { locale },
+        );
 
-    const locale = resolveRequestLocale();
-    const { read, usage } = await readPhotoHint(
-        { bytes: stripped.bytes, mimeType },
-        { locale },
-    );
+        await recordAiUsage(ctx, {
+            task: 'photo-hint',
+            model: usage.model,
+            backend: 'claude',
+            promptTokens: usage.promptTokens,
+            completionTokens: usage.completionTokens,
+            totalTokens: usage.totalTokens,
+            costMicros: estimateCostMicros(usage.model, usage),
+            cacheHit: false,
+            // A random correlation id. Never the bytes and never a hash of them:
+            // a photo hash would let the ledger re-identify a photo nobody kept.
+            promptHash: randomUUID(),
+        });
 
-    await recordAiUsage(ctx, {
-        task: 'photo-hint',
-        model: usage.model,
-        backend: 'claude',
-        promptTokens: usage.promptTokens,
-        completionTokens: usage.completionTokens,
-        totalTokens: usage.totalTokens,
-        costMicros: estimateCostMicros(usage.model, usage),
-        cacheHit: false,
-        // A random correlation id. Never the bytes and never a hash of them:
-        // a photo hash would let the ledger re-identify a photo nobody kept.
-        promptHash: randomUUID(),
+        return { read, locale };
     });
 
     const hint = toPhotoHint(read, locale);

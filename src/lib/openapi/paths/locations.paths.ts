@@ -773,7 +773,9 @@ const ImportJobStatus = z
                     'was not. Before #3309 every one of these arrived with a NULL ' +
                     'code. Then, for a file it read: ' +
                     '`SPATIAL_PARSE_TIMEOUT` (`params.seconds`) when the parse outran its ' +
-                    'budget; `SPATIAL_TOO_MANY_PARCELS`, `SPATIAL_PARCEL_TOO_COMPLEX` and ' +
+                    'budget; `SPATIAL_FILE_TOO_COMPLEX` (no params) when a KML or KMZ holds ' +
+                    'more elements than one import may read, whatever they are, so export ' +
+                    'only the parcel layer; `SPATIAL_TOO_MANY_PARCELS`, `SPATIAL_PARCEL_TOO_COMPLEX` and ' +
                     '`SPATIAL_IMPORT_TOO_COMPLEX` (each `params.limit`, plus `params.count` ' +
                     'or `params.vertices`) for the complexity caps; ' +
                     '`SPATIAL_GEOMETRY_UNPARSEABLE` and `SPATIAL_GEOMETRY_INVALID` ' +
@@ -1378,7 +1380,8 @@ export function registerLocationPaths(registry: OpenAPIRegistry): void {
             'attachment`. `save: true` → `application/json` `{ fileRecordId, fileName }`, with ' +
             'the PDF filed in the register instead. Negotiate on what you SENT; an `Accept` ' +
             'header has no effect.\n\n' +
-            'Read-only data, authorised by `assertCanRead` inside the generator. Runs on the ' +
+            'Generating is open to anybody who can read the farm; `save: true` writes to the ' +
+            'register, so it needs write access (403 for a READER or AUDITOR). Runs on the ' +
             'Node runtime with a 60s budget.\n\n' +
             '**A block with nothing recorded in the period gets NO document** (#2183, owner ' +
             'ruling 2026-10-23). It answers `404 REGISTER_EMPTY_FOR_PERIOD`, and a client ' +

@@ -11,6 +11,7 @@
  *   await runEvidenceRetentionSweep({ dryRun: true });             // preview
  */
 import { Prisma } from '@prisma/client';
+import { appendAuditEntry } from '@/lib/audit/audit-writer';
 import { prisma } from '@/lib/prisma';
 import { runJob } from '@/lib/observability/job-runner';
 import { logger } from '@/lib/observability/logger';
@@ -77,24 +78,21 @@ export async function runEvidenceRetentionSweep(
                 data: updateData,
             });
 
-            // Emit audit events
-            await prisma.auditLog.createMany({
-                data: [
-                    ...(!ev.expiredAt ? [{
-                        tenantId: ev.tenantId,
-                        entity: 'Evidence',
-                        entityId: ev.id,
-                        action: 'EVIDENCE_EXPIRED',
-                        details: JSON.stringify({ title: ev.title, expiredAt: now.toISOString() }),
-                    }] : []),
-                    {
-                        tenantId: ev.tenantId,
-                        entity: 'Evidence',
-                        entityId: ev.id,
-                        action: 'EVIDENCE_ARCHIVED',
-                        details: JSON.stringify({ title: ev.title, archivedAt: now.toISOString(), reason: 'retention_expired' }),
-                    },
-                ],
+            const record = (action: string, details: Record<string, unknown>) =>
+                appendAuditEntry({
+                    tenantId: ev.tenantId,
+                    userId: null,
+                    actorType: 'SYSTEM',
+                    entity: 'Evidence',
+                    entityId: ev.id,
+                    action,
+                    details: JSON.stringify({ title: ev.title, ...details }),
+                });
+            if (!ev.expiredAt) {
+                await record('EVIDENCE_EXPIRED', { expiredAt: now.toISOString() });
+            }
+            await record('EVIDENCE_ARCHIVED', {
+                archivedAt: now.toISOString(), reason: 'retention_expired',
             });
         }
 

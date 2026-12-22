@@ -211,6 +211,12 @@ export const UPLOAD_BODY_LIMIT_413 =
     + '(#3316). Nine routes additionally declared file caps ABOVE that limit, and '
     + 'those caps are now clamped to it — a cap above the body limit promises '
     + 'something the server cannot do.\n\n'
+    + '`STORAGE_QUOTA_EXCEEDED` is the other code here: the farm has used all of '
+    + 'its file storage, across documents, photos, evidence, invoices, map files '
+    + 'and saved registers. Params: `usedBytes`, `limitBytes`, `incomingBytes`. It '
+    + 'is NOT a plan ceiling and no role lifts it; the remedy is deleting files. '
+    + 'Nothing was kept from the refused upload. `DOCUMENT_STORAGE_FULL` is the '
+    + 'smaller ceiling of the documents library alone.\n\n'
     + 'A request with NO `Content-Length` is a **411** instead — see that '
     + 'response (#3319).';
 
@@ -286,8 +292,9 @@ export function commonErrorResponses(): RouteConfig['responses'] {
                 'Five of these come from `src/middleware.ts` rather than from any handler, ' +
                 'so they are reachable on EVERY route and are the ones worth switching on:\n\n' +
                 '- `ADMIN_REQUIRED` — the route is admin-only and this role is not.\n' +
-                '- `CSRF_BLOCKED` — a cross-site admin request. Retrying will not help; ' +
-                'the request must originate from the app.\n' +
+                '- `CSRF_BLOCKED` — a cross-site admin request, or a cookie-authenticated write ' +
+                'whose `Origin` is not this app. Retrying will not help; the request must ' +
+                'originate from the app. A bearer client never receives the second.\n' +
                 '- `MFA_REQUIRED` — the session carries a pending MFA challenge. Complete ' +
                 'it and retry; the credential is valid.\n' +
                 '- `TERMS_ACCEPTANCE_REQUIRED` — consent has not been recorded. ' +
@@ -371,6 +378,11 @@ export function commonErrorResponses(): RouteConfig['responses'] {
                 'Bulgarian user the reset lands at 02:00 or 03:00 on the 1st (EET/EEST), ' +
                 'so copy naming a DAY would be wrong for a few hours each month. Raised ' +
                 'by agrent-ios, which got this right before the spec said it.\n' +
+                'Two more AI refusals arrive at OTHER statuses. `AI_BUDGET_IN_USE` (409): ' +
+                'the farm is near its limit and its own running AI requests have the rest ' +
+                'reserved, so the same request may succeed in a moment. ' +
+                '`AI_DEPLOYMENT_LIMIT_REACHED` (503): AI is paused for every farm on this ' +
+                'installation, and nothing about this farm is exhausted.\n' +
                 '- `AI_TIER_NOT_ALLOWED` — the requested model TIER is above this plan\'s ' +
                 'ceiling. Params: `plan`, `tier`, `ceiling`. Distinct from the budget code ' +
                 'on purpose: the refusal is on capability, not on spend, so retrying at ' +
@@ -461,6 +473,10 @@ export function commonErrorResponses(): RouteConfig['responses'] {
                 'normally, because a lockdown that locks somebody out of their own ' +
                 'credentials is a defect (owner ruling, 2026-10-02). Nothing the client ' +
                 'can do lifts it; do not offer a retry.\n\n' +
+                'On a TENANT route the lockdown answers the bare body ' +
+                '`{ "error": "operator_scope" }` from the Edge, and this same ' +
+                '`OPERATOR_SCOPE` in the usual envelope when the role changed after the ' +
+                'token was minted. Treat the two alike.\n\n' +
                 'Both carried their code in `error.message` with a generic `error.code` ' +
                 'until #1645. If you are reading a cached copy of this spec, check that it ' +
                 'carries this sentence before switching on either.',

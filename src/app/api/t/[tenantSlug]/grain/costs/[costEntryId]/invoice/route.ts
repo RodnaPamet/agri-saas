@@ -1,4 +1,5 @@
 import { NextRequest } from 'next/server';
+import { UPLOAD_LIMIT } from '@/lib/security/rate-limit';
 import { getTenantCtx } from '@/app-layer/context';
 import { assertModuleEnabled } from '@/app-layer/usecases/modules';
 import { uploadCostInvoice, detachCostInvoice } from '@/app-layer/usecases/cost-entry';
@@ -46,7 +47,7 @@ export const POST = withApiErrorHandling(async (req: NextRequest, { params: para
 
     const record = await uploadCostInvoice(ctx, params.costEntryId, file);
     return jsonResponse(record, { status: 201 });
-});
+}, { rateLimit: { config: UPLOAD_LIMIT, scope: 'cost-invoice-upload' } });
 
 export const DELETE = withApiErrorHandling(async (req: NextRequest, { params: paramsPromise }: Ctx) => {
     const params = await paramsPromise;

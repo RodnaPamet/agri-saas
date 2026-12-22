@@ -10,14 +10,18 @@
  * `reauthRequired: true` and the UI redirects to sign-in. A password
  * change should never leave a stale session alive anywhere.
  *
- * Mutation rate limiting is the default API_MUTATION_LIMIT — the route
- * is authenticated and `currentPassword` must verify, so the abuse
- * surface is already small.
+ * Two things stand between a session and a new password besides knowing the
+ * current one. A session that still owes any farm its second factor is refused
+ * with `MFA_REQUIRED`: this path resolves its own session, so the per-farm gate
+ * never sees it. And guesses at `currentPassword` are counted per PERSON at the
+ * sign-in rate, because the default mutation tier is per (IP, person) and far
+ * looser than the login door asking the same question.
  */
 import { z } from 'zod';
 
 import { authRefusingSuspended } from '@/lib/auth/session-gate';
 import { withApiErrorHandling } from '@/lib/errors/api';
+import { codedForbidden } from '@/lib/errors/types';
 import { withValidatedBody } from '@/lib/validation/route';
 import { jsonResponse } from '@/lib/api-response';
 import {
@@ -25,6 +29,12 @@ import {
     describePasswordPolicyFailure,
 } from '@/lib/auth/passwords';
 import { checkPasswordAgainstHIBP } from '@/lib/security/password-check';
+import { LOGIN_LIMIT } from '@/lib/security/rate-limit';
+import {
+    buildTooManyRequestsResponse,
+    checkRateLimitDistributed,
+    resetRateLimitDistributed,
+} from '@/lib/security/rate-limit-middleware';
 import { changePassword } from '@/lib/auth/password-management';
 // Declared ONCE in `@/lib/schemas` so this parse and the OpenAPI entry
 // cannot drift — `request-body-declared-once` (#1555), cap zero.
@@ -37,6 +47,10 @@ export const POST = withApiErrorHandling(
         const session = await authRefusingSuspended();
         if (!session?.user) {
             return jsonResponse({ error: 'Unauthorized' }, { status: 401 });
+        }
+
+        if (session.user.mfaPending || (session.user.mfaPendingTenantIds?.length ?? 0) > 0) {
+            throw codedForbidden('MFA_REQUIRED', 'MFA verification required.');
         }
 
         if (body.newPassword === body.currentPassword) {
@@ -70,6 +84,14 @@ export const POST = withApiErrorHandling(
             );
         }
 
+        // Counted here rather than at the top, so a new password the policy or
+        // the breach screen refused does not cost a try at the current one.
+        const limitKey = `change-password:${session.user.id}`;
+        const limit = await checkRateLimitDistributed(limitKey, LOGIN_LIMIT);
+        if (!limit.allowed) {
+            return buildTooManyRequestsResponse('change-password', LOGIN_LIMIT, limit);
+        }
+
         const requestId = req.headers.get('x-request-id') ?? undefined;
         const result = await changePassword(
             session.user.id,
@@ -88,6 +110,8 @@ export const POST = withApiErrorHandling(
                 { status: 400 },
             );
         }
+
+        await resetRateLimitDistributed(limitKey);
 
         // Every session — including this one — is now revoked.
         return jsonResponse({ ok: true, reauthRequired: true });

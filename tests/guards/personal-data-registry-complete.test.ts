@@ -14,14 +14,14 @@
  * gets made at all, since an unclassified column silently survives erasure and
  * nothing else notices.
  *
- * ## Why TENANTLESS only, and why that is checked rather than assumed
+ * ## Tenant-scoped models are covered too
  *
- * 49 of the 67 person-naming columns sit on models that also carry a
- * `tenantId`. Those are farm records: the person's name on a journal entry is
- * authorship, and the record belongs to a farm with its own retention duty
- * (БАБХ ДНЕВНИК). §1 prints both counts, so the split is visible rather than
- * implied — and if a future model drops its `tenantId`, it moves into this
- * guard's population automatically and has to be classified.
+ * They were outside this guard while it assumed that a `tenantId` means a farm
+ * record. Most are — the name on a journal entry is authorship — but sessions
+ * with IP addresses, push endpoints and assistant conversations also carry a
+ * `tenantId`, hold one person's own data and nothing else, and outlived an
+ * erasure unnoticed. So every person-naming model must now be in the registry
+ * or in `FARM_RECORD_MODELS` with a reason, and in only one of them.
  */
 import { Prisma } from '@prisma/client';
 
@@ -30,6 +30,7 @@ import {
     REGISTRY_BY_MODEL,
     EXPORTED_MODELS,
     ERASED_MODELS,
+    FARM_RECORD_MODELS,
     RETAINED_MODELS,
 } from '@/lib/privacy/personal-data-registry';
 
@@ -64,15 +65,16 @@ const tenantless = derived.filter((d) => !d.tenantScoped);
 const tenantScoped = derived.filter((d) => d.tenantScoped);
 
 describe('§1 the population, printed', () => {
-    it('prints both counts so the tenantless split is visible', () => {
+    it('prints the counts so the split is visible', () => {
         console.log(
             `[personal-data] ${derived.length} models carry a person column: `
-            + `${tenantless.length} tenantless (this guard's population), `
-            + `${tenantScoped.length} tenant-scoped (farm records, out of scope)`,
+            + `${tenantless.length} tenantless, ${tenantScoped.length} tenant-scoped, `
+            + `of which ${Object.keys(FARM_RECORD_MODELS).length} are farm records`,
         );
         // A derivation that selected nothing would pass every assertion below.
         expect(derived.length).toBeGreaterThan(40);
         expect(tenantless.length).toBeGreaterThan(10);
+        expect(tenantScoped.length).toBeGreaterThan(40);
     });
 
     it('finds the trust & safety tables, so the matcher is not broken', () => {
@@ -86,10 +88,10 @@ describe('§1 the population, printed', () => {
     });
 });
 
-describe('§2 every tenantless person column is classified', () => {
+describe('§2 every person column is classified', () => {
     it('has no unclassified model', () => {
-        const unclassified = tenantless
-            .filter((d) => !REGISTRY_BY_MODEL.has(d.model))
+        const unclassified = derived
+            .filter((d) => !REGISTRY_BY_MODEL.has(d.model) && !(d.model in FARM_RECORD_MODELS))
             .map((d) => `${d.model}[${d.columns.join('|')}]`);
 
         // The message is the point: whoever trips this is adding a model, and
@@ -98,12 +100,39 @@ describe('§2 every tenantless person column is classified', () => {
         expect(unclassified).toEqual([]);
     });
 
+    it('never calls a TENANTLESS model a farm record', () => {
+        // With no farm on the row there is no farm to own it, so the map would
+        // be a way to leave a person's own data behind.
+        const names = new Set(tenantless.map((d) => d.model));
+        expect(Object.keys(FARM_RECORD_MODELS).filter((m) => names.has(m))).toEqual([]);
+    });
+
+    it('has no stale farm-record entry, none in both lists, and a reason for each', () => {
+        const scoped = new Set(tenantScoped.map((d) => d.model));
+        const entries = Object.entries(FARM_RECORD_MODELS);
+        expect(entries.filter(([m]) => !scoped.has(m)).map(([m]) => m)).toEqual([]);
+        expect(entries.filter(([m]) => REGISTRY_BY_MODEL.has(m)).map(([m]) => m)).toEqual([]);
+        for (const [, reason] of entries) expect(reason.length).toBeGreaterThan(20);
+    });
+
+    it('erases the rows inside a farm that hold only the person\u2019s own data', () => {
+        // Named, because moving one of these to the farm-record map would
+        // satisfy every derived check above and leave it behind.
+        for (const model of [
+            'AssistantConversation', 'NativeRefreshToken', 'Notification',
+            'PushSubscription', 'UserIdentityLink', 'UserMfaEnrollment', 'UserSession',
+        ]) {
+            expect(ERASED_MODELS).toContain(model);
+        }
+        expect(EXPORTED_MODELS).toContain('AssistantConversation');
+    });
+
     it('classifies every COLUMN, not just every model', () => {
         // A model can gain a second person column — `UserBlock` has two, and
         // `OrgAuditLog` has actor and target. Classifying the model while
         // missing a column would leave that column surviving erasure.
         const missing: string[] = [];
-        for (const d of tenantless) {
+        for (const d of derived) {
             const entry = REGISTRY_BY_MODEL.get(d.model);
             if (!entry) continue;
             for (const col of d.columns) {
@@ -118,11 +147,11 @@ describe('§2 every tenantless person column is classified', () => {
         // at that name next, and it would make the erasure job query a column
         // that is gone.
         const stale: string[] = [];
-        const byModel = new Map(tenantless.map((d) => [d.model, d.columns]));
+        const byModel = new Map(derived.map((d) => [d.model, d.columns]));
         for (const entry of PERSONAL_DATA_REGISTRY) {
             const cols = byModel.get(entry.model);
             if (!cols) {
-                stale.push(`${entry.model} (model absent or now tenant-scoped)`);
+                stale.push(`${entry.model} (model absent)`);
                 continue;
             }
             for (const col of entry.columns) {
@@ -185,7 +214,10 @@ describe('§4 the derived lists are coherent', () => {
     it('credentials are NEVER exported', () => {
         // A downloadable file containing a live refresh token or a reset token
         // is a credential leak, and answers nothing the person asked.
-        for (const model of ['Account', 'AuthSession', 'PasswordResetToken']) {
+        for (const model of [
+            'Account', 'AuthSession', 'PasswordResetToken', 'NativeAuthCode',
+            'NativeRefreshToken', 'PushSubscription', 'UserMfaEnrollment', 'UserSession',
+        ]) {
             expect(EXPORTED_MODELS).not.toContain(model);
             expect(ERASED_MODELS).toContain(model);
         }
@@ -241,6 +273,9 @@ describe('§5 every ERASE entry says HOW, and no RETAIN entry pretends to', () =
             .sort();
         expect(deleted).toEqual([
             'Account',
+            // A tenant column, and still nobody else's: only the person can open
+            // their own assistant conversations.
+            'AssistantConversation',
             // #2671 — the assistant's per-person memory profile. It passes this
             // test's criterion on its face: a remembered point is a statement
             // ABOUT the person, not somebody else's record that happens to name
@@ -270,7 +305,12 @@ describe('§5 every ERASE entry says HOW, and no RETAIN entry pretends to', () =
             // id if pseudonymised, leaving an anonymous reaction nobody can
             // remove and no reader can interpret.
             'ChannelPostReaction',
+            // A read marker, a one-time token: the person's own rows in a farm,
+            // as are Notification, PushSubscription, TaskWatcher and the User*
+            // and Native* rows below. The farm's thread and task are untouched.
+            'ExchangeThreadRead',
             'FeatureFlagCohortMember',
+            'GoogleOAuthState',
             // P8.1 (#2795) — a reaction on a direct message. It passes the
             // criterion on its face, like AssistantMemoryFact: a reaction is a
             // statement BY the person and IS the whole row, so deleting it
@@ -280,6 +320,9 @@ describe('§5 every ERASE entry says HOW, and no RETAIN entry pretends to', () =
             // which leaves an anonymous reaction nobody can remove and the
             // counterparty cannot read.
             'MessageReaction',
+            'NativeAuthCode',
+            'NativeRefreshToken',
+            'Notification',
             'OrgMembership',
             // #3478 — a passkey and the challenge for adding one. Both are the
             // person's own credential artefacts, like PasswordResetToken next
@@ -307,6 +350,7 @@ describe('§5 every ERASE entry says HOW, and no RETAIN entry pretends to', () =
             // undeliverable instruction addressed to a random id, which the
             // summary would then count for ever.
             'PersonPushDeferral',
+            'PushSubscription',
             // P10.5 (#1201) — a person's own referral code, and the fact that a
             // person registered through somebody's link. Neither has a second
             // owner: the inviter sees only a COUNT of attributions, so deleting
@@ -315,7 +359,13 @@ describe('§5 every ERASE entry says HOW, and no RETAIN entry pretends to', () =
             // would leave a live link pointing at nobody.
             'ReferralAttribution',
             'ReferralCode',
+            'TaskWatcher',
             'UserBlock',
+            'UserIdentityLink',
+            'UserInterest',
+            'UserMfaEnrollment',
+            'UserNotificationPreference',
+            'UserSession',
         ]);
     });
 
@@ -384,9 +434,11 @@ describe('§6 the detector can tell a classified column from an unclassified one
     // currently classified — so a green §2 is also what a detector that checks
     // nothing produces.
     const classify = (models: Array<{ model: string; columns: string[] }>) =>
-        models.filter((d) => !REGISTRY_BY_MODEL.has(d.model)).map((d) => d.model);
+        models
+            .filter((d) => !REGISTRY_BY_MODEL.has(d.model) && !(d.model in FARM_RECORD_MODELS))
+            .map((d) => d.model);
 
-    it('catches a new tenantless model with a person column', () => {
+    it('catches a new model with a person column', () => {
         expect(classify([{ model: 'AppealRequest', columns: ['appellantUserId'] }]))
             .toEqual(['AppealRequest']);
     });

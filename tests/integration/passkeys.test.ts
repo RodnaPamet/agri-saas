@@ -20,6 +20,7 @@ import {
     startPasskeySignIn,
     verifyPasskeySignIn,
 } from '@/app-layer/usecases/passkeys';
+import { setEmailProvider, StubEmailProvider } from '@/lib/mailer';
 import { hashForLookup } from '@/lib/security/encryption';
 import { FLAG_UP, newSoftPasskey, softAssertion, softRegistration, type SoftPasskey } from '../helpers/soft-authenticator';
 import { DB_URL, DB_AVAILABLE } from './db-helper';
@@ -59,6 +60,7 @@ describeFn('passkeys (#3478)', () => {
 
     afterAll(async () => {
         await prisma.user.deleteMany({ where: { id: { in: [ALICE, BOB] } } });
+        setEmailProvider(new StubEmailProvider());
         await prisma.$disconnect();
     });
 
@@ -132,5 +134,26 @@ describeFn('passkeys (#3478)', () => {
         await removePasskey(ALICE, view.id);
         expect((await listPasskeys(ALICE)).map((p) => p.id)).not.toContain(view.id);
         expect((await signIn(key)).result).toBeNull(); // a removed passkey signs nobody in
+    }, 60_000);
+
+    it('tells the owner of every change, in their language, and nobody of a refused one', async () => {
+        const outbox = new StubEmailProvider();
+        setEmailProvider(outbox);
+        const { view } = await addPasskey(ALICE); // Bulgarian is the column default
+        await expect(removePasskey(BOB, view.id)).rejects.toMatchObject({ code: 'PASSKEY_NOT_FOUND' });
+        await prisma.user.update({ where: { id: ALICE }, data: { uiLanguage: 'en' } });
+        await removePasskey(ALICE, view.id);
+
+        expect(outbox.sentMessages.map((m) => [m.to, m.subject])).toEqual([
+            [`${ALICE}@example.test`, 'Към акаунта Ви беше добавен passkey'],
+            [`${ALICE}@example.test`, 'A passkey was removed from your account'],
+        ]);
+        expect(outbox.sentMessages[0]!.html).toContain('https://app.agrent.test/account/security');
+    }, 60_000);
+
+    it('a mail that cannot be sent does not undo the change', async () => {
+        setEmailProvider({ send: async () => { throw new Error('mailer down'); } });
+        const { view } = await addPasskey(BOB);
+        expect((await listPasskeys(BOB)).map((p) => p.id)).toContain(view.id);
     }, 60_000);
 });

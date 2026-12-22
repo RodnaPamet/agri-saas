@@ -17,6 +17,9 @@
 import { env } from '@/env';
 import { refreshMicrosoftToken, isTokenExpired, type TokenRefreshResult } from '@/lib/auth/refresh';
 
+/** The consent callback waits on this exchange with a person at the browser. */
+const TOKEN_TIMEOUT_MS = 15_000;
+
 /** Delegated Graph scopes SharePoint needs (beyond the auth-only sign-in set). */
 export const SHAREPOINT_SCOPES = [
     'openid',
@@ -94,6 +97,7 @@ export async function exchangeCodeForSharePointToken(
             redirect_uri: opts.redirectUri,
             scope: SHAREPOINT_SCOPES.join(' '),
         }),
+        signal: AbortSignal.timeout(TOKEN_TIMEOUT_MS),
     });
     if (!res.ok) throw new Error(`SharePoint code exchange failed: ${res.status}`);
     const data = (await res.json()) as { access_token: string; refresh_token?: string; expires_in: number };

@@ -22,8 +22,14 @@ import {
     updateEntraGroupMapping,
     deleteEntraGroupMapping,
 } from '@/app-layer/usecases/entra-group-mappings';
+import { getPermissionsForRole } from '@/lib/permissions';
 
-const admin = { tenantId: 't1', userId: 'u1', permissions: { canAdmin: true } } as any;
+const admin = {
+    tenantId: 't1',
+    userId: 'u1',
+    permissions: { canAdmin: true },
+    appPermissions: getPermissionsForRole('ADMIN'),
+} as any;
 const reader = { tenantId: 't1', userId: 'u2', permissions: { canAdmin: false } } as any;
 const GUID = '11111111-1111-4111-8111-111111111111';
 

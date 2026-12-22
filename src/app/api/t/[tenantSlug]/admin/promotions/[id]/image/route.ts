@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { UPLOAD_LIMIT } from '@/lib/security/rate-limit';
 import { requirePermission } from '@/lib/security/permission-middleware';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { jsonResponse } from '@/lib/api-response';
@@ -56,6 +57,7 @@ export const POST = withApiErrorHandling(
         const { mediaUrl } = await uploadPromotionImage(id, buf);
         return jsonResponse({ mediaUrl }, { status: 201 });
     }),
+    { rateLimit: { config: UPLOAD_LIMIT, scope: 'promotion-image-upload' } },
 );
 
 export const DELETE = withApiErrorHandling(

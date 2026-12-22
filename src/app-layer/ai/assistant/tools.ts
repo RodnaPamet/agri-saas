@@ -80,6 +80,7 @@ import { listTasks } from '@/app-layer/usecases/task';
 import { getSoilSection } from '@/app-layer/usecases/knowledge';
 import { SOIL_SECTION_IDS, soilLanguage } from '@/lib/knowledge/soil-guide';
 import type { RequestContext } from '@/app-layer/types';
+import { sanitizeUntrusted } from '@/app-layer/ai/safety/sanitize-untrusted';
 import type { AiToolDef } from '@/app-layer/ai/provider/types';
 import { oneCropProblem, resolvePlace } from './place';
 import { buildDiaryOffer, DiaryDocumentOfferSchema, OfferDiaryDocumentArgs, type DiaryDocumentOffer } from './documents';
@@ -121,6 +122,16 @@ export function withoutRoutes(result: unknown): unknown {
             return rest;
         }),
     };
+}
+
+/**
+ * Text another farm wrote, on its way to this farm's model. It is read as
+ * data: it cannot open or close one of the prompt's own blocks, and a line
+ * shaped like an instruction is replaced. The prompt says the rest, because
+ * these patterns are English and a listing is usually not.
+ */
+function fromAnotherFarm(text: string): string {
+    return sanitizeUntrusted(neutraliseFence(text));
 }
 
 export interface ToolOutcome {
@@ -1300,13 +1311,16 @@ export const ASSISTANT_TOOLS: Readonly<Record<string, AssistantTool>> = {
                     pricePerTonne: pub.pricePerTonne,
                     priceCurrency: pub.priceCurrency,
                     regionName: pub.regionName,
-                    seller: pub.sellerDisplayName,
+                    seller:
+                        typeof pub.sellerDisplayName === 'string'
+                            ? fromAnotherFarm(pub.sellerDisplayName)
+                            : null,
                     farmHandle: pub.farmHandle,
                     isOwn: pub.isOwn,
                     expiresAt: pub.expiresAt,
                     description:
                         typeof pub.description === 'string'
-                            ? pub.description.slice(0, 160)
+                            ? fromAnotherFarm(pub.description.slice(0, 160))
                             : null,
                 };
             }),

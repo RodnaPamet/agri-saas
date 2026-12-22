@@ -40,6 +40,7 @@
 import { randomBytes } from 'node:crypto';
 
 import { prisma } from '@/lib/prisma';
+import type { SessionFactors } from '@/lib/auth/mfa-requirement';
 import { logger } from '@/lib/observability/logger';
 
 // ─── Header capture ─────────────────────────────────────────────────
@@ -112,6 +113,10 @@ export interface RecordSessionInput {
     tenantId: string | null;
     /** Token expiry pulled from NextAuth's session config. */
     expiresAt: Date;
+    /** Second factors presented as part of THIS sign-in (the Apple ticket). */
+    mfaEnrollmentIds?: string[];
+    /** Signed in with a passkey: every farm's factor is presented (#3478). */
+    mfaByPasskey?: boolean;
 }
 
 export interface RecordedSession {
@@ -204,6 +209,8 @@ export async function recordNewSession(
                 ipAddress: pickIp(headers),
                 userAgent: pickUserAgent(headers),
                 expiresAt: effectiveExpiry,
+                mfaEnrollmentIds: input.mfaEnrollmentIds ?? [],
+                mfaByPasskey: input.mfaByPasskey ?? false,
             },
             select: { id: true },
         });
@@ -265,14 +272,13 @@ export interface VerifyResult {
     revoked: boolean;
     /** Non-null when we actually found the row. */
     rowId: string | null;
+    /** The second factors this session has presented. Set when the row is live. */
+    factors?: SessionFactors;
     /**
-     * When the session was SIGNED IN, i.e. when the row was minted. Present
-     * only when the row was found and is live. A native bearer anchors its
-     * per-farm second-factor check on it (#3199): every refresh keeps the same
-     * row, so this is the bearer's equivalent of a cookie token's sign-in
-     * `iat`, which a freshly minted access token does not carry.
+     * The lookup itself failed, so "which factors" is UNKNOWN rather than
+     * "none". A caller keeps the answer it already had.
      */
-    createdAt?: Date;
+    unavailable?: true;
 }
 
 const TOUCH_INTERVAL_MS = 5 * 60 * 1000;
@@ -297,7 +303,8 @@ export async function verifyAndTouchSession(
                 revokedAt: true,
                 lastActiveAt: true,
                 expiresAt: true,
-                createdAt: true,
+                mfaEnrollmentIds: true,
+                mfaByPasskey: true,
             },
         });
         if (!row) return { revoked: false, rowId: null };
@@ -331,14 +338,44 @@ export async function verifyAndTouchSession(
                 data: { lastActiveAt: new Date(now) },
             });
         }
-        return { revoked: false, rowId: row.id, createdAt: row.createdAt };
+        return {
+            revoked: false,
+            rowId: row.id,
+            factors: { enrollmentIds: row.mfaEnrollmentIds, byPasskey: row.mfaByPasskey },
+        };
     } catch (err) {
         logger.warn('session-tracker: verify/touch failed', {
             component: 'session-tracker',
             error: err instanceof Error ? err.message : String(err),
         });
-        return { revoked: false, rowId: null };
+        return { revoked: false, rowId: null, unavailable: true };
     }
+}
+
+/**
+ * Record that THIS session presented the code of one enrolment.
+ *
+ * Returns false when there is no live row to record it on. The caller must
+ * then ask for a new sign-in: with nothing recorded, the farm would go on
+ * being owed after a correct code. Presenting the same factor twice is fine.
+ */
+export async function recordSecondFactor(input: {
+    sessionId: string;
+    userId: string;
+    enrollmentId: string;
+}): Promise<boolean> {
+    const live = { sessionId: input.sessionId, userId: input.userId, revokedAt: null };
+    // `push` is one atomic array append, so two farms answered at once both
+    // stay recorded.
+    const added = await prisma.userSession.updateMany({
+        where: { ...live, NOT: { mfaEnrollmentIds: { has: input.enrollmentId } } },
+        data: { mfaEnrollmentIds: { push: input.enrollmentId } },
+    });
+    if (added.count > 0) return true;
+    const already = await prisma.userSession.count({
+        where: { ...live, mfaEnrollmentIds: { has: input.enrollmentId } },
+    });
+    return already > 0;
 }
 
 export interface RevokeResult {
@@ -347,6 +384,39 @@ export interface RevokeResult {
     /** The sessionId we revoked, for audit + UI confirmation. */
     sessionId: string | null;
     userId: string | null;
+}
+
+/**
+ * End the session a web sign-out leaves behind.
+ *
+ * Clearing the cookie only makes this browser forget it: the row stayed live,
+ * so the device list went on showing it and any other copy of the cookie went
+ * on working until it expired.
+ *
+ * A row the PHONE APP still hangs from is left alone. The system-browser
+ * sign-in and the webview adopt both share one row between a cookie and a
+ * token pair, on purpose, so revoking it here would sign the app out because
+ * somebody signed out of a browser. Such a row is ended by the app's own
+ * sign-out, or from «Моите устройства». The condition is in the WHERE, so it is
+ * judged by the statement that writes.
+ */
+export async function endSignedOutSession(input: {
+    sessionId: string;
+    userId: string;
+}): Promise<boolean> {
+    const now = new Date();
+    const { count } = await prisma.userSession.updateMany({
+        where: {
+            sessionId: input.sessionId,
+            userId: input.userId,
+            revokedAt: null,
+            refreshTokens: {
+                none: { consumedAt: null, revokedAt: null, expiresAt: { gt: now } },
+            },
+        },
+        data: { revokedAt: now, revokedReason: 'user:sign-out' },
+    });
+    return count > 0;
 }
 
 /**

@@ -575,6 +575,7 @@ executorRegistry.register('data-lifecycle', async (payload) => {
         purgeSoftDeletedOlderThan,
         purgeExpiredEvidenceOlderThan,
         runRetentionSweep,
+        purgeIntegrationWebhookEvents,
     } = await import('./data-lifecycle');
 
     const purgeResults = await purgeSoftDeletedOlderThan({
@@ -589,18 +590,22 @@ executorRegistry.register('data-lifecycle', async (payload) => {
         tenantId: payload.tenantId,
         dryRun: payload.dryRun,
     });
+    const webhookPurge = await purgeIntegrationWebhookEvents({
+        tenantId: payload.tenantId,
+        dryRun: payload.dryRun,
+    });
 
     const totalScanned = purgeResults.reduce((s, r) => s + r.scanned, 0)
-        + evidencePurge.scanned
+        + evidencePurge.scanned + webhookPurge.scanned
         + retentionResults.reduce((s, r) => s + r.scanned, 0);
     const totalActioned = purgeResults.reduce((s, r) => s + r.purged, 0)
-        + evidencePurge.purged
+        + evidencePurge.purged + webhookPurge.purged
         + retentionResults.reduce((s, r) => s + r.expired, 0);
 
     return makeResult(
         'data-lifecycle', startedAt, startMs,
         totalScanned, totalActioned, 0,
-        { purgeResults, evidencePurge, retentionResults },
+        { purgeResults, evidencePurge, retentionResults, webhookPurge },
     );
 });
 

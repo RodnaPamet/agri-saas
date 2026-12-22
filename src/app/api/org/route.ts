@@ -13,9 +13,7 @@
  *
  * Self-service org creation is open to any authenticated user — the
  * creator just gets their own org with no privilege over anyone else's
- * tenants. A future iteration could platform-admin-gate this; the
- * standard `API_MUTATION_LIMIT` from `withApiErrorHandling` already
- * caps spam.
+ * tenants. `FARM_CREATE_LIMIT` caps how fast one person can make them.
  */
 import { NextResponse } from 'next/server';
 import { Prisma } from '@prisma/client';
@@ -28,6 +26,7 @@ import { CreateOrganizationInput } from '@/app-layer/schemas/organization.schema
 import { provisionOrgAdminToTenants } from '@/app-layer/usecases/org-provisioning';
 import { seedDefaultOrgDashboard } from '@/app-layer/usecases/org-dashboard-presets';
 import { ConflictError } from '@/lib/errors/types';
+import { FARM_CREATE_LIMIT } from '@/lib/security/rate-limit';
 
 export const POST = withApiErrorHandling(
     withValidatedBody(CreateOrganizationInput, async (_req, _ctx, body) => {
@@ -85,6 +84,7 @@ export const POST = withApiErrorHandling(
             throw err;
         }
     }),
+    { rateLimit: { config: FARM_CREATE_LIMIT, scope: 'org-create' } },
 );
 
 export const GET = withApiErrorHandling(async () => {

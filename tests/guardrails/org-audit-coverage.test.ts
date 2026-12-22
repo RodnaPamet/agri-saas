@@ -49,11 +49,16 @@ const APPEND_ORG_AUDIT_RE = /\bappendOrgAuditEntry\s*\(/;
 /**
  * Files that mutate OrgMembership but legitimately don't need to
  * emit org audit (e.g. read-only helpers, schema-management
- * scripts). Must include a `reason`. Empty today — every mutation
- * path is privilege-affecting and must audit.
+ * scripts). Must include a `reason`.
  */
 const EXEMPT_FILES: ReadonlyArray<{ file: string; reason: string }> = [
-    // No exemptions today.
+    {
+        file: 'src/app-layer/usecases/account-erasure.ts',
+        reason:
+            'Deletes the invitations addressed to a person whose account is being erased. ' +
+            'No privilege is granted or removed (an unredeemed invite gives none), and an ' +
+            'org audit row about it would record the very address the erasure removes.',
+    },
 ];
 
 /**
@@ -111,7 +116,7 @@ function findOrgInviteMutators(): { file: string; relPath: string; src: string }
  * Is this file exempt from the org-audit requirement?
  *
  * The list is a parameter with a default rather than a closed-over const, so
- * the behaviour can be exercised while EXEMPT_FILES is empty. Without that,
+ * the behaviour can be exercised whatever EXEMPT_FILES holds. With an empty list,
  * `isExempt` returns false for every input, `return false` reproduces it
  * exactly, and there is no assertion that can tell the real implementation
  * from a gutted one — which is what `selector-teeth` reported (#971).
@@ -154,28 +159,25 @@ function readAllUsecaseSources(): string {
 // ─── Tests ────────────────────────────────────────────────────────
 
 describe('Epic B — org audit coverage guardrail', () => {
-    it('control: the exemption mechanism selects, and is empty today', () => {
-        // `selector-teeth` (#971) reported `isExempt` surviving every FALSY
-        // gut. That is not a hole, and it is barely a mutation: EXEMPT_FILES
-        // is empty ("No exemptions today"), so the real function already
-        // returns false for every input. Gutting it to `false` reproduces
-        // the original behaviour exactly.
-        //
-        // The truthy direction — the dangerous one, where every hit is waved
-        // through — is already caught by the ratchets below.
-        //
-        // So this pins the MECHANISM rather than today's emptiness: the
-        // moment an exemption is added, it must match that file and only
-        // that file. A collapsed `isExempt` would otherwise exempt the whole
-        // scan the first time the list gains an entry.
-        // An honest record of today: nothing is exempt.
-        expect(EXEMPT_FILES).toEqual([]);
+    it('control: the exemption mechanism selects, and the list is the known one', () => {
+        // Pinned exactly: an exemption is a decision about compliance
+        // evidence, so adding one has to change this line too.
+        expect(EXEMPT_FILES.map((e) => e.file)).toEqual([
+            'src/app-layer/usecases/account-erasure.ts',
+        ]);
+        // It covers invitations only: an exempt file that touched memberships
+        // would be a privilege change with no record.
+        for (const { file } of EXEMPT_FILES) {
+            const src = fs.readFileSync(path.join(REPO_ROOT, file), 'utf8');
+            expect(ORG_INVITE_MUTATION_RE.test(src)).toBe(true);
+            expect(ORG_MEMBERSHIP_MUTATION_RE.test(src)).toBe(false);
+        }
         expect(isExempt('src/anything/at/all.ts')).toBe(false);
 
         // And the MECHANISM, exercised through `isExempt` itself against a
         // probe list. This is the assertion that has teeth: a collapsed
         // `isExempt` fails the first line, where asserting only against the
-        // empty real list could not tell it from the original.
+        // real list alone could not tell it from the original.
         const probe = [{ file: 'src/probe/only.ts', reason: 'control' }];
         expect(isExempt('src/probe/only.ts', probe)).toBe(true);
         expect(isExempt('src/probe/other.ts', probe)).toBe(false);
@@ -197,11 +199,9 @@ describe('Epic B — org audit coverage guardrail', () => {
         '%s emits appendOrgAuditEntry alongside its OrgMembership mutation',
         (relPath, hit) => {
             if (!APPEND_ORG_AUDIT_RE.test(hit.src)) {
-                const exemptHint = EXEMPT_FILES.length === 0
-                    ? '\n\n  (No exemptions exist today. Every OrgMembership ' +
-                      'mutation is a privilege-affecting change that must leave ' +
-                      'durable audit evidence under SOC 2 CC6.1.)'
-                    : '';
+                const exemptHint =
+                    '\n\n  (Every OrgMembership mutation is a privilege-affecting ' +
+                    'change that must leave durable audit evidence under SOC 2 CC6.1.)';
                 throw new Error(
                     [
                         `Org audit coverage gap.`,

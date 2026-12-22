@@ -20,11 +20,17 @@ export interface MfaChallengeResult {
     success: boolean;
     message: string;
     remaining?: number;
+    /** On success, the enrolment whose code was accepted. */
+    enrollmentId?: string;
 }
 
 /**
  * Verifies a TOTP code during the MFA login challenge.
- * On success, updates lastChallengeAt so JWT callback can clear mfaPending.
+ *
+ * On success the CALLER records `enrollmentId` on the session that presented
+ * the code (`recordSecondFactor`, or `recordNewSession` where the session
+ * starts here): that record is what satisfies the farm. `lastChallengeAt` is
+ * the person's history and satisfies nothing.
  */
 export async function verifyMfaChallenge(
     userId: string,
@@ -117,6 +123,7 @@ export async function verifyMfaChallenge(
     return {
         success: true,
         message: 'MFA verification successful',
+        enrollmentId: enrollment.id,
     };
 }
 

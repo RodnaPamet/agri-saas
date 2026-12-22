@@ -153,3 +153,19 @@ describe('bypass', () => {
         }
     });
 });
+
+describe('callers with no bearer', () => {
+    const anonymous = (ip: string) =>
+        new NextRequest('http://localhost:3000/api/stripe/webhook', {
+            method: 'POST',
+            headers: { 'x-forwarded-for': ip },
+        });
+
+    it('one address spending its budget leaves another sender untouched', async () => {
+        for (let i = 0; i < SCIM_LIMIT.maxAttempts; i++) {
+            expect((await checkScimRateLimit(anonymous('203.0.113.50'))).ok).toBe(true);
+        }
+        expect((await checkScimRateLimit(anonymous('203.0.113.50'))).ok).toBe(false);
+        expect((await checkScimRateLimit(anonymous('203.0.113.51'))).ok).toBe(true);
+    });
+});
