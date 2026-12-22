@@ -201,9 +201,12 @@ describe('SmartDefaultsBanner — «Обясни» (#3773)', () => {
         await userEvent.click(screen.getByRole('button'));
         expect(await screen.findByText('Четири топли и мокри дни подред.')).toBeInTheDocument();
         expect(screen.getByText('4 мм дъжд')).toBeInTheDocument();
-        expect(mockApiPost).toHaveBeenCalledWith('/api/t/ferma/locations/loc1/warning-explanation', {
-            kind: 'DISEASE_RISK',
-        });
+        expect(mockApiPost).toHaveBeenCalledWith(
+            '/api/t/ferma/locations/loc1/warning-explanation',
+            { kind: 'DISEASE_RISK' },
+            undefined,
+            { signal: expect.any(Object) },
+        );
     });
 
     it('sends nothing when the person does not agree to AI', async () => {

@@ -180,7 +180,10 @@ export interface AiCompleteOptions<T = unknown> {
      * blocked «Обясни» for an hour while the screen said «опитайте след
      * малко»). A cached answer this refuses is ignored on the way out too.
      */
-    cacheIf?: (completion: AiCompletion<T>) => boolean;
+    // Method syntax on purpose: a property typed `(c: AiCompletion<T>) => …`
+    // makes the options invariant in T, and every `AiCompleteOptions<T>` →
+    // `AiCompleteOptions<unknown>` hand-off (cache, providers) stops compiling.
+    cacheIf?(completion: AiCompletion<T>): boolean;
 
     // ── Guardrail hints (feat/ai-guardrails) ─────────────────────────
     // Consumed by `completeWithRouting`, ignored by the providers. All
