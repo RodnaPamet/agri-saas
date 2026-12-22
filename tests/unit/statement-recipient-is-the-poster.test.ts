@@ -117,7 +117,8 @@ describe('the content statement goes to the poster (#1690)', () => {
         // Only OWNERs who are ACTIVE are asked for — never every member.
         expect(membershipFindMany).toHaveBeenCalledWith(
             expect.objectContaining({
-                where: { tenantId: 't-farm', role: 'OWNER', status: 'ACTIVE' },
+                // Never an erased sole owner (its row stays ACTIVE).
+                where: { tenantId: 't-farm', role: 'OWNER', status: 'ACTIVE', user: { pseudonymisedAt: null } },
             }),
         );
         // The singular form is the oldest owner — the same answer the DM

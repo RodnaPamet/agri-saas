@@ -66,6 +66,7 @@ import { registerFarmClaimsAdminPaths } from './farm-claims-admin.paths';
 import { registerAgroCalendarAdminPaths } from './agro-calendar-admin.paths';
 import { registerAgriEventsAdminPaths } from './agri-events-admin.paths';
 import { registerModerationConsolePaths } from './moderation-console.paths';
+import { registerModerationEvidencePaths } from './moderation-evidence.paths';
 import { registerFeatureFlagsAdminPaths } from './feature-flags-admin.paths';
 import { registerLaunchAdminPaths } from './launch-admin.paths';
 import { registerAccessKeyPaths } from './access-keys.paths';
@@ -167,6 +168,7 @@ export function registerAllPaths(registry: OpenAPIRegistry): void {
     registerAgroCalendarAdminPaths(registry);
     registerAgriEventsAdminPaths(registry);
     registerModerationConsolePaths(registry);
+    registerModerationEvidencePaths(registry);
     registerFeatureFlagsAdminPaths(registry);
     registerLaunchAdminPaths(registry);
     registerAccessKeyPaths(registry);

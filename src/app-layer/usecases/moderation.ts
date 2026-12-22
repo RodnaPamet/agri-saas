@@ -55,7 +55,7 @@ import {
     withdrawFarmPublicationOnTx,
 } from './public-farm-profile';
 import { appendPlatformAuditEntry } from '@/lib/audit/platform-audit-writer';
-import { codedBadRequest, codedConflict } from '@/lib/errors/types';
+import { codedBadRequest, codedConflict, codedNotFound } from '@/lib/errors/types';
 import { sanitizePlainText } from '@/lib/security/sanitize';
 import { logger } from '@/lib/observability/logger';
 import { moderatorRefFor, actorUserIdFor, type ModerationActor } from '@/lib/auth/platform-admin';
@@ -114,6 +114,12 @@ export interface QueuedNotice {
      * name and address and flags `handleChanged` when they differ.
      */
     farm: { displayName: string | null; handle: string | null; handleChanged: boolean } | null;
+    /**
+     * The newest decision recorded on this notice, or NULL while undecided.
+     * Its `id` is what «Възстанови» and the statement form ask for, and until
+     * #3758's review nothing on the page showed it.
+     */
+    latestAction: { id: string; actionKind: string } | null;
 }
 
 /**
@@ -242,6 +248,20 @@ export async function listNotices(opts: {
         subjectCounts.map((c) => [countKey(c.subjectKind, c.subjectId), c._count._all]),
     );
 
+    // The newest action per notice, ONE query for the page on the
+    // `[reportId]` index — `distinct` keeps the first row per report under the
+    // ordering, so the take is bounded by the page.
+    const actions = rows.length
+        ? await prisma.moderationAction.findMany({
+            where: { reportId: { in: rows.map((r) => r.id) } },
+            orderBy: [{ reportId: 'asc' }, { createdAt: 'desc' }, { id: 'desc' }],
+            distinct: ['reportId'],
+            select: { id: true, reportId: true, actionKind: true },
+            take: rows.length,
+        })
+        : [];
+    const actionByReport = new Map(actions.map((a) => [a.reportId, a]));
+
     return rows.map((r) => ({
         id: r.id,
         createdAt: r.createdAt,
@@ -258,6 +278,9 @@ export async function listNotices(opts: {
          */
         subjectNoticeCount: bySubject.get(countKey(r.subjectKind, r.subjectId)) ?? 1,
         farm: farmFor(r),
+        latestAction: actionByReport.has(r.id)
+            ? { id: actionByReport.get(r.id)!.id, actionKind: actionByReport.get(r.id)!.actionKind }
+            : null,
         snapshot: byReport.has(r.id)
             ? {
                 capturedAt: byReport.get(r.id)!.capturedAt,
@@ -1301,7 +1324,10 @@ export async function restoreRemovedContent(input: {
     // admin is entitled to that difference, where a public route would be an
     // enumeration oracle.
     if (!action) {
-        throw codedBadRequest(
+        // A 404 on BOTH doors (#3758 review): the body was well-formed and the
+        // id names nothing. It is THROWN, never reported as a null id — a NULL
+        // `restoreActionId` means "already visible", which is a success.
+        throw codedNotFound(
             'MODERATION_ACTION_NOT_FOUND',
             'That moderation action was not found.',
         );

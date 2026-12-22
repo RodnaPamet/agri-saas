@@ -56,6 +56,7 @@ import {
 } from '@/lib/audit/platform-audit-writer';
 import { moderatorRefFor, actorUserIdFor, type ModerationActor } from '@/lib/auth/platform-admin';
 import { queueStatementForAction } from './statement-queue';
+import { lockUserRow } from './account-erasure';
 import { withdrawFarmPublicationOnTx } from './public-farm-profile';
 import { sanitizePlainText } from '@/lib/security/sanitize';
 
@@ -204,7 +205,9 @@ async function withdrawSoleOwnerFarmPagesOnTx(tx: TxClient, userId: string): Pro
             role: 'OWNER',
             status: 'ACTIVE',
             userId: { not: userId },
-            user: { suspendedAt: null },
+            // An erased sole owner's row stays ACTIVE (last-OWNER trigger);
+            // nobody answers for the page through it.
+            user: { suspendedAt: null, pseudonymisedAt: null },
         },
         select: { tenantId: true },
         take: 1000,
@@ -410,6 +413,9 @@ export async function liftSuspension(input: {
     readonly actor: ModerationActor;
 }): Promise<LiftSuspensionResult> {
     const result = await prisma.$transaction(async (tx) => {
+        // The erasure's row lock, first — a lift that stops a moderation
+        // erasure must not race the sweep (see `eraseAccount`).
+        await lockUserRow(tx, input.userId);
         const existing = await tx.user.findUnique({
             where: { id: input.userId },
             select: {

@@ -69,6 +69,14 @@ const QueuedNotice = z
                 description:
                     'For a PROFILE notice, the farm a decision would ACT ON — the one its handle named when the notice was filed — as it stands now: its current public name and address. `handleChanged` is true when that address is no longer the `subjectId` the notifier reported, i.e. the farm renamed and the old address may now belong to a different farm, so a moderator must not judge the page at `/f/{subjectId}`. NULL for every other kind, and for a page that was not live when the notice was filed (a removal of such a notice refuses `MODERATION_SUBJECT_GONE`).',
             }),
+        latestAction: z
+            .object({ id: z.string(), actionKind: z.string() })
+            .nullable()
+            .openapi({
+                description:
+                    'The newest decision recorded on this notice, or NULL while it is undecided. '
+                    + 'Its `id` is the action id the restore and statement forms ask for.',
+            }),
     })
     .openapi('QueuedModerationNotice');
 
@@ -244,10 +252,10 @@ export function registerModerationConsolePaths(registry: OpenAPIRegistry): void 
             + 'records. Moving the notice back to RECEIVED would put a decided notice into '
             + 'the triage queue and ask a moderator to decide it again.'
             + '\n\n**`restored: false` is a SUCCESS.** The usecase is idempotent, so '
-            + 'restoring something already visible reports `false` with a real '
-            + '`restoreActionId` — a client treating that as an error would make a double '
-            + 'submit read as a failure. A NULL `restoreActionId` is the error, and it is a '
-            + '404.'
+            + 'restoring something already visible answers 200 with `restored: false` and a '
+            + 'NULL `restoreActionId` (nothing was written) — a client treating that as an '
+            + 'error would make a double submit read as a failure. An action that does not '
+            + 'exist is 404 `MODERATION_ACTION_NOT_FOUND`.'
             + TWO_DOORS,
         tags: ['Admin'],
         params: TenantParams,
@@ -260,7 +268,8 @@ export function registerModerationConsolePaths(registry: OpenAPIRegistry): void 
             }),
         }),
         extraResponses: codedErrorResponses({
-            400: 'INVALID_JSON or INVALID_BODY.',
+            400: 'INVALID_JSON, INVALID_BODY, MODERATION_ACTION_NOT_REVERSIBLE or '
+                + 'MODERATION_SUBJECT_GONE.',
             404: 'MODERATION_ACTION_NOT_FOUND, or not the platform-support tenant.',
         }),
         success: {

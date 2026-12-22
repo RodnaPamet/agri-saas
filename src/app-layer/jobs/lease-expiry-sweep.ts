@@ -109,7 +109,8 @@ export async function runLeaseExpirySweep(
                 // 2 — recipients: active OWNER/ADMIN per tenant (one batched query).
                 const tenantIds = [...new Set(leases.map((l) => l.tenantId))];
                 const memberships = await prisma.tenantMembership.findMany({
-                    where: { tenantId: { in: tenantIds }, status: 'ACTIVE', role: { in: ['OWNER', 'ADMIN'] } },
+                    // Never an erased account (its sole-owner row stays ACTIVE).
+                    where: { tenantId: { in: tenantIds }, status: 'ACTIVE', role: { in: ['OWNER', 'ADMIN'] }, user: { pseudonymisedAt: null } },
                     select: {
                         tenantId: true,
                         userId: true,

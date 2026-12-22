@@ -432,7 +432,8 @@ export async function resolveContentRecipients(
             });
             if (!brand) return one(missingRow(subjectKind, subjectId));
             const owners = await prisma.tenantMembership.findMany({
-                where: { tenantId: brand.tenantId, role: 'OWNER', status: 'ACTIVE' },
+                // Never an erased sole owner (its row stays ACTIVE).
+                where: { tenantId: brand.tenantId, role: 'OWNER', status: 'ACTIVE', user: { pseudonymisedAt: null } },
                 orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
                 select: { userId: true },
                 // A farm has a handful of owners at most; the bound is a

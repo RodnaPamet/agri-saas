@@ -9,6 +9,9 @@
  * first.
  *
  * One helper, because the check was missing from each producer separately.
+ * It also leaves out an erased person (`User.pseudonymisedAt`): a farm's only
+ * owner keeps an ACTIVE, emptied membership after an erasure (the last-OWNER
+ * trigger refuses to end it), so `status` alone would still name them.
  */
 import type { PrismaClient } from '@prisma/client';
 
@@ -59,7 +62,7 @@ export async function loadActiveRecipients(
         // person belongs to a handful of farms, and naming both columns would
         // need two unbounded `IN` lists in one statement.
         const rows = await db.tenantMembership.findMany({
-            where: { userId: { in: ids.slice(i, i + CHUNK) }, status: 'ACTIVE' },
+            where: { userId: { in: ids.slice(i, i + CHUNK) }, status: 'ACTIVE', user: { pseudonymisedAt: null } },
             select: {
                 tenantId: true,
                 userId: true,
@@ -81,7 +84,7 @@ export async function findActiveRecipient(
     userId: string,
 ): Promise<ActiveRecipient | null> {
     const row = await db.tenantMembership.findFirst({
-        where: { tenantId, userId, status: 'ACTIVE' },
+        where: { tenantId, userId, status: 'ACTIVE', user: { pseudonymisedAt: null } },
         select: { user: { select: { id: true, email: true, name: true, uiLanguage: true } } },
     });
     return row?.user ?? null;
