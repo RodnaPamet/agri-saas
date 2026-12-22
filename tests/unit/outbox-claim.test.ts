@@ -109,8 +109,9 @@ describe('the outbox claim', () => {
         expect(mockedSend).not.toHaveBeenCalled();
         expect(result.sent).toBe(0);
         expect(result.skipped).toBe(1);
-        // And it must not be written as SENT on the strength of a claim it lost.
-        expect(mockPrisma.notificationOutbox.update).not.toHaveBeenCalled();
+        // And it must not be written as SENT on the strength of a claim it lost:
+        // the claim is the only write.
+        expect(mockPrisma.notificationOutbox.updateMany).toHaveBeenCalledTimes(1);
     });
 
     it('claims on BOTH status and attempts, not on id alone', async () => {
@@ -154,7 +155,7 @@ describe('the outbox claim', () => {
 
         await processOutbox();
 
-        const sentUpdate = mockPrisma.notificationOutbox.update.mock.calls[0][0];
+        const sentUpdate = mockPrisma.notificationOutbox.updateMany.mock.calls[1][0];
         expect(sentUpdate.data.status).toBe('SENT');
         expect(sentUpdate.data).not.toHaveProperty('attempts');
     });
@@ -177,10 +178,30 @@ describe('the outbox claim', () => {
 
         await processOutbox({ maxAttempts: 3 });
 
-        const failUpdate = mockPrisma.notificationOutbox.update.mock.calls[0][0];
+        const failUpdate = mockPrisma.notificationOutbox.updateMany.mock.calls[1][0];
         expect(failUpdate.data).not.toHaveProperty('attempts');
         expect(failUpdate.data.status).toBe('PENDING'); // 1 of 3 — still retryable
         expect(failUpdate.data.lastError).toContain('550');
+    });
+});
+
+describe('a row deleted mid-send (erasure) does not abort the batch', () => {
+    it('marks with updateMany, so a vanished row is a zero count, and the next row is still sent', async () => {
+        mockPrisma.notificationOutbox.findMany.mockResolvedValue([row(), row({ id: 'row-2' })]);
+        // Claim row-1, mark row-1 (gone: 0), claim row-2, mark row-2.
+        mockPrisma.notificationOutbox.updateMany
+            .mockResolvedValueOnce({ count: 1 })
+            .mockResolvedValueOnce({ count: 0 })
+            .mockResolvedValueOnce({ count: 1 })
+            .mockResolvedValueOnce({ count: 1 });
+        // What `update` does on a missing row: P2025. Code using it would throw
+        // into its own catch, and from there out of the batch.
+        mockPrisma.notificationOutbox.update.mockRejectedValue(new Error('Record to update not found.'));
+
+        const result = await processOutbox();
+
+        expect(mockedSend).toHaveBeenCalledTimes(2);
+        expect(result.sent).toBe(2);
     });
 });
 

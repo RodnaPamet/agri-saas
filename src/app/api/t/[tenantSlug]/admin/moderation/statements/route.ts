@@ -2,7 +2,7 @@ import { NextRequest } from 'next/server';
 
 import { listUndeliveredStatements, queueStatement } from '@/app-layer/usecases/moderation';
 import { jsonResponse } from '@/lib/api-response';
-import { assertPlatformSupport } from '@/lib/auth/platform-support';
+import { assertModerationConsolePerson } from '@/lib/auth/moderation-console-gate';
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { codedBadRequest } from '@/lib/errors/types';
 import { QueueStatementSchema } from '@/lib/schemas';
@@ -65,7 +65,7 @@ export const GET = withApiErrorHandling(
     requirePermission<{ tenantSlug: string }>(
         'admin.manage',
         async (req: NextRequest, _routeArgs, ctx) => {
-            assertPlatformSupport(ctx);
+            assertModerationConsolePerson(ctx);
             const url = new URL(req.url);
             // The shared parser: `??` does not catch NaN and `take: NaN`
             // reaches Prisma as a 500 on `?limit=abc`.
@@ -79,7 +79,7 @@ export const POST = withApiErrorHandling(
     requirePermission<{ tenantSlug: string }>(
         'admin.manage',
         async (req: NextRequest, _routeArgs, ctx) => {
-            assertPlatformSupport(ctx);
+            assertModerationConsolePerson(ctx);
 
             let raw: unknown;
             try {

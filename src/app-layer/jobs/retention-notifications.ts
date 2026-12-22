@@ -201,6 +201,8 @@ export async function runEvidenceRetentionNotifications(
                         tenantId: ev.tenantId,
                         status: 'ACTIVE',
                         role: { in: ['OWNER', 'ADMIN', 'EDITOR'] },
+                        // An erased sole owner keeps an ACTIVE membership.
+                        user: { pseudonymisedAt: null },
                     },
                     // `uiLanguage` — the expiry notice is written in each
                     // RECIPIENT's language (#694).

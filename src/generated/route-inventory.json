@@ -35,6 +35,11 @@
       "documented": true
     },
     {
+      "path": "/api/account/ai-consent/extra-data",
+      "status": "live",
+      "documented": true
+    },
+    {
       "path": "/api/account/assistant-conversations",
       "status": "live",
       "documented": true
@@ -207,6 +212,11 @@
     },
     {
       "path": "/api/admin/moderation/notices",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/admin/moderation/notices/{noticeId}/snapshot",
       "status": "live",
       "documented": true
     },
@@ -1129,6 +1139,11 @@
     },
     {
       "path": "/api/t/{tenantSlug}/admin/moderation/notices",
+      "status": "live",
+      "documented": true
+    },
+    {
+      "path": "/api/t/{tenantSlug}/admin/moderation/notices/{noticeId}/snapshot",
       "status": "live",
       "documented": true
     },

@@ -23,6 +23,8 @@ import {
 } from '@/lib/knowledge/soil-guide';
 import { scanForUnregisteredRegulatedContent } from '../../scripts/rag/dose-phi-guard';
 import { runTool, SOIL_GUIDE_ROUTE, TOOL_RESULT_MAX_CHARS } from '@/app-layer/ai/assistant/tools';
+/** The second AI switch on: these suites test what the tools do once allowed. */
+const FULL_TOOL_ACCESS = { farmData: true } as const;
 import { getSoilGuide } from '@/app-layer/usecases/knowledge';
 
 const LANGS: readonly SoilLanguage[] = ['bg', 'en'];
@@ -149,7 +151,7 @@ describe('the soil guide content', () => {
 describe('soil_guide, the assistant tool', () => {
     it('hands the model a whole topic, untruncated, with its sources', async () => {
         for (const topic of SOIL_SECTION_IDS) {
-            const out = await runTool(reader, 'soil_guide', JSON.stringify({ topic }));
+            const out = await runTool(reader, 'soil_guide', JSON.stringify({ topic }), FULL_TOOL_ACCESS);
             expect(out.ok).toBe(true);
             expect(out.truncated).toBe(false);
             expect(out.content.length).toBeLessThanOrEqual(TOOL_RESULT_MAX_CHARS);
@@ -168,9 +170,9 @@ describe('soil_guide, the assistant tool', () => {
     });
 
     it('refuses a topic it does not have rather than guessing one', async () => {
-        const out = await runTool(reader, 'soil_guide', JSON.stringify({ topic: 'pesticides' }));
+        const out = await runTool(reader, 'soil_guide', JSON.stringify({ topic: 'pesticides' }), FULL_TOOL_ACCESS);
         expect(out.ok).toBe(false);
-        const none = await runTool(reader, 'soil_guide', '{}');
+        const none = await runTool(reader, 'soil_guide', '{}', FULL_TOOL_ACCESS);
         expect(none.ok).toBe(false);
     });
 });

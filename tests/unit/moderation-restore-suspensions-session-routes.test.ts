@@ -121,22 +121,26 @@ describe('#2735 PR3 — restore', () => {
         expect(assertPlatformSupport).toHaveBeenCalledTimes(1);
     });
 
-    it('404s when the action does not exist', async () => {
-        // Reported as a NULL id rather than thrown, so an unexamined result
-        // would answer 200 over a restore that never happened.
+    it('already visible — `restored: false`, NULL id — is a 200 SUCCESS, not a 404', async () => {
+        // The idempotent repeat. This route used to read a NULL id as "no such
+        // action" and 404, so the console's «already visible» copy could never
+        // appear and the moderator was told the action did not exist.
         restoreRemovedContent.mockResolvedValue({ restoreActionId: null, restored: false });
-        const { POST } = await load();
-        const res = await POST(makeReq(path, { actionId: 'ma-gone', rationale: 'r' }), params);
-        expect(res.status).toBe(404);
-    });
-
-    it('`restored: false` with a real id is a SUCCESS, not an error', async () => {
-        // The idempotent repeat: already visible. A console treating this as a
-        // failure would make a double submit look broken.
-        restoreRemovedContent.mockResolvedValue({ restoreActionId: 'ma-r', restored: false });
         const { POST } = await load();
         const res = await POST(makeReq(path, { actionId: 'ma-1', rationale: 'r' }), params);
         expect(res.status).toBe(200);
+        expect(await res.json()).toEqual({ restoreActionId: null, restored: false });
+    });
+
+    it('404s when the usecase says the action does not exist', async () => {
+        const { codedNotFound } = jest.requireActual('@/lib/errors/types');
+        restoreRemovedContent.mockRejectedValue(
+            codedNotFound('MODERATION_ACTION_NOT_FOUND', 'That moderation action was not found.'));
+        const { POST } = await load();
+        const res = await POST(makeReq(path, { actionId: 'ma-gone', rationale: 'r' }), params);
+        expect(res.status).toBe(404);
+        expect(((await res.json()) as { error: { code: string } }).error.code)
+            .toBe('MODERATION_ACTION_NOT_FOUND');
     });
 
     it('refuses a body with no rationale', async () => {

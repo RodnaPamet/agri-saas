@@ -21,12 +21,12 @@
  * and the moderation trail destroyed with it — so the surviving link is
  * asserted directly.
  */
+import { eraseDue } from '../helpers/erase-due';
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { randomUUID } from 'crypto';
 
 import {
-    eraseAccount,
     requestAccountDeletion,
     requestAccountDeletionOnTx,
     cancelAccountDeletion,
@@ -354,7 +354,7 @@ describeFn('P5.6b — erasure by pseudonymisation (#1597)', () => {
             const { id } = await makeUser();
             await requestAccountDeletion(id);
             await backdateRequest(id, DELETION_GRACE_DAYS + 1);
-            await eraseAccount(id);
+            await eraseDue(id);
 
             expect(await findAccountsDueForErasure(100)).not.toContain(id);
         });
@@ -432,7 +432,7 @@ describeFn('P5.6b — erasure by pseudonymisation (#1597)', () => {
             await expect(getStorageProvider().head(avatarStorageKey(id))).resolves.toBeDefined(); // positive control
 
             try {
-                const outcome = await eraseAccount(id);
+                const outcome = await eraseDue(id);
                 expect(outcome.applied).toBe(true);
 
                 const row = await globalPrisma.user.findUniqueOrThrow({
@@ -503,11 +503,18 @@ describeFn('P5.6b — erasure by pseudonymisation (#1597)', () => {
                 const one = { sessions: 1, push: 1, conversations: 1, interests: 1, outbox: 1, invites: 1 };
                 expect(await counts(mine)).toEqual(one);
 
-                expect((await eraseAccount(mine.id)).applied).toBe(true);
+                expect((await eraseDue(mine.id)).applied).toBe(true);
 
+                // The session row is KEPT, revoked and stripped: the session
+                // check reads a missing row as not revoked
+                // (TENANT_SCOPED_PERSONAL_DATA's REVOKE_SESSION).
                 expect(await counts(mine)).toEqual({
-                    sessions: 0, push: 0, conversations: 0, interests: 0, outbox: 0, invites: 0,
+                    sessions: 1, push: 0, conversations: 0, interests: 0, outbox: 0, invites: 0,
                 });
+                expect(await globalPrisma.userSession.findFirst({
+                    where: { userId: mine.id },
+                    select: { ipAddress: true, userAgent: true, revokedReason: true },
+                })).toEqual({ ipAddress: null, userAgent: null, revokedReason: 'account:erased' });
                 // The other member of the same farm loses nothing.
                 expect(await counts(theirs)).toEqual(one);
                 expect(await globalPrisma.assistantTurn.count({ where: { tenantId } })).toBe(1);
@@ -525,7 +532,7 @@ describeFn('P5.6b — erasure by pseudonymisation (#1597)', () => {
         it('empties the identifying content and KEEPS the row', async () => {
             const { id, email } = await makeUser();
 
-            const outcome = await eraseAccount(id);
+            const outcome = await eraseDue(id);
 
             expect(outcome.applied).toBe(true);
             const row = await globalPrisma.$queryRawUnsafe<Array<{
@@ -550,7 +557,7 @@ describeFn('P5.6b — erasure by pseudonymisation (#1597)', () => {
 
         it('frees the email address for re-registration', async () => {
             const { id, email } = await makeUser();
-            await eraseAccount(id);
+            await eraseDue(id);
 
             // `emailHash` is `String? @unique`, so NULLing it is what lets the
             // same person sign up again. A tombstone VALUE there would have
@@ -567,7 +574,7 @@ describeFn('P5.6b — erasure by pseudonymisation (#1597)', () => {
             const mine = await makeBlock(me.id, other.id);
             const theirs = await makeBlock(other.id, me.id);
 
-            await eraseAccount(me.id);
+            await eraseDue(me.id);
 
             // A block made by an anonymised account protects nobody, and a
             // block against one refuses nobody.
@@ -584,7 +591,7 @@ describeFn('P5.6b — erasure by pseudonymisation (#1597)', () => {
             const { id } = await makeUser();
             const noticeId = await makeNotice(id);
 
-            await eraseAccount(id);
+            await eraseDue(id);
 
             const notice = await globalPrisma.$queryRawUnsafe<Array<{ r: string }>>(
                 `SELECT "reporterUserId" AS r FROM "ContentReport" WHERE "id" = $1`, noticeId);
@@ -598,12 +605,12 @@ describeFn('P5.6b — erasure by pseudonymisation (#1597)', () => {
 
         it('is IDEMPOTENT — a second run changes nothing', async () => {
             const { id } = await makeUser();
-            await eraseAccount(id);
+            await eraseDue(id);
             const first = await globalPrisma.$queryRawUnsafe<Array<{ e: string; p: Date }>>(
                 `SELECT "emailEncrypted" AS e, "pseudonymisedAt" AS p
                  FROM "User" WHERE "id" = $1`, id);
 
-            const second = await eraseAccount(id);
+            const second = await eraseDue(id);
 
             expect(second.applied).toBe(false);
             const again = await globalPrisma.$queryRawUnsafe<Array<{ e: string; p: Date }>>(
@@ -616,7 +623,7 @@ describeFn('P5.6b — erasure by pseudonymisation (#1597)', () => {
         });
 
         it('does nothing for an account that does not exist', async () => {
-            const outcome = await eraseAccount(`u-p56b-missing-${randomUUID()}`);
+            const outcome = await eraseDue(`u-p56b-missing-${randomUUID()}`);
             expect(outcome.applied).toBe(false);
         });
     });
@@ -637,7 +644,7 @@ describeFn('P5.6b — erasure by pseudonymisation (#1597)', () => {
 
             const { id } = await makeUser();
             await makeNotice(id);
-            await eraseAccount(id);
+            await eraseDue(id);
 
             // The real criterion. `OrgAuditLog` and `PlatformAuditLog` are
             // RETAIN_ONLY precisely so the erasure works AROUND the chain:
@@ -665,7 +672,7 @@ describeFn('P5.6b — erasure by pseudonymisation (#1597)', () => {
                 detailsJson: { targetUserId: id },
             });
 
-            await eraseAccount(id);
+            await eraseDue(id);
 
             const rows = await globalPrisma.$queryRawUnsafe<Array<{ n: bigint }>>(
                 `SELECT COUNT(*)::bigint AS n FROM "PlatformAuditLog"

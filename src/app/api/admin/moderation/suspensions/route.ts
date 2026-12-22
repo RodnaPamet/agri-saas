@@ -30,7 +30,6 @@
  * is the disclosure this phase exists to prevent.
  */
 import { NextResponse, type NextRequest } from 'next/server';
-import { z } from 'zod';
 
 import { withApiErrorHandling } from '@/lib/errors/api';
 import { jsonResponse } from '@/lib/api-response';
@@ -38,34 +37,13 @@ import { platformKeyGate } from '@/lib/auth/platform-key-gate';
 import type { PlatformKeyGeneration } from '@/lib/auth/platform-admin';
 import { LOGIN_LIMIT } from '@/lib/security/rate-limit';
 import { suspendAccount, liftSuspension } from '@/app-layer/usecases/account-suspension';
-import { MODERATION_RATIONALE_MAX } from '@/lib/schemas';
+import { LiftSuspensionSchema, SuspendAccountSchema } from '@/lib/schemas';
 
 export const runtime = 'nodejs';
 
-const SuspendBody = z.object({
-    userId: z.string().min(1).max(200),
-    /**
-     * REQUIRED since #1667 — it is the `rationale` of the `ModerationAction`
-     * this route now records, which is encrypted at rest and is what an Art 17
-     * statement is composed from.
-     *
-     * It was optional, and the text was DISCARDED: only
-     * `hasReason: Boolean(...)` reached `PlatformAuditLog`, under a comment
-     * correctly saying the rationale "belongs on
-     * `ModerationAction.rationale`" — a row this path never created. A
-     * decision that withholds a farm from a person is not recordable without
-     * one.
-     *
-     * A contract narrowing on a platform-admin route, and deliberate: owner
-     * ruling on #1667 is that a suspension carries a statement, and the
-     * moderator writes the reason.
-     */
-    reason: z.string().min(1).max(MODERATION_RATIONALE_MAX),
-}).strip();
-
-const LiftBody = z.object({
-    userId: z.string().min(1).max(200),
-}).strip();
+// Shared with the other suspension door: `@/lib/schemas` (one spelling).
+const SuspendBody = SuspendAccountSchema;
+const LiftBody = LiftSuspensionSchema;
 
 export const POST = withApiErrorHandling(
     async (req: NextRequest) => {

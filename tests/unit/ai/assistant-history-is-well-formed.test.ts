@@ -163,7 +163,7 @@ describe('the loop builds a history the provider accepts (#2654)', () => {
                   };
         });
         const loop = await runToolLoop(
-            { ctx, complete: complete as never, send: () => {} },
+            { ctx, access: { farmData: true }, complete: complete as never, send: () => {} },
             [{ role: 'user', content: 'Какво има днес' } as AiMessage],
         );
         // The history as the LAST model call saw it — the one that must be valid.

@@ -400,6 +400,14 @@ describe('CI Guard: No direct prisma in tenant-scoped code', () => {
         // takes `recipientUserId` from its caller, which is either the notice's
         // validated `suspendUserId` or `suspendAccount`'s own target.
         'statement-queue.ts',
+        // #3758 — `moderation-evidence.ts` reads ONE notice's `ReportSnapshot`
+        // for a platform moderator. Same exemption and reason as
+        // `moderation.ts`: `ContentReport` and `ReportSnapshot` deny `app_user`
+        // outright and have no tenant, so the global handle is the only client
+        // the policies permit. What stands in for RLS is the two route gates
+        // (`platformKeyGate`, or `admin.manage` + `assertPlatformSupport`). It
+        // takes only a notice id from the caller and selects no reporter.
+        'moderation-evidence.ts',
         // P5.9 (#1600) — `account-suspension.ts` writes `User.suspendedAt`,
         // `User.sessionVersion` and `UserSession.revokedAt` for a person the
         // caller is NOT: a platform moderator with no tenant context, acting

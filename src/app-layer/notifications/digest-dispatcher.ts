@@ -107,6 +107,8 @@ async function resolveTenantAdmins(
             // farms it is the only one there is.
             role: { in: ['OWNER', 'ADMIN'] },
             status: 'ACTIVE',
+            // An erased sole owner keeps an ACTIVE membership.
+            user: { pseudonymisedAt: null },
         },
         select: {
             user: {

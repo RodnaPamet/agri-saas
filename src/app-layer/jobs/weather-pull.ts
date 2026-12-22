@@ -80,7 +80,10 @@ export async function pruneOldObservations(
 /** Build a write-capable admin tenant context (first ACTIVE OWNER/ADMIN). */
 async function buildCtx(tenantId: string, slug: string | null): Promise<RequestContext | null> {
     const admin = await prisma.tenantMembership.findFirst({
-        where: { tenantId, status: 'ACTIVE', role: { in: ['OWNER', 'ADMIN'] } },
+        // Never an erased account: its sole-owner membership stays ACTIVE
+        // (last-OWNER trigger), and alerts written as it would reach nobody
+        // while a live admin got nothing.
+        where: { tenantId, status: 'ACTIVE', role: { in: ['OWNER', 'ADMIN'] }, user: { pseudonymisedAt: null } },
         select: { userId: true, role: true },
         orderBy: { createdAt: 'asc' },
     });

@@ -22,7 +22,6 @@ import {
     assertAllQueriesScoped,
     assertNoTenantLeakage,
     assertQueriesUnscoped,
-    assertResultsBelongToTenant,
     assertScopeLogged,
 } from '../helpers/tenant-scope-guard';
 

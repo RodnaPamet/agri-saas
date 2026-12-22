@@ -26,6 +26,8 @@ jest.mock('@/app-layer/usecases/modules', () => ({
 import { buildDiaryOffer, OfferDiaryDocumentArgs } from '@/app-layer/ai/assistant/documents';
 import { emitAnswer } from '@/app-layer/ai/assistant/emit-answer';
 import { ASSISTANT_TOOLS, runTool } from '@/app-layer/ai/assistant/tools';
+/** The second AI switch on: these suites test what the tools do once allowed. */
+const FULL_TOOL_ACCESS = { farmData: true } as const;
 import { makeRequestContext } from '../../helpers/make-context';
 
 const ctx = makeRequestContext('READER');
@@ -106,7 +108,7 @@ describe('through runTool', () => {
     it('lifts the offer onto the outcome, behind the JOURNAL module', async () => {
         getLocation.mockResolvedValue({ id: 'loc_1', name: 'Север' });
         const out = await runTool(ctx, 'offer_diary_document',
-            JSON.stringify({ document: 'block-register', locationId: 'loc_1', from: '2026-03-01', to: '2026-06-30' }));
+            JSON.stringify({ document: 'block-register', locationId: 'loc_1', from: '2026-03-01', to: '2026-06-30' }), FULL_TOOL_ACCESS);
         expect(out.ok).toBe(true);
         expect(assertModuleEnabled).toHaveBeenCalledWith(ctx, 'JOURNAL');
         expect(out.document).toEqual({
@@ -122,14 +124,14 @@ describe('through runTool', () => {
     it('a refused read is a FAILED tool with no offer', async () => {
         getLocation.mockRejectedValue(new Error('Location not found'));
         const out = await runTool(ctx, 'offer_diary_document',
-            JSON.stringify({ document: 'block-register', locationId: 'loc_other' }));
+            JSON.stringify({ document: 'block-register', locationId: 'loc_other' }), FULL_TOOL_ACCESS);
         expect(out.ok).toBe(false);
         expect(out.document).toBeUndefined();
     });
 
     it('a journal module switched off is a failed tool, before any read', async () => {
         assertModuleEnabled.mockRejectedValue(new Error('MODULE_DISABLED'));
-        const out = await runTool(ctx, 'offer_diary_document', JSON.stringify({ document: 'treatment', treatmentGroupId: 'tg_1' }));
+        const out = await runTool(ctx, 'offer_diary_document', JSON.stringify({ document: 'treatment', treatmentGroupId: 'tg_1' }), FULL_TOOL_ACCESS);
         expect(out.ok).toBe(false);
         expect(getDiaryTreatment).not.toHaveBeenCalled();
     });
