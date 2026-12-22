@@ -51,6 +51,7 @@ jest.mock('@/lib/api-client', () => ({
     apiPost: (...args: unknown[]) => mockApiPost(...args),
 }));
 
+import type { LocationSmartDefaults, SmartDiseaseRisk, SmartSprayWindow } from '@/app-layer/usecases/smart-defaults';
 import { ApiClientError } from '@/lib/api-client';
 import { SmartDefaultsBanner } from '@/app/t/[tenantSlug]/(app)/locations/[locationId]/SmartDefaultsBanner';
 
@@ -149,20 +150,22 @@ describe('SmartDefaultsBanner spray reasons i18n', () => {
 });
 
 describe('SmartDefaultsBanner — «Обясни» (#3773)', () => {
-    const spray = (status: string) => ({
+    const spray = (status: SmartSprayWindow['status']): SmartSprayWindow => ({
         status,
         obsDate: '2026-07-14T00:00:00.000Z',
         reasons: [],
         reasonCodes: [],
         windows: [],
     });
-    const disease = (level: string) => ({
+    const disease = (level: SmartDiseaseRisk['level']): SmartDiseaseRisk => ({
         level,
         reasonCodes: [{ code: 'consecutiveWarmWetDays', params: { days: 4 } }],
     });
-    const show = (data: Record<string, unknown>) =>
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        render(<SmartDefaultsBanner locationId="loc1" data={{ sprayWindow: null, nextPlanting: null, ...data } as any} />);
+    const none: LocationSmartDefaults = {
+        repeatLast: null, byParcel: {}, defaultUnitId: null, nextPlanting: null, sprayWindow: null, diseaseRisk: null,
+    };
+    const show = (data: Partial<LocationSmartDefaults>) =>
+        render(<SmartDefaultsBanner locationId="loc1" data={{ ...none, ...data }} />);
 
     beforeEach(() => {
         mockCanAsk = true;
